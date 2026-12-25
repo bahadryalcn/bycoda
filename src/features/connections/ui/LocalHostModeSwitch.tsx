@@ -11,11 +11,11 @@ import { hostModeSwitchView, useHostLifecycleMode } from "../model/hostLifecycle
 import { hostRestartConsequences } from "./hostRestartConsequences";
 
 /**
- * The "This computer" row's switch: keep the local Host running when bycoda is closed. While
+ * Keeps the local Host running when bycoda is closed. While
  * running sessions block a change it shows the pending change, which applies when idle;
  * "Switch now" interrupts them after a confirmation.
  */
-export function LocalHostModeSwitch({ variant = "inline" }: { variant?: "inline" | "row" } = {}) {
+export function LocalHostModeSwitch() {
   useLocale();
   const { status, switching, failure, apply } = useHostLifecycleMode();
   const { confirm, dialog } = useConfirm();
@@ -77,58 +77,36 @@ export function LocalHostModeSwitch({ variant = "inline" }: { variant?: "inline"
     <InlineMessage tone="danger">{view.mismatchNotice}</InlineMessage>
   ) : null;
 
-  if (variant === "row") {
-    const feedback =
-      statusLine || errorLine ? (
-        <div className="flex min-w-0 flex-col gap-1">
-          {statusLine}
-          {errorLine}
-        </div>
-      ) : undefined;
-    return (
-      <>
-        <Row
-          label={label}
-          info={
-            <InfoPopover label={t("About keeping this computer reachable")}>
-              {infoContent}
-            </InfoPopover>
-          }
-          disabled={disabled}
-          disabledReason={
-            view.unsupported ? t("Update this computer's Host to change this.") : undefined
-          }
-          feedback={feedback}
-        >
-          <Switch
-            aria-label={label}
-            checked={checked}
-            disabled={disabled}
-            onCheckedChange={(on) => void apply(on ? "service" : "app", false)}
-          />
-        </Row>
-        {dialog}
-      </>
-    );
-  }
-
   return (
-    <div className="mbs-1 flex min-w-0 flex-col gap-1">
-      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+    <>
+      <Row
+        label={label}
+        info={
+          <InfoPopover label={t("About keeping this computer reachable")}>
+            {infoContent}
+          </InfoPopover>
+        }
+        disabled={disabled}
+        disabledReason={
+          view.unsupported ? t("Update this computer's Host to change this.") : undefined
+        }
+        feedback={
+          statusLine || errorLine ? (
+            <div className="flex min-w-0 flex-col gap-1">
+              {statusLine}
+              {errorLine}
+            </div>
+          ) : undefined
+        }
+      >
         <Switch
-          label={label}
+          aria-label={label}
           checked={checked}
           disabled={disabled}
           onCheckedChange={(on) => void apply(on ? "service" : "app", false)}
         />
-        <InfoPopover label={t("About keeping this computer reachable")} className="shrink-0">
-          {infoContent}
-        </InfoPopover>
-      </div>
-      {/* One status line: switching, or the change waiting for idle with its way to force it. */}
-      {statusLine}
-      {errorLine}
+      </Row>
       {dialog}
-    </div>
+    </>
   );
 }

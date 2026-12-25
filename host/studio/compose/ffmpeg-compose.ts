@@ -224,7 +224,7 @@ async function assertNoSymlinkEscape(root: string, candidate: string): Promise<v
   }
 }
 
-async function resolveSafeWorkspacePath(
+export async function resolveSafeWorkspacePath(
   root: string | undefined,
   inputPath: string,
 ): Promise<string> {

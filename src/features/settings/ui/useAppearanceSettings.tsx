@@ -31,6 +31,8 @@ import {
   LIVE_BACKGROUND_DEFAULT,
   LIVE_BACKGROUND_INTENSITY_DEFAULT,
   saveLiveBackground,
+  LIVE_BACKGROUND_COLOR_DEFAULT,
+  saveLiveBackgroundColor,
   saveLiveBackgroundIntensity,
 } from "../model/liveBackground";
 import {
@@ -533,6 +535,7 @@ export function useAppearanceSettings(
     onNewThreadBackgroundEffect(NEW_THREAD_BACKGROUND_EFFECT_DEFAULT);
     saveLiveBackground(LIVE_BACKGROUND_DEFAULT);
     saveLiveBackgroundIntensity(LIVE_BACKGROUND_INTENSITY_DEFAULT);
+    saveLiveBackgroundColor(LIVE_BACKGROUND_COLOR_DEFAULT);
     resetInteractionTint();
     resetWorkingIndicator();
     resetScrollbarStyle();

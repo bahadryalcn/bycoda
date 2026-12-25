@@ -129,6 +129,57 @@ it("announces a turn that ended normally exactly once", async () => {
   expect(calls("show_notification")).toHaveLength(1);
 });
 
+it("does not announce finished while delegated child sessions are still running", async () => {
+  const parent = { ...session({ busy: true }), id: "parent-1" };
+  const childRunning: Session = {
+    ...session({ busy: true }),
+    id: "child-1",
+    modelSettings: {
+      delegationParent: JSON.stringify({
+        parentSessionId: "parent-1",
+        runId: "run-1",
+        kind: "subagent",
+        model: "gemini-3",
+        startedAt: 1,
+      }),
+    },
+  };
+  await render([parent, childRunning], "other");
+  expect(calls("show_notification")).toEqual([]);
+
+  // Parent yields while the delegated child is still working: no finish banner.
+  const parentYielded = { ...parent, busy: false };
+  await render([parentYielded, childRunning], "other");
+  expect(calls("show_notification")).toEqual([]);
+
+  // Parent wakes up on an internal child result, then yields again while another child runs.
+  const parentWoken = {
+    ...parent,
+    busy: true,
+    blocks: [
+      ...parent.blocks,
+      { id: "u-internal", role: "user" as const, text: "child report", internal: true },
+    ],
+  };
+  await render([parentWoken, childRunning], "other");
+  await render([{ ...parentWoken, busy: false }, childRunning], "other");
+  expect(calls("show_notification")).toEqual([]);
+
+  // Once the delegated child completes and parent is idle, finish is announced once.
+  await render(
+    [
+      { ...parentWoken, busy: false },
+      { ...childRunning, busy: false },
+    ],
+    "other",
+  );
+  expect(calls("show_notification")).toHaveLength(1);
+  expect(calls("show_notification")[0]).toMatchObject({
+    sessionId: "parent-1",
+    title: "Finished · app",
+  });
+});
+
 it("badges the taskbar for a session that needs input and clears it once viewed", async () => {
   const asking = session({
     busy: true,

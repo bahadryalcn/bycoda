@@ -154,9 +154,7 @@ it.each([
 
 it("keeps the listener through a brief interface blip and restores a closed one within a poll", async () => {
   let present = true;
-  const f = await fixture(undefined, undefined, false, () =>
-    present ? ["192.168.2.108"] : ["192.168.95.2"],
-  );
+  const f = await fixture(undefined, undefined, false, () => (present ? ["192.168.2.108"] : []));
   // Fake timers first: the address watcher's interval is created by start().
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   cleanups.push(async () => void vi.useRealTimers());

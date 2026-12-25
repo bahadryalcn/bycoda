@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
+import type { CalendarOccurrence } from "../../model/publishingKit";
 import type { SocialAccount, SocialCampaign, SocialJob } from "../../model/social";
 import {
   calendarEntries,
   dayKey,
+  entriesForAccount,
   entriesByDay,
+  isMovable,
   isToday,
   monthCells,
-  nextQueueSlot,
+  plannedEntries,
+  sameTimeOnDay,
   shiftMonth,
   shiftWeek,
   splitMonthEntries,
@@ -78,8 +82,26 @@ describe("calendar entries", () => {
       accounts,
     );
     expect(entries.map((entry) => entry.id)).toEqual(["early", "late"]);
-    expect(entries[0]!.platform).toBe("x");
+    expect(entries[0]!.platforms).toEqual(["x"]);
     expect(entries[0]!.status).toBe("succeeded");
+  });
+
+  it("shows a follow-up of a sent post as part of that post, not as another chip", () => {
+    const entries = calendarEntries(
+      [
+        job({ id: "post", status: "succeeded" }),
+        job({
+          id: "repost",
+          followUp: {
+            parentJobId: "post",
+            action: "repost",
+            source: { kind: "boost-rule", ruleId: "r1", signature: "s" },
+          },
+        }),
+      ],
+      accounts,
+    );
+    expect(entries.map((entry) => entry.id)).toEqual(["post"]);
   });
 
   it("groups entries by their local day", () => {
@@ -134,13 +156,106 @@ describe("calendar entries", () => {
     expect(entries).toHaveLength(2);
     expect(entries[0]).toMatchObject({
       campaignId: "c1",
-      platform: "x",
+      accountIds: ["x1", "ig1", "li1"],
       platforms: ["x", "instagram", "linkedin"],
       status: "failed",
-      targetCount: 3,
       thumbnailUrl: "https://cdn.example.test/hero.png",
     });
     expect(entries[1]!.id).toBe("j-later");
+  });
+
+  const draft = (patch: Partial<SocialCampaign>): SocialCampaign => ({
+    id: "d1",
+    name: "Draft post",
+    projectIds: ["p1"],
+    revision: 1,
+    paused: false,
+    createdAt: 1,
+    variants: [
+      { accountId: "x1", text: "", media: [], scheduledAt: local(2026, 11, 9), factIds: [] },
+    ],
+    ...patch,
+  });
+  const occurrence = (patch: Partial<CalendarOccurrence>): CalendarOccurrence => ({
+    programId: "pr1",
+    projectId: "p1",
+    programName: "Daily tip",
+    at: local(2026, 11, 10),
+    accountIds: ["x1"],
+    platforms: ["x"],
+    status: "planned",
+    ...patch,
+  });
+
+  it("adds drafts and program posts once, and leaves out the ones that already have a job", () => {
+    const entries = plannedEntries(
+      [draft({}), draft({ id: "c1" })],
+      [
+        occurrence({ occurrenceId: "o1" }),
+        occurrence({ occurrenceId: "o1" }),
+        occurrence({ occurrenceId: "o2", at: local(2026, 11, 11) }),
+        occurrence({ at: local(2026, 11, 12) }),
+      ],
+      [
+        job({ dedupeKey: "campaign:c1:1:x1" }),
+        job({ id: "j2", campaignId: "c2", programId: "pr1", occurrenceId: "o2" }),
+        job({ id: "j3", campaignId: "c3", programId: "pr1", scheduledAt: local(2026, 11, 12) }),
+      ],
+      accounts,
+    );
+    expect(entries).toHaveLength(2);
+    expect(entries).toMatchObject([
+      { kind: "draft", campaignId: "d1", text: "Draft post", platforms: ["x"] },
+      { kind: "occurrence", occurrenceId: "o1", text: "Daily tip" },
+    ]);
+  });
+
+  it("keeps a post on the calendar after it failed and was edited", () => {
+    const failed = job({ status: "failed", dedupeKey: "campaign:d1:1:x1", campaignId: "d1" });
+    const drafts = (revision: number) =>
+      plannedEntries([draft({ revision })], [], [failed], accounts).map((entry) => entry.kind);
+    expect(drafts(1)).toEqual([]);
+    expect(drafts(2)).toEqual(["draft"]);
+  });
+
+  it("does not move a queued post whose time a program or a publishing plan sets", () => {
+    const entries = calendarEntries(
+      [
+        job({ id: "own", campaignId: "a" }),
+        job({ id: "program", campaignId: "b", programId: "pr1", occurrenceId: "o1" }),
+        job({ id: "plan", campaignId: "c", publishingPlanId: "pl1" }),
+      ],
+      accounts,
+    );
+    expect(entries.map((entry) => [entry.id, entry.fixed, isMovable(entry)])).toEqual([
+      ["own", undefined, true],
+      ["program", "program", false],
+      ["plan", "plan", false],
+    ]);
+  });
+
+  it("filters every kind of entry by account and only moves the ones that did not go out", () => {
+    const entries = [
+      ...calendarEntries([job({ status: "failed" })], accounts),
+      ...plannedEntries(
+        [draft({})],
+        [occurrence({ occurrenceId: "o1", accountIds: ["ig1"] }), occurrence({ at: 1 })],
+        [],
+        accounts,
+      ),
+    ];
+    expect(entriesForAccount(entries, "ig1").map((entry) => entry.kind)).toEqual(["occurrence"]);
+    expect(entriesForAccount(entries, "")).toHaveLength(4);
+    // Failed job, draft, stored occurrence, and an occurrence the Host has not stored yet.
+    expect(entries.map(isMovable)).toEqual([false, true, true, false]);
+    expect(isMovable({ ...entries[1]!, pending: true })).toBe(false);
+  });
+
+  it("keeps the local time on another day, across a clock change too", () => {
+    const day = startOfDay(new Date(2026, 10, 3).getTime());
+    expect(sameTimeOnDay(new Date(2026, 9, 20, 14, 35).getTime(), day)).toBe(
+      new Date(2026, 10, 3, 14, 35).getTime(),
+    );
   });
 });
 
@@ -202,35 +317,5 @@ describe("visible range", () => {
     const anchor = local(2026, 11, 11);
     expect(visibleRange("week", shiftWeek(anchor, 1)).from).toBe(visibleRange("week", anchor).to);
     expect(visibleRange("week", shiftWeek(anchor, -1)).to).toBe(visibleRange("week", anchor).from);
-  });
-});
-
-describe("nextQueueSlot", () => {
-  const at = (y: number, m: number, d: number, h: number, min = 0) =>
-    new Date(y, m - 1, d, h, min, 0, 0).getTime();
-  const queuedJob = (scheduledAt: number, status: SocialJob["status"] = "queued"): SocialJob =>
-    ({
-      id: `j-${scheduledAt}`,
-      kind: "publish",
-      status,
-      scheduledAt,
-    }) as SocialJob;
-
-  it("picks the next 09:00, 13:00, or 18:00 local slot at least 15 minutes away", () => {
-    expect(nextQueueSlot([], at(2026, 11, 10, 8, 30))).toBe(at(2026, 11, 10, 9, 0));
-    expect(nextQueueSlot([], at(2026, 11, 10, 8, 50))).toBe(at(2026, 11, 10, 13, 0));
-    expect(nextQueueSlot([], at(2026, 11, 10, 13, 0))).toBe(at(2026, 11, 10, 18, 0));
-    expect(nextQueueSlot([], at(2026, 11, 10, 17, 50))).toBe(at(2026, 11, 11, 9, 0));
-  });
-
-  it("skips slots with a queued publish job within 30 minutes and ignores non-queued jobs", () => {
-    const now = at(2026, 11, 10, 8, 0);
-    const jobs = [
-      queuedJob(at(2026, 11, 10, 9, 25), "queued"),
-      queuedJob(at(2026, 11, 10, 12, 30), "queued"),
-      queuedJob(at(2026, 11, 10, 18, 0), "failed"),
-      queuedJob(at(2026, 11, 10, 18, 35), "queued"),
-    ];
-    expect(nextQueueSlot(jobs, now)).toBe(at(2026, 11, 10, 18, 0));
   });
 });

@@ -24,9 +24,9 @@ describe("schedule hint", () => {
   });
 
   it("hints only for local schedules and stays short", () => {
-    expect(localScheduleHint(account("youtube"))).toBeUndefined();
-    const hint = localScheduleHint(account("x"));
-    expect(hint).toContain("x");
+    expect(localScheduleHint([account("youtube")])).toBeUndefined();
+    const hint = localScheduleHint([account("x"), account("youtube"), account("reddit")]);
+    expect(hint).toContain("x, reddit:");
     expect(hint!.length).toBeLessThan(100);
   });
 });

@@ -265,18 +265,8 @@ impl NativeServiceChannel {
             require_machine_environment(&machine, Some(environment_id))?;
             machine
         };
-        let lease = machine
-            .ssh
-            .as_ref()
-            .map(|target| {
-                state
-                    .tunnels
-                    .endpoint(&machine.id, &machine.environment_id, target, true)
-            })
-            .transpose()?;
-        let endpoint = lease
-            .as_ref()
-            .map_or_else(|| machine.endpoint.clone(), |lease| lease.endpoint.clone());
+        let direct_routes::Transport { endpoint, lease } =
+            direct_routes::transport(&state, &machine)?;
         let tunnel = lease.map(|lease| {
             let app = app.clone();
             let id = machine.id.clone();
@@ -295,6 +285,9 @@ impl NativeServiceChannel {
             endpoint,
             tunnel,
         };
+        // Admission can ask the Host for its identity, so it runs before the store lock.
+        let route = account_routes::native_route(&selection.machine, &selection.endpoint)
+            .map_err(native_ws_failure)?;
         let caller = {
             let _lock = selection
                 .store
@@ -308,10 +301,7 @@ impl NativeServiceChannel {
             }
             state
                 .native_service_ws
-                .capture_peer_service(
-                    account_routes::native_route(&selection.machine, &selection.endpoint)
-                        .map_err(native_ws_failure)?,
-                )
+                .capture_peer_service(route)
                 .map_err(native_ws_failure)?
         };
         let mut channel = Self {

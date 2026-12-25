@@ -497,6 +497,7 @@ test("settings switch crew themes and color fills track context through compacti
     if (!sessionStorage.getItem("crew-test-initialized")) {
       localStorage.clear();
       localStorage.setItem("bycoda.language", "en");
+      localStorage.setItem("bycoda.crewSceneEnabled", "1");
       sessionStorage.setItem("crew-test-initialized", "1");
     }
   });

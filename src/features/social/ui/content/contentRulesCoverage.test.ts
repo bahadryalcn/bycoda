@@ -181,7 +181,7 @@ describe("links and times", () => {
 describe("repeat", () => {
   it("accepts equal gaps and rejects a missing count or a zero gap", () => {
     const repeat = (minMinutes: number, maxMinutes: number, totalPosts: number) => ({
-      repeat: { enabled: true, minMinutes, maxMinutes, totalPosts },
+      repeat: { every: "custom" as const, minMinutes, maxMinutes, totalPosts },
     });
     expect(draftProblems(input(repeat(60, 60, 5), [x]))).toEqual([]);
     expect(texts(draftProblems(input(repeat(60, 120, 0), [x])))).toEqual([
@@ -193,7 +193,7 @@ describe("repeat", () => {
   });
 
   it("does not check repeat values while repeat is off", () => {
-    const repeat = { enabled: false, minMinutes: 0, maxMinutes: 0, totalPosts: 0 };
+    const repeat = { every: "off" as const, minMinutes: 0, maxMinutes: 0, totalPosts: 0 };
     expect(draftProblems(input({ repeat }, [x]))).toEqual([]);
   });
 });

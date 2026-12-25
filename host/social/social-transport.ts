@@ -5,6 +5,7 @@ import { liveViewFrame, liveViewInput } from "./browser-layers/live-view";
 import { SocialOAuth } from "./social-oauth";
 import { enabledOAuthPlatform } from "./oauth/registry";
 import { receiveTelegramWebhook } from "./inbox/social-webhooks";
+import { SocialPreviewRoutes } from "./publishing/preview-routes";
 import { SocialTokenConnections } from "./social-token-connections";
 import type { XBrowserSessions } from "./social-browser-x";
 import type { SocialPrincipal, SocialService } from "./social";
@@ -12,6 +13,7 @@ import type { SocialOperation } from "../../src/features/social/model/social";
 import type { SocialBrowserIntent } from "../../src/features/social/model/socialBrowser";
 import { assertLivePage } from "./facebook-live/actions";
 import { readLiveEncoder } from "./facebook-live/receipts";
+import { mediaMime } from "../../src/integrations/social/adapters/durable-publish";
 import { facebookLiveId } from "../../src/integrations/social/adapters/facebook-live";
 
 /** Constant-time comparison; both sides are hashed first so a length difference does not leak through timing. */
@@ -35,12 +37,14 @@ async function readBody(request: IncomingMessage): Promise<Buffer> {
 export class SocialTransport {
   readonly oauth: SocialOAuth;
   readonly tokens: SocialTokenConnections;
+  private readonly previews: SocialPreviewRoutes;
   constructor(
     readonly service: SocialService,
     private readonly browser?: XBrowserSessions,
   ) {
     this.oauth = new SocialOAuth(service);
     this.tokens = new SocialTokenConnections(service);
+    this.previews = new SocialPreviewRoutes(service);
     // Snapchat owner reviews and account-scoped browser reads use the same verified session.
     if (browser)
       service.snapchatBrowserProfile = (principal, accountId, action, input) =>
@@ -87,13 +91,18 @@ export class SocialTransport {
       if (latest.platformId !== account.platformId) throw new Error("Facebook Page changed.");
       return encoder;
     }
-    if (method === "social.request")
+    if (method === "social.request") {
+      const action = String(params.action ?? "");
       return this.service.call(
         p,
-        String(params.action ?? ""),
+        action,
         this.input(params.input),
-        typeof params.requestId === "string" ? params.requestId : undefined,
+        // A receipt would store the preview link's address, which holds its secret token.
+        typeof params.requestId === "string" && action !== "previewLinks.create"
+          ? params.requestId
+          : undefined,
       );
+    }
     if (method === "social.oauth.availability")
       return { ...this.oauth.availability(), ...this.tokens.availability() };
     if (method === "social.token.connect")
@@ -101,6 +110,7 @@ export class SocialTransport {
         p,
         String(params.accountId ?? ""),
         typeof params.reviewId === "string" ? params.reviewId : undefined,
+        params.bluesky,
       );
     if (method === "social.token.inspect")
       return this.tokens.inspectTelegramChannel(
@@ -298,6 +308,7 @@ export class SocialTransport {
   }
   async http(request: IncomingMessage, response: ServerResponse): Promise<boolean> {
     const parsed = new URL(request.url ?? "/", "http://localhost");
+    if (await this.previews.http(request, response, parsed)) return true;
     const instagramAttachment = parsed.pathname.match(
       /^\/social\/media\/instagram-direct\/([a-f0-9-]{36})$/,
     );
@@ -328,14 +339,18 @@ export class SocialTransport {
       response.setHeader("X-Content-Type-Options", "nosniff");
       response.setHeader("Referrer-Policy", "no-referrer");
       try {
-        if (request.method !== "GET") throw new Error("Unsupported media method.");
+        if (request.method !== "GET" && request.method !== "HEAD")
+          throw new Error("Unsupported media method.");
         const bytes = await this.service.publicMedia(
           media[1],
           parsed.searchParams.get("expires"),
           parsed.searchParams.get("token"),
         );
-        response.setHeader("Content-Type", bytes[0] === 0x89 ? "image/png" : "image/jpeg");
-        response.end(bytes);
+        const mime = mediaMime(bytes);
+        if (!mime) throw new Error("Unsupported media type.");
+        response.setHeader("Content-Type", mime);
+        response.setHeader("Content-Length", bytes.length);
+        response.end(request.method === "GET" ? bytes : undefined);
       } catch {
         response.statusCode = 404;
         response.end("Media unavailable.");

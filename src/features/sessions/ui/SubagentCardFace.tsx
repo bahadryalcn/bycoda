@@ -3,8 +3,10 @@ import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
+import { Tooltip } from "../../../shared/ui/Tooltip";
 import type { DockAgentStatus } from "../model/activityDock";
 import type { HarnessId } from "../model/session";
+import type { ModelAccountIdentity } from "./ModelAccountIdentity";
 import { SubagentMarks } from "./SubagentAnatomy";
 import styles from "./SubagentRow.module.css";
 
@@ -22,6 +24,8 @@ export function SubagentCardFace({
   lifecycle,
   harness,
   model,
+  account,
+  identity,
   badge,
   details,
   status,
@@ -44,6 +48,9 @@ export function SubagentCardFace({
   harness?: HarnessId;
   /** Model id; names the provider when `harness` is not known. */
   model?: string;
+  account?: ModelAccountIdentity;
+  /** The provider and account behind the logo; the card's tooltip, since its button covers the logo. */
+  identity?: string;
   details: readonly (string | undefined)[];
   /** A `SubagentRunStatus` in its card layout: the state line. */
   status: ReactNode;
@@ -76,24 +83,31 @@ export function SubagentCardFace({
       data-subagent-card
       data-subagent-lifecycle={lifecycle}
     >
-      <Button
-        variant="item"
-        type="button"
-        controlHeight="fill"
-        className={styles.cardAction}
-        label={openLabel}
-        aria-description={description}
-        data-subagent-card-action
-        onClick={onOpen}
-      />
+      <Tooltip asChild describe={false} label={identity}>
+        <Button
+          variant="item"
+          type="button"
+          controlHeight="fill"
+          className={styles.cardAction}
+          label={openLabel}
+          title=""
+          aria-description={description}
+          data-subagent-card-action
+          onClick={onOpen}
+        />
+      </Tooltip>
       <span className={styles.cardTitle}>
         {titleText}
         {actions ? <span className={styles.cardActions}>{actions}</span> : null}
       </span>
       <span className={styles.cardModel} data-subagent-identity>
         {badge}
-        {/* No account number on the small mark: the account label is already in the detail line. */}
-        <SubagentMarks className={styles.cardMark} harness={harness} model={model} />
+        <SubagentMarks
+          className={styles.cardMark}
+          harness={harness}
+          model={model}
+          account={account}
+        />
         {detail ? (
           <Text size="caption" tone="muted" truncate className="min-w-0">
             {detail}

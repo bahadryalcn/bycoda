@@ -200,7 +200,7 @@ export function UsageLimitNotice({
               size="sm"
               onClick={() => onContinueWithModel(model.harness, model.id)}
             >
-              <HarnessIcon harness={model.harness} className="icon-sm shrink-0" />
+              <HarnessIcon harness={model.harness} />
               <span>{model.name}</span>
             </Button>
           ))}

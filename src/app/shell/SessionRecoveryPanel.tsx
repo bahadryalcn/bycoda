@@ -464,7 +464,7 @@ export function SessionRecoveryPanel({
                       }
                       onChange={() => toggle(stub.id)}
                     />
-                    <HarnessIcon harness={stub.harness} className="size-4 shrink-0" />
+                    <HarnessIcon harness={stub.harness} />
                     <div className="min-w-0 basis-48 flex-1">
                       <Text
                         as="div"
@@ -478,7 +478,7 @@ export function SessionRecoveryPanel({
                       <Text as="div" size="caption" tone="muted" className="break-words">
                         <p>{`${projectDisplayNameFrom(stub.cwd, projectLabels)} · ${machine}`}</p>
                         <p>
-                          {HARNESS_TITLE[stub.harness]} ·{" "}
+                          <span className="sr-only">{HARNESS_TITLE[stub.harness]} · </span>
                           {modelDisplayName(stub.model, stub.harness)}
                         </p>
                       </Text>

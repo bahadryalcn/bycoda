@@ -22,6 +22,7 @@ import {
   type ThemeSuggestion,
 } from "../../../model/themeSuggestions";
 import { drawEdgePattern } from "../../live-background/edgeScenes";
+import { loadLiveBackgroundColor } from "../../../model/liveBackground";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 
 export const COMPOSITE_WIDTH = 1280;
@@ -302,6 +303,7 @@ export function drawLookComposite(
   const termFont = terminal ? `${JSON.stringify(terminal)}, monospace` : mono;
 
   const chat = look.chat;
+  const themeInk = hslToHex(look.hue, Math.max(40, look.saturation), 60);
   const existingTint = loadInteractionTint();
   const tint = look.interface?.tintSource ?? existingTint.source;
   const customTint = look.interface?.tintColor ?? existingTint.customColor;
@@ -311,7 +313,7 @@ export function drawLookComposite(
       : tint === "custom" && customTint
         ? customTint
         : tint === "theme"
-          ? hslToHex(look.hue, Math.max(40, look.saturation), 60)
+          ? themeInk
           : ink;
   const steps = interactionStepPercent(
     light,
@@ -457,7 +459,9 @@ export function drawLookComposite(
       ctx,
       liveScene,
       look.background?.liveIntensity ?? 35,
-      accent,
+      { neutral: ink, theme: themeInk, accent }[
+        look.background?.liveColor ?? loadLiveBackgroundColor()
+      ],
       ink,
       paneX,
       paneY,

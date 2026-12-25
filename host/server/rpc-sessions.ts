@@ -399,6 +399,14 @@ export async function handleSessionsRpc(
       await assertNotCrewManaged(dependencies.engine.store, sessionId);
       // Before anything stops. `admittedDelete` checks again.
       await assertNoOpenOwnerEpic(dependencies.engine.store, sessionId);
+      // A client that lost the first reply asks again. Ids are never reused, so the answer stands.
+      if (
+        !(await dependencies.inHost(sessionId)) &&
+        (await dependencies.engine.store.deletedSessionIds([sessionId])).length > 0
+      ) {
+        request.result = { deleted: true };
+        break;
+      }
       const requestedGeneration =
         request.params.authorityGeneration === undefined
           ? undefined
@@ -466,6 +474,7 @@ export async function handleSessionsRpc(
         await assertNoOpenOwnerEpic(dependencies.engine.store, sessionId);
       };
       let sessionDeleted = false;
+      let retireFiles = async () => {};
       try {
         request.result = await dependencies.engine.withRetiredProviderWriterForDeletion(
           sessionId,
@@ -478,11 +487,6 @@ export async function handleSessionsRpc(
             await dependencies.engine.store.deleteSession(sessionId, authorityGeneration, {
               staleRunning: !dependencies.engine.hasActiveRun(sessionId),
             });
-            await retireDeletedSessionVisuals(
-              dependencies.engine.store,
-              dirname(dependencies.engine.store.attachmentDir),
-              deletedVisualIds,
-            ).catch((error) => console.warn("Deleted session visual files retained:", error));
             dependencies.invalidateSessionCopies(sessionId, current.projectId);
             await dependencies.sessionQueues.delete(sessionId);
             // Its pull request links leave the poll and no watch tries to wake it.
@@ -491,18 +495,25 @@ export async function handleSessionsRpc(
               .catch((error) =>
                 console.warn("Deleted session pull request links retained:", error),
               );
-            await dependencies.handoffHistory
-              .retireSession(sessionId)
-              .catch((error) => console.warn("Deleted session handoff history retained:", error));
-            await dependencies.engine.checkpoints
-              .retireDeletedSessionHistory(sessionId, current.session.cwd)
-              .then((result) => {
-                if (result.retainedUnknown)
-                  console.warn(
-                    "Deleted session legacy or unreferenced file history retained; ownership is not proven.",
-                  );
-              })
-              .catch((error) => console.warn("Deleted session file history retained:", error));
+            retireFiles = async () => {
+              await retireDeletedSessionVisuals(
+                dependencies.engine.store,
+                dirname(dependencies.engine.store.attachmentDir),
+                deletedVisualIds,
+              ).catch((error) => console.warn("Deleted session visual files retained:", error));
+              await dependencies.handoffHistory
+                .retireSession(sessionId)
+                .catch((error) => console.warn("Deleted session handoff history retained:", error));
+              await dependencies.engine.checkpoints
+                .retireDeletedSessionHistory(sessionId, current.session.cwd)
+                .then((result) => {
+                  if (result.retainedUnknown)
+                    console.warn(
+                      "Deleted session legacy or unreferenced file history retained; ownership is not proven.",
+                    );
+                })
+                .catch((error) => console.warn("Deleted session file history retained:", error));
+            };
             return { deleted: true };
           },
           admittedDelete,
@@ -510,30 +521,36 @@ export async function handleSessionsRpc(
         sessionDeleted = true;
         break;
       } finally {
-        await release?.();
-        if (
-          sessionDeleted &&
-          managedSession &&
-          managedSession.owner.kind === "session" &&
-          managedSession.owner.id === sessionId &&
-          managedSession.directoryState === "present"
-        ) {
-          void dependencies.managed
-            .get(managedSession.id)
-            .then(async (latest) => {
-              if (
-                latest.directoryState === "present" &&
-                (latest.state === "idle" || latest.state === "finished")
-              ) {
-                await dependencies.managed.registry.close({
-                  workspaceId: latest.id,
-                  expectedRevision: latest.revision,
-                  idempotencyKey: `session-delete-close:${sessionId}:${latest.revision}`,
-                });
-              } else if (latest.directoryState === "present" && latest.state === "merged") {
-                await dependencies.managed.retention.onLifecycle(latest.id);
-              }
-            })
+        if (!sessionDeleted) await release?.();
+        else {
+          // The conversation is gone for good, so the reply does not wait for its files: a busy Git
+          // pool or disk can hold them longer than a client keeps the request open.
+          const finish = async () => {
+            await retireFiles();
+            // Only now may the checkout the cleanup read be closed.
+            await release?.();
+            if (
+              managedSession?.owner.kind !== "session" ||
+              managedSession.owner.id !== sessionId ||
+              managedSession.directoryState !== "present"
+            )
+              return;
+            const latest = await dependencies.managed.get(managedSession.id);
+            if (
+              latest.directoryState === "present" &&
+              (latest.state === "idle" || latest.state === "finished")
+            ) {
+              await dependencies.managed.registry.close({
+                workspaceId: latest.id,
+                expectedRevision: latest.revision,
+                idempotencyKey: `session-delete-close:${sessionId}:${latest.revision}`,
+              });
+            } else if (latest.directoryState === "present" && latest.state === "merged") {
+              await dependencies.managed.retention.onLifecycle(latest.id);
+            }
+          };
+          void dependencies.engine.store.db
+            .outsideScope(finish)
             .catch((error) => console.warn("Deleted session managed workspace retained:", error));
         }
       }

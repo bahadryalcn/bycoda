@@ -210,7 +210,11 @@ describe("user turn layout", () => {
     expect(userActionsStart).toBeGreaterThan(-1);
     expect(assistantActionsStart).toBeGreaterThan(userActionsStart);
 
-    const userActionsSlice = markup.slice(userActionsStart, assistantActionsStart);
+    // The reply after the user's row opens with the fold line, whose mark is a row-size logo.
+    const userActionsSlice = markup.slice(
+      userActionsStart,
+      markup.indexOf("data-transcript-reply", userActionsStart),
+    );
     expect(userActionsSlice).not.toContain("icon-md");
     expect(userActionsSlice.match(/data-button-size="sm"/g)?.length).toBeGreaterThanOrEqual(3);
 

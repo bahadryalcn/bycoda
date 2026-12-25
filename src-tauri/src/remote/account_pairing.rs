@@ -5,17 +5,10 @@ use super::*;
 use crate::remote_routes::{self, PairedEndpoint};
 
 const MAX_BODY_BYTES: u64 = 4096;
-const MAX_ACCOUNT_ROUTES: usize = 4;
+
 const MAX_DIRECT_ROUTES: usize = 6;
 const IDENTITY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(6);
 const REDEEM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
-
-/// `https` origins from the account, or an `http` loopback origin. Never any other plain HTTP.
-fn route_origin(route: &str) -> Option<String> {
-    let origin = endpoint(route).ok()?;
-    validate_route_pin(&origin, None).ok()?;
-    Some(origin)
-}
 
 fn direct_origins(routes: &[String], ca_pin: Option<&str>) -> Result<Vec<PairedEndpoint>, String> {
     if routes.is_empty() || routes.len() > MAX_DIRECT_ROUTES {
@@ -37,7 +30,7 @@ fn direct_origins(routes: &[String], ca_pin: Option<&str>) -> Result<Vec<PairedE
             origins.push(route);
         }
     }
-    origins.sort_by_key(|route| remote_routes::route_rank(&route.endpoint));
+    remote_routes::sort_origins(&mut origins, |route| &route.endpoint);
     Ok(origins)
 }
 
@@ -69,6 +62,7 @@ fn verify_identity(
         ),
         None => host_proof::verify(origin, environment_id, ticket, "pairing", IDENTITY_TIMEOUT),
     }
+    .map_err(String::from)
 }
 
 fn redeem_body(
@@ -108,6 +102,23 @@ fn redeemed_token(reply: &Value, environment_id: &str) -> Result<String, String>
         .ok_or_else(|| "Pairing was refused".into())
 }
 
+/// The Host's own reason for refusing, on one bounded line. It is written for the
+/// person pairing: which code or link was wrong, or that it has expired.
+fn refusal(body: &[u8]) -> String {
+    let reason: String = serde_json::from_slice::<Value>(body)
+        .ok()
+        .and_then(|reply| Some(reply.get("error")?.as_str()?.to_owned()))
+        .unwrap_or_default()
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(300)
+        .collect();
+    match reason.trim() {
+        "" => "This computer refused the pairing. Try again.".into(),
+        reason => format!("This computer refused the pairing: {reason}"),
+    }
+}
+
 fn redeem(
     route: &PairedEndpoint,
     environment_id: &str,
@@ -131,7 +142,20 @@ fn redeem(
             )
             .to_string(),
         )
-        .map_err(|_| "This computer refused the pairing. Try again.")?;
+        .map_err(|error| match error {
+            ureq::Error::Status(_, response) => {
+                let mut body = Vec::new();
+                let _ = response
+                    .into_reader()
+                    .take(MAX_BODY_BYTES)
+                    .read_to_end(&mut body);
+                refusal(&body)
+            }
+            // The one-time ticket may have been used, so it is not sent again.
+            ureq::Error::Transport(_) => {
+                "The connection ended before this computer answered the pairing. Create a new code or link there and try again.".into()
+            }
+        })?;
     let reply: Value = serde_json::from_reader(response.into_reader().take(MAX_BODY_BYTES))
         .map_err(|_| "Invalid pairing response")?;
     redeemed_token(&reply, environment_id)
@@ -155,41 +179,9 @@ fn earlier_seed(
         .find_map(proof_binding::replaceable_seed))
 }
 
-/// Verifies the Host on the first reachable route, redeems the ticket there and saves the
-/// machine. Another route that proves the same identity is learned as a tunnel alternative.
-#[tauri::command]
-pub async fn remote_pair_account(
-    app: AppHandle,
-    name: String,
-    environment_id: String,
-    routes: Vec<String>,
-    ticket: String,
-    claim_id: String,
-    device_name: String,
-) -> Result<Machine, String> {
-    if routes.is_empty() || routes.len() > MAX_ACCOUNT_ROUTES {
-        return Err("This computer has no published address".into());
-    }
-    let origins = routes
-        .iter()
-        .filter_map(|route| route_origin(route))
-        .map(|endpoint| PairedEndpoint {
-            endpoint,
-            ca_pin: None,
-        })
-        .collect();
-    let request = PairingRequest {
-        name,
-        environment_id,
-        origins,
-        ticket,
-        claim_id,
-        device_name,
-        mode: ConnectMode::Existing,
-    };
-    crate::harness::run_blocking("remote_pair_account", move || pair(app, request)).await
-}
-
+/// The one way to redeem a pairing ticket. Verifies the Host on the first reachable route,
+/// redeems the ticket there and saves the machine; its other routes are learned. A computer
+/// already saved over SSH keeps SSH and gains these routes.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn remote_pair_connect(
@@ -211,7 +203,7 @@ pub async fn remote_pair_connect(
         ticket,
         claim_id,
         device_name,
-        mode: ConnectMode::Direct(ca_pin),
+        ca_pin,
     };
     crate::harness::run_blocking("remote_pair_connect", move || pair(app, request)).await
 }
@@ -223,7 +215,7 @@ struct PairingRequest {
     ticket: String,
     claim_id: String,
     device_name: String,
-    mode: ConnectMode,
+    ca_pin: Option<String>,
 }
 
 fn pair(app: AppHandle, request: PairingRequest) -> Result<Machine, String> {
@@ -234,7 +226,7 @@ fn pair(app: AppHandle, request: PairingRequest) -> Result<Machine, String> {
         ticket,
         claim_id,
         device_name,
-        mode,
+        ca_pin,
     } = request;
     let mut last = "Could not reach this computer on its published address".to_string();
     for (index, route) in origins.iter().enumerate() {
@@ -265,26 +257,10 @@ fn pair(app: AppHandle, request: PairingRequest) -> Result<Machine, String> {
             name,
             route.clone(),
             token.clone(),
-            mode.clone(),
+            ConnectMode::Direct(ca_pin.clone()),
             Some(key),
         )?;
-        if let ConnectMode::Direct(ca_pin) = mode {
-            learn_direct_routes(&app, &machine, &token, &origins, index, ca_pin.as_deref())?;
-        } else {
-            for other in origins.iter().skip(index + 1) {
-                if remote_routes::verify_account_endpoint(
-                    &other.endpoint,
-                    &environment_id,
-                    &token,
-                    remote_routes::IDENTITY_BUDGET,
-                )
-                .is_ok()
-                {
-                    remote_routes::learn_account_endpoint(&environment_id, other.endpoint.clone());
-                    break;
-                }
-            }
-        }
+        learn_direct_routes(&app, &machine, &token, &origins, index, ca_pin.as_deref())?;
         return Ok(machine);
     }
     Err(last)
@@ -299,30 +275,30 @@ fn learn_direct_routes(
     ca_pin: Option<&str>,
 ) -> Result<(), String> {
     let environment_id = &machine.environment_id;
-    let alternatives = std::thread::scope(|scope| {
+    let answered: Vec<bool> = std::thread::scope(|scope| {
         let probes: Vec<_> = origins
             .iter()
             .enumerate()
-            .filter(|(index, _)| *index != selected)
-            .map(|(_, route)| {
+            .map(|(index, route)| {
                 scope.spawn(move || {
-                    remote_routes::verify_account_endpoint_with_pin(
-                        &route.endpoint,
-                        environment_id,
-                        token,
-                        remote_routes::IDENTITY_BUDGET,
-                        route.ca_pin.as_deref(),
-                    )
-                    .is_ok()
-                    .then(|| route.endpoint.clone())
+                    index == selected
+                        || remote_routes::verify_account_endpoint_with_pin(
+                            &route.endpoint,
+                            environment_id,
+                            token,
+                            remote_routes::IDENTITY_BUDGET,
+                            route.ca_pin.as_deref(),
+                        )
+                        .is_ok()
                 })
             })
             .collect();
         probes
             .into_iter()
-            .filter_map(|probe| probe.join().ok().flatten())
+            .map(|probe| probe.join().unwrap_or(false))
             .collect()
     });
+    let learned = learned_routes(origins, &answered, selected, machine.ssh.is_some());
     let state = app.state::<RemoteConnections>();
     let _guard = state
         .store
@@ -333,13 +309,61 @@ fn learn_direct_routes(
             && &saved.environment_id == environment_id
             && saved.token == token
             && saved.endpoint == machine.endpoint
-            && saved.tls_ca_pin.as_deref() == ca_pin
+            && (ca_pin.is_none() || saved.tls_ca_pin.as_deref() == ca_pin)
     }) {
         return Err("Connection changed during direct route discovery".into());
     }
-    remote_routes::replace_paired_endpoints(environment_id, alternatives);
-    remote_routes::note_account_route(environment_id, None);
+    remote_routes::merge_paired_endpoints(environment_id, &learned.endpoints, false);
+    if let Some(tunnel) = learned.tunnel {
+        remote_routes::learn_account_endpoint(environment_id, tunnel);
+    }
+    remote_routes::note_account_route(environment_id, learned.in_use.as_deref());
     Ok(())
+}
+
+#[derive(Debug, PartialEq)]
+struct LearnedRoutes {
+    endpoints: Vec<remote_routes::FoundEndpoint>,
+    /// A Quick Tunnel: short-lived, so it is kept as a hint that is dropped once it fails.
+    tunnel: Option<String>,
+    /// The route the pairing used, when the machine's own record does not name it.
+    in_use: Option<String>,
+}
+
+/// What a pairing teaches beside the saved address. An SSH machine's saved address is its SSH
+/// one, so the route the pairing used is learned too. A private address that did not answer is
+/// kept unproven: it is the Host's home address while this computer is away, or the reverse.
+fn learned_routes(
+    origins: &[PairedEndpoint],
+    answered: &[bool],
+    selected: usize,
+    over_ssh: bool,
+) -> LearnedRoutes {
+    let mut learned = LearnedRoutes {
+        endpoints: Vec::new(),
+        tunnel: None,
+        in_use: None,
+    };
+    for (index, (route, answered)) in origins.iter().zip(answered).enumerate() {
+        // Plain HTTP is this computer's own loopback: nothing to come back to later.
+        if (index == selected && !over_ssh) || !route.endpoint.starts_with("https://") {
+            continue;
+        }
+        if index == selected {
+            learned.in_use = Some(route.endpoint.clone());
+        }
+        if remote_routes::account_tunnel(&route.endpoint).is_some() {
+            if *answered && learned.tunnel.is_none() {
+                learned.tunnel = Some(route.endpoint.clone());
+            }
+        } else if *answered || route.ca_pin.is_some() {
+            learned.endpoints.push(remote_routes::FoundEndpoint {
+                endpoint: route.endpoint.clone(),
+                proven: *answered,
+            });
+        }
+    }
+    learned
 }
 
 #[cfg(test)]
@@ -393,12 +417,67 @@ mod tests {
     }
 
     #[test]
-    fn routes_must_be_https_or_loopback() {
-        assert!(route_origin("https://box.tailnet.ts.net").is_some());
-        assert!(route_origin("http://127.0.0.1:8787").is_some());
-        assert!(route_origin("http://192.168.1.4:8787").is_none());
-        assert!(route_origin("http://box.example").is_none());
-        assert!(route_origin("https://user:pw@box.example").is_none());
+    fn a_pairing_teaches_an_ssh_machine_the_route_it_used() {
+        let pin = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+        let origins = direct_origins(
+            &[
+                "https://192.168.1.10:3778".to_owned(),
+                "https://100.64.1.2:3778".to_owned(),
+                "https://gone.example".to_owned(),
+                "https://a-b.trycloudflare.com".to_owned(),
+            ],
+            Some(pin),
+        )
+        .unwrap();
+        // Away from home: Tailscale answered, the home address and one name did not.
+        let answered = [false, true, false, true];
+        let over_ssh = learned_routes(&origins, &answered, 1, true);
+        let endpoints = |learned: &LearnedRoutes| {
+            learned
+                .endpoints
+                .iter()
+                .map(|found| (found.endpoint.clone(), found.proven))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            endpoints(&over_ssh),
+            [
+                ("https://192.168.1.10:3778".to_owned(), false),
+                ("https://100.64.1.2:3778".to_owned(), true)
+            ]
+        );
+        assert_eq!(over_ssh.in_use.as_deref(), Some("https://100.64.1.2:3778"));
+        assert_eq!(
+            over_ssh.tunnel.as_deref(),
+            Some("https://a-b.trycloudflare.com")
+        );
+        // Without SSH the used route is the saved address itself.
+        let direct = learned_routes(&origins, &answered, 1, false);
+        assert_eq!(
+            endpoints(&direct),
+            [("https://192.168.1.10:3778".to_owned(), false)]
+        );
+        assert_eq!(direct.in_use, None);
+    }
+
+    #[test]
+    fn a_refusal_keeps_the_hosts_reason_on_one_bounded_line() {
+        assert_eq!(
+            refusal(br#"{"error":"This pairing code has expired."}"#),
+            "This computer refused the pairing: This pairing code has expired."
+        );
+        assert_eq!(
+            refusal(b"{\"error\":\"one\\ntwo\"}"),
+            "This computer refused the pairing: one two"
+        );
+        for body in [&b"<html>"[..], b"{}", br#"{"error":" "}"#, b""] {
+            assert_eq!(
+                refusal(body),
+                "This computer refused the pairing. Try again."
+            );
+        }
+        let long = json!({ "error": "x".repeat(4000) }).to_string();
+        assert!(refusal(long.as_bytes()).len() < 400);
     }
 
     #[test]

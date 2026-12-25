@@ -101,6 +101,42 @@ it("shows a failed takeover instead of swallowing it", async () => {
   expect(container.textContent).toContain("The queue could not be taken over. Try again.");
 });
 
+it("keeps a refusal that ends by itself quiet until the owner presses Enter", async () => {
+  const onSubmit = vi.fn(() => true);
+  const refusal = "Loading conversation…";
+  const props = {
+    queuedMessages: [],
+    initialDraft: "typed while it loads",
+    onSubmit: onSubmit as never,
+    sendBlockedReason: refusal,
+    sendRefusedReason: refusal,
+  };
+  const notice = () =>
+    [...container.querySelectorAll<HTMLElement>('[role="status"]')].find(
+      (entry) => entry.textContent === refusal,
+    );
+  await renderQueue({ ...props, sendWaiting: true });
+  expect(notice()).toBeUndefined();
+  expect(container.querySelector('[aria-label="Send"]')?.getAttribute("aria-disabled")).toBe(
+    "true",
+  );
+
+  await act(async () => {
+    container
+      .querySelector("textarea")!
+      .dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(notice()?.dataset.tone).toBe("muted");
+
+  // The wait ended and a real problem took its place: that one is a warning at once.
+  await renderQueue(props);
+  expect(notice()?.dataset.tone).toBe("warning");
+  // The next wait starts quiet again.
+  await renderQueue({ ...props, sendWaiting: true });
+  expect(notice()).toBeUndefined();
+});
+
 it("offers nothing extra when no other window holds the queue", async () => {
   await renderQueue({});
   expect(container.querySelector("[data-queue-held-elsewhere]")).toBeNull();

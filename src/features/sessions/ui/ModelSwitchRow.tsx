@@ -130,7 +130,7 @@ function SwitchState({
       <span
         className={`flex min-w-0 items-center gap-1.5 ${current ? "shrink-0" : "shrink opacity-70"}`}
       >
-        <HarnessIcon harness={state.harness} className="icon-sm shrink-0" />
+        <HarnessIcon harness={state.harness} />
         <Text
           size="inherit"
           tone="inherit"

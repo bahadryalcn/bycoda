@@ -26,9 +26,10 @@ Any JSX under `src/app` or `src/features`, and any change in `src/shared/ui/`. F
 - Dialogs: `Modal`/`Sheet` pad their body; `padding="none"` only for full-bleed content (padded lists, editors, previews, master–detail panes).
 - Forms: `Select` shows its label like `TextField`; `hideLabel` only in toolbars and compact filters, where an associated group label or accessible name identifies the control.
 - `SegmentedControl` owns short exclusive choices; `EffortScale` owns the effort and subagent ceiling capsule.
-- Raw tags in the catalog's Replaces column (`details`, `label`, `table`, `role=tab`, …) and deprecated components are banned outside `src/shared/ui`.
+- Raw tags in the catalog's Replaces column (`details`, `label`, …) and deprecated components are banned outside `src/shared/ui`.
 - Actions use `Button` (or ActionHost inline actions); no screen-specific button styling.
 - Unseen motion stops: `src/shared/lib/observeVisible.ts`.
+- Provider logos: `HarnessIcon`/`ProviderMark` roles only.
 - Semantic tokens only; no literal colors, font sizes, radii or z-index; preserve density settings.
 - One overlay stack: Popover, Modal, Sheet, Tooltip and the menus; no own focus trap or Escape handler.
 - One fact, one owner: render each message once (field, row, form footer, pane banner or one toast), never again in a tooltip or `disabledReason`. `disabledReason` only for a non-obvious cause with no visible explanation.
@@ -46,7 +47,7 @@ Any JSX under `src/app` or `src/features`, and any change in `src/shared/ui/`. F
 - `pnpm check:ui-catalog`: every shared component has metadata and the generated catalog is current.
 - `pnpm check:ui-drift`: raw tags, deprecated imports, double Modal padding, token drift and appearance ownership (ratchet).
 - `pnpm check:ui-vocabulary`: shared vocabulary totals may only fall (`--report`).
-- Visual acceptance: `node scripts/checks/ui-acceptance-matrix.mjs --list` and `--out temp/verification/<id>/matrix` capture every archetype in light and dark at 1280 and 800 px (see `docs/reference/testing.md`).
+- Visual acceptance: `node scripts/checks/ui-acceptance-matrix.mjs --list` and `--out temp/verification/<id>/matrix` capture every archetype in light and dark at 1280 and 800 px.
 - Focused tests cover the changed component and representative consumers.
 
 ## References

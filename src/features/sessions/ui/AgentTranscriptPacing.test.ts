@@ -129,6 +129,43 @@ it("shows saved and newly reopened output immediately", () => {
   expect(response()?.textContent).toBe("Output received while hidden.");
 });
 
+const stepsSummary = () =>
+  container.querySelector<HTMLElement>(
+    'summary[aria-label^="Show the steps for"], summary[aria-label^="Hide the steps for"]',
+  )!;
+
+it("keeps a live group folded until the reader opens it", () => {
+  const head: Block[] = [
+    { id: "user", role: "user", text: "Review the diff" },
+    { id: "intro", role: "assistant", text: "Checking the repo first." },
+  ];
+  render([...head, tool("first"), tool("second")]);
+  expect(stepsSummary().getAttribute("aria-label")).toMatch(/^Show the steps for/);
+  expect(stages()).toEqual([]);
+  act(() => stepsSummary().click());
+  render([...head, tool("first"), tool("second"), tool("third")]);
+  expect(stages()).toHaveLength(3);
+});
+
+it("keeps output the reader opened in view when the next call starts", () => {
+  const head: Block[] = [
+    { id: "user", role: "user", text: "Review the diff" },
+    { id: "intro", role: "assistant", text: "Checking the repo first." },
+  ];
+  const first = tool("first");
+  const read: Block = { ...first, tool: { ...first.tool, detail: "output being read" } };
+  render([...head, read]);
+  act(() =>
+    container.querySelector<HTMLElement>('summary[aria-label^="Show output for"]')!.click(),
+  );
+  expect(container.textContent).toContain("output being read");
+  render([...head, read, tool("second")]);
+  expect(stepsSummary().getAttribute("aria-label")).toMatch(/^Hide the steps for/);
+  expect(container.querySelector("[data-tool-inspection]")?.textContent).toContain(
+    "output being read",
+  );
+});
+
 it("paces a burst of tool calls so each enters after the one before it", () => {
   const head: Block[] = [
     { id: "user", role: "user", text: "Review the diff" },
@@ -136,16 +173,10 @@ it("paces a burst of tool calls so each enters after the one before it", () => {
     tool("first"),
   ];
   const burst = [tool("second"), tool("third"), tool("fourth")];
-  render(head);
-  // A second call makes the live group; it starts open so calls pace in as they arrive.
+  // A second call makes the live group; once it is opened, calls pace in as they arrive.
   render([...head, tool("opened")]);
-  expect(stages()).toEqual(["settled", "entering"]);
-  const openedChild = container.querySelectorAll<HTMLElement>(".zen-phase-step")[1]!
-    .firstElementChild as HTMLElement;
-  const openedEnd = new Event("animationend", { bubbles: true });
-  Object.defineProperty(openedEnd, "animationName", { value: "zen-step-in" });
-  act(() => openedChild.dispatchEvent(openedEnd));
-  act(() => vi.advanceTimersByTime(600));
+  act(() => stepsSummary().click());
+  expect(stages()).toEqual(["settled", "settled"]);
   render([...head, tool("opened"), ...burst]);
 
   // What was already settled stays settled; the new burst queues.
@@ -170,10 +201,7 @@ it("settles entering steps on zen-step-in, and collapsing then reopening does no
   ];
   const burst = [tool("second"), tool("third")];
   render([...head, tool("opened")]);
-  const summary = () =>
-    container.querySelector<HTMLElement>(
-      'summary[aria-label^="Show the steps for"], summary[aria-label^="Hide the steps for"]',
-    )!;
+  act(() => stepsSummary().click());
   render([...head, tool("opened"), ...burst]);
   expect(stages()).toEqual(["settled", "settled", "entering", "waiting"]);
 
@@ -191,9 +219,9 @@ it("settles entering steps on zen-step-in, and collapsing then reopening does no
   expect(stages()).toEqual(["settled", "settled", "settled", "waiting"]);
 
   // Collapsing cancels pending waits and reopening shows already-seen steps as settled.
-  act(() => summary().click());
+  act(() => stepsSummary().click());
   expect(stages()).toEqual([]);
   act(() => vi.advanceTimersByTime(1_000));
-  act(() => summary().click());
+  act(() => stepsSummary().click());
   expect(stages()).toEqual(["settled", "settled", "settled", "settled"]);
 });

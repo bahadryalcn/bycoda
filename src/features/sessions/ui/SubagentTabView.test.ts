@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -184,7 +182,7 @@ describe("SubagentTabView", () => {
     expect(container.textContent).toContain("This subagent is no longer in the session.");
   });
 
-  it("arranges status + actions on Row 1 and model + steps on Row 2 when the subagent pane is narrow", () => {
+  it("puts the run's state beside its actions and names a run without a model by its provider", () => {
     const running = {
       ...subagentBlock("b-run", "Mobil: oxlint", "in_progress"),
       agentRun: {
@@ -222,12 +220,8 @@ describe("SubagentTabView", () => {
     const state = header?.querySelector("[data-subagent-state]");
     expect(state).not.toBeNull();
     expect(state?.querySelector("[data-subagent-header-actions]")).not.toBeNull();
-    expect(state?.querySelector("[data-subagent-row-break]")).not.toBeNull();
-    expect(state?.querySelector("[data-subagent-steps]")).not.toBeNull();
-
-    const css = readFileSync(resolve(__dirname, "SubagentTabView.module.css"), "utf8");
-    expect(css).toMatch(/container-name:\s*pane-header\s+subagent-tab-header/);
-    expect(css).toMatch(/@container\s+subagent-tab-header\s*\(inline-size\s*<\s*36rem\)/);
+    expect(state?.querySelector("[data-subagent-model]")?.textContent).toBe("Grok Build");
+    expect(state?.querySelector("[data-subagent-steps]")?.textContent).toContain("1 step");
   });
 });
 

@@ -108,7 +108,7 @@ function passing(full = true, eventName = "push", ref = "") {
 const routineHost = [
   ...[1, 2, 3, 4].map((n) => `ubuntu-latest-${n}-of-4`),
   "macos-15-1-of-1",
-  ...[1, 2, 3].map((n) => `windows-latest-${n}-of-3`),
+  ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `windows-latest-${n}-of-8`),
 ];
 const fullHost = [
   ...[1, 2, 3, 4].map((n) => `ubuntu-latest-${n}-of-4`),
@@ -198,7 +198,7 @@ test("the workflow builds Host and Browser matrices from the rows whose evidence
       isFull,
       `webkit for ${eventName}:${ref}`,
     );
-    assert.equal(bRows.filter((row) => row.project === "chromium").length, 8);
+    assert.equal(bRows.filter((row) => row.project === "chromium").length, 14);
   }
   const root = mkdtempSync(path.join(tmpdir(), "bycoda-ci-host-matrix-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -491,7 +491,7 @@ test("browser receipts reject wrong source, failed runs and stale fixture eviden
 test("main/manual require every expected browser partition; PR skips are explicit and event-bound", () => {
   const pushMain = passing(true, "push", "refs/heads/main");
   pushMain.evidence = pushMain.evidence.filter(
-    (entry) => !(entry.job === "browser-full" && entry.variant === "chromium-8-of-8"),
+    (entry) => !(entry.job === "browser-full" && entry.variant === "chromium-14-of-14"),
   );
   assert.equal(evaluateResults(pushMain).success, false);
   const manual = passing(true, "workflow_dispatch");

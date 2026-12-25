@@ -168,7 +168,7 @@ describe("saveRepeatProgram media and link", () => {
     text: "Tip",
     accountIds: ["x1"],
     factIds: ["f1"],
-    repeat: { enabled: true, minMinutes: 60, maxMinutes: 120, totalPosts: 5 },
+    repeat: { every: "custom" as const, minMinutes: 60, maxMinutes: 120, totalPosts: 5 },
     startsAt: 1000,
     language: "en",
   };

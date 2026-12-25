@@ -168,6 +168,13 @@ it("routes a Host notification without replacing the current project selection",
   expect(panel("accounts")?.hidden).toBe(false);
 });
 
+it("opens a post from a notification in all projects, whichever project is selected", () => {
+  render({ projectId: "brand" });
+  act(() => requestSocialScreen("content", { campaignId: "c1", at: 5 }, "m1"));
+  expect(selectWorkspace).toHaveBeenCalledWith({ machineId: "m1" });
+  expect(panel("content")?.hidden).toBe(false);
+});
+
 it("shows the sections in order", () => {
   render();
   expect(navButtons().map((button) => button.textContent?.trim())).toEqual([
@@ -176,7 +183,7 @@ it("shows the sections in order", () => {
     "Inbox",
     "Analytics",
     "Audience",
-    "Google AI",
+    "Studio",
     "Live streaming",
     "Accounts & Settings",
   ]);
@@ -284,7 +291,7 @@ it("warns when the Host is offline and offers a retry", () => {
   render({ shell: { hostOnline: false, unreachable: false, aiStopped: false }, loaded: true });
   expect(element.textContent).toContain("Scheduling is offline");
   expect(element.textContent).not.toContain("AI active");
-  expect(buttonWithText("Host offline")?.disabled).toBe(true);
+  expect(buttonWithText("Host offline")?.getAttribute("aria-disabled")).toBe("true");
   act(() => buttonWithText("Try again")?.click());
   expect(retry).toHaveBeenCalledTimes(1);
 });
@@ -301,10 +308,11 @@ it("shows the connection error with a retry when no Host is available", () => {
   expect(retry).toHaveBeenCalledTimes(1);
 });
 
-it("disables the AI status with its reason when no Host client exists", () => {
+it("blocks the AI status and says why when no Host client exists", () => {
   render({ machineId: "", client: null });
-  expect(buttonWithText("AI active")?.disabled).toBe(true);
-  expect(element.textContent).toContain("Connect a bycoda Host first.");
+  const status = buttonWithText("AI active");
+  expect(status?.getAttribute("aria-disabled")).toBe("true");
+  expect(status?.getAttribute("aria-description")).toBe("Connect a bycoda Host first.");
 });
 
 it("hands the app header the rail state and the close action", () => {

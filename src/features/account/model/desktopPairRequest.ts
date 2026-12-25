@@ -9,6 +9,8 @@ import { pairAad } from "./phoneConnectInbox";
 
 /** How often the requesting desktop asks whether the other computer answered. */
 export const DESKTOP_PAIR_POLL_MS = 2_000;
+/** How long the service keeps a request. */
+const DESKTOP_PAIR_LIFETIME_MS = 120_000;
 
 export type DesktopPairTarget = { deviceId: string; environmentId: string };
 
@@ -67,6 +69,10 @@ export async function requestDesktopPair(
     throw error;
   }
   const { id } = created;
+  const now = deps.now ?? Date.now;
+  // The service ends the request; this only stops polling when it cannot be asked. Its time is on
+  // the service's clock, so a clock that runs ahead here still waits the whole lifetime.
+  const stopAt = Math.max(Date.parse(created.expiresAt), now() + DESKTOP_PAIR_LIFETIME_MS) + 5_000;
   let cancelled = deps.signal?.aborted ?? false;
   let wake: (() => void) | undefined;
   const cancel = () => {
@@ -101,8 +107,7 @@ export async function requestDesktopPair(
       if (status.state === "denied" || status.state === "expired") return { state: status.state };
       // "delivered" means a ticket was taken elsewhere: it cannot be read again.
       if (status.state === "delivered") return { state: "expired" };
-      if (Date.parse(created.expiresAt) + 5_000 <= (deps.now ?? Date.now)())
-        return { state: "expired" };
+      if (stopAt <= now()) return { state: "expired" };
       await sleep();
     }
   }

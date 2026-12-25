@@ -4,7 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { copyText } from "../../../platform/tauri/clipboard";
 import { PhonePairingFlow } from "./PhonePairingFlow";
-import type { PhonePairingState } from "../model/phonePairingTypes";
+import type { MobileAccessStatus } from "../../../integrations/mobile-access";
+import type { PhonePairingFlowProps, PhonePairingState } from "../model/phonePairingTypes";
 import type { RemoteMachine } from "../model/protocol";
 
 vi.mock("../../../platform/tauri/clipboard", () => ({ copyText: vi.fn(async () => undefined) }));
@@ -30,34 +31,97 @@ const machine: RemoteMachine = {
   environmentId: "env",
   endpoint: "http://127.0.0.1:3774",
 };
+const lan: MobileAccessStatus = { state: "ready", mode: "lan", endpoint: "http://192.168.1.5:1" };
+const tailscale: MobileAccessStatus = {
+  state: "ready",
+  mode: "tailscale",
+  endpoint: "http://100.64.1.5:1",
+};
+const onShowCode = vi.fn();
+const onRefresh = vi.fn();
+const noop = () => undefined;
+const render = (state: PhonePairingState) =>
+  act(async () =>
+    root.render(
+      createElement(PhonePairingFlow, {
+        machines: [machine],
+        state: state as PhonePairingFlowProps["state"],
+        onSelect: noop,
+        onClose: noop,
+        onRefresh,
+        onShowCode,
+      }),
+    ),
+  );
+const button = (label: string) =>
+  [...container.querySelectorAll("button")].find((entry) => entry.textContent?.includes(label));
+
+it("offers one action before the code, with no network to choose", async () => {
+  await render({
+    stage: "access",
+    machine,
+    access: { lan: { state: "setup-required" }, tailscale: { state: "unavailable" } },
+  });
+  expect(container.querySelectorAll("button")).toHaveLength(1);
+  expect(container.textContent).not.toMatch(/Tailscale|Public|Local network/);
+  await act(async () => button("Show QR code")!.click());
+  expect(onShowCode).toHaveBeenCalledExactlyOnceWith();
+});
+
+it("says why no code can be shown and offers the one next step", async () => {
+  await render({
+    stage: "access",
+    machine,
+    access: { lan: { state: "unavailable", addresses: [] }, tailscale: { state: "unavailable" } },
+  });
+  expect(container.textContent).toContain("Connect it to Wi-Fi, then check again.");
+  expect(button("Show QR code")).toBeUndefined();
+  await act(async () => button("Check again")!.click());
+  expect(onRefresh).toHaveBeenCalledOnce();
+
+  onShowCode.mockClear();
+  await render({
+    stage: "access",
+    machine,
+    access: {
+      lan: { state: "unavailable", reason: "The port is taken.", addresses: ["10.0.0.4"] },
+    },
+  });
+  expect(container.textContent).toContain("The port is taken.");
+  await act(async () => button("Try again")!.click());
+  expect(onShowCode).toHaveBeenCalledExactlyOnceWith("10.0.0.4");
+});
+
+it("says where the code works and the one thing that widens it", async () => {
+  const session = { pairingId: "p1", code: {}, endsAt: 0 };
+  const shown = (access: object) =>
+    render({
+      stage: "qr",
+      machine,
+      access,
+      session,
+      remainingSeconds: 90,
+    } as unknown as PhonePairingState);
+  await shown({ lan, tailscale });
+  expect(container.textContent).toContain("Works at home and away");
+  expect(button("Get Tailscale")).toBeUndefined();
+  await shown({ lan, tailscale: { state: "unavailable", addresses: [] } });
+  expect(container.textContent).toContain("Works at home only");
+  expect(button("Get Tailscale")).toBeDefined();
+  await shown({ tailscale });
+  expect(container.textContent).toContain("Turn on Tailscale on your phone first.");
+});
 
 it("copies the same pairing code the QR shows, for the phone's Paste pairing code", async () => {
   const code = { v: 1, url: "http://192.168.1.5:61882", pairingId: "p1", secret: "s" };
   const state = {
     stage: "qr",
     machine,
-    access: { state: "ready" },
+    access: { lan },
     session: { pairingId: "p1", code },
     remainingSeconds: 90,
   } as unknown as PhonePairingState;
-  const noop = () => undefined;
-  await act(async () =>
-    root.render(
-      createElement(PhonePairingFlow, {
-        variant: "dialog",
-        machines: [machine],
-        state,
-        onSelect: noop,
-        onMode: noop,
-        onClose: noop,
-        onRefresh: noop,
-        onEnable: noop,
-        onDisable: noop,
-        onCreate: noop,
-        onRegenerate: noop,
-      } as unknown as Parameters<typeof PhonePairingFlow>[0]),
-    ),
-  );
+  await render(state);
   expect(container.textContent).toContain("choose Paste pairing code");
   const copy = [...container.querySelectorAll("button")].find((button) =>
     button.textContent?.includes("Copy code"),
@@ -67,7 +131,7 @@ it("copies the same pairing code the QR shows, for the phone's Paste pairing cod
   expect(container.textContent).toContain("Code copied");
 });
 
-it("shows the dual-route indicator when LAN and Tailscale routes are both present and exports the QR as PNG", async () => {
+it("exports the QR as PNG", async () => {
   const code = {
     kind: "bycoda.mobile-pairing",
     version: 1,
@@ -82,29 +146,11 @@ it("shows the dual-route indicator when LAN and Tailscale routes are both presen
   const state = {
     stage: "qr",
     machine,
-    access: { state: "ready" },
+    access: { lan, tailscale },
     session: { pairingId: "p1", code },
     remainingSeconds: 90,
   } as unknown as PhonePairingState;
-  const noop = () => undefined;
-  await act(async () =>
-    root.render(
-      createElement(PhonePairingFlow, {
-        variant: "dialog",
-        machines: [machine],
-        state,
-        onSelect: noop,
-        onMode: noop,
-        onClose: noop,
-        onRefresh: noop,
-        onEnable: noop,
-        onDisable: noop,
-        onCreate: noop,
-        onRegenerate: noop,
-      } as unknown as Parameters<typeof PhonePairingFlow>[0]),
-    ),
-  );
-  expect(container.textContent).toContain("Includes local network and Tailscale");
+  await render(state);
 
   const fillRect = vi.fn();
   const drawImage = vi.fn();

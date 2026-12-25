@@ -11,7 +11,7 @@
 use super::email::previews;
 use super::store::{valid_id, write_atomic, Store, STORE_LOCK};
 use super::types::{
-    now_ms, Account, Attachment, EmailContent, Message, MessagePage, Provider, Thread,
+    now_ms, Account, Attachment, EmailContent, Message, MessagePage, Provider, Thread, ThreadTarget,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use ring::{
@@ -644,6 +644,36 @@ pub(crate) fn save_threads(store: &Store, account: &Account, fence: Fence, threa
     save(store, account, fence, LIST_FILE, &record);
 }
 
+/// Applies an owner's change to the saved list, so that a read that falls back to it does not
+/// bring the old state back. A conversation with a newer message than the owner saw is kept.
+pub(crate) fn settle_threads(
+    store: &Store,
+    account: &Account,
+    fence: Fence,
+    changed: &[ThreadTarget],
+    archived: bool,
+) {
+    let Some((_, mut record)) = load(store, &account.id, account.updated_at, LIST_FILE) else {
+        return;
+    };
+    let Record::Threads { threads, .. } = &mut record else {
+        return;
+    };
+    let settled = |thread: &StoredThread| {
+        changed
+            .iter()
+            .any(|target| target.thread_id == thread.id && thread.updated_at <= target.through)
+    };
+    if archived {
+        threads.retain(|thread| !settled(thread));
+    } else {
+        for thread in threads.iter_mut() {
+            thread.unread &= !settled(thread);
+        }
+    }
+    save(store, account, fence, LIST_FILE, &record);
+}
+
 pub(crate) fn resume_mailbox(store: &Store, account: &Account, version: u64) {
     if !previews::cold(account) {
         return;
@@ -736,6 +766,7 @@ pub(crate) fn cached_page(
                         html,
                         inline_images: Vec::new(),
                     }),
+                    reply_to: Vec::new(),
                     at: message.at,
                     outbound: message.outbound,
                     attachments: message

@@ -23,6 +23,7 @@ import {
 import { Window } from "happy-dom";
 import {
   SOCIAL_ACCOUNT_TYPES,
+  SOCIAL_BROWSER_ACCOUNT_TYPES,
   SOCIAL_PLATFORMS,
   type SocialAccount,
   type SocialPlatform,
@@ -609,23 +610,24 @@ describe("owner registration preparation lifecycle", () => {
 
 describe("owner-assisted social browser workflows", () => {
   // reddit: placeholder until 4E-reddit (no browser login route exists yet)
-  it.each(SOCIAL_PLATFORMS.filter((platform) => platform !== "reddit"))(
-    "opens an isolated %s login without granting send authority",
-    async (platform) => {
-      const f = await fixture(platform);
-      const flow = await f.begin();
-      await until(async () => (await f.status()).workflows[0]?.status === "awaiting_owner");
-      expect(f.plain).toHaveBeenCalledWith(
-        join(f.directory, f.account.id),
-        socialBrowserUrl(platform, "login"),
-      );
-      expect((await f.status()).workflows[0].outcome).toBe("unverified");
-      await f.windows[0].close();
-      await until(async () => (await f.status()).workflows[0]?.status === "window_closed");
-      expect((await f.status()).workflows[0].id).toBe(flow.id);
-      expect((await f.service.accountForOAuth(owner, f.account.id)).connected).toBe(false);
-    },
-  );
+  it.each(
+    SOCIAL_PLATFORMS.filter(
+      (platform) => platform !== "reddit" && SOCIAL_BROWSER_ACCOUNT_TYPES[platform].length,
+    ),
+  )("opens an isolated %s login without granting send authority", async (platform) => {
+    const f = await fixture(platform);
+    const flow = await f.begin();
+    await until(async () => (await f.status()).workflows[0]?.status === "awaiting_owner");
+    expect(f.plain).toHaveBeenCalledWith(
+      join(f.directory, f.account.id),
+      socialBrowserUrl(platform, "login"),
+    );
+    expect((await f.status()).workflows[0].outcome).toBe("unverified");
+    await f.windows[0].close();
+    await until(async () => (await f.status()).workflows[0]?.status === "window_closed");
+    expect((await f.status()).workflows[0].id).toBe(flow.id);
+    expect((await f.service.accountForOAuth(owner, f.account.id)).connected).toBe(false);
+  });
   it("does not create duplicate windows and requires cancellation before a different intent", async () => {
     const f = await fixture();
     const first = await f.begin("signup");

@@ -140,6 +140,9 @@ export async function fixture(
         name,
         scopes,
         accessApproved: true,
+        ...(platform === "bluesky"
+          ? { connection: "token" as const, serviceUrl: "https://bsky.social" }
+          : {}),
       },
       {
         accessToken: "synthetic-private-token",

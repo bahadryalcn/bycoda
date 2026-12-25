@@ -317,6 +317,13 @@ function liveTint(
     meteor: `linear-gradient(135deg, transparent 8%, ${glow} 10%, transparent 16%, transparent 80%, ${shade} 84%, transparent 90%)`,
     tide: `radial-gradient(ellipse at 0% 110%, ${glow}, transparent 36%), radial-gradient(ellipse at 100% -10%, ${shade}, transparent 36%)`,
     eclipse: `radial-gradient(circle at 10% 50%, transparent 7%, ${glow} 8%, ${shade} 11%, transparent 20%)`,
+    skyline: `linear-gradient(0deg, ${glow}, ${shade} 22%, transparent 48%)`,
+    peaks: `linear-gradient(155deg, transparent 58%, ${shade} 70%, ${glow}), linear-gradient(205deg, transparent 62%, ${shade} 78%)`,
+    pines: `linear-gradient(90deg, ${shade}, transparent 30%, transparent 70%, ${shade}), linear-gradient(0deg, ${glow}, transparent 30%)`,
+    flock: `radial-gradient(ellipse at 86% 24%, ${glow}, transparent 22%), radial-gradient(ellipse at 12% 46%, ${shade}, transparent 18%)`,
+    crosses: `linear-gradient(45deg, ${shade}, transparent 34%, transparent 66%, ${glow})`,
+    halftone: `radial-gradient(circle at 92% 88%, ${glow}, ${shade} 24%, transparent 34%)`,
+    facets: `conic-gradient(from 40deg at 8% 50%, ${glow}, transparent 25%, ${shade} 50%, transparent 75%)`,
   } satisfies Record<Exclude<LiveScene, "none">, string>;
   return tints[scene];
 }
@@ -342,6 +349,11 @@ export function appearanceWorkbenchPreview(
   const replySurfaceMode = transcript?.transcriptSurface ?? "reply";
   const liveScene = safe.live?.scene ?? "none";
   const liveIntensity = safe.live?.intensity ?? 0;
+  const liveInk = {
+    neutral: hsl(0, 0, light ? 13 : 92),
+    theme: hsl(safe.hue, Math.max(safe.saturation, 40), 60),
+    accent,
+  }[safe.live?.color ?? "accent"];
   const workingColor =
     working?.color === "custom"
       ? (working.customColor ?? accent)
@@ -383,7 +395,7 @@ export function appearanceWorkbenchPreview(
     imageVeil: background?.veil ?? true,
     liveScene,
     liveIntensity,
-    liveTintCss: liveTint(liveScene, liveIntensity, accent, canvas),
+    liveTintCss: liveTint(liveScene, liveIntensity, liveInk, canvas),
     interfaceFontFamily: previewFont(safe.interfaceFont, "system-ui, sans-serif"),
     codeFontFamily: previewFont(safe.codeFont, "ui-monospace, monospace"),
     scaleFactor: Math.min(1.15, Math.max(0.85, layout?.uiScale ?? 1)),

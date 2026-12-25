@@ -14,6 +14,7 @@ let container: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
+  saveCrewSceneEnabled(true);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);

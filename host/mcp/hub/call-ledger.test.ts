@@ -52,6 +52,23 @@ describe("McpCallLedger", () => {
     expect(refusal(() => open().reserve("scope", "call"))).toBe("completed");
     send().release();
   });
+  it("accepts an identical unkeyed write 10 minutes after an unknown outcome", () => {
+    const { open, clock } = setup();
+    const ledger = open();
+    const send = (unkeyed = true) => ledger.reserve("scope", "call", unkeyed);
+    const first = send();
+    first.markDispatched();
+    first.abandon();
+    clock.now += 9 * 60_000;
+    expect(send).toThrow(/result is unknown.*again in 1 minutes.*requestId/);
+    // A write with its own key keeps the full protection.
+    expect(refusal(() => send(false))).toBe("unknown");
+    clock.now += 60_000;
+    expect(() => ledger.checkRead("scope", true)).not.toThrow();
+    expect(refusal(() => send(false))).toBe("unknown");
+    send().release();
+  });
+
   it("blocks a reclassified read for the lifetime of the original write", () => {
     const { open, clock } = setup();
     const ledger = open({ retentionMs: 1000 });

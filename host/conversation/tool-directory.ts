@@ -244,6 +244,7 @@ export function actionSummary(entry: ManagedTool) {
       .replace(/^ai\b/, "AI")
       .replace(/^facebook\b/, "Facebook")
       .replace(/^tiktok\b/, "TikTok")
+      .replace(/^pinterest\b/, "Pinterest")
       .replace(/^snapchat\b/, "Snapchat");
     if (["report", "stats", "status"].includes(verb)) return `Read ${subject} ${verb}.`;
     return `${verb.charAt(0).toUpperCase()}${verb.slice(1)} ${subject}.`;

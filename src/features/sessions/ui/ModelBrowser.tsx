@@ -18,6 +18,7 @@ import {
   ModelAccountNumber,
   type ModelAccountIdentity,
 } from "./ModelAccountIdentity";
+import { ProviderMark } from "./ProviderMark";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { modelGroups } from "../model/modelPickerData";
 import {
@@ -169,7 +170,7 @@ export function ModelBrowser({
                   .filter(Boolean)
                   .join(", ")
               : modelChoiceBaseName(item as AccountModelChoice),
-          icon: <HarnessIcon harness={item.harness} className="icon-sm" />,
+          icon: <HarnessIcon harness={item.harness} />,
           description: description ? (
             <span className="inline-flex min-w-0 max-w-full items-center gap-1">
               <ModelAccountNumber account={account} />
@@ -258,7 +259,7 @@ export function ModelBrowser({
             previewOnHover={previewOnHover}
           >
             <Star
-              className="icon-md"
+              className="icon-lg"
               strokeWidth={1.5}
               fill={tab === "favorites" ? "currentColor" : "none"}
             />
@@ -288,23 +289,15 @@ export function ModelBrowser({
                 onSelect={() => onSelectTab(harness)}
                 previewOnHover={previewOnHover}
               >
-                <span className="relative block">
-                  <HarnessIcon harness={harness} className="icon-md" />
+                {/* The account number holds the lower corner, a limit or default mark the upper one. */}
+                <span className="relative inline-flex">
+                  <ProviderMark harness={harness} account={account} size="header" />
                   {limit ? (
-                    <LimitAlertIcon size="xs" className="absolute -end-2 -inset-bs-1.5" />
-                  ) : (
-                    <ModelAccountNumber
-                      compact
-                      account={account}
-                      className="absolute -end-2 -inset-bs-1.5"
-                    />
-                  )}
-                  {defaultMark?.harness === harness &&
-                  !limit &&
-                  account?.accountNumber === undefined ? (
+                    <LimitAlertIcon size="xs" className="absolute -end-1.5 -inset-bs-1" />
+                  ) : defaultMark?.harness === harness ? (
                     <StatusDot
                       data-model-default-provider
-                      className="absolute -inset-bs-0.5 -end-1.5"
+                      className="absolute -end-1 -inset-bs-0.5"
                     />
                   ) : null}
                 </span>

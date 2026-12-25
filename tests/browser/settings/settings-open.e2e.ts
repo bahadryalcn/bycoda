@@ -184,33 +184,26 @@ test("settings expose advanced controls without opening a menu", async ({ page }
       )
       .toEqual((optionalDisclosures[section] ?? []).slice().sort());
     if (section === "connections") {
-      await form.getByRole("tab", { name: "Connection", exact: true }).click();
+      await form.getByRole("tab", { name: "Access", exact: true }).click();
       const recovery = form.locator('[data-setting-id="remote-auto-reconnect"]');
       await expect(
         recovery.getByRole("switch", {
-          name: "Automatically reconnect to machines",
+          name: "Reconnect automatically",
           exact: true,
         }),
       ).toBeVisible();
       await recovery.getByRole("img", { name: "Help", exact: true }).hover();
       await expect(page.getByRole("tooltip")).toContainText(
-        "You can still reconnect manually when this is off.",
+        "When this is off, choose Try now on the computer.",
       );
-      // Manual setup lives in the Computer tab of the Connect dialog.
-      await form.getByRole("tab", { name: "Network", exact: true }).click();
-      await form.getByRole("button", { name: "Connect", exact: true }).first().click();
-      const addDialog = page.getByRole("dialog", { name: "Connect", exact: true });
-      await addDialog.getByText("Manual SSH or Host URL", { exact: true }).click();
-      const machineForm = addDialog.getByRole("form", { name: "Add a computer", exact: true });
-      const hostUrl = machineForm.getByRole("radio", { name: "Host URL", exact: true });
-      await hostUrl.focus();
-      await hostUrl.press("Space");
-      await expect(hostUrl).toBeChecked();
-      await expect(
-        machineForm.getByRole("textbox", { name: "Host URL", exact: true }),
-      ).toBeVisible();
-      await expect(machineForm.getByLabel("Device token", { exact: true })).toBeVisible();
-      await machineForm.getByRole("button", { name: "Cancel", exact: true }).click();
+      // A Host URL is the rare way in, so it waits under Advanced in Add device.
+      await form.getByRole("tab", { name: "Devices", exact: true }).click();
+      await form.getByRole("button", { name: "Add device", exact: true }).click();
+      const addDialog = page.getByRole("dialog", { name: "Add device", exact: true });
+      await addDialog.getByText("Advanced", { exact: true }).click();
+      await expect(addDialog.getByRole("textbox", { name: "Host URL", exact: true })).toBeVisible();
+      await expect(addDialog.getByLabel("Device token", { exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
       await expect(addDialog).toHaveCount(0);
     }
     if (section === "policies") {

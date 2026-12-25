@@ -46,7 +46,7 @@ export type TerminalFontSource = (typeof TERMINAL_FONT_SOURCES)[number];
  */
 export const CANVAS_BACKGROUNDS = ["pure", "tinted"] as const;
 export type CanvasBackground = (typeof CANVAS_BACKGROUNDS)[number];
-export const CANVAS_BACKGROUND_DEFAULT: CanvasBackground = "tinted";
+export const CANVAS_BACKGROUND_DEFAULT: CanvasBackground = "pure";
 /** Reading surface behind assistant replies: a column of the reply, the whole column, or none. */
 export const TRANSCRIPT_SURFACES = APPEARANCE_CHOICES.transcriptSurface;
 export type TranscriptSurface = (typeof TRANSCRIPT_SURFACES)[number];
@@ -109,8 +109,9 @@ export const APPEARANCE_DEFAULTS = {
   canvasBackground: CANVAS_BACKGROUND_DEFAULT,
   controlDensity: "comfortable",
   chatWidth: "comfortable",
-  userMessageOpacity: 42,
-  transcriptSurface: "column",
+  /** Messages sit directly on the pane: no user bubble and no reading surface. */
+  userMessageOpacity: 0,
+  transcriptSurface: "off",
   transcriptSurfaceOpacity: 90,
   transcriptSurfaceBlur: 0,
   transcriptBodyInk: 92,
@@ -207,7 +208,7 @@ function oneOf<T extends string>(options: readonly T[], value: unknown, fallback
 }
 /**
  * The assistant opacity this record used to store becomes the reading surface. A stored 0 meant
- * "no fill", which is the `off` surface; any other value is the surface opacity. Transcript fields
+ * "no fill", which is the `off` surface; any other value is the opacity of a column surface. Transcript fields
  * already stored always win over the leftover value.
  */
 function transcriptFieldsFromLegacy(
@@ -220,8 +221,10 @@ function transcriptFieldsFromLegacy(
     !Number.isFinite(legacy)
   )
     return {};
-  if (legacy > 0) return { transcriptSurfaceOpacity: legacy };
-  return value.transcriptSurface === undefined ? { transcriptSurface: "off" } : {};
+  const surface = value.transcriptSurface ?? (legacy > 0 ? "column" : "off");
+  return legacy > 0
+    ? { transcriptSurface: surface, transcriptSurfaceOpacity: legacy }
+    : { transcriptSurface: surface };
 }
 export function normalizeAppearancePreferences(
   input: Partial<AppearancePreferences> & { assistantMessageOpacity?: unknown },
@@ -293,8 +296,11 @@ export function normalizeAppearancePreferences(
     accentReadability: isAccentReadability(value.accentReadability)
       ? value.accentReadability
       : ACCENT_READABILITY_DEFAULT,
-    // Only an explicit "pure" opts into pure black/white; missing values resolve to the Tinted default.
-    canvasBackground: value.canvasBackground === "pure" ? "pure" : CANVAS_BACKGROUND_DEFAULT,
+    // A saved tone is kept as chosen; only missing or unknown values take the default.
+    canvasBackground:
+      value.canvasBackground === "pure" || value.canvasBackground === "tinted"
+        ? value.canvasBackground
+        : CANVAS_BACKGROUND_DEFAULT,
     controlDensity:
       value.controlDensity === "compact" || value.controlDensity === "touch"
         ? value.controlDensity
@@ -306,7 +312,11 @@ export function normalizeAppearancePreferences(
       value.userMessageOpacity,
       APPEARANCE_DEFAULTS.userMessageOpacity,
     ),
-    transcriptSurface: oneOf(TRANSCRIPT_SURFACES, value.transcriptSurface, "column"),
+    transcriptSurface: oneOf(
+      TRANSCRIPT_SURFACES,
+      value.transcriptSurface,
+      APPEARANCE_DEFAULTS.transcriptSurface,
+    ),
     transcriptSurfaceOpacity: inRange(
       "transcriptSurfaceOpacity",
       value.transcriptSurfaceOpacity,
@@ -543,7 +553,7 @@ export function applyAppearancePreferences(value: AppearancePreferences) {
   else root.style.setProperty("--appearance-layer-strength", String(value.surfaceContrast / 100));
   root.style.setProperty(
     "--appearance-chat-width",
-    value.chatWidth === "full" ? "100%" : value.chatWidth === "wide" ? "76rem" : "45rem",
+    value.chatWidth === "full" ? "100%" : value.chatWidth === "wide" ? "76rem" : "52rem",
   );
   root.classList.toggle("appearance-word-wrap", value.wordWrap);
   root.toggleAttribute("data-stripe-projects", value.stripedProjects);

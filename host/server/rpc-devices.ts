@@ -339,6 +339,8 @@ export async function handleDevicesRpc(
         request.params.mode === "lan"
           ? await dependencies.mobileLan.enable(request.params.address)
           : await dependencies.mobileTailnet.enable(request.params.address);
+      // LAN phone access decides whether an unchosen Tailscale listener runs.
+      if (request.params.mode === "lan") await dependencies.mobileTailnet.refresh().catch(() => {});
       break;
     case "mobile.access.disable":
       if (
@@ -350,6 +352,8 @@ export async function handleDevicesRpc(
         request.params.mode === "tailscale"
           ? await dependencies.mobileTailnet.disable()
           : await dependencies.mobileLan.disable();
+      if (request.params.mode !== "tailscale")
+        await dependencies.mobileTailnet.refresh().catch(() => {});
       break;
     case "desktop.access.status":
       request.result = await dependencies.desktopTls.status();

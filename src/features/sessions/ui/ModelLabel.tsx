@@ -1,8 +1,7 @@
 import { Bot } from "../../../shared/ui/icons";
-import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
-import { IDENTITY_SIZE_CLASS, type IdentitySize } from "../../../shared/ui/identity/identitySize";
 import { Text } from "../../../shared/ui/Text";
 import { useModelDisplayName, useModelHarness } from "../model/reactiveReads";
+import { ProviderMark } from "./ProviderMark";
 
 /**
  * A model as the user sees it everywhere: provider icon plus a readable name on one line,
@@ -14,7 +13,6 @@ export function ModelLabel({
   model,
   harness,
   name,
-  size = "sm",
   iconOnly = false,
   wrap = false,
   className,
@@ -25,7 +23,6 @@ export function ModelLabel({
   harness?: string;
   /** An already resolved display name (catalog entry, account suffix); defaults to the derived one. */
   name?: string;
-  size?: IdentitySize;
   iconOnly?: boolean;
   /** Full identity in expanded detail; compact callers retain their one-line label. */
   wrap?: boolean;
@@ -36,9 +33,9 @@ export function ModelLabel({
   return (
     <span className={`inline-flex min-w-0 items-center gap-1.5 ${className ?? ""}`}>
       {provider ? (
-        <HarnessIcon harness={provider} size={size} />
+        <ProviderMark harness={provider} />
       ) : (
-        <Bot aria-hidden className={`${IDENTITY_SIZE_CLASS[size]} shrink-0`} />
+        <Bot aria-hidden className="icon-md shrink-0" />
       )}
       {!iconOnly && (
         <Text size="inherit" tone="inherit" truncate={!wrap} wrap={wrap ? "anywhere" : undefined}>

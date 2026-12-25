@@ -1,4 +1,3 @@
-import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { LoadingText } from "../../../../../shared/ui/LoadingText";
 import { InlineMessage } from "../../../../../shared/ui/InlineError";
 import { Text } from "../../../../../shared/ui/Text";
@@ -50,12 +49,7 @@ export function TikTokFields({
     { key: "allowStitch", label: t("Allow stitches"), blocked: creator?.stitchDisabled },
   ];
   return (
-    <FieldGroup
-      legend={t("TikTok")}
-      hideLegend
-      {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "content-platform")}
-      disabled={disabled}
-    >
+    <FieldGroup legend={t("TikTok")} hideLegend disabled={disabled}>
       <Select
         label={t("TikTok post format")}
         value={photo ? "photo" : "video"}

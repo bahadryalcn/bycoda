@@ -4,9 +4,11 @@ import { useNativePopoverHost } from "../../../shared/ui/Popover";
 import type { ComponentPropsWithoutRef } from "react";
 import { FolderTree, GitBranch } from "../../../shared/ui/icons";
 import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
+import { Skeleton } from "../../../shared/ui/Skeleton";
 
 type Props = Omit<ComponentPropsWithoutRef<"button">, "children" | "className"> & {
   label: string;
+  /** The name is still being read: its place is held quietly, without a spinner or text. */
   loading?: boolean;
   worktree?: boolean;
   compact?: boolean;
@@ -33,17 +35,22 @@ export function GitPickerTrigger({
       variant="chip"
       motion="none"
       type="button"
-      expanded={props.disabled ? undefined : isExpanded}
+      expanded={props.disabled || loading ? undefined : isExpanded}
       {...props}
-      loading={loading}
-      loadingLabel={t("Loading…")}
+      disabled={props.disabled || loading}
+      disabledReason={loading ? t("Loading…") : props.disabledReason}
+      aria-busy={loading || undefined}
       startIcon={<Icon className="icon-sm shrink-0" strokeWidth={1.5} />}
       className="min-w-0 max-w-64"
     >
       <span data-branch-label className="flex min-w-0 flex-1">
-        <MiddleTruncate mode="text" tail={compact ? 0 : undefined}>
-          {label}
-        </MiddleTruncate>
+        {loading ? (
+          <Skeleton inline width="4rem" aria-hidden />
+        ) : (
+          <MiddleTruncate mode="text" tail={compact ? 0 : undefined}>
+            {label}
+          </MiddleTruncate>
+        )}
       </span>
     </Button>
   );

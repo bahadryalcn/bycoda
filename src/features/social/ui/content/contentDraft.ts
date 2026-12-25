@@ -1,5 +1,6 @@
 import type {
   CampaignVariant,
+  PinterestPublishOptions,
   SnapchatPublishOptions,
   LinkedInPostFormat,
   FacebookPublishOptions,
@@ -73,11 +74,15 @@ export type PlatformDraft = {
   x?: XPostDraft;
   linkedinFormat?: LinkedInPostFormat;
   reddit?: RedditDraft;
+  pinterest?: PinterestPublishOptions;
+  /** Alternative text by attachment, for accounts where every image can carry its own. */
+  altText?: Record<string, string>;
 };
 
 export type UtmDraft = { source: string; medium: string; campaign: string };
 export type RepeatDraft = {
-  enabled: boolean;
+  every: "off" | "day" | "week" | "month" | "custom";
+  /** Shortest and longest gap, used by `custom` only. */
   minMinutes: number;
   maxMinutes: number;
   totalPosts: number;
@@ -87,15 +92,32 @@ export type ContentDraft = {
   /** Set when the draft was loaded from a saved campaign; saving then revises it. */
   campaignId?: string;
   revision?: number;
+  /** Every project of the saved campaign. Saving keeps them all; a new post has none yet. */
+  projectIds?: string[];
   saved?: {
     variants: CampaignVariant[];
     fields: Pick<
       ContentDraft,
-      "text" | "link" | "media" | "when" | "scheduledAt" | "factIds" | "platform"
+      | "text"
+      | "overrides"
+      | "firstComment"
+      | "link"
+      | "media"
+      | "when"
+      | "scheduledAt"
+      | "factIds"
+      | "platform"
     >;
   };
   name: string;
+  /** The text of every account that has no entry in `overrides`. */
   text: string;
+  /** Accounts with their own text. It stays while an account is unchecked, so nothing typed is lost. */
+  overrides: Record<string, { text: string }>;
+  /** Comment each account that supports it adds under its published post. Empty means none. */
+  firstComment: string;
+  /** Signature text the editor added by itself, and for which project, so it is added only once. */
+  autoSignature?: { projectId: string; text: string };
   link: string;
   accountIds: string[];
   media: ContentMedia[];
@@ -109,7 +131,7 @@ export type ContentDraft = {
 };
 
 export const DEFAULT_REPEAT: RepeatDraft = {
-  enabled: false,
+  every: "off",
   minMinutes: 120,
   maxMinutes: 300,
   totalPosts: 10,
@@ -119,6 +141,8 @@ export function emptyDraft(): ContentDraft {
   return {
     name: "",
     text: "",
+    overrides: {},
+    firstComment: "",
     link: "",
     accountIds: [],
     media: [],
@@ -131,11 +155,48 @@ export function emptyDraft(): ContentDraft {
   };
 }
 
+/** The text one account publishes: its own when it has one, else the shared text. */
+export function accountText(
+  draft: Pick<ContentDraft, "text" | "overrides">,
+  accountId: string,
+): string {
+  return draft.overrides[accountId]?.text ?? draft.text;
+}
+
+/** Whether an attached signature is the only text, so the post itself is still unwritten. */
+function onlySignature(draft: ContentDraft, text: string): boolean {
+  return !!draft.autoSignature && text.trim() === draft.autoSignature.text.trim();
+}
+
+/** Whether the owner wrote text for this account; without an id, the shared text. */
+export function hasWrittenText(draft: ContentDraft, accountId?: string): boolean {
+  const text = accountId === undefined ? draft.text : accountText(draft, accountId);
+  return !!text.trim() && !onlySignature(draft, text);
+}
+
+/** Gives one account its own text. */
+export function setOverride(draft: ContentDraft, accountId: string, text: string): ContentDraft {
+  return { ...draft, overrides: { ...draft.overrides, [accountId]: { text } } };
+}
+
+/** Returns one account to the shared text. */
+export function clearOverride(draft: ContentDraft, accountId: string): ContentDraft {
+  const { [accountId]: _removed, ...overrides } = draft.overrides;
+  return { ...draft, overrides };
+}
+
+export function repeats(draft: Pick<ContentDraft, "repeat">): boolean {
+  return draft.repeat.every !== "off";
+}
+
 /** The post's own name: the campaign name, else its first line, else a fixed fallback. */
 export function draftName(draft: ContentDraft): string {
   const name = draft.name.trim();
   if (name) return name;
-  const firstLine = draft.text.trim().split("\n")[0]?.trim() ?? "";
+  const text = [draft.text, ...draft.accountIds.map((id) => accountText(draft, id))].find((item) =>
+    item.trim(),
+  );
+  const firstLine = text?.trim().split("\n")[0]?.trim() ?? "";
   return firstLine ? Array.from(firstLine).slice(0, 60).join("") : "Post";
 }
 
@@ -202,6 +263,46 @@ export function xPostExtras(draft: XPostDraft | undefined): XPostExtras | undefi
   return hasXPostExtras(extras) ? extras : undefined;
 }
 
+/** The most common value; a tie goes to one with content, then to the first. */
+function mostCommon(values: string[]): string {
+  const counts = new Map<string, number>();
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
+  let best = "";
+  let bestCount = 0;
+  for (const [value, count] of counts)
+    if (count > bestCount || (count === bestCount && !best.trim() && value.trim())) {
+      best = value;
+      bestCount = count;
+    }
+  return best;
+}
+
+/**
+ * Splits saved texts into the shared one and the accounts that differ. An Instagram Story next to
+ * other targets is stored without a caption; that blank is not the owner's own text for it.
+ */
+function savedTexts(
+  variants: CampaignVariant[],
+): Pick<ContentDraft, "text" | "overrides" | "firstComment"> {
+  const captions = variants.filter((variant) => variant.instagram?.format !== "story");
+  const written = captions.length ? captions : variants;
+  const text = mostCommon(written.map((variant) => variant.text));
+  return {
+    text,
+    overrides: Object.fromEntries(
+      written.flatMap((variant) =>
+        variant.text === text ? [] : [[variant.accountId, { text: variant.text }]],
+      ),
+    ),
+    // Accounts without comment support store none, so only the stored comments are compared.
+    firstComment: mostCommon(variants.flatMap(({ firstComment }) => firstComment ?? [])),
+  };
+}
+
+/** Platforms whose alternative text is written per account in the platform options. */
+export const altTextAccount = ({ platform }: Pick<SocialAccount, "platform">): boolean =>
+  platform === "threads" || platform === "bluesky" || platform === "pinterest";
+
 /** Maps a saved campaign to an editable draft. Media keeps its upload identity and metadata. */
 export function draftFromCampaign(
   campaign: SocialCampaign,
@@ -230,6 +331,15 @@ export function draftFromCampaign(
   for (const variant of campaign.variants) {
     const entry: PlatformDraft = {};
     const account = accounts.find((account) => account.id === variant.accountId);
+    if (account && altTextAccount(account) && variant.media.length)
+      entry.altText = Object.fromEntries(
+        variant.media.flatMap((asset, index) => {
+          const shared = media[index];
+          return shared && (asset.alt ?? "") !== (shared.media.alt ?? "")
+            ? [[shared.localId, asset.alt ?? ""]]
+            : [];
+        }),
+      );
     if (
       variant.instagram ||
       (account?.platform === "instagram" && account.connection !== "browser")
@@ -295,6 +405,7 @@ export function draftFromCampaign(
         flair: variant.reddit.flairId ?? "",
         title: variant.reddit.title ?? "",
       };
+    if (variant.pinterest) entry.pinterest = { ...variant.pinterest };
     if (variant.facebook) {
       const options = variant.facebook;
       entry.facebook =
@@ -338,8 +449,9 @@ export function draftFromCampaign(
   const draft: ContentDraft = {
     campaignId: campaign.id,
     revision: campaign.revision,
+    projectIds: [...campaign.projectIds],
     name: campaign.name,
-    text: caption?.text ?? "",
+    ...savedTexts(campaign.variants),
     link: caption?.link ?? "",
     accountIds: campaign.variants.map((variant) => variant.accountId),
     media: media.map((item) => ({
@@ -354,12 +466,22 @@ export function draftFromCampaign(
     repeat: { ...DEFAULT_REPEAT },
     platform,
   };
-  const { text, link, when, scheduledAt, factIds } = draft;
+  const { text, overrides, firstComment, link, when, scheduledAt, factIds } = draft;
   return {
     ...draft,
     saved: {
       variants: campaign.variants,
-      fields: { text, link, media: draft.media, when, scheduledAt, factIds, platform },
+      fields: {
+        text,
+        overrides,
+        firstComment,
+        link,
+        media: draft.media,
+        when,
+        scheduledAt,
+        factIds,
+        platform,
+      },
     },
   };
 }

@@ -23,6 +23,8 @@ export type ProgramHooks = {
     projectId: string,
   ) => CampaignVariant | Promise<CampaignVariant>;
   validateVariant: (v: CampaignVariant, partial?: boolean) => void | Promise<void>;
+  /** Refuses an uploaded video this account can never publish, when the program is saved. */
+  validateVideos: (account: SocialAccount, media: CampaignVariant["media"]) => Promise<void>;
   prepareMedia: (v: CampaignVariant) => CampaignVariant | Promise<CampaignVariant>;
   enqueue: (
     p: SocialProgram,

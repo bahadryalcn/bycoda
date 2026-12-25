@@ -316,7 +316,7 @@ export function ChatSearchResults({
                   {...row.buttonProps}
                   onClick={() => row.entry && onOpen(row.entry)}
                 >
-                  <HarnessIcon harness={session.harness} className="icon-sm shrink-0" />
+                  <HarnessIcon harness={session.harness} />
                   <Text
                     as="span"
                     size="secondary"

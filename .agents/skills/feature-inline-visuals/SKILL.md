@@ -26,8 +26,9 @@ Own the typed inline snapshot and its isolated renderer. Ordinary HTML attachmen
 ## Preserve
 
 - Keep the inline frame compact with one toolbar of accessible icon actions for source, reload, side-panel opening and expansion. Reuse the shared resizable Sheet for the side panel, keep the conversation usable, and retain the mounted preview during source disclosure.
-- One card owns one preview: a single HtmlPreview renders into one host element that moves between the card, panel and full-view slots (`inlineVisualFrameHost.ts`), so inline/panel/full transitions keep the same preview token and iframe element and the card keeps its snapshot height with a Close row in the slot. Never mount a second HtmlPreview per view, and never add frame authority to make the move work. Details and the per-platform limit: [decisions](references/decisions.md).
-- Keep visual presentation guidance in the Host tool descriptions. Use short subject-based titles and fitted content.
+- One card owns one preview: a single HtmlPreview renders into one host element that moves between the card, panel and full-view slots (`inlineVisualFrameHost.ts`), so inline/panel/full transitions keep the same preview token and iframe element and the card keeps its inline height with a Close row in the slot. That height starts at the declared one and then follows the page (`htmlPreviewHeight.ts` reports it, `inlineVisualViewer.ts` bounds and remembers it), except for pages that take their height from the frame. Never mount a second HtmlPreview per view, and never add frame authority to make the move work. Details and the per-platform limit: [decisions](references/decisions.md).
+- Keep visual presentation guidance in the Host tool descriptions. Use short subject-based titles and fitted content. A rule an agent can break without noticing is also measured in `inline-visual-preview.ts` and returned as `issues`.
+- `--background` is the ground the chat pane paints and `--card` the transcript's own card tint. `visuals.preview` draws with the viewer's palette, read from the open desktop with `ui.background.read`; without an answer it uses `inlineVisualFallbackTheme.json`, which mirrors the default palette.
 
 - Accept exactly one inline HTML source or confined workspace HTML path. Recheck the original principal before returning a capture.
 - Preview uses an isolated offline context; network/WebSocket/subresource requests, same-origin privileges, nested frames, forms, native APIs and top navigation remain denied.
@@ -36,7 +37,7 @@ Own the typed inline snapshot and its isolated renderer. Ordinary HTML attachmen
 - Keep the original result/source accessible, shared Modal/overlay focus/Escape and local loading/error/retry. Generated content retains its authored appearance.
 - HTML preview creation and cleanup share a renderer-chosen UUID and exact native page issuer. Unmount or a lost creation reply closes that same token; close-before-create cannot resurrect it. Retire proven old pages and fence closed tokens, but never age out a live iframe or unknown creation merely to admit new work.
 - HTML asset reads use bounded background admission and release the preview registry during filesystem I/O. Recheck the original live issuer and token before returning bytes; overload and read failure retain no-store and sandbox headers.
-- Mobile needs its own nonprivileged WebView contract and source fallback; desktop support cannot silently enable a native bridge or establish device acceptance.
+- Mobile needs its own nonprivileged WebView contract and source fallback; desktop support cannot silently enable a native bridge or establish device acceptance. Its only message is the page's height, read as one plain number (`readHtmlPreviewHeight`), and only for a preview that follows it; the phone keeps its own shorter height limit and full screen.
 
 ## Focused checks
 

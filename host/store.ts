@@ -76,6 +76,7 @@ import { isOwnerStopNotice } from "../src/features/sessions/model/turnInterrupti
 import { StoreDatabase } from "./store-db";
 import { initializeNativeDeliveryStore } from "./native-delivery/native-delivery-store";
 import { randomUUID, createHash, randomBytes } from "node:crypto";
+import { totalmem } from "node:os";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type {
@@ -133,10 +134,17 @@ const hasCurrentSummaryFields = (cached: HostSessionSummary): boolean =>
   (cached.issue !== "failed" || listedSessionTurnStatus(cached) === "failed");
 const SUMMARY_PROJECTS = 512;
 const SUMMARY_ROWS = 100000;
-// The 64 MiB weight budget in `remember` bounds memory. At 32 entries, listing one parent's
+// `CACHED_SESSION_BYTES` bounds memory. At 32 entries, listing one parent's
 // subagent runs (30 children on a real Host) evicted the working set on every poll, and each
 // miss re-parsed a snapshot or started a read helper process (a measured Host stall source).
 const CACHED_SESSIONS = 128;
+/**
+ * Memory for parsed transcripts, as estimated by their weight. One long conversation can weigh
+ * more than 32 MiB: with a flat 64 MiB, two of them evicted each other and everything else, and
+ * every read parsed a whole snapshot inside the writer queue. 4 MiB per GiB of memory, 64-256.
+ */
+const CACHED_SESSION_BYTES =
+  Math.min(256, Math.max(64, Math.floor(totalmem() / 1024 ** 3) * 4)) * 1024 * 1024;
 type SummaryEntry = {
   version: number;
   external: number;
@@ -243,6 +251,19 @@ function blockSummary(block?: Block): SummaryBlocks {
     shell: block?.shell?.running || block?.shell?.terminationFailed ? 1 : 0,
     weight: block ? snapshotWeight(block) : 0,
   };
+}
+/** Cache weight from the block index, without walking the transcript again. */
+function indexedWeight(value: HostSession): number {
+  // The aggregate counts each block independently (a conservative estimate
+  // even with shared children). Reserve space for array and revision keys.
+  const {
+    blockRevisions: _revisions,
+    session: { blocks, ...session },
+    ...metadata
+  } = value;
+  return (
+    indexBlocks(blocks).root.weight + blocks.length * 128 + snapshotWeight({ ...metadata, session })
+  );
 }
 function indexBlocks(blocks: Block[]): BlockIndex {
   const cached = blockIndexes.get(blocks);
@@ -2143,7 +2164,7 @@ export class HostStore {
       (sum, id) => sum + (this.cacheWeights.get(id) ?? 0),
       0,
     );
-    while (this.cache.size > CACHED_SESSIONS || bytes > 64 * 1024 * 1024) {
+    while (this.cache.size > CACHED_SESSIONS || bytes > CACHED_SESSION_BYTES) {
       // One active transcript is already owned by the engine. Keeping its
       // immutable reference avoids rehydrating a giant journal every token.
       if (this.cache.size === 1 && value.status === "running") break;
@@ -3086,13 +3107,22 @@ export class HostStore {
             this.touchProject(previous.projectId);
           this.touchSavedSession(value);
           const entry = this.take(id);
+          const rows = [...(entry?.events ?? []), ...(options.volatile ? [] : [row])];
+          // A steer, command or rename inside a running turn commits only what it changed. The
+          // full snapshot grows with the conversation (32 MB measured) and froze the Host each
+          // time; the settled turn writes it once.
+          const journaled =
+            previous?.status === "running" &&
+            value.status === "running" &&
+            previous.projectId === value.projectId;
           try {
-            await this.write(value, [...(entry?.events ?? []), ...(options.volatile ? [] : [row])]);
+            if (journaled) await this.writeJournal(value, rows);
+            else await this.write(value, rows);
           } catch (error) {
             if (entry) this.restore(entry);
             throw error;
           }
-          const remembered = this.remember(value);
+          const remembered = this.remember(value, journaled ? indexedWeight(value) : undefined);
           this.updateStateMetadata(value);
           await this.savedSummary(value);
           return remembered;
@@ -3145,18 +3175,7 @@ export class HostStore {
     } finally {
       this.flushing.delete(id);
     }
-    // The aggregate counts each block independently (a conservative estimate
-    // even with shared children). Reserve space for array and revision keys.
-    const {
-      blockRevisions: _revisions,
-      session: { blocks, ...session },
-      ...metadata
-    } = entry.value;
-    const weight =
-      indexBlocks(blocks).root.weight +
-      blocks.length * 128 +
-      snapshotWeight({ ...metadata, session });
-    this.remember(entry.value, weight);
+    this.remember(entry.value, indexedWeight(entry.value));
   }
   private take(id: string): PendingWrite | undefined {
     this.snapshotPending(id);
@@ -3256,9 +3275,9 @@ export class HostStore {
     else await this.transaction(guarded);
     this.snapshotWrites++;
   }
-  /** Streaming and process-crash-safe provider-event checkpoints serialize
-   * changed blocks only. Commands/receipts and settled turns still commit full
-   * compatible snapshots; journal publication remains in the same transaction. */
+  /** Streaming, process-crash-safe provider-event checkpoints and every save inside a
+   * running turn serialize changed blocks only. Turn starts and settled turns still commit
+   * full compatible snapshots; journal publication remains in the same transaction. */
   private async writeJournal(
     value: HostSession,
     rows: { revision: number; event: unknown }[],

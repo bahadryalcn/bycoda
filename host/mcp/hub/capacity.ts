@@ -1,4 +1,4 @@
-import type { McpChild } from "./child";
+import { logMcpIssue, type McpChild } from "./child";
 import type { HubOptions } from "./hub";
 
 export const MAX_HUB_CHILDREN = 48;
@@ -14,6 +14,7 @@ type SlotTicket = { wake: () => void; closed: boolean };
 /** Process slots for the Hub's children: eviction at the cap, the wait queue and idle pruning. */
 export class HubCapacity {
   readonly maxChildren: number;
+  private closed = false;
   /** Children that hold a slot before their process exists (between reserve and spawn). */
   private readonly claimed = new Set<McpChild>();
   /** Starts waiting for a slot, oldest first; only the head may take a freed slot. */
@@ -33,7 +34,8 @@ export class HubCapacity {
    * that has been handshaking past the grace period, frees one. Fails after `capacityWaitMs`;
    * `signal` (the caller gave up) and `close()` end the wait without taking a slot. */
   async reserve(starting: McpChild, signal: AbortSignal): Promise<{ release(): void }> {
-    const ticket: SlotTicket = { wake: () => undefined, closed: false };
+    // A start that reaches here after shutdown is refused like the ones already waiting.
+    const ticket: SlotTicket = { wake: () => undefined, closed: this.closed };
     this.slotQueue.push(ticket);
     const waitMs = this.options.capacityWaitMs ?? CAPACITY_WAIT_MS;
     const limit = Date.now() + waitMs;
@@ -53,7 +55,13 @@ export class HubCapacity {
             },
           };
         const left = limit - Date.now();
-        if (left <= 0) throw new Error("MCP hub is at capacity; retry shortly.");
+        if (left <= 0) {
+          logMcpIssue("warn", starting.name, "capacity", "MCP server start refused at capacity.", {
+            scope: starting.scopeKind,
+            durationMs: waitMs,
+          });
+          throw new Error("MCP hub is at capacity; retry shortly.");
+        }
         await new Promise<void>((resolve) => {
           const done = () => {
             clearTimeout(timer);
@@ -122,6 +130,7 @@ export class HubCapacity {
 
   /** Waiters must not spawn after shutdown. */
   close(): void {
+    this.closed = true;
     for (const ticket of this.slotQueue) ticket.closed = true;
   }
 }

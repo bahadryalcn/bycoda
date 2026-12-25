@@ -20,7 +20,7 @@ export function isFullCrossOsEvent(eventName, ref = "") {
 // The one definition of the Host matrix: the workflow runs these rows and Check
 // expects exactly their evidence. Reviewed portable graphs run once inside Linux's
 // full scope. Pull requests and routine main pushes run the platform-specific
-// subsets on macOS (1 shard) and Windows (3 shards); release branches, merge
+// subsets on macOS (1 shard) and Windows (8 shards); release branches, merge
 // queue, nightly schedule and manual runs execute the full integration scope.
 export function hostMatrix(eventName, ref = "") {
   const rows = (os, scope, count) =>
@@ -35,12 +35,12 @@ export function hostMatrix(eventName, ref = "") {
     ...rows("ubuntu-latest", "all", 4),
     // Keep Apple Silicon coverage on a fixed runner image.
     ...(full ? rows("macos-15", "integration", 2) : rows("macos-15", "macos", 1)),
-    ...(full ? rows("windows-latest", "integration", 6) : rows("windows-latest", "windows", 3)),
+    ...(full ? rows("windows-latest", "integration", 6) : rows("windows-latest", "windows", 8)),
   ];
 }
 
 // The one definition of the browser-full matrix: routine main pushes run all
-// Chromium shards (8); release branches, merge queue, nightly schedule and manual
+// Chromium shards (14); release branches, merge queue, nightly schedule and manual
 // runs also include all WebKit shards (4).
 export function browserMatrix(eventName, ref = "") {
   const full = isFullCrossOsEvent(eventName, ref);

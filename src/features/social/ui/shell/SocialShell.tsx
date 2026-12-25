@@ -171,7 +171,9 @@ export function SocialShell({
           setMissingNoticeHost(true);
           return;
         }
-        selectHost(request.machineId);
+        // A post may belong to any project, so its list is not narrowed to the selected one.
+        if (request.screen === "content") selectWorkspace({ machineId: request.machineId });
+        else selectHost(request.machineId);
         navigate(request.screen, request.target, request.machineId);
       } else if (machineId) {
         navigate(request.screen, request.target);
@@ -180,7 +182,7 @@ export function SocialShell({
     show();
     window.addEventListener(SOCIAL_SCREEN_EVENT, show);
     return () => window.removeEventListener(SOCIAL_SCREEN_EVENT, show);
-  }, [machineId, machines, navigate, selectHost]);
+  }, [machineId, machines, navigate, selectHost, selectWorkspace]);
   const [chatOpen, setChatOpen] = useState(() => {
     try {
       return localStorage.getItem("bycoda.social.chatOpen") === "1";

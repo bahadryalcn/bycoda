@@ -323,7 +323,7 @@ export function TaskDetail({
               tone="muted"
               className="flex min-w-0 flex-wrap items-center gap-x-1"
             >
-              <HarnessIcon harness={task.harness} className="icon-sm shrink-0" />
+              <HarnessIcon harness={task.harness} />
               <MetaLine parts={meta} />
             </Text>
             {epic ? (

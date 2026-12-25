@@ -710,7 +710,7 @@ export function createCuaDriverRunner(
           if (ref) windowToken(ref, window);
           if (!keys.length) throw new CommandError("invalid_key", "No key was given.");
           // The aliases turn Cmd into Win and Option into Alt, so check the chord actually sent.
-          if (isForbiddenDesktopShortcut(keys.join("+")))
+          if (isForbiddenDesktopShortcut(keys.join("+"), "win32"))
             throw new CommandError("invalid_key", "Alt+F4 and Win+L stay blocked.");
           if (
             headed &&

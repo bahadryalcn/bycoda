@@ -1,5 +1,6 @@
 import type { StoreDatabase } from "../store-db";
 import { PUSH_EVENT_KINDS, type PushEventKind } from "./push-events";
+import { parsePushQuietHours, type PushQuietHours } from "./push-quiet-hours";
 
 export type PushPlatform = "ios" | "android";
 
@@ -22,8 +23,10 @@ export type PushRegistration = {
   };
   /** `assistant` covers Host-queued Assistant notifications, `approvals` owner approvals a phone may answer; phones that predate either get it on. */
   events: Record<PushEventKind, boolean> & { assistant: boolean; approvals: boolean };
-  /** Urgent Assistant notifications may ring during quiet hours; phones that predate it get true. */
+  /** Questions, approvals and urgent Assistant notifications may ring during quiet hours; phones that predate it get true. */
   assistantUrgentDuringQuiet: boolean;
+  /** `null`: none. Absent: the phone could not read its setting; the store keeps what it last said. */
+  quietHours?: PushQuietHours | null;
 };
 
 export type PushRecipient = PushRegistration & { deviceHash: string };
@@ -80,6 +83,9 @@ export function parsePushRegistration(input: unknown): PushRegistration {
       approvals: events.approvals !== false,
     },
     assistantUrgentDuringQuiet: value.assistantUrgentDuringQuiet !== false,
+    ...(value.quietHours === undefined
+      ? {}
+      : { quietHours: parsePushQuietHours(value.quietHours) }),
   };
 }
 
@@ -115,6 +121,10 @@ export class PushDeviceStore {
     this.writeGeneration += 1;
     this.empty = false;
     const { pushToken, ...settings } = registration;
+    if (settings.quietHours === undefined) {
+      const quietHours = await this.savedQuietHours(deviceHash, pushToken);
+      if (quietHours !== undefined) settings.quietHours = quietHours;
+    }
     // A phone paired again keeps its push token; the old credential's row would double-send.
     await this.db
       .prepare("DELETE FROM push_devices WHERE push_token=? AND device_hash<>?")
@@ -129,6 +139,26 @@ export class PushDeviceStore {
     this.writeGeneration += 1;
     this.empty = false;
     this.revision += 1;
+  }
+
+  /** The quiet hours this phone last registered, also under an earlier pairing of the same phone. */
+  private async savedQuietHours(
+    deviceHash: string,
+    pushToken: string,
+  ): Promise<PushQuietHours | null | undefined> {
+    const row = await this.db
+      .prepare(
+        `SELECT settings FROM push_devices WHERE device_hash=? OR push_token=?
+         ORDER BY updated_at DESC LIMIT 1`,
+      )
+      .get(deviceHash, pushToken);
+    if (!row) return undefined;
+    try {
+      const saved = JSON.parse(String(row.settings)) as { quietHours?: unknown };
+      return saved.quietHours === undefined ? undefined : parsePushQuietHours(saved.quietHours);
+    } catch {
+      return undefined; // Unreadable: nothing to keep.
+    }
   }
 
   async unregister(deviceHash: string): Promise<boolean> {

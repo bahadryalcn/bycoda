@@ -22,13 +22,9 @@ async function tooltipText(element: HTMLElement): Promise<string> {
   });
   return text;
 }
-/** The sheet's Stop action, found by its visible label. */
+/** The sheet's icon-only Stop action, found by its accessible name. */
 function stopButton(dialog: Element | null) {
-  return (
-    [...(dialog?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find(
-      (button) => button.textContent?.trim() === "Stop",
-    ) ?? null
-  );
+  return dialog?.querySelector<HTMLButtonElement>('button[aria-label^="Stop this"]') ?? null;
 }
 
 const command: Block = {

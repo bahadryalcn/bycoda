@@ -577,7 +577,9 @@ it("scopes the gateway and runs a Hub-managed read tool without asking in every 
   expect(firstWrite.body.result.isError).not.toBe(true);
   const repeatedWrite = await keylessWrite();
   expect(repeatedWrite.body.result.isError).toBe(true);
-  expect(repeatedWrite.body.result.content[0].text).toContain("already ran within 30 seconds");
+  expect(repeatedWrite.body.result.content[0].text).toContain(
+    "already ran less than 30 seconds ago",
+  );
 
   // The read above taught the Host this tool, so the next session starts with its fields. A session
   // may also call writes, which are marked.

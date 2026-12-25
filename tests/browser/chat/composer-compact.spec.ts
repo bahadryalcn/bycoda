@@ -781,6 +781,42 @@ test("a refused send says why before the action, for click and Enter alike", asy
   expect((await fixtureEvents(page)).sends).toBe(0);
 });
 
+for (const light of [false, true]) {
+  test(`a conversation that is still loading shows no warning and no loading text (${light ? "light" : "dark"})`, async ({
+    page,
+  }) => {
+    await page.goto(
+      url(
+        {
+          "send-refused": "",
+          "send-waiting": "",
+          workspaceChips: "",
+          "branch-loading": "",
+          draft: "short",
+          turns: "2",
+        },
+        light,
+      ),
+    );
+    const composer = page.locator("[data-composer]");
+    const reason = composer.getByRole("status").filter({ hasText: "latest messages" });
+    await expect(composer.getByRole("button", { name: "Send", exact: true })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    const branch = page.getByRole("button", { name: "Loading branch" });
+    await expect(branch).toBeVisible();
+    await expect(branch).toHaveText("");
+    await expect(reason).toHaveCount(0);
+    await capture(page, `loading-quiet-${light ? "light" : "dark"}`);
+    await field(page).press("Enter");
+    await expect(reason).toHaveAttribute("data-tone", "muted");
+    await expect(branch.locator("[data-branch-label] > span")).toBeVisible();
+    await capture(page, `loading-after-enter-${light ? "light" : "dark"}`);
+    await expect(field(page)).toHaveValue("Summarise the failing tests");
+  });
+}
+
 test("an unreachable host still takes a send that can wait for it", async ({ page }) => {
   await page.goto(url({ "send-blocked": "", draft: "short", turns: "2" }));
   const composer = page.locator("[data-composer]");
@@ -1547,7 +1583,9 @@ for (const [light, width] of [
     await page.evaluate(() => {
       const root = document.documentElement;
       root.classList.add("has-chat-background", "chat-background-effect-ready", "has-user-accent");
-      // Only this surface gives each reply its own fill; the default is one column.
+      // Neither side has a fill by default: give your own messages theirs and each reply its own.
+      root.toggleAttribute("data-chat-user-surface-off", false);
+      root.style.setProperty("--appearance-user-message-opacity", "42%");
       root.setAttribute("data-transcript-surface", "reply");
       root.style.setProperty(
         "--chat-background-image",
@@ -1598,11 +1636,16 @@ for (const light of [true, false])
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
+    // The default scene behind the pane keeps the transcript flat on every engine.
+    await page.addInitScript(() => localStorage.setItem("bycoda.liveBackground.v1", "none"));
     await page.goto(url({ goal: "" }, light));
     // Turn the Transcript surface blur on so each message opens its own backdrop layer.
     await page.evaluate(() => {
       const root = document.documentElement;
       root.classList.add("has-chat-background");
+      // Your own messages have no surface by default, so there would be nothing to blur.
+      root.toggleAttribute("data-chat-user-surface-off", false);
+      root.style.setProperty("--appearance-user-message-opacity", "42%");
       root.setAttribute("data-transcript-surface", "reply");
       root.toggleAttribute("data-transcript-blur", true);
       root.style.setProperty("--appearance-transcript-surface-blur", "12px");
@@ -1613,6 +1656,10 @@ for (const light of [true, false])
     const reply = page.locator("[data-transcript-reply]").last();
     const glass = await box.evaluate((element) => getComputedStyle(element).backdropFilter);
     expect(glass).not.toBe("none");
+    // The bubble fades to the fill it was just given; compare settled colors.
+    await message.evaluate((element) =>
+      Promise.all(element.getAnimations().map((animation) => animation.finished)),
+    );
     const fills = async () =>
       Promise.all(
         [message, reply, box].map((node) =>

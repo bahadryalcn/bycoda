@@ -40,7 +40,7 @@ export function RelatedTaskList({
         return (
           <li key={`${task.machineId}:${task.id}`}>
             <CollectionRow
-              leading={<HarnessIcon harness={task.harness} className="icon-sm" />}
+              leading={<HarnessIcon harness={task.harness} />}
               title={task.title}
               secondary={secondary}
               trailing={

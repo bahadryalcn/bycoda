@@ -42,6 +42,7 @@ function fakeClient(id: string, accounts: Account[], requests: unknown[] = []) {
     accountRequests: { list: vi.fn(async () => ({ items: requests })) },
     browser: { needsHuman: { list: vi.fn(async () => ({ items: [] as unknown[] })) } },
     sectionSnapshot: vi.fn(async () => ({ snapshot: { accounts } })),
+    request: vi.fn(async (_action: string): Promise<unknown[]> => []),
   };
   clients.set(id, client);
   return client;
@@ -106,6 +107,42 @@ it("reads fresh inside the TTL when an account expiry is near", async () => {
   vi.advanceTimersByTime(MINUTE);
   await readSocialWaiting(machine);
   expect(client.sectionSnapshot).toHaveBeenCalledTimes(2);
+});
+
+it("lists unread preview feedback, and treats a Host without that read as having none", async () => {
+  const machine = nextMachine();
+  const client = fakeClient(machine.id, []);
+  mocks.projects.mockResolvedValue([{ id: "p1" }]);
+  client.request.mockResolvedValueOnce([
+    {
+      id: "f1",
+      campaignId: "c1",
+      projectIds: ["p1", "gone"],
+      platform: "x",
+      scheduledAt: 5,
+      decision: "changes",
+      text: "Use the new logo.",
+      at: 7,
+    },
+  ]);
+  expect(await readSocialWaiting(machine)).toEqual([
+    {
+      id: "feedback:f1",
+      kind: "feedback",
+      platform: "x",
+      feedback: {
+        campaignId: "c1",
+        scheduledAt: 5,
+        decision: "changes",
+        text: "Use the new logo.",
+      },
+      paths: ["/p1"],
+      at: 7,
+    },
+  ]);
+  expect(client.request).toHaveBeenCalledWith("previewLinks.unread", {});
+  client.request.mockRejectedValueOnce(new Error("Unsupported social operation."));
+  expect(await readSocialWaiting(machine)).toEqual([]);
 });
 
 it("still counts a sign-in that is due, with the project read it needs", async () => {

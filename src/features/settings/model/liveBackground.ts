@@ -11,14 +11,19 @@ import { APPEARANCE_CHOICES, APPEARANCE_RANGES } from "./themeRanges";
 
 export const LIVE_BACKGROUND_KEY = "bycoda.liveBackground.v1";
 export const LIVE_BACKGROUND_INTENSITY_KEY = "bycoda.liveBackgroundIntensity.v1";
+export const LIVE_BACKGROUND_COLOR_KEY = "bycoda.liveBackgroundColor.v1";
 export const LIVE_BACKGROUND_CHANGE_EVENT = "bycoda:livebackgroundchange";
 
 export type LiveBackground = (typeof APPEARANCE_CHOICES.liveScene)[number];
 
 export const LIVE_BACKGROUNDS: readonly LiveBackground[] = APPEARANCE_CHOICES.liveScene;
 
-/** New installations stay still until the owner chooses a scene. */
-export const LIVE_BACKGROUND_DEFAULT: LiveBackground = "none";
+/** What colors a scene: plain grays, the theme hue or the accent. */
+export type LiveBackgroundColor = (typeof APPEARANCE_CHOICES.tintSource)[number];
+export const LIVE_BACKGROUND_COLOR_DEFAULT: LiveBackgroundColor = "accent";
+
+/** The dot grid rests as a still pattern and ripples only while the AI replies. */
+export const LIVE_BACKGROUND_DEFAULT: LiveBackground = "dot-grid";
 // Keep the old stored ID reversible; reads resolve it into the new collection.
 const LEGACY_LIVE_BACKGROUND_DEFAULT = "gradient-ascii";
 const LEGACY_SCENES: Readonly<Record<string, LiveBackground>> = {
@@ -58,15 +63,15 @@ export function liveBackgroundLabel(value: LiveBackground): string {
     case "neural-tree":
       return t("Neural tree");
     case "latent-face":
-      return t("Latent face");
+      return t("Silhouette");
     case "code-visage":
-      return t("Code visage");
+      return t("Code shadow");
     case "serene-face":
-      return t("Serene face");
+      return t("Stillness");
     case "thought-weaver":
       return t("Thought weaver");
     case "ascii-mask":
-      return t("ASCII mask");
+      return t("AI core");
     case "dot-grid":
       return t("Dot grid");
     case "code-rain":
@@ -99,6 +104,20 @@ export function liveBackgroundLabel(value: LiveBackground): string {
       return "Tide";
     case "eclipse":
       return "Eclipse";
+    case "skyline":
+      return "Skyline";
+    case "peaks":
+      return "Peaks";
+    case "pines":
+      return "Pines";
+    case "flock":
+      return "Flock";
+    case "crosses":
+      return "Crosses";
+    case "halftone":
+      return "Halftone";
+    case "facets":
+      return "Facets";
   }
 }
 
@@ -119,15 +138,15 @@ export function liveBackgroundDescription(value: LiveBackground): string {
     case "neural-tree":
       return t("A quiet neural tree. Light follows its branches while the AI replies.");
     case "latent-face":
-      return t("A silhouette of falling code that appears only while the AI replies.");
+      return t("A head and shoulders traced by a thin rim of light while the AI replies.");
     case "code-visage":
       return t("A dark figure in front of falling code that appears only while the AI replies.");
     case "serene-face":
-      return t("A calm, softly lit face that surfaces from the dark while the AI replies.");
+      return t("A seated figure rests in a field of dots while the AI replies.");
     case "thought-weaver":
       return t("A small digital loom weaves delicate threads while the AI replies.");
     case "ascii-mask":
-      return t("A faint mask surfaces from an ASCII gradient while the AI replies.");
+      return t("Rings of characters turn slowly around a quiet core while the AI replies.");
     case "dot-grid":
       return t("A grid of dots that ripples outward while the AI replies.");
     case "code-rain":
@@ -160,6 +179,20 @@ export function liveBackgroundDescription(value: LiveBackground): string {
       return t("Layers of waves roll across the corners.");
     case "eclipse":
       return t("Light moves around the rim of a dark moon.");
+    case "skyline":
+      return t("City towers stand in the dark while windows slowly light up.");
+    case "peaks":
+      return t("Mountain ridges fade into slow mist.");
+    case "pines":
+      return t("A quiet pine forest with a few drifting fireflies.");
+    case "flock":
+      return t("A flock of birds glides across the sides.");
+    case "crosses":
+      return t("Small crosses turn as a slow wave passes.");
+    case "halftone":
+      return t("A moon of printed dots with a slowly moving shadow.");
+    case "facets":
+      return t("Folded planes catch a slow moving light.");
   }
 }
 
@@ -171,7 +204,7 @@ function isLiveBackground(value: unknown): value is LiveBackground {
  * onboarding or projects as proof of an older install. */
 const LEGACY_DEFAULT_CHECKED_KEY = "bycoda.liveBackground.legacyDefaultChecked.v1";
 
-/** Installs from before the still default keep the scene they have been seeing:
+/** Installs from before scenes had a separate default keep the one they have been seeing:
  * an earlier onboarding or project history marks one, and the old default is saved once. */
 export function keepLegacyDefault() {
   try {
@@ -183,7 +216,7 @@ export function keepLegacyDefault() {
       localStorage.getItem("bycoda.recentProjects") !== null;
     if (earlier) localStorage.setItem(LIVE_BACKGROUND_KEY, LEGACY_LIVE_BACKGROUND_DEFAULT);
   } catch {
-    // Storage unavailable: the still default applies for this run.
+    // Storage unavailable: the default applies for this run.
   }
 }
 keepLegacyDefault();
@@ -231,10 +264,25 @@ export function saveLiveBackgroundIntensity(value: number) {
   );
 }
 
+export function loadLiveBackgroundColor(): LiveBackgroundColor {
+  try {
+    const raw = readAppearanceValue(LIVE_BACKGROUND_COLOR_KEY);
+    return (
+      APPEARANCE_CHOICES.tintSource.find((color) => color === raw) ?? LIVE_BACKGROUND_COLOR_DEFAULT
+    );
+  } catch {
+    return LIVE_BACKGROUND_COLOR_DEFAULT;
+  }
+}
+
+export function saveLiveBackgroundColor(value: LiveBackgroundColor) {
+  write(LIVE_BACKGROUND_COLOR_KEY, value);
+}
+
 /** Other windows follow through storage events. */
 export const subscribeLiveBackground = createWindowStore({
   event: LIVE_BACKGROUND_CHANGE_EVENT,
-  storageKeys: [LIVE_BACKGROUND_KEY, LIVE_BACKGROUND_INTENSITY_KEY],
+  storageKeys: [LIVE_BACKGROUND_KEY, LIVE_BACKGROUND_INTENSITY_KEY, LIVE_BACKGROUND_COLOR_KEY],
   onStorage: (event) => acceptAppearanceStorageChange(event.key),
   guardWindow: true,
 }).subscribe;
@@ -244,6 +292,14 @@ export function useLiveBackground(): LiveBackground {
     subscribeLiveBackground,
     loadLiveBackground,
     () => LIVE_BACKGROUND_DEFAULT,
+  );
+}
+
+export function useLiveBackgroundColor(): LiveBackgroundColor {
+  return useSyncExternalStore(
+    subscribeLiveBackground,
+    loadLiveBackgroundColor,
+    () => LIVE_BACKGROUND_COLOR_DEFAULT,
   );
 }
 

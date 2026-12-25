@@ -1,5 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { formatShellIntent, inferShellIntent, unwrapShellCommand } from "./shellIntent";
+import {
+  formatShellIntent,
+  inferShellIntent,
+  shellCommandName,
+  unwrapShellCommand,
+} from "./shellIntent";
+
+describe("shellCommandName", () => {
+  it.each([
+    ["cd /g/Projects/app; cat src/a.ts; git status", "cat"],
+    ["cd /repo && git status --short", "git status"],
+    ["git -C mobile status", "git"],
+    ["CI=1 pnpm test | tail -5", "pnpm test"],
+    ["npm run dev", "npm run dev"],
+    ["pnpm exec vp test run a.test.ts", "vp"],
+    ["/bin/zsh -lc 'cargo build --release'", "cargo build"],
+    ["'C:\\tools\\Node\\node.exe' build.mjs", "node"],
+    ["Get-ChildItem src", "Get-ChildItem"],
+    ["sleep 5", "sleep"],
+    ["for f in *.ts; do cat $f; done", undefined],
+    ["Start the app", undefined],
+    ["git commit -m 'unfinished", undefined],
+    ["", undefined],
+  ])("names %s", (command, name) => {
+    expect(shellCommandName(command)).toBe(name);
+  });
+});
 
 describe("inferShellIntent", () => {
   it.each([

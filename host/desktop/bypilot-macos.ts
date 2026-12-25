@@ -1,8 +1,9 @@
-import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
 import { cpus, freemem, homedir, loadavg, tmpdir, totalmem } from "node:os";
-import { extname, join, posix } from "node:path";
+import { join, posix } from "node:path";
 import { z } from "zod";
-import { voiceDesktopSignal, withVoiceInputPermit } from "./desktop-voice-interruption";
+import { voiceDesktopSignal, withInputPermit } from "./desktop-voice-interruption";
+import { beforeDispatch } from "./desktop-not-delivered";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { withTimeout } from "../../src/shared/lib/withTimeout";
 import { searchByPilotFiles, type ByPilotSearchResult } from "./bypilot-file-search";
@@ -22,6 +23,7 @@ import {
   parseByPilotKeys,
   validateOpenTarget,
   type ByPilotActionResult,
+  type ByPilotAuthority,
   type ByPilotBounds,
   type ByPilotCaptureInput,
   type ByPilotCaptureResult,
@@ -170,22 +172,6 @@ const BRIGHTNESS_UNSUPPORTED_MESSAGE =
   "Programmatic display brightness requires a supported built-in display utility on macOS.";
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-
-const MAC_FORBIDDEN_OPEN_EXTENSIONS = new Set([
-  ".command",
-  ".sh",
-  ".bash",
-  ".zsh",
-  ".scpt",
-  ".scptd",
-  ".applescript",
-  ".pkg",
-  ".mpkg",
-  ".dmg",
-  ".app",
-  ".workflow",
-  ".tool",
-]);
 
 /** macOS Carbon/HIToolbox virtual keycodes (`Events.h`). */
 const MAC_VIRTUAL_KEYCODES: Record<string, number> = {
@@ -405,29 +391,17 @@ export function parsePngDimensions(bytes: Buffer): { width: number; height: numb
 }
 
 /**
- * Validates a target for `desktop.open` on macOS: allows `http://`/`https://` URLs
- * or existing absolute documents/folders while rejecting scripts, installers, and app bundles.
+ * The shared `desktop.open` allow-list with macOS rules (bundles, execute bits). `open`
+ * follows a symlink, so the file it points at has to pass too.
  */
 export async function validateMacOpenTarget(
   target: string,
   statPath: ByPilotStatFn = stat,
 ): Promise<{ kind: "url" | "path"; target: string }> {
-  if (typeof target === "string") {
-    const trimmed = target.trim();
-    const isUrlScheme = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed);
-    if (!hasControlChars(trimmed) && !isUrlScheme && trimmed.startsWith("/")) {
-      const ext = extname(trimmed.replace(/\/+$/, "")).toLowerCase();
-      if (ext && MAC_FORBIDDEN_OPEN_EXTENSIONS.has(ext)) {
-        throw new Error(`Opening executable or script files (${ext}) is not allowed.`);
-      }
-    }
-  }
-  const validated = await validateOpenTarget(target, statPath);
+  const validated = await validateOpenTarget(target, statPath, "darwin");
   if (validated.kind === "path") {
-    const ext = extname(validated.target.replace(/[\\/]+$/, "")).toLowerCase();
-    if (ext && MAC_FORBIDDEN_OPEN_EXTENSIONS.has(ext)) {
-      throw new Error(`Opening executable or script files (${ext}) is not allowed.`);
-    }
+    const real = await realpath(validated.target).catch(() => validated.target);
+    if (real !== validated.target) await validateOpenTarget(real, statPath, "darwin");
   }
   return validated;
 }
@@ -594,7 +568,7 @@ function validatePointerInput(
       if (typeof input.keys !== "string" || input.keys.trim().length === 0) {
         throw new Error("press action requires a key combination.");
       }
-      const parsedKeys = parseByPilotKeys(input.keys);
+      const parsedKeys = parseByPilotKeys(input.keys, "darwin");
       const pressSpec = resolveMacPressSpec(parsedKeys);
       return { ...input, parsedKeys, pressSpec };
     }
@@ -788,6 +762,51 @@ function activatePid(pid) {
   }
 }
 
+// The frontmost normal or floating window under a point decides who receives input. Dock,
+// menu bar and overlay layers (20 and up) keep transparent full-screen windows, so skip them.
+function hitsWindow(pid, point) {
+  var list = getWindowList(true);
+  for (var i = 0; i < list.length; i++) {
+    var layer = Number(list[i].kCGWindowLayer);
+    var bounds = parseCgBounds(list[i].kCGWindowBounds);
+    if (layer < 0 || layer >= 20 || !bounds || list[i].kCGWindowAlpha === 0) continue;
+    if (point.x >= bounds.x && point.x < bounds.x + bounds.width &&
+        point.y >= bounds.y && point.y < bounds.y + bounds.height) {
+      return Number(list[i].kCGWindowOwnerPID) === pid;
+    }
+  }
+  return false;
+}
+
+/** Compares the fields given in expected: a move names no size, a resize no position. */
+function boundsReadBack(win, expected) {
+  for (var i = 0; i < 10; i++) {
+    try {
+      var p = win.position();
+      var s = win.size();
+      var read = { x: p[0], y: p[1], width: s[0], height: s[1] };
+      if (rectsApproxEqual(read, Object.assign({}, read, expected), 8)) return true;
+    } catch (_e) {}
+    delay(0.025);
+  }
+  return false;
+}
+
+function boundsResult(win, expected) {
+  var read = boundsReadBack(win, expected);
+  return {
+    ok: true,
+    verified: read,
+    delivery: read ? "delivered_verified" : "delivered_unverified",
+    code: read ? null : "bounds_unverified",
+    message: read ? null : "Window did not take the requested bounds.",
+  };
+}
+
+function sentUnverified() {
+  return { ok: true, verified: false, delivery: "delivered_unverified" };
+}
+
 function computeSnap(work, position) {
   var wx = work.x;
   var wy = work.y;
@@ -933,7 +952,14 @@ function handleWindowAction(payload) {
     var vf = screens[maxScrIdx].visibleFrame;
     win.position = [vf.x, vf.y];
     win.size = [vf.width, vf.height];
-    return { ok: true, verified: true, delivery: "delivered_verified" };
+    var maximized = boundsReadBack(win, vf);
+    return {
+      ok: maximized,
+      verified: maximized,
+      delivery: maximized ? "delivered_verified" : "delivered_unverified",
+      code: maximized ? null : "maximize_unverified",
+      message: maximized ? null : "Window did not maximize.",
+    };
   }
 
   if (action === "restore") {
@@ -962,9 +988,11 @@ function handleWindowAction(payload) {
         var centered = computeSnap(resVf, "center");
         win.position = [centered.x, centered.y];
         win.size = [centered.width, centered.height];
+        try { win.actions.byName("AXRaise").perform(); } catch (_e5) {}
+        return boundsResult(win, centered);
       }
     }
-    try { win.actions.byName("AXRaise").perform(); } catch (_e5) {}
+    try { win.actions.byName("AXRaise").perform(); } catch (_e6) {}
     return { ok: true, verified: true, delivery: "delivered_verified" };
   }
 
@@ -1013,12 +1041,12 @@ function handleWindowAction(payload) {
       var tx = Math.max(minX, Math.min(maxX, input.x));
       var ty = Math.max(minY, Math.min(maxY, input.y));
       win.position = [tx, ty];
-    } else {
-      var tw = Math.max(64, Math.min(work.width, input.width));
-      var th = Math.max(64, Math.min(work.height, input.height));
-      win.size = [tw, th];
+      return boundsResult(win, { x: tx, y: ty });
     }
-    return { ok: true, verified: true, delivery: "delivered_verified" };
+    var tw = Math.max(64, Math.min(work.width, input.width));
+    var th = Math.max(64, Math.min(work.height, input.height));
+    win.size = [tw, th];
+    return boundsResult(win, { width: tw, height: th });
   }
 
   if (action === "snap") {
@@ -1030,7 +1058,7 @@ function handleWindowAction(payload) {
     var snapRect = computeSnap(screens[snapScrIdx].visibleFrame, input.position);
     win.position = [snapRect.x, snapRect.y];
     win.size = [snapRect.width, snapRect.height];
-    return { ok: true, verified: true, delivery: "delivered_verified" };
+    return boundsResult(win, snapRect);
   }
 
   if (action === "move-to-monitor") {
@@ -1047,6 +1075,7 @@ function handleWindowAction(payload) {
       var monSnap = computeSnap(targetVf, input.position);
       win.position = [monSnap.x, monSnap.y];
       win.size = [monSnap.width, monSnap.height];
+      return boundsResult(win, monSnap);
     } else {
       var curW = check.bounds && check.bounds.width > 0 ? check.bounds.width : Math.round(targetVf.width * 0.75);
       var curH = check.bounds && check.bounds.height > 0 ? check.bounds.height : Math.round(targetVf.height * 0.75);
@@ -1058,8 +1087,8 @@ function handleWindowAction(payload) {
       if (fitW !== curW || fitH !== curH) {
         win.size = [fitW, fitH];
       }
+      return boundsResult(win, { x: monCx, y: monCy, width: fitW, height: fitH });
     }
-    return { ok: true, verified: true, delivery: "delivered_verified" };
   }
 
   return { ok: false, verified: false, delivery: "not_delivered", code: "unknown_action", message: "Unsupported window action." };
@@ -1204,10 +1233,10 @@ function postKeyCode(keyCode, flags) {
   return true;
 }
 
-function postUnicodeText(text) {
+function postUnicodeText(text, pid) {
   var i = 0;
   while (i < text.length) {
-    if (inputStopped()) return "owner_takeover";
+    if (inputStopped() || (pid && getFrontmostPid() !== pid)) return "owner_takeover";
     var ch = text.charAt(i);
     if (ch === "\r") {
       if (i + 1 < text.length && text.charAt(i + 1) === "\n") i++;
@@ -1303,6 +1332,9 @@ function handlePointerAction(payload) {
   if (inputStopped()) return interruptedInput(false);
   var input = payload.input;
   var rect = null;
+  var targetPid = 0;
+  var clicks = ["click", "double-click", "right-click", "middle-click"].indexOf(input.action) >= 0;
+  var needsFocus = clicks || ["drag", "type", "paste", "press"].indexOf(input.action) >= 0;
   if (input.target === "window") {
     var check = verifyCgWindow(input.windowId, input.pid, input.app, true);
     if (!check.ok) {
@@ -1311,9 +1343,10 @@ function handlePointerAction(payload) {
     if (!check.bounds || check.bounds.width <= 0 || check.bounds.height <= 0) {
       return { ok: false, verified: false, delivery: "not_delivered", code: "empty_bounds", message: "Window has empty bounds." };
     }
-    if (getFrontmostPid() !== check.pid) {
-      activatePid(check.pid);
-      delay(0.04);
+    targetPid = check.pid;
+    if (needsFocus && getFrontmostPid() !== targetPid) {
+      activatePid(targetPid);
+      for (var f = 0; f < 8 && getFrontmostPid() !== targetPid; f++) delay(0.02);
     }
     rect = check.bounds;
   } else {
@@ -1335,10 +1368,21 @@ function handlePointerAction(payload) {
 
   if (inputStopped()) return interruptedInput(false);
   var action = input.action;
+  if (targetPid && action !== "move") {
+    var pointed = clicks || action === "drag" ||
+      (typeof input.x === "number" && (action === "paste" || action === "scroll"));
+    if ((action !== "scroll" && getFrontmostPid() !== targetPid) ||
+        (pointed && !hitsWindow(targetPid, mapNormalizedPoint(rect, input.x, input.y)))) {
+      return { ok: false, verified: false, delivery: "not_delivered", code: "target_changed", message: "The window lost focus, changed or is covered. Refresh the target." };
+    }
+  }
   if (action === "move") {
     var movePt = mapNormalizedPoint(rect, input.x, input.y);
     postMouseEvent(5, movePt, 0, 0);
-    return { ok: true, verified: true, delivery: "delivered_verified" };
+    delay(0.01);
+    var at = currentCursorLocation();
+    var moved = Math.abs(at.x - movePt.x) <= 2 && Math.abs(at.y - movePt.y) <= 2;
+    return { ok: true, verified: moved, delivery: moved ? "delivered_verified" : "delivered_unverified" };
   }
   if (action === "click") {
     var clickPt = mapNormalizedPoint(rect, input.x, input.y);
@@ -1346,7 +1390,7 @@ function handlePointerAction(payload) {
     postMouseEvent(1, clickPt, 0, 1);
     delay(0.015);
     postMouseEvent(2, clickPt, 0, 1);
-    return { ok: true, verified: true, delivery: "delivered_verified" };
+    return sentUnverified();
   }
   if (action === "double-click") {
     var dblPt = mapNormalizedPoint(rect, input.x, input.y);
@@ -1357,7 +1401,7 @@ function handlePointerAction(payload) {
     if (inputStopped()) return interruptedInput(true);
     postMouseEvent(1, dblPt, 0, 2);
     postMouseEvent(2, dblPt, 0, 2);
-    return { ok: true, verified: true, delivery: "delivered_verified" };
+    return sentUnverified();
   }
   if (action === "right-click") {
     var rightPt = mapNormalizedPoint(rect, input.x, input.y);
@@ -1365,7 +1409,7 @@ function handlePointerAction(payload) {
     postMouseEvent(3, rightPt, 1, 1);
     delay(0.015);
     postMouseEvent(4, rightPt, 1, 1);
-    return { ok: true, verified: true, delivery: "delivered_verified" };
+    return sentUnverified();
   }
   if (action === "middle-click") {
     var midPt = mapNormalizedPoint(rect, input.x, input.y);
@@ -1373,7 +1417,7 @@ function handlePointerAction(payload) {
     postMouseEvent(25, midPt, 2, 1);
     delay(0.015);
     postMouseEvent(26, midPt, 2, 1);
-    return { ok: true, verified: true, delivery: "delivered_verified" };
+    return sentUnverified();
   }
   if (action === "drag") {
     var startPt = mapNormalizedPoint(rect, input.x, input.y);
@@ -1402,7 +1446,7 @@ function handlePointerAction(payload) {
       delay(0.015);
     }
     postMouseEvent(2, endPt, 0, 1);
-    return { ok: true, verified: true, delivery: "delivered_verified" };
+    return sentUnverified();
   }
   if (action === "scroll") {
     if (typeof input.x === "number" && typeof input.y === "number") {
@@ -1422,15 +1466,15 @@ function handlePointerAction(payload) {
       return { ok: false, verified: false, delivery: "not_delivered", code: "scroll_failed", message: "Could not create scroll event." };
     }
     $.CGEventPost(0, scrollEv);
-    return { ok: true, verified: true, delivery: "delivered_verified" };
+    return sentUnverified();
   }
   if (action === "type") {
-    var typed = postUnicodeText(String(input.text));
+    var typed = postUnicodeText(String(input.text), targetPid);
     if (typed === "owner_takeover") return interruptedInput(true);
     if (typed !== "ok") {
       return { ok: false, verified: false, delivery: "not_delivered", code: typed, message: "Could not send keyboard input." };
     }
-    return { ok: true, verified: true, delivery: "delivered_verified" };
+    return sentUnverified();
   }
   if (action === "paste") {
     var pb = $.NSPasteboard.generalPasteboard;
@@ -1448,7 +1492,7 @@ function handlePointerAction(payload) {
         postMouseEvent(2, pastePt, 0, 1);
         delay(0.025);
       }
-      if (inputStopped()) return interruptedInput(typeof input.x === "number");
+      if (inputStopped() || (targetPid && getFrontmostPid() !== targetPid)) return interruptedInput(typeof input.x === "number");
       pb.clearContents();
       pasteChanged = true;
       pb.setStringForType(String(input.text), pbType);
@@ -1457,8 +1501,8 @@ function handlePointerAction(payload) {
       delay(0.08);
       return {
         ok: pasted,
-        verified: pasted,
-        delivery: pasted ? "delivered_verified" : "not_delivered",
+        verified: false,
+        delivery: pasted || typeof input.x === "number" ? "delivered_unverified" : "not_delivered",
         code: pasted ? null : "paste_failed",
         message: pasted ? null : "Could not post Cmd+V paste shortcut.",
       };
@@ -1478,14 +1522,14 @@ function handlePointerAction(payload) {
     }
     if (spec.kind === "media") {
       postMediaKey(spec.mediaKeyType);
-      return { ok: true, verified: true, delivery: "delivered_verified" };
+      return sentUnverified();
     }
     var flags = modifierFlagsFromList(spec.modifiers);
     var sent = postKeyCode(spec.keyCode, flags);
     return {
       ok: sent,
-      verified: sent,
-      delivery: sent ? "delivered_verified" : "not_delivered",
+      verified: false,
+      delivery: sent ? "delivered_unverified" : "not_delivered",
       code: sent ? null : "key_press_failed",
       message: sent ? null : "Could not post key press.",
     };
@@ -1833,14 +1877,19 @@ export class ByPilotMacosWorker {
     return parsed.windows ?? [];
   }
 
-  async windowAction(input: ByPilotMacosWindowActionInput): Promise<ByPilotActionResult> {
-    const validated = validateWindowActionInput(input);
-    const raw = await withVoiceInputPermit((inputPermit) =>
-      this.runJxa({
-        op: "windowAction",
-        input: validated,
-        ...(inputPermit ? { inputPermit } : {}),
-      }),
+  async windowAction(
+    input: ByPilotMacosWindowActionInput,
+    authority?: ByPilotAuthority,
+  ): Promise<ByPilotActionResult> {
+    const validated = await beforeDispatch(() => validateWindowActionInput(input));
+    const raw = await withInputPermit(
+      (inputPermit) =>
+        this.runJxa({
+          op: "windowAction",
+          input: validated,
+          ...(inputPermit ? { inputPermit } : {}),
+        }),
+      authority?.signal,
     );
     return normalizeActionResult(raw);
   }
@@ -1893,10 +1942,10 @@ export class ByPilotMacosWorker {
 
   async pointerAction(
     input: ByPilotPointerInput,
-    authority?: { signal: AbortSignal },
+    authority?: ByPilotAuthority,
   ): Promise<ByPilotActionResult> {
-    const validated = validatePointerInput(input);
-    const raw = await withVoiceInputPermit(
+    const validated = await beforeDispatch(() => validatePointerInput(input));
+    const raw = await withInputPermit(
       (inputPermit) =>
         this.runJxa({
           op: "pointerAction",
@@ -1908,9 +1957,15 @@ export class ByPilotMacosWorker {
     return normalizeActionResult(raw);
   }
 
-  async openTarget(input: ByPilotOpenInput): Promise<ByPilotActionResult> {
-    const validated = await validateMacOpenTarget(input.target, this.statPath);
+  async openTarget(
+    input: ByPilotOpenInput,
+    authority?: ByPilotAuthority,
+  ): Promise<ByPilotActionResult> {
+    const validated = await beforeDispatch(() =>
+      validateMacOpenTarget(input.target, this.statPath),
+    );
     this.assertSupportedPlatform();
+    await beforeDispatch(() => authority?.signal?.throwIfAborted());
     try {
       await this.runCommand("/usr/bin/open", ["--", validated.target]);
       return { ok: true, verified: true, delivery: "delivered_verified" };
@@ -2162,9 +2217,13 @@ export class ByPilotMacosWorker {
     return monitors;
   }
 
-  async systemAction(input: ByPilotSystemInput): Promise<ByPilotSystemResult> {
-    const validated = validateSystemInput(input);
+  async systemAction(
+    input: ByPilotSystemInput,
+    authority?: ByPilotAuthority,
+  ): Promise<ByPilotSystemResult> {
+    const validated = await beforeDispatch(() => validateSystemInput(input));
     this.assertSupportedPlatform();
+    await beforeDispatch(() => authority?.signal?.throwIfAborted());
 
     if (validated.action === "set-brightness") {
       return {

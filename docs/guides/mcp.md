@@ -171,8 +171,22 @@ Wired and on-demand tool calls follow the same [tool approvals](#tool-approvals)
 results can include bounded structured data and PNG or JPEG images.
 The Host reuses an upstream HTTP session for requests on the same effective connection
 (supporting both Streamable HTTP and legacy HTTP+SSE endpoints).
-It retires idle, expired or failed sessions and requests deletion when supported.
+It retires idle, expired or failed sessions and requests deletion when supported. If the
+server has forgotten a session, the Host starts a new one and sends the request again.
 **Test connection** uses a fresh session.
+
+A remote server's tool list is read again when it is ten minutes old, when a call names a
+tool that is not in it, or when the server reports a change. A local server's saved list is
+replaced when the running server reports a change.
+
+A write the server never ran (not sent, connection refused, or an HTTP 401, 403, 404 or 429
+refusal) may be sent again at once. If a write was sent and no answer came back, bycoda
+refuses to repeat it until you have checked the target. A call without a request ID is
+accepted again after ten minutes; a call with one stays refused for that ID.
+
+The Host log records server failures (start, unexpected exit, memory stop, capacity, HTTP
+and sign-in refresh) by server name and error type, never arguments, results, addresses or
+credentials.
 
 Coding sessions can manage MCP connections in their project through conversation actions:
 

@@ -3,6 +3,7 @@ import { assistantCriticalApprovalRequired } from "../assistant/management/assis
 import { join } from "node:path";
 import type { SocialAccount } from "../../src/features/social/model/social";
 import { sessionWorkCwd } from "../../src/features/sessions/model/session";
+import { findFfmpegOnPath } from "../browser/browser-recording-encode";
 import { SocialPlatformError } from "../../src/integrations/social/adapter";
 import { createSocialAdapters } from "../../src/integrations/social/platformAdapters";
 import {
@@ -18,6 +19,8 @@ import { createSessionAuthorityResolver } from "../sessions/session-authority";
 import { SocialService } from "../social/social";
 import { socialAgentGenerator } from "../social/social-agent";
 import { BrowserSendLimiter, type BrowserLimiterStore } from "../social/browser/limiter";
+import { attachClips } from "../social/clips/clip-runtime";
+import { clipSpeechEngines } from "../social/clips/clip-speech";
 import { readBrowserSettings } from "../social/browser-layers/browser-settings";
 import { BrowserLayerDriver } from "../social/browser-layers/driver";
 import { RecipeHealing } from "../social/browser-layers/healing";
@@ -32,6 +35,8 @@ import { XBrowserSessions } from "../social/social-browser-x";
 import { OsSocialCredentials } from "../social/social-credentials";
 import { SocialPeers } from "../social/social-peers";
 import { SocialTransport } from "../social/social-transport";
+import { hostSocialHttp } from "../social/token-connections/bluesky";
+import { findFfprobeOnPath } from "../studio/compose/ffmpeg-compose";
 import type { ServerBindings } from "./bindings";
 export async function createSocialRuntime(
   dependencies: Pick<
@@ -45,7 +50,11 @@ export async function createSocialRuntime(
     | "desktopControl"
     | "featureMeta"
     | "decisionModels"
-  >,
+    | "localVoice"
+    | "voiceSetup"
+    | "voiceCloud"
+  > &
+    Partial<Pick<ServerBindings, "studio">>,
   publish: (runtime: Awaited<ReturnType<typeof createSocialRuntime>>) => void,
 ) {
   publish({
@@ -123,7 +132,7 @@ export async function createSocialRuntime(
         dependencies.engine.store.environmentId,
       ),
       createSocialAdapters(
-        undefined,
+        hostSocialHttp(),
         process.env.BYCODA_SOCIAL_GRAPH_VERSION,
         process.env.BYCODA_SOCIAL_LINKEDIN_VERSION,
       ),
@@ -154,6 +163,31 @@ export async function createSocialRuntime(
   social.setSessionAuthorityResolver(createSessionAuthorityResolver(dependencies.engine.store));
   social.setAssistantThreadResolver((id) => dependencies.assistant.threadBinding(id));
   const socialDirectory = join(dependencies.featureDirectory, "social");
+  const { studio } = dependencies;
+  attachClips(social, {
+    store: dependencies.engine.store,
+    directory: socialDirectory,
+    // Not Studio's lookup: the browser runtime's small ffmpeg has no H.264, AAC or captions.
+    findFfmpeg: () => findFfmpegOnPath(),
+    findFfprobe: (ffmpeg) => findFfprobeOnPath(ffmpeg),
+    openSpeech: clipSpeechEngines(() => dependencies),
+    ...(studio && {
+      studio: {
+        job: (id) => studio.getJob(id),
+        // Studio tools write into the folder of the conversation that called them.
+        root: async (job) => {
+          if (!job.projectId) throw new Error("This Studio job belongs to no project.");
+          const project = await dependencies.engine.store.project(job.projectId);
+          const own = job.sessionId
+            ? await dependencies.featureMeta(job.sessionId).catch(() => undefined)
+            : undefined;
+          return own
+            ? await resolveHostWorktreeAsync(project.cwd, sessionWorkCwd(own.session))
+            : project.cwd;
+        },
+      },
+    }),
+  });
   const needsHuman = new NeedsHumanQueue(social.audience, Date.now, randomUUID, {
     onResolved: onNeedsHumanResolved(social),
   });

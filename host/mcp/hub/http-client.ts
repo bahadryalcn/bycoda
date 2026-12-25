@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
+import { elapsedSince, monotonicNow } from "../../../src/shared/lib/time/timestamps";
 import { redactSecretValues } from "../../secrets/secret-redact";
+import { CallLedgerRefusal } from "./call-ledger";
+import { logMcpIssue } from "./child";
 import { CLIENT_DEADLINE_MS, type McpHub } from "./hub";
 import type { InventoryDefinition } from "./inventory";
 import { expandPlaceholders } from "./inventory-sources";
@@ -93,9 +96,62 @@ function isTransientNetworkError(error: unknown): boolean {
   return false;
 }
 
+/** How far a failed request got. No `delivery` means unknown: the server may have run it. */
+type Failure = { delivery?: "not-run" | "replied"; status?: number };
+const failures = new WeakMap<object, Failure>();
+export const mcpDelivery = (error: unknown) => failures.get(error as object)?.delivery;
+const failed = <E>(error: E, failure: Failure): E => {
+  failures.set(error as object, failure);
+  return error;
+};
+/** The connection was never made, so nothing was sent. */
+const NEVER_CONNECTED_CODES = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+function neverConnected(error: unknown): boolean {
+  let current = error;
+  for (let depth = 0; depth < 4 && current && typeof current === "object"; depth++) {
+    const record = current as { code?: unknown; cause?: unknown };
+    if (typeof record.code === "string" && NEVER_CONNECTED_CODES.has(record.code)) return true;
+    current = record.cause;
+  }
+  return false;
+}
+
+/** The server refused a request because it no longer knows the session it carried. */
+class McpSessionExpired extends Error {
+  constructor(readonly session: string) {
+    super("MCP session expired.");
+  }
+}
+
+/** Waits for a shared promise until this caller's own signal ends the wait. */
+function raceSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    if (signal.aborted) return onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 export type Rpc = ((
   method: string,
   params: Record<string, unknown>,
+  /** Runs just before this request is written to the server, after any handshake. */
+  onSend?: () => void,
 ) => Promise<Record<string, any>>) & {
   close?: () => Promise<void>;
 };
@@ -115,6 +171,12 @@ export class McpHttpClient {
   private readonly authRequired = new Set<string>();
   private readonly legacySseEndpoints = new Set<string>();
   private readonly sessions = new McpHttpSessions();
+  private readonly toolListeners = new Set<(def: InventoryDefinition) => void>();
+
+  /** Called when a server says its tool list changed. */
+  onToolsChanged(listener: (def: InventoryDefinition) => void): void {
+    this.toolListeners.add(listener);
+  }
 
   constructor(
     private readonly options: Pick<ExternalMcpToolsOptions, "hub" | "httpAuth" | "fetch">,
@@ -215,8 +277,8 @@ export class McpHttpClient {
     if (fresh) {
       const connection = connect();
       return Object.assign(
-        (method: string, params: Record<string, unknown>) =>
-          connection.send(method, params, signal, callerSignal),
+        (method: string, params: Record<string, unknown>, onSend?: () => void) =>
+          connection.send(method, params, signal, callerSignal, onSend),
         { close: connection.close },
       );
     }
@@ -251,7 +313,17 @@ export class McpHttpClient {
     let protocol: string | undefined;
     let sseSession: LegacySseSession | undefined;
     let id = 0;
-    let initialization: Promise<Record<string, any>> | undefined;
+    type Handshake = {
+      result: Promise<Record<string, any>>;
+      abort: AbortController;
+      waiters: number;
+      done: boolean;
+    };
+    let shared: Handshake | undefined;
+    const changed = (message: Record<string, unknown>) => {
+      if (message.id === undefined && message.method === "notifications/tools/list_changed")
+        for (const listener of this.toolListeners) listener(def);
+    };
     let currentAuth = auth?.Authorization;
     const secrets = Object.keys({ ...def.headers, ...auth }).flatMap((name) => {
       const value = base.get(name);
@@ -271,31 +343,42 @@ export class McpHttpClient {
       allowSseFallback = false,
     ): Promise<Response> => {
       const headers = new Headers(base);
+      const sentSession = method === "POST" ? session : undefined;
       if (method === "GET") {
         headers.delete("Content-Type");
         headers.set("Accept", "text/event-stream");
       } else {
-        if (session) headers.set("Mcp-Session-Id", session);
+        if (sentSession) headers.set("Mcp-Session-Id", sentSession);
         if (protocol) headers.set("MCP-Protocol-Version", protocol);
       }
-      const response = await doFetch(targetUrl, {
-        method,
-        redirect: "error",
-        signal,
-        headers,
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-      });
+      let response: Response;
+      try {
+        response = await doFetch(targetUrl, {
+          method,
+          redirect: "error",
+          signal,
+          headers,
+          ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        });
+      } catch (error) {
+        if (neverConnected(error)) failed(error, { delivery: "not-run" });
+        throw error;
+      }
+      const refused: Failure = { delivery: "not-run", status: response.status };
       if (response.status === 401 || response.status === 403) {
         await response.body?.cancel().catch(() => undefined);
         if (response.status === 403)
-          throw new McpConnectionError(
-            "forbidden",
-            `${def.name} refused access. Check the connected account's permissions.`,
+          throw failed(
+            new McpConnectionError(
+              "forbidden",
+              `${def.name} refused access. Check the connected account's permissions.`,
+            ),
+            refused,
           );
         if (credential || (!currentAuth && base.has("Authorization")))
-          throw new McpConnectionError(
-            "credentials",
-            `${def.name} rejected its saved credentials.`,
+          throw failed(
+            new McpConnectionError("credentials", `${def.name} rejected its saved credentials.`),
+            refused,
           );
         if (currentAuth) {
           const ref = this.oauthRef(def, cwd);
@@ -319,16 +402,23 @@ export class McpHttpClient {
           if (this.authRequired.size > MAX_HTTP_CACHE_ENTRIES)
             this.authRequired.delete(this.authRequired.keys().next().value!);
         }
-        throw new McpConnectionError("sign-in", `${def.name} requires sign-in.`);
+        throw failed(new McpConnectionError("sign-in", `${def.name} requires sign-in.`), refused);
       }
       if (response.status === 429) {
         const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
         await response.body?.cancel().catch(() => undefined);
-        throw new McpTransientError(
-          "rate-limit",
-          `${def.name} MCP rate limited (HTTP 429).`,
-          retryAfterMs,
+        throw failed(
+          new McpTransientError(
+            "rate-limit",
+            `${def.name} MCP rate limited (HTTP 429).`,
+            retryAfterMs,
+          ),
+          refused,
         );
+      }
+      if (response.status === 404 && sentSession) {
+        await response.body?.cancel().catch(() => undefined);
+        throw failed(new McpSessionExpired(sentSession), refused);
       }
       if (
         allowSseFallback &&
@@ -341,7 +431,10 @@ export class McpHttpClient {
       }
       if (!response.ok) {
         await response.body?.cancel().catch(() => undefined);
-        throw new Error(`${def.name} MCP returned HTTP ${response.status}.`);
+        throw failed(
+          new Error(`${def.name} MCP returned HTTP ${response.status}.`),
+          response.status === 404 ? refused : { status: response.status },
+        );
       }
       if (method === "POST" && !sseSession) {
         session = response.headers.get("mcp-session-id") ?? session;
@@ -355,22 +448,25 @@ export class McpHttpClient {
       params: Record<string, unknown>,
       signal: AbortSignal,
       allowSseFallback = false,
+      onSend?: () => void,
     ) => {
+      const answered = () =>
+        failed(new Error(`${def.name} MCP request failed.`), { delivery: "replied" });
       if (sseSession) {
-        const message = await sseSession.send(method, params, signal);
-        if (message.error) throw new Error(`${def.name} MCP request failed.`);
+        const message = await sseSession.send(method, params, signal, onSend);
+        if (message.error) throw answered();
         return redactSecretValues((message.result ?? {}) as Record<string, any>, secrets);
       }
       const requestId = ++id;
+      signal.throwIfAborted();
+      onSend?.();
       const response = await post(
         { jsonrpc: "2.0", id: requestId, method, params },
         signal,
         allowSseFallback,
       );
-      const message = await readReply(response, requestId, signal);
-      if (message.error) {
-        throw new Error(`${def.name} MCP request failed.`);
-      }
+      const message = await readReply(response, requestId, signal, changed);
+      if (message.error) throw answered();
       return redactSecretValues((message.result ?? {}) as Record<string, any>, secrets);
     };
     const connectLegacySse = async (signal: AbortSignal) => {
@@ -383,6 +479,7 @@ export class McpHttpClient {
           onEndpointParams: (values) => {
             for (const value of values) secrets.push({ name: "mcp", value });
           },
+          onNotification: changed,
         },
         signal,
         () => ++id,
@@ -427,38 +524,105 @@ export class McpHttpClient {
         }
       }
     };
-    const request: McpHttpConnection["send"] = async (method, params, signal, callerSignal) => {
+    /**
+     * One handshake per session, on its own signal and deadline: a caller that gives up only
+     * stops waiting, and the handshake is aborted once nobody is left.
+     */
+    const ready = async (signal: AbortSignal) => {
+      let current = shared;
+      if (!current) {
+        const abort = new AbortController();
+        const result = handshake(
+          AbortSignal.any([abort.signal, AbortSignal.timeout(CLIENT_DEADLINE_MS)]),
+        );
+        const started: Handshake = { result, abort, waiters: 0, done: false };
+        current = shared = started;
+        result.then(
+          () => {
+            started.done = true;
+          },
+          () => {
+            if (shared === started) shared = undefined;
+          },
+        );
+      }
+      current.waiters++;
       try {
-        signal.throwIfAborted();
-        let init: Record<string, any>;
-        if (initialization) {
-          let abort: () => void;
-          const cancelled = new Promise<never>((_resolve, reject) => {
-            abort = () => reject(signal.reason);
-            signal.addEventListener("abort", abort, { once: true });
-          });
-          try {
-            init = await Promise.race([initialization, cancelled]);
-          } finally {
-            signal.removeEventListener("abort", abort!);
-          }
-        } else {
-          init = await (initialization = handshake(signal));
+        return await raceSignal(current.result, signal);
+      } finally {
+        if (--current.waiters === 0 && !current.done && signal.aborted) {
+          if (shared === current) shared = undefined;
+          current.abort.abort(signal.reason);
         }
-        signal.throwIfAborted();
-        if (method === "initialize") return init;
-        return await send(method, params, signal);
+      }
+    };
+    const request: McpHttpConnection["send"] = async (
+      method,
+      params,
+      signal,
+      callerSignal,
+      onSend,
+    ) => {
+      const startedAt = monotonicNow();
+      // True while the only send of this request was refused.
+      let refused = false;
+      try {
+        for (let renewed = false; ; renewed = true) {
+          try {
+            signal.throwIfAborted();
+            const init = await ready(signal);
+            signal.throwIfAborted();
+            if (method === "initialize") return init;
+            refused = false;
+            return await send(method, params, signal, false, onSend);
+          } catch (error) {
+            if (renewed || !(error instanceof McpSessionExpired)) throw error;
+            refused = true;
+            // Another request may already have replaced the expired session.
+            if (session === error.session) {
+              session = undefined;
+              protocol = undefined;
+              shared = undefined;
+            }
+          }
+        }
       } catch (error) {
+        // The write ledger refused, so nothing was sent.
+        if (error instanceof CallLedgerRefusal) throw error;
         if (callerSignal?.aborted)
           throw new McpConnectionError("cancelled", `${def.name} MCP request cancelled.`);
-        if (signal.aborted) throw new McpConnectionError("timeout", `${def.name} MCP timed out.`);
-        if (error instanceof McpConnectionError || error instanceof McpTransientError) throw error;
-        if (isTransientNetworkError(error))
-          throw new McpTransientError("network", `${def.name} MCP network request failed.`);
-        throw new Error(`${def.name} MCP request failed.`);
+        const failure: Failure = {
+          ...failures.get(error as object),
+          ...(refused ? { delivery: "not-run" as const } : {}),
+        };
+        const translated = signal.aborted
+          ? new McpConnectionError("timeout", `${def.name} MCP timed out.`)
+          : error instanceof McpConnectionError || error instanceof McpTransientError
+            ? error
+            : isTransientNetworkError(error)
+              ? new McpTransientError("network", `${def.name} MCP network request failed.`)
+              : new Error(`${def.name} MCP request failed.`);
+        // A timeout leaves the outcome open unless the request never ran.
+        if (!signal.aborted || refused) failed(translated, failure);
+        if (failure.delivery !== "replied") {
+          const kind =
+            translated instanceof McpConnectionError
+              ? translated.reason
+              : translated instanceof McpTransientError
+                ? translated.kind
+                : "http";
+          logMcpIssue("warn", def.name, `http-${kind}`, "MCP HTTP request failed.", {
+            scope: def.profile?.scope ?? (cwd ? "project" : "user"),
+            error: kind,
+            status: failure.status,
+            durationMs: Math.round(elapsedSince(startedAt)),
+          });
+        }
+        throw translated;
       }
     };
     const close = async () => {
+      if (shared && !shared.done) shared.abort.abort();
       if (sseSession) {
         const closing = sseSession;
         sseSession = undefined;
@@ -490,6 +654,7 @@ async function readReply(
   response: Response,
   id: number,
   signal: AbortSignal,
+  onNotification: (message: Record<string, unknown>) => void,
 ): Promise<Record<string, any>> {
   signal.throwIfAborted();
   const reader = response.body?.getReader();
@@ -523,6 +688,7 @@ async function readReply(
           if (data) {
             const message: unknown = parseEvent(data);
             if (isRecord(message) && message.id === id) return message;
+            if (isRecord(message)) onNotification(message);
           }
           separator = /\r?\n\r?\n/.exec(pending);
         }

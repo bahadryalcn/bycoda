@@ -103,7 +103,9 @@ fn server_text_is_sanitized_and_capped() {
 }
 
 /// Loopback fake server: per step, records one client line, then replies in small chunks.
-fn serve(steps: Vec<&'static [u8]>) -> (u16, std::thread::JoinHandle<Vec<String>>) {
+pub(in crate::messaging::email) fn serve(
+    steps: Vec<&'static [u8]>,
+) -> (u16, std::thread::JoinHandle<Vec<String>>) {
     use std::io::{BufRead, BufReader, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -129,12 +131,18 @@ fn serve(steps: Vec<&'static [u8]>) -> (u16, std::thread::JoinHandle<Vec<String>
     (port, handle)
 }
 
-fn loopback(port: u16, capabilities: &[&str]) -> Imap {
+pub(in crate::messaging::email) fn loopback(port: u16, capabilities: &[&str]) -> Imap {
     let deadline = Instant::now() + std::time::Duration::from_secs(10);
-    Imap::from_conn(
-        Conn::connect("127.0.0.1", port, false, deadline).unwrap(),
-        capabilities,
-    )
+    // Tests share the bounded name-lookup slots, so wait for one instead of failing.
+    let conn = loop {
+        match Conn::connect("127.0.0.1", port, false, deadline) {
+            Err(error) if error.starts_with("Too many") && Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            conn => break conn.unwrap(),
+        }
+    };
+    Imap::from_conn(conn, capabilities)
 }
 
 #[test]

@@ -7,6 +7,7 @@ import { useBackgroundPlaybackEnabled } from "../../../model/decorativeMotion";
 import {
   LIVE_BACKGROUNDS,
   liveBackgroundLabel,
+  useLiveBackgroundColor,
   type LiveBackground,
 } from "../../../model/liveBackground";
 import { LiveBackgroundCanvas } from "../../LiveBackgroundCanvas";
@@ -30,6 +31,7 @@ export function SceneStrip({
 }) {
   useLocale();
   const colorScheme = useColorScheme();
+  const color = useLiveBackgroundColor();
   const motionEnabled = useBackgroundPlaybackEnabled();
   const groupRef = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -48,7 +50,7 @@ export function SceneStrip({
     const cached: Partial<Record<LiveBackground, string>> = {};
     const pending: Array<Exclude<LiveBackground, "none">> = [];
     for (const scene of scenes) {
-      const hit = readCachedSceneThumbnail(scene, host);
+      const hit = readCachedSceneThumbnail(scene, host, color);
       if (hit) cached[scene] = hit;
       else pending.push(scene);
     }
@@ -63,7 +65,7 @@ export function SceneStrip({
     const step = () => {
       if (cancelled || index >= pending.length) return;
       const scene = pending[index++]!;
-      const url = renderSceneThumbnail(scene, host);
+      const url = renderSceneThumbnail(scene, host, color);
       if (url && !cancelled) {
         setThumbnails((current) => ({ ...current, [scene]: url }));
       }
@@ -76,7 +78,7 @@ export function SceneStrip({
       cancelled = true;
       cancelAnimationFrame(frame);
     };
-  }, [visible, colorScheme]);
+  }, [visible, colorScheme, color]);
 
   useEffect(() => {
     const element = groupRef.current;

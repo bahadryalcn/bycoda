@@ -9,9 +9,7 @@ import {
   reduceConnection,
   sanitizeConnectionError,
   sendAfterReconnect,
-  BLOCKED_RETRY_LIMIT,
   shouldAutoRetry,
-  shouldRetryBlocked,
   type RemoteConnectionState,
 } from "./remoteConnection";
 import { PROOF_REQUIRED } from "./connectionReason";
@@ -44,7 +42,7 @@ describe("connectionOutcome", () => {
       );
       expect(state).toMatchObject({ status: "connection-blocked", lastSeen: 10 });
       expect(blocksSending(state.status)).toBe(true);
-      expect(shouldAutoRetry(state.status, undefined, 30)).toBe(false);
+      expect(shouldAutoRetry(state.status)).toBe(false);
       expect(reduceConnection(state, { type: "ok", at: 30 })).toBe(state);
       expect(reduceConnection(state, { type: "failure", error: down, at: 40 })).toBe(state);
       expect(reduceConnection(state, { type: "recovered", at: 50 })).toEqual({
@@ -252,56 +250,73 @@ describe("reduceConnection", () => {
 });
 
 describe("automatic retry rule", () => {
-  it("doubles the wait up to five minutes, jittered between half and all of it", () => {
+  it("doubles the wait up to one minute, jittered between half and all of it", () => {
     const most = () => 1;
     const least = () => 0;
-    expect([0, 1, 2, 3, 4, 7, 8, 20].map((attempt) => autoRetryDelay(attempt, most))).toEqual([
-      2_000, 4_000, 8_000, 16_000, 32_000, 256_000, 300_000, 300_000,
+    expect([0, 1, 2, 3, 4, 5, 20].map((attempt) => autoRetryDelay(attempt, most))).toEqual([
+      2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000,
     ]);
-    expect([0, 8].map((attempt) => autoRetryDelay(attempt, least))).toEqual([1_000, 150_000]);
+    expect([0, 8].map((attempt) => autoRetryDelay(attempt, least))).toEqual([1_000, 30_000]);
   });
 
-  it("only retries a silent machine, never one that needs a password", () => {
-    expect(shouldAutoRetry("unreachable", undefined, 0)).toBe(true);
-    expect(shouldAutoRetry("host-not-running", undefined, 0)).toBe(true);
+  it("only retries a machine that is silent or still owes an answer, never one that needs the owner", () => {
+    for (const status of ["unreachable", "host-not-running", "connecting"] as const)
+      expect(shouldAutoRetry(status)).toBe(true);
     for (const status of [
       "needs-auth",
       "host-key",
+      "identity-mismatch",
+      "connection-blocked",
       "connected",
-      "connecting",
       "outdated-host",
     ] as const)
-      expect(shouldAutoRetry(status, undefined, 0)).toBe(false);
-  });
-
-  it("never retries when automatic reconnecting is off", () => {
-    expect(shouldAutoRetry("unreachable", undefined, 0, false)).toBe(false);
-    expect(shouldAutoRetry("host-not-running", undefined, 0, false)).toBe(false);
-    expect(shouldAutoRetry("unreachable", undefined, 0, true)).toBe(true);
-  });
-
-  it("stops after the window has been hidden for ten minutes", () => {
-    expect(shouldAutoRetry("unreachable", 0, 10 * 60_000)).toBe(true);
-    expect(shouldAutoRetry("unreachable", 0, 10 * 60_000 + 1)).toBe(false);
+      expect(shouldAutoRetry(status)).toBe(false);
   });
 });
 
-describe("shouldRetryBlocked", () => {
-  it("makes a few quiet attempts at a blocked machine, then waits for the user", () => {
-    expect(BLOCKED_RETRY_LIMIT).toBe(3);
-    expect([0, 1, 2, 3].map((attempts) => shouldRetryBlocked(attempts, undefined, 0))).toEqual([
-      true,
-      true,
-      true,
-      false,
-    ]);
+describe("a dial in progress", () => {
+  const connecting = "Machine is unreachable right now: a connection attempt is in progress.";
+  const fail = (error: unknown) => ({ type: "failure", error, at: 20 }) as const;
+
+  it("ends the previous connected at once and keeps when the machine last answered", () => {
+    for (const refusal of [connecting, new Error(connecting), `RPC_WS_SSH: ${connecting}`])
+      expect(reduceConnection({ status: "connected", lastSeen: 10 }, fail(refusal))).toEqual({
+        status: "connecting",
+        lastSeen: 10,
+      });
   });
 
-  it("follows the automatic-reconnecting setting and the hidden window", () => {
-    expect(shouldRetryBlocked(0, undefined, 0, false)).toBe(false);
-    expect(shouldRetryBlocked(0, 0, 10 * 60_000)).toBe(true);
-    expect(shouldRetryBlocked(0, 0, 10 * 60_000 + 1)).toBe(false);
+  it("changes nothing about a machine already known to be down", () => {
+    const state = { status: "unreachable", error: "off", lastSeen: 10 } as const;
+    expect(reduceConnection(state, fail(connecting))).toBe(state);
   });
+});
+
+it("keeps the reason a machine waits for the owner when a read finds no tunnel", () => {
+  const refused = {
+    type: "failure",
+    error: "Machine is unreachable. No active SSH tunnel.",
+    at: 20,
+  } as const;
+  for (const status of ["needs-auth", "host-key", "host-not-running", "unreachable"] as const) {
+    const state = { status, error: "why", lastSeen: 10 };
+    expect(reduceConnection(state, refused)).toBe(state);
+  }
+  expect(reduceConnection({ status: "connected", lastSeen: 10 }, refused)).toMatchObject({
+    status: "unreachable",
+    lastSeen: 10,
+  });
+});
+
+it("does not count a command this app refuses for other machines as an answer", () => {
+  const state = { status: "unreachable", error: "off", lastSeen: 10 } as const;
+  expect(
+    reduceConnection(state, {
+      type: "failure",
+      error: new Error("This isn’t available for projects on another machine yet."),
+      at: 20,
+    }),
+  ).toBe(state);
 });
 
 describe("sendAfterReconnect", () => {

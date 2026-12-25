@@ -9,8 +9,6 @@ export const SHOW_SECONDS = [10, 15] as const;
 export const REST_SECONDS = [8, 16] as const;
 const RISE_SECONDS = 0.45;
 export const FADE_SECONDS = 1.2;
-/** Output this recent counts as speaking: mouths move only while text keeps arriving. */
-const VOICE_SECONDS = 0.8;
 
 /** Deterministic 0..1 value per appearance, so show and rest lengths vary without Math.random. */
 function spread(index: number, salt: number): number {
@@ -32,8 +30,7 @@ const ease = (value: number, target: number, dt: number, up: number, down: numbe
  *
  * Presence follows an appear/hold/rest rhythm: the first output of a turn brings the scene in,
  * it stays for SHOW_SECONDS, fades out, rests for REST_SECONDS and returns with the next output
- * of the same turn. A new turn may bring it back at once. `energy` follows new output and
- * `speaking` says whether output is arriving right now.
+ * of the same turn. A new turn may bring it back at once. `energy` follows new output.
  *
  * `now` is a wall clock in seconds. The canvas stops painting between bursts, so the rhythm
  * needs real elapsed time; without it the driver counts the deltas it is given.
@@ -41,14 +38,12 @@ const ease = (value: number, target: number, dt: number, up: number, down: numbe
 export function createLiveSignalDriver() {
   let progress = 0;
   let energy = 0;
-  let speaking = 0;
   let previousText = -1;
   let previousActivity = -1;
   let clock = 0;
   let showing = false;
   let showUntil = 0;
   let restUntil = -Infinity;
-  let lastOutput = -Infinity;
   let appearances = 0;
   // A drop in length means a new turn; it counts as fresh output.
   const increase = (current: number, previous: number) =>
@@ -79,7 +74,6 @@ export function createLiveSignalDriver() {
           increase(textLength, previousText),
           increase(activityLength, previousActivity),
         );
-        if (growth > 0 || started) lastOutput = clock;
         if (showing && clock >= showUntil) {
           showing = false;
           restUntil = showUntil + FADE_SECONDS + span(REST_SECONDS, appearances, 2);
@@ -95,23 +89,15 @@ export function createLiveSignalDriver() {
         );
         const target = growth > 0 ? Math.min(1, 0.2 + Math.log1p(growth) / 8) : 0;
         energy = ease(energy, target, dt, 0.18, 0.5);
-        speaking = ease(
-          speaking,
-          active && clock - lastOutput < VOICE_SECONDS ? 1 : 0,
-          dt,
-          0.12,
-          0.3,
-        );
         previousText = textLength;
         previousActivity = activityLength;
       }
       if (progress === 0) {
         energy = 0;
-        speaking = 0;
         return { presence: 0 };
       }
       const presence = progress * progress * (3 - 2 * progress);
-      return energy > 0 ? { presence, energy, speaking } : { presence, speaking };
+      return energy > 0 ? { presence, energy } : { presence };
     },
     /** True while a scene is visible or fading: the canvas must keep painting. */
     awake(): boolean {

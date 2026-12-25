@@ -30,8 +30,11 @@ export const RETRY_WINDOW_MS = 72 * 60 * 60 * 1000;
 
 /** Whether a requeue-able job has used its retry budget. Such jobs move to review, never resend. */
 export function retryExhausted(job: SocialJob, now: number): boolean {
-  // shortcut: the window counts from job creation, not from the first attempt; no first-attempt field exists.
-  return job.attempts >= RETRY_ATTEMPT_LIMIT || now - job.createdAt >= RETRY_WINDOW_MS;
+  // A post can wait for days before its first attempt, so its creation says nothing about retries.
+  return (
+    job.attempts >= RETRY_ATTEMPT_LIMIT ||
+    now - (job.firstAttemptAt ?? job.createdAt) >= RETRY_WINDOW_MS
+  );
 }
 
 /**
@@ -49,6 +52,62 @@ export async function holdExhaustedRetry(
   job.reviewReason = "retry_exhausted";
   await s.writeJob(job);
   return true;
+}
+
+/** True once a platform may already hold the post: such a job is never cancelled or moved. */
+export function submittedToPlatform({ status, preparation }: SocialJob): boolean {
+  const snapchat = preparation?.snapchatMedia;
+  return !!(
+    status === "running" ||
+    preparation?.xThread?.submitting ||
+    preparation?.xThread?.postIds.length ||
+    preparation?.metaMedia?.instagramSubmitted ||
+    preparation?.metaMedia?.publishedId ||
+    preparation?.linkedinMedia?.publishedId ||
+    preparation?.tiktokPublishId ||
+    preparation?.youtubeVideoId ||
+    preparation?.youtubeUploadPending ||
+    snapchat?.submittedAt !== undefined ||
+    snapchat?.spotlightId ||
+    snapchat?.storySnapId ||
+    snapchat?.savedStoryId ||
+    preparation?.facebookReel?.stage === "submitted" ||
+    preparation?.facebookMedia?.stage === "submitted" ||
+    preparation?.threadsMedia?.submitted ||
+    // The record key is saved before the post is created and is the only way to find it again.
+    preparation?.blueskyPost?.rkey ||
+    preparation?.pinterestPin?.submitted
+  );
+}
+
+const PREPARATION_LIFETIME_MS = 24 * 60 * 60 * 1000;
+
+/** Whether files uploaded for an earlier attempt are certainly gone at the platform. */
+function preparationExpired({ preparation }: SocialJob, now: number): boolean {
+  const startedAt =
+    preparation?.metaMedia?.startedAt ??
+    preparation?.facebookReel?.createdAt ??
+    preparation?.snapchatMedia?.createdAt;
+  return (
+    (startedAt !== undefined && now - startedAt >= PREPARATION_LIFETIME_MS) ||
+    (preparation?.xVideo !== undefined && preparation.xVideo.expiresAt <= now)
+  );
+}
+
+/** Before an attempt: expired uploads are prepared again unless the post may already exist. */
+export function dropExpiredPreparation(job: SocialJob, now: number): void {
+  if (!submittedToPlatform(job) && preparationExpired(job, now)) delete job.preparation;
+}
+
+/**
+ * A moved or manually retried job starts clean: uploads of an earlier attempt would expire or
+ * already failed, and earlier attempts do not count. Evidence of a submitted post always stays.
+ */
+export function resetAttempts(job: SocialJob): void {
+  delete job.error;
+  delete job.firstAttemptAt;
+  job.attempts = 0;
+  if (!submittedToPlatform(job)) delete job.preparation;
 }
 
 const PERMISSION = {
@@ -90,6 +149,8 @@ export async function sendWithFallback(
   try {
     return await send(primary, account);
   } catch (error) {
+    // An automatic follow-up never opens the owner's browser session by itself.
+    if (job.followUp) throw error;
     // Instagram API failures never authorize a second send through the browser.
     if (account.platform === "instagram") throw error;
     // Snapchat Public Profile publishing has an official API for every queued format.
@@ -109,7 +170,7 @@ export async function sendWithFallback(
 /** Owner approval of a draft or campaign releases the jobs that were held for it. */
 export async function releaseAwaitingApproval(
   s: Pick<SocialServiceInternals, "jobArchive" | "writeJob" | "now">,
-  field: "draftId" | "campaignId",
+  field: "draftId" | "campaignId" | "followUp.source.campaignId",
   id: string,
 ): Promise<void> {
   for await (const page of s.jobArchive.jobPages(

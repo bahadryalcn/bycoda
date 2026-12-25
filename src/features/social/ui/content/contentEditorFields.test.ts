@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,6 +35,7 @@ vi.mock("../../../../shared/ui/TextareaField", () => ({
 
 let element: HTMLDivElement;
 let root: Root;
+const queries = new QueryClient();
 const onDraft = vi.fn();
 const onNavigate = vi.fn();
 
@@ -43,7 +45,7 @@ function account(
   name: string,
   grants: SocialAccount["grants"] = { p1: ["draft"] },
 ) {
-  return { id, platform, name, grants } as SocialAccount;
+  return { id, platform, name, grants, scopes: [] as string[] } as SocialAccount;
 }
 
 function capability(operation: Capability["operation"], status: Capability["status"]): Capability {
@@ -76,18 +78,24 @@ function snapshotOf(accounts: SocialAccount[], media: Record<string, Capability[
 function render(draft: Partial<ContentDraft>, patch: Partial<ContentEditorFieldsProps> = {}) {
   act(() =>
     root.render(
-      createElement(ContentEditorFields, {
-        client: {} as never,
-        editor: {} as never,
-        snapshot: snapshotOf([x, facebook, tiktok]),
-        projectId: "p1",
-        draft: { ...emptyDraft(), ...draft },
-        onDraft,
-        aiStopped: false,
-        creators: {},
-        onNavigate,
-        ...patch,
-      }),
+      createElement(
+        QueryClientProvider,
+        { client: queries },
+        createElement(ContentEditorFields, {
+          client: {} as never,
+          editor: {} as never,
+          snapshot: snapshotOf([x, facebook, tiktok]),
+          projectId: "p1",
+          draft: { ...emptyDraft(), ...draft },
+          onDraft,
+          onChannel: vi.fn(),
+          aiStopped: false,
+          creators: {},
+          boards: {},
+          onNavigate,
+          ...patch,
+        }),
+      ),
     ),
   );
 }
@@ -151,6 +159,17 @@ describe("ContentEditorFields media gate", () => {
       true,
     );
     expect(element.querySelector<HTMLTextAreaElement>("textarea")?.disabled).toBe(true);
+  });
+});
+
+describe("ContentEditorFields uploads for platforms that download media themselves", () => {
+  it("offers uploads for Threads only when the Host has a public address", () => {
+    const threads = account("th1", "threads", "Studio Threads");
+    const snapshot = snapshotOf([threads])!;
+    render({ accountIds: ["th1"] }, { snapshot });
+    expect(mediaField.props!.publicMedia).toBe("public-only");
+    render({ accountIds: ["th1"] }, { snapshot: { ...snapshot, publicMediaUploads: true } });
+    expect(mediaField.props!.publicMedia).toBe("mixed");
   });
 });
 
@@ -246,7 +265,8 @@ it("merges delayed media completion into the current text revision", () => {
   const completeUpload = mediaField.props!.onChange;
   render({ text: "Typed during upload" });
   act(() =>
-    completeUpload([
+    completeUpload((media) => [
+      ...media,
       { localId: "upload", name: "photo.png", media: { kind: "image", uploadId: "upload" } },
     ]),
   );
@@ -269,12 +289,23 @@ it("keeps delayed media in its original workspace without replacing edits after 
       projectId,
       draft: workspace.draft,
       onDraft: workspace.setDraft,
+      onChannel: vi.fn(),
       aiStopped: false,
       creators: {},
+      boards: {},
       onNavigate,
     });
   }
-  const show = (projectId: string) => act(() => root.render(createElement(Harness, { projectId })));
+  const show = (projectId: string) =>
+    act(() =>
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: queries },
+          createElement(Harness, { projectId }),
+        ),
+      ),
+    );
   show("A");
   act(() => workspace.setDraft((draft) => ({ ...draft, text: "Before upload" })));
   const completeUpload = mediaField.props!.onChange;
@@ -291,7 +322,8 @@ it("keeps delayed media in its original workspace without replacing edits after 
   );
   const newer = workspace.draft;
   act(() =>
-    completeUpload([
+    completeUpload((media) => [
+      ...media,
       { localId: "upload", name: "photo.png", media: { kind: "image", uploadId: "upload" } },
     ]),
   );
@@ -302,41 +334,4 @@ it("keeps delayed media in its original workspace without replacing edits after 
   show("B");
   expect(workspace.draft.text).toBe("Project B");
   expect(workspace.draft.media).toEqual([]);
-});
-
-describe("ContentEditorFields Next open slot", () => {
-  it("fills scheduledAt with the next open queue slot when Later is selected", () => {
-    vi.useFakeTimers();
-    const now = new Date(2026, 10, 10, 8, 0, 0, 0).getTime();
-    vi.setSystemTime(now);
-    try {
-      const busyNine = {
-        id: "j-9",
-        kind: "publish",
-        status: "queued",
-        scheduledAt: new Date(2026, 10, 10, 9, 0, 0, 0).getTime(),
-      };
-      render(
-        { when: "later", scheduledAt: "" },
-        { snapshot: { ...snapshotOf([x]), jobs: [busyNine] } as never },
-      );
-      const slotButton = [...element.querySelectorAll<HTMLButtonElement>("button")].find(
-        (button) => button.textContent?.trim() === "Next open slot",
-      );
-      expect(slotButton).toBeDefined();
-      act(() => slotButton!.click());
-      expect(onDraft).toHaveBeenCalledWith(
-        expect.objectContaining({ scheduledAt: "2026-11-10T13:00" }),
-      );
-
-      // Hidden when locked.
-      render({ when: "later", scheduledAt: "" }, { locked: "Already scheduled." });
-      const lockedSlotButton = [...element.querySelectorAll<HTMLButtonElement>("button")].find(
-        (button) => button.textContent?.trim() === "Next open slot",
-      );
-      expect(lockedSlotButton).toBeUndefined();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
 });

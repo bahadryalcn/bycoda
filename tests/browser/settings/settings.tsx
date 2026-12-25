@@ -156,7 +156,8 @@ const skillDocuments = new Map(
   ]),
 );
 let fixtureAutomaticHostAccess = false;
-const statusDescribeCalls: Record<string, number> = {};
+/** When a fixture computer that later goes quiet first answered. */
+const firstAnswerAt: Record<string, number> = {};
 const mcpConnections = Array.from({ length: 25 }, (_, index) => ({
   name: index === 0 ? "arc" : `server-${String(index).padStart(2, "0")}`,
   provider: index % 2 === 0 ? "claude" : "codex",
@@ -1124,6 +1125,9 @@ mockIPC(
       ];
       // One machine per status for the machine-row screenshots: `?statuses=1`.
       const statusFixture = new URLSearchParams(location.search).get("statuses") === "1";
+      // What the Studio Mac does: `?studio=quiet` answers and then drops, `?studio=home` has no
+      // address that works away from home.
+      const studio = new URLSearchParams(location.search).get("studio");
       if (statusFixture) {
         const ssh = (target: string) => ({ target, remotePort: 3776 });
         machines.push(
@@ -1173,11 +1177,34 @@ mockIPC(
       const routeSet: Record<string, unknown> = {
         "fixture-remote": {
           prefer: "saved",
-          active: "192.168.1.30",
+          tailscaleHere: true,
+          active: studio === "home" ? "owner@studio.local" : "owner@studio-tailnet",
           routes: [
-            { address: "owner@studio.local", kind: "name", source: "saved", enabled: true },
-            { address: "100.97.82.4", kind: "tailscale", source: "other", enabled: true },
-            { address: "192.168.1.30", kind: "lan", source: "reported", enabled: true },
+            {
+              address: "owner@studio.local",
+              kind: "lan",
+              source: "saved",
+              enabled: true,
+              resolved: "192.168.1.30",
+              onThisNetwork: studio === "home",
+            },
+            ...(studio === "home"
+              ? []
+              : [
+                  {
+                    address: "owner@studio-tailnet",
+                    kind: "tailscale",
+                    source: "other",
+                    enabled: true,
+                    resolved: "100.97.82.4",
+                  },
+                  {
+                    address: "100.97.82.4:3778",
+                    kind: "tailscale",
+                    source: "direct",
+                    enabled: true,
+                  },
+                ]),
           ],
         },
         "fixture-cloud": {
@@ -1198,6 +1225,7 @@ mockIPC(
         return (
           routeSet[id] ?? {
             prefer: "saved",
+            tailscaleHere: true,
             active: null,
             routes: [
               { address: "192.168.1.40", kind: "lan", source: "saved", enabled: true },
@@ -1210,8 +1238,8 @@ mockIPC(
         return statusFixture
           ? []
           : [
-              { address: "100.97.82.4", reachable: false },
-              { address: "192.168.1.30", reachable: true },
+              { address: "owner@studio.local", reachable: studio === "home" },
+              { address: "owner@studio-tailnet", reachable: true },
             ];
       // Machines found on this computer that are not added yet, for the Add list.
       if (command === "discover_machine_candidates")
@@ -1240,6 +1268,15 @@ mockIPC(
         // No Pi endpoint has answered yet. Opening Network also polls device and tunnel status.
         if (statusFixture && machine.id === "fixture-pi")
           throw "RPC_WS_OVERLOAD: Host read capacity is busy; retry later.";
+        if (statusFixture && machine.id === "fixture-office") throw "Machine is unreachable";
+        // Answers for two seconds and then drops, like a computer that goes to sleep.
+        if (
+          (statusFixture && machine.id === "fixture-garage") ||
+          (studio === "quiet" && machine.id === "fixture-remote")
+        ) {
+          firstAnswerAt[machine.id] ??= Date.now();
+          if (Date.now() - firstAnswerAt[machine.id]! > 2_000) throw "Machine is unreachable";
+        }
         if (args.method === "devServers.tunnelAccess") return { enabled: true };
         if (args.method === "desktop.access.status")
           return {
@@ -1247,8 +1284,10 @@ mockIPC(
             state: "ready",
             caPin: `sha256/${"A".repeat(43)}=`,
             lan: { address: "192.168.1.20", port: 3778, endpoint: "https://192.168.1.20:3778" },
+            tailscale: { address: "100.97.82.9", port: 3778, endpoint: "https://100.97.82.9:3778" },
           };
-        if (args.method === "mobile.access.status") {
+        // Turning on a listener that is on changes nothing.
+        if (args.method === "mobile.access.status" || args.method === "mobile.access.enable") {
           const mode = (args.params as { mode?: string })?.mode ?? "lan";
           // `?phone=unavailable`: the LAN listener could not bind; several adapters exist.
           if (mode === "lan" && new URLSearchParams(location.search).get("phone") === "unavailable")
@@ -1272,9 +1311,14 @@ mockIPC(
               }
             : {
                 mode,
-                state: "ready",
-                endpoint: "http://100.97.82.9:3777",
-                lanKey: "cd".repeat(32),
+                // `?phone=home`: Tailscale is not open to phones.
+                ...(new URLSearchParams(location.search).get("phone") === "home"
+                  ? { state: "setup-required", addresses: ["100.97.82.9"] }
+                  : {
+                      state: "ready",
+                      endpoint: "http://100.97.82.9:3777",
+                      lanKey: "cd".repeat(32),
+                    }),
               };
         }
         if (args.method === "mobile.pairing.create")
@@ -1308,6 +1352,20 @@ mockIPC(
                       pairedAt: now - 9 * 86_400_000,
                       lastSeenAt: now - 4 * 60_000,
                     },
+                    // `?stale=1`: the key this phone used before it paired again.
+                    ...(new URLSearchParams(location.search).get("stale") === "1"
+                      ? [
+                          {
+                            id: "d-pixel-old",
+                            name: "Barış'ın Pixel 9 Pro",
+                            isCurrent: false,
+                            kind: "phone",
+                            canManageDevices: true,
+                            pairedAt: now - 60 * 86_400_000,
+                            lastSeenAt: now - 20 * 86_400_000,
+                          },
+                        ]
+                      : []),
                     {
                       id: "d-iphone",
                       name: "iPhone 16",
@@ -1349,12 +1407,6 @@ mockIPC(
         if (args.method === "mobile.pairing.status") return { state: "pending" };
         if (args.method === "mobile.pairing.cancel") return {};
         if (args.method === "environment.describe") {
-          if (statusFixture) {
-            const calls = (statusDescribeCalls[machine.id] =
-              (statusDescribeCalls[machine.id] ?? 0) + 1);
-            if (machine.id === "fixture-office") throw "Machine is unreachable";
-            if (machine.id === "fixture-garage" && calls > 1) throw "Machine is unreachable";
-          }
           return {
             environmentId: machine.environmentId,
             providers: ["codex", "claude"],

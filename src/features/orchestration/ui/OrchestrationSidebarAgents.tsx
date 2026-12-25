@@ -129,7 +129,7 @@ export function OrchestrationSidebarAgents({
                 chevron="start"
                 onClick={() => toggle(task.sessionId, open)}
               >
-                <HarnessIcon harness={task.harness} className="icon-sm shrink-0" />
+                <HarnessIcon harness={task.harness} />
                 <Text
                   size="caption"
                   tone="secondary"

@@ -88,6 +88,30 @@ describe("detectPushEvents", () => {
     ]);
     expect(events.map((event) => event.sessionId)).toEqual(["new"]);
   });
+
+  it("does not emit finished while delegated children are still running, then emits once they complete", () => {
+    const first = detectPushEvents(undefined, [session("a", { status: "running" })]).next;
+    // Parent yields while delegated children continue working.
+    const yielded = detectPushEvents(first, [
+      session("a", { status: "idle", waiting: { kind: "delegated", count: 3 } }),
+    ]);
+    expect(yielded.events).toEqual([]);
+    // Parent wakes up for one child's report and yields again while others remain.
+    const woken = detectPushEvents(yielded.next, [session("a", { status: "running" })]);
+    expect(woken.events).toEqual([]);
+    const yieldedAgain = detectPushEvents(woken.next, [
+      session("a", { status: "idle", waiting: { kind: "delegated", count: 2 } }),
+    ]);
+    expect(yieldedAgain.events).toEqual([]);
+    // Once all delegated children finish, finished is reported once.
+    const done = detectPushEvents(yieldedAgain.next, [session("a", { status: "idle" })]);
+    expect(done.events).toEqual([{ kind: "finished", sessionId: "a", projectId: "p1" }]);
+    // Stopping while waiting on delegated children is not a finish.
+    const interrupted = detectPushEvents(yieldedAgain.next, [
+      session("a", { status: "interrupted" }),
+    ]);
+    expect(interrupted.events).toEqual([]);
+  });
 });
 
 describe("parsePushRegistration", () => {

@@ -205,7 +205,7 @@ function ManagedSessionRow({
                   {...textAttributes({ size: "caption", leading: "inherit" }, sessionStyles.model)}
                   data-session-model
                 >
-                  <HarnessIcon harness={model.harness} size="xs" />
+                  <HarnessIcon harness={model.harness} />
                   <Text
                     size="inherit"
                     tone="inherit"

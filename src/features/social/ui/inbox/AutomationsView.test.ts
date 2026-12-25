@@ -2,7 +2,9 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { withQueryClient } from "../../../../../tests/browser/support/queryTest";
 import type { CaptureRule, SocialList } from "../../model/audience";
+import type { BoostRule } from "../../model/publishingKit";
 import type {
   Capability,
   SocialAccount,
@@ -13,6 +15,7 @@ import type {
 import type { SocialClient } from "../../model/socialClient";
 import { AutomationsView } from "./AutomationsView";
 
+const Component = withQueryClient(AutomationsView);
 let element: HTMLDivElement, root: Root;
 
 const makeAccount = (
@@ -63,6 +66,7 @@ function fakeClient(
   options: {
     rules?: SocialRule[];
     captureRules?: CaptureRule[];
+    followUps?: BoostRule[];
     jobs?: Partial<SocialJob>[];
     profiles?: SocialProjectProfile[];
     lists?: SocialList[];
@@ -74,6 +78,7 @@ function fakeClient(
     calls.push({ action, input });
     if (options.handlers?.[action]) return options.handlers[action](input);
     if (action === "captureRules.list") return { items: options.captureRules ?? [] };
+    if (action === "boosts.list") return options.followUps ?? [];
     if (action === "captureRules.setEnabled")
       return {
         ...(options.captureRules?.find((item) => item.id === input?.id) ?? makeCaptureRule()),
@@ -139,7 +144,7 @@ async function mount(
 ) {
   await act(async () =>
     root.render(
-      createElement(AutomationsView, {
+      createElement(Component, {
         client,
         accounts: overrides.accounts ?? [
           makeAccount({ id: "a1", name: "Main IG", platform: "instagram" }),
@@ -147,6 +152,7 @@ async function mount(
         ],
         capabilities: overrides.capabilities ?? {},
         projectId: overrides.projectId,
+        projects: [{ id: "proj1", name: "Bycoda" }] as never,
         onBack: overrides.onBack ?? vi.fn(),
         onNavigate: (overrides.onNavigate ?? vi.fn()) as never,
       }),
@@ -454,4 +460,166 @@ it("creates a paused reply rule from the New automation dialog via automations.c
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(element.textContent).toContain("Pricing FAQ");
   expect(switchOf("Pricing FAQ")?.getAttribute("aria-checked")).toBe("false");
+});
+
+const xAccount = (patch: Partial<SocialAccount> = {}) =>
+  makeAccount({
+    id: "x1",
+    name: "Studio X",
+    platform: "x",
+    connection: "oauth",
+    accountType: "member",
+    xApiProduct: "payg",
+    scopes: ["tweet.read", "tweet.write", "users.read"],
+    grants: { proj1: ["publish", "comment"] },
+    ...patch,
+  } as never);
+
+const makeFollowUp = (patch: Partial<BoostRule> = {}): BoostRule => ({
+  id: "b1",
+  name: "Popular posts",
+  projectId: "proj1",
+  accountId: "x1",
+  metric: "likes",
+  threshold: 100,
+  action: { kind: "comment", text: "Read more on our site." },
+  windowDays: 7,
+  enabled: false,
+  fired: 0,
+  createdAt: 1,
+  updatedAt: 1,
+  ...patch,
+});
+
+const labelled = (scope: ParentNode, label: string) => {
+  const owner = Array.from(scope.querySelectorAll<HTMLLabelElement>("label")).find(
+    (item) => item.textContent?.trim() === label,
+  )!;
+  return (owner.control ?? document.getElementById(owner.htmlFor)) as HTMLInputElement;
+};
+
+it("turns a follow-up rule on only after the owner confirms the automatic send", async () => {
+  const fake = fakeClient({
+    followUps: [makeFollowUp()],
+    handlers: {
+      "boosts.setEnabled": (input) => makeFollowUp({ enabled: input?.enabled as boolean }),
+    },
+  });
+  await mount(fake.client, { accounts: [xAccount()] });
+  const sent = () => fake.calls.filter((call) => call.action === "boosts.setEnabled");
+
+  await act(async () => switchOf("Popular posts")!.click());
+  await flush();
+  expect(document.body.textContent).toContain(
+    "This rule sends automatically, without another approval from you.",
+  );
+  expect(document.body.textContent).toContain("Studio X comments: Read more on our site.");
+  await act(async () => button("Cancel")!.click());
+  await flush();
+  expect(sent()).toEqual([]);
+  expect(switchOf("Popular posts")!.getAttribute("aria-checked")).toBe("false");
+
+  await act(async () => switchOf("Popular posts")!.click());
+  await flush();
+  await act(async () => button("Turn on rule")!.click());
+  await flush();
+  expect(sent().map((call) => call.input)).toEqual([
+    { id: "b1", enabled: true, confirm: "ENABLE_AUTOMATIC_FOLLOW_UPS", expectedUpdatedAt: 1 },
+  ]);
+  expect(switchOf("Popular posts")!.getAttribute("aria-checked")).toBe("true");
+
+  // Turning it off needs no confirmation.
+  await act(async () => switchOf("Popular posts")!.click());
+  await flush();
+  expect(sent()[1].input).toEqual({ id: "b1", enabled: false });
+});
+
+it("shows what a follow-up rule did and why it last failed", async () => {
+  const fake = fakeClient({
+    followUps: [
+      makeFollowUp({ enabled: true, fired: 3, lastFiredAt: 1, lastError: "The post is gone." }),
+    ],
+  });
+  await mount(fake.client, { accounts: [xAccount()] });
+  expect(element.textContent).toContain("Follow-up rule");
+  expect(element.textContent).toContain("When a post reaches 100 (Likes)");
+  const activity = element.querySelector(".inbox-automation-activity")!;
+  expect(activity.textContent).toMatch(/^3/);
+  expect(activity.querySelector("time")).not.toBeNull();
+  expect(element.textContent).toContain("This rule could not act on a post.");
+});
+
+it("keeps the other automations when follow-up rules cannot be read", async () => {
+  const fake = fakeClient({
+    rules: [makeReplyRule()],
+    handlers: {
+      "boosts.list": () => {
+        throw new Error("Unsupported social operation: boosts.list");
+      },
+    },
+  });
+  await mount(fake.client);
+  await vi.waitFor(() =>
+    expect(element.textContent).toContain("The follow-up rules could not be loaded."),
+  );
+  expect(element.textContent).toContain("Pricing replies");
+});
+
+it("creates a follow-up rule with the exact input and keeps the form when the save fails", async () => {
+  let fail = true;
+  const fake = fakeClient({
+    handlers: {
+      "boosts.save": (input) => {
+        if (fail) throw new Error("Busy.");
+        return makeFollowUp({ ...input, id: "b2" } as Partial<BoostRule>);
+      },
+    },
+  });
+  await mount(fake.client, {
+    projectId: "proj1",
+    accounts: [
+      makeAccount({ id: "browser", name: "Browser only", connection: "browser" } as never),
+      xAccount(),
+    ],
+  });
+  await act(async () => button("New automation")!.click());
+  await flush();
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  await act(async () =>
+    dialog.querySelector<HTMLInputElement>('input[type="radio"][value="follow-up"]')!.click(),
+  );
+  await typeInto(labelled(dialog, "Rule name"), "Popular");
+  await typeInto(labelled(dialog, "Number"), "250");
+  const text = dialog.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      text,
+      "Thank you!",
+    );
+    text.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("Save rule")!.click());
+  await flush();
+
+  const input = {
+    name: "Popular",
+    projectId: "proj1",
+    accountId: "x1",
+    metric: "likes",
+    threshold: 250,
+    action: { kind: "comment", text: "Thank you!" },
+    windowDays: 7,
+  };
+  const saves = () =>
+    fake.calls.filter((call) => call.action === "boosts.save").map((call) => call.input);
+  expect(saves()).toEqual([input]);
+  expect(labelled(dialog, "Number").value).toBe("250");
+  expect(text.value).toBe("Thank you!");
+
+  fail = false;
+  await act(async () => button("Save rule")!.click());
+  await flush();
+  expect(saves()).toEqual([input, input]);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(switchOf("Popular")!.getAttribute("aria-checked")).toBe("false");
 });

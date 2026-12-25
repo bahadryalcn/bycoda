@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { ServerResponse } from "node:http";
 import { z } from "zod";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
+import { beforeDispatch } from "./desktop-not-delivered";
 
 // This channel belongs to the native voice transport. No action, text, or
 // model-supplied principal can be dispatched through a cancellation request.
@@ -108,15 +109,17 @@ export function desktopCommandController(): AbortController {
 // The C# and JXA helpers must release mouse buttons and restore clipboard state
 // even when interrupted. Let them observe a per-command, content-free directory
 // disappearing at their normal Escape checkpoints, instead of killing the worker.
-export async function withVoiceInputPermit<T>(
+// The owner's Stop arrives on the command signal, a spoken correction on the voice one.
+export async function withInputPermit<T>(
   run: (directory?: string) => Promise<T>,
   command?: AbortSignal,
 ) {
-  const signal = voiceDesktopSignal();
-  if (!signal) return run();
-  const lifetime = command ? AbortSignal.any([signal, command]) : signal;
-  lifetime.throwIfAborted();
-  const directory = await mkdtemp(join(tmpdir(), "bycoda-voice-input-"));
+  const voice = voiceDesktopSignal();
+  const signals = [voice, command].filter((signal) => signal !== undefined);
+  if (!signals.length) return run();
+  const lifetime = AbortSignal.any(signals);
+  await beforeDispatch(() => lifetime.throwIfAborted());
+  const directory = await mkdtemp(join(tmpdir(), "bycoda-input-"));
   let cleanup: Promise<void> | undefined;
   const retire = () => {
     cleanup ??= rmdir(directory).catch((error: NodeJS.ErrnoException) => {
@@ -126,7 +129,7 @@ export async function withVoiceInputPermit<T>(
   };
   lifetime.addEventListener("abort", retire, { once: true });
   try {
-    lifetime.throwIfAborted();
+    await beforeDispatch(() => lifetime.throwIfAborted());
     return await run(directory);
   } finally {
     lifetime.removeEventListener("abort", retire);

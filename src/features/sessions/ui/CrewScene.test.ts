@@ -40,6 +40,7 @@ beforeEach(() => {
   state.enabled = true;
   state.windowVisible = true;
   localStorage.clear();
+  saveCrewSceneEnabled(true);
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(900);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);
   vi.spyOn(document, "hidden", "get").mockReturnValue(false);

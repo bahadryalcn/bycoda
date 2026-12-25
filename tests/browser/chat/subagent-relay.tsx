@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
   DelegatedRetentionFixture,
@@ -22,13 +22,83 @@ import { SessionSubagentsMenu } from "../../../src/features/sessions/ui/SessionS
 import { sessionSubagents } from "../../../src/features/sessions/model/sessionSubagents";
 import { DelegatedRunOwner, SubagentStack } from "../../../src/features/sessions/ui/SubagentCards";
 import { SubagentStateLine } from "../../../src/features/sessions/ui/SubagentAnatomy";
+import { SubagentStopButton } from "../../../src/features/sessions/ui/SubagentStopButton";
 import { Button } from "../../../src/shared/ui/Button";
+import { ArrowLeft, Copy, CornerDownRight, MessageSquarePlus } from "../../../src/shared/ui/icons";
 import { t } from "../../../src/shared/i18n";
 import type { AgentStep, Block } from "../../../src/features/sessions/model/session";
 import { installInputModality } from "../../../src/shared/ui/inputModality";
 import "../../../src/styles/index.css";
 
 installInputModality();
+
+const headerSteps: AgentStep[] = Array.from({ length: 16 }, (_, index) => ({
+  id: `header-${index}`,
+  kind: "tool",
+  text: "Read",
+  status: index ? "completed" : "failed",
+}));
+
+/** `?state-line`: the tab header's two lines with its real action count, in each state. */
+function StateLineSpecimens() {
+  const specimens = [
+    { id: "running", status: "in_progress" },
+    { id: "back", status: "in_progress", back: true },
+    { id: "stop-failed", status: "in_progress", stopFailed: true },
+    { id: "interrupted", status: "interrupted" },
+    { id: "failed", status: "failed" },
+    { id: "no-model", status: "completed", noModel: true },
+  ];
+  const icon = (label: string, glyph: ReactNode) => (
+    <Button iconOnly size="sm" variant="ghost" label={label}>
+      {glyph}
+    </Button>
+  );
+  return (
+    <div className="flex min-w-0 flex-col gap-3 py-3">
+      {specimens.map(({ id, status, back, stopFailed, noModel }) => (
+        <div key={id} className="min-w-0 px-4" data-state-line-specimen={id}>
+          <SubagentStateLine
+            block={{
+              id,
+              role: "tool",
+              text: "Reviewer",
+              tool: { kind: "agent", status },
+              agentRun: {
+                name: "Reviewer",
+                steps: headerSteps,
+                startedAt: Date.now() - 270_000,
+                ...(status === "in_progress" ? {} : { endedAt: Date.now() }),
+              },
+            }}
+            busy={status === "in_progress"}
+            steps={headerSteps}
+            harness="claude"
+            account={{ accountNumber: 2, accountLabel: "Personal" }}
+            model={noModel ? undefined : "Claude Sonnet 5.6"}
+            effort={noModel ? undefined : "Medium"}
+            leading={back ? icon("Back", <ArrowLeft className="icon-sm" />) : undefined}
+            actions={
+              <div className="ms-auto flex shrink-0 items-center gap-1" data-specimen-actions>
+                {icon("Add to chat", <MessageSquarePlus className="icon-sm" />)}
+                {icon("Copy transcript", <Copy className="icon-sm" />)}
+                {icon("Show in transcript", <CornerDownRight className="icon-sm" />)}
+                {status === "in_progress" ? (
+                  <SubagentStopButton
+                    label="Stop this subagent"
+                    stopping={false}
+                    failed={!!stopFailed}
+                    onStop={() => undefined}
+                  />
+                ) : null}
+              </div>
+            }
+          />
+        </div>
+      ))}
+    </div>
+  );
+}
 
 const SAVED_REQUEST = "fixture-relay";
 /** Stands in for the Host's saved rows, so a page reload keeps the request. */
@@ -311,7 +381,9 @@ function Fixture() {
       className="relative flex h-dvh min-w-0 flex-col bg-background-base text-content"
       data-session-drop
     >
-      {params.has("failed-cards") ? (
+      {params.has("state-line") ? (
+        <StateLineSpecimens />
+      ) : params.has("failed-cards") ? (
         <div className="min-w-0 p-4" data-transcript-reply>
           <DelegatedRunOwner.Provider value="fixture">
             <SubagentStack

@@ -18,6 +18,8 @@ export type SocialScreenId = (typeof SOCIAL_SCREEN_IDS)[number];
 export type SocialCommandTarget = { prompt?: string };
 export type SocialContentTarget = {
   campaignId?: string;
+  /** When the post is scheduled: the calendar opens on that week, so an old post is loaded too. */
+  at?: number;
   view?: "week" | "month" | "list" | "published";
   openNew?: boolean;
 };
@@ -30,8 +32,13 @@ export type SocialAnalyticsTarget = {
   accountId?: string;
   range?: "7d" | "30d" | "90d";
 };
+export type SocialPublishingSection = "sets" | "signatures" | "feeds" | "library";
 export type SocialAccountsTarget = {
   accountId?: string;
+  /** Opens this part of the account named by `accountId`. */
+  accountSection?: "posting-times";
+  /** Scrolls to a list under the accounts: account sets, signatures, feeds or the media library. */
+  publishingSection?: SocialPublishingSection;
   youtubeSection?: "videos";
   filter?: "all" | "attention" | "connected" | "paused";
 };

@@ -1,5 +1,9 @@
 import { t } from "../../../shared/i18n/core";
-import { LEGACY_AUTOMATION_EVENTS } from "../../../shared/model/host-contracts/automations";
+import {
+  AUTOMATION_POST_EVENTS_CAPABILITY,
+  LEGACY_AUTOMATION_EVENTS,
+  POST_AUTOMATION_EVENTS,
+} from "../../../shared/model/host-contracts/automations";
 import type { AutomationTemplate } from "./automationTemplates";
 import type { AutomationTriggerKind } from "./automations";
 import type { HostAutomationEvent } from "./hostAutomations";
@@ -44,6 +48,18 @@ export const HOST_EVENTS: readonly {
     label: () => t("Comment received"),
   },
   {
+    value: "social.post_published",
+    kind: "social",
+    from: "post_published",
+    label: () => t("Post published"),
+  },
+  {
+    value: "social.post_failed",
+    kind: "social",
+    from: "post_failed",
+    label: () => t("Post failed"),
+  },
+  {
     value: "github.pull_request_opened",
     kind: "github",
     from: "pull_request_opened",
@@ -76,6 +92,8 @@ export function templateHostEvent(
 }
 
 export function hostRunsEvent(event: HostAutomationEvent, capabilities: readonly string[]) {
+  if (POST_AUTOMATION_EVENTS.some((added) => added === event))
+    return capabilities.includes(AUTOMATION_POST_EVENTS_CAPABILITY);
   return capabilities.includes(
     LEGACY_AUTOMATION_EVENTS.some((known) => known === event)
       ? HOST_TRIGGERS_CAPABILITY

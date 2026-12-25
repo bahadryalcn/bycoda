@@ -3,7 +3,7 @@ import { AUTOMATION_EVENTS } from "../../../shared/model/host-contracts/automati
 import { automationTemplates } from "./automationTemplates";
 import { HOST_EVENTS, hostEventLabel, templateOffered } from "./hostEvents";
 
-const FULL = ["automations.triggers.v1", "automations.events.v1"];
+const FULL = ["automations.triggers.v1", "automations.events.v1", "automations.post-events.v1"];
 const template = (id: string) => automationTemplates().find((entry) => entry.id === id)!;
 
 it("names every event a Host reports", () => {

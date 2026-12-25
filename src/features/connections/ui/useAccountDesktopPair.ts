@@ -14,7 +14,8 @@ export type AccountPairView =
   | { step: "starting" }
   | { step: "waiting"; code: string }
   | { step: "connected"; machine: RemoteMachine }
-  | { step: "denied" | "expired" | "unavailable" | "ticket" | "connection" };
+  | { step: "denied" | "expired" | "unavailable" | "outdated" | "invalid" }
+  | { step: "failed"; reason: unknown };
 
 /**
  * Runs one account pairing request while the dialog is open and cancels it when it closes.
@@ -51,7 +52,7 @@ export function useAccountDesktopPair(plan: AccountPairPlan) {
       show({ step: "waiting", code: flow.code });
       const result = await flow.result;
       if (result.state === "connected") show({ step: "connected", machine: result.machine });
-      else if (result.state === "failed") show({ step: result.reason });
+      else if (result.state === "failed") show({ step: "failed", reason: result.reason });
       else if (result.state !== "cancelled") show({ step: result.state });
     })().catch((error) => {
       reportAccountFailure(error).catch(() => undefined);

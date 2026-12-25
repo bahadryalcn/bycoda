@@ -1,11 +1,15 @@
 import { SocialHttp, type SocialAdapters } from "./adapter";
 import { createFacebookAdapter } from "./adapters/facebook";
+import { createBlueskyAdapter } from "./adapters/bluesky";
 import { createInstagramAdapter } from "./adapters/instagram";
 import { createLinkedInAdapter } from "./adapters/linkedin";
+import { createPinterestAdapter } from "./adapters/pinterest";
 import { createRedditAdapter } from "./adapters/reddit";
 import { createTelegramAdapter } from "./adapters/telegram-bot";
+import { createThreadsAdapter } from "./adapters/threads";
 import { createWhatsAppAdapter } from "./adapters/whatsapp";
 import { createXAdapter } from "./adapters/x";
+import { runXEngagement } from "./adapters/x-engagement";
 import { createSnapchatAdapter } from "./snapchat";
 import { createTelegramChannelAdapter } from "./telegramChannel";
 import { createTikTokAdapter } from "./tiktok";
@@ -24,7 +28,15 @@ export function createSocialAdapters(
   const telegramBot = createTelegramAdapter(http);
   const telegramChannel = createTelegramChannelAdapter(http);
   return {
-    x: createXAdapter(http),
+    x: {
+      ...createXAdapter(http),
+      async repostOwnPost(account, token, postId, beforeSubmit) {
+        await beforeSubmit();
+        await runXEngagement(http, account, token, { kind: "repost", postId, enabled: true });
+        // X returns no repost ID; the prefix keeps it apart from the published post itself.
+        return { platformId: `repost:${postId}`, url: `https://x.com/i/status/${postId}` };
+      },
+    },
     instagram: createInstagramAdapter(http, graphVersion),
     facebook: createFacebookAdapter(http, graphVersion),
     linkedin: createLinkedInAdapter(http, linkedinVersion),
@@ -42,5 +54,8 @@ export function createSocialAdapters(
       deletePost: telegramChannel.deletePost,
     },
     reddit: createRedditAdapter(http),
+    threads: createThreadsAdapter(http),
+    bluesky: createBlueskyAdapter(http),
+    pinterest: createPinterestAdapter(http),
   };
 }

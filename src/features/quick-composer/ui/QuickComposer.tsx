@@ -89,7 +89,7 @@ import { quickLaunchAttachments } from "../model/quickAttachments";
 import { useQuickAttachments } from "./useQuickAttachments";
 import type { QuickNotice } from "../model/screenCaptureAccess";
 import { PermissionRecoveryAction } from "../../permissions";
-import { HarnessIcon } from "../../sessions/public/HarnessIcon";
+import { ProviderMark } from "../../sessions/public/ProviderMark";
 import { QuickPermissionIcon, QuickPermissions } from "./QuickPermissions";
 import { QuickModelSelector } from "./QuickModelSelector";
 import { useQuickPromptBridge } from "./useQuickPromptBridge";
@@ -914,7 +914,7 @@ export function QuickComposer({
           shortcut="mod+."
           expanded={picker === "model"}
           truncate
-          startIcon={<HarnessIcon harness={model.harness} className="icon-sm shrink-0" />}
+          startIcon={<ProviderMark harness={model.harness} />}
           className="min-w-0 max-w-[40%]"
         >
           {model.name}

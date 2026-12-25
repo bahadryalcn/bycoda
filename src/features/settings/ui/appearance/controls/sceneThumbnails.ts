@@ -1,4 +1,5 @@
-import type { LiveBackground } from "../../../model/liveBackground";
+import type { LiveBackground, LiveBackgroundColor } from "../../../model/liveBackground";
+import { readLivePalette } from "../../live-background/palette";
 import { createBackgroundRenderer } from "../../live-background/renderer";
 import type { LiveBackgroundPalette } from "../../live-background/types";
 
@@ -9,20 +10,14 @@ const MAX_CACHE_ENTRIES = 64;
 
 const cache = new Map<string, string>();
 
-function readPalette(host: HTMLElement): LiveBackgroundPalette {
+function readPalette(host: HTMLElement, color: LiveBackgroundColor): LiveBackgroundPalette {
   const probe = document.createElement("span");
   probe.style.position = "absolute";
   probe.style.visibility = "hidden";
   probe.style.pointerEvents = "none";
   host.appendChild(probe);
   try {
-    probe.style.color = "var(--color-content)";
-    const content = getComputedStyle(probe).color;
-    probe.style.color = "var(--color-accent)";
-    const accent = getComputedStyle(probe).color;
-    probe.style.fontFamily = "var(--font-mono)";
-    const monoFont = getComputedStyle(probe).fontFamily || "monospace";
-    return { content, accent, monoFont };
+    return readLivePalette(probe, color);
   } finally {
     probe.remove();
   }
@@ -35,8 +30,9 @@ function cacheKey(effect: Exclude<LiveBackground, "none">, palette: LiveBackgrou
 export function readCachedSceneThumbnail(
   effect: Exclude<LiveBackground, "none">,
   host: HTMLElement,
+  color: LiveBackgroundColor,
 ): string | null {
-  const palette = readPalette(host);
+  const palette = readPalette(host, color);
   return cache.get(cacheKey(effect, palette)) ?? null;
 }
 
@@ -47,9 +43,10 @@ export function readCachedSceneThumbnail(
 export function renderSceneThumbnail(
   effect: Exclude<LiveBackground, "none">,
   host: HTMLElement,
+  color: LiveBackgroundColor,
 ): string | null {
   if (typeof document === "undefined") return null;
-  const palette = readPalette(host);
+  const palette = readPalette(host, color);
   const key = cacheKey(effect, palette);
   const existing = cache.get(key);
   if (existing) return existing;

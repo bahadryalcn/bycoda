@@ -1,5 +1,15 @@
 import { createHash } from "node:crypto";
-import { access, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unzipSync } from "fflate";
@@ -34,6 +44,48 @@ it.runIf(process.platform === "win32")(
     expect(await readFile(file("rapor.txt"), "utf8")).toBe("Rapor");
   },
 );
+
+it.each(["rename", "move"] as const)(
+  "%s keeps the same file, so its times and streams stay",
+  async (action) => {
+    const source = file("invoice.txt");
+    const destination =
+      action === "rename" ? file("invoice-2.txt") : join(dir, "kept", "invoice.txt");
+    if (action === "move") await mkdir(join(dir, "kept"));
+    await writeFile(source, "1");
+    const old = new Date("2020-01-02T00:00:00Z");
+    await utimes(source, old, old);
+    if (process.platform === "win32") await writeFile(source + ":origin", "mail");
+    await utimes(source, old, old);
+    const before = await stat(source);
+    await manageByPilotFile({ ...base, action, path: source, destination }, check);
+    const after = await stat(destination);
+    expect(after.mtime.toISOString()).toBe(old.toISOString());
+    expect(after.ino).toBe(before.ino);
+    if (process.platform === "win32")
+      expect(await readFile(destination + ":origin", "utf8")).toBe("mail");
+    await expect(access(source)).rejects.toThrow();
+  },
+);
+
+it("never overwrites on rename and keeps the source when stopped after linking", async () => {
+  const source = file("a.txt");
+  const destination = file("b.txt");
+  await writeFile(source, "source");
+  await writeFile(destination, "other");
+  const command = { ...base, action: "rename" as const, path: source, destination };
+  await expect(manageByPilotFile(command, check)).rejects.toThrow("EEXIST");
+  expect(await readFile(destination, "utf8")).toBe("other");
+  await rm(destination);
+  let calls = 0;
+  await expect(
+    manageByPilotFile(command, async () => {
+      if (++calls === 3) throw new Error("stopped");
+    }),
+  ).rejects.toThrow("stopped");
+  expect(await readFile(source, "utf8")).toBe("source");
+  await expect(access(destination)).rejects.toThrow();
+});
 
 it("checks three invoice amounts in the saved workbook and keeps formula-like strings as text", async () => {
   const path = file("Rapor.xlsx");

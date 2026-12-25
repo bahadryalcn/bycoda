@@ -4,7 +4,7 @@ import { argumentHint, assertDepth, canonicalJson, checkArguments } from "./plan
 import { planInputs } from "./plan-cache";
 import { field, type Row } from "./plan-filter";
 import { MAX_PLAN_SOURCES } from "./plan-join";
-import { acceptsCursor, MAX_READ_BYTES, pageOf } from "./plan-stream";
+import { acceptsCursor, failureNote, MAX_READ_BYTES, pageOf } from "./plan-stream";
 import {
   autoPager,
   codeUses,
@@ -17,6 +17,7 @@ import {
 import { prefetchCalls } from "./plan-prefetch";
 import { Lookahead } from "./plan-lookahead";
 import { assertCompleteSinglePage, isPartialPage, paginator } from "./plan-pagination";
+import { hasPosition, looseNext, ONE_PAGE_NOTE } from "./plan-reply";
 import { checkProgram, MissingRowFields, runProgramWorker } from "./plan-transform";
 import { planTypes, singleRowArray, type PlanSchemas } from "./plan-types";
 import type { PlanSource } from "./execution-plan";
@@ -295,12 +296,15 @@ export async function runProgram(
   const replies = new Map<string, Promise<Reply>>();
   const rowsRead: Row[] = [];
   const lookahead = new Lookahead();
-  /** `guess` reads one page and leaves the statistics to the call that claims it. */
+  /**
+   * `guess` reads one page only. A `deferred` read leaves the statistics to the call that claims it.
+   */
   const readOnce = async (
     alias: string,
     spec: z.infer<typeof read>,
     canonical: string,
     guess = false,
+    deferred = guess,
   ): Promise<Reply> => {
     const counted: [number, number][] = [];
     const entry = declared.get(alias)!;
@@ -312,6 +316,7 @@ export async function runProgram(
         ? canonicalJson(withFullPages(schema, JSON.parse(canonical)))
         : canonical;
     let source = sourceFor(enlarged);
+    const onePage = hasPosition(source.arguments);
     let nextPage: ReturnType<typeof paginator> | undefined;
     let auto: ReturnType<typeof autoPager>;
     let selected: PlanSource = source;
@@ -369,28 +374,41 @@ export async function runProgram(
           // Code that opens the wrapper itself would see one page only, so say what it gets instead.
           const list = envelopePath(parsed.root, () => false);
           const size = list ? (field(parsed.root, list) as Row[]).length : 0;
-          if (list && (isPartialPage(parsed.root, size) || hasNextPage(parsed.root)))
+          if (list && !onePage && (isPartialPage(parsed.root, size) || hasNextPage(parsed.root)))
             throw new Error(
               `Code gets the rows of ${alias} from every page as one array. Remove .${list} and other wrapper fields: rows=>rows.filter(...).`,
             );
         }
         const cursor = acceptsCursor(schema);
-        if (!cursor || parsed.root?.nextCursor == null)
+        if (!onePage && (!cursor || parsed.root?.nextCursor == null))
           auto = autoPager(schema, source.arguments, parsed, {
             maxPages: maxCalls,
             maxRows: 10000,
           });
-        if (!auto && cursor) nextPage = paginator(source, { maxPages: maxCalls, maxRows: 10000 });
+        if (!onePage && !auto && cursor)
+          nextPage = paginator(source, { maxPages: maxCalls, maxRows: 10000 });
+        const further =
+          !auto &&
+          !(cursor && parsed.root?.nextCursor != null) &&
+          parsed.list &&
+          !!looseNext(parsed.root, source.arguments);
+        const unreachable = "names a further page that this tool cannot be asked for.";
+        let note: string | undefined;
+        if (
+          onePage &&
+          (isPartialPage(parsed.root, parsed.rows.length) || hasNextPage(parsed.root) || further)
+        )
+          note = ONE_PAGE_NOTE;
+        else if (further) note = unreachable;
         // A tool that takes cursors ends its list by omitting one.
-        const note =
-          auto || cursor
-            ? undefined
-            : (fullPageNote(schema, source.arguments, parsed) ??
-              (hasNextPage(parsed.root) && readsEveryRow(schema, source.arguments, true)
-                ? "names a further page that this tool cannot be asked for."
-                : undefined));
+        else if (!auto && !cursor)
+          note =
+            fullPageNote(schema, source.arguments, parsed) ??
+            (hasNextPage(parsed.root) && readsEveryRow(schema, source.arguments, true)
+              ? unreachable
+              : undefined);
         if (note) options.onNote?.(`${alias} ${note}`);
-        const followed = !!auto || (cursor && parsed.root?.nextCursor != null);
+        const followed = !!auto || (!onePage && cursor && parsed.root?.nextCursor != null);
         // Each page of a reply without a row array is a row, and code may look at the first only.
         const pagesAsRows = !!auto && !parsed.list;
         if (pagesAsRows && /\[\s*0\s*\]|\.at\(\s*0\s*\)/.test(program.code))
@@ -400,6 +418,8 @@ export async function runProgram(
           (followed || !isPartialPage(parsed.root, parsed.rows.length)) &&
           readsEveryRow(schema, source.arguments, followed || cursor);
       }
+      const failed = failureNote(parsed, selected, rows.length);
+      if (failed) options.onNote?.(`${alias} ${failed}`);
       const count = parsed.rows.length;
       const pageBytes = Buffer.byteLength(JSON.stringify(parsed.rows));
       // Count array brackets once and a comma between non-empty pages.
@@ -409,10 +429,10 @@ export async function runProgram(
         throw new Error(
           "MCP program read exceeds 4 MiB or 10000 rows. Narrow its arguments or path.",
         );
-      if (guess) counted.push([count, pageBytes]);
+      if (deferred) counted.push([count, pageBytes]);
       else options.onCall?.(count, pageBytes, alias);
       if (!nextPage && !auto) {
-        assertCompleteSinglePage(parsed.root, count, parsed.envelope);
+        if (!onePage) assertCompleteSinglePage(parsed.root, count, parsed.envelope);
         break;
       }
       const nextArguments = auto
@@ -439,6 +459,22 @@ export async function runProgram(
       throw new Error("MCP program read exceeds 4 MiB. Narrow its arguments or path.");
     return { reply, bytes, rows, pages: counted, complete };
   };
+  // Reads nobody has asked for yet. Every program read is trusted and read-only, so one that fails
+  // can be dropped and sent again.
+  const ahead = new Map<string, { alias: string; pending: Promise<Reply> }>();
+  const unguessed = new Set<string>();
+  function startAhead(
+    alias: string,
+    spec: z.infer<typeof read>,
+    canonical: string,
+    guess: boolean,
+  ) {
+    const key = alias + "\n" + canonical;
+    const pending = readOnce(alias, spec, canonical, guess, true);
+    pending.catch(() => {});
+    replies.set(key, pending);
+    ahead.set(key, { alias, pending });
+  }
   // The program blocks on each read, so start independent ones together. Its own calls still
   // validate, count and claim them; a call that cannot be prepared simply runs in order.
   const early = prefetchCalls(program.code, [...declared.keys()]).flatMap(
@@ -459,9 +495,7 @@ export async function runProgram(
     for (const { alias, spec, canonical } of early.slice(0, Math.min(maxCalls, MAX_PLAN_SOURCES))) {
       const key = alias + "\n" + canonical;
       if (replies.has(key)) continue;
-      const pending = readOnce(alias, spec, canonical);
-      pending.catch(() => {});
-      replies.set(key, pending);
+      startAhead(alias, spec, canonical, false);
     }
   const result = runProgramWorker(
     program.code,
@@ -489,22 +523,29 @@ export async function runProgram(
         pending = readOnce(alias, entry.spec, canonical);
         replies.set(key, pending);
       }
-      if (bound === undefined)
+      if (bound === undefined && !unguessed.has(alias))
         for (const args of lookahead.next(alias, parsed as Record<string, unknown>)) {
           const guessed = canonicalJson(args);
-          const guessKey = alias + "\n" + guessed;
-          if (replies.has(guessKey)) continue;
-          const guess = readOnce(alias, entry.spec, guessed, true);
-          guess.catch(() => {});
-          replies.set(guessKey, guess);
+          if (!replies.has(alias + "\n" + guessed)) startAhead(alias, entry.spec, guessed, true);
         }
-      const { reply, bytes, rows, pages, complete } = await pending.catch((error: unknown) => {
-        if (!(error instanceof UnfinishedGuess)) throw error;
-        // The guess met a paged reply. Read it again as an ordinary call that follows its pages.
-        const whole = readOnce(alias, entry.spec, canonical);
-        replies.set(key, whole);
-        return whole;
-      });
+      const { reply, bytes, rows, pages, complete } = await pending.catch(
+        async (error: unknown) => {
+          signal.throwIfAborted();
+          // A guess that met a paged reply is simply read again as a call that follows its pages.
+          if (!(error instanceof UnfinishedGuess)) {
+            if (!ahead.has(key)) throw error;
+            unguessed.add(alias);
+            // The other reads in flight may be the reason, such as a rate limit.
+            await Promise.allSettled(
+              [...ahead.values()].flatMap((item) => (item.alias === alias ? [item.pending] : [])),
+            );
+          }
+          ahead.delete(key);
+          const whole = readOnce(alias, entry.spec, canonical);
+          replies.set(key, whole);
+          return whole;
+        },
+      );
       for (const [count, size] of pages.splice(0)) options.onCall?.(count, size, alias);
       options.onRead?.(complete);
       lookahead.addRows(rows);

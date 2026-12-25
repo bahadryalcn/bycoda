@@ -18,6 +18,7 @@ vi.mock("./ContentEditorFields", () => ({
   },
 }));
 vi.mock("./useTikTokCreators", () => ({ useTikTokCreators: () => ({}) }));
+vi.mock("./usePinterestBoards", () => ({ usePinterestBoards: () => ({}) }));
 
 let element: HTMLDivElement;
 let root: Root;
@@ -173,10 +174,10 @@ describe("publishing", () => {
     expect(onDone).toHaveBeenCalledWith("published");
   });
 
-  it("calls a later post 'Schedule' and reports it as scheduled", async () => {
+  it("calls a later post 'Schedule post' and reports it as scheduled", async () => {
     render({ draft: draftOf({ when: "later", scheduledAt: "2099-01-05T14:30" }) });
     expect(button("Publish")).toBeUndefined();
-    await click("Schedule");
+    await click("Schedule post");
     expect(onDone).toHaveBeenCalledWith("scheduled");
     const variants = (request.mock.calls[0]![1] as { variants: { scheduledAt: number }[] })
       .variants;
@@ -198,6 +199,16 @@ describe("publishing", () => {
     expect(body()).toContain("Edit post");
     await click("Save draft");
     expect(request.mock.calls[0]![1]).toMatchObject({ id: "c1", expectedRevision: 4 });
+  });
+
+  it("keeps every project of a saved post that belongs to more than one", async () => {
+    const shared = { ...account, grants: { p1: ["draft", "publish"], p2: ["draft", "publish"] } };
+    render({
+      snapshot: snapshot({ accounts: [shared] }),
+      draft: draftOf({ campaignId: "c1", revision: 4, projectIds: ["p2", "p1"] }),
+    });
+    await click("Save draft");
+    expect(request.mock.calls[0]![1]).toMatchObject({ projectIds: ["p2", "p1"] });
   });
 
   it("runs one publish even when the button is pressed twice", async () => {
@@ -265,7 +276,7 @@ describe("publishing", () => {
     });
     render();
     await click("Publish");
-    expect(onSaved).toHaveBeenCalledWith({ campaignId: "c1", revision: 2 });
+    expect(onSaved).toHaveBeenCalledWith({ campaignId: "c1", revision: 2, projectIds: ["p1"] });
     // The screen keeps that identity on the draft; the next publish sends it.
     render({ draft: draftOf({ campaignId: "c1", revision: 2 }) });
     handlers["campaigns.preview"] = () => okPreview;
@@ -281,7 +292,7 @@ describe("publishing", () => {
     };
     render();
     await click("Publish");
-    expect(onSaved).toHaveBeenCalledWith({ campaignId: "c1", revision: 2 });
+    expect(onSaved).toHaveBeenCalledWith({ campaignId: "c1", revision: 2, projectIds: ["p1"] });
     expect(onDone).not.toHaveBeenCalled();
   });
 
@@ -292,7 +303,7 @@ describe("publishing", () => {
     render();
     await click("Publish");
     expect(body()).toContain("The app and this computer's Host need to be updated together.");
-    expect(onSaved).toHaveBeenCalledWith({ campaignId: "c1", revision: 2 });
+    expect(onSaved).toHaveBeenCalledWith({ campaignId: "c1", revision: 2, projectIds: ["p1"] });
     expect(onDone).not.toHaveBeenCalled();
     expect(actions()).not.toContain("campaigns.schedule");
   });
@@ -416,7 +427,7 @@ describe("closed gates", () => {
 });
 
 describe("repeating posts", () => {
-  const repeat = { enabled: true, minMinutes: 60, maxMinutes: 120, totalPosts: 5 };
+  const repeat = { every: "custom" as const, minMinutes: 60, maxMinutes: 120, totalPosts: 5 };
 
   it("saves a paused program instead of publishing, and never creates a campaign", async () => {
     render({ draft: draftOf({ repeat }) });

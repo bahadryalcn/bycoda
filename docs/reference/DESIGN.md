@@ -76,8 +76,9 @@ Settings dialogs use a visible outer frame, a divider between navigation and con
 and a header that shows the current page. Keep empty-state actions and the save bar in
 the editor's content column so the next step and its result read together.
 
-Background tone offers Tinted (the default, dark lightness 7, Inter interface font,
-comfortable density) and Pure. Under Pure, the window, rail, sidebars, chat, side
+Background tone offers Pure (the default) and Tinted. A new install starts in dark mode on
+the pure ground with the dot grid scene, which stays still until a reply streams, and
+without the agent crew. Under Pure, the window, rail, sidebars, chat, side
 panels, editor and terminal share one pure ground. Derived layers (surfaces, text,
 borders) keep their steps above that ground, and floating surfaces (menus, popovers,
 dialogs, toasts) always tint with the active theme rather than falling back to flat gray.
@@ -333,9 +334,9 @@ The product has exactly two conversation layouts; do not invent a third per scre
   the bottom; Enter sends, Shift+Enter breaks a line. Voice and send are separate
   controls that never overlap.
 - Transcript layout: agent and coding sessions. A bounded reading column (default
-  45rem with one surface behind the whole column, the user's width and surface preferences
-  win); the user's prompt is a quiet borderless
-  bubble on the right, agent output is full-width text on the left, one step (15/14) above
+  52rem, the user's width and surface preferences win); messages sit directly on the
+  pane without a fill by default, and Appearance can add a bubble or a reading surface;
+  the user's prompt is on the right, agent output is full-width text on the left, one step (15/14) above
   the interface body. Tool and command steps are single-line summaries with details on
   demand, led by their outcome mark and drawn without rails; active work and approvals
   always visible. When a turn settles, its short progress notes fold with the work, while
@@ -394,6 +395,14 @@ Lead lists and detail views with the user's task or a useful human title. Keep
 model, account, branch, elapsed time and debugging identifiers subordinate.
 Retain account identity when it affects the action and preserve user-authored
 names; attachment transport markers must not displace a readable generated title.
+
+A provider logo has four sizes, chosen by role and never by pixel: `avatar` 14px inside a
+round avatar, `row` 16px beside text in rows, menus and triggers, `header` 20px in a header
+or provider rail, `hero` 36px on sign-in. `HarnessIcon` draws the logo; `ProviderMark` adds
+the account number, beside a `row` logo and on the lower corner of a `header` one. Icons
+that share a column with logos use `icon-md`. Beside a model name the logo replaces the
+provider name: keep the name for screen readers or the tooltip. Spell it out where the
+provider is the subject (settings, provider lists, usage, sign-in) or no model is known.
 
 Keep expanded, selected, focused, hovered and drop-target states distinguishable.
 Name what a count measures. Distinguish an action from an informational meter,

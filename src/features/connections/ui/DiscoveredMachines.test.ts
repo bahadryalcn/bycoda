@@ -4,24 +4,19 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { listOtherComputers } from "../../account";
-import { DiscoveredMachines } from "./DiscoveredMachines";
+import { DiscoveredMachines, MatchingMachines } from "./DiscoveredMachines";
+import { useDiscoveredMachines } from "./useDiscoveredMachines";
 import type { MachineCandidate } from "../model/machineCandidates";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 const account = vi.hoisted(() => ({
   state: { phase: "signed-out" } as { phase: string; deviceId?: string },
-  request: (async () => undefined) as (...args: unknown[]) => Promise<unknown>,
 }));
-vi.mock("../../account", async () => ({
-  watchPairingView: (await import("../../account/model/phoneConnectInbox")).watchPairingView,
+vi.mock("../../account", () => ({
   useAccountState: () => account.state,
   useAccount: () => ({ signIn: async () => undefined }),
   isSignedIn: (state: { phase: string }) => state.phase === "signed-in",
   listOtherComputers: vi.fn(async () => []),
-  accountApi: () => ({}),
-  accountDeviceInfo: async () => ({ name: "Laptop" }),
-  reportAccountFailure: async () => undefined,
-  requestDesktopPair: (...args: unknown[]) => account.request(...args),
 }));
 
 let container: HTMLDivElement;
@@ -34,30 +29,40 @@ const native: MachineCandidate = {
   sshUser: "me",
   alreadyAdded: false,
 };
+const old: MachineCandidate = {
+  ...native,
+  key: "known:10.0.0.9",
+  name: "old-server",
+  sources: ["known-hosts"],
+  routes: [{ address: "10.0.0.9", kind: "lan" }],
+};
+const studio = {
+  deviceId: "dev-1",
+  name: "Studio",
+  platform: "windows",
+  environmentId: "env-1",
+  routes: [],
+  lastSeenAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+};
 const onAdd = vi.fn();
-const onPaired = vi.fn();
-const onUseConnectLink = vi.fn();
 
-async function render(
-  candidates: MachineCandidate[] | "missing",
-  options?: { withConnectLink?: boolean },
-) {
+function List({ query }: { query: string }) {
+  const discovery = useDiscoveredMachines([], true);
+  return createElement(
+    "div",
+    null,
+    createElement(DiscoveredMachines, { discovery, busy: false, onAdd }),
+    createElement(MatchingMachines, { machines: discovery.machines, query, busy: false, onAdd }),
+  );
+}
+
+async function render(candidates: MachineCandidate[] | "missing", query = "") {
   vi.mocked(invoke).mockImplementation(async (command) => {
     if (command === "discover_machine_candidates" && candidates !== "missing") return candidates;
     throw new Error("unknown command");
   });
-  await act(async () => {
-    root.render(
-      createElement(DiscoveredMachines, {
-        saved: [],
-        active: true,
-        busy: false,
-        onAdd,
-        onPaired,
-        ...(options?.withConnectLink ? { onUseConnectLink } : {}),
-      }),
-    );
-  });
+  await act(async () => root.render(createElement(List, { query })));
 }
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -65,8 +70,8 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
   onAdd.mockClear();
-  onUseConnectLink.mockClear();
   account.state = { phase: "signed-out" };
+  vi.mocked(listOtherComputers).mockResolvedValue([]);
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -74,25 +79,47 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
+const addButtons = () =>
+  [...container.querySelectorAll("button")].filter((entry) => entry.textContent === "Add");
 
-it("lists a native candidate and adds it with its address prefilled", async () => {
-  await render([native]);
-  expect(container.textContent).toContain("box");
-  expect(container.textContent).toContain("SSH config");
-  const add = [...container.querySelectorAll("button")].find((b) => b.textContent === "Add")!;
-  await act(async () => add.click());
-  expect(onAdd).toHaveBeenCalledWith({ target: "me@box", alternate: null, name: "box" });
+it("gives every found computer one Add, whatever it can be reached by", async () => {
+  account.state = { phase: "signed-in", deviceId: "me-1" };
+  vi.mocked(listOtherComputers).mockResolvedValue([studio] as never);
+  const caPin = `sha256/${"A".repeat(43)}=`;
+  await render([
+    native,
+    {
+      key: "env-1",
+      name: "Studio",
+      online: true,
+      sources: ["lan", "ssh-config"],
+      routes: [{ address: "192.168.1.22", kind: "lan" }],
+      directRoutes: [{ url: "https://192.168.1.22:3778", kind: "lan", caPin }],
+      environmentId: "env-1",
+      alreadyAdded: false,
+    },
+  ]);
+  const rows = [...container.querySelectorAll("li")].map((row) => row.textContent);
+  expect(rows).toEqual(["StudioYour accountAdd", "boxSSH configAdd"]);
+  await act(async () => addButtons()[0]!.click());
+  expect(onAdd).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ name: "Studio", accountPair: { deviceId: "dev-1", online: true } }),
+  );
 });
 
 it("shows the sign-in prompt and an empty state when nothing is found or the command is missing", async () => {
   await render("missing");
   expect(container.textContent).toContain("Sign in to also find computers on your account.");
-  expect(container.textContent).not.toContain("Add");
+  expect(container.textContent).toContain("No other computers found");
+  expect(addButtons()).toHaveLength(0);
 });
 
-it("hides machines that are already added", async () => {
-  await render([{ ...native, alreadyAdded: true }]);
-  expect(container.textContent).not.toContain("SSH config");
+it("hides computers that are already added and phones, which have their own tab", async () => {
+  await render([
+    { ...native, alreadyAdded: true },
+    { ...native, key: "ts:phone", name: "My phone", sources: ["tailscale"], group: "mobile" },
+  ]);
+  expect(addButtons()).toHaveLength(0);
 });
 
 it("keeps confirmed native candidates through failed refreshes and skips overlapping ticks", async () => {
@@ -117,217 +144,37 @@ it("keeps confirmed native candidates through failed refreshes and skips overlap
   expect(container.textContent).not.toContain("SSH config");
 });
 
-const studio = {
-  deviceId: "dev-1",
-  name: "Studio",
-  platform: "windows",
-  environmentId: "env-1",
-  routes: [{ endpoint: "https://studio.tailnet.ts.net" }],
-  lastSeenAt: new Date().toISOString(),
-  updatedAt: new Date().toISOString(),
-};
-const addButton = () =>
-  [...container.querySelectorAll("button")].find((b) => b.textContent === "Add")!;
-const accountButton = () =>
-  [...container.querySelectorAll("button")].find((b) => b.textContent === "Use account")!;
-const dialogText = () => document.body.textContent ?? "";
-
-it("adds an account-only computer through the account: shows the code, then the connected state", async () => {
-  account.state = { phase: "signed-in", deviceId: "me-1" };
-  vi.mocked(listOtherComputers).mockResolvedValue([studio] as never);
-  let finish!: (value: unknown) => void;
-  account.request = async () => ({
-    code: "482913",
-    expiresAt: new Date(Date.now() + 120_000).toISOString(),
-    outcome: new Promise((resolve) => (finish = resolve)),
-    cancel: vi.fn(),
-  });
-  await render([]);
-  expect(accountButton().disabled).toBe(false);
-  expect(container.textContent).not.toContain("no SSH address");
-  await act(async () => accountButton().click());
-  expect(dialogText()).toContain("482913");
-  expect(dialogText()).toContain("Allow it there");
-  expect(onAdd).not.toHaveBeenCalled();
-
-  // The other computer says no: the dialog says so and offers another try.
-  await act(async () => finish({ state: "denied" }));
-  expect(dialogText()).toContain("The other computer said no.");
-  expect(dialogText()).toContain("Try again");
-});
-
-it("offers account pairing and SSH separately for the same computer", async () => {
-  account.state = { phase: "signed-in", deviceId: "me-1" };
-  vi.mocked(listOtherComputers).mockResolvedValue([
-    {
-      ...studio,
-      routes: [
-        ...studio.routes,
-        { endpoint: "http://192.168.2.108:61882", lanKey: "a".repeat(64) },
-      ],
-    },
-  ] as never);
-  await render([
-    {
-      ...native,
-      routes: [{ address: "192.168.2.108", kind: "lan" }],
-    },
-  ]);
-  expect(accountButton()).toBeDefined();
-  const ssh = [...container.querySelectorAll("button")].find(
-    (button) => button.textContent === "Connect via SSH",
-  );
-  expect(ssh).toBeDefined();
-  await act(async () => ssh?.click());
-  expect(onAdd).toHaveBeenCalledWith(
-    expect.objectContaining({ target: "me@192.168.2.108", environmentId: "env-1" }),
-  );
-});
-
-it("keeps Add disabled for an account computer without a published https route", async () => {
-  account.state = { phase: "signed-in", deviceId: "me-1" };
-  vi.mocked(listOtherComputers).mockResolvedValue([{ ...studio, routes: [] }] as never);
-  await render([]);
-  // A disabled control that explains why stays focusable, so it is aria-disabled.
-  expect(addButton().getAttribute("aria-disabled")).toBe("true");
-  await act(async () => addButton().click());
-  expect(onAdd).not.toHaveBeenCalled();
-  expect(dialogText()).not.toContain("Allow it there");
-});
-
-it("adds a home-network account computer over SSH when an SSH entry has its address", async () => {
-  account.state = { phase: "signed-in", deviceId: "me-1" };
-  vi.mocked(listOtherComputers).mockResolvedValue([
-    {
-      ...studio,
-      routes: [{ endpoint: "http://192.168.2.108:61882", lanKey: "a".repeat(64) }],
-    },
-  ] as never);
-  await render([
-    {
-      ...native,
-      key: "known:192.168.2.108",
-      name: "192.168.2.108",
-      sources: ["known-hosts"],
-      sshUser: "kraba",
-      routes: [{ address: "192.168.2.108", kind: "lan" }],
-    },
-  ]);
-  expect(container.querySelectorAll("button")).toHaveLength(1);
-  await act(async () => addButton().click());
-  expect(onAdd).toHaveBeenCalledWith({
-    target: "kraba@192.168.2.108",
-    alternate: null,
-    name: "Studio",
-    environmentId: "env-1",
-  });
-});
-
-it("keeps machines that did not answer in a closed section until it is opened", async () => {
+it("keeps computers that did not answer in a closed section until it is opened", async () => {
+  await render([native, { ...native, key: "ssh:off", name: "asleep", online: false }]);
+  // Same address, so give the second one its own.
+  await act(async () => root.render(null));
   await render([
     native,
     {
       ...native,
-      key: "known:10.0.0.9",
-      name: "10.0.0.9",
-      sources: ["known-hosts"],
-      routes: [{ address: "10.0.0.9", kind: "lan" }],
+      key: "ssh:off",
+      name: "asleep",
+      routes: [{ address: "asleep", kind: "name" }],
       online: false,
     },
   ]);
-  expect(container.textContent).toContain("box");
-  expect(container.textContent).toContain("Not reachable now");
-  expect(container.textContent).not.toContain("10.0.0.9");
-  const toggle = [...container.querySelectorAll("button")].find((b) =>
-    b.textContent?.includes("Not reachable now"),
+  expect(container.textContent).not.toContain("asleep");
+  const toggle = [...container.querySelectorAll("button")].find((entry) =>
+    entry.textContent?.includes("Not reachable now"),
   )!;
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   await act(async () => toggle.click());
-  expect(container.textContent).toContain("10.0.0.9");
+  expect(container.textContent).toContain("asleep");
 });
 
-const many = Array.from({ length: 7 }, (_, index) => ({
-  ...native,
-  key: `ssh:box-${index}`,
-  name: `box-${index}`,
-  routes: [{ address: `box-${index}.lan`, kind: "name" as const }],
-}));
-
-it("shows every found machine, and a search field only for a long list", async () => {
-  account.state = { phase: "signed-out" };
-  vi.mocked(listOtherComputers).mockResolvedValue([]);
-  await render(many.slice(0, 3));
-  expect(container.querySelector("input")).toBeNull();
-  // Remount: the list reads its candidates once per mount and then on a timer.
-  await act(async () => root.render(null));
-  await render(many);
-  expect(container.textContent).toContain("box-0");
-  expect(container.textContent).toContain("box-6");
-  const search = container.querySelector<HTMLInputElement>("input")!;
-  const type = async (value: string) =>
-    act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
-        search,
-        value,
-      );
-      search.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-
-  await type("BOX-6.LAN");
-  expect(container.textContent).toContain("box-6");
-  expect(container.textContent).not.toContain("box-0");
-
-  await type("nothing-like-this");
-  expect(container.textContent).toContain("No matches");
-});
-
-it("lists LAN and Tailscale SSH-free direct candidates online with Use connect link and keeps Use account alongside it", async () => {
-  const caPin = `sha256/${"A".repeat(43)}=`;
-  account.state = { phase: "signed-in", deviceId: "me-1" };
-  vi.mocked(listOtherComputers).mockResolvedValue([studio] as never);
-  await render(
-    [
-      {
-        key: "env-lan",
-        name: "Workstation",
-        os: "windows",
-        online: true,
-        sources: ["lan"],
-        routes: [{ address: "192.168.1.22", kind: "lan" }],
-        directRoutes: [{ url: "https://192.168.1.22:3778", kind: "lan", caPin }],
-        environmentId: "env-lan",
-        alreadyAdded: false,
-      },
-      {
-        key: "env-1",
-        name: "Studio",
-        os: "windows",
-        online: true,
-        sources: ["lan"],
-        routes: [{ address: "100.64.0.12", kind: "tailscale" }],
-        directRoutes: [{ url: "https://100.64.0.12:3778", kind: "tailscale", caPin }],
-        environmentId: "env-1",
-        alreadyAdded: false,
-      },
-    ],
-    { withConnectLink: true },
-  );
-  expect(container.textContent).toContain("Workstation");
-  expect(container.textContent).toContain("LAN");
-  expect(container.textContent).toContain("Studio");
-  expect(container.textContent).not.toContain("Not reachable now");
-  // Neither candidate has an SSH route, so no disabled Add button is rendered.
-  expect(addButton()).toBeUndefined();
-  expect(accountButton()).toBeDefined();
-  const connectLinkButtons = [...container.querySelectorAll("button")].filter(
-    (b) => b.textContent === "Use connect link",
-  );
-  expect(connectLinkButtons).toHaveLength(2);
-  await act(async () => connectLinkButtons[1]!.click());
-  expect(onUseConnectLink).toHaveBeenCalledWith(
-    expect.objectContaining({
-      name: "Workstation",
-      directRoutes: [{ url: "https://192.168.1.22:3778", kind: "lan", caPin }],
-    }),
-  );
+it("leaves old SSH hosts out of the list until their name or address is typed", async () => {
+  await render([native, old]);
+  expect(container.textContent).not.toContain("old-server");
+  await render([native, old], "OLD-");
+  expect(container.textContent).toContain("old-server");
+  await render([native, old], "root@10.0.0");
+  expect(container.textContent).toContain("old-server");
+  // A computer the list already shows is not repeated.
+  await render([native, old], "box");
+  expect(addButtons()).toHaveLength(1);
 });

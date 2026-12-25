@@ -8202,6 +8202,8 @@
                         "task.review",
                         "social.message_received",
                         "social.comment_received",
+                        "social.post_published",
+                        "social.post_failed",
                         "github.pull_request_opened",
                         "github.draft_opened",
                         "github.issue_opened"
@@ -11897,6 +11899,8 @@
                               "task.review",
                               "social.message_received",
                               "social.comment_received",
+                              "social.post_published",
+                              "social.post_failed",
                               "github.pull_request_opened",
                               "github.draft_opened",
                               "github.issue_opened"
@@ -12618,6 +12622,8 @@
                           "task.review",
                           "social.message_received",
                           "social.comment_received",
+                          "social.post_published",
+                          "social.post_failed",
                           "github.pull_request_opened",
                           "github.draft_opened",
                           "github.issue_opened"
@@ -13575,6 +13581,8 @@
                       "task.review",
                       "social.message_received",
                       "social.comment_received",
+                      "social.post_published",
+                      "social.post_failed",
                       "github.pull_request_opened",
                       "github.draft_opened",
                       "github.issue_opened"
@@ -18020,6 +18028,7 @@
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
             "type": "string"
           },
+          "postEvents": { "const": true, "type": "boolean" },
           "supportedSchemaVersions": {
             "items": { "const": 1, "type": "number" },
             "maxItems": 8,
@@ -98387,6 +98396,8 @@
                                   "task.review",
                                   "social.message_received",
                                   "social.comment_received",
+                                  "social.post_published",
+                                  "social.post_failed",
                                   "github.pull_request_opened",
                                   "github.draft_opened",
                                   "github.issue_opened"
@@ -114865,6 +114876,7 @@
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
                   "type": "string"
                 },
+                "postEvents": { "const": true, "type": "boolean" },
                 "supportedSchemaVersions": {
                   "items": { "const": 1, "type": "number" },
                   "maxItems": 8,
@@ -117643,6 +117655,8 @@
                                     "task.review",
                                     "social.message_received",
                                     "social.comment_received",
+                                    "social.post_published",
+                                    "social.post_failed",
                                     "github.pull_request_opened",
                                     "github.draft_opened",
                                     "github.issue_opened"
@@ -118423,6 +118437,8 @@
                                 "task.review",
                                 "social.message_received",
                                 "social.comment_received",
+                                "social.post_published",
+                                "social.post_failed",
                                 "github.pull_request_opened",
                                 "github.draft_opened",
                                 "github.issue_opened"
@@ -120329,6 +120345,8 @@
                                         "task.review",
                                         "social.message_received",
                                         "social.comment_received",
+                                        "social.post_published",
+                                        "social.post_failed",
                                         "github.pull_request_opened",
                                         "github.draft_opened",
                                         "github.issue_opened"
@@ -135076,5 +135094,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "086d8244f4880bacf16339a0894fa00e8b538d636d680961d6d91c97fc490ef6"
+  "schemaHash": "d124b77f2de9ec52826bb6068857af562fd0cfd2bba90b0a3f96775ee05c8ca8"
 }

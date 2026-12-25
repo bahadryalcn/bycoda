@@ -5,6 +5,7 @@ import { isMessagingProviderEnabled } from "../model/messagingProviders";
 import { messagingPurgeGeneration } from "../model/messagingCache";
 import type {
   EmailContent,
+  MessageAccountActions,
   MessagingAccount,
   MessageThread,
   ThreadMessage,
@@ -57,6 +58,7 @@ function plainMessage(message: ThreadMessage) {
     at,
     body,
     ...(safeContent ? { emailContent: safeContent } : {}),
+    ...(message.replyTo?.length ? { replyTo: message.replyTo } : {}),
     outbound,
     attachments: attachments.map(({ name, size }) => ({ name, size })),
   };
@@ -110,7 +112,13 @@ export async function runMobileMessage(
   if (operation.action === "message-list") {
     const threads = (await invoke("messaging_list_threads", args)) as MessageThread[];
     check();
+    // Learned while the list loaded, so it is asked afterwards. Without it the phone hides them.
+    const actions = (await invoke("messaging_account_actions", args).catch(
+      () => null,
+    )) as MessageAccountActions | null;
+    check();
     return {
+      ...(actions ? { actions } : {}),
       threads: threads
         .filter((row) => row.accountId === accountId && row.provider === account.provider)
         .map(({ id, provider, title, participants, preview, updatedAt, unread }) => ({
@@ -124,6 +132,23 @@ export async function runMobileMessage(
           unread,
         })),
     };
+  }
+  // Owner actions from the phone. Listing, reading and managed agent reads never reach these.
+  if (operation.action === "message-mark-read") {
+    const threadIds = (await invoke("messaging_mark_read", {
+      ...args,
+      threads: operation.threads,
+    })) as string[];
+    return { threadIds };
+  }
+  if (operation.action === "message-archive")
+    return (await invoke("messaging_archive_threads", {
+      ...args,
+      threads: operation.threads,
+    })) as { threadIds: string[]; undo?: string };
+  if (operation.action === "message-unarchive") {
+    await invoke("messaging_unarchive_threads", { ...args, undo: operation.undo });
+    return { done: true };
   }
   if (operation.action === "message-send") {
     if (account.provider !== "email") throw new Error("Choose an email account for this message.");

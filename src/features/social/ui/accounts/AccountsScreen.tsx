@@ -12,7 +12,11 @@ import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Sheet } from "../../../../shared/ui/Sheet";
 import { EmptyHint } from "../common/EmptyHint";
 import { DisabledReason, gateProps, type ActionGate } from "../common/DisabledReason";
-import type { SocialAccountsTarget, SocialScreenProps } from "../shell/screens";
+import type {
+  SocialAccountsTarget,
+  SocialPublishingSection,
+  SocialScreenProps,
+} from "../shell/screens";
 import { AccountDetail } from "./AccountDetail";
 import { AccountRow } from "./AccountRow";
 import { ConnectAccountDialog } from "./ConnectAccountDialog";
@@ -43,6 +47,17 @@ function accountTargetFilter(target: unknown): AccountsHealthFilter | undefined 
     : undefined;
 }
 
+function publishingTarget(target: unknown): { section: SocialPublishingSection } | undefined {
+  if (!target || typeof target !== "object" || !("publishingSection" in target)) return undefined;
+  const section = (target as SocialAccountsTarget).publishingSection;
+  return section === "sets" ||
+    section === "signatures" ||
+    section === "feeds" ||
+    section === "library"
+    ? { section }
+    : undefined;
+}
+
 /** Accounts & Settings: the account list, per-account detail and the general settings below it. */
 export function AccountsScreen({
   client,
@@ -67,8 +82,10 @@ export function AccountsScreen({
   const [query, setQuery] = useState("");
   // A navigation target `{ accountId, filter }` opens that account or applies that health filter once.
   const [seenTarget, setSeenTarget] = useState<unknown>();
+  const [reveal, setReveal] = useState<ReturnType<typeof publishingTarget>>();
   if (target !== seenTarget) {
     setSeenTarget(target);
+    setReveal(publishingTarget(target));
     if (targetAccountId) setSelectedId(targetAccountId);
     if (targetFilter) setFilter(targetFilter);
   }
@@ -107,6 +124,14 @@ export function AccountsScreen({
       ? "videos"
       : undefined;
   const hostOnline = snapshot?.hostOnline ?? shellState.hostOnline;
+  const accountSection =
+    target &&
+    typeof target === "object" &&
+    "accountSection" in target &&
+    target.accountSection === "posting-times" &&
+    targetAccountId === selectedId
+      ? "posting-times"
+      : undefined;
   const connectGate: ActionGate = shellState.unreachable
     ? { disabled: true, disabledReason: t("Could not reach this computer.") }
     : { disabled: false };
@@ -247,7 +272,9 @@ export function AccountsScreen({
           client={client}
           snapshot={snapshot}
           hostOnline={hostOnline}
+          projects={data.projects}
           projectId={projectId}
+          reveal={reveal}
           onChanged={data.reload}
         />
       ) : null}
@@ -264,6 +291,7 @@ export function AccountsScreen({
             hostOnline={hostOnline}
             onChanged={data.reload}
             youtubeSection={youtubeSection}
+            accountSection={accountSection}
             onNavigate={(screen, nextTarget) => {
               setSelectedId(undefined);
               onNavigate(screen, nextTarget);

@@ -847,3 +847,28 @@ it("enforces program memory and time limits and recovers cleanly after terminati
     ),
   ).toMatchObject({ rows: [{ total: 3 }] });
 });
+
+it("reads again when a read started ahead fails, without guessing that tool further", async () => {
+  const ids = Array.from({ length: 12 }, (_, i) => ({ id: i + 1 }));
+  const byId = {
+    inputSchema: { type: "object", properties: { id: { type: "number" } } },
+  };
+  let active = 0;
+  for (const code of [
+    "m => m.list().map(r => m.get({id: r.id})[0]).length",
+    "m => [m.get({id: 1}), m.get({id: 2}), m.get({id: 3}), m.get({id: 4})].length",
+  ]) {
+    const result = await executePlan(
+      byfuseCall({ reads: { list: "s/list", get: "s/get" }, code }).input,
+      async (source: PlanSource) => (source.tool === "get" ? byId : { inputSchema: {} }),
+      async (source: PlanSource) => {
+        if (source.tool === "list") return page({ items: ids });
+        const over = ++active > 2;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        active--;
+        return { ...page({ name: "n" + source.arguments.id }), isError: over };
+      },
+    );
+    expect(result.rows).toEqual([{ value: code.includes("list") ? 12 : 4 }]);
+  }
+});

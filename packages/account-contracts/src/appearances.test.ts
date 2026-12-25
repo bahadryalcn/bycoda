@@ -445,6 +445,13 @@ describe("appearance workbench preview", () => {
       "meteor",
       "tide",
       "eclipse",
+      "skyline",
+      "peaks",
+      "pines",
+      "flock",
+      "crosses",
+      "halftone",
+      "facets",
     ] as const;
     const tints = scenes.map(
       (scene) =>
@@ -452,6 +459,12 @@ describe("appearance workbench preview", () => {
     );
     expect(tints.every((tint) => tint?.includes("gradient("))).toBe(true);
     expect(new Set(tints).size).toBe(scenes.length);
+    const colors = (["neutral", "theme", "accent"] as const).map(
+      (color) =>
+        appearanceWorkbenchPreview({ ...payload, live: { scene: "tide", intensity: 0.4, color } })
+          .liveTintCss,
+    );
+    expect(new Set(colors).size).toBe(3);
     const themed = {
       ...payload,
       transcript: { transcriptFileRefs: "colored", fileToneCode: "success" },

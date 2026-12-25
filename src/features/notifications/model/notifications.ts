@@ -289,6 +289,8 @@ export const BACKGROUND_NOTIFICATION_TARGETS = {
   socialHost: "background:social-host",
   /** Social accounts that need a new sign-in; the account id follows after a colon. */
   socialAccounts: "background:social-accounts",
+  /** One Social post; the computer, the post and its time follow, each after a colon. */
+  socialPost: "background:social-post",
   /** Pull request news that belongs to no conversation (a finished review guide). */
   pullRequests: "background:pull-requests",
 } as const;
@@ -462,6 +464,11 @@ export async function notifyServerItem(
 }
 
 function socialWaitingReason(item: SocialWaitingItem): string {
+  if (item.feedback) {
+    const { decision, text } = item.feedback;
+    const answer = decision && (decision === "approve" ? t("Looks good") : t("Changes requested"));
+    return [answer, text].filter(Boolean).join(" · ");
+  }
   switch (item.reason) {
     case "challenge":
       return t("Security check");
@@ -478,11 +485,19 @@ function socialWaitingReason(item: SocialWaitingItem): string {
 
 function socialWaitingTitle(item: SocialWaitingItem): string {
   if (item.kind === "accountRequest") return t("Account request");
+  if (item.kind === "feedback") return t("New feedback on a post");
   return item.kind === "signIn" ? t("Sign in again") : t("Waiting for you");
 }
 
-/** Where a click on this item goes: the account itself for a sign-in, Command otherwise. */
+/** Where a click on this item goes: the post or the account it is about, Command otherwise. */
 export function socialWaitingTarget(item?: SocialWaitingItem, machineId?: string): string {
+  if (item?.feedback)
+    return [
+      BACKGROUND_NOTIFICATION_TARGETS.socialPost,
+      encodeURIComponent(machineId ?? ""),
+      encodeURIComponent(item.feedback.campaignId),
+      item.feedback.scheduledAt,
+    ].join(":");
   const accountId = item?.kind === "signIn" ? item.accountId : undefined;
   if (machineId) {
     const host = `${BACKGROUND_NOTIFICATION_TARGETS.socialHost}:${encodeURIComponent(machineId)}`;
@@ -498,7 +513,7 @@ export function socialWaitingTarget(item?: SocialWaitingItem, machineId?: string
  * setting "needs your input", mute and lock apply, a locked project is masked); one banner
  * leaves for the batch when the global switch, permission and the unfocused-window rule allow
  * it. Text carries the platform and the reason only, never a project, account name or the
- * AI's own wording. A locked item is logged masked and never bannered.
+ * AI's own wording. Feedback on a preview adds its shortened text to the body, never the title. A locked item is logged masked and never bannered.
  */
 export async function notifySocialWaiting(
   items: readonly SocialWaitingItem[],
@@ -592,7 +607,7 @@ export async function notifyDailySummary(
 export async function notifyBackground(transition: {
   target: Exclude<
     keyof typeof BACKGROUND_NOTIFICATION_TARGETS,
-    "summary" | "assistant" | "account" | "social" | "socialAccounts"
+    "summary" | "assistant" | "account" | "social" | "socialAccounts" | "socialPost"
   >;
   kind: AttentionKind;
   message: string;

@@ -19,14 +19,14 @@ export function rowCopy(
 ): { icon: ReactNode; title: ReactNode; meta: string; preview?: ReactNode } {
   if (hit.kind === "conversation") {
     return {
-      icon: <HarnessIcon harness={hit.harness} className="icon-sm" />,
+      icon: <HarnessIcon harness={hit.harness} />,
       title: <MatchText {...terminalText(hit.title, hit.positions)} active />,
       meta: projectDisplayNameFrom(hit.cwd, labels),
     };
   }
   if (hit.kind === "message") {
     return {
-      icon: <MessageSquare className="icon-sm" tone="secondary" strokeWidth={1.5} />,
+      icon: <MessageSquare className="icon-md" tone="secondary" strokeWidth={1.5} />,
       title: terminalText(hit.title).text,
       preview: <Highlight text={hit.preview || hit.title} query={query} />,
       meta: projectDisplayNameFrom(hit.cwd, labels),
@@ -63,7 +63,7 @@ function directoryOf(hit: { path: string; name: string; relative: string }) {
 function SearchProjectIcon({ path }: { path: string }) {
   const logos = useTabGroupLogos();
   const logo = useResolvedTabGroupLogo(projectKey(path), logos);
-  return <ProjectLogoIcon path={logo} className="icon-sm" fallback={Folder} />;
+  return <ProjectLogoIcon path={logo} className="icon-md" fallback={Folder} />;
 }
 
 function Highlight({ text, query }: { text: string; query: string }) {

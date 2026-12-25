@@ -1,4 +1,5 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { listenWindow } from "../../../platform/tauri/listenWindow";
 import { applyRemoteConnection } from "./remoteHealth";
 
 /** Sent by the desktop when the SSH process behind a machine's tunnel ends by
@@ -10,6 +11,14 @@ export type TunnelExit = {
   exitCode?: number | null;
   stderr: string;
 };
+
+/** Sent by the desktop to its windows, debounced, when this computer's addresses changed (Wi-Fi, VPN
+ * or Tailscale came or went) or it woke from sleep. */
+const NETWORK_CHANGE_EVENT = "remote-network-changed";
+
+/** Calls `changed` when this computer's network changed. Returns a function that stops listening. */
+export const watchNetworkChanges = (changed: () => void) =>
+  listenWindow<{ reason: "address" | "wake" }>(NETWORK_CHANGE_EVENT, () => changed());
 
 /** Feeds each dropped tunnel into the machine's connection state at once, so
  * the banner shows and recovery starts without waiting for a request to fail.

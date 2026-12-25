@@ -1165,7 +1165,7 @@ export function UsageOverview({
                   label=""
                 />
               ) : key === "model" ? (
-                <ModelLabel model={value} harness={modelProviders.get(value)} iconOnly size="xs" />
+                <ModelLabel model={value} harness={modelProviders.get(value)} iconOnly />
               ) : undefined;
             return (
               <Badge

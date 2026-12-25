@@ -784,22 +784,27 @@ test.describe("ink order", () => {
 });
 
 test.describe("imghigh contrast", () => {
+  // Bare text is the default at the default image visibility; a stronger image needs the surface.
   for (const theme of ["dark", "light"] as const)
-    test(`body reaches 7:1 and chrome 4.5:1 over the busiest wallpaper in ${theme}`, async ({
-      page,
-    }) => {
-      test.slow();
-      await open(page, { scene: "interleaved", theme, bg: "image", opacity: "0.65" });
-      const reply = interleavedReply(page);
-      const body = answerText(reply);
-      const chrome = reply.getByText("bun run check", { exact: true }).first();
-      const [bodyWorst, chromeWorst] = await worstContrasts(page, reply, [
-        await inkOf(page, body),
-        await inkOf(page, chrome),
-      ]);
-      expect(bodyWorst).toBeGreaterThanOrEqual(7);
-      expect(chromeWorst).toBeGreaterThanOrEqual(4.5);
-    });
+    for (const [name, bodyFloor, look] of [
+      ["the default look", 4.5, { opacity: "0.24" }],
+      ["a reading surface over the strongest image", 7, { opacity: "0.65", surface: "column" }],
+    ] as const)
+      test(`body reaches ${bodyFloor}:1 and chrome 4.5:1 with ${name} in ${theme}`, async ({
+        page,
+      }) => {
+        test.slow();
+        await open(page, { scene: "interleaved", theme, bg: "image", ...look });
+        const reply = interleavedReply(page);
+        const body = answerText(reply);
+        const chrome = reply.getByText("bun run check", { exact: true }).first();
+        const [bodyWorst, chromeWorst] = await worstContrasts(page, reply, [
+          await inkOf(page, body),
+          await inkOf(page, chrome),
+        ]);
+        expect(bodyWorst).toBeGreaterThanOrEqual(bodyFloor);
+        expect(chromeWorst).toBeGreaterThanOrEqual(4.5);
+      });
 });
 
 test.describe("hover", () => {
@@ -1024,12 +1029,11 @@ test.describe("surface modes", () => {
     browserName,
   }) => {
     test.skip(browserName !== "chromium", "Emulation.setEmulatedMedia is Chromium-only");
-    await open(page, { scene: "interleaved", bg: "image" });
+    await open(page, { scene: "interleaved", bg: "image", surface: "column" });
     const cdp = await page.context().newCDPSession(page);
     await cdp.send("Emulation.setEmulatedMedia", {
       features: [{ name: "prefers-reduced-transparency", value: "reduce" }],
     });
-    // The default surface is the column behind the replies.
     const surface = page.locator("[data-transcript-content]");
     await expect(surface).toHaveCSS("backdrop-filter", "none");
     const fill = await resolveColor(

@@ -10,7 +10,11 @@ import {
 import { saveGlassBlur } from "../../../model/glassBlur";
 import { saveGlassOpacity } from "../../../model/glassOpacity";
 import { saveInteractionTint } from "../../../model/interactionTint";
-import { saveLiveBackground, saveLiveBackgroundIntensity } from "../../../model/liveBackground";
+import {
+  saveLiveBackground,
+  saveLiveBackgroundColor,
+  saveLiveBackgroundIntensity,
+} from "../../../model/liveBackground";
 import {
   addSavedTheme,
   loadSavedThemes,
@@ -76,6 +80,7 @@ export function applyAppearanceSnapshot(appearance: AppearanceSettings, look: Ap
   if (look.live) {
     saveLiveBackground(look.live.scene);
     saveLiveBackgroundIntensity(look.live.intensity);
+    saveLiveBackgroundColor(look.live.color);
   }
   const image = look.image;
   if (image) {

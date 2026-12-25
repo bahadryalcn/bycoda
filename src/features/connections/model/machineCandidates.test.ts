@@ -1,11 +1,14 @@
 import type { Computer } from "@bycoda/account-contracts";
 import { expect, it } from "vitest";
 import {
-  accountPairPlan,
+  addWay,
   candidateFromComputer,
   hostOf,
+  isComputerToAdd,
   mergeMachineCandidates,
+  parseSshEntry,
   sshAddPlan,
+  sshEntryText,
   type MachineCandidate,
 } from "./machineCandidates";
 import type { RemoteMachine } from "./protocol";
@@ -272,34 +275,63 @@ it("joins an account computer with the SSH entry on its home-network address", (
   });
 });
 
-it("offers account pairing for an account-only computer with a published https route", () => {
-  const [machine] = mergeMachineCandidates({
-    account: [
-      candidateFromComputer(
-        computer({
-          deviceId: "dev-1",
-          environmentId: "env-1",
-          routes: [
-            { endpoint: "https://studio.tailnet.ts.net" },
-            { endpoint: "http://192.168.1.4:3777", lanKey: "a".repeat(64) },
-          ],
-        }),
-        NOW,
-      ),
-    ],
-    native: [],
+const found = (native: MachineCandidate[], account: Computer[] = []) =>
+  mergeMachineCandidates({
+    account: account.map((entry) => candidateFromComputer(entry, NOW)),
+    native,
     saved: [],
+  })[0]!;
+
+it("adds a signed-in computer through the account, with or without a tunnel, before SSH", () => {
+  const byAccount = {
+    way: "account",
+    plan: { deviceId: "d1", environmentId: "env-1", name: "Studio" },
+  };
+  expect(addWay(found([], [computer({ routes: [] })]))).toEqual(byAccount);
+  const withSsh = native({ environmentId: "env-1", sshUser: "me" });
+  expect(addWay(found([withSsh], [computer()]))).toEqual(byAccount);
+  // It has not been heard from: SSH may still reach it, and without SSH asking is all there is.
+  const quiet = computer({ lastSeenAt: "2026-11-10T00:00:00Z" });
+  expect(addWay(found([withSsh], [quiet]))).toMatchObject({
+    way: "ssh",
+    plan: { target: "me@box", environmentId: "env-1" },
   });
-  expect(sshAddPlan(machine!)).toBeNull();
-  expect(accountPairPlan(machine!)).toEqual({
-    deviceId: "dev-1",
-    environmentId: "env-1",
-    name: "Studio",
-    routes: ["https://studio.tailnet.ts.net"],
+  expect(addWay(found([], [quiet]))).toEqual(byAccount);
+});
+
+it("asks for the user name or a copied link when a found computer does not say how to reach it", () => {
+  expect(addWay(found([native()]))).toMatchObject({ way: "ssh", needsUser: false });
+  const tailscale = native({
+    sources: ["tailscale"],
+    routes: [{ address: "100.64.0.5", kind: "tailscale" }],
   });
-  expect(
-    accountPairPlan({ ...machine!, accountPair: { deviceId: "dev-1", routes: [] } }),
-  ).toBeNull();
+  expect(addWay(found([tailscale]))).toMatchObject({ way: "ssh", needsUser: true });
+  // It answers bycoda directly and nothing here knows it over SSH.
+  const directRoutes = [{ url: "https://100.64.0.5:3778", kind: "tailscale" }];
+  expect(addWay(found([{ ...tailscale, directRoutes }]))).toEqual({ way: "link" });
+  // Online in Tailscale, but no SSH server answered.
+  expect(addWay(found([{ ...tailscale, sshReachable: false }]))).toEqual({ way: "link" });
+  expect(addWay(found([{ ...tailscale, directRoutes, sshReachable: true }]))).toMatchObject({
+    way: "ssh",
+  });
+});
+
+it("lists computers, not phones or old SSH hosts", () => {
+  expect(isComputerToAdd(native())).toBe(true);
+  expect(isComputerToAdd(native({ sources: ["known-hosts"] }))).toBe(false);
+  expect(isComputerToAdd(native({ sources: ["servers"] }))).toBe(false);
+  expect(isComputerToAdd(native({ sources: ["known-hosts", "tailscale"] }))).toBe(true);
+  expect(isComputerToAdd(native({ sources: ["tailscale"], group: "mobile" }))).toBe(false);
+});
+
+it.each([
+  ["me@box", { target: "me@box" }],
+  ["me@box:2222", { target: "me@box", port: 2222 }],
+  ["me@[fe80::1]:2222", { target: "me@fe80::1", port: 2222 }],
+  ["box", { target: "box" }],
+])("reads %s as typed and shows it the same way again", (text, plan) => {
+  expect(parseSshEntry(text)).toEqual(plan);
+  expect(sshEntryText(plan)).toBe(text);
 });
 
 it("ranks LAN candidates alongside Tailscale, merges directRoutes, and keeps LAN-only rows SSH-free", () => {

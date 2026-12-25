@@ -1,17 +1,17 @@
 import { useState } from "react";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { SkeletonBar } from "../../../../shared/ui/Skeleton";
-import { ClampText } from "../../../../shared/ui/ClampText";
 import { Text } from "../../../../shared/ui/Text";
 import { formatDate, t } from "../../../../shared/i18n";
 import { useMinuteNow } from "../../../../shared/hooks/useMinuteNow";
-import { ActionHost, actionDragAttributes } from "../../../../shared/ui/ActionHost";
+import { actionDragAttributes } from "../../../../shared/ui/ActionHost";
 import { Button } from "../../../../shared/ui/Button";
 import { Plus } from "../../../../shared/ui/icons";
-import { PlatformIcon } from "../common/PlatformIcon";
+import { CalendarChip, type CalendarChipActions } from "./CalendarChip";
 import {
   dayKey,
   entriesByDay,
+  isMovable,
   isToday,
   monthCells,
   splitMonthEntries,
@@ -19,20 +19,23 @@ import {
   weekDays,
   type CalendarEntry,
 } from "./calendarModel";
-import { ContentStateDot } from "./ContentStatus";
 
 export type ContentCalendarProps = {
   view: "week" | "month";
   anchor: number;
 } & (
-  | { loading: true; entries?: never; onPickDay?: never; onOpen?: never; onMoveToDay?: never }
-  | {
+  | ({
+      loading: true;
+      entries?: never;
+      onPickDay?: never;
+      onMoveToDay?: never;
+    } & Partial<Record<keyof CalendarChipActions, never>>)
+  | ({
       loading?: false;
       entries: CalendarEntry[];
       onPickDay: (day: number) => void;
-      onOpen: (campaignId: string) => void;
-      onMoveToDay?: (campaignId: string, day: number) => void;
-    }
+      onMoveToDay?: (entry: CalendarEntry, day: number) => void;
+    } & CalendarChipActions)
 );
 
 const MAX_MONTH_ENTRIES = 3;
@@ -52,13 +55,16 @@ export function ContentCalendar({
   entries,
   onPickDay,
   onOpen,
+  onChangeTime,
+  onDuplicate,
   onMoveToDay,
 }: ContentCalendarProps) {
   const [expandedDays, setExpandedDays] = useState<Set<string>>(() => new Set());
   const [draggingId, setDraggingId] = useState<string>();
   const [dropDayKey, setDropDayKey] = useState<string>();
   const days = view === "week" ? weekDays(anchor) : monthCells(anchor);
-  const byDay = entriesByDay(entries ?? []);
+  const shownEntries = entries ?? [];
+  const byDay = entriesByDay(shownEntries);
   // Minute-floored clock: "today" moves to the new day at local midnight while the calendar stays open.
   const now = useMinuteNow();
   const month = new Date(anchor).getMonth();
@@ -113,7 +119,7 @@ export function ContentCalendar({
             dayDrag?.className ?? "content-day",
           );
           return (
-            // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Day listitem accepts HTML5 drag-and-drop rescheduling; keyboard users reschedule via the post editor.
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Day listitem accepts HTML5 drag-and-drop rescheduling; keyboard and touch users reschedule with "Change time" in the chip menu.
             <div
               key={key}
               role="listitem"
@@ -148,10 +154,13 @@ export function ContentCalendar({
                 canDrop
                   ? (event) => {
                       event.preventDefault();
-                      const campaignId = event.dataTransfer?.getData("text/plain") || draggingId;
+                      const id = event.dataTransfer?.getData("text/plain") || draggingId;
                       setDraggingId(undefined);
                       setDropDayKey(undefined);
-                      if (campaignId && onMoveToDay) onMoveToDay(campaignId, startOfDay(day));
+                      // Anything can be dropped here; only a chip that may move counts.
+                      const entry = shownEntries.find((item) => item.id === id);
+                      if (entry && isMovable(entry) && dayKey(entry.at) !== key)
+                        onMoveToDay?.(entry, startOfDay(day));
                     }
                   : undefined
               }
@@ -217,117 +226,29 @@ export function ContentCalendar({
               {loading ? (
                 <SkeletonBar width="min(75%, 8rem)" height="0.625rem" />
               ) : (
-                shown.map((entry) => {
-                  const platforms = entry.platforms?.length
-                    ? entry.platforms
-                    : entry.platform
-                      ? [entry.platform]
-                      : [];
-                  const movable =
-                    Boolean(onMoveToDay) && (entry.status === "queued" || entry.status === "draft");
-                  const entryDrag = movable
-                    ? actionDragAttributes(
-                        { dragging: draggingId === entry.campaignId },
-                        "content-chip-host",
-                      )
-                    : undefined;
-                  const entrySurface = surfaceAttributes(
-                    { radius: "control" },
-                    entryDrag?.className ?? "content-chip-host",
-                  );
-                  return (
-                    <ActionHost
-                      key={entry.id}
-                      ground="var(--ui-fill-subtle)"
-                      {...entryDrag}
-                      {...entrySurface}
-                      draggable={movable || undefined}
-                      onDragStart={
-                        movable
-                          ? (event) => {
-                              setDraggingId(entry.campaignId);
-                              event.dataTransfer?.setData("text/plain", entry.campaignId);
-                              if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
-                            }
-                          : undefined
-                      }
-                      onDragEnd={
-                        movable
-                          ? () => {
-                              setDraggingId(undefined);
-                              setDropDayKey(undefined);
-                            }
-                          : undefined
-                      }
-                    >
-                      <Button
-                        variant="item"
-                        layout="stacked"
-                        fullWidth
-                        align="start"
-                        size="sm"
-                        className="content-entry"
-                        onClick={() => onOpen(entry.campaignId)}
-                      >
-                        <span className="content-chip">
-                          {entry.thumbnailUrl ? (
-                            <span
-                              {...surfaceAttributes(
-                                { radius: "sm", variant: "inset" },
-                                "content-entry-thumb-wrap",
-                              )}
-                            >
-                              <img
-                                src={entry.thumbnailUrl}
-                                alt=""
-                                className="content-entry-thumb"
-                                loading="lazy"
-                              />
-                            </span>
-                          ) : null}
-                          <Text size="inherit" tone="secondary" className="content-chip-head">
-                            {platforms.length ? (
-                              <span className="content-chip-platforms">
-                                {platforms.map((platform) => (
-                                  <PlatformIcon
-                                    key={platform}
-                                    platform={platform}
-                                    className="icon-xs"
-                                  />
-                                ))}
-                              </span>
-                            ) : null}
-                            <Text
-                              size="caption"
-                              tone="secondary"
-                              leading="inherit"
-                              className="content-entry-time"
-                            >
-                              {formatDate(entry.at, { hour: "2-digit", minute: "2-digit" })}
-                            </Text>
-                            <ContentStateDot state={entry.status} />
-                          </Text>
-                          <ClampText
-                            as="span"
-                            lines={view === "month" ? 1 : 2}
-                            expandable={false}
-                            size="caption"
-                            tone="primary"
-                            leading="inherit"
-                            className="content-entry-text"
-                          >
-                            {entry.text.trim() || t("Media post")}
-                          </ClampText>
-                        </span>
-                      </Button>
-                    </ActionHost>
-                  );
-                })
+                shown.map((entry) => (
+                  <CalendarChip
+                    key={entry.id}
+                    entry={entry}
+                    view={view}
+                    dragging={draggingId === entry.id}
+                    onDragStart={() => setDraggingId(entry.id)}
+                    onDragEnd={() => {
+                      setDraggingId(undefined);
+                      setDropDayKey(undefined);
+                    }}
+                    onOpen={onOpen}
+                    onChangeTime={onChangeTime}
+                    onDuplicate={onDuplicate}
+                  />
+                ))
               )}
               {overflow ? (
                 <Button
                   variant="link"
                   layout="text"
+                  textSize="caption"
+                  className="content-day-more"
                   aria-expanded={expanded}
                   label={
                     expanded

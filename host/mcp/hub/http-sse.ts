@@ -14,6 +14,7 @@ export type LegacySseTransportHooks = {
     signal: AbortSignal,
   ) => Promise<Response>;
   onEndpointParams?: (values: string[]) => void;
+  onNotification?: (message: Record<string, unknown>) => void;
 };
 
 export type LegacySseSession = {
@@ -21,6 +22,7 @@ export type LegacySseSession = {
     method: string,
     params: Record<string, unknown>,
     signal: AbortSignal,
+    onSend?: () => void,
   ) => Promise<JsonRecord>;
   notify: (method: string, params: Record<string, unknown>, signal: AbortSignal) => Promise<void>;
   close: () => Promise<void>;
@@ -173,7 +175,7 @@ export async function openLegacySseSession(
                   waiters.delete(msg.id);
                   waiter.resolve(msg);
                 }
-              }
+              } else if (isRecord(msg)) hooks.onNotification?.(msg);
             }
           }
           separator = /\r?\n\r?\n/.exec(pending);
@@ -207,6 +209,7 @@ export async function openLegacySseSession(
     method: string,
     params: Record<string, unknown>,
     signal: AbortSignal,
+    onSend?: () => void,
   ): Promise<JsonRecord> => {
     signal.throwIfAborted();
     if (streamError) throw streamError;
@@ -220,6 +223,7 @@ export async function openLegacySseSession(
     waiters.set(requestId, { resolve: resolveReply, reject: rejectReply });
 
     try {
+      onSend?.();
       const postRes = await hooks.postMessage(
         postEndpoint,
         { jsonrpc: "2.0", id: requestId, method, params },

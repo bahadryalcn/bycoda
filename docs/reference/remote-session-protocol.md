@@ -365,8 +365,9 @@ conversation names into a message.
 one phone is registered and compares it with the previous read. Without a previous
 read the result is only a baseline, so restarts never replay old state. A rising
 `needsInput` sends `input`, a new failed `issueTurnId` sends `failed`, and
-`running` → `idle` sends `finished`; interrupted turns, delegated children, drafts
-and archived rows send nothing. Messages go to Expo's push service
+`running` (or `delegated` waiting) → `idle` sends `finished`; turns yielding to
+running delegated children, interrupted turns, delegated children, drafts and
+archived rows send nothing. Messages go to Expo's push service
 (`exp.host`), which relays to APNs and FCM; this is the only third party on the
 path and it receives only the phone's own text, the computer name and opaque IDs.
 

@@ -5,7 +5,9 @@ mod emoji;
 mod text;
 
 use super::oauth::{self, Purpose};
-use super::types::{Account, Attachment, Message, MessagePage, Provider, Secret, Thread};
+use super::types::{
+    Account, Attachment, Message, MessagePage, Provider, Secret, Thread, ThreadTarget,
+};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
@@ -86,7 +88,12 @@ pub(crate) fn normalize_config(config: &Value) -> Result<Value, String> {
     }
 }
 
+/// Scopes Slack last reported for the stored token; see `can_mark_read`.
+const GRANTED_SCOPES: &str = "grantedScopes";
+
 pub(crate) fn verify(_config: &Value, secret: &mut Secret) -> Result<String, String> {
+    // A new credential must not keep what the previous one was allowed to do.
+    secret.remove(GRANTED_SCOPES);
     if !uses_user_token(secret) {
         let token = bot_token(secret)?;
         secret.insert("botToken".into(), Value::String(token));
@@ -161,17 +168,59 @@ pub(crate) fn reply(
     run(secret, |http| reply_with(http, thread_id, body))
 }
 
+/// Whether the stored token may already move the read marker in every kind of conversation.
+/// bycoda does not request these scopes, so most accounts do not offer the action.
+pub(crate) fn can_mark_read(secret: &Secret) -> bool {
+    let granted: HashSet<&str> = secret
+        .get(GRANTED_SCOPES)
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .split(',')
+        .map(str::trim)
+        .collect();
+    (granted.contains("channels:write") || granted.contains("channels:manage"))
+        && ["groups:write", "im:write", "mpim:write"]
+            .iter()
+            .all(|scope| granted.contains(scope))
+}
+
+/// Moves the read marker for an explicit owner action. Returns the conversations it changed.
+pub(crate) fn mark_read(
+    secret: &mut Secret,
+    targets: &[ThreadTarget],
+) -> Result<Vec<String>, String> {
+    if !can_mark_read(secret) {
+        return Err("This Slack account does not allow bycoda to mark messages as read.".into());
+    }
+    for target in targets {
+        valid_conversation_id(&target.thread_id)?;
+    }
+    run(secret, |http| mark_read_with(http, targets))
+}
+
 /// Runs one command over HTTP with the account token.
 fn run<T>(
     secret: &mut Secret,
     mut op: impl FnMut(&mut dyn Http) -> Result<T, String>,
 ) -> Result<T, String> {
-    run_with(
+    let granted = std::cell::RefCell::new(None);
+    let result = run_with(
         secret,
         resolve_token,
         |secret| oauth::refresh_access_token(Purpose::Slack, secret),
-        |token| op(&mut UreqHttp::new(token)),
-    )
+        |token| {
+            let mut http = UreqHttp::new(token);
+            let result = op(&mut http);
+            if http.scopes.is_some() {
+                *granted.borrow_mut() = http.scopes;
+            }
+            result
+        },
+    );
+    if let Some(scopes) = granted.into_inner() {
+        secret.insert(GRANTED_SCOPES.into(), Value::String(scopes));
+    }
+    result
 }
 
 /// A rejected user token is refreshed once and the command retried; user-token errors
@@ -222,6 +271,8 @@ struct UreqHttp {
     agent: ureq::Agent,
     authorization: String,
     started: Instant,
+    /// Scopes from the last response that named them.
+    scopes: Option<String>,
 }
 
 impl UreqHttp {
@@ -230,6 +281,7 @@ impl UreqHttp {
             agent: crate::integrations::http::agent(HTTP_TIMEOUT, Some(0)),
             authorization: format!("Bearer {token}"),
             started: Instant::now(),
+            scopes: None,
         }
     }
 }
@@ -275,6 +327,9 @@ impl Http for UreqHttp {
             .header("Retry-After")
             .and_then(|value| value.trim().parse::<f64>().ok());
         let scopes = response.header("X-OAuth-Scopes").map(str::to_string);
+        if scopes.is_some() {
+            self.scopes.clone_from(&scopes);
+        }
         let body = response
             .into_string()
             .map_err(|_| "Slack returned an unreadable response.".to_string())?;
@@ -990,7 +1045,73 @@ pub(super) fn reply_with(
     Ok(message)
 }
 
+/// Marks each conversation up to the newest message the owner could see. A failure after some
+/// conversations changed reports those instead of hiding them.
+pub(super) fn mark_read_with(
+    http: &mut dyn Http,
+    targets: &[ThreadTarget],
+) -> Result<Vec<String>, String> {
+    let mut done = Vec::new();
+    for target in targets {
+        match mark_conversation(http, target) {
+            Ok(()) => done.push(target.thread_id.clone()),
+            Err(error) if done.is_empty() => return Err(error.text()),
+            Err(_) => break,
+        }
+    }
+    Ok(done)
+}
+
+fn mark_conversation(http: &mut dyn Http, target: &ThreadTarget) -> Result<(), ApiError> {
+    let channel = target.thread_id.as_str();
+    // The history quota stays free for reading, as in the list.
+    let (info, _) = call(
+        http,
+        "conversations.info",
+        &[("channel", channel)],
+        None,
+        true,
+    )?;
+    let ts = info
+        .pointer("/channel/latest/ts")
+        .and_then(Value::as_str)
+        .filter(|ts| ts_to_ms(ts).is_some_and(|at| at <= target.through))
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{}.{:03}999", target.through / 1000, target.through % 1000));
+    // Reading elsewhere may already be past this point; the marker never moves back.
+    let last_read = info.pointer("/channel/last_read").and_then(Value::as_str);
+    if last_read
+        .and_then(ts_micros)
+        .zip(ts_micros(&ts))
+        .is_some_and(|(read, wanted)| read >= wanted)
+    {
+        return Ok(());
+    }
+    call(
+        http,
+        "conversations.mark",
+        &[],
+        Some(&json!({ "channel": channel, "ts": ts })),
+        true,
+    )?;
+    Ok(())
+}
+
 // ---- Pure mapping ----
+
+/// Slack `ts` → microseconds, precise enough to order two messages.
+fn ts_micros(ts: &str) -> Option<u64> {
+    let (seconds, fraction) = ts.split_once('.').unwrap_or((ts, ""));
+    if !fraction.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let micros: u64 = format!("{fraction:0<6}")[..6].parse().ok()?;
+    seconds
+        .parse::<u64>()
+        .ok()?
+        .checked_mul(1_000_000)?
+        .checked_add(micros)
+}
 
 /// Slack `ts` (`seconds.micros`) → milliseconds.
 pub(super) fn ts_to_ms(ts: &str) -> Option<u64> {
@@ -1065,6 +1186,7 @@ pub(super) fn map_message(
         author_address: None,
         body,
         email_content: None,
+        reply_to: Vec::new(),
         at,
         outbound,
         attachments,

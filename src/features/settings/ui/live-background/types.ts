@@ -8,9 +8,6 @@ export type LiveSignal = {
   presence: number;
   /** Eased 0-1 energy from newly streamed reply/reasoning/tool progress. */
   energy?: number;
-  /** Eased 0-1: output is arriving right now. Mouths move only while it is up; absent means
-   * a still or demo frame that speaks at full presence. */
-  speaking?: number;
 };
 
 /** Colors are resolved theme tokens for the Canvas 2D artwork. */

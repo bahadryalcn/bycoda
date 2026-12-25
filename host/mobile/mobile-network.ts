@@ -22,6 +22,8 @@ export function currentNetworkInterfaces(): ReturnType<typeof networkInterfaces>
  * missing address, which a snapshot taken during a brief adapter gap would keep reporting. */
 export function invalidateNetworkInterfaces(): void {
   interfaces = undefined;
+  // The route probe answers for the same adapters, so it is asked again too.
+  routeProbe = undefined;
 }
 
 /** `os.hostname()` is a synchronous system query (~2 ms on Windows) and every phone-access
@@ -97,23 +99,14 @@ export function createWindowsNetworkHint(
   platform = process.platform,
   network: () => string = networkFingerprint,
 ) {
-  let profiles: Promise<Record<string, string>> | undefined;
-  let queriedAt = 0;
+  let known: Record<string, string> = {};
+  let pending = false;
+  let queriedAt: number | undefined;
   let queriedNetwork = "";
-  let sawPublic = false;
-  return async (interfaceName?: string): Promise<string | undefined> => {
-    if (platform !== "win32" || !interfaceName) return undefined;
-    const current = network();
-    const ttl = sawPublic ? NETWORK_CACHE_MS : PROFILE_CACHE_MS;
-    if (profiles && (elapsedSince(queriedAt) > ttl || current !== queriedNetwork))
-      profiles = undefined;
-    if (!profiles) {
-      queriedAt = monotonicNow();
-      queriedNetwork = current;
-    }
-    // Through the Host's process worker: launching PowerShell took ~2 s of main-thread time
-    // on Windows, a full event-loop stall on every profile refresh.
-    profiles ??= execFileAsync(
+  // Through the Host's process worker: launching PowerShell took ~2 s of main-thread time
+  // on Windows, a full event-loop stall on every profile refresh.
+  const query = () =>
+    execFileAsync(
       "powershell.exe",
       [
         "-NoLogo",
@@ -146,9 +139,29 @@ export function createWindowsNetworkHint(
       },
       () => ({}),
     );
-    const answer = await profiles;
-    sawPublic = Object.values(answer).includes("Public");
-    return answer[interfaceName] === "Public" ? PUBLIC_NETWORK_HINT : undefined;
+  /** Answers at once with the last known profile; a stale one is refreshed in the background. */
+  return async (interfaceName?: string): Promise<string | undefined> => {
+    if (platform !== "win32" || !interfaceName) return undefined;
+    const current = network();
+    const ttl = Object.values(known).includes("Public") ? NETWORK_CACHE_MS : PROFILE_CACHE_MS;
+    if (
+      !pending &&
+      (queriedAt === undefined || elapsedSince(queriedAt) > ttl || current !== queriedNetwork)
+    ) {
+      pending = true;
+      queriedAt = monotonicNow();
+      queriedNetwork = current;
+      void query().then(
+        (answer: Record<string, string>) => {
+          known = answer;
+          pending = false;
+        },
+        () => {
+          pending = false;
+        },
+      );
+    }
+    return known[interfaceName] === "Public" ? PUBLIC_NETWORK_HINT : undefined;
   };
 }
 

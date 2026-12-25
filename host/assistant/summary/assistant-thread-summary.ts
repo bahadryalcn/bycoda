@@ -159,6 +159,8 @@ export class HostAssistantThreadSummaries {
   private dirty = false;
   private loop?: Promise<void>;
   private active?: Promise<boolean>;
+  /** Clock reading the latest pass picked its candidates with. */
+  private passAt = 0;
   private controller?: AbortController;
   private activeThread?: string;
   private closed = false;
@@ -429,16 +431,18 @@ export class HostAssistantThreadSummaries {
       return;
     }
   }
-  /** Milliseconds until the earliest future `retryAfter` of a state a pass would pick up. */
+  /**
+   * Milliseconds until the earliest `retryAfter` the latest pass did not cover. Comparing with that
+   * pass, not with the clock now, keeps a deadline that passed in between (a sleeping computer).
+   */
   private async untilNextRetry(): Promise<number | undefined> {
-    const now = this.now(),
-      row = await this.store.db
+    const row = await this.store.db
         .prepare(
           `SELECT min(json_extract(s.value,'$.retryAfter')) AS due FROM assistant_summary_states s JOIN assistant_threads t ON t.id=s.thread_id AND t.deleted_at IS NULL WHERE ${ELIGIBLE_STATE} AND json_extract(s.value,'$.retryAfter')>?`,
         )
-        .get(now),
+        .get(this.passAt),
       due = row?.due === null || row?.due === undefined ? undefined : Number(row.due);
-    return due !== undefined && Number.isFinite(due) ? Math.max(1, due - now) : undefined;
+    return due !== undefined && Number.isFinite(due) ? Math.max(1, due - this.now()) : undefined;
   }
   abort() {
     this.controller?.abort();
@@ -838,11 +842,12 @@ export class HostAssistantThreadSummaries {
   }
   /** Handles at most one due thread; resolves true when it did (every such path changes its state). */
   private async run(): Promise<boolean> {
+    this.passAt = this.now();
     const candidates = await this.store.db
       .prepare(
         `SELECT s.thread_id AS id FROM assistant_summary_states s JOIN assistant_threads t ON t.id=s.thread_id AND t.deleted_at IS NULL WHERE ${ELIGIBLE_STATE} AND coalesce(json_extract(s.value,'$.retryAfter'),0)<=? ORDER BY CASE WHEN json_extract(s.value,'$.pending')=1 OR json_extract(s.value,'$.manual')=1 THEN 0 ELSE 1 END,t.updated_at LIMIT 20`,
       )
-      .all(this.now());
+      .all(this.passAt);
     if (!candidates.length) return false;
     const profile = await this.ports.profile(),
       interval = assistantPolicy(profile).summaryRefreshMessages;

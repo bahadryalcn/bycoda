@@ -16,7 +16,7 @@ import { useCopyFeedback } from "../../../shared/hooks/useCopyFeedback";
 import { isExecuteTool, isWeakToolTitle } from "../../../integrations/harness/core/preview";
 import { catalogText } from "../model/catalogText";
 import type { Block } from "../model/session";
-import { toolResultTexts } from "../model/commandInspection";
+import { markCutText, toolResultTexts } from "../model/commandInspection";
 import { mcpExecuteCall, mcpExecuteMetricItems } from "../model/mcpExecuteCall";
 import { boundedToolPreview } from "../model/toolInspection";
 import { ToolInspectionDiff } from "./ToolInspectionDiff";
@@ -122,16 +122,21 @@ export function toolInspectionSections(block: Block): InspectionSection[] {
           : inspection.kind === "content"
             ? "Written content"
             : "Command",
-      text: inspection.text,
+      text: markCutText(inspection.text, inspection.truncated),
       diff: inspection.kind === "diff",
       truncated: inspection.truncated,
     });
   } else if (preview?.lines?.length || preview?.contentOnly) {
     items.push({
       title: "Saved preview",
-      text: (preview.lines ?? [])
-        .map((line) => `${line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "}${line.text}`)
-        .join("\n"),
+      text: markCutText(
+        (preview.lines ?? [])
+          .map(
+            (line) => `${line.kind === "add" ? "+" : line.kind === "del" ? "-" : " "}${line.text}`,
+          )
+          .join("\n"),
+        true,
+      ),
       diff: !preview.contentOnly,
       legacy: true,
     });
@@ -143,7 +148,7 @@ export function toolInspectionSections(block: Block): InspectionSection[] {
   if (outputs.length) {
     items.push({
       title: "Output",
-      text: outputs.join("\n\n"),
+      text: markCutText(outputs.join("\n\n"), block.tool?.outputTruncated && !block.remoteContent),
       truncated: block.tool?.outputTruncated,
     });
   }
@@ -427,18 +432,6 @@ export function ToolInspectionPanel({
                 )}
               </OutputBlock>
             )}
-            {(section.truncated && section.text && !remote) || section.legacy ? (
-              <Text
-                as="p"
-                size="caption"
-                tone="secondary"
-                className="col-span-full px-3 pt-0.5 pb-2"
-              >
-                {section.legacy
-                  ? t("Only a shortened preview was saved for this older tool call.")
-                  : t("Content shortened to keep this conversation responsive.")}
-              </Text>
-            ) : null}
           </section>
         );
       })}

@@ -1034,13 +1034,26 @@ describe("HubExternalMcpTools", () => {
     const controller = new AbortController();
     const input = callInput("mutate", "save");
     const pending = tools.call(ctx(), { ...input, signal: controller.signal });
-    await vi.waitFor(() => expect(existsSync(join(dir, "writes"))).toBe(true));
+    // Starting the server process can take seconds on a loaded machine.
+    await vi.waitFor(() => expect(existsSync(join(dir, "writes"))).toBe(true), { timeout: 10_000 });
     controller.abort();
     await expect(pending).rejects.toThrow(/outcome unknown/);
     writeFileSync(join(dir, "writes.ready"), "ok");
     expect(await tools.call(ctx(), input)).toMatchObject({ text: "saved" });
     expect(readFileSync(join(dir, "writes"), "utf8")).toBe("1");
     expect(existsSync(join(dir, "cancels"))).toBe(false);
+  });
+
+  it("counts a slow inventory toward the wait for a new client", async () => {
+    const { hub, tools } = setup(() => []);
+    let finish!: () => void;
+    const inventory = vi
+      .spyOn(hub, "inventory")
+      .mockImplementation(() => new Promise((resolve) => (finish = () => resolve([]))));
+    await tools.prepareUsed(ctx(), false, 20, true);
+    // Still unread: the wait ended on its own time, not on the inventory's.
+    expect(inventory).toHaveBeenCalledOnce();
+    finish();
   });
 
   it("offers the reply fields of a used http connection again after a Host restart", async () => {
@@ -1309,10 +1322,18 @@ describe("HubExternalMcpTools", () => {
     ).rejects.toThrow(/trusted read-only/);
     expect(toolCalls).toBe(0);
 
-    // Ordinary writes retain their failed receipt. Plans cannot reuse it.
+    // A refused write never ran, so the same requestId may send it again.
     await expect(tools.call(ctx(), write)).rejects.toThrow(/429/);
-    await expect(tools.call(ctx(), write)).rejects.toThrow(/429/);
-    await expect(tools.call(ctx(), { ...write, forPlan: true })).rejects.toThrow(
+    expect((await tools.call(ctx(), write)).isError).toBe(false);
+    expect(toolCalls).toBe(2);
+
+    // Writes of unknown outcome retain their failed receipt. Plans cannot reuse it.
+    toolCalls = 0;
+    plan = ["500", "ok"];
+    const unknown = { ...write, requestId: "write-unknown" };
+    await expect(tools.call(ctx(), unknown)).rejects.toThrow(/MCP request failed/);
+    await expect(tools.call(ctx(), unknown)).rejects.toThrow(/MCP request failed/);
+    await expect(tools.call(ctx(), { ...unknown, forPlan: true })).rejects.toThrow(
       /trusted read-only/,
     );
     expect(toolCalls).toBe(1);

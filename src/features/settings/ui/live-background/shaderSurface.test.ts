@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createShaderSurface } from "./shaderSurface";
+import { PHASE_PERIOD } from "./shaders/common";
 
 const palette = { content: "content-token", accent: "accent-token", monoFont: "monospace" };
 function context() {
@@ -90,7 +91,7 @@ describe.each(["threads", "silk", "dark-veil", "soft-aurora", "floating-lines"] 
       surface.resize(7680, 4320, 3);
       expect(canvas.width).toBeLessThanOrEqual(1920);
       expect(canvas.height).toBeLessThanOrEqual(1200);
-      if (kind === "dark-veil") {
+      if (kind === "silk" || kind === "dark-veil" || kind === "soft-aurora") {
         expect(canvas.width).toBeLessThanOrEqual(960);
         expect(canvas.height).toBeLessThanOrEqual(600);
       }
@@ -102,25 +103,40 @@ describe.each(["threads", "silk", "dark-veil", "soft-aurora", "floating-lines"] 
       expect(gl.bufferData).toHaveBeenCalledTimes(uploads);
       // Only token conversion reads pixels, once for each token at creation.
       expect(probe.getImageData).toHaveBeenCalledTimes(2);
-      expect(
-        gl.uniform1f.mock.calls.filter(([name]) => name === "uTime").map(([, value]) => value),
-      ).toEqual([
-        12 * (kind === "threads" ? 0.6 : 0.4),
-        13 * (kind === "threads" ? 0.6 : 0.4) + 0.07,
-      ]);
       surface.dispose();
     });
 
-    it("responds to eased streaming energy independently of busy presence", () => {
+    it("eases speed and glow through bursts of output instead of jumping", () => {
       const surface = createShaderSurface(kind, canvas, palette)!;
-      surface.draw(20, 0.1, { presence: 1 });
-      const firstTime = gl.uniform1f.mock.calls.filter(([name]) => name === "uTime").at(-1)![1];
-      surface.draw(20, 0.1, { presence: 1, energy: 0.8 });
-      const lastTime = gl.uniform1f.mock.calls.filter(([name]) => name === "uTime").at(-1)![1];
-      expect(lastTime).toBeGreaterThan(firstTime);
-      expect(
-        gl.uniform1f.mock.calls.filter(([name]) => name === "uEnergy").map(([, value]) => value),
-      ).toEqual([0, 0.8]);
+      const values = (uniform: string): number[] =>
+        gl.uniform1f.mock.calls.filter(([name]) => name === uniform).map(([, value]) => value);
+      const step = 1 / 30;
+      // Rest, then output whose energy flips every frame, late in a long session.
+      for (let frame = 0; frame < 150; frame++) {
+        const signal =
+          frame < 30 ? { presence: 0 } : { presence: 1, energy: frame % 2 === 0 ? 1 : 0 };
+        surface.draw(1200 + frame * step, step, signal);
+      }
+      const phase = values("uTime");
+      const speeds = phase.slice(1).map((value, index) => value - phase[index]!);
+      expect(speeds.at(-1)!).toBeGreaterThan(speeds[0]! * 1.5);
+      for (let index = 1; index < speeds.length; index++) {
+        expect(Math.abs(speeds[index]! - speeds[index - 1]!)).toBeLessThan(speeds[0]! * 0.1);
+      }
+      const glow = values("uPresence");
+      expect(glow[29]).toBe(0);
+      expect(glow[30]).toBeLessThan(0.05);
+      expect(glow.at(-1)).toBeGreaterThan(0.9);
+      surface.dispose();
+    });
+
+    it("shows a still frame at its full signal and keeps the clock precise after days", () => {
+      const surface = createShaderSurface(kind, canvas, palette)!;
+      surface.draw(1_000_000, 0, { presence: 1 });
+      const last = (uniform: string) =>
+        gl.uniform1f.mock.calls.filter(([name]) => name === uniform).at(-1)![1];
+      expect(last("uPresence")).toBe(1);
+      expect(last("uTime")).toBeLessThan(PHASE_PERIOD);
       surface.dispose();
     });
 

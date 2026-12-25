@@ -497,6 +497,19 @@ describe("Real local CLI and MCP transport", () => {
       "facebook.posts.list",
       "facebook.live.list",
       "facebook.live.comments",
+      // Publishing kit
+      "pinterest.boards.list",
+      "slots.list",
+      "slots.next",
+      "sets.list",
+      "signatures.list",
+      "library.list",
+      "feeds.list",
+      "metrics.history",
+      "metrics.bestTimes",
+      "calendar.window",
+      "clips.list",
+      "clips.get",
     ];
     const writes = [
       ...YOUTUBE_WRITE_TOOLS,

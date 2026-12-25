@@ -27,6 +27,7 @@ import {
   type PushSnapshot,
 } from "./push-events";
 import type { ApprovalRegistry } from "../approvals/approval-registry";
+import { inQuietHours } from "./push-quiet-hours";
 import type { PushDeviceStore, PushRecipient } from "./push-store";
 
 /** A desktop window counts as in use for this long after its last active report. */
@@ -164,7 +165,7 @@ export class PushNotifications {
   /** When a Session event push last reached a phone, by phone, session and kind. Memory only. */
   private sessionPushed = new Map<string, number>();
   /** Phones an approval push already reached, so a retry for another phone never repeats it. Memory only. */
-  private approvalDelivery = new Map<string, { since: number; done: Set<string> }>();
+  private approvalDelivery = new Map<string, { since: Map<string, number>; done: Set<string> }>();
   /** Last owned-event set and the recipient fingerprint it was computed under. Memory only. */
   private ownedCache: { key: string; kinds: PushEventKind[] } | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -303,6 +304,16 @@ export class PushNotifications {
     if (away) await this.channel("Approval", () => this.tickApprovals(recipients));
   }
 
+  /**
+   * Whether this phone's quiet hours hold a push back now. Only what waits for the owner is urgent,
+   * and only while the phone lets urgent notifications through. The Inbox reads the conversations
+   * themselves, so an event that was not pushed is still there.
+   */
+  private quiet(recipient: PushRecipient, urgent: boolean): boolean {
+    if (urgent && recipient.assistantUrgentDuringQuiet) return false;
+    return inQuietHours(recipient.quietHours, (this.deps.wallNow ?? Date.now)());
+  }
+
   /** One channel's failure is logged and never skips the channels after it. */
   private async channel(name: string, run: () => Promise<void>): Promise<void> {
     try {
@@ -316,7 +327,8 @@ export class PushNotifications {
 
   /**
    * Each phone gets at most MAX_PER_TICK events per tick. The rest wait in that phone's bounded backlog
-   * and go out on later ticks. Preferences are checked on every send, so a turned-off kind stops here.
+   * and go out on later ticks. Preferences and quiet hours are checked on every send, so a turned-off
+   * kind stops here and an event of the quiet hours is not owed after them.
    */
   private async deliverEvents(recipients: PushRecipient[], events: PushEvent[]): Promise<void> {
     const now = this.now();
@@ -342,7 +354,9 @@ export class PushNotifications {
         return fresh;
       });
       const queue = uniqueEvents<QueuedEvent>(
-        [...owed, ...events].filter((event) => recipient.events[event.kind]),
+        [...owed, ...events].filter(
+          (event) => recipient.events[event.kind] && !this.quiet(recipient, event.kind === "input"),
+        ),
       );
       return {
         recipient,
@@ -377,6 +391,7 @@ export class PushNotifications {
   /**
    * An approval that waits while nobody uses the desktop reaches each interested phone once. The message
    * carries no operation text; the phone opens the approval and reads the full summary from the Host.
+   * A phone in quiet hours is still owed the push: it goes out afterwards if the approval still waits.
    */
   private async tickApprovals(recipients: PushRecipient[]): Promise<void> {
     const registry = this.deps.approvals;
@@ -386,14 +401,27 @@ export class PushNotifications {
     const live = new Set(unpushed.map((item) => item.id));
     for (const id of this.approvalDelivery.keys())
       if (!live.has(id)) this.approvalDelivery.delete(id);
-    // Only the first few go out this tick; the rest stay unpushed and are picked up by later ticks.
-    const waiting = unpushed.slice(0, MAX_PER_TICK);
-    if (waiting.length === 0) return;
     const now = this.now();
-    const interested = recipients.filter((recipient) => recipient.events.approvals);
+    const wanted = recipients.filter((recipient) => recipient.events.approvals);
+    const held = wanted.filter((recipient) => this.quiet(recipient, true));
+    const interested = wanted.filter((recipient) => !held.includes(recipient));
+    const owes = (id: string, phones: PushRecipient[]) =>
+      phones.some((phone) => !this.approvalDelivery.get(id)?.done.has(phone.deviceHash));
+    // Only the first few go out this tick; the rest stay unpushed and are picked up by later ticks.
+    // One that only quiet phones still wait for is left out, so it cannot use up another phone's turn.
+    const waiting = unpushed
+      .filter((item) => owes(item.id, interested) || !owes(item.id, held))
+      .slice(0, MAX_PER_TICK);
+    if (waiting.length === 0) return;
     const entries = waiting.flatMap((item) => {
-      const state = this.approvalDelivery.get(item.id) ?? { since: now, done: new Set<string>() };
+      const state = this.approvalDelivery.get(item.id) ?? {
+        since: new Map<string, number>(),
+        done: new Set<string>(),
+      };
       this.approvalDelivery.set(item.id, state);
+      // Each phone's retry window starts with its own first attempt, so quiet hours never use it up.
+      for (const { deviceHash } of interested)
+        if (!state.since.has(deviceHash)) state.since.set(deviceHash, now);
       return interested
         .filter((recipient) => !state.done.has(recipient.deviceHash))
         .map((recipient) => ({
@@ -422,9 +450,16 @@ export class PushNotifications {
     for (const item of waiting) {
       const state = this.approvalDelivery.get(item.id);
       if (!state) continue;
-      const owed = interested.some((recipient) => !state.done.has(recipient.deviceHash));
-      if (owed && elapsedSince(state.since, now) <= RETRY_TTL_MS) continue;
-      if (owed) hostWarnDeduped("Push notifications: an approval push was dropped after retrying.");
+      const unsettled = interested.filter((phone) => !state.done.has(phone.deviceHash));
+      const expired = unsettled.filter(
+        (phone) => elapsedSince(state.since.get(phone.deviceHash) ?? now, now) > RETRY_TTL_MS,
+      );
+      for (const phone of expired) state.done.add(phone.deviceHash);
+      if (expired.length)
+        hostWarnDeduped("Push notifications: an approval push was dropped after retrying.");
+      if (expired.length < unsettled.length) continue;
+      // Settled for the phones that may ring; the quiet ones follow after their hours.
+      if (owes(item.id, held)) continue;
       registry.markPushed(item.id);
       this.approvalDelivery.delete(item.id);
     }
@@ -457,7 +492,7 @@ export class PushNotifications {
           if (occurrence !== null) await ledger.accept(phone.deviceHash, item.id, occurrence);
           continue;
         }
-        if (assistantPushAllowed(item, phone))
+        if (assistantPushAllowed(item, phone, (this.deps.wallNow ?? Date.now)()))
           sends.push({ deviceHash: phone.deviceHash, id: item.id });
       }
     }
@@ -471,7 +506,12 @@ export class PushNotifications {
         view = await this.readAssistantView(assistant);
       const current = view.pending.get(send.id);
       const recipient = view.phones.get(send.deviceHash);
-      if (!current || !recipient || !assistantPushAllowed(current, recipient)) continue;
+      if (
+        !current ||
+        !recipient ||
+        !assistantPushAllowed(current, recipient, (this.deps.wallNow ?? Date.now)())
+      )
+        continue;
       const occurrence = await ledger.reserve(
         recipient.deviceHash,
         current,
@@ -539,14 +579,17 @@ export class PushNotifications {
   /**
    * Conversation reminders that fell due: every phone that takes conversation events hears about
    * them while nobody uses the desktop (a used desktop shows its own banner). The reminder row is
-   * already marked fired, so a push Expo refuses is not retried. At most MAX_PER_TICK go out.
+   * already marked fired, so a push Expo refuses is not retried. At most MAX_PER_TICK go out. The
+   * owner chose the time, so a reminder counts as urgent in quiet hours.
    */
   async remind(
     reminders: readonly { sessionId: string; projectId: string; title: string }[],
   ): Promise<void> {
     if (reminders.length === 0 || this.desktopActive()) return;
     const recipients = (await this.deps.store.recipients()).filter(
-      (recipient) => recipient.events.finished || recipient.events.input || recipient.events.failed,
+      (recipient) =>
+        (recipient.events.finished || recipient.events.input || recipient.events.failed) &&
+        !this.quiet(recipient, true),
     );
     const resolveProject = this.deps.canonicalProjectId;
     const normalized = await Promise.all(
@@ -581,7 +624,7 @@ export class PushNotifications {
    */
   async mcpConsent(consentId: string): Promise<void> {
     const recipients = (await this.deps.store.recipients()).filter(
-      (recipient) => recipient.events.approvals,
+      (recipient) => recipient.events.approvals && !this.quiet(recipient, true),
     );
     await this.attempt(
       recipients.map((recipient): ExpoPushMessage => ({
@@ -604,7 +647,7 @@ export class PushNotifications {
    */
   async mcpSignIn(signInId: string): Promise<void> {
     const recipients = (await this.deps.store.recipients()).filter(
-      (recipient) => recipient.events.approvals,
+      (recipient) => recipient.events.approvals && !this.quiet(recipient, true),
     );
     await this.attempt(
       recipients.map((recipient): ExpoPushMessage => ({

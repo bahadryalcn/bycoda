@@ -19,6 +19,7 @@ import { TOKEN_PLATFORMS } from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
 import { usePollingRefresh } from "../../hooks/usePollingRefresh";
 import type { HostProject } from "../../../connections/public/protocol";
+import { BlueskyConnect } from "./platform/BlueskyConnect";
 import { TelegramChannelConnect } from "./platform/TelegramChannelConnect";
 import { XProfileEditor } from "./platform/XProfileEditor";
 import { InstagramAccountTools } from "./platform/InstagramAccountTools";
@@ -417,7 +418,16 @@ export function AccountConnection({
           ))}
         </div>
       ) : null}
-      {isToken && !isTelegramChannel ? (
+      {isToken && account.platform === "bluesky" ? (
+        <BlueskyConnect
+          key={account.id}
+          client={client}
+          account={account}
+          disabled={locked}
+          onConnected={onChanged}
+        />
+      ) : null}
+      {isToken && !isTelegramChannel && account.platform !== "bluesky" ? (
         <Button
           variant={connectVariant}
           size="sm"

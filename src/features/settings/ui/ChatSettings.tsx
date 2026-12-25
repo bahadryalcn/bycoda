@@ -42,6 +42,7 @@ import {
 } from "../model/composerSpelling";
 import { AutoSettleRow } from "./AutoSettleRow";
 import { HelperModelsSettings } from "./HelperModelsSettings";
+import { RemoteMediaRow } from "./RemoteMediaSettings";
 import {
   loadMessageSuggestions,
   MESSAGE_SUGGESTIONS_DEFAULT,
@@ -232,6 +233,7 @@ export function ChatPage() {
           />
         </Row>
         <AutoSettleRow />
+        <RemoteMediaRow />
         <HelperModelsSettings />
         <Row
           id="import-history"

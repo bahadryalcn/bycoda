@@ -203,6 +203,26 @@ describe("socialClient video upload resume", () => {
     expect(chunks.map((chunk) => chunk.offset)).toEqual([0, 0]);
   });
 
+  it("streams a clip source past the post limit, and an abort stops it and deletes the sent part", async () => {
+    const chunk = 1024 * 1024;
+    const file = {
+      size: 200 * chunk,
+      slice: () => new Blob([new Uint8Array(chunk)]),
+    } as unknown as File;
+    await expect(socialClient("m1").uploadVideo(file)).rejects.toThrow("64 MiB");
+    const controller = new AbortController();
+    host((params, count) => {
+      if (params.mode === "begin") return { uploadId: "u1", offset: 0 };
+      if (params.mode === "chunk" && count === 3) controller.abort();
+      return { uploadId: "u1", offset: Number(params.offset ?? 0) + chunk };
+    });
+    await expect(
+      socialClient("m1").uploadClipSource(file, undefined, controller.signal),
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(remoteRequest.mock.calls[0]![2]).toMatchObject({ mode: "begin", clipSource: true });
+    expect(modes()).toEqual(["begin", "chunk", "chunk", "chunk", "cancel"]);
+  });
+
   it("accepts a chunk the Host committed whose acknowledgement was lost, without re-sending it", async () => {
     host((params, count) => {
       if (params.mode === "begin") return { uploadId: "u1", offset: 0 };

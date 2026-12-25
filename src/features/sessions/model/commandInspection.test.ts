@@ -6,6 +6,7 @@ import {
   currentExecutionTools,
   emptyOutputReason,
   inspectCommand,
+  markCutText,
   reconcileToolText,
 } from "./commandInspection";
 
@@ -148,6 +149,19 @@ describe("emptyOutputReason", () => {
   it("does not read the shell text to claim silence", () => {
     const silent = command({}, { text: "gh run watch >/dev/null 2>&1" });
     expect(emptyOutputReason(inspectCommand(silent, true))).toBe("running");
+  });
+});
+
+describe("markCutText", () => {
+  it("ends cut text in an ellipsis and leaves whole or already marked text alone", () => {
+    expect(markCutText("line one\n", true)).toBe("line one\n…");
+    expect(markCutText("line one\n", false)).toBe("line one\n");
+    expect(markCutText("", true)).toBe("");
+    for (const marked of [
+      "start\n… 4200 characters omitted …\nend",
+      "start\n… [4200 characters omitted] …\nend",
+    ])
+      expect(markCutText(marked, true)).toBe(marked);
   });
 });
 

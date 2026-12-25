@@ -91,7 +91,12 @@ export function parseFilter(value: unknown): AudienceFilter {
   if (raw.tags !== undefined) filter.tags = array(raw.tags, "tags", 20);
   if (raw.language !== undefined) filter.language = str(raw.language, "language", 30);
   if (raw.platforms !== undefined)
-    filter.platforms = oneOfList<SocialPlatform>(raw.platforms, SOCIAL_PLATFORMS, "platforms", 10);
+    filter.platforms = oneOfList<SocialPlatform>(
+      raw.platforms,
+      SOCIAL_PLATFORMS,
+      "platforms",
+      SOCIAL_PLATFORMS.length,
+    );
   if (raw.stages !== undefined) filter.stages = oneOfList(raw.stages, PERSON_STAGES, "stages", 10);
   if (raw.minScore !== undefined) filter.minScore = finite(raw.minScore, "minimum score", 0, 100);
   if (raw.query !== undefined) filter.query = str(raw.query, "search text", 200);
