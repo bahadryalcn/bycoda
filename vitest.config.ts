@@ -1,6 +1,9 @@
 import { defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
 import { ciTestSequence } from "./scripts/checks/vitest-ci-sequencer.mjs";
+import { selectedTestFiles } from "./scripts/checks/affected-tests.mjs";
+
+const affected = selectedTestFiles("web");
 
 export default defineConfig({
   resolve: {
@@ -34,7 +37,8 @@ export default defineConfig({
     maxWorkers: 4,
     setupFiles: ["tests/browser/support/happy-dom-setup.ts"],
     environment: "node",
-    include: ["src/**/*.test.ts", "src/**/*.test.tsx", "packages/**/*.test.ts"],
+    include: affected ?? ["src/**/*.test.ts", "src/**/*.test.tsx", "packages/**/*.test.ts"],
+    passWithNoTests: affected !== undefined,
     server: { deps: { inline: [/codemirror/, /lezer/] } },
   },
 });
