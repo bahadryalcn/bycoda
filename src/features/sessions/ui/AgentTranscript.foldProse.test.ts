@@ -220,3 +220,4 @@ describe("assistant messages around folded work", () => {
     expect(container.querySelector('summary[aria-label="Show the work"]')).not.toBeNull();
   });
 });
+// CI timing trial, not for merge.

@@ -1070,3 +1070,4 @@ describe("worker assignment prompts", () => {
     expect(markup).toContain('data-chevron="inline"');
   });
 });
+// CI timing trial, not for merge.
