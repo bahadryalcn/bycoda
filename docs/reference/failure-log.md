@@ -494,7 +494,9 @@ scrolling under reader control.
   assumed that concurrent calls are admitted in the order they were sent.
 - **Rule:** A write that matches no row does not move `dataMutationVersion`.
   Drain the writer with an empty `storeScope` before snapshotting it, and never
-  assert which of two concurrent identical calls wins.
+  assert which of two concurrent identical calls wins. A drain is not enough with a
+  running Host server: its startup maintenance writes in several steps (social
+  retention landed 2 ms after a snapshot). Compare the rows of the table under test.
 
 ### UI and rendering changes reached `main` without their browser specs
 
