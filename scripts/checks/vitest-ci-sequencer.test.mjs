@@ -37,6 +37,14 @@ test("keeps colocated files on one shard and every file on exactly one shard", (
   }
 });
 
+test("gives a shard with other work fewer test files", () => {
+  const files = ["a", "b", "c", "d"].map((key) => ({ key, duration: 10, specification: key }));
+  assert.deepEqual(
+    partitionFiles(files, 2, [20]).map((shard) => shard.files),
+    [["c"], ["a", "b", "d"]],
+  );
+});
+
 test("pins the Host browser tests to one group", () => {
   assert.deepEqual(colocatedFiles, [
     [

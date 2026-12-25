@@ -3,8 +3,12 @@ import path from "node:path";
 import { BaseSequencer } from "vitest/node";
 import timings from "./vitest-ci-timings.json" with { type: "json" };
 
-export function partitionFiles(files, count) {
-  const shards = Array.from({ length: count }, () => ({ files: [], duration: 0 }));
+/** `reservedMs[i]` is time shard i + 1 already spends outside its test files. */
+export function partitionFiles(files, count, reservedMs = []) {
+  const shards = Array.from({ length: count }, (_, index) => ({
+    files: [],
+    duration: reservedMs[index] ?? 0,
+  }));
   const sorted = [...files].sort((a, b) => b.duration - a.duration || (a.key < b.key ? -1 : 1));
   for (const file of sorted) {
     const shard = shards.reduce((lightest, candidate) =>
@@ -48,9 +52,14 @@ export function colocate(files, groups = colocatedFiles) {
   return units;
 }
 
+// The first Host shard of each OS also runs `node host/package.mjs` (ci.yml).
+const hostPackageMs = { linux: 9_000, darwin: 11_000, win32: 49_000 };
+
 export function ciTestSequence(suite) {
   if (process.env.BYCODA_CI_TEST_BALANCE !== "1") return {};
-  const group = suite === "web" ? timings.web : (timings[process.platform] ?? timings.linux);
+  const platform = timings[process.platform] ? process.platform : "linux";
+  const group = suite === "web" ? timings.web : timings[platform];
+  const reserved = suite === "web" ? [] : [hostPackageMs[platform]];
   return {
     sequencer: class DurationSequencer extends BaseSequencer {
       async shard(specifications) {
@@ -60,11 +69,12 @@ export function ciTestSequence(suite) {
           const file = path.relative(config.root, specification.moduleId).replaceAll("\\", "/");
           return {
             key: `${file}\0${specification.project.name}`,
-            duration: group.files[file] ?? group.fallbackMs,
+            // Loading a file costs time too, so many light files are not free.
+            duration: (group.files[file] ?? group.fallbackMs) + (group.perFileMs ?? 0),
             specification,
           };
         });
-        return partitionFiles(colocate(files), count)[index - 1].files;
+        return partitionFiles(colocate(files), count, reserved)[index - 1].files;
       }
     },
   };

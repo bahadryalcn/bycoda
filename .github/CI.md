@@ -162,15 +162,23 @@ test success. The Windows self-hosted heavy lane remains serial by design.
 
 CI assigns Vitest files to shards using measured durations for Web and each
 Host OS. The heaviest files carry their own weight and the remaining files use
-a positive fallback. New files are included automatically. Both the Web and
+a positive fallback, the group's `fallbackMs`. Host files run one at a time, so
+each also costs its group's `perFileMs` to load, and the first Host shard of each
+OS reserves the time of `node host/package.mjs`. New files are included
+automatically. Both the Web and
 Host discovery checks use the same sequencer as execution and verify that every
 eligible file belongs to exactly one shard. Local runs keep normal Vitest
 ordering unless `BYCODA_CI_TEST_BALANCE=1` is set.
 
 To refresh `scripts/checks/vitest-ci-timings.json`, download `host-tests-*` and
 `web-test-results*` from complete successful CI runs into separate directories.
+Use runs of every file (a `main` push or a manual run, not a pull request).
 Run `node scripts/checks/import-vitest-ci-timings.mjs <dir> [<dir> ...]` to emit
-updated weights. Review the diff and rerun the shard coverage checks.
+updated weights; redirect to a temporary file first, because the tool reads the
+current weights and keeps those of files these runs did not execute. Runner names
+come from the Host matrix and shard counts from the run, and a missing shard,
+mixed counts or a repeated file is refused. Review the diff and rerun the shard
+coverage checks.
 
 Each Host CI shard runs `pnpm host:build` once before Vitest. tsrs checks types
 and the Node build emits the existing Host and worker bundles in one esbuild
