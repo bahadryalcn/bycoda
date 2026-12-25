@@ -159,3 +159,24 @@ it("keeps an unrelated tool and audio initialization on their own deadlines", as
 it("keeps the Host budget of a voice call two seconds inside the client wait", () => {
   expect(VOICE_TOOL_HOST_BUDGET_MS).toBeLessThan(VOICE_TOOL_TIMEOUT_MS - 2_000);
 });
+
+it("announces the owner wait once, not again for a second approval of the same call", async () => {
+  vi.useFakeTimers();
+  const port = approvalPort();
+  const onOwnerWait = vi.fn();
+  const result = voiceRuntimeDeadline(
+    () => new Promise<string>((done) => setTimeout(() => done("ok"), 50)),
+    new AbortController().signal,
+    100,
+    "reviewed-operation",
+    onOwnerWait,
+  );
+  expect(onOwnerWait).not.toHaveBeenCalled();
+  port.set(true);
+  port.set(true);
+  port.set(false);
+  port.set(true);
+  await vi.advanceTimersByTimeAsync(50);
+  await expect(result).resolves.toBe("ok");
+  expect(onOwnerWait).toHaveBeenCalledOnce();
+});

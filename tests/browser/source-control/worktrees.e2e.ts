@@ -981,8 +981,10 @@ for (const { theme, width } of themeByWidth([1280])) {
         }
       ).workspaceFixtureSetStorage("allowed"),
     );
-    // The header icon and the feedback action are both "Refresh storage"; the feedback one is last.
-    await storage.getByRole("button", { name: "Refresh storage", exact: true }).last().click();
+    await expect(storage.getByRole("button", { name: "Refresh storage", exact: true })).toHaveCount(
+      0,
+    );
+    await surface.getByRole("button", { name: "Refresh worktrees", exact: true }).click();
     await expect(storage).toContainText("42.0 GiB");
     await expect(storage).not.toContainText("could not be measured");
     await expect(pin).toBeChecked();

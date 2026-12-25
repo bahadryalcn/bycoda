@@ -987,6 +987,8 @@ it.runIf(process.platform === "win32")(
       expect(sys.verified).toBe(true);
       expect(sys.system).toBeDefined();
       expect(sys.system?.monitorsCount).toBe(monitors.length);
+      for (const radio of [sys.system?.wifiEnabled, sys.system?.bluetoothEnabled])
+        expect(["boolean", "undefined"]).toContain(typeof radio);
       expect(sys.system?.memoryTotalBytes).toBeGreaterThan(0);
       expect(sys.system?.memoryAvailableBytes).toBeGreaterThanOrEqual(0);
       expect(sys.system?.memoryUsedPercent).toBeGreaterThanOrEqual(0);

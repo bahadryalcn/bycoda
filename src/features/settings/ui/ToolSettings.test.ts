@@ -246,7 +246,7 @@ it("selects revealed topics before rendering and keeps keyboard tabs linked to p
     expect(
       container.querySelector('[data-setting-id="browser-viewport-width"]')?.closest("[hidden]"),
     ).toBeNull();
-    expect(toolPreferences.browserViewport.load()).toBe("desktop");
+    expect(toolPreferences.browserViewport.load()).toBe("fit");
     await act(async () =>
       tab("Browser").dispatchEvent(
         new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),

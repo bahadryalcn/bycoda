@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { withTimeout } from "../../../shared/lib/withTimeout";
 import { remoteRequest } from "./connections";
+import { updatesWithApp } from "./machineUpdates";
 import type { HostProject, HostSessionSummary, RemoteMachine } from "./protocol";
 import type { SessionsListResult } from "../../../shared/model/host-contracts/session-reads";
 
@@ -102,7 +103,7 @@ export async function readUpdateImpact(
           affected:
             typeof target === "object"
               ? target.machineId === machine.id
-              : machine.localHost === true,
+              : machine.localHost === true || updatesWithApp(machine),
           running: null,
           desktopRunning: null,
         };
@@ -114,7 +115,7 @@ export async function readUpdateImpact(
             "Update activity",
           );
           row.running = sessions.length;
-          // The Host runs every turn, so an app update interrupts none of them.
+          // The Host runs every turn; none belongs to the desktop itself.
           row.desktopSessionIds = [];
           row.desktopRunning = 0;
         } catch {

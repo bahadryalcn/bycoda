@@ -8,6 +8,7 @@ import {
 import { sameDesktopApp } from "./desktop-control-permission";
 import { computeSnapBounds, foldOcrText } from "./bypilot-windows";
 import { findResultSchema } from "./desktop-snapshot-pages";
+import { documentText, writeDocument, writeModes } from "./rich-text/write";
 
 const label = z.string().trim().min(1).max(200);
 const target = { app: label, title: label.optional() };
@@ -16,6 +17,13 @@ export const workflowSteps = z
   .array(
     z.discriminatedUnion("kind", [
       z.strictObject({ kind: z.literal("focus"), ...target }),
+      z.strictObject({
+        kind: z.literal("write"),
+        ...target,
+        text: documentText,
+        mode: z.enum(writeModes).optional(),
+        timeoutMs: wait,
+      }),
       z.strictObject({
         kind: z.literal("layout"),
         ...target,
@@ -148,7 +156,9 @@ export async function runWorkflowStep(
     if (platform !== "win32" && platform !== "darwin")
       throw new Error("Virtual desktop navigation requires Windows or macOS.");
     if (step.direction === "create" && platform !== "win32")
-      throw new Error("Creating a desktop is supported on Windows only.");
+      throw new Error(
+        "Create requires Windows. The macOS adapter cannot create and verify a new Mission Control Space. Use previous or next for existing Spaces.",
+      );
     const desktopId = async () => (await call("desktop.monitors.list", {})).virtualDesktopId;
     const before = await desktopId();
     const key =
@@ -189,6 +199,8 @@ export async function runWorkflowStep(
     const verified = !!(await find(win, query))?.items.length;
     return { verified, evidence: verified ? "accessibility-label" : "text-timeout" };
   }
+  if (step.kind === "write")
+    return writeDocument(step, requestId, call, platform, () => resolve(step), observe);
   const win = await resolve(step);
   if (step.kind === "watch") {
     const before = (await ocr(win)).fullText;

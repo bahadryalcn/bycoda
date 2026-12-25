@@ -4,6 +4,64 @@ import { WebSocket } from "ws";
 import { expect, it, vi } from "vitest";
 import { attachBrowserMedia } from "./browser-media";
 
+it("delivers the last frame to a viewer that was behind", async () => {
+  const http = createServer();
+  // The page paints many frames and then stays unchanged; only the newest one can be read.
+  let sequence = 0;
+  const next = async (after: number) => {
+    if (sequence <= after) await new Promise((resolve) => setTimeout(resolve, 50));
+    if (sequence <= after) return undefined;
+    return {
+      sequence,
+      data: Buffer.from([255, 216, sequence, 255, 217]).toString("base64"),
+      stamp: "document",
+      documentId: "00000000-0000-4000-8000-000000000001" as const,
+      navigationId: "00000000-0000-4000-8000-000000000002" as const,
+      width: 1280,
+      height: 720,
+    };
+  };
+  const close = attachBrowserMedia({
+    server: http,
+    environmentId: "selected",
+    authorized: async () => true,
+    open: async () => ({ release: () => {}, next }),
+  });
+  http.listen(0, "127.0.0.1");
+  await once(http, "listening");
+  const address = http.address();
+  if (!address || typeof address === "string") throw new Error("Test listener unavailable");
+  const socket = new WebSocket(
+    `ws://127.0.0.1:${address.port}/ws-browser-frames?projectId=p`,
+    "bycoda.browser-frames.v1",
+    { headers: { Authorization: `Bearer ${"q".repeat(43)}`, "x-bycoda-environment": "selected" } },
+  );
+  const received: number[] = [];
+  let behind = true;
+  socket.on("message", (data: Buffer) => {
+    received.push(data[2 + data.readUInt16BE() + 2]!);
+    if (!behind) socket.send(Buffer.from([0]));
+  });
+  try {
+    await once(socket, "open");
+    // Nothing is acknowledged yet, so only a few frames may be on their way.
+    // A slow computer skips more of them, so the page paints until those few have arrived.
+    const paint = async () => {
+      sequence++;
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    };
+    while (received.length < 4) await paint();
+    for (let index = 0; index < 20; index++) await paint();
+    expect(received).toHaveLength(4);
+    behind = false;
+    for (let index = 0; index < 4; index++) socket.send(Buffer.from([0]));
+    await vi.waitFor(() => expect(received.at(-1)).toBe(sequence & 255));
+  } finally {
+    close();
+    await new Promise<void>((resolve) => http.close(() => resolve()));
+  }
+});
+
 it("admits scoped owner reads, sends binary JPEG, and retires a revoked viewer", async () => {
   const http = createServer();
   const token = "q".repeat(43);

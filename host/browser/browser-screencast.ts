@@ -24,6 +24,9 @@ const IDLE_STOP_MS = 5000;
 // Chromium sends the next picture only after the current one is acked, so pacing acks caps
 // the capture rate at roughly the readers' poll rate instead of the display rate.
 const ACK_INTERVAL_MS = 100;
+// A display running at exactly the chosen rate jitters around its interval; acking slightly early
+// keeps every picture instead of missing each one that arrives a moment too soon.
+const ACK_TOLERANCE_MS = 2;
 
 /** Frame cursor of a live read; bounded before it reaches the wait. */
 export function browserFrameCursor(after: unknown, waitMs: unknown) {
@@ -65,9 +68,9 @@ export class BrowserScreencast {
     return typeof page?.context === "function";
   }
 
-  /** Paces the live stream readers to `fps`; 60 or more acks every picture. */
+  /** Paces the live stream readers to `fps`, whatever faster rate the Host's display has. */
   setLiveFps(fps: number) {
-    this.liveIntervalMs = fps >= 60 ? 0 : 1000 / fps;
+    this.liveIntervalMs = 1000 / fps - ACK_TOLERANCE_MS;
   }
 
   retainFastReader() {

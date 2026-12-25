@@ -56,6 +56,14 @@ Owner quote, 2026-12-25; source: owner chat in the live background review sessio
 
 This supersedes the face artwork in the two sections above. `latent-face`, `code-visage` and `serene-face` keep their saved ids but draw featureless figures, labelled Silhouette, Code shadow and Stillness (`live-background/silhouette.ts`, `codeShadow.ts`, `stillness.ts`). `ascii-mask` stays the AI core and is labelled so. `dot-grid` is the quality reference for every scene: a fixed composition at rest, a calm reading column, fuller flanks, one slow event during replies, and no per-frame glyph changes or flicker.
 
+Owner quotes, 2026-12-25; source: same session, with a screenshot of the earlier Serene face:
+
+> let something like this stay, only the head, but we can show it more like a mask; the face should not be very apparent, yet still understood. Add this as a new one (translated)
+
+> it could have been better, this looks too much like a mock-up (translated, about a first flat oval with cut-out eyes)
+
+This added the separate `dot-mask` scene, labelled Mask (`live-background/mask.ts`, sculpture in `maskSculpt.ts`): a carved head in fine dots that sinks into the dark at the hairline, sides and chin. Nothing moves except the light. The other figures stay featureless.
+
 ## Live scene timing
 
 Owner quote, 2026-11-03; source: owner chat in the live background timing session:

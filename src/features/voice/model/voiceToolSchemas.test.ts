@@ -32,3 +32,8 @@ it("keeps the app_tools_list limit and project hint aligned with the client", ()
   expect((call.parameters.properties as any).sessionId.minLength).toBe(1);
   expect(tool("give_jobs").description).not.toContain("as a number");
 });
+
+it("advertises bounded repair without suggesting replay of uncertain writes", () => {
+  expect(tool("app_tool_call").description).toContain("tools.repair with the offered code once");
+  expect(tool("app_tool_call").description).toContain("Never replay uncertain effects");
+});

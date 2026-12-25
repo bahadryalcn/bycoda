@@ -1312,7 +1312,7 @@ fn assistant_and_desktop_owner_routes_are_finite_and_not_shared_reads() {
     }
     assert_eq!(
         rpc_timeout("assistant.request", &json!({"op":"threads.send"})),
-        std::time::Duration::from_secs(160)
+        std::time::Duration::from_secs(250)
     );
     // A provider update runs the updater up to six times at 300 s each; quick provider commands
     // keep the default (`provider.poll` holds its reply for at most 15 s).

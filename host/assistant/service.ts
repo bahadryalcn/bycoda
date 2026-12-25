@@ -128,7 +128,7 @@ import {
 import { readAssistantProfile } from "./profile-defaults";
 import { assistantModelPoolOp } from "./models/assistant-model-pool";
 import { readAlwaysOn, type PushPhoneReader } from "./core/assistant-always-on";
-import { assistantFoldersOp } from "./folders/assistant-folders";
+import { assistantFoldersOp, getAssistantFolders } from "./folders/assistant-folders";
 import type { HostAssistantJobDeletion } from "./work/assistant-job-deletion";
 import type { HostNotes } from "../notes/host-notes";
 import {
@@ -2636,13 +2636,17 @@ export class HostAssistant {
       )
         return {
           ...value,
-          toolActions: turn.calls.slice(0, 20).map(({ call, status, createdAt }) => ({
-            id: call.requestId,
-            family: call.family,
-            action: call.action,
-            status: status === "completed" ? ("completed" as const) : ("unknown" as const),
-            createdAt,
-          })),
+          // A refused call did nothing, so it is not one of the message's actions.
+          toolActions: turn.calls
+            .filter((call) => call.status !== "refused")
+            .slice(0, 20)
+            .map(({ call, status, createdAt }) => ({
+              id: call.requestId,
+              family: call.family,
+              action: call.action,
+              status: status === "completed" ? ("completed" as const) : ("unknown" as const),
+              createdAt,
+            })),
         };
     }
     if (!Array.isArray(value.projectIds)) return value;
@@ -3004,6 +3008,10 @@ export class HostAssistant {
     return thread
       ? { id: thread.id, ...(thread.projectId ? { projectId: thread.projectId } : {}) }
       : null;
+  }
+  async ownerMessageTexts(threadId: string): Promise<string[]> {
+    await this.ready;
+    return this.repository.ownerMessageTexts(threadId);
   }
   /** Trusted Host bookkeeping only; never exposed through assistant.request or model arguments. */
   recordDesktopOperation(raw: DesktopOperationAudit): Promise<void> {
@@ -5896,6 +5904,34 @@ export class HostAssistant {
       return next;
     }, "critical");
   }
+  /** Read without re-entering the Room turn queue or loading private history. */
+  async voiceHealthInputs() {
+    const profile = await this.profile();
+    const usage = await this.usage(profile);
+    const { folders } = await getAssistantFolders({
+      repository: this.repository,
+      now: () => this.now(),
+    });
+    const wake =
+      (await this.runtime<ChiefIntent | null>("chiefPendingIntent", null)) ??
+      (await this.runtime<ChiefIntent | null>("chiefIntent", null));
+    const estimatedWakeTokens = wake?.input
+      ? Math.ceil(
+          Buffer.byteLength(
+            JSON.stringify({ stateCard: wake.input.stateCard, events: wake.input.events }),
+          ) / 4,
+        )
+      : wake?.tokens;
+    return {
+      folders,
+      budget: {
+        remaining: Math.max(0, Math.floor(profile.dailyTokenBudget * 0.8 - usage.total)),
+        perWakeTokenCap: profile.perWakeTokenCap,
+        estimatedWakeTokens,
+      },
+    };
+  }
+
   private async usage(
     profile: AssistantProfile,
     includeCache = false,

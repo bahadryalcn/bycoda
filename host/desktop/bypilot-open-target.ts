@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { extname, isAbsolute } from "node:path";
 import type { ByPilotStatFn } from "./bypilot-windows";
+import { validateAppLink } from "./system/app-links";
 
 /**
  * The only file types `desktop.open` hands to the default app, on every platform: the handler
@@ -44,14 +45,14 @@ function hasControlChars(value: string): boolean {
 }
 
 /**
- * Validates a target for desktop.open: an http/https URL, an existing absolute folder, or an
- * existing absolute file of an openable type.
+ * Validates a target for desktop.open: an http/https URL, an allowed app link, an existing
+ * absolute folder, or an existing absolute file of an openable type.
  */
 export async function validateOpenTarget(
   target: string,
   statPath: ByPilotStatFn = stat,
   platform: "win32" | "darwin" = "win32",
-): Promise<{ kind: "url" | "path"; target: string }> {
+): Promise<{ kind: "url" | "app" | "path"; target: string }> {
   if (typeof target !== "string") throw new Error("Target must be a string.");
   const trimmed = target.trim();
   if (trimmed.length === 0) throw new Error("Target must not be empty.");
@@ -63,6 +64,8 @@ export async function validateOpenTarget(
   const hasScheme = !isWindowsDrive && !isUncPath && /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed);
 
   if (hasScheme) {
+    const appLink = validateAppLink(trimmed);
+    if (appLink) return { kind: "app", target: appLink };
     let parsed: URL;
     try {
       parsed = new URL(trimmed);

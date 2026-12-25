@@ -22,6 +22,7 @@ const otherScenes = [
   "latent-face",
   "code-visage",
   "serene-face",
+  "dot-mask",
   "thought-weaver",
   "ascii-mask",
   "dot-grid",
@@ -29,10 +30,10 @@ const otherScenes = [
 ] as const;
 const effects = [...otherScenes, ...edgeScenes] as const;
 /** Code figures leave the pane untouched at rest and only appear while a reply streams. */
-const restsEmpty: readonly string[] = ["latent-face", "code-visage", "serene-face"];
+const restsEmpty: readonly string[] = ["latent-face", "code-visage", "serene-face", "dot-mask"];
 const preferenceKey = "bycoda.liveBackground.v1";
 const ambientEffects = ["threads", "silk", "dark-veil", "soft-aurora", "floating-lines"];
-const sceneChoices = ["none", ...ambientEffects, ...effects];
+const sceneChoices = [...ambientEffects, ...effects];
 
 /** Compare canvas pixels, not CSS opacity or a particular animation formula. */
 function pixels(canvas: Locator, baseline = false) {
@@ -198,7 +199,7 @@ async function openPicker(page: Page) {
   return page.getByRole("radiogroup", { name: "Live background scene", exact: true });
 }
 
-for (const group of [["none", ...ambientEffects], otherScenes, ...edgeGroups]) {
+for (const group of [ambientEffects, otherScenes, ...edgeGroups]) {
   test(`the scene picker persists ${group.join(", ")} across reloads`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/tests/browser/settings/settings.html?section=appearance&lang=en");
@@ -216,11 +217,28 @@ for (const group of [["none", ...ambientEffects], otherScenes, ...edgeGroups]) {
   });
 }
 
+test("the live switch turns live background off and omits None from the scene picker", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/tests/browser/settings/settings.html?section=appearance&lang=en");
+  const picker = await openPicker(page);
+  await expect(picker.getByRole("radio", { name: "None", exact: true })).toHaveCount(0);
+  await picker.getByRole("radio").first().click();
+  const liveSwitch = page.getByRole("switch", { name: "Live", exact: true });
+  await expect(liveSwitch).toBeChecked();
+  await liveSwitch.click();
+  await expect(liveSwitch).not.toBeChecked();
+  await expect
+    .poll(() => page.evaluate((key) => localStorage.getItem(key), preferenceKey))
+    .toBe("none");
+});
+
 test("the scene color recolors the picker and persists", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/settings/settings.html?section=appearance&lang=en");
   const picker = await openPicker(page);
-  const thumbnail = picker.locator("img").nth(sceneChoices.indexOf("dot-grid") - 1);
+  const thumbnail = picker.locator("img").nth(sceneChoices.indexOf("dot-grid"));
   await expect(thumbnail).toBeVisible();
   const accent = await thumbnail.getAttribute("src");
   const colors = page.getByRole("radiogroup", { name: "Live background color", exact: true });
@@ -288,7 +306,7 @@ for (const { theme, width } of themeByWidth([800, 1280]))
     const picker = await openPicker(page);
     await expect(picker).toBeVisible();
     await expect(picker.getByRole("radio")).toHaveCount(sceneChoices.length);
-    await expect(picker.locator("img")).toHaveCount(sceneChoices.length - 1);
+    await expect(picker.locator("img")).toHaveCount(sceneChoices.length);
     await picker.screenshot({
       path: `temp/verification/component-families/scene-strip-${theme}-${width}.png`,
     });

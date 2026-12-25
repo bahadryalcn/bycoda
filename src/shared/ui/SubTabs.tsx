@@ -10,7 +10,7 @@ export type SubTabsProps<T extends string = string> = Omit<
 };
 
 /**
- * Secondary navigation: a lighter tab strip (text only, underline on the selected tab) for
+ * Secondary navigation: a lighter tab strip (text only, calm fill on the selected tab) for
  * switching sections inside a screen that already sits under a main tab strip. Same roving
  * keys and ARIA as TabStrip, so panels or a shared region (`controls`) link the same way.
  * @group navigation

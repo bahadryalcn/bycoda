@@ -87,7 +87,7 @@ pub(crate) fn read(
     }
     source.project(|_| {
         let result = admitted_result(&response)?;
-        if matches!(action, "mail.search" | "mail.read") {
+        if matches!(action, "sessionMail.search" | "sessionMail.read") {
             return result
                 .get(0)
                 .filter(|item| item.is_object())

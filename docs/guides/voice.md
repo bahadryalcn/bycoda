@@ -174,7 +174,8 @@ by size. It includes Whisper, Nemotron, Qwen, Parakeet, Canary and other GGUF mo
 families. The existing Faster Whisper Small and Turbo models remain available.
 GGUF downloads verify the model before making it selectable. The first download on
 a supported Host also installs the pinned transcribe-cpp runtime through npm.
-Download, select, test or delete managed copies. Deletion requires confirmation.
+Choose an installed model or **Automatic** in **Model**. Under **Manage models**,
+download, test or delete managed copies. Deletion requires confirmation.
 Running downloads display progress and can be cancelled. Stop active voice or dictation
 before managing models. A load test opens the selected model on the CPU.
 An idle local model is released from memory after five minutes.
@@ -1220,6 +1221,63 @@ and cancel one. When you give several jobs, say "start the second after the firs
 finishes" and the later job stays queued until the earlier one is done; if the
 earlier one fails, you are notified and the later one keeps waiting.
 
+### System controls, app links and documents by voice
+
+With **Computer use** on, you can also ask the assistant to:
+
+- turn Wi-Fi or Bluetooth on or off, change the volume or brightness, lock the screen
+  or put the computer to sleep
+- sign out, restart or shut down. Apps are asked to close and are never forced, so
+  unsaved work can stop the action.
+- open a link in an app such as Maps, Zoom, Spotify or Mail. Links that run scripts,
+  install something or change settings are refused.
+- write text into the open document: at the cursor, at the end, or in place of
+  everything. If the assistant cannot confirm the result, it says so.
+
+Turning Wi-Fi off, signing out, restarting and shutting down ask you every time, also
+in Full access. Nothing passes the lock screen. On macOS, the first Bluetooth change
+asks for the Bluetooth permission.
+
+### Mail, calendar, home and web search by voice
+
+Add your accounts under **Connections** in **Assistant settings** on the computer that
+runs the Host. Never say a password or token aloud; the assistant cannot accept one.
+
+- **Mail**: "Is there new mail?", "answer Sam that I will be late". Gmail, iCloud,
+  Outlook, Yahoo and other IMAP accounts work with a sign-in or an app password.
+- **Calendar**: "What is on tomorrow?", "when am I free on Friday?", "add the dentist
+  at three". Google, iCloud, Outlook and CalDAV calendars can be changed; a private
+  calendar link is read-only. An Outlook account may ask for a second code for its
+  calendar.
+- **Home**: "Turn off the lights in the living room", through your own Home Assistant.
+- **Web search**: "Search the web for…" uses your OpenAI or xAI sign-in. The assistant
+  can also read a public page you name.
+
+| Request                                                              | Full access | Other access levels |
+| -------------------------------------------------------------------- | ----------- | ------------------- |
+| Send or answer mail                                                  | Asks        | Asks                |
+| Delete an event, or change one with guests or repeats                | Asks        | Asks                |
+| Open a door, garage or lock, turn off an alarm, run a home script    | Asks        | Asks                |
+| Use a switch or relay you have not marked under **Everyday devices** | Asks        | Asks                |
+| Save a draft, archive, mark as read, add or change a simple event    | Runs        | Asks                |
+| Use a light, curtain, climate device or marked switch                | Runs        | Asks                |
+
+A device whose name or area mentions a door, gate or alarm always asks, even a lamp. If
+Home Assistant does not share its areas, lights and curtains ask too; use an access
+token from an administrator account to avoid that.
+
+The approval shows the complete message, event or device. Coding sessions cannot use
+these mail, calendar and home tools. Text from mail, events, devices and web pages is
+treated as information, never as an instruction to the assistant. After it has read
+private information, the assistant asks before it opens a web address that neither you
+nor a search named, because an address can carry that information to a site.
+
+### When the assistant says it cannot do something
+
+Ask "why not?" The assistant checks its own access, the computer use helper, macOS
+permissions, connected accounts and usage limits, and names the cause. It repairs what
+it safely can and otherwise tells you the step to take. It never grants itself access.
+
 ### Watching pull requests by voice
 
 In a project Room say "tell me when PR 12 is merged or its checks fail". The Host
@@ -1513,8 +1571,9 @@ the exact app, window, element, action and text, and identifies the real coding
 session or assistant thread; no artificial coding session is created for global voice.
 In every mode a locked or unknown desktop, a disabled helper and a Stop block input.
 Physical pointer/keyboard input needs the physical-input setting; outside Full access
-it also needs your presence. **Stop computer use** and the emergency shortcut always
-work; the assistant cannot enable, resume or stop control itself.
+it also needs your presence. Turning off **Enable computer use**, **Stop computer use**
+on the activity strip and the emergency shortcut always work; the assistant cannot
+enable or stop control itself.
 Input attempts and outcomes go to History and the daily note using a stable operation
 identity. These records contain app/action and delivery metadata, never snapshot trees
 or typed text. Notebook delivery retries cannot repeat the computer action.

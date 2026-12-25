@@ -360,11 +360,24 @@ describe("explicit host tool targets", () => {
     expect(invoke).not.toHaveBeenCalledWith("local_host_connect");
   });
   it("routes only the exact assistant and desktop owner methods with their advertised capability", async () => {
-    machineCapabilities.mockResolvedValue(["assistant.v1", "desktop.control.v1"]);
+    machineCapabilities.mockResolvedValue([
+      "assistant.v1",
+      "desktop.control.v1",
+      "personal.accounts.v1",
+      "smartHome.v1",
+      "webResearch.v1",
+    ]);
     for (const [capability, method, params] of [
       ["assistant.v1", "assistant.request", { op: "threads.open", projectId: "canonical-remote" }],
       ["desktop.control.v1", "desktop.request", { op: "status" }],
       ["desktop.control.v1", "desktop.helper.request", { op: "status" }],
+      ["personal.accounts.v1", "personal.accounts", { op: "list" }],
+      ["smartHome.v1", "smartHome.status", {}],
+      ["smartHome.v1", "smartHome.save", { baseUrl: "https://home.example.com" }],
+      ["smartHome.v1", "smartHome.test", {}],
+      ["smartHome.v1", "smartHome.remove", {}],
+      ["smartHome.v1", "smartHome.everyday", { op: "list" }],
+      ["webResearch.v1", "webResearch.status", {}],
     ] as const) {
       await hostToolRequest("", capability, method, params, { kind: "local" });
       expect(remoteRequest).toHaveBeenLastCalledWith(

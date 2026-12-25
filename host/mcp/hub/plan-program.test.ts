@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { byfuseCall } from "../http/byfuse";
+import { bywireCall } from "../http/bywire";
 import { executePlan, type PlanSource } from "./execution-plan";
 import { executeWorkflow } from "./plan-workflow";
 import { PlanTemplates } from "./plan-templates";
@@ -272,7 +272,7 @@ it("opens a declared list of success or error rows although TypeScript suggests 
   const reply = { results: [{ result: { entries: [{ n: 2 }, { n: 3 }] } }] };
   const run = (code: string) =>
     executePlan(
-      byfuseCall({ call: "hub/fs", code }).input,
+      bywireCall({ call: "hub/fs", code }).input,
       async () => ({ inputSchema: { type: "object" }, outputSchema }),
       async () => page(reply),
     );
@@ -859,7 +859,7 @@ it("reads again when a read started ahead fails, without guessing that tool furt
     "m => [m.get({id: 1}), m.get({id: 2}), m.get({id: 3}), m.get({id: 4})].length",
   ]) {
     const result = await executePlan(
-      byfuseCall({ reads: { list: "s/list", get: "s/get" }, code }).input,
+      bywireCall({ reads: { list: "s/list", get: "s/get" }, code }).input,
       async (source: PlanSource) => (source.tool === "get" ? byId : { inputSchema: {} }),
       async (source: PlanSource) => {
         if (source.tool === "list") return page({ items: ids });

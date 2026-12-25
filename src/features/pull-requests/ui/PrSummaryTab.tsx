@@ -3,8 +3,6 @@ import { useFormat, useT } from "../../../shared/i18n";
 import { scrollParent, scrollToStartWithin } from "../../../shared/lib/scrollWithin";
 import type { PullRequestDetail } from "../../../shared/model/host-contracts/pull-requests";
 import { Disclosure } from "../../../shared/ui/Disclosure";
-import { SectionLabel } from "../../../shared/ui/SectionLabel";
-import { PrChecksActions } from "./PrChecksActions";
 import { PrPeopleSection } from "./PrPeopleSection";
 
 type Props = {
@@ -15,14 +13,12 @@ type Props = {
   notice?: ReactNode;
   /** The description reader (the inbox's collapsible description summary). */
   description: ReactNode;
-  /** The checks list with its log and annotation drawer. */
+  /** The checks list with its actions and the log and annotation drawer. */
   checks: ReactNode;
   /** Comments and the comment form. */
   comments: ReactNode;
   /** Conversation comments, for the section heading; null while unknown. */
   commentCount: number | null;
-  /** Approve / Request changes entry. The review form (`PrReviewSubmit`) renders here. */
-  review?: ReactNode;
   /** Increments when the owner asks for the checks (the tab row's pill): opens and shows them. */
   revealChecks?: number;
 };
@@ -39,7 +35,6 @@ export function PrSummaryTab({
   checks,
   comments,
   commentCount,
-  review,
   revealChecks = 0,
 }: Props) {
   const t = useT();
@@ -80,15 +75,15 @@ export function PrSummaryTab({
           variant="plain"
           weight="medium"
         >
-          <div className="pt-1">
-            {detail ? <PrChecksActions cwd={cwd} detail={detail} /> : null}
-            {checks}
-          </div>
+          <div className="pt-1">{checks}</div>
         </Disclosure>
       </section>
-      <section aria-label={t("Comments")} className="flex min-w-0 flex-col gap-2" data-pr-comments>
-        <SectionLabel
-          as="h2"
+      <section aria-label={t("Comments")} data-pr-comments>
+        <Disclosure
+          summary={t("Comments")}
+          defaultOpen
+          variant="plain"
+          weight="medium"
           count={commentCount}
           countLabel={
             commentCount === null
@@ -98,11 +93,9 @@ export function PrSummaryTab({
                 : t("{p0} comments", { p0: formatNumber(commentCount) })
           }
         >
-          {t("Comments")}
-        </SectionLabel>
-        {comments}
+          <div className="flex min-w-0 flex-col gap-2 pt-1">{comments}</div>
+        </Disclosure>
       </section>
-      {review}
     </div>
   );
 }

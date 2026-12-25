@@ -135,7 +135,7 @@ test.describe("Inbox audit", () => {
       await expect(page.getByText("No checks reported", { exact: true })).toBeVisible();
       await expect(page.getByText("No checks ran", { exact: true })).toHaveCount(0);
       await expect(page.locator("[data-inbox-comment-editor] [data-variant='card']")).toBeVisible();
-      await expect(page.locator("[data-pr-review]")).toBeVisible();
+      await expect(page.locator("[data-pr-review-open]")).toBeVisible();
       await page.screenshot({
         path: `temp/verification/inbox-pr-detail-polish/pr-summary-${theme}-1280.png`,
         animations: "disabled",
@@ -155,6 +155,45 @@ test.describe("Inbox audit", () => {
         path: `temp/verification/inbox-pr-detail-polish/pr-merge-menu-${theme}-1280.png`,
         animations: "disabled",
       });
+    });
+
+  for (const { theme, width } of themeByWidth([800, 1280]))
+    test(`GitHub PR review opens from the header on every tab ${theme} ${width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(
+        `/tests/browser/inbox/jira-board.html?auditProvider=github&auditScreen=githubCollection&auditPrPolish&auditCancelledRun&theme=${theme}`,
+      );
+      await page.getByRole("button", { name: "GitHub: Pull requests", exact: true }).click();
+      const output = `temp/verification/inbox-pr-review-ux/${theme}-${width}`;
+      // A cancelled run is not a failure, in the pill or in the list.
+      await expect(page.locator("[data-pr-checks-pill]")).toHaveText("1 cancelled");
+      await expect(page.getByRole("heading", { name: "1 check cancelled" })).toBeVisible();
+      await page.mouse.move(550, 20);
+      await page.screenshot({ path: `${output}-summary.png`, animations: "disabled" });
+      const comments = page.locator("[data-pr-comments]");
+      await comments.scrollIntoViewIfNeeded();
+      await page
+        .locator("[data-inbox-detail-scroll]")
+        .evaluate((node) => node.scrollTo(0, node.scrollHeight));
+      await page.screenshot({ path: `${output}-comments.png`, animations: "disabled" });
+
+      const open = page.locator("[data-pr-review-open]");
+      for (const tab of ["Timeline", "Code"]) {
+        await page.getByRole("tab", { name: tab, exact: true }).click();
+        await expect(open).toBeInViewport();
+      }
+      await open.click();
+      const form = page.getByRole("dialog", { name: "Review changes", exact: true });
+      await expect(form.getByRole("textbox")).toBeFocused();
+      await page.screenshot({ path: `${output}-review.png`, animations: "disabled" });
+      await form.getByRole("button", { name: "Approve", exact: true }).click();
+      await expect(page.getByRole("dialog", { name: "Approve this pull request?" })).toBeVisible();
+      await page.screenshot({ path: `${output}-confirm.png`, animations: "disabled" });
+      await page.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(form).toBeVisible();
     });
 
   for (const { theme, width } of themeByWidth([800, 1280]))
@@ -185,6 +224,9 @@ test.describe("Inbox audit", () => {
       await expect(issueRow).toHaveCount(0);
       const layout = page.getByRole("button", { name: "List view", exact: true });
       await layout.click();
+      const view = page.getByRole("menu", { name: "List view", exact: true });
+      await expect(view.getByRole("menuitemradio")).toHaveCount(4);
+      await page.screenshot({ path: `${output}-view-menu.png`, animations: "disabled" });
       await page.getByRole("menuitemradio", { name: "Comfortable", exact: true }).click();
       const rowLabel = page
         .getByRole("list", { name: "Pull requests", exact: true })

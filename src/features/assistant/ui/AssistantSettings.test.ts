@@ -172,6 +172,10 @@ vi.mock("../../host-tools/DesktopControlSettings", async () => {
   };
 });
 
+// Its own suite covers the connections; here they would only reach for a Host.
+vi.mock("./settings/connections/AssistantConnectionsSettings", () => ({
+  AssistantConnectionsSettings: () => null,
+}));
 vi.mock("./settings/folders/AssistantFoldersSettings", async () => {
   const { createElement, useEffect, useState } = await import("react");
   return {
@@ -864,8 +868,8 @@ it("leaves a scoped custom grant readable and unchanged when other settings are 
     return value;
   });
   await press("Access");
-  expect(accessPresets().getAttribute("aria-label")).not.toBe("Access presets: Full access");
-  expect(page("access").textContent).toContain("Custom");
+  expect(accessPresets().getAttribute("aria-label")).toBe("Access presets: Custom");
+  expect(accessDetails().querySelector("summary")?.textContent).toBe("Customize access");
   await setAccessDetails(true);
   expect(exception("Spend money").checked).toBe(false);
   await press("Rename assistant");

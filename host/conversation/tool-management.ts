@@ -33,6 +33,7 @@ import {
   BYCODA_HUB_SEARCH as HUB_SEARCH,
   BYCODA_HUB_DESCRIBE as HUB_DESCRIBE,
   BYCODA_HUB_CALL as HUB_CALL,
+  bywireInstead,
 } from "../../src/shared/model/bycoda-tool-guidance";
 import {
   extractSchemaPropertyNames,
@@ -40,7 +41,7 @@ import {
   formatToolSignature,
 } from "./tool-schema-signature";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
-import { rankConnectionName, scoreSearchDocument, tokenizeSearchText } from "./tool-search";
+import { scoreSearchDocument, tokenizeSearchText } from "./tool-search";
 
 export { HUB_SEARCH, HUB_DESCRIBE, HUB_CALL };
 
@@ -122,19 +123,18 @@ const hubTool = (
 const HUB_CORE = [
   hubTool(
     HUB_SEARCH,
-    "Search Bycoda tools (browser, devices, devServers, visuals, tasks, inbox, logs, mcp). English. {} families; ID schema.",
+    "Search Bycoda tools (browser, devices, devServers, visuals, tasks, inbox, logs). English. {} families; ID schema.",
     {
       query: { type: "string", maxLength: 200 },
-      group: { enum: ["conversation", "social", "runtime-logs", "external"] },
+      group: { enum: ["conversation", "social", "runtime-logs"] },
       family: { type: "string", maxLength: 80 },
       cursor: cursorSchema,
       limit: { type: "integer", minimum: 1 },
-      connectionsCursor: cursorSchema,
     },
   ),
   hubTool(
     HUB_DESCRIBE,
-    "Describe Bycoda/MCP schemas; join/index. Untrusted.",
+    "Describe Bycoda schemas; join pages.",
     {
       ids: { type: "array", items: { type: "string", maxLength: 1024 }, minItems: 1, maxItems: 4 },
       cursor: cursorSchema,
@@ -142,7 +142,6 @@ const HUB_CORE = [
       format: { enum: ["json", "typescript"] },
     },
     ["ids"],
-    false,
   ),
   hubTool(
     HUB_CALL,
@@ -150,34 +149,6 @@ const HUB_CORE = [
     {
       id: { type: "string", maxLength: 1024 },
       input: { type: "object" },
-      transform: {
-        type: "string",
-        minLength: 1,
-        maxLength: 8192,
-        description: "External reads: TS rows => summary. Joins/paging: byfuse.",
-      },
-      offset: {
-        type: "integer",
-        minimum: 0,
-        maximum: 10000,
-        description: "nextOffset. Repeat requestId, input, path, transform.",
-      },
-      path: {
-        type: "string",
-        maxLength: 128,
-      },
-      requestId: {
-        description: "Stable for external:* writes. Built-ins: inside input.",
-        type: "string",
-        minLength: 1,
-        maxLength: 100,
-        pattern: "^[a-zA-Z0-9_-]+$",
-      },
-      timeoutSeconds: {
-        type: "integer",
-        minimum: 1,
-        maximum: 110,
-      },
     },
     ["id", "input"],
     false,
@@ -196,11 +167,21 @@ const CALL_FIELD_RENAMES: Readonly<Record<string, string>> = {
   params: "input",
 };
 
-export function hubCallArguments(value: unknown) {
+/** One resolved call. The last two fields belong to MCP server tools; built-ins keep theirs in `input`. */
+export type HubCall = {
+  id: string;
+  input: Record<string, unknown>;
+  requestId?: string;
+  timeoutSeconds?: number;
+};
+
+/** The arguments of `conversation_tools_call`, which runs bycoda's own tools only. */
+export function hubCallArguments(value: unknown): HubCall {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Tool arguments must be an object.");
-  const { id, input, requestId, timeoutSeconds, transform, path, offset, ...other } =
-    value as Record<string, unknown>;
+  const { id, input, requestId, ...other } = value as Record<string, unknown>;
+  if (typeof id === "string" && id.startsWith("external:"))
+    throw new Error(bywireInstead(id, "call"));
   const unexpected = Object.keys(other);
   if (unexpected.length) {
     const safe = unexpected
@@ -214,7 +195,7 @@ export function hubCallArguments(value: unknown) {
       .map(([field, target]) => `${field} to ${target}`);
     const hint = renames.length ? ` Rename ${renames.join(" and ")}.` : "";
     throw new Error(
-      `Unexpected call field${unexpected.length === 1 ? "" : "s"}: ${safe}${more}. Allowed fields: id, input, requestId, timeoutSeconds, transform, path, offset.${hint}`,
+      `Unexpected call field${unexpected.length === 1 ? "" : "s"}: ${safe}${more}. Allowed fields: id, input.${hint}`,
     );
   }
   if (typeof id !== "string" || !id || id.length > 1024)
@@ -236,56 +217,11 @@ export function hubCallArguments(value: unknown) {
     (input as Record<string, unknown>).requestId !== requestId
   )
     throw new Error("Conflicting requestId values. Send only input.requestId.");
-  if (requestId !== undefined && !moveId && !id.startsWith("external:"))
+  if (requestId !== undefined && !moveId)
     throw new Error(
-      "Outer requestId is for external MCP only. Move requestId inside input and follow the action's own retry contract in input.",
+      "Move requestId inside input and follow the action's own retry contract in input.",
     );
-  if (
-    timeoutSeconds !== undefined &&
-    (typeof timeoutSeconds !== "number" ||
-      !Number.isSafeInteger(timeoutSeconds) ||
-      timeoutSeconds < 1 ||
-      timeoutSeconds > 110 ||
-      !id.startsWith("external:"))
-  )
-    throw new Error("timeoutSeconds: use an integer from 1 to 110 for an external MCP tool.");
-  if (
-    transform !== undefined &&
-    (!id.startsWith("external:") ||
-      typeof transform !== "string" ||
-      !transform.trim() ||
-      transform.length > 8192)
-  )
-    throw new Error("transform: expected a TypeScript arrow for an external MCP read.");
-  if (
-    path !== undefined &&
-    (!transform ||
-      typeof path !== "string" ||
-      path.length > 128 ||
-      !/^[-\w]+(?:\.[-\w]+){0,7}$/.test(path))
-  )
-    throw new Error("path: expected a dotted field path with transform.");
-  if (
-    offset !== undefined &&
-    (!transform ||
-      typeof offset !== "number" ||
-      !Number.isInteger(offset) ||
-      offset < 0 ||
-      offset > 10000 ||
-      (offset > 0 && !requestId))
-  )
-    throw new Error(
-      "offset: expected 0–10000 with transform. Continuing requires the previous requestId.",
-    );
-  return {
-    id,
-    input: moveId ? { ...input, requestId } : (input as Record<string, unknown>),
-    requestId: moveId ? undefined : requestId,
-    timeoutSeconds,
-    transform,
-    offset,
-    path,
-  };
+  return { id, input: moveId ? { ...input, requestId } : (input as Record<string, unknown>) };
 }
 
 export const externalConnectionId = (server: string) => `external:${encodeURIComponent(server)}`;
@@ -335,7 +271,7 @@ export function managedExternalTool(
       instruction:
         scope === "read"
           ? "Reuse requestId only with identical input."
-          : "Supply a stable outer requestId. The Host retains write status across restarts, not results. Verify uncertain writes externally before retrying.",
+          : "Supply a stable requestId. The Host retains write status across restarts, not results. Verify uncertain writes externally before retrying.",
     },
     preconditions: [],
     invalidates: [],
@@ -452,7 +388,7 @@ const READBACKS: Record<string, string[]> = {
   skills: ["skills.search"],
   ui: ["ui.tools.status"],
   notes: ["notes.read"],
-  mail: ["mail.search", "mail.read"],
+  sessionMail: ["sessionMail.search", "sessionMail.read"],
   inbox: ["inbox.result"],
   machines: ["machines.list"],
   devices: ["devices.status"],
@@ -1111,7 +1047,7 @@ const CORE_ACTIONS_BY_FAMILY: Readonly<Record<string, readonly string[]>> = {
     "terminals.close",
   ],
   notes: ["notes.list", "notes.read", "notes.create", "notes.update", "notes.delete"],
-  mail: ["mail.search", "mail.read"],
+  sessionMail: ["sessionMail.search", "sessionMail.read"],
   crews: [
     "crews.list",
     "crews.start",
@@ -1333,8 +1269,8 @@ const ACTION_ALIASES: Record<string, string> = {
   "conversation:notes.update": "note memo markdown note edit",
   "conversation:notes.delete": "note memo markdown note",
   // mail
-  "conversation:mail.search": "email mail inbox messages search find threads recent",
-  "conversation:mail.read": "email mail inbox message thread read open body",
+  "conversation:sessionMail.search": "email mail inbox messages search find threads recent",
+  "conversation:sessionMail.read": "email mail inbox message thread read open body",
   // desktop
   "conversation:desktop.status": "computer use gui window os automation",
   "conversation:desktop.snapshot": "computer use gui window os automation accessibility",
@@ -1351,9 +1287,9 @@ const ACTION_ALIASES: Record<string, string> = {
   "conversation:desktop.window":
     "computer use bypilot window focus minimize maximize restore close move resize snap monitor os automation",
   "conversation:desktop.pointer":
-    "computer use bypilot click double click right click drag scroll type paste keyboard hotkey volume media coordinate os automation",
+    "computer use bypilot click double click right click drag scroll type paste write document word keyboard hotkey volume media coordinate os automation",
   "conversation:desktop.open":
-    "computer use bypilot open url website link folder file os automation",
+    "computer use bypilot open app url website link folder file mail call facetime zoom teams spotify maps os automation",
   "conversation:desktop.files.manage":
     "computer use bypilot documents pdf excel spreadsheet xlsx zip create move copy rename archive dosya fatura oluştur taşı yeniden adlandır arşivle",
   "conversation:desktop.workflow":
@@ -1367,7 +1303,7 @@ const ACTION_ALIASES: Record<string, string> = {
   "conversation:desktop.monitors.list":
     "computer use bypilot monitors screens displays multi monitor bounds dpi os automation",
   "conversation:desktop.system":
-    "computer use bypilot system volume mute brightness battery cpu memory status os automation",
+    "computer use bypilot system wifi wi-fi bluetooth lock sleep sign out log off restart reboot shut down power volume mute brightness battery cpu memory status os automation",
   "conversation:desktop.waitFor":
     "computer use bypilot wait window text appear poll ocr os automation",
   // terminals
@@ -1448,7 +1384,7 @@ const ACTION_ALIASES: Record<string, string> = {
   "conversation:studio.jobs.status": "studio job status progress needs human output",
   "conversation:studio.jobs.cancel": "studio job cancel abort stop",
   // mcp
-  "conversation:mcp.execute": `byfuse mcp plan batch join aggregate count query read-only bycoda integrations ${MANAGED_WORK_PROVIDERS}`,
+  "conversation:mcp.execute": `bywire mcp plan batch join aggregate count query read-only bycoda integrations ${MANAGED_WORK_PROVIDERS}`,
   "conversation:mcp.list": `mcp connections integrations servers bycoda ${MANAGED_WORK_PROVIDERS} slack discord email teams`,
   "conversation:mcp.tools.call": `mcp direct call tool bycoda integrations ${MANAGED_WORK_PROVIDERS}`,
 };
@@ -1547,7 +1483,7 @@ function compactSchemaForSearch(schema: unknown, depth = 0): unknown {
 
 export type ManagedListTypeHints = {
   servers: readonly string[];
-  byfuseReads: readonly string[];
+  bywireReads: readonly string[];
   tool: "list";
   path: "items";
   input: string;
@@ -1565,7 +1501,7 @@ export function managedListTypeHints(): ManagedListTypeHints {
   )?.properties;
   cachedManagedListTypeHints = {
     servers: REMOTE_INBOX_PROVIDERS.map((provider) => `${managedPrefix}${provider}`),
-    byfuseReads: REMOTE_INBOX_PROVIDERS.map((provider) => `${managedPrefix}${provider}/list`),
+    bywireReads: REMOTE_INBOX_PROVIDERS.map((provider) => `${managedPrefix}${provider}/list`),
     tool: "list",
     path: "items",
     input: formatSchemaAsTypeScript(description.inputSchema),
@@ -1577,7 +1513,7 @@ export function managedListTypeHints(): ManagedListTypeHints {
 function exactLookupMatch(entry: ManagedTool, word: string): boolean {
   const lower = word.toLowerCase();
   if (!lower) return false;
-  if (lower === "byfuse" && entry.id === "conversation:mcp.execute") return true;
+  if (lower === "bywire" && entry.id === "conversation:mcp.execute") return true;
   if (entry.id.toLowerCase() === lower) return true;
   if (entry.external?.tool.toLowerCase() === lower) return true;
   return (
@@ -1728,15 +1664,7 @@ export type ToolDiscoveryOptions = {
   connectionIndex?: boolean;
   /** Include concise managed work-integration list input/row hints on managed read tools (`mcp.execute` / `mcp.tools.call`). */
   includeManagedListTypes?: boolean;
-  /** Include direct ByFuse <server>/<tool> read references on read-only external tools. Defaults to includeManagedListTypes. */
-  byfuseAllowed?: boolean;
 };
-
-function byfuseReadOf(entry: ManagedTool, allowByfuse: boolean) {
-  return allowByfuse && entry.external && entry.authorization.legacyScope === "read"
-    ? { byfuseRead: `${entry.external.server}/${entry.external.tool}` }
-    : {};
-}
 
 /**
  * Exact lookups can carry complete schemas. Plan tools (`mcp.execute`,
@@ -1751,7 +1679,6 @@ export function searchHubTools(
   const includeManagedListTypes =
     options.includeManagedListTypes ??
     entries.some((entry) => entry.id === "conversation:mcp.execute");
-  const includeByfuseReads = options.byfuseAllowed ?? includeManagedListTypes;
   // Keep incidental matches out of the first response to a direct or multi-exact lookup.
   // Some clients always request 25 results, even for a single named plan.
   // Keep broader matches accessible via the cursor and validate explicit limits below.
@@ -1768,7 +1695,7 @@ export function searchHubTools(
     (queryWords.length >= 1 &&
       queryWords.length <= 4 &&
       queryWords.every(
-        (word) => word.includes(":") || word.includes(".") || /^byfuse$/i.test(word),
+        (word) => word.includes(":") || word.includes(".") || /^bywire$/i.test(word),
       ));
   const exactGroups =
     !input.cursor &&
@@ -1845,7 +1772,7 @@ export function searchHubTools(
       : {}),
     tools: page.tools.map((tool) => {
       const entry = byId.get(tool.id)!;
-      const byfuseRead = byfuseReadOf(entry, includeByfuseReads);
+
       const isNamed = namedByQuery(entry, input.query);
       // Keep the top keyword hit callable. Other candidates can be opened by ID.
       const alternative = query && !focusedLimit && !isNamed && tool !== page.tools[0];
@@ -1858,7 +1785,6 @@ export function searchHubTools(
           action: tool.action,
           summary: tool.summary,
           effects: tool.effects,
-          ...byfuseRead,
         };
       }
       const size = JSON.stringify(entry.inputSchema).length;
@@ -1888,13 +1814,12 @@ export function searchHubTools(
           }),
           describe: tool.id,
           ...managedHints,
-          ...byfuseRead,
         };
       }
       if (!input.family && !isNamed) {
         if (size <= BROAD_INLINE_SCHEMA_MAX && size <= broadRemaining) {
           broadRemaining -= size;
-          return { ...baseTool, inputSchema: entry.inputSchema, ...managedHints, ...byfuseRead };
+          return { ...baseTool, inputSchema: entry.inputSchema, ...managedHints };
         }
         // The top result gets room for its whole input type, so it is callable without describe.
         return {
@@ -1904,7 +1829,6 @@ export function searchHubTools(
           }),
           describe: tool.id,
           ...managedHints,
-          ...byfuseRead,
         };
       }
       const budget = firstFull ? Math.max(remaining, 10_000) : remaining;
@@ -1915,11 +1839,10 @@ export function searchHubTools(
           signature: formatToolSignature(entry.action, entry.inputSchema, { maxChars: 400 }),
           describe: tool.id,
           ...managedHints,
-          ...byfuseRead,
         };
       }
       remaining = Math.max(0, remaining - size);
-      return { ...baseTool, inputSchema: entry.inputSchema, ...managedHints, ...byfuseRead };
+      return { ...baseTool, inputSchema: entry.inputSchema, ...managedHints };
     }),
   };
 }
@@ -1930,35 +1853,6 @@ export function isPassiveManagedTool(tool: ManagedTool): boolean {
     tool.effects.includes("read") &&
     tool.effects.every((effect) => effect === "read" || effect === "presentation")
   );
-}
-
-export function pageHubConnections<
-  T extends { id: string; name: string; indexed: boolean; error?: string },
->(
-  connections: readonly T[],
-  cursor: string | undefined,
-  query?: string,
-  indexHint: { indexWith: string; indexInput: string } = {
-    indexWith: HUB_DESCRIBE,
-    indexInput: "Pass one connection ID in ids.",
-  },
-) {
-  const search = textInput(query, 200, "query");
-  const entries = connections
-    .filter((entry) => !entry.indexed && !entry.error)
-    .sort((a, b) => rankConnectionName(b.name, search) - rankConnectionName(a.name, search));
-  const key = fingerprint(["connections", search, entries.map((entry) => entry.id)]);
-  const offset = cursorOffset(cursor, key);
-  if (offset > entries.length) throw new Error("Connection cursor is out of range.");
-  const end = offset + 10;
-  return {
-    unindexedConnections: entries.slice(offset, end),
-    nextConnectionsCursor: nextCursor(key, end, entries.length),
-    ...(entries.length ? indexHint : {}),
-    connectionErrors: connections
-      .filter((entry) => entry.error)
-      .map(({ id, name, error }) => ({ id, name, error })),
-  };
 }
 
 function resolveIds(entries: readonly ManagedTool[], ids: unknown, maximum: number) {
@@ -2010,22 +1904,19 @@ function formatManagedToolAsTypeScript(
     | ManagedTool
     | { id: string; supported: false; capability: { state: "unsupported"; evidence: null } },
   emitManagedListTypes = false,
-  includeByfuseReads = false,
 ): string {
   const safeId = sanitizeHeaderText(tool.id);
   if (!tool.supported || !("inputSchema" in tool)) return `// id: ${safeId} | unsupported`;
   const retryText = tool.retry.identityFields.length
     ? `${tool.retry.mode} (${tool.retry.identityFields.join(", ")})`
     : tool.retry.mode;
-  const byfuseRef =
-    includeByfuseReads &&
-    "external" in tool &&
-    tool.external &&
-    tool.authorization.legacyScope === "read"
-      ? ` | byfuse: ${sanitizeHeaderText(`${tool.external.server}/${tool.external.tool}`)}`
-      : "";
+  // An MCP server's tool is named the way `bywire` takes it.
+  const name =
+    "external" in tool && tool.external
+      ? `tool: ${sanitizeHeaderText(`${tool.external.server}/${tool.external.tool}`)}`
+      : `id: ${safeId}`;
   const lines = [
-    `// id: ${safeId} | scope: ${tool.authorization.legacyScope} | approval: ${tool.authorization.requirement} | retry: ${retryText}${byfuseRef}`,
+    `// ${name} | scope: ${tool.authorization.legacyScope} | approval: ${tool.authorization.requirement} | retry: ${retryText}`,
   ];
   if ("external" in tool && tool.external) lines.push(...externalDescription(tool.description));
   else {
@@ -2059,7 +1950,7 @@ function formatManagedToolAsTypeScript(
   if (emitManagedListTypes) {
     const hints = managedListTypeHints();
     lines.push(
-      `// managed byfuse: ${hints.byfuseReads.join("|")} (path: "${hints.path}"):`,
+      `// managed bywire: ${hints.bywireReads.join("|")} (path: "${hints.path}"):`,
       `// type ManagedListInput = ${hints.input};`,
       `// type ManagedListRow = ${hints.row};`,
     );
@@ -2079,7 +1970,6 @@ export function describeManagedTools(
   const includeManagedListTypes =
     options.includeManagedListTypes ??
     entries.some((entry) => entry.id === "conversation:mcp.execute");
-  const includeByfuseReads = options.byfuseAllowed ?? includeManagedListTypes;
   const rev = revision(entries);
   const tools = resolveIds(entries, input.ids, 4);
   const managedHintsTargetId = includeManagedListTypes
@@ -2090,13 +1980,7 @@ export function describeManagedTools(
   const document =
     format === "typescript"
       ? tools
-          .map((tool) =>
-            formatManagedToolAsTypeScript(
-              tool,
-              managedHintsTargetId === tool.id,
-              includeByfuseReads,
-            ),
-          )
+          .map((tool) => formatManagedToolAsTypeScript(tool, managedHintsTargetId === tool.id))
           .join("\n\n")
       : stableJson({ tools });
   // A session's model selection can change between pages of the same description.
@@ -2107,7 +1991,7 @@ export function describeManagedTools(
   );
   const key = fingerprint(
     format === "typescript"
-      ? [rev, "describe", format, includeManagedListTypes, includeByfuseReads, identities]
+      ? [rev, "describe", format, includeManagedListTypes, identities]
       : [rev, "describe", format, identities],
   );
   const offset = cursorOffset(input.cursor, key);

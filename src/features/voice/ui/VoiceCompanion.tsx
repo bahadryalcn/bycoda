@@ -91,6 +91,7 @@ import { directWindowFocus, focusVoiceWindow } from "../model/voiceWindowFocus";
 import { createVoiceScreenGuide } from "../model/voiceScreenGuide";
 import { chooseVoiceApp } from "../model/voiceAppDecision";
 import { localHostRequest } from "../../connections/public/localHost";
+import { subscribeRemoteRecovered } from "../../connections/public/remoteHealth";
 import { saveVoiceSettingsPatch } from "../model/voiceSettingsSave";
 import {
   classifyVoiceFailure,
@@ -161,6 +162,8 @@ import {
 import { VoiceVisualizer } from "./VoiceVisualizer";
 import { VoiceSessionPicker, voiceReachableTargets } from "./VoicePanelChoices";
 import { voiceEngineMessage } from "../model/voiceEngineMessages";
+import { callNamesAddress, clientToolAddresses } from "../model/voiceClientToolAddresses";
+import { refusedClientToolAddresses } from "../model/voiceToolClient";
 import { saveVoiceTurnEndChoice, voiceTurnChoiceFailedText } from "../model/voiceTurnPolicy";
 import { createVoiceController } from "../model/voiceController";
 import { converseWithAssistant } from "../model/voiceAssistant";
@@ -2319,6 +2322,28 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       },
     );
   }
+  const historyMissing = historyNotice === t("Conversation history could not be loaded.");
+  /** The Host may only be restarting; a failed automatic try keeps the notice as it is. */
+  const reloadHistory = useEffectEvent(() => {
+    const binding = activeHistoryBinding.current;
+    if (!binding) return;
+    void binding.open().then(
+      (stored) => {
+        if (activeHistoryBinding.current !== binding) return;
+        clearHistoryLoadNotice();
+        threadSummary.current = stored.thread.summary;
+        void transcriptStore.current
+          ?.retry()
+          .catch(() => setError(t("Conversation was not saved. Retry.")));
+      },
+      () => {},
+    );
+  });
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- While the history notice shows, load it again whenever a Host comes back, for example after an update.
+  useEffect(
+    () => (historyMissing ? subscribeRemoteRecovered(() => reloadHistory()) : undefined),
+    [historyMissing],
+  );
   function captureTurn(snapshot: SpeechTarget) {
     screenGuide.current?.dispose();
     screenGuide.current = undefined;
@@ -3540,6 +3565,35 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       },
     );
   }
+  /** The Host compares an address with the owner's saved words, so those must be saved first. */
+  async function refusedAddresses(
+    name: string,
+    args: Record<string, unknown>,
+    waitForOwner: () => void,
+  ) {
+    const saved = transcriptStore.current?.ownerReceipt().catch(() => undefined);
+    await Promise.race([saved, new Promise((resolve) => setTimeout(resolve, 3_000))]);
+    // Host tools ask on the Host. The tools this client runs itself are checked here.
+    const own = clientToolAddresses(name, args);
+    if (!own) return undefined;
+    waitForOwner();
+    const thread = (await turnHistory.current?.catch(() => undefined))?.thread;
+    if (!thread)
+      return {
+        status: "refused" as const,
+        accepted: false as const,
+        error:
+          "This request contains an address that could not be checked, because the conversation is not available. Nothing was started.",
+      };
+    const environmentId = await activeHistoryBinding.current
+      ?.environmentId?.()
+      .catch(() => undefined);
+    return refusedClientToolAddresses(
+      { id: thread.id, ...(environmentId ? { environmentId } : {}) },
+      typeof args.requestId === "string" ? args.requestId : newRequestId(),
+      own,
+    );
+  }
   async function performRealtimeTool(
     name: string,
     args: Record<string, unknown>,
@@ -3589,6 +3643,12 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       return name === "submit_work"
         ? { accepted: false }
         : { error: "The voice connection is no longer active." };
+    if (!wait.ownerPressedView && callNamesAddress(name, args)) {
+      const refusal = await refusedAddresses(name, args, () => wait.waitForOwner());
+      if (refusal) return refusal;
+      if (generation.current !== epoch || !isActive() || !voiceDisclosureCurrent())
+        return { status: "cancelled", accepted: false };
+    }
     if (VOICE_ASSISTANT_CONTROL_TOOLS.some((tool) => tool.name === name))
       return assistantControls.current!.call(
         name,

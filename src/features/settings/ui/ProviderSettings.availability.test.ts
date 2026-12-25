@@ -118,13 +118,13 @@ afterEach(async () => {
 });
 
 describe("Providers page while CLI checks are slow, failing or offline", () => {
-  it("shows the page at once when one provider's check never answers, then names it with Retry", async () => {
+  it("shows the page at once and names a stalled provider without duplicating Check all", async () => {
     resolve.mockImplementation((id) => {
       if (id === "claude") return Promise.resolve({ path: id });
       return id === "codex" ? new Promise(() => undefined) : notInstalled(id);
     });
     current = await load();
-    const { container, mount, advance } = current;
+    const { container, mount, advance, act } = current;
     await mount();
     await advance(50);
 
@@ -145,12 +145,20 @@ describe("Providers page while CLI checks are slow, failing or offline", () => {
     expect(rowFor(container, "Codex")?.textContent).toContain("Not checked");
     expect(container.querySelector('[data-setting-id="cli-path-claude"]')).not.toBeNull();
     expect(container.textContent).toContain("Could not check: Codex");
-    expect(retryOfUncheckedNotice(container)).toBeDefined();
+    expect(retryOfUncheckedNotice(container)).toBeUndefined();
     // A provider the Host answered "not installed" for is shown as before.
     expect(rowFor(container, "Cursor")?.textContent).toContain("Not installed");
+    await act(async () => tabNamed(container, "Defaults")!.click());
+    // Defaults probes the installed set again on mount.
+    await advance(10_000);
+    expect(buttonNamed(container, "Check all")).toBeUndefined();
+    resolve.mockImplementation((id) => Promise.resolve({ path: id }));
+    await act(async () => retryOfUncheckedNotice(container)!.click());
+    await advance(50);
+    expect(container.textContent).not.toContain("Could not check: Codex");
   }, 15_000);
 
-  it("recovers a failed check with Retry without a reload", async () => {
+  it("recovers a failed check with Check all without a reload", async () => {
     let reachable = false;
     resolve.mockImplementation((id) => {
       if (id === "claude") return Promise.resolve({ path: id });
@@ -167,7 +175,7 @@ describe("Providers page while CLI checks are slow, failing or offline", () => {
     expect(container.textContent).toContain("Could not check: Codex");
 
     reachable = true;
-    await act(async () => retryOfUncheckedNotice(container)!.click());
+    await act(async () => buttonNamed(container, "Check all")!.click());
     await advance(50);
     expect(container.textContent).not.toContain("Could not check: Codex");
     expect(rowFor(container, "Codex")?.textContent).not.toContain("Not checked");

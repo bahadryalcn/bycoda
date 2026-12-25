@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { remoteRequest } from "./connections";
 import { readUpdateImpact } from "./updateImpact";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 vi.mock("./connections", () => ({ remoteRequest: vi.fn() }));
 const local = {
   id: "local",
@@ -42,6 +42,12 @@ it("shows every machine, with local first and no desktop interruptions", async (
     false,
     "remote-env",
   );
+});
+
+it("marks a computer reached over SSH as updated along with the app", async () => {
+  vi.mocked(invoke).mockResolvedValue([{ ...remote, ssh: { target: "studio" } }, local]);
+  const rows = await readUpdateImpact("app");
+  expect(rows.map((row) => row.affected)).toEqual([true, true]);
 });
 
 it("reports responsive machines before an unreachable peer's read times out", async () => {

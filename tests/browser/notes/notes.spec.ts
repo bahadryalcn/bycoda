@@ -355,10 +355,12 @@ test("quotes selected note text from preview and source through the contextual m
     window.getSelection()!.addRange(range);
     document.dispatchEvent(new Event("selectionchange"));
   });
+  // The document's own toolbar carries Add to chat; the shared selection menu must not cover it.
   const menu = page.getByRole("toolbar", { name: "Selected text actions" });
-  await expect(menu).toBeVisible();
-  await expect(menu.getByRole("button", { name: "Note", exact: true })).toHaveCount(0);
-  await menu.getByRole("button", { name: "Add to chat", exact: true }).click();
+  const formatting = page.getByRole("toolbar", { name: "Formatting", exact: true });
+  await expect(formatting).toBeVisible();
+  await expect(menu).toHaveCount(0);
+  await formatting.getByRole("button", { name: "Add to chat", exact: true }).click();
   await expect
     .poll(() =>
       page.evaluate(() => (window as unknown as { selectedQuotes: unknown[] }).selectedQuotes),
@@ -972,4 +974,67 @@ test("a failed save notice can be closed and Notes still offers the unsaved text
     "Unsaved recovery line.",
   );
   await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+});
+
+test("the document keeps one selection toolbar, off the tabs, and does not move when it takes focus", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/notes/notes.html");
+  const editor = page.getByRole("textbox", { name: "Markdown document editor" });
+  const first = editor.locator("p").first();
+  await expect(first).toBeVisible();
+  for (const width of [1280, 800]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.getByLabel("Note title", { exact: true }).click();
+    const before = (await first.boundingBox())!;
+    await first.click();
+    await expect(editor).toBeFocused();
+    expect((await first.boundingBox())!.y).toBe(before.y);
+    // Double-click a word of the first line, which has no room above it inside the pane.
+    await page.mouse.dblclick(before.x + 20, before.y + before.height / 2);
+    await expect(page.getByRole("toolbar", { name: "Formatting", exact: true })).toBeVisible();
+    await expect(page.getByRole("toolbar", { name: "Selected text actions" })).toHaveCount(0);
+    const tabs = (await page.locator(".note-editor-toolbar").boundingBox())!;
+    await expect
+      .poll(
+        async () =>
+          (await page.getByRole("toolbar", { name: "Formatting", exact: true }).boundingBox())!.y,
+      )
+      .toBeGreaterThanOrEqual(tabs.y + tabs.height);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("toolbar", { name: "Formatting", exact: true })).toHaveCount(0);
+  }
+});
+
+test("Split's toolbar formats the pane being edited", async ({ page }) => {
+  await page.goto("/tests/browser/notes/notes.html");
+  await page.getByRole("tab", { name: "Split", exact: true }).click();
+  const editor = page.getByRole("textbox", { name: "Markdown document editor" });
+  await editor.getByText("Write the launch summary here.", { exact: true }).click();
+  const toolbar = page.getByRole("toolbar", { name: "Markdown formatting", exact: true });
+  await expect(toolbar.getByRole("button", { name: "Link", exact: true })).toBeDisabled();
+  await toolbar.getByRole("button", { name: "Quote", exact: true }).click();
+  await expect(page.locator(".note-split .cm-content")).toContainText(
+    "> Write the launch summary here.",
+  );
+});
+
+test("a new note is ready to type, and Enter in the title moves into the text", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/notes/notes.html");
+  await page.getByRole("button", { name: "New note", exact: true }).click();
+  const editor = page.getByRole("textbox", { name: "Markdown document editor" });
+  await expect(editor).toBeFocused();
+  // The caret's empty line shares the placeholder's line instead of sitting below it.
+  const line = editor.locator("p").first();
+  expect((await line.boundingBox())!.y - (await editor.boundingBox())!.y).toBeLessThan(4);
+  await page.getByLabel("Note title", { exact: true }).fill("Fresh note");
+  await page.keyboard.press("Enter");
+  await expect(editor).toBeFocused();
+  // The page takes a click anywhere down to the status line.
+  const pane = (await page.locator(".note-editor-body").boundingBox())!;
+  await page.getByLabel("Note title", { exact: true }).click();
+  await page.mouse.click(pane.x + pane.width / 2, pane.y + pane.height - 60);
+  await expect(editor).toBeFocused();
 });

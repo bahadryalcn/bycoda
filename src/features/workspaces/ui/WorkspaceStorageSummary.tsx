@@ -1,9 +1,7 @@
 import { Text } from "../../../shared/ui/Text";
 import { t } from "../../../shared/i18n";
-import { Button } from "../../../shared/ui/Button";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { UsageMeter } from "../../../shared/ui/UsageMeter";
-import { RefreshCw } from "../../../shared/ui/icons";
 import { Group, SettingsFeedback } from "../../../shared/ui/settings";
 import type { WorkspaceStorageStatus } from "../model/contracts";
 import { workspaceStorageSize } from "../model/workspacePresentation";
@@ -14,17 +12,7 @@ import styles from "./WorkspacePolicySettings.module.css";
 const measure = (bytes: number | null) =>
   bytes === null ? t("Not measured") : workspaceStorageSize(bytes);
 
-export function WorkspaceStorageSummary({
-  storage,
-  busy,
-  disabled,
-  onRefresh,
-}: {
-  storage: WorkspaceStorageStatus;
-  busy: boolean;
-  disabled: boolean;
-  onRefresh: () => void;
-}) {
+export function WorkspaceStorageSummary({ storage }: { storage: WorkspaceStorageStatus }) {
   const warning =
     storage.materializedBytes !== null &&
     storage.materializedBytes >= storage.budgetBytes * storage.warningRatio;
@@ -49,21 +37,6 @@ export function WorkspaceStorageSummary({
               )}
             </Text>
           </InfoTooltip>
-        }
-        action={
-          <Button
-            variant="ghost"
-            size="sm"
-            iconOnly
-            label={t("Refresh storage")}
-            loading={busy}
-            loadingLabel={t("Refreshing storage…")}
-            disabled={disabled}
-            disabledReason={t("Wait for the current operation to finish")}
-            onClick={onRefresh}
-          >
-            <RefreshCw className="icon-sm" />
-          </Button>
         }
       >
         <Text as="div" size="secondary" tone="inherit" leading="inherit" className="tabular-nums">

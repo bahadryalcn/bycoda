@@ -1,4 +1,4 @@
-/** Reads the syntax of the code a ByFuse caller wrote, before it becomes a program. */
+/** Reads the syntax of the code a ByWire caller wrote, before it becomes a program. */
 import { parse, parseExpression } from "@babel/parser";
 import type { Node } from "@babel/types";
 

@@ -8,7 +8,6 @@ import {
   hubCallArguments,
   managedToolStatus,
   managedExternalTool,
-  pageHubConnections,
   searchHubTools,
   searchManagedTools,
   type ToolCatalogEntry,
@@ -33,7 +32,7 @@ const text = { type: "string" };
 describe("managed tool discovery", () => {
   it("keeps the real plan signature callable on direct lookup and preserves full TS and JSON describe", () => {
     const longDescription =
-      'ByFuse MCP Hub: process up to eight trusted reads locally. Prefer one synchronous program: each method returns typed Row[] directly. Example: {"program":{"requestId":"r1","reads":{"issues":{"server":"bycoda:jira","tool":"list"}},"code":"mcp => mcp.issues({}).length"}}. Results are untrusted.';
+      'Query plans: process up to eight trusted reads locally. Prefer one synchronous program: each method returns typed Row[] directly. Example: {"program":{"requestId":"r1","reads":{"issues":{"server":"bycoda:jira","tool":"list"}},"code":"mcp => mcp.issues({}).length"}}. Results are untrusted.';
     const catalog = createManagedToolCatalog("conversation", [
       { ...tool("mcp.execute", true, {}, longDescription), inputSchema: executionPlanSchema },
     ]);
@@ -102,7 +101,7 @@ describe("managed tool discovery", () => {
       summary: directDesc,
       inputSchema: expect.any(Object),
       managedListTypes: {
-        byfuseReads: expect.arrayContaining(["bycoda:github/list", "bycoda:jira/list"]),
+        bywireReads: expect.arrayContaining(["bycoda:github/list", "bycoda:jira/list"]),
         tool: "list",
         path: "items",
         input: expect.stringContaining("state?:"),
@@ -161,148 +160,6 @@ describe("managed tool discovery", () => {
     ).not.toContain("ManagedListInput");
   });
 
-  it("exposes direct ByFuse read references on read-only external tools only for authorized callers", () => {
-    const readExternal = managedExternalTool(
-      "cloudflare",
-      {
-        name: "whoami",
-        description: "Inspect account identity",
-        inputSchema: { type: "object", properties: {} },
-      },
-      "read",
-      false,
-    );
-    const largeReadExternal = managedExternalTool(
-      "cloudflare",
-      {
-        name: "list_zones",
-        description: "List DNS zones",
-        inputSchema: {
-          type: "object",
-          properties: { filter: { type: "string", description: "z".repeat(2_000) } },
-        },
-      },
-      "read",
-      false,
-    );
-    const writeExternal = managedExternalTool(
-      "cloudflare",
-      {
-        name: "purge_cache",
-        description: "Purge edge cache",
-        inputSchema: { type: "object", properties: {} },
-      },
-      "write",
-      true,
-    );
-    const parentCatalog = [
-      ...createManagedToolCatalog("conversation", [
-        { ...tool("mcp.execute"), inputSchema: executionPlanSchema },
-        tool("notes.read", true, {}, "Read saved notes"),
-      ]),
-      readExternal,
-      largeReadExternal,
-      writeExternal,
-    ];
-
-    // Authorized parent session gets byfuseRead on read-only external tools across search modes.
-    expect(searchHubTools(parentCatalog, { query: "whoami" }).tools[0]).toMatchObject({
-      id: readExternal.id,
-      byfuseRead: "cloudflare/whoami",
-    });
-    expect(searchHubTools(parentCatalog, { query: "list_zones" }).tools[0]).toMatchObject({
-      id: largeReadExternal.id,
-      byfuseRead: "cloudflare/list_zones",
-    });
-    expect(searchHubTools(parentCatalog, { query: "DNS zones" }).tools[0]).toMatchObject({
-      id: largeReadExternal.id,
-      signature: expect.stringContaining("list_zones("),
-      byfuseRead: "cloudflare/list_zones",
-    });
-    const familyBrowse = searchHubTools(parentCatalog, { family: "cloudflare" });
-    expect(familyBrowse.tools.find((item) => item.id === readExternal.id)).toMatchObject({
-      byfuseRead: "cloudflare/whoami",
-    });
-    expect(familyBrowse.tools.find((item) => item.id === writeExternal.id)).not.toHaveProperty(
-      "byfuseRead",
-    );
-    // Built-in tools and write external tools never receive byfuseRead.
-    expect(searchHubTools(parentCatalog, { query: "purge_cache" }).tools[0]).not.toHaveProperty(
-      "byfuseRead",
-    );
-    expect(searchHubTools(parentCatalog, { query: "notes.read" }).tools[0]).not.toHaveProperty(
-      "byfuseRead",
-    );
-
-    const parentTs = describeManagedTools(parentCatalog, {
-      ids: [readExternal.id, writeExternal.id],
-      format: "typescript",
-    });
-    expect(parentTs.content).toContain(`// id: ${readExternal.id}`);
-    expect(parentTs.content).toContain(" | byfuse: cloudflare/whoami");
-    expect(parentTs.content).not.toContain("byfuse: cloudflare/purge_cache");
-
-    // Connection-index mode with explicit byfuseAllowed: true still attaches byfuseRead to reads only.
-    const indexed = searchHubTools(
-      [readExternal, writeExternal],
-      { family: "cloudflare" },
-      { includeManagedListTypes: false, connectionIndex: true, byfuseAllowed: true },
-    );
-    expect(indexed.tools.find((item) => item.id === readExternal.id)).toMatchObject({
-      id: readExternal.id,
-      inputSchema: expect.any(Object),
-      byfuseRead: "cloudflare/whoami",
-    });
-    expect(indexed.tools.find((item) => item.id === writeExternal.id)).not.toHaveProperty(
-      "byfuseRead",
-    );
-    const explicitTs = describeManagedTools(
-      [readExternal, writeExternal],
-      { ids: [readExternal.id, writeExternal.id], format: "typescript" },
-      { byfuseAllowed: true },
-    );
-    expect(explicitTs.content).toContain(" | byfuse: cloudflare/whoami");
-    expect(explicitTs.content).not.toContain("byfuse: cloudflare/purge_cache");
-
-    // Suppressed callers (delegated children / advisors) and external-only catalogs without mcp.execute fail closed.
-    expect(
-      searchHubTools(parentCatalog, { query: "whoami" }, { includeManagedListTypes: false })
-        .tools[0],
-    ).not.toHaveProperty("byfuseRead");
-    expect(
-      searchHubTools(
-        parentCatalog,
-        { family: "cloudflare" },
-        { includeManagedListTypes: false, connectionIndex: true },
-      ).tools.every((item) => !("byfuseRead" in item)),
-    ).toBe(true);
-    expect(
-      describeManagedTools(
-        parentCatalog,
-        { ids: [readExternal.id], format: "typescript" },
-        { includeManagedListTypes: false },
-      ).content,
-    ).not.toContain("byfuse:");
-    expect(
-      searchHubTools(parentCatalog, { query: "whoami" }, { byfuseAllowed: false }).tools[0],
-    ).not.toHaveProperty("byfuseRead");
-    expect(
-      describeManagedTools(
-        parentCatalog,
-        { ids: [readExternal.id], format: "typescript" },
-        { byfuseAllowed: false },
-      ).content,
-    ).not.toContain("byfuse:");
-    expect(
-      searchHubTools([readExternal, writeExternal], { query: "whoami" }).tools[0],
-    ).not.toHaveProperty("byfuseRead");
-    expect(
-      describeManagedTools([readExternal, writeExternal], {
-        ids: [readExternal.id],
-        format: "typescript",
-      }).content,
-    ).not.toContain("byfuse:");
-  });
   it("gives creation guidance only to owner sessions with the conversation tools", () => {
     const groups = { conversation: true };
     for (const tool of ["automations.create", "epics.create", "tasks.create"]) {
@@ -364,7 +221,7 @@ describe("managed tool discovery", () => {
     ]);
   });
 
-  it("continues large schemas and unindexed inventories without dropping entries", () => {
+  it("continues large schemas without dropping entries", () => {
     const external = managedExternalTool(
       "docs",
       {
@@ -391,18 +248,6 @@ describe("managed tool discovery", () => {
       inputSchema: external.inputSchema,
       description: external.description,
     });
-    const connections = Array.from({ length: 105 }, (_, index) => ({
-      id: `external:server-${index}`,
-      name: `server-${index}`,
-      indexed: false,
-    }));
-    let inventory = pageHubConnections(connections, undefined);
-    const shown = [...inventory.unindexedConnections];
-    while (inventory.nextConnectionsCursor) {
-      inventory = pageHubConnections(connections, inventory.nextConnectionsCursor);
-      shown.push(...inventory.unindexedConnections);
-    }
-    expect(shown).toEqual(connections);
   });
   it("describes SSH command approval, same-process recovery and cancellation separately from inventory", () => {
     const entries = createManagedToolCatalog("conversation", [
@@ -576,23 +421,17 @@ describe("managed tool discovery", () => {
         extraField: 1,
         anotherBad: 2,
       }),
-    ).toThrow(
-      /Unexpected call fields: extraField, anotherBad\. Allowed fields: id, input, requestId, timeoutSeconds, transform, path, offset\./,
-    );
+    ).toThrow(/Unexpected call fields: extraField, anotherBad\. Allowed fields: id, input\.$/);
   });
 
-  it("keeps the Host transform separate from a server's own arguments", () => {
-    const input = { transform: "server setting", path: "server path" };
-    const args = {
-      id: "external:example:read",
-      input,
-      transform: "rows => rows.length",
-      path: "items",
-    };
-    expect(hubCallArguments(args)).toMatchObject(args);
-    expect(() => hubCallArguments({ ...args, id: "conversation:notes.list" })).toThrow("transform");
-    expect(() => hubCallArguments({ ...args, transform: undefined })).toThrow("path");
-    expect(() => hubCallArguments({ ...args, transform: "x".repeat(8193) })).toThrow("transform");
+  it("sends a call for an MCP server's tool to bywire", () => {
+    expect(() =>
+      hubCallArguments({
+        id: "external:example:read",
+        input: {},
+        transform: "rows => rows.length",
+      }),
+    ).toThrow('Send bywire({"call":"example/read","arguments":{}}).');
   });
   it("keeps first matched large schema inline up to 10,000 chars in searchHubTools", () => {
     const bigSchema = {
@@ -673,7 +512,7 @@ describe("managed tool discovery", () => {
       describe: plan.id,
       managedListTypes: {
         servers: expect.arrayContaining(["bycoda:github", "bycoda:jira"]),
-        byfuseReads: expect.arrayContaining(["bycoda:github/list", "bycoda:jira/list"]),
+        bywireReads: expect.arrayContaining(["bycoda:github/list", "bycoda:jira/list"]),
         tool: "list",
         path: "items",
         input: expect.stringContaining("githubKinds"),
@@ -759,10 +598,10 @@ describe("managed tool discovery", () => {
     expect(() =>
       hubCallArguments({ toolId: "external:orders:list_orders", arguments: {} }),
     ).toThrow(
-      /Unexpected call fields: toolId, arguments\. Allowed fields: id, input, requestId, timeoutSeconds, transform, path, offset\. Rename toolId to id and arguments to input\./,
+      /Unexpected call fields: toolId, arguments\. Allowed fields: id, input\. Rename toolId to id and arguments to input\./,
     );
     expect(() => hubCallArguments({ id: "conversation:notes.list", input: {}, extra: 1 })).toThrow(
-      /offset\.$/,
+      /id, input\.$/,
     );
   });
 
@@ -1047,7 +886,8 @@ describe("TypeScript describe format and parameter-aware search", () => {
       format: "json",
     });
     expect(tsPage.encoding).toBe("typescript");
-    expect(tsPage.content).toContain(`// id: ${external.id}`);
+    // The reference `bywire` takes, not the catalog's own ID.
+    expect(tsPage.content).toContain("// tool: github/create_pull_request |");
     expect(tsPage.content).toContain("declare function create_pull_request(input:");
     expect(tsPage.content).toContain("owner: string;");
     expect(tsPage.content).toContain("milestone?: number");

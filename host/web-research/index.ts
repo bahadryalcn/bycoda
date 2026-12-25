@@ -1,0 +1,51 @@
+export {
+  describeWebResearchConversationTool,
+  isWebResearchConversationTool,
+  WEB_RESEARCH_CONVERSATION_TOOLS,
+  WEB_RESEARCH_READ_ACTIONS,
+  WebResearchOwnerService,
+  WebResearchTools,
+  type WebResearchConversationTool,
+  type WebResearchToolContext,
+  type WebResearchToolResult,
+  type WebResearchToolsPorts,
+} from "./web-research-tools";
+export {
+  AUTH_REFUSAL_TTL_MS,
+  buildProviderSearchRequest,
+  buildSearchPrompt,
+  defaultSearchAuthRefusalCache,
+  normalizeUsableTitle,
+  OPENAI_WEB_SEARCH_ENDPOINT,
+  OPENAI_WEB_SEARCH_MODEL,
+  parseResponsesSearchPayload,
+  resolveSearchCredential,
+  SearchAuthRefusalCache,
+  searchWeb,
+  WEB_SEARCH_DEADLINE_MS,
+  WEB_SEARCH_ORDER,
+  WebSearchProvidersFailedError,
+  XAI_WEB_SEARCH_ENDPOINT,
+  XAI_WEB_SEARCH_MODEL,
+  XAI_WEB_SEARCH_MAX_TURNS,
+  type WebSearchDependencies,
+} from "./search-providers";
+export {
+  normalizeWebReadUrl,
+  pinnedHttpGet,
+  readWebPage,
+  validateWebReadUrl,
+  WEB_READ_DEADLINE_MS,
+  WEB_READ_MAX_BYTES,
+  WEB_READ_MAX_REDIRECTS,
+  type WebReadDependencies,
+  type WebReadLookup,
+  type WebReadPinnedRequest,
+} from "./web-read";
+export { WebResearchToolError, type WebResearchErrorCode } from "./web-research-error";
+export {
+  decodeHttpBody,
+  extractDocumentText,
+  extractHtmlToText,
+  type ExtractedWebPage,
+} from "./html-to-text";

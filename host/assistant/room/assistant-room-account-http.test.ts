@@ -117,7 +117,7 @@ it("discovers only granted accounts and reads the exact account from a projectle
       input: {},
       requestId: "read-observations",
     });
-    expect(observation.error).toContain("active voice generation can be revoked");
+    expect(observation.error).toContain("[voice:ACCOUNT_DATA_NOT_BY_VOICE:none]");
     for (const socialCall of [
       { action: "accounts.list", input: {} },
       { action: "policy.get", accountId, input: { accountId } },
@@ -128,7 +128,7 @@ it("discovers only granted accounts and reads the exact account from a projectle
         requestId: `voice-${socialCall.action}`,
         ...socialCall,
       });
-      expect(deniedVoice.error).toContain("active voice generation can be revoked");
+      expect(deniedVoice.error).toContain("[voice:ACCOUNT_DATA_NOT_BY_VOICE:none]");
       expect(JSON.stringify(deniedVoice)).not.toContain("Allowed");
     }
     const privateObservation = await call("voice.tools.call", {
@@ -139,7 +139,7 @@ it("discovers only granted accounts and reads the exact account from a projectle
       input: {},
       requestId: "read-private-observations",
     });
-    expect(privateObservation.error).toContain("active voice generation can be revoked");
+    expect(privateObservation.error).toContain("[voice:ACCOUNT_DATA_NOT_BY_VOICE:none]");
     model.replies = [
       JSON.stringify({
         type: "tool",
@@ -372,7 +372,7 @@ it("discovers only granted accounts and reads the exact account from a projectle
       input: {},
       requestId: "revoked-observations",
     });
-    expect(revokedObservation.error).toContain("active voice generation can be revoked");
+    expect(revokedObservation.error).toContain("[voice:ACCOUNT_DATA_NOT_BY_VOICE:none]");
     const afterRevoke = await call("assistant.request", {
       op: "threads.messages",
       threadId: thread.id,

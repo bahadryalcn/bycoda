@@ -510,7 +510,8 @@ for (const dpr of [1, 2, 3]) {
       await page.getByRole("button", { name: "Open proof.pdf full screen", exact: true }).click();
       const dialog = page.getByRole("dialog");
       const layer = dialog.locator(".pdf-text-layer");
-      await expect(layer).toContainText("PDF preview verified");
+      // The text layer follows the first raster, which that WebKit can take over 5 s to paint.
+      await expect(layer).toContainText("PDF preview verified", { timeout: 30_000 });
       const metrics = [];
       for (const zoom of [0.25, 5]) {
         const button = dialog.getByRole("button", {

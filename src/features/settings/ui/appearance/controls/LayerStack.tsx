@@ -128,15 +128,17 @@ function LayerRow({
                 {layer.name}
               </Text>
             </span>
-            <Text
-              size="inherit"
-              tone="secondary"
-              leading="inherit"
-              truncate
-              className={`${styles.strength} tabular-nums`}
-            >
-              {layer.strength}
-            </Text>
+            {layer.strength ? (
+              <Text
+                size="inherit"
+                tone="secondary"
+                leading="inherit"
+                truncate
+                className={`${styles.strength} tabular-nums`}
+              >
+                {layer.strength}
+              </Text>
+            ) : null}
           </span>
         </Button>
         <span className={styles.toggle}>

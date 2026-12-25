@@ -39,18 +39,20 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("navigates and selects scenes using radio keys", () => {
+const LIVE_SCENES = LIVE_BACKGROUNDS.filter((scene) => scene !== "none");
+
+it("omits None from the tile strip and navigates scenes using radio keys", () => {
   const onChange = vi.fn();
   act(() =>
-    root.render(
-      createElement(SceneStrip, { value: LIVE_BACKGROUNDS[0]!, onChange, label: "Scenes" }),
-    ),
+    root.render(createElement(SceneStrip, { value: LIVE_SCENES[0]!, onChange, label: "Scenes" })),
   );
   const buttons = host.querySelectorAll<HTMLButtonElement>('[role="radio"]');
+  expect(buttons).toHaveLength(LIVE_SCENES.length);
+  expect([...buttons].some((button) => button.getAttribute("aria-label") === "None")).toBe(false);
   act(() =>
     buttons[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })),
   );
-  expect(onChange).toHaveBeenCalledWith(LIVE_BACKGROUNDS[1]);
+  expect(onChange).toHaveBeenCalledWith(LIVE_SCENES[1]);
   expect(document.activeElement).toBe(buttons[1]);
 });
 
@@ -59,7 +61,7 @@ it("never plays a preview when decorative motion is disabled", () => {
   act(() =>
     root.render(
       createElement(SceneStrip, {
-        value: LIVE_BACKGROUNDS[0]!,
+        value: LIVE_SCENES[0]!,
         onChange: vi.fn(),
         label: "Scenes",
       }),
@@ -74,7 +76,7 @@ it("stops a focused preview after a few seconds", () => {
   act(() =>
     root.render(
       createElement(SceneStrip, {
-        value: LIVE_BACKGROUNDS[0]!,
+        value: LIVE_SCENES[0]!,
         onChange: vi.fn(),
         label: "Scenes",
       }),
@@ -100,5 +102,6 @@ it("renders static thumbnails for unselected live scenes without mounting live c
   act(() => vi.advanceTimersByTime(500));
   const images = host.querySelectorAll<HTMLImageElement>("img");
   expect(images.length).toBeGreaterThan(1);
+  expect(host.querySelector('[role="radio"][aria-checked="true"]')).toBeNull();
   expect(host.querySelector("[data-still]")).toBeNull();
 });

@@ -10,6 +10,9 @@ import { AssistantRepository } from "../assistant/repository";
 import type { HostStore } from "../store";
 import { registerRoomAutomationExecutor, type RoomAutomationPorts } from "../work/projectless";
 import { readRoomWeb } from "./room-web";
+import { isAssistantServiceAction } from "../conversation/conversation-tools";
+import { namedByOwner, outboundAddresses } from "../../src/shared/model/outboundAddresses";
+import { AddressReviewError, voiceToolFailure } from "../voice/voice-tool-error";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import type { RoomAutomationSources, RoomAutomationTools } from "./room-tools";
 import { roomManagementInput } from "../assistant/management/assistant-management-dispatch";
@@ -180,7 +183,23 @@ export function roomAutomationPorts(
               sources,
               outcome: { status: "succeeded" },
             };
-          if (result.kind === "web") {
+          // An address the owner did not name could carry private data out, so web.read asks first.
+          const ownerAddress =
+            result.kind === "web" &&
+            outboundAddresses({ action: "web.read", input: { url: result.url } }).every((item) =>
+              namedByOwner(item, [prompt]),
+            );
+          if (result.kind === "web" && !tools && !ownerAddress) {
+            transcript.push(
+              JSON.stringify({
+                source: "web",
+                url: result.url,
+                error: "Only addresses in the owner's instruction can be read.",
+              }),
+            );
+            continue;
+          }
+          if (result.kind === "web" && ownerAddress) {
             try {
               const page = await readRoomWeb(result.url, current, controller.signal);
               await assert(current);
@@ -199,6 +218,7 @@ export function roomAutomationPorts(
           }
           if (
             result.kind === "tool" ||
+            result.kind === "web" ||
             (tools && (result.source !== "automations" || result.projectId))
           ) {
             if (!tools) throw new Error("Room tool dispatcher unavailable.");
@@ -213,16 +233,23 @@ export function roomAutomationPorts(
               continue;
             }
             sources ??= await tools.capture(threadId, occurrence, current, workId);
+            sources.ownerText = prompt;
             await assert(current);
             const operation =
               result.kind === "tool"
                 ? result
-                : {
-                    family: "conversation" as const,
-                    action: `${result.source}.list`,
-                    projectId: result.projectId,
-                    input: {},
-                  };
+                : result.kind === "web"
+                  ? {
+                      family: "conversation" as const,
+                      action: "web.read",
+                      input: { url: result.url },
+                    }
+                  : {
+                      family: "conversation" as const,
+                      action: `${result.source}.list`,
+                      projectId: result.projectId,
+                      input: {},
+                    };
             const requestId = randomUUID();
             const call = {
               ...operation,
@@ -243,6 +270,20 @@ export function roomAutomationPorts(
             try {
               value = await tools.call(call, sources, current, controller.signal);
             } catch (error) {
+              const refusal =
+                (call.family === "conversation" && isAssistantServiceAction(call.action)) ||
+                error instanceof AddressReviewError
+                  ? voiceToolFailure(error, roomOperationReadOnly(call), call.action)
+                  : undefined;
+              if (refusal) {
+                // Declined or not possible: nothing happened, so the run can report it and go on.
+                physicalSafe = true;
+                await assert(current);
+                transcript.push(
+                  JSON.stringify({ action: call.action, status: "refused", ...refusal }),
+                );
+                continue;
+              }
               if (
                 error instanceof RoomToolRetiredError ||
                 roomOperationReadOnly(call) ||

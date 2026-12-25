@@ -33,7 +33,7 @@ import {
 import { CheckEvidence } from "./CheckEvidence";
 import { selectedChecksStillFailed } from "./prCheckSelection";
 import { openUrlSafely } from "../../../shared/lib/openUrlSafely";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   CheckCircle,
@@ -100,7 +100,7 @@ function checkMark(state: GithubPrCheckState): Mark {
     case "approval":
       return { Icon: Clock, tone: "warning" };
     case "cancel":
-      return { Icon: Minus, tone: "neutral" };
+      return { Icon: Minus, tone: "warning" };
     case "unknown":
       return { Icon: CircleHelp, tone: "neutral" };
     case "skipping":
@@ -157,6 +157,7 @@ function PrCheckRow({
   repairItem,
   revealToken,
   statusColumn,
+  fixColumn,
 }: {
   check: GithubPrCheck;
   provider?: GithubPrChecksView["provider"];
@@ -175,6 +176,8 @@ function PrCheckRow({
   revealToken?: number;
   /** A status cell only while a repair runs: otherwise the group and headline already name the state. */
   statusColumn?: boolean;
+  /** Another row offers a fix, so rows without one hold its space. */
+  fixColumn?: boolean;
 }) {
   const t = useT();
   const { formatNumber } = useFormat();
@@ -306,7 +309,9 @@ function PrCheckRow({
         className={`flex min-w-0 flex-col ${
           statusColumn
             ? "w-[clamp(6rem,calc(100cqw-21rem),28rem)] @max-[480px]/checks:w-[clamp(6rem,calc(100cqw-18rem),28rem)]"
-            : "w-[clamp(6rem,calc(100cqw-17.5rem),32rem)] @max-[480px]/checks:w-[clamp(6rem,calc(100cqw-14.5rem),32rem)]"
+            : fixColumn
+              ? "w-[clamp(6rem,calc(100cqw-17.5rem),32rem)] @max-[480px]/checks:w-[clamp(6rem,calc(100cqw-14.5rem),32rem)]"
+              : "w-[clamp(6rem,calc(100cqw-13rem),40rem)] @max-[480px]/checks:w-[clamp(6rem,calc(100cqw-10rem),40rem)]"
         }`}
       >
         <span className="flex min-w-0 items-baseline gap-2.5">
@@ -390,9 +395,9 @@ function PrCheckRow({
     >
       <Sparkles className="icon-sm" strokeWidth={1.5} />
     </Button>
-  ) : (
+  ) : fixColumn ? (
     <span className="size-7 shrink-0" aria-hidden="true" />
-  );
+  ) : null;
   const linkButton = linked ? (
     <Button
       iconOnly
@@ -605,6 +610,7 @@ export function InboxPrChecks({
   repo = "",
   number = 0,
   repair,
+  actions,
 }: {
   view: GithubPrChecksView;
   onRefresh: () => void;
@@ -613,6 +619,8 @@ export function InboxPrChecks({
   /** The pull request number; GitHub check logs are read through it. */
   number?: number;
   repair?: CheckRepair;
+  /** Owner actions on the checks (rerun, approve workflows), beside refresh. */
+  actions?: ReactNode;
 }) {
   const t = useT();
   const { formatNumber } = useFormat();
@@ -747,6 +755,7 @@ export function InboxPrChecks({
               fixAnchor={selection?.anchor}
               provider={view.provider}
               statusColumn={repairGroups.length > 0}
+              fixColumn={Boolean(repair) && failedRows.length > 1}
               cwd={cwd}
               repo={repo}
               number={number}
@@ -772,9 +781,13 @@ export function InboxPrChecks({
           ? t("{p0} check is running", { p0: formatNumber(counts.pending) })
           : t("{p0} checks are running", { p0: formatNumber(counts.pending) })
         : attention
-          ? attention === 1
-            ? t("{p0} check needs attention", { p0: formatNumber(attention) })
-            : t("{p0} checks need attention", { p0: formatNumber(attention) })
+          ? attention === counts.cancel
+            ? attention === 1
+              ? t("{p0} check cancelled", { p0: formatNumber(attention) })
+              : t("{p0} checks cancelled", { p0: formatNumber(attention) })
+            : attention === 1
+              ? t("{p0} check needs attention", { p0: formatNumber(attention) })
+              : t("{p0} checks need attention", { p0: formatNumber(attention) })
           : counts.pass
             ? t("Checks passed")
             : t("No checks reported");
@@ -820,7 +833,8 @@ export function InboxPrChecks({
           ) : null}
           <span className="sr-only">{describeCheckCounts(counts, t, formatNumber)}</span>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-start justify-end gap-2">
+          {actions}
           {repair && failedRows.length > 0 ? (
             <Button
               variant="ghost"

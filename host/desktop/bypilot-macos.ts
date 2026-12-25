@@ -3,18 +3,30 @@ import { cpus, freemem, homedir, loadavg, tmpdir, totalmem } from "node:os";
 import { join, posix } from "node:path";
 import { z } from "zod";
 import { voiceDesktopSignal, withInputPermit } from "./desktop-voice-interruption";
-import { beforeDispatch } from "./desktop-not-delivered";
+import { beforeDispatch, confirmAuthority } from "./desktop-not-delivered";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { withTimeout } from "../../src/shared/lib/withTimeout";
 import { searchByPilotFiles, type ByPilotSearchResult } from "./bypilot-file-search";
 import {
   DESKTOP_POINTER_ACTIONS,
   DESKTOP_SNAP_POSITIONS,
-  DESKTOP_SYSTEM_ACTIONS,
   DESKTOP_WINDOW_ACTIONS,
-  type DesktopSystemAction,
 } from "../../src/shared/model/host-contracts/desktop-control";
 import { writeFileAtomic } from "../storage/atomic-write";
+import { MACOS_DOCUMENT_WRITE } from "./rich-text/macos";
+import { assertWriteInput } from "./rich-text/write";
+import {
+  macosSystemControl,
+  readMacosSystemExtras,
+  type MacosSystemPorts,
+} from "./system/macos-system-controls";
+import {
+  commandRefused,
+  validateSystemInput,
+  type ByPilotSystemInput,
+  type ByPilotSystemResult,
+  type ByPilotSystemStatus,
+} from "./system/system-control";
 import {
   ByPilotAppCache,
   computeSnapBounds,
@@ -89,29 +101,6 @@ export type ByPilotMonitor = {
   workArea: ByPilotBounds;
 };
 
-export type ByPilotSystemInput = {
-  action: DesktopSystemAction;
-  level?: number;
-  muted?: boolean;
-};
-
-export type ByPilotSystemStatus = {
-  volumePercent?: number;
-  muted?: boolean;
-  brightnessPercent?: number;
-  batteryPercent?: number;
-  charging?: boolean;
-  cpuLoadPercent?: number;
-  memoryUsedPercent?: number;
-  memoryTotalBytes?: number;
-  memoryAvailableBytes?: number;
-  monitorsCount?: number;
-};
-
-export type ByPilotSystemResult = ByPilotActionResult & {
-  system?: ByPilotSystemStatus;
-};
-
 export type VisionBoundingBox = {
   origin: { x: number; y: number };
   size: { width: number; height: number };
@@ -138,7 +127,7 @@ export type ByPilotMacosStatFn = (path: string) => Promise<ByPilotMacosStatResul
 export type ByPilotMacosExec = (
   file: string,
   args: string[],
-  options?: { env?: NodeJS.ProcessEnv; timeoutMs?: number },
+  options?: { env?: NodeJS.ProcessEnv; timeoutMs?: number; signal?: AbortSignal },
 ) => Promise<{ stdout: string; stderr?: string }>;
 
 export type ByPilotMacosOptions = {
@@ -156,7 +145,6 @@ const SCROLL_DIRECTIONS = new Set<ByPilotScrollDirection>(["up", "down", "left",
 const WINDOW_ACTION_SET = new Set<string>(DESKTOP_WINDOW_ACTIONS);
 const SNAP_POSITION_SET = new Set<string>(DESKTOP_SNAP_POSITIONS);
 const POINTER_ACTION_SET = new Set<string>(DESKTOP_POINTER_ACTIONS);
-const SYSTEM_ACTION_SET = new Set<string>(DESKTOP_SYSTEM_ACTIONS);
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const MDFIND_TIMEOUT_MS = 2_500;
@@ -168,8 +156,6 @@ const DEFAULT_APP_LIMIT = 50;
 const MAX_APP_LIMIT = 200;
 const DEFAULT_FILE_LIMIT = 30;
 const MAX_FILE_LIMIT = 100;
-const BRIGHTNESS_UNSUPPORTED_MESSAGE =
-  "Programmatic display brightness requires a supported built-in display utility on macOS.";
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -397,7 +383,7 @@ export function parsePngDimensions(bytes: Buffer): { width: number; height: numb
 export async function validateMacOpenTarget(
   target: string,
   statPath: ByPilotStatFn = stat,
-): Promise<{ kind: "url" | "path"; target: string }> {
+): Promise<{ kind: "url" | "app" | "path"; target: string }> {
   const validated = await validateOpenTarget(target, statPath, "darwin");
   if (validated.kind === "path") {
     const real = await realpath(validated.target).catch(() => validated.target);
@@ -572,6 +558,9 @@ function validatePointerInput(
       const pressSpec = resolveMacPressSpec(parsedKeys);
       return { ...input, parsedKeys, pressSpec };
     }
+    case "write":
+      assertWriteInput(input);
+      return input;
   }
 }
 
@@ -1324,6 +1313,7 @@ function modifierFlagsFromList(modifiers) {
   return flags;
 }
 
+${MACOS_DOCUMENT_WRITE}
 function handlePointerAction(payload) {
   inputPermit = payload.inputPermit;
   if (isScreenLocked()) {
@@ -1331,6 +1321,7 @@ function handlePointerAction(payload) {
   }
   if (inputStopped()) return interruptedInput(false);
   var input = payload.input;
+  if (input.action === "write") return writeDocument(input);
   var rect = null;
   var targetPid = 0;
   var clicks = ["click", "double-click", "right-click", "middle-click"].indexOf(input.action) >= 0;
@@ -1795,19 +1786,6 @@ function validateOcrInput(
   return { ...input, scope };
 }
 
-function validateSystemInput(input: ByPilotSystemInput): ByPilotSystemInput {
-  if (!SYSTEM_ACTION_SET.has(input.action)) {
-    throw new Error(`Unsupported system action: ${String(input.action)}`);
-  }
-  if (input.action === "set-volume" || input.action === "set-brightness") {
-    assertIntRange(input.level, "level", 0, 100);
-  }
-  if (input.action === "set-mute" && typeof input.muted !== "boolean") {
-    throw new Error("set-mute action requires a boolean muted value.");
-  }
-  return input;
-}
-
 const defaultReadDir: ByPilotMacosReadDirFn = async (dirPath) => {
   const entries = await readdir(dirPath, { withFileTypes: true });
   return entries.map((entry) => ({
@@ -1833,6 +1811,7 @@ const defaultExec: ByPilotMacosExec = async (file, args, options) => {
     encoding: "utf8",
     shell: false,
     timeout: options?.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    signal: options?.signal,
     maxBuffer: MAX_EXEC_BUFFER_BYTES,
     env: options?.env,
   });
@@ -1965,11 +1944,22 @@ export class ByPilotMacosWorker {
       validateMacOpenTarget(input.target, this.statPath),
     );
     this.assertSupportedPlatform();
-    await beforeDispatch(() => authority?.signal?.throwIfAborted());
+    await confirmAuthority(authority);
     try {
-      await this.runCommand("/usr/bin/open", ["--", validated.target]);
+      const { signal } = authority ?? {};
+      await this.runCommand(
+        "/usr/bin/open",
+        ["--", validated.target],
+        undefined,
+        undefined,
+        signal,
+      );
+      // The app decides what to do with its link; only the hand-off is known.
+      if (validated.kind === "app")
+        return { ok: true, verified: false, delivery: "delivered_unverified" };
       return { ok: true, verified: true, delivery: "delivered_verified" };
     } catch (error) {
+      if (!commandRefused(error)) throw error;
       return {
         ok: false,
         verified: false,
@@ -2225,20 +2215,18 @@ export class ByPilotMacosWorker {
     this.assertSupportedPlatform();
     await beforeDispatch(() => authority?.signal?.throwIfAborted());
 
-    if (validated.action === "set-brightness") {
-      return {
-        ok: false,
-        verified: false,
-        delivery: "not_delivered",
-        code: "brightness_unsupported",
-        message: BRIGHTNESS_UNSUPPORTED_MESSAGE,
-      };
-    }
-
+    const run = (file: string, args: string[]) =>
+      this.runCommand(file, args, undefined, undefined, authority?.signal);
+    const ports: MacosSystemPorts = {
+      run,
+      jxa: (payload, script) => this.runJxa(payload, script),
+      confirm: () => confirmAuthority(authority),
+    };
     if (validated.action === "set-volume") {
       const level = validated.level as number;
+      await confirmAuthority(authority);
       try {
-        await this.runCommand("/usr/bin/osascript", ["-e", `set volume output volume ${level}`]);
+        await run("/usr/bin/osascript", ["-e", `set volume output volume ${level}`]);
         return {
           ok: true,
           verified: true,
@@ -2246,6 +2234,7 @@ export class ByPilotMacosWorker {
           system: { volumePercent: level },
         };
       } catch (error) {
+        if (!commandRefused(error)) throw error;
         return {
           ok: false,
           verified: false,
@@ -2259,8 +2248,9 @@ export class ByPilotMacosWorker {
     if (validated.action === "set-mute") {
       const muted = Boolean(validated.muted);
       const script = muted ? "set volume with output muted" : "set volume without output muted";
+      await confirmAuthority(authority);
       try {
-        await this.runCommand("/usr/bin/osascript", ["-e", script]);
+        await run("/usr/bin/osascript", ["-e", script]);
         return {
           ok: true,
           verified: true,
@@ -2268,6 +2258,7 @@ export class ByPilotMacosWorker {
           system: { muted },
         };
       } catch (error) {
+        if (!commandRefused(error)) throw error;
         return {
           ok: false,
           verified: false,
@@ -2278,8 +2269,17 @@ export class ByPilotMacosWorker {
       }
     }
 
-    // action === "status"
-    const status: ByPilotSystemStatus = {};
+    if (validated.action !== "status")
+      return withInputPermit(
+        (inputPermit) =>
+          macosSystemControl(validated, {
+            ...ports,
+            jxa: (payload, script) => this.runJxa({ ...(payload as object), inputPermit }, script),
+          }),
+        authority?.signal,
+      );
+
+    const status: ByPilotSystemStatus = await readMacosSystemExtras(ports);
 
     try {
       const { stdout } = await this.runCommand("/usr/bin/osascript", ["-e", "get volume settings"]);
@@ -2349,11 +2349,12 @@ export class ByPilotMacosWorker {
     args: string[],
     env?: NodeJS.ProcessEnv,
     timeoutMs?: number,
+    signal?: AbortSignal,
   ): Promise<{ stdout: string; stderr?: string }> {
     this.assertSupportedPlatform();
     voiceDesktopSignal()?.throwIfAborted();
     const runner = this.customExec ?? defaultExec;
-    return runner(file, args, { env, timeoutMs: timeoutMs ?? this.timeoutMs });
+    return runner(file, args, { env, timeoutMs: timeoutMs ?? this.timeoutMs, signal });
   }
 
   private async runJxa(payload: unknown, script: string = MACOS_BYPILOT_JXA): Promise<unknown> {

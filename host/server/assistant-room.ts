@@ -32,6 +32,9 @@ export function roomDisclosureTargets(scopes: { threadId: string; projects: stri
 export function createAssistantRoomRuntime(
   dependencies: Pick<
     ServerBindings,
+    | "connections"
+    | "desktopControl"
+    | "desktopHelper"
     | "engine"
     | "conversationDesktop"
     | "liveStream"
@@ -40,6 +43,7 @@ export function createAssistantRoomRuntime(
     | "social"
     | "assistantPorts"
     | "assistant"
+    | "featureMeta"
     | "visibilityAdmission"
     | "withNativeObservationScope"
     | "nativeObservationGeneration"

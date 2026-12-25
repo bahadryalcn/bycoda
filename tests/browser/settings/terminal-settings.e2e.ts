@@ -96,18 +96,20 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440])) {
       exact: true,
     });
     const bash = installed.locator(".terminal-shell-item").filter({ hasText: "Git Bash" });
-    // The effective shell carries a visible "Default" status instead of an action, and is the
-    // only one that does.
+    // The effective shell carries a visible "Default" status, and only the host select changes it.
     await expect(bash.locator('[data-status="done"]')).toHaveText("Default");
     await expect(bash.locator('[data-status="done"]')).toBeVisible();
-    await expect(bash.getByRole("button", { name: "Set as default" })).toHaveCount(0);
+    await expect(installed.getByRole("button", { name: "Set as default" })).toHaveCount(0);
     await expect(installed.locator('[data-status="done"]')).toHaveCount(1);
-    await installed
-      .locator(".terminal-shell-item")
-      .filter({ hasText: "Command Prompt" })
-      .getByRole("button", { name: "Set as default" })
-      .click();
+    await local.click();
+    await page.getByRole("option", { name: /Command Prompt/ }).click();
     await expect(local).toContainText("Command Prompt");
+    await expect(
+      installed
+        .locator(".terminal-shell-item")
+        .filter({ hasText: "Command Prompt" })
+        .locator('[data-status="done"]'),
+    ).toHaveText("Default");
     await terminal.getByRole("button", { name: "Look again", exact: true }).click();
     await expect(local).toBeEnabled();
     expect(await page.evaluate(() => Number(sessionStorage.getItem("fixture-shell-scans")))).toBe(

@@ -12,7 +12,7 @@ beforeEach(() => localStorage.clear());
 it("validates stored values and saves", () => {
   const key = "bycoda.toolPreferences.browserViewport.v1";
   localStorage.setItem(key, "broken");
-  expect(toolPreferences.browserViewport.load()).toBe("desktop");
+  expect(toolPreferences.browserViewport.load()).toBe("fit");
   localStorage.setItem(key, JSON.stringify("invalid"));
   expect(browserDefaultViewport()).toEqual({ width: 1280, height: 720 });
   expect(() => toolPreferences.browserViewport.save("invalid" as never)).toThrow();

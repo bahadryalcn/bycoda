@@ -574,6 +574,12 @@ fn rpc_timeout(method: &str, params: &Value) -> std::time::Duration {
         // Going live or stopping waits on every Social account; the contract allows 120 s.
         "liveStream.live.start" | "liveStream.live.stop" => std::time::Duration::from_secs(125),
         "liveStream.obsSetup" => std::time::Duration::from_secs(65),
+        // Connecting or testing an account waits on the owner's mail, calendar or home server;
+        // the contract allows 60 s.
+        "personal.accounts" | "smartHome.status" | "smartHome.save" | "smartHome.test"
+        | "smartHome.remove" | "smartHome.everyday" | "webResearch.status" => {
+            std::time::Duration::from_secs(65)
+        }
         // A reviewed page can publish 500 files, including Windows permission-preserving replacements.
         "workspace.run"
             if params.get("command").and_then(Value::as_str) == Some("replace_project") =>
@@ -586,10 +592,10 @@ fn rpc_timeout(method: &str, params: &Value) -> std::time::Duration {
         {
             std::time::Duration::from_secs(150)
         }
-        // A thread send waits for the assistant's reply; its contract allows 150 s so the
-        // phone's own 120 s wait decides. Keep the durable request identity past that deadline.
+        // A thread send waits for the assistant's reply, which can wait up to 240 s for the
+        // owner's approval. Keep the durable request identity past that deadline.
         "assistant.request" if params.get("op").and_then(Value::as_str) == Some("threads.send") => {
-            std::time::Duration::from_secs(160)
+            std::time::Duration::from_secs(250)
         }
         // Synchronous commands such as `regenerateTitle` wait for a 45 s provider reply plus
         // startup/commit; outlast the 90 s contract deadline over HTTP fallback too.

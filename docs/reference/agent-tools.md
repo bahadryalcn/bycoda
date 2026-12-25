@@ -7,14 +7,18 @@ permissions and target identity. Metadata never grants authority.
 ## Discovery
 
 HTTP and stdio publish `conversation_tools_search`, `conversation_tools_describe`
-and `conversation_tools_call`. Search ranks exact IDs, action names and text
-matches across the caller's built-in groups and indexed external MCP tools.
+and `conversation_tools_call` for bycoda's own tools, and `bywire` for MCP servers.
+Every session that may call MCP servers has `bywire`, also a delegated one. No other
+tool reaches them: an MCP server's ID in one of the three tools returns an error with
+the `bywire` call to send. When a general search also fits MCP servers, its reply has
+`bywire` with up to four tools to `call` or servers to `describe`.
+Search ranks exact IDs, action names and text matches across the caller's built-in groups.
 Use English intent terms regardless of the conversation language. Keep exact
 identifiers unchanged. An empty search returns the caller's `families` grouped
 by scope. An explicit `limit` still pages through individual tools. A zero-hit
 query includes the directory to help refine the search. Family pages contain
 action IDs, short summaries and effects. Resolve the chosen ID to inspect inputs.
-Exact Hub lookups include complete schemas within the page budget, except for
+Exact lookups include complete schemas within the page budget, except for
 large MCP plans, which return a compact TypeScript signature.
 An exact `mcp.execute` lookup keeps incidental matches on the next page even
 when the client requests 25 results. Eligible project sessions also receive
@@ -24,18 +28,18 @@ Use it directly when sufficient, or describe the ID for all constraints.
 Keyword searches inline the leading match's small schema and keep ordinary
 alternatives compact. Larger contracts get a
 TypeScript signature and a describe ID. Use describe for the full contract.
-Unindexed connections have their own cursor and can be indexed by
-describing the connection ID. Search reads cache metadata and starts no servers.
+Search reads cache metadata and starts no servers.
 Describe accepts up to four tool IDs. Use `{"ids":["conversation:mcp.execute"],"format":"typescript"}`
-for a short signature with call requirements. The Hub also recovers a misplaced
+for a short signature with call requirements. Describe also recovers a misplaced
 singular `id` for a `conversation:` tool with this compact format unless JSON is
-explicitly requested. Connection indexing always requires `ids`.
+explicitly requested.
 With the default `ids` format, append the ordered JSON `content` chunks
 until `nextCursor` is null before parsing. Cursors bind to the catalog revision.
-Call takes `{ id, input }`. For an external write, including a tool without
-trusted read annotations, supply a stable `requestId` alongside `id` and `input`.
-Use a new ID for each distinct operation. An ID inside `input` belongs to the
-external tool and cannot identify the Hub call. External reads may omit the ID.
+Call takes `{ id, input }`. For a write through `bywire`, including a tool without
+trusted read annotations, a stable `requestId` beside `call` makes a retry safe.
+Use a new ID for each distinct operation. An ID inside `arguments` belongs to the
+server's tool and cannot identify the call. Without an ID the Host refuses the same
+write again within 30 seconds or while the outcome of the first one is unknown.
 Workflow writes use each step's `write.requestId`. A direct call with the same
 ID, tool, arguments and session can recover an in-memory result after authorization.
 Workflows have 240 seconds of active execution. Owner prompts pause that budget.
@@ -77,11 +81,10 @@ object keys sorted. To intentionally repeat an action immediately, provide a
 new operation ID. Check remote state before retrying. A JSON-RPC message ID
 alone does not identify an operation across connections.
 
-## ByFuse MCP Hub execution plans
+## ByWire queries
 
-Eligible parent project sessions also advertise `byfuse` over HTTP and the
-stdio proxy. Use a direct tool for a small lookup. Use ByFuse to aggregate,
-filter or combine records before returning them. For example, this counts
+`{"call":"server/tool","arguments":{…}}` runs one tool. Add an operator, or name several
+`reads`, to aggregate, filter or combine records before returning them. For example, this counts
 open GitHub items by kind without generating code.
 
 ```json
@@ -102,7 +105,7 @@ only once. Supply a limit explicitly to page through ranked results.
 Use `rows.length` when `total` is absent. To continue a paged result, repeat
 the query with its `requestId` and set `offset` to the returned `nextOffset`.
 A positive offset implies `cachedOnly: true`. Complete results can omit
-`hasMore: false`. ByFuse keeps per-alias `readRows` for empty or zero-only
+`hasMore: false`. ByWire keeps per-alias `readRows` for empty or zero-only
 program results, empty sources and paged output. Use `mcp.execute` when
 you need these counts on every program result. Empty or zero-only program
 answers with recorded reads retain `transformApplied: true` and
@@ -111,16 +114,16 @@ program output. An upstream service may still impose its own limits.
 A single declarative sort or streaming count can infer an omitted path
 when the output schema has one object array declaring the relevant field
 and the root does not declare that field. Specify the path if ambiguous.
-ByFuse programs also check omitted paths before dispatch. If a property
+ByWire programs also check omitted paths before dispatch. If a property
 is missing on a read's root type and belongs to its only declared array
-of objects, ByFuse retries the type check once with that array selected.
+of objects, ByWire retries the type check once with that array selected.
 Explicit paths stay unchanged. If the reply is a pure list envelope, such as
-`{issues: [...], totalCount}`, ByFuse reads its rows even without an output
+`{issues: [...], totalCount}`, ByWire reads its rows even without an output
 schema. Code that addresses the envelope itself, for example
 `m.issues()[0].totalCount`, keeps the root. Plain `mcp.execute` programs can
 opt in with `program.inferRowPath: true`.
 
-Discovery (`byfuse({})`, `search` and `describe` of a server) lists one entry
+Discovery (`bywire({})`, `search` and `describe` of a server) lists one entry
 per tool: `tool` is the reference to pass on, `input` and `output` are its
 TypeScript types and `write: true` marks a tool that counts as a write.
 `shortened: true` means that describing the tool returns its full types. Many
@@ -133,7 +136,7 @@ the result. A tool without either has unknown fields: read one row with
 `limit: 1`.
 A limited listing returns the rows of a pure list envelope.
 
-The `initialize` instructions of `/mcp/byfuse` list the indexed tools with
+The `initialize` instructions of `/mcp/bywire` list the indexed tools with
 their input and known output types, so a client can query them without a
 discovery call. Output types that are too long appear as field names only. The
 text stays below 2,000 characters, contains no server
@@ -148,7 +151,7 @@ HTTP servers that are not indexed yet and waits at most 1.5 seconds for them.
 If the listing is not ready after 3.5 seconds, the reply leaves it out.
 An unused server that does not answer is tried again after 10 minutes.
 
-`groupBy`, `max`, `min`, `sortBy` and `code` read every page. ByFuse detects
+`groupBy`, `max`, `min`, `sortBy` and `code` read every page. ByWire detects
 the paging style from the declared input and the first reply: `cursor`,
 `start_cursor`, `after`, page tokens, `starting_after`, `page` and `offset`.
 A numbered list ends at its reported total or number of pages. Without either
@@ -222,13 +225,8 @@ the program before reading. For example, `m => m.issues({state:"open"}).length`
 counts a complete list. The shortcut uses the same authorization and
 read-only restrictions as `mcp.execute`.
 
-For trusted external reads in a project session with `mcp.execute`, put
-`transform` beside `input`. The Host runs the TypeScript function locally.
-For example, `path: "items"` and `transform: "rows => rows.filter(r => r.open).length"`
-count open items. Omit `path` for the root. To continue an array result, pass
-the returned `requestId` and `nextOffset` as `offset`, keeping the same input,
-path and transform. Continuations only use cached data. For source pagination
-or joins, describe `conversation:mcp.execute`.
+`conversation:mcp.execute` is the full form behind these queries, with `where`,
+`includeMedia` and explicit source pagination. Describe it when `bywire` lacks an option.
 
 For a read whose arguments depend on earlier results, pass `program` instead of
 `sources` to `conversation:mcp.execute`. Declare every tool before running code.
@@ -298,7 +296,8 @@ are explicitly unsupported until reviewed. Full domain validators remain in forc
 `src/shared/model/bycoda-tool-guidance.ts` owns the common startup rules. Session
 credentials receive them through the runtime. External MCP grants receive guidance
 for their exposed groups during initialization. The startup sentence points at
-Hub search. Tool descriptions and schemas carry the action requirements.
+`conversation_tools_search` and `bywire`. Tool descriptions and schemas carry the
+action requirements.
 
 `runtimeGuidance.ts` fingerprints guidance with provider and account. Adapters
 use their startup system prompt, thread developer instruction or per-prompt system

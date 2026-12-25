@@ -148,9 +148,9 @@
 }
 
 .note-detail-tags {
-  /* Fill the row so chips and the tag input stay on one line. */
-  flex: 1 1 20rem;
-  min-inline-size: 0;
+  /* Beside the project while a chip or two fits there, else on a row of its own. */
+  flex: 1 1 0;
+  min-inline-size: min(100%, 16rem);
 }
 
 /* One strip that scrolls sideways. Each chip keeps its own width (no shrinking into
@@ -183,10 +183,6 @@
   .note-detail-actions {
     justify-content: start;
   }
-  .note-detail-tags {
-    flex-basis: 100%;
-    order: 3;
-  }
 }
 
 .note-detail-content > header,
@@ -209,6 +205,11 @@
   align-items: center;
   gap: var(--ui-space-1) var(--ui-space-3);
   min-block-size: var(--ui-control-height-compact, 1.75rem);
+}
+
+/* Every command stays reachable in a narrow pane: the row wraps instead of running off its end. */
+.note-markdown-toolbar {
+  flex-wrap: wrap;
 }
 
 .note-layout {
@@ -261,6 +262,24 @@
   inline-size: min(100%, 46rem);
   margin-inline: auto;
   padding-block: var(--ui-space-5) var(--ui-space-8);
+  padding-inline-start: 0;
+}
+
+/* The block handle sits in the page's own margin, so the text starts on the same edge as the title
+   and tab labels (the header inset plus a control's inset). */
+.note-editor-pane[data-document] .markdown-wysiwyg-frame {
+  padding-inline-start: calc(var(--ui-space-4) + 0.625rem);
+}
+
+/* The page is writable down to its last line: a click below the text puts the caret at its end. */
+.note-pane-content > [data-note-preview],
+.note-pane-content > [data-note-preview] > .markdown-wysiwyg-frame {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.note-pane-content > [data-note-preview] .markdown-wysiwyg {
+  flex: 1;
 }
 
 .note-pane-content > [data-note-editor] {
@@ -305,8 +324,7 @@
 
 /* Intermediate widths (721-900px): the library and the document share the row.
    The library is capped to a share of the workspace (its saved width is kept and
-   applies again when the window grows), the title and actions stay on one row and
-   tags take their own full row so chips do not wrap inside a narrow field. */
+   applies again when the window grows) and the title and actions stay on one row. */
 @container notes-workspace (min-width: 721px) and (max-width: 900px) {
   .note-library-sidebar {
     max-inline-size: max(19rem, 40%);
@@ -316,9 +334,5 @@
   }
   .note-detail-actions {
     flex-wrap: nowrap;
-  }
-  .note-detail-tags {
-    flex-basis: 100%;
-    order: 3;
   }
 }

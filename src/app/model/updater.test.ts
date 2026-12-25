@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  approveHosts: vi.fn(),
   ask: vi.fn(),
   announce: vi.fn(),
   check: vi.fn(),
@@ -23,6 +24,9 @@ vi.mock("../../platform/tauri/platform", () => ({
   },
 }));
 vi.mock("../../platform/tauri/listenWindow", () => ({ listenWindowAsync: mocks.listen }));
+vi.mock("../../features/connections/model/machineUpdates", () => ({
+  approveHostUpdates: mocks.approveHosts,
+}));
 
 vi.mock("@tauri-apps/api/app", () => ({
   getIdentifier: mocks.getIdentifier,
@@ -63,6 +67,7 @@ beforeEach(() => {
   mocks.relaunch.mockResolvedValue(undefined);
   mocks.message.mockResolvedValue(undefined);
   mocks.ask.mockResolvedValue(true);
+  mocks.approveHosts.mockResolvedValue(undefined);
 });
 
 it("does not turn failed build reads into disabled updates or a fake version", async () => {
@@ -114,6 +119,11 @@ describe("installPendingUpdate", () => {
     expect(mocks.downloadAndInstall).toHaveBeenCalledOnce();
     expect(mocks.relaunch).toHaveBeenCalledOnce();
     expect(mocks.relaunch).toHaveBeenCalledWith("request_app_restart");
+    // One approval covers the Hosts too, so it is recorded before the app goes away.
+    expect(mocks.approveHosts).toHaveBeenCalledExactlyOnceWith("0.1.23");
+    expect(mocks.approveHosts.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.relaunch.mock.invocationCallOrder[0],
+    );
   });
 
   it("reports download progress to shared listeners even without a caller callback", async () => {

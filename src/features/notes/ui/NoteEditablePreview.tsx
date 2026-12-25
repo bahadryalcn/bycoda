@@ -10,7 +10,6 @@ import {
   type MouseEvent as ReactMouseEvent,
   type MutableRefObject,
 } from "react";
-import type { EditorView } from "@codemirror/view";
 import { copyMessage } from "../../../platform/tauri/clipboard";
 import { openExternal } from "../../../platform/tauri/openExternal";
 import { useT } from "../../../shared/i18n";
@@ -47,6 +46,7 @@ import {
   Italic,
   ListBullet,
   ListNumbered,
+  MessageSquarePlus,
   Minus,
   Plus,
   Strikethrough,
@@ -56,12 +56,25 @@ import {
   parseLocalSessionLink,
   useLocalSessionReferenceNavigation,
 } from "../../sessions/public/localSessionReferences";
+import type { MarkdownCommand } from "../markdownCommands";
+import { noteSelectionAnchor } from "../model/noteSelectionAnchor";
 
 type SelectionPopupState = {
   rect: DOMRect;
+  side: "top" | "bottom";
   text: string;
   format: SelectionFormatState;
 };
+
+/** What the toolbar and image insertion need from the mounted document editor. */
+export type NoteDocumentHandle = {
+  focus: () => void;
+  /** Runs a toolbar command at the caret. `link` has no document form and does nothing. */
+  run: (command: MarkdownCommand) => void;
+  /** Markdown offset after the block with the caret; null when there is no caret or no exact match. */
+  insertionOffset: () => number | null;
+};
+export type NoteDocumentRef = { current: NoteDocumentHandle | null };
 
 type CursorHandleState = {
   top: number;
@@ -88,10 +101,11 @@ const EMPTY_FORMAT: SelectionFormatState = {
  */
 export function NoteEditablePreview({
   value,
-  viewRef,
-  rangeRef,
+  documentRef,
+  autoFocus = false,
   onChange,
   onSave,
+  onAddToChat,
   onPasteImages,
   onEditingChange,
   onFocus,
@@ -104,10 +118,12 @@ export function NoteEditablePreview({
 }: {
   value: string;
   cwd?: string;
-  viewRef: MutableRefObject<EditorView | null>;
-  rangeRef: MutableRefObject<{ from: number; to: number } | null>;
+  documentRef?: MutableRefObject<NoteDocumentHandle | null>;
+  autoFocus?: boolean;
   onChange: (value: string) => void;
   onSave: () => void;
+  /** Adds "Add to chat" to the selection toolbar. */
+  onAddToChat?: (text: string) => void;
   onPasteImages?: (files: File[]) => void;
   onEditingChange: (editing: boolean) => void;
   onFocus: () => void;
@@ -129,6 +145,7 @@ export function NoteEditablePreview({
   const lastSyncedRef = useRef<string | null>(null);
   const composingRef = useRef(false);
   const closedRef = useRef(false);
+  const pointerSelecting = useRef(false);
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
   const valueRef = useRef(value);
@@ -154,13 +171,12 @@ export function NoteEditablePreview({
 
   const [editing, setEditing] = useState(false);
   const [selectionPopup, setSelectionPopup] = useState<SelectionPopupState | null>(null);
-  const [copiedSelection, setCopiedSelection] = useState(false);
+  const [copiedText, setCopiedText] = useState<string | null>(null);
   const [cursorHandle, setCursorHandle] = useState<CursorHandleState | null>(null);
   const [blockMenuOpen, setBlockMenuOpen] = useState(false);
   const [isEmpty, setIsEmpty] = useState(() => value.trim().length === 0);
 
   const writingCanvas = writeOnBlank && isEmpty;
-  rangeRef.current = null;
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- syncs external Markdown note value into the contentEditable DOM without clobbering local edits
   useLayoutEffect(() => {
@@ -211,15 +227,19 @@ export function NoteEditablePreview({
     };
   }, [inputObserver]);
 
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- resets shared editor refs and editing state on unmount
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- resets the owner's editing state on unmount
   useEffect(
     () => () => {
-      viewRef.current = null;
-      rangeRef.current = null;
       callbacksRef.current.onEditingChange(false);
     },
-    [viewRef, rangeRef],
+    [],
   );
+
+  const initialFocus = useRef(autoFocus && !readOnly);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- puts the caret in a new blank note once, when its editor mounts
+  useEffect(() => {
+    if (initialFocus.current) editorRef.current?.focus();
+  }, []);
 
   const emitDomChanges = useCallback(() => {
     const editor = editorRef.current;
@@ -279,9 +299,9 @@ export function NoteEditablePreview({
     }
 
     const selectedText = selection.toString();
-    if (selection.isCollapsed || selectedText.trim().length === 0) {
+    // While the pointer is still dragging, the toolbar would open under it and follow every move.
+    if (pointerSelecting.current || selection.isCollapsed || selectedText.trim().length === 0) {
       setSelectionPopup(null);
-      setCopiedSelection(false);
       return;
     }
 
@@ -291,8 +311,17 @@ export function NoteEditablePreview({
       return;
     }
 
-    setSelectionPopup({
+    const pane = editor.closest(".note-pane-scroll")?.getBoundingClientRect();
+    const anchor = noteSelectionAnchor(
       rect,
+      pane ?? new DOMRect(0, 0, window.innerWidth, window.innerHeight),
+    );
+    if (!anchor) {
+      setSelectionPopup(null);
+      return;
+    }
+    setSelectionPopup({
+      ...anchor,
       text: selectedText,
       format: readSelectionFormatState(editor),
     });
@@ -307,8 +336,19 @@ export function NoteEditablePreview({
       return;
     }
     const onSelectionChange = () => refreshSelectionAndCursor();
+    const onPointerEnd = () => {
+      if (!pointerSelecting.current) return;
+      pointerSelecting.current = false;
+      refreshSelectionAndCursor();
+    };
     document.addEventListener("selectionchange", onSelectionChange);
-    return () => document.removeEventListener("selectionchange", onSelectionChange);
+    document.addEventListener("pointerup", onPointerEnd);
+    document.addEventListener("pointercancel", onPointerEnd);
+    return () => {
+      document.removeEventListener("selectionchange", onSelectionChange);
+      document.removeEventListener("pointerup", onPointerEnd);
+      document.removeEventListener("pointercancel", onPointerEnd);
+    };
   }, [readOnly, refreshSelectionAndCursor]);
 
   const showSelectionChrome = selectionPopup !== null || cursorHandle !== null;
@@ -367,6 +407,53 @@ export function NoteEditablePreview({
     },
     [readOnly, cursorHandle, emitDomChanges, refreshSelectionAndCursor],
   );
+
+  const runCommand = (command: MarkdownCommand) => {
+    if (command === "bold" || command === "italic") execInlineCommand(command);
+    else if (command === "strike") execInlineCommand("strikeThrough");
+    else if (command === "bullet") execInlineCommand("insertUnorderedList");
+    else if (command === "numbered") execInlineCommand("insertOrderedList");
+    else if (command === "heading" || command === "quote")
+      runFormatCommand(() => {
+        if (!editorRef.current) return;
+        if (command === "heading") cycleHeading(editorRef.current);
+        else toggleBlockquote(editorRef.current);
+      });
+    else if (command === "checklist") applyBlock("task");
+    else if (command === "rule") applyBlock("hr");
+    else if (command === "code" || command === "table") applyBlock(command);
+  };
+
+  const insertionOffset = () => {
+    const editor = editorRef.current;
+    const anchor = window.getSelection()?.anchorNode ?? null;
+    const block = editor?.contains(anchor) ? getTopLevelBlock(editor, anchor) : null;
+    if (!editor || !block) return null;
+    const before = document.createElement("div");
+    for (const node of editor.childNodes) {
+      before.append(node.cloneNode(true));
+      if (node === block) break;
+    }
+    const markdown = editableDomToMarkdown(before, {
+      lineEnding: valueRef.current.includes("\r\n") ? "\r\n" : "\n",
+      trailingNewline: false,
+    });
+    // Source the editor would write differently has no exact offset; the caller appends instead.
+    return valueRef.current.startsWith(markdown) ? markdown.length : null;
+  };
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- publishes the document commands to the Notes toolbar and image insertion
+  useLayoutEffect(() => {
+    if (!documentRef) return;
+    documentRef.current = {
+      focus: () => editorRef.current?.focus(),
+      run: runCommand,
+      insertionOffset,
+    };
+    return () => {
+      documentRef.current = null;
+    };
+  });
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const editor = editorRef.current;
@@ -545,6 +632,7 @@ export function NoteEditablePreview({
   };
 
   const format = selectionPopup?.format ?? EMPTY_FORMAT;
+  const copiedSelection = selectionPopup !== null && copiedText === selectionPopup.text;
 
   const selectionToolbarItems: FloatingButtonGroupItem[] = [
     {
@@ -554,7 +642,7 @@ export function NoteEditablePreview({
       iconOnly: true,
       pressed: format.bold,
       shortcut: "Mod+B",
-      onSelect: () => execInlineCommand("bold"),
+      onSelect: () => runCommand("bold"),
     },
     {
       id: "italic",
@@ -563,7 +651,7 @@ export function NoteEditablePreview({
       iconOnly: true,
       pressed: format.italic,
       shortcut: "Mod+I",
-      onSelect: () => execInlineCommand("italic"),
+      onSelect: () => runCommand("italic"),
     },
     {
       id: "strike",
@@ -572,7 +660,7 @@ export function NoteEditablePreview({
       iconOnly: true,
       pressed: format.strike,
       shortcut: "Mod+Shift+X",
-      onSelect: () => execInlineCommand("strikeThrough"),
+      onSelect: () => runCommand("strike"),
     },
     {
       id: "code",
@@ -593,10 +681,7 @@ export function NoteEditablePreview({
       icon: <Heading className="icon-sm" />,
       iconOnly: true,
       pressed: format.heading !== null,
-      onSelect: () =>
-        runFormatCommand(() => {
-          if (editorRef.current) cycleHeading(editorRef.current);
-        }),
+      onSelect: () => runCommand("heading"),
     },
     {
       id: "ul",
@@ -604,7 +689,7 @@ export function NoteEditablePreview({
       icon: <ListBullet className="icon-sm" />,
       iconOnly: true,
       pressed: format.ul,
-      onSelect: () => execInlineCommand("insertUnorderedList"),
+      onSelect: () => runCommand("bullet"),
     },
     {
       id: "ol",
@@ -612,7 +697,7 @@ export function NoteEditablePreview({
       icon: <ListNumbered className="icon-sm" />,
       iconOnly: true,
       pressed: format.ol,
-      onSelect: () => execInlineCommand("insertOrderedList"),
+      onSelect: () => runCommand("numbered"),
     },
     {
       id: "quote",
@@ -620,12 +705,24 @@ export function NoteEditablePreview({
       icon: <BlockQuote className="icon-sm" />,
       iconOnly: true,
       pressed: format.blockquote,
-      onSelect: () =>
-        runFormatCommand(() => {
-          if (editorRef.current) toggleBlockquote(editorRef.current);
-        }),
+      onSelect: () => runCommand("quote"),
     },
     { type: "separator", id: "actions" },
+    ...(onAddToChat
+      ? [
+          {
+            id: "add-to-chat",
+            label: t("Add to chat"),
+            icon: <MessageSquarePlus className="icon-sm" />,
+            iconOnly: true,
+            onSelect: () => {
+              if (!selectionPopup) return;
+              onAddToChat(selectionPopup.text);
+              setSelectionPopup(null);
+            },
+          },
+        ]
+      : []),
     {
       id: "copy",
       label: copiedSelection ? t("Copied") : t("Copy"),
@@ -635,7 +732,7 @@ export function NoteEditablePreview({
         const textToCopy = selectionPopup?.text;
         if (!textToCopy) return;
         void copyMessage(textToCopy)
-          .then(() => setCopiedSelection(true))
+          .then(() => setCopiedText(textToCopy))
           .catch(() => {});
       },
     },
@@ -715,6 +812,7 @@ export function NoteEditablePreview({
           aria-readonly={readOnly || undefined}
           aria-label={t("Markdown document editor")}
           data-markdown-wysiwyg=""
+          data-own-selection-actions={readOnly ? undefined : ""}
           data-empty={isEmpty ? "true" : undefined}
           data-placeholder={t("Start writing…")}
           className={`markdown-wysiwyg ${writingCanvas ? "note-writing-area" : ""}`}
@@ -731,6 +829,10 @@ export function NoteEditablePreview({
           }}
           onKeyDown={handleKeyDown}
           onKeyUp={() => refreshSelectionAndCursor()}
+          onPointerDown={() => {
+            pointerSelecting.current = true;
+            setSelectionPopup(null);
+          }}
           onMouseDown={handleMouseDown}
           onMouseUp={() => refreshSelectionAndCursor()}
           onClick={handleClick}
@@ -764,11 +866,10 @@ export function NoteEditablePreview({
       {!readOnly && selectionPopup ? (
         <Popover
           anchor={selectionPopup.rect}
-          side="top"
-          align="center"
-          variant="compact"
+          side={selectionPopup.side}
           onDismiss={(reason) => {
-            if (reason === "escape") window.getSelection()?.removeAllRanges();
+            // Keep the caret where the selection ended, so typing can go on.
+            if (reason === "escape") window.getSelection()?.collapseToEnd();
             setSelectionPopup(null);
           }}
           data-note-selection-toolbar=""

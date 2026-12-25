@@ -1,25 +1,17 @@
-import { Tooltip } from "../../../shared/ui/Tooltip";
+import { TriangleAlert } from "../../../shared/ui/icons";
+import { InfoTooltip } from "../../../shared/ui/InfoPopover";
+import { LiveText } from "../../../shared/ui/LiveText";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { Text } from "../../../shared/ui/Text";
 import * as technicalI18n from "../../../shared/i18n/technical";
 import { useVisibleNow } from "../hooks/useVisibleNow";
 import type { DeviceFrame } from "../types";
 
 const { dateTimeFormat, getLocale, relativeTimeFormat, t, useLocale } = technicalI18n;
 
-/** Full capture date and time for the pill's hint; undefined when the Host sent no real timestamp. */
-function capturedTitle(capturedAt: string | undefined): string | undefined {
-  const at = capturedAt ? Date.parse(capturedAt) : NaN;
-  if (!Number.isFinite(at)) return undefined;
-  try {
-    return dateTimeFormat(getLocale(), { dateStyle: "medium", timeStyle: "medium" }).format(at);
-  } catch {
-    return undefined;
-  }
-}
-
-/** How long a live view may go without a new frame before it reads as refreshing. */
-const LIVE_FRAME_DELAY_MS = 3000;
+/** How long a live view may go without a new still before it reads as refreshing; one can take 6 s. */
+const LIVE_FRAME_DELAY_MS = 10_000;
+/** How long a live view may reconnect before its retained picture reads as not live. */
+const LIVE_RECONNECT_GRACE_MS = 3000;
 
 /** Readable capture time and age for a retained frame; undefined when the Host sent no real timestamp. */
 export function capturedLabel(capturedAt: string, now: number): string | undefined {
@@ -54,10 +46,8 @@ export function capturedLabel(capturedAt: string, now: number): string | undefin
 }
 
 type DeviceFrameStateProps = {
-  /** The retained live frame; the delayed-live check reads its capture time. */
-  frame: DeviceFrame;
-  /** The frame the stage shows, which is the frozen draft frame while marking. */
-  shownFrame: DeviceFrame | undefined;
+  /** The retained live frame; its capture time decides whether the picture is late. */
+  frame: DeviceFrame | undefined;
   live: boolean;
   streaming: boolean;
   /** Whether the panel is on screen; a hidden panel keeps no timer. */
@@ -65,56 +55,56 @@ type DeviceFrameStateProps = {
   annotating: boolean;
   frameStale: boolean;
   captureFailed: boolean;
-  connectionUnavailable: boolean;
+  /** Why the device cannot be controlled or reached; it explains more than the picture's age. */
+  reason?: string;
 };
 
 /**
- * The pill that says the stage is not live and how old the picture is. It owns the clock that
- * ages the label, so the per-second tick re-renders only this leaf and never the device panel.
+ * A corner mark that appears only for a problem: the picture is out of date, or the device cannot
+ * be controlled. The words live in its tooltip and for assistive tech, never over the screen; a
+ * paused or marked picture is the user's own choice and shows nothing. It owns the clock that ages
+ * the tooltip, so the per-second tick re-renders only this leaf and never the device panel.
  */
 export function DeviceFrameState({
   frame,
-  shownFrame,
   live,
   streaming,
   visible,
   annotating,
   frameStale,
   captureFailed,
-  connectionUnavailable,
+  reason,
 }: DeviceFrameStateProps) {
   useLocale();
-  const now = useVisibleNow(visible && !streaming, live ? 1000 : 5000);
-  const liveFrameDelayed =
-    live &&
-    !streaming &&
-    Number.isFinite(Date.parse(frame.capturedAt)) &&
-    now - Date.parse(frame.capturedAt) >= LIVE_FRAME_DELAY_MS;
-  const stateVisible =
-    !live || annotating || frameStale || captureFailed || connectionUnavailable || liveFrameDelayed;
-  if (!stateVisible) return null;
-  const captured = shownFrame ? capturedLabel(shownFrame.capturedAt, now) : undefined;
+  const now = useVisibleNow(visible && !streaming && !!frame, live ? 1000 : 5000);
+  const age = frame ? now - Date.parse(frame.capturedAt) : NaN;
+  // A Host without a real timestamp cannot show how short the gap is, so it is reported at once.
+  const stale = frameStale && !(live && age < LIVE_RECONNECT_GRACE_MS);
+  const picture =
+    !frame || annotating
+      ? undefined
+      : captureFailed || stale
+        ? t("Last frame · Not live")
+        : live && !streaming && age >= LIVE_FRAME_DELAY_MS
+          ? t("Last frame · Refreshing")
+          : undefined;
+  const problem = reason ?? picture;
+  if (!problem) return null;
+  const captured = picture && frame ? capturedLabel(frame.capturedAt, now) : undefined;
   return (
-    <Tooltip label={capturedTitle(shownFrame?.capturedAt)} asChild>
-      <Text
-        truncate
-        size="caption"
-        tone="primary"
-        leading="inherit"
-        {...surfaceAttributes(
-          { variant: "floating", frame: "pane", radius: "pill", elevation: "floating" },
-          "device-panel-frame-state",
-        )}
+    <div
+      {...surfaceAttributes(
+        { variant: "floating", frame: "pane", radius: "pill", elevation: "floating" },
+        "device-panel-frame-state",
+      )}
+    >
+      <InfoTooltip
+        label={problem}
+        icon={<TriangleAlert className="icon-sm" tone="warning" strokeWidth={1.5} aria-hidden />}
       >
-        {annotating
-          ? t("Marking · Frozen frame")
-          : captureFailed || connectionUnavailable || frameStale
-            ? t("Last frame · Not live")
-            : liveFrameDelayed
-              ? t("Last frame · Refreshing")
-              : t("Paused")}
-        {captured ? ` · ${captured}` : ""}
-      </Text>
-    </Tooltip>
+        {captured ? `${problem} · ${captured}` : problem}
+      </InfoTooltip>
+      <LiveText className="sr-only" text={problem} />
+    </div>
   );
 }

@@ -1,0 +1,63 @@
+/* Layout of the Connections rows and their dialogs; shared controls own every other look. */
+.list {
+  display: grid;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+}
+.accounts {
+  display: grid;
+  justify-items: start;
+  gap: var(--ui-space-2);
+  inline-size: 100%;
+}
+.accounts > .list {
+  inline-size: 100%;
+}
+.item {
+  display: grid;
+  gap: var(--ui-space-1);
+  padding-block: var(--ui-space-2);
+  min-inline-size: 0;
+}
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-1) var(--ui-space-2);
+  min-inline-size: 0;
+}
+.identity {
+  display: grid;
+  flex: 1 1 14rem;
+  gap: var(--ui-space-1);
+  min-inline-size: 0;
+}
+.address {
+  display: flex;
+  min-inline-size: 0;
+}
+.facts,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-1) var(--ui-space-2);
+}
+.form {
+  display: grid;
+  gap: var(--ui-space-3);
+  min-inline-size: 0;
+}
+.server {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem;
+  gap: var(--ui-space-2);
+}
+/* Up to a thousand devices: rows off screen skip layout and paint. */
+.device {
+  display: grid;
+  padding-block: var(--ui-space-2);
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 3rem;
+}

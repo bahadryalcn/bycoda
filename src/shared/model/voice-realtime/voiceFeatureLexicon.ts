@@ -1,3 +1,5 @@
+import { serviceSearchAction } from "./voiceServiceSearch";
+
 /** Search vocabulary only; these words never grant permission or select a target.
  * Labels mirror the top-level UI translations in the eight supported locales.
  */
@@ -536,6 +538,29 @@ const groups = (source: Record<string, string[]>): Group[] =>
   Object.entries(source).map(([canonical, words]) => ({ canonical, words: words.map(normalize) }));
 const featureGroups = groups(features);
 const actionGroups = groups(actions);
+
+/** Whole requests only. Never use these aliases to authorize an operation. */
+export function assistantSearchAction(query: string) {
+  const value = normalize(query)
+    .trim()
+    .replace(/[?.!]+$/u, "");
+  if (/^check (?:my )?inbox$/u.test(value)) return "mail.list";
+  if (
+    /^(?:yarin ne var|bugun ne var|what(?:'?s| is) (?:on (?:my )?(?:calendar|schedule) )?(?:today|tomorrow)|tomorrow'?s schedule)$/u.test(
+      value,
+    )
+  )
+    return "calendar.events";
+  if (value === "search online") return "web.search";
+  return serviceSearchAction(value, (word) =>
+    featureGroups.some(
+      ({ canonical, words }) =>
+        canonical !== "search" &&
+        canonical !== "today" &&
+        words.some((alias) => matches(word, alias)),
+    ),
+  );
+}
 
 /** Each query clause is conjunctive, while aliases within one clause are alternatives. */
 export function voiceSearchClauses(

@@ -2,13 +2,12 @@ import { httpMcpArgs, MCP_TOOL_TIMEOUT_SECONDS, mcpMetadata, type McpBridge } fr
 import { invokeProviderCommand } from "./child";
 import {
   BYCODA_HUB_CALL,
-  BYFUSE,
+  BYWIRE,
   BYCODA_HUB_SEARCH,
   BYCODA_HUB_DESCRIBE,
-  byfuseHasPlanOperators,
-  byfuseIndexesConnection,
-  hubIndexesConnection,
-  isByfuseToolName,
+  bywireHasPlanOperators,
+  bywireIndexesConnection,
+  isBywireToolName,
 } from "../../../shared/model/bycoda-tool-guidance";
 import { createBridgeLookup } from "./bridgeLookup";
 import type { ConfigurableBinaryProvider } from "../../../features/providers/model/providerBinaryPaths";
@@ -109,22 +108,25 @@ export function hubPermissionScope(
       ? hostScope({ sessionId, toolName: name })
       : undefined;
   const { group, tool } = identity;
-  if (tool === BYFUSE) {
-    if (byfuseIndexesConnection(value)) return undefined;
+  if (tool === BYWIRE) {
+    if (bywireIndexesConnection(value)) return undefined;
     const record =
       value && typeof value === "object" && !Array.isArray(value)
         ? (value as Record<string, unknown>)
         : undefined;
-    if (
-      (typeof record?.call === "string" && !byfuseHasPlanOperators(record)) ||
-      (typeof record?.resource === "string" && !byfuseHasPlanOperators(record)) ||
-      typeof record?.prompt === "string"
-    )
-      return hostScope({ sessionId, group, toolId: "conversation:mcp.tools.call" });
-    return hostScope({ sessionId, group, toolId: "conversation:mcp.execute" });
+    const single = bywireHasPlanOperators(record)
+      ? undefined
+      : (record?.call ?? record?.resource ?? record?.prompt);
+    return typeof single === "string"
+      ? hostScope({
+          sessionId,
+          group,
+          toolId: "conversation:mcp.tools.call",
+          ...(record?.call === single ? { call: single } : {}),
+        })
+      : hostScope({ sessionId, group, toolId: "conversation:mcp.execute" });
   }
-  if (tool === BYCODA_HUB_SEARCH) return "read";
-  if (tool === BYCODA_HUB_DESCRIBE && !hubIndexesConnection(value)) return "read";
+  if (tool === BYCODA_HUB_SEARCH || tool === BYCODA_HUB_DESCRIBE) return "read";
   if (tool !== BYCODA_HUB_CALL || !value || typeof value !== "object") return undefined;
   const { id } = value as { id?: unknown };
   if (typeof id !== "string") return undefined;
@@ -138,7 +140,7 @@ export function hubServerScope(sessionId: string, server: string): Promise<HubPe
 
 /** Provider-qualified identities for servers installed by the launcher. */
 export function hubToolIdentity(name: string) {
-  if (isByfuseToolName(name)) return { group: "conversation", tool: BYFUSE };
+  if (isBywireToolName(name)) return { group: "conversation", tool: BYWIRE };
   const match = name.match(
     /^(?:mcp__bycoda-(conversation|social|runtime-logs)__|bycoda-(conversation|social|runtime-logs):)(conversation_tools_(?:search|describe|call))$/,
   );

@@ -12,8 +12,8 @@
   overflow: hidden;
   container-type: inline-size;
 }
-/* One PaneHeader row (device picker, refresh); the screen owns the rest of the pane and its
-   controls float on a vertical rail beside it. */
+/* The screen owns the pane: its controls float on a vertical rail beside it and every message
+   floats over it, so nothing ever makes it smaller. Only a pane without a device has a header. */
 .device-panel-choice {
   flex: 0 1 18rem;
   min-inline-size: 0;
@@ -28,7 +28,8 @@
   flex: none;
 }
 .device-panel-stage {
-  --device-rail-clearance: 64px;
+  --device-canvas-inset: 4px;
+  --device-rail-clearance: 48px;
   position: relative;
   flex: 1;
   min-block-size: 0;
@@ -55,16 +56,9 @@
   justify-content: center;
   min-inline-size: 0;
   min-block-size: 0;
-  padding: 16px;
+  padding: var(--device-canvas-inset);
 }
 .device-panel-stage[data-rail] .device-panel-canvas {
-  padding-inline-end: var(--device-rail-clearance);
-}
-/* Fill mode: no device bar, and the screen keeps only a hairline of breathing room. */
-.device-panel[data-device-fill] .device-panel-canvas {
-  padding: 4px;
-}
-.device-panel[data-device-fill] .device-panel-stage[data-rail] .device-panel-canvas {
   padding-inline-end: var(--device-rail-clearance);
 }
 /* Device frame: a solid bezel ring drawn by the screen's own shadow, so the input area and the
@@ -124,13 +118,13 @@
   position: absolute;
   z-index: 2;
   inset-block-start: 50%;
-  inset-inline-end: 10px;
+  inset-inline-end: 4px;
   transform: translateY(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
-  max-block-size: calc(100% - 20px);
+  max-block-size: calc(100% - 8px);
   padding: 6px 4px;
   overflow-y: auto;
 }
@@ -145,14 +139,34 @@
   margin-block-start: 4px;
   padding-block-start: 4px;
 }
+/* A problem mark in the free corner; its words are in the tooltip. */
 .device-panel-frame-state {
   position: absolute;
-  inset-block-start: 10px;
-  inset-inline-start: 50%;
-  transform: translateX(-50%);
-  max-inline-size: calc(100% - 96px);
-  padding: 4px 10px;
-  pointer-events: none;
+  z-index: 1;
+  inset-block-start: 8px;
+  inset-inline-start: 8px;
+  display: flex;
+  padding: 6px;
+}
+/* Errors and notices float over the screen, clear of the rail and the corner mark. */
+.device-panel-overlay {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 8px;
+  inset-inline: 48px var(--device-rail-clearance);
+  display: grid;
+  gap: 8px;
+  inline-size: fit-content;
+  max-inline-size: 32rem;
+  max-block-size: calc(100% - 16px);
+  margin-inline: auto;
+  overflow-y: auto;
+}
+.device-panel-overlay > :not(.device-panel-error) {
+  margin: 8px 12px;
+}
+.device-panel-overlay:empty {
+  display: none;
 }
 .device-panel-mark-tools {
   position: absolute;
@@ -316,12 +330,6 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.device-panel-setup-control {
-  flex: none;
-  padding: 8px 12px;
-  display: grid;
-  gap: 8px;
-}
 @media (pointer: coarse) {
   .device-panel-mark-tools {
     inline-size: max-content;
@@ -330,11 +338,6 @@
     flex-wrap: wrap;
     justify-content: center;
   }
-}
-.device-panel-reason {
-  flex: none;
-  margin: 0;
-  padding: 6px 12px;
 }
 .device-panel-coordinate-pair {
   display: grid;
@@ -367,7 +370,7 @@
 }
 .device-panel-node-layer {
   position: absolute;
-  inset: 16px;
+  inset: var(--device-canvas-inset);
   pointer-events: none;
 }
 .device-panel-stage[data-rail] .device-panel-node-layer {

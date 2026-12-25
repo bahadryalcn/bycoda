@@ -102,7 +102,10 @@ describe("BrowserScreencast", () => {
     cast.setLiveFps(60);
     paint("CCCC");
     paint("DDDD");
-    expect(acks()).toBe(4);
+    // A display faster than the chosen rate is held to it.
+    expect(acks()).toBe(2);
+    await vi.advanceTimersByTimeAsync(17);
+    expect(acks()).toBe(3);
     release();
     await cast.stop();
   });

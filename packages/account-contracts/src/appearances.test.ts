@@ -427,6 +427,7 @@ describe("appearance workbench preview", () => {
       "latent-face",
       "code-visage",
       "serene-face",
+      "dot-mask",
       "thought-weaver",
       "ascii-mask",
       "dot-grid",

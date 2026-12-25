@@ -6,6 +6,7 @@ import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/Dropdown
 import { ScrollArea } from "../../../shared/ui/ScrollArea";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import {
+  AiIdea,
   AppWindow,
   ArrowLeft,
   CaseSensitive,
@@ -14,9 +15,7 @@ import {
   Home,
   ImagePlus,
   Keyboard,
-  Maximize2,
   MessageSquarePlus,
-  Minimize2,
   Moon,
   Palette,
   Pause,
@@ -54,11 +53,12 @@ export type DeviceRailControl = {
 export const DEVICE_ZOOM_STEPS = [1, 1.5, 2, 3] as const;
 
 /**
- * The vertical control rail beside the device screen: navigation, device settings, inspect,
- * mark, capture and view groups. The panel owns every operation, lease and pending state; the
- * rail only places the controls and owns which of its own menus is open.
+ * The vertical control rail beside the device screen: device picker, navigation, device settings,
+ * inspect, mark, capture and view groups. The panel owns every operation, lease and pending state;
+ * the rail only places the controls and owns which of its own menus is open.
  */
 export function DeviceRail({
+  picker,
   platform,
   operation,
   controlUnavailable,
@@ -70,17 +70,17 @@ export function DeviceRail({
   inspect,
   mark,
   addMarked,
+  review,
   capture,
   screenshot,
   live,
   more,
   frame,
-  fill,
   zoom,
   onFrame,
-  onFill,
   onZoom,
 }: {
+  picker: ReactNode;
   platform?: DevicePlatform;
   operation?: string;
   /** Whether a controlling action of this type cannot run now (lease, busy, marking). */
@@ -93,15 +93,15 @@ export function DeviceRail({
   inspect: DeviceRailControl & { selected: boolean; details: string };
   mark: DeviceRailControl & { pressed: boolean };
   addMarked?: DeviceRailControl;
+  /** Sends the shown screen to the chat for review; absent when there is no chat or screen. */
+  review?: DeviceRailControl;
   capture: DeviceRailControl;
   screenshot: DeviceRailControl;
   live: DeviceRailControl & { on: boolean };
   more: ReactNode;
   frame: boolean;
-  fill: boolean;
   zoom: number;
   onFrame: (on: boolean) => void;
-  onFill: (on: boolean) => void;
   onZoom: (zoom: number) => void;
 }) {
   useLocale();
@@ -258,6 +258,7 @@ export function DeviceRail({
       aria-orientation="vertical"
       aria-label={t("Device actions")}
     >
+      {picker}
       <div
         {...surfaceAttributes({ separator: "pane-block" }, "device-panel-group")}
         role="group"
@@ -370,6 +371,21 @@ export function DeviceRail({
             <MessageSquarePlus className="icon-sm" aria-hidden />
           </Button>
         )}
+        {review && (
+          <Button
+            variant="ghost"
+            iconOnly
+            tooltipSide="left"
+            label={t("Add screenshot to chat for review")}
+            tooltip={t("Add screenshot to chat for review")}
+            loading={review.loading}
+            disabled={review.disabled}
+            disabledReason={review.disabledReason}
+            onClick={(event) => review.onClick(event.currentTarget)}
+          >
+            <AiIdea className="icon-sm" strokeWidth={1.5} aria-hidden />
+          </Button>
+        )}
       </div>
       <div
         {...surfaceAttributes({ separator: "pane-block" }, "device-panel-group")}
@@ -429,25 +445,6 @@ export function DeviceRail({
           onClick={() => onFrame(!frame)}
         >
           <Smartphone className="icon-sm" aria-hidden />
-        </Button>
-        <Button
-          variant="ghost"
-          iconOnly
-          tooltipSide="left"
-          label={t("Fill panel")}
-          tooltipDetails={[
-            fill
-              ? t("Show the device bar again. Escape also exits.")
-              : t("Hide the device bar and let the screen fill the panel."),
-          ]}
-          pressed={fill}
-          onClick={() => onFill(!fill)}
-        >
-          {fill ? (
-            <Minimize2 className="icon-sm" aria-hidden />
-          ) : (
-            <Maximize2 className="icon-sm" aria-hidden />
-          )}
         </Button>
       </div>
       {menu && (

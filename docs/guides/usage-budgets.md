@@ -62,7 +62,9 @@ model and switches to the next signed-in account of the same provider whose quot
 still reads fine. **Model order** switches to the first entry of the Host's model
 order (Settings > Models) that is not skipped and is not on the limited account. The
 switch appears in the conversation and Continue is sent on the new target. When
-nothing is available, the notice stays and **Resume at reset** still applies.
+nothing is available, the notice stays and **Resume at reset** still applies. The
+conversation says why: no quota left, an empty model order, only accounts of the other
+project type (**Work** or **Personal**), or a switch that failed.
 **Resume at reset** also continues a chat whose tab is asleep. The limit notice stays
 until the Host accepts the message. A message you are sending goes first, and automatic
 resume waits for it. If the resume fails, for example because the chat's computer is not

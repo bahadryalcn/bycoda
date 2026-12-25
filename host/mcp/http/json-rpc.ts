@@ -1,8 +1,8 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import {
-  BYFUSE,
-  hubIndexesConnection,
+  BYWIRE,
+  bywireInstead,
   mcpClientGuidance,
 } from "../../../src/shared/model/bycoda-tool-guidance";
 import { DELEGATION_PARENT_KEY } from "../../../src/shared/model/host-contracts/delegation";
@@ -10,7 +10,6 @@ import { managedProvider } from "../../conversation/managed-integrations";
 import {
   searchHubTools,
   describeManagedTools,
-  pageHubConnections,
   hubCoreTools,
   hubCallArguments,
   externalConnectionId,
@@ -19,6 +18,7 @@ import {
   HUB_SEARCH,
   HUB_DESCRIBE,
   HUB_CALL,
+  type HubCall,
   type ManagedTool,
   type ToolDescribeInput,
   type ToolSearchInput,
@@ -26,15 +26,19 @@ import {
 import { quotaAllowsAgentAction } from "../../delegation/service";
 import { withDelegateModelRequirement } from "../../delegation/tools";
 import { RequestAuthorizationError } from "../../store-db";
-import { byfuseBareTool, byfuseTool, parseByfuseRequest } from "./byfuse";
-import { ByfuseReuse } from "./byfuse-reuse";
+import { bywireBareTool, bywireTool, parseBywireRequest } from "./bywire";
+import { BywireReuse } from "./bywire-reuse";
 import {
-  compactByfuseDiscovery,
+  attachedServerMessage,
+  bywirePointer,
+  bywireUnavailable,
+  coldConnections,
+  compactBywireDiscovery,
   namesConnection,
   unknownToolMessage,
   withheldConnections,
-} from "./byfuse-discovery";
-import { byfuseInstructions, byfuseListing } from "./byfuse-listing";
+} from "./bywire-discovery";
+import { bywireInstructions, bywireListing } from "./bywire-listing";
 import { untrustedRepoServerMessage } from "../hub/mcp-primitives";
 import { sessionHubLaunch } from "../../sessions/session-caller";
 import { withTimeout } from "../../../src/shared/lib/withTimeout";
@@ -42,7 +46,7 @@ import { KEYLESS_CALL } from "../hub/call-ledger";
 import type { McpHttpOptions } from "../mcp-http";
 import { tokenDigest } from "../mcp-tokens";
 import type { BuiltInMcpSessions } from "./built-in-sessions";
-import type { McpGrantScope } from "./grant-scope";
+import { managedCallTarget, type McpGrantScope } from "./grant-scope";
 import {
   combineAbortSignals,
   MCP_PROTOCOL_VERSIONS,
@@ -53,6 +57,8 @@ import {
 } from "./request-gate";
 import { safeMcpError, type McpToolCalls } from "./tool-calls";
 
+/** A search for one tool of bycoda's own catalog. */
+const BUILT_IN_ID = /^\s*(?:conversation|social|runtime-logs):/;
 /** How long `initialize` may wait for the connections this project used before. */
 const PREPARE_USED_MS = 1_500;
 /** How long `initialize` may wait for the listing. The stdio proxy gives up after 5 seconds. */
@@ -62,7 +68,7 @@ const LISTING_DEADLINE_MS = 3_500;
 export class McpJsonRpc {
   /** In-flight tool calls keyed by credential (and optional Mcp-Session-Id) digest and JSON-RPC request id. */
   private readonly inFlight = new Map<string, Map<string | number, Set<AbortController>>>();
-  private readonly reuse = new ByfuseReuse();
+  private readonly reuse = new BywireReuse();
 
   constructor(
     private readonly options: Pick<
@@ -146,20 +152,19 @@ export class McpJsonRpc {
       const source = conversation?.principal;
       const launch = source && sessionHubLaunch(source);
       const sessionSettings =
-        (message.method === "tools/call" || message.method === "tools/list") &&
+        ["initialize", "tools/list", "tools/call"].includes(message.method) &&
         source?.kind === "session" &&
         source.sessionId
           ? (await this.options.store.session(source.sessionId).catch(() => undefined))?.session
               .modelSettings
           : undefined;
       const isDelegatedSession = Boolean(sessionSettings?.[DELEGATION_PARENT_KEY]);
-      const isByfuseRoute = selected === BYFUSE;
+      const isBywireRoute = selected === BYWIRE;
       const externalHubReader = !!conversation?.grant?.scopes.hub?.includes("read");
-      const projectReader =
-        source?.kind === "session" &&
-        !!source.projectId &&
-        !conversation?.grant &&
-        !isDelegatedSession;
+      const sessionReader =
+        source?.kind === "session" && !!source.projectId && !conversation?.grant;
+      // Only the parent of a delegation reaches the built-in work connections.
+      const projectReader = sessionReader && !isDelegatedSession;
       if (
         (message.method === "tools/call" || message.method === "tools/list") &&
         launch &&
@@ -188,8 +193,8 @@ export class McpJsonRpc {
           : "2025-11-25";
         // The listing is an extra: an unreadable or slow MCP inventory must not stop the connection.
         const listed =
-          (isByfuseRoute && externalHubReader) ||
-          (projectReader && (isByfuseRoute || current.includes("conversation")))
+          (isBywireRoute && externalHubReader) ||
+          (projectReader && (isBywireRoute || current.includes("conversation")))
             ? await withTimeout(
                 this.scope.hubCatalog(identities, undefined, true, PREPARE_USED_MS, true),
                 LISTING_DEADLINE_MS,
@@ -197,18 +202,18 @@ export class McpJsonRpc {
               ).catch(() => undefined)
             : undefined;
         const sessionListing =
-          !isByfuseRoute && listed?.byfuseAllowed
-            ? byfuseListing(listed.tools, listed.connections)
+          !isBywireRoute && listed?.bywireAllowed
+            ? bywireListing(listed.externalTools, listed.connections)
             : undefined;
-        result = isByfuseRoute
+        result = isBywireRoute
           ? {
               protocolVersion,
               capabilities: { tools: {} },
-              serverInfo: { name: BYFUSE, version: "1.0.0" },
+              serverInfo: { name: BYWIRE, version: "1.0.0" },
               instructions:
-                listed?.byfuseAllowed || externalHubReader
-                  ? byfuseInstructions(listed?.tools ?? [], listed?.connections ?? [])
-                  : byfuseInstructions([], []),
+                listed?.bywireAllowed || externalHubReader
+                  ? bywireInstructions(listed?.externalTools ?? [], listed?.connections ?? [])
+                  : bywireInstructions([], []),
             }
           : {
               protocolVersion,
@@ -233,12 +238,14 @@ export class McpJsonRpc {
       else if (message.method === "tools/list") {
         for (const [group, groupToken] of routeTokens)
           this.builtIn.observe(group, identities.get(group)?.principal, groupToken);
-        const catalog = projectReader
-          ? await this.scope.hubCatalog(identities, undefined, false)
-          : undefined;
-        result = isByfuseRoute
-          ? { tools: catalog?.byfuseAllowed || externalHubReader ? [byfuseTool] : [] }
-          : { tools: catalog?.byfuseAllowed ? [...hubCoreTools(), byfuseTool] : hubCoreTools() };
+        const catalog =
+          sessionReader || externalHubReader
+            ? await this.scope.hubCatalog(identities, undefined, false)
+            : undefined;
+        const servers = catalog?.bywireAllowed ? [bywireTool] : [];
+        // A grant for MCP servers alone has no bycoda tools to search.
+        const isServersOnly = isBywireRoute || (servers.length > 0 && !catalog!.tools.length);
+        result = { tools: isServersOnly ? servers : [...hubCoreTools(), ...servers] };
       } else if (message.method === "tools/call") {
         let callRevocationSignal: AbortSignal | undefined;
         try {
@@ -286,22 +293,17 @@ export class McpJsonRpc {
             const count = this.options.delegateModelCount;
             return withDelegateModelRequirement(tools, () => count(caller));
           };
-          if (isByfuseRoute && name !== BYFUSE)
-            throw new Error("Only byfuse is offered on /mcp/byfuse.");
+          if (isBywireRoute && name !== BYWIRE)
+            throw new Error("Only bywire is offered on /mcp/bywire.");
           const dispatchResolvedCall = async (
             target: ManagedTool,
-            call: ReturnType<typeof hubCallArguments>,
-            presentation?: "byfuse",
+            call: HubCall,
+            presentation?: "bywire",
           ) => {
-            const keyless =
-              target.external && target.authorization.legacyScope !== "read" && !call.requestId;
-            if (keyless && presentation !== "byfuse")
-              throw new Error(
-                "External writes require a stable requestId alongside id and input. Reuse it only for the same operation.",
-              );
-            // The call ledger then refuses the same write again within 30 seconds, or while the
-            // outcome of the first one is unknown.
-            if (keyless) call = { ...call, requestId: `${KEYLESS_CALL}${randomUUID()}` };
+            // The call ledger refuses the same write without a requestId again within 30 seconds,
+            // or while the outcome of the first one is unknown.
+            if (target.external && target.authorization.legacyScope !== "read" && !call.requestId)
+              call = { ...call, requestId: `${KEYLESS_CALL}${randomUUID()}` };
             // A read may follow what this call changed, so it must not see earlier rows.
             const group = target.group === "external" ? "conversation" : target.group;
             const isPlan = target.id === "conversation:mcp.execute";
@@ -342,7 +344,7 @@ export class McpJsonRpc {
                 );
               // A request ID of the caller already says which read to continue.
               dispatched =
-                presentation === "byfuse" && isPlan && raw.requestId === undefined
+                presentation === "bywire" && isPlan && raw.requestId === undefined
                   ? await this.reuse.run(caller, call.input, run)
                   : await run(call.input);
             } finally {
@@ -365,101 +367,67 @@ export class McpJsonRpc {
             return false;
           };
           if (name === HUB_SEARCH) {
-            const includeExternal =
-              raw.group === undefined ||
-              raw.group === "external" ||
-              raw.connectionsCursor !== undefined;
-            const { tools, connections, projectId, byfuseAllowed } = await this.scope.hubCatalog(
-              identities,
-              undefined,
-              includeExternal,
-            );
-            const searchOptions = {
-              ...discoveryOptions,
-              byfuseAllowed: projectReader && byfuseAllowed,
-            };
+            if (raw.group === "external")
+              throw new Error(
+                `MCP servers are reached only with ${BYWIRE}. Send ${BYWIRE}({"search":"…"}).`,
+              );
+            const isGeneral =
+              !raw.group && !raw.family && !raw.cursor && !BUILT_IN_ID.test(raw.query);
+            const { tools, externalTools, connections, projectId, bywireAllowed } =
+              await this.scope.hubCatalog(identities, undefined, isGeneral);
             const availableTools = await filterQuotaTools(tools);
-            let found = searchHubTools(availableTools, raw as ToolSearchInput, searchOptions);
+            let found = searchHubTools(availableTools, raw as ToolSearchInput, discoveryOptions);
             if (found.tools.some((tool) => tool.id === "conversation:agents.delegate")) {
               const scoped = await forDelegation(availableTools);
               if (scoped !== availableTools)
-                found = searchHubTools(scoped, raw as ToolSearchInput, searchOptions);
+                found = searchHubTools(scoped, raw as ToolSearchInput, discoveryOptions);
             }
-            const page = {
-              ...found,
-              ...pageHubConnections(connections, raw.connectionsCursor, raw.query),
-            };
-            result = await this.hubMetadata(page, projectId);
-          } else if (name === HUB_DESCRIBE) {
-            const args = describeArguments(raw);
-            const indexId = hubIndexesConnection(args) ? args.ids[0] : undefined;
-            const { tools, connections, projectId, byfuseAllowed } = await this.scope.hubCatalog(
-              identities,
-              indexId,
-              args.ids.some((id) => id.startsWith("external:")),
-            );
-            const allowByfuse = projectReader && byfuseAllowed;
-            const connection = indexId && connections.find((entry) => entry.id === indexId);
-            if (
-              args.ids.length > 1 &&
-              args.ids.some((id) => connections.some((entry) => entry.id === id))
-            )
-              throw new Error(
-                "Describe one MCP connection ID per call. Only tool IDs can be combined.",
-              );
-            const availableTools = connection ? tools : await filterQuotaTools(tools);
-            if (
-              !connection &&
-              args.ids.some((id) => !availableTools.some((tool) => tool.id === id))
-            )
-              throw new Error("Unknown or unavailable tool ID. Use conversation_tools_search.");
             result = await this.hubMetadata(
-              connection
-                ? {
-                    indexedConnection: connection,
-                    ...searchHubTools(
-                      tools,
-                      {
-                        group: "external",
-                        family: connection.name,
-                        cursor: args.cursor,
-                      },
-                      {
-                        includeManagedListTypes: false,
-                        connectionIndex: true,
-                        byfuseAllowed: allowByfuse,
-                      },
-                    ),
-                  }
-                : describeManagedTools(
-                    args.ids.includes("conversation:agents.delegate")
-                      ? await forDelegation(availableTools)
-                      : availableTools,
-                    args,
-                    { ...discoveryOptions, byfuseAllowed: allowByfuse },
-                  ),
+              {
+                ...found,
+                ...(isGeneral && bywireAllowed
+                  ? bywirePointer(externalTools, connections, raw.query?.trim())
+                  : {}),
+              },
               projectId,
             );
-          } else if (name === BYFUSE && (projectReader || externalHubReader)) {
-            const bareTool = byfuseBareTool(raw);
+          } else if (name === HUB_DESCRIBE) {
+            const args = describeArguments(raw);
+            const external = args.ids.find((id) => id.startsWith("external:"));
+            if (external) throw new Error(bywireInstead(external, "describe"));
+            const { tools, projectId } = await this.scope.hubCatalog(identities, undefined, false);
+            const availableTools = await filterQuotaTools(tools);
+            if (args.ids.some((id) => !availableTools.some((tool) => tool.id === id)))
+              throw new Error("Unknown or unavailable tool ID. Use conversation_tools_search.");
+            result = await this.hubMetadata(
+              describeManagedTools(
+                args.ids.includes("conversation:agents.delegate")
+                  ? await forDelegation(availableTools)
+                  : availableTools,
+                args,
+                discoveryOptions,
+              ),
+              projectId,
+            );
+          } else if (name === BYWIRE && (sessionReader || externalHubReader)) {
+            const bareTool = bywireBareTool(raw);
             const matching = bareTool
               ? await this.scope.hubCatalog(identities, undefined, true).catch(() => undefined)
               : undefined;
-            const parsed = parseByfuseRequest(
+            const parsed = parseBywireRequest(
               raw,
-              projectReader && !matching?.byfuseAllowed
-                ? undefined
-                : matching?.tools.flatMap(({ external }) =>
+              matching?.bywireAllowed
+                ? matching.externalTools.flatMap(({ external }) =>
                     external && external.tool === bareTool
                       ? [`${external.server}/${external.tool}`]
                       : [],
-                  ),
+                  )
+                : undefined,
             );
             if (parsed.kind === "search") {
-              let { tools, connections, untrustedConnections, projectId, byfuseAllowed } =
+              let { externalTools, connections, untrustedConnections, projectId, bywireAllowed } =
                 await this.scope.hubCatalog(identities, undefined, true);
-              if (projectReader && !byfuseAllowed)
-                throw new Error("ByFuse is unavailable in this session.");
+              if (!bywireAllowed) throw bywireUnavailable();
               // The caller would describe a server it names next, so index it now.
               const named = connections.filter(
                 (entry) =>
@@ -470,10 +438,9 @@ export class McpJsonRpc {
                   namesConnection(parsed.query, entry.name),
               );
               for (const entry of named.slice(0, 2))
-                ({ tools, connections } = await this.scope
+                ({ externalTools, connections } = await this.scope
                   .hubCatalog(identities, entry.id, true)
-                  .catch(() => ({ tools, connections })));
-              const externalTools = tools.filter((tool) => tool.group === "external");
+                  .catch(() => ({ externalTools, connections })));
               const found = searchHubTools(
                 externalTools,
                 {
@@ -482,7 +449,7 @@ export class McpJsonRpc {
                   cursor: parsed.cursor,
                   group: "external",
                 },
-                { includeManagedListTypes: false, byfuseAllowed: true },
+                { includeManagedListTypes: false },
               );
               const indexedConnections =
                 !parsed.query && !parsed.cursor
@@ -508,7 +475,7 @@ export class McpJsonRpc {
                 projectReader &&
                 !parsed.cursor &&
                 (!lowerQuery ||
-                  managedListTypeHints().byfuseReads.some((read) => read.includes(lowerQuery)))
+                  managedListTypeHints().bywireReads.some((read) => read.includes(lowerQuery)))
                   ? { managedListTypes: managedListTypeHints() }
                   : {};
               const page = {
@@ -517,52 +484,43 @@ export class McpJsonRpc {
                 ...(untrustedConnections?.length && !parsed.cursor ? { untrustedConnections } : {}),
                 ...(parsed.cursor ? {} : withheldConnections(connections, parsed.query)),
                 ...managedHints,
-                ...pageHubConnections(connections, undefined, parsed.query, {
-                  indexWith: BYFUSE,
-                  indexInput: 'Pass {"describe":"<server>"} to index a connection.',
-                }),
+                ...coldConnections(connections, parsed.query),
               };
               result = await this.hubMetadata(
-                compactByfuseDiscovery(page, externalTools),
+                compactBywireDiscovery(page, externalTools),
                 projectId,
               );
             } else if (parsed.kind === "describe") {
               if (parsed.connection) {
                 const indexId = externalConnectionId(parsed.connection);
-                const { tools, connections, projectId, byfuseAllowed } =
+                const { externalTools, connections, projectId, bywireAllowed } =
                   await this.scope.hubCatalog(identities, indexId, true);
-                if (projectReader && !byfuseAllowed)
-                  throw new Error("ByFuse is unavailable in this session.");
+                if (!bywireAllowed) throw bywireUnavailable();
                 const connection = connections.find((entry) => entry.id === indexId);
                 if (!connection)
-                  throw new Error("Unknown MCP connection. Call byfuse({}) to list connections.");
+                  throw new Error("Unknown MCP connection. Call bywire({}) to list connections.");
                 result = await this.hubMetadata(
-                  compactByfuseDiscovery(
+                  compactBywireDiscovery(
                     {
                       indexedConnection: connection,
                       ...searchHubTools(
-                        tools.filter((tool) => tool.group === "external"),
+                        externalTools,
                         {
                           group: "external",
                           family: connection.name,
                           cursor: parsed.cursor,
                         },
-                        {
-                          includeManagedListTypes: false,
-                          connectionIndex: true,
-                          byfuseAllowed: true,
-                        },
+                        { includeManagedListTypes: false, connectionIndex: true },
                       ),
                     },
-                    tools,
+                    externalTools,
                   ),
                   projectId,
                 );
               } else {
-                let { tools, connections, untrustedConnections, projectId, byfuseAllowed } =
+                let { externalTools, connections, untrustedConnections, projectId, bywireAllowed } =
                   await this.scope.hubCatalog(identities, undefined, true);
-                if (projectReader && !byfuseAllowed)
-                  throw new Error("ByFuse is unavailable in this session.");
+                if (!bywireAllowed) throw bywireUnavailable();
                 const uniqueServers = [...new Set(parsed.tools!.map((item) => item.server))];
                 for (const serverName of uniqueServers) {
                   if (untrustedConnections?.some((entry) => entry.name === serverName)) {
@@ -576,14 +534,13 @@ export class McpJsonRpc {
                         !("error" in entry && entry.error),
                     )
                   ) {
-                    ({ tools, connections, projectId } = await this.scope.hubCatalog(
+                    ({ externalTools, connections, projectId } = await this.scope.hubCatalog(
                       identities,
                       externalConnectionId(serverName),
                       true,
                     ));
                   }
                 }
-                const externalTools = tools.filter((tool) => tool.group === "external");
                 const ids = parsed.tools!.map((item) => externalToolId(item.server, item.tool));
                 if (ids.some((toolId) => !externalTools.some((tool) => tool.id === toolId)))
                   throw new Error(
@@ -596,23 +553,21 @@ export class McpJsonRpc {
                   describeManagedTools(
                     externalTools,
                     { ids, cursor: parsed.cursor, format: "typescript" },
-                    { includeManagedListTypes: false, byfuseAllowed: true },
+                    { includeManagedListTypes: false },
                   ),
                   projectId,
                 );
               }
             } else if (parsed.kind === "resource" || parsed.kind === "prompt") {
-              if (projectReader) {
-                const { byfuseAllowed } = await this.scope.hubCatalog(identities, undefined, false);
-                if (!byfuseAllowed) throw new Error("ByFuse is unavailable in this session.");
-              }
+              const { bywireAllowed } = await this.scope.hubCatalog(identities, undefined, false);
+              if (!bywireAllowed) throw bywireUnavailable();
               const identity = await this.scope.identity(token, "conversation");
               if (!identity || (identity.grant && !identity.grant.scopes.hub?.includes("read")))
                 return reject(401, "MCP credential is invalid or revoked.");
               const untrack = this.trackInFlight(token, sessionId, id!, requestAbort.controller);
               let dispatched: unknown;
               try {
-                dispatched = await this.calls.byfusePrimitive(
+                dispatched = await this.calls.bywirePrimitive(
                   identity.grant,
                   token,
                   parsed,
@@ -629,7 +584,7 @@ export class McpJsonRpc {
                 );
               }
               result = dispatched;
-            } else if (parsed.kind === "plan" && !projectReader) {
+            } else if (parsed.kind === "plan" && !sessionReader) {
               const identity = await this.scope.identity(token, "conversation");
               if (!identity?.grant?.scopes.hub?.includes("read"))
                 return reject(401, "MCP credential is invalid or revoked.");
@@ -638,7 +593,7 @@ export class McpJsonRpc {
               try {
                 const { grant } = identity;
                 const run = (input: Record<string, unknown>) =>
-                  this.calls.externalByfusePlan(grant, token, input, requestAbort.signal);
+                  this.calls.externalBywirePlan(grant, token, input, requestAbort.signal);
                 dispatched =
                   raw.requestId === undefined
                     ? await this.reuse.run(caller, parsed.plan.input, run)
@@ -655,24 +610,25 @@ export class McpJsonRpc {
               }
               result = dispatched;
             } else if (parsed.kind === "plan") {
-              const call = hubCallArguments(parsed.plan);
-              const { tools, byfuseAllowed } = await this.scope.hubCatalog(
+              const { tools, bywireAllowed } = await this.scope.hubCatalog(
                 identities,
                 undefined,
                 false,
               );
-              if (!byfuseAllowed) throw new Error("ByFuse is unavailable in this session.");
-              const target = tools.find((tool) => tool.id === call.id);
-              if (!target) throw new Error("ByFuse is unavailable in this session.");
-              if ((await dispatchResolvedCall(target, call, "byfuse")) === true) return true;
+              const target = tools.find((tool) => tool.id === parsed.plan.id);
+              if (!bywireAllowed || !target) throw bywireUnavailable();
+              if ((await dispatchResolvedCall(target, parsed.plan, "bywire")) === true) return true;
             } else {
-              let { tools, connections, untrustedConnections, byfuseAllowed } =
+              let { externalTools, connections, untrustedConnections, bywireAllowed } =
                 await this.scope.hubCatalog(identities, undefined, true);
-              if (projectReader && !byfuseAllowed)
-                throw new Error("ByFuse is unavailable in this session.");
+              if (!bywireAllowed) throw bywireUnavailable();
               if (managedProvider(parsed.server)) {
                 if (!projectReader)
-                  throw new Error("Managed integrations require a bycoda session.");
+                  throw new Error(
+                    sessionReader
+                      ? "Managed integrations require a parent project session with Inbox access."
+                      : "Managed integrations require a bycoda session.",
+                  );
                 if (
                   parsed.tool !== "list" &&
                   parsed.tool !== "status" &&
@@ -681,9 +637,8 @@ export class McpJsonRpc {
                   throw new Error(
                     "External writes require a stable requestId alongside call and arguments. Reuse it only for the same operation.",
                   );
-                const target = tools.find((tool) => tool.id === "conversation:mcp.tools.call");
-                if (!target) throw new Error("ByFuse is unavailable in this session.");
-                const call = hubCallArguments({
+                const target = managedCallTarget();
+                const call = {
                   id: target.id,
                   input: {
                     server: parsed.server,
@@ -694,14 +649,14 @@ export class McpJsonRpc {
                       ? { timeoutSeconds: parsed.timeoutSeconds }
                       : {}),
                   },
-                });
+                };
                 if ((await dispatchResolvedCall(target, call)) === true) return true;
               } else {
                 if (untrustedConnections?.some((entry) => entry.name === parsed.server)) {
                   throw new Error(untrustedRepoServerMessage(parsed.server));
                 }
                 const toolId = externalToolId(parsed.server, parsed.tool);
-                let target = tools.find((tool) => tool.id === toolId);
+                let target = externalTools.find((tool) => tool.id === toolId);
                 if (
                   !target &&
                   connections.some(
@@ -711,73 +666,41 @@ export class McpJsonRpc {
                       !("error" in entry && entry.error),
                   )
                 ) {
-                  ({ tools, connections } = await this.scope.hubCatalog(
+                  ({ externalTools, connections } = await this.scope.hubCatalog(
                     identities,
                     externalConnectionId(parsed.server),
                     true,
                   ));
-                  target = tools.find((tool) => tool.id === toolId);
+                  target = externalTools.find((tool) => tool.id === toolId);
                 }
-                if (!target) throw new Error(unknownToolMessage(connections, parsed.server));
-                const call = hubCallArguments({
+                if (!target)
+                  throw new Error(
+                    launch?.wiredServers.includes(parsed.server)
+                      ? attachedServerMessage(parsed.server)
+                      : unknownToolMessage(connections, parsed.server),
+                  );
+                const call: HubCall = {
                   id: target.id,
                   input: parsed.arguments,
                   ...(parsed.requestId !== undefined ? { requestId: parsed.requestId } : {}),
                   ...(parsed.timeoutSeconds !== undefined
                     ? { timeoutSeconds: parsed.timeoutSeconds }
                     : {}),
-                });
-                if ((await dispatchResolvedCall(target, call, "byfuse")) === true) return true;
+                };
+                if ((await dispatchResolvedCall(target, call, "bywire")) === true) return true;
               }
             }
           } else if (name === HUB_CALL) {
-            let call = hubCallArguments(raw);
-            const { tools } = await this.scope.hubCatalog(
-              identities,
-              undefined,
-              call.id.startsWith("external:"),
-            );
-            let target = tools.find((tool) => tool.id === call.id);
+            const call = hubCallArguments(raw);
+            const { tools } = await this.scope.hubCatalog(identities, undefined, false);
+            const target = tools.find((tool) => tool.id === call.id);
             if (!target)
               throw new Error("Unknown or unavailable tool ID. Use conversation_tools_search.");
-            if (call.transform) {
-              // Both actions must be visible. The plan rechecks the live tool's read classification.
-              const plan = tools.find((tool) => tool.id === "conversation:mcp.execute");
-              if (!plan || !target.external || target.authorization.legacyScope !== "read")
-                throw new Error(
-                  "Transform requires a permitted read-only MCP tool and mcp.execute.",
-                );
-              const isContinuation = call.offset !== undefined && call.offset > 0;
-              const sourceRequestId = call.requestId ?? (isContinuation ? undefined : randomUUID());
-              if (!sourceRequestId)
-                throw new Error(
-                  "Continuing a transform with offset requires the previous requestId.",
-                );
-              call = hubCallArguments({
-                id: plan.id,
-                input: {
-                  sources: [
-                    {
-                      server: target.external.server,
-                      tool: target.external.tool,
-                      arguments: call.input,
-                      requestId: sourceRequestId,
-                      timeoutSeconds: call.timeoutSeconds,
-                      path: call.path,
-                    },
-                  ],
-                  transform: call.transform,
-                  offset: call.offset,
-                  cachedOnly: isContinuation,
-                },
-              });
-              target = plan;
-            }
             if ((await dispatchResolvedCall(target, call)) === true) return true;
           } else throw new Error("Unknown tool. Use conversation_tools_search.");
           if (
             name !== HUB_CALL &&
-            name !== BYFUSE &&
+            name !== BYWIRE &&
             (
               await Promise.all(
                 [...routeTokens].map(([group, groupToken]) =>
@@ -871,7 +794,7 @@ export class McpJsonRpc {
   }
 }
 
-/** Recover built-in lookups only. The proxy schedules external indexing by the original ids array. */
+/** Accepts the field names models confuse with `ids`. */
 function describeArguments(raw: Record<string, unknown>): ToolDescribeInput {
   const keys = ["ids", "id", "names"].filter((key) => Object.hasOwn(raw, key));
   const [key = "ids"] = keys;
@@ -886,10 +809,10 @@ function describeArguments(raw: Record<string, unknown>): ToolDescribeInput {
         typeof id !== "string" ||
         !id ||
         id.length > 1024 ||
-        (key !== "ids" && !id.startsWith("conversation:")),
+        (key !== "ids" && !/^(?:conversation|external):/.test(id)),
     )
   )
-    throw new Error('Use {"ids":["…"]} only. Copy 1–4 tool IDs or one connection ID from search.');
+    throw new Error('Use {"ids":["…"]} only. Copy 1–4 tool IDs from search.');
   if (raw.format !== undefined && raw.format !== "json" && raw.format !== "typescript")
     throw new Error('Invalid format. Expected "json" or "typescript".');
   return { ...raw, ids, format: raw.format ?? (key === "ids" ? "json" : "typescript") };

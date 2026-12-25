@@ -1073,6 +1073,7 @@ function QueueEditContent({
                               : () => insertToken(tokens[index])
                           }
                           onRemove={() => remove(file.id)}
+                          onReturnToText={() => field.current?.focus()}
                         />
                       ))}
                     </div>

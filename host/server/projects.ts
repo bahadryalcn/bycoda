@@ -1,8 +1,8 @@
 import {
   readProviderAccountStyles,
   providerDefaultAccounts,
-  providerImplicitAccounts,
 } from "../providers/provider-account-styles";
+import { hostCurrentAccount } from "../providers/current-target";
 import { assertHostProviderAccount } from "../providers/provider-accounts";
 import { readDisabledModels } from "../providers/disabled-models";
 import { readDisabledProviders } from "../providers/disabled-providers";
@@ -284,8 +284,7 @@ export function createProjectsRuntime(
     }),
     defaultAccounts: async () =>
       providerDefaultAccounts(await readProviderAccountStyles(dependencies.engine.store)),
-    implicitAccounts: async () =>
-      providerImplicitAccounts(await readProviderAccountStyles(dependencies.engine.store)),
+    currentAccount: (input) => hostCurrentAccount(dependencies.engine.store, input),
   });
   const watchNotice = noticeWatch({
     undelivered: (sessionId) => noticeUndelivered(dependencies.sessionQueues, sessionId),

@@ -319,15 +319,17 @@ describe("account center", () => {
     expect(mocks.scheduleDeletion).toHaveBeenCalledWith(undefined);
   });
 
-  it("limits a deactivated account to three tabs and offers reactivation", async () => {
+  it("limits a deactivated account to two tabs, hides the redirect banner on Privacy & data, and offers reactivation", async () => {
     mocks.state = signedIn(deactivatedContext);
     await render(AccountScreen);
     expect(tabs()).toEqual(["Account", "Privacy & data"]);
+    expect(container.textContent).toContain("Reactivate it under Privacy & data");
     await click(
       [...container.querySelectorAll('[role="tab"]')].find(
         (t) => t.textContent === "Privacy & data",
       ),
     );
+    expect(container.textContent).not.toContain("Reactivate it under Privacy & data");
     await click(button("Reactivate account"));
     expect(mocks.reactivate).toHaveBeenCalledTimes(1);
   });

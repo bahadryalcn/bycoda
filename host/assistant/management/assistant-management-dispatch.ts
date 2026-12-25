@@ -2,7 +2,12 @@ import {
   isAssistantObservationAction,
   validateAssistantObservationInput,
 } from "../observations/assistant-observation-tools";
-import { validateConversationTool } from "../../conversation/conversation-tools";
+import { assistantSearchAction } from "../../../src/shared/model/voice-realtime/voiceFeatureLexicon";
+import { serviceSearchOrder } from "../../../src/shared/model/voice-realtime/voiceServiceSearch";
+import {
+  isAssistantServiceAction,
+  validateConversationTool,
+} from "../../conversation/conversation-tools";
 import { isHostWideRuntimeRead } from "../../conversation/conversation-runtime-read-tools";
 import {
   projectVoiceDeviceAction,
@@ -85,6 +90,7 @@ const targetActions = new Set([
   "sessions.read",
 ]);
 export function roomManagementToolAllowed(family: string, action: string, projectId?: string) {
+  if (family === "conversation" && isAssistantServiceAction(action)) return true;
   if (family === "conversation" && isLiveStreamConversationTool(action))
     return !isSocialLiveStreamTool(action) || !!projectId;
   if (
@@ -207,13 +213,20 @@ export function roomManagementDiscovery(
   const query = String(input.query ?? "")
     .trim()
     .toLocaleLowerCase();
-  const filtered = catalog.filter(
+  const inScope = catalog.filter(
     (tool) =>
       (!Array.isArray(input.ids) || input.ids.includes(id(tool))) &&
       (!input.group || tool.family === input.group) &&
-      (!input.family || tool.action.startsWith(`${input.family}.`)) &&
-      (!query || `${tool.action} ${tool.description}`.toLocaleLowerCase().includes(query)),
+      (!input.family || tool.action.startsWith(`${input.family}.`)),
   );
+  const suggested = assistantSearchAction(String(input.query ?? ""));
+  const service = suggested ? serviceSearchOrder(inScope, suggested) : [];
+  const filtered = service.length
+    ? service
+    : inScope.filter(
+        (tool) =>
+          !query || `${tool.action} ${tool.description}`.toLocaleLowerCase().includes(query),
+      );
   const offset = input.cursor === undefined ? 0 : Number(input.cursor);
   if (!Number.isSafeInteger(offset) || offset < 0)
     throw new Error("Invalid Room discovery cursor.");
@@ -423,13 +436,14 @@ export function createRoomManagementDispatcher(ports: {
       },
       ...((call.family === "runtime-logs" && !!call.projectId) ||
       (call.family === "conversation" &&
-        ([
-          "tools.list",
-          "tools.search",
-          "tools.describe",
-          "tools.status",
-          "tools.selfCheck",
-        ].includes(call.action) ||
+        (isAssistantServiceAction(call.action) ||
+          [
+            "tools.list",
+            "tools.search",
+            "tools.describe",
+            "tools.status",
+            "tools.selfCheck",
+          ].includes(call.action) ||
           (!call.projectId && ["servers.list", "servers.get"].includes(call.action)) ||
           (!!call.projectId &&
             [

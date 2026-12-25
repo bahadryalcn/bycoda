@@ -274,6 +274,8 @@ export async function hostFeatureRequest<T>(
     case "desktop.request": {
       // `?desktop=ready|working|stopped` opens Computer use in a configured state; default stays Off.
       const desktop = new URLSearchParams(location.search).get("desktop");
+      // `&desktop-full` adds Full access on a Host whose only driver is agent-desktop.
+      const full = new URLSearchParams(location.search).has("desktop-full");
       const on = desktop === "ready" || desktop === "working";
       result = {
         configuration: {
@@ -281,8 +283,8 @@ export async function hostFeatureRequest<T>(
           binaryPath: on ? "C:/verified/helper.exe" : "",
           binarySha256: on ? "a".repeat(64) : "",
           allowedApps: on ? ["Notes", "File Explorer"] : [],
-          allowPhysicalInput: false,
-          permissionMode: "ask",
+          allowPhysicalInput: full,
+          permissionMode: full ? "full" : "ask",
           allowAllApps: false,
           driver: "agent-desktop",
           version: on ? 1 : 0,
@@ -293,6 +295,19 @@ export async function hostFeatureRequest<T>(
           enabled: on,
           stopped: desktop === "stopped",
           active: desktop === "working",
+          ...(full
+            ? {
+                capabilities: {
+                  driver: "agent-desktop",
+                  ready: on,
+                  physicalInputEnabled: true,
+                  byPilot: true,
+                  providers: { "agent-desktop": on },
+                  physicalOnlyActions: [],
+                  unsupportedActions: [],
+                },
+              }
+            : {}),
           ...(desktop === "working" ? { currentAction: { app: "Notes", action: "type" } } : {}),
           upstreamRef: "pinned",
           protocol: "2.5",

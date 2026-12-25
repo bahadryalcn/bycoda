@@ -25,7 +25,6 @@ export function FoundList({
   scanError,
   incomplete = false,
   busy,
-  onScan,
   onAdd,
 }: {
   sources?: DecisionSource[];
@@ -34,7 +33,6 @@ export function FoundList({
   scanError: unknown;
   incomplete?: boolean;
   busy: boolean;
-  onScan: () => void;
   onAdd: (candidate: DiscoveryCandidate) => void;
 }) {
   const target = useDecisionTarget();
@@ -66,7 +64,7 @@ export function FoundList({
       ) : null}
       {scanError !== null ? (
         <div className="px-4 py-2.5">
-          <ErrorNotice error={scanError} onRetry={scanning ? undefined : onScan} />
+          <ErrorNotice error={scanError} />
         </div>
       ) : null}
       {items.length > 0 ? (

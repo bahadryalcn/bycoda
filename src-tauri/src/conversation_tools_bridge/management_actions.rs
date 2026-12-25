@@ -104,4 +104,26 @@ pub(crate) const MANAGEMENT_APPROVAL_ACTIONS: &[&str] = &[
     "automations.stopRun",
     "git.push",
     "git.merge",
+    "mail.draft",
+    "mail.send",
+    "mail.reply",
+    "mail.archive",
+    "mail.markRead",
+    "calendar.create",
+    "calendar.update",
+    "calendar.delete",
+    "home.control",
+    "web.read",
 ];
+
+/// Effects outside this computer that no standing grant may answer: a broadcast, the owner's
+/// mail and calendar, a home device the Host decided to ask about (a lock, door or alarm), and
+/// an address that may carry private data out.
+pub(crate) fn always_asks_owner(action: &str) -> bool {
+    matches!(
+        action,
+        "liveStream.obsStream" | "liveStream.goLive" | "web.read"
+    ) || ["mail.", "calendar.", "home."]
+        .iter()
+        .any(|family| action.starts_with(family))
+}

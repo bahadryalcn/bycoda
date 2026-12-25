@@ -7,6 +7,12 @@ import {
   validBrowserHome,
 } from "./model/browserAddress";
 import { browserDefaultViewport, toolPreferences } from "./model/toolPreferences";
+import {
+  BROWSER_VIEWPORT_PRESETS,
+  sameBrowserViewport,
+  type BrowserViewport,
+} from "../../shared/lib/browserViewport";
+import { useStoredPreferenceState } from "../../shared/hooks/useStoredPreferenceState";
 import type {
   BrowserColorScheme,
   BrowserViewState as BrowserState,
@@ -21,7 +27,7 @@ import { Alert } from "../../shared/ui/Alert";
 import { Heading } from "../../shared/ui/Heading";
 import { PanelHeader } from "../../shared/ui/PanelHeader";
 import { Progress } from "../../shared/ui/Progress";
-import { InlineError, InlineMessage } from "../../shared/ui/InlineError";
+import { InlineError } from "../../shared/ui/InlineError";
 import { t, useLocale } from "../../shared/i18n/technical";
 import { useEffect, useRef, useState, type ClipboardEvent, type CSSProperties } from "react";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -87,6 +93,7 @@ import {
   useBrowserStatusPolling,
 } from "./hooks/useBrowserLiveFrames";
 import { useBrowserFrameUrl } from "./hooks/useBrowserFrameUrl";
+import { elementViewport, useBrowserFitViewport } from "./hooks/useBrowserFitViewport";
 import { useBrowserSelectionProbe } from "./hooks/useBrowserSelectionProbe";
 import { useBrowserFrameStream } from "./hooks/useBrowserFrameStream";
 import { Disclosure } from "../../shared/ui/Disclosure";
@@ -179,7 +186,7 @@ function ProjectBrowserPanel({
   const canUseLocal = (address: string) =>
     localPreviewAvailable &&
     !toolPreferences.browserDevelopmentUsesImportedProfile.load() &&
-    toolPreferences.browserViewport.load() === "desktop" &&
+    toolPreferences.browserViewport.load() === "fit" &&
     isLocalBrowserAddress(address);
   const startLocal = (address: string) => {
     localAddress.current = address;
@@ -221,6 +228,24 @@ function ProjectBrowserPanel({
       false,
   );
   const savedDraft = readBrowserDraftTransfer(cwd, sessionId, hostToolTargetKey(hostTarget));
+  const stage = useRef<HTMLDivElement>(null);
+  const [viewportPreference] = useStoredPreferenceState(
+    toolPreferences.browserViewport.load,
+    toolPreferences.browserViewport.subscribe,
+  );
+  // A choice in the viewport menu holds for this panel; Settings keeps the default.
+  const [fitChoice, setFitChoice] = useState<boolean>();
+  const fitsPanel = fitChoice ?? viewportPreference === "fit";
+  const [fittedViewport, setFittedViewport] = useState(savedDraft?.fittedViewport);
+  /** Page size for a page this panel opens: the stage itself, or the size chosen in Settings. */
+  const openingViewport = () => {
+    const size =
+      (fitChoice ?? toolPreferences.browserViewport.load() === "fit")
+        ? elementViewport(stage.current)
+        : undefined;
+    setFittedViewport(size);
+    return size ?? browserDefaultViewport();
+  };
   const [selecting, setSelecting] = useState(Boolean(savedDraft?.annotation));
   const [selection, setSelection] = useState<BrowserAnnotationCapture>();
   const [selectionOpen, setSelectionOpen] = useState(false);
@@ -357,6 +382,7 @@ function ProjectBrowserPanel({
         setUncertainDelivery(draft.uncertainDelivery ?? false);
         inputBlockedRef.current = draft.inputBlocked ?? false;
         setInputBlocked(inputBlockedRef.current);
+        setFittedViewport(draft.fittedViewport);
         setCaptures([...(draft.captures ?? []), ...(draft.current ? [draft.current] : [])]);
         if (draft.annotation) {
           mode.current = draft.annotation;
@@ -373,6 +399,7 @@ function ProjectBrowserPanel({
       current: selection ? { id: selection.id, comment } : undefined,
       uncertainDelivery,
       inputBlocked,
+      fittedViewport,
     });
   }, [
     cwd,
@@ -384,6 +411,7 @@ function ProjectBrowserPanel({
     selection,
     uncertainDelivery,
     inputBlocked,
+    fittedViewport,
   ]);
 
   const resetPick = () => {
@@ -636,6 +664,8 @@ function ProjectBrowserPanel({
       else if (!result.open) {
         frameSequence.current++;
         setFrame(undefined);
+        // The next page starts at the Host's own size again.
+        setFittedViewport(undefined);
       }
       return result;
     });
@@ -764,7 +794,7 @@ function ProjectBrowserPanel({
             ...(isTauri() && !roomSubject ? { preview: true } : {}),
           })
         ) {
-          if (status.open || (await request("browser.resize", browserDefaultViewport())))
+          if (status.open || (await request("browser.resize", openingViewport())))
             await request("browser.frame");
         }
         return;
@@ -845,13 +875,13 @@ function ProjectBrowserPanel({
       },
     ),
   );
-  const matchesStreamFrame = (identity: { documentId: string; navigationId: string }) =>
+  // Every input renews `navigationId`, so a picture of the same document is always current.
+  const matchesStreamFrame = (identity: { documentId: string }) =>
     alive.current &&
     activeRef.current &&
     !mode.current &&
     !!latest.current?.open &&
-    latest.current.documentId === identity.documentId &&
-    latest.current.navigationId === identity.navigationId;
+    latest.current.documentId === identity.documentId;
   const liveEnabled = active && live && !!state?.open && !selecting && !localPage;
   const nativeStream = useBrowserFrameStream({
     enabled: liveEnabled && !roomSubject,
@@ -863,7 +893,8 @@ function ProjectBrowserPanel({
       }),
     prepare: async (identity) => {
       if (!matchesStreamFrame(identity) && !pending.current && !queuedInputs.current)
-        await request("browser.status");
+        // A busy Host (an agent is acting) refuses this read; the next frame asks again.
+        await request("browser.status").catch(() => {});
       return matchesStreamFrame(identity);
     },
     current: matchesStreamFrame,
@@ -873,7 +904,6 @@ function ProjectBrowserPanel({
       if (
         previous &&
         (previous.documentId !== identity.documentId ||
-          previous.navigationId !== identity.navigationId ||
           previous.width !== identity.width ||
           previous.height !== identity.height)
       ) {
@@ -1208,7 +1238,7 @@ function ProjectBrowserPanel({
       setLocalPage(undefined);
       setUrl((draft) => (draft.trim() === target ? resolved : draft));
       rememberBrowserUrl(resolved);
-      if (!current.open && !(await request("browser.resize", browserDefaultViewport()))) return;
+      if (!current.open && !(await request("browser.resize", openingViewport()))) return;
       const result = await request("browser.frame");
       if (result?.data) {
         inputBlockedRef.current = false;
@@ -1239,12 +1269,43 @@ function ProjectBrowserPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, busy, navigation?.id]);
 
+  // The page follows the panel only from the Host's starting size or the size this panel gave it.
+  // Any other size was chosen by someone else, such as an agent testing a phone layout, and stays.
+  const followsPanel =
+    fitsPanel &&
+    (sameBrowserViewport(state?.viewport, fittedViewport) ||
+      sameBrowserViewport(state?.viewport, BROWSER_VIEWPORT_PRESETS[0]));
+  const resizeToPanel = (viewport: BrowserViewport) => {
+    setFittedViewport(viewport);
+    void action(async () => {
+      // A page that refuses the size keeps its own and is shown scaled; the user lost nothing.
+      if (await request("browser.resize", viewport).catch(() => undefined))
+        await request("browser.frame");
+    });
+  };
+  useBrowserFitViewport(followsPanel && canPageInput && !error && !localPage, stage, (viewport) => {
+    if (
+      sameBrowserViewport(viewport, latest.current?.viewport) ||
+      // Asked before and the Host kept another size; asking again would only reload the page.
+      sameBrowserViewport(viewport, fittedViewport)
+    )
+      return true;
+    if (pending.current || queuedInputs.current || pressedPointer.current) return false;
+    resizeToPanel(viewport);
+    return true;
+  });
+
   const { errorSummary, statusTone, statusLabel } = browserStatusPresentation({
     state,
     error,
     busy,
     setupRequired,
   });
+  const pageDialog = hostFeatures.dialog ? state?.dialog : undefined;
+  const shownLimitation = localPage ? undefined : limitation;
+  const selectionHint = t(
+    "Point at an element and click to select. Page actions are blocked. Use arrow keys and Enter on the preview; Escape cancels.",
+  );
 
   return (
     <section
@@ -1424,6 +1485,7 @@ function ProjectBrowserPanel({
                 variant="ghost"
                 iconOnly
                 label={selecting ? t("Cancel selection") : t("Select element and add to composer")}
+                tooltipDetails={selecting ? [selectionHint] : undefined}
                 pressed={selecting}
                 disabled={
                   !selecting &&
@@ -1490,6 +1552,13 @@ function ProjectBrowserPanel({
               {active && state?.open && state.viewport ? (
                 <BrowserViewportMenu
                   viewport={state.viewport}
+                  fitted={followsPanel}
+                  onFit={() => {
+                    setFitChoice(true);
+                    const viewport = elementViewport(stage.current);
+                    if (viewport) resizeToPanel(viewport);
+                  }}
+                  onFixedSize={() => setFitChoice(false)}
                   disabled={!canPageInput}
                   disabledReason={inputDisabledReason}
                   actualSize={actualSize}
@@ -1572,28 +1641,10 @@ function ProjectBrowserPanel({
           />
         ) : null}
       </div>
-      <LiveText className="sr-only" text={`${statusLabel}${notice ? ` · ${notice}` : ""}`} />
-      {error && !selectionOpen ? <InlineError details={error}>{errorSummary}</InlineError> : null}
-      {hostFeatures.dialog && state?.dialog ? (
-        <BrowserDialogBar
-          key={state.dialog.id}
-          dialog={state.dialog}
-          canAnswer={!!state.controlling && !!state.leaseId}
-          disabledReason={t(
-            "Browser control is unavailable. Try again when the other device releases it.",
-          )}
-          onAnswer={async (accept, promptText) => {
-            const dialogId = state.dialog?.id;
-            if (!dialogId) return;
-            await request("browser.dialog", {
-              dialogId,
-              accept,
-              ...(promptText === undefined ? {} : { promptText }),
-            });
-            if (latest.current?.open) await request("browser.frame");
-          }}
-        />
-      ) : null}
+      <LiveText
+        className="sr-only"
+        text={[statusLabel, notice, selecting ? selectionHint : ""].filter(Boolean).join(" · ")}
+      />
       {setupRequired && !localPage ? (
         <Text
           as="section"
@@ -1618,26 +1669,61 @@ function ProjectBrowserPanel({
           </Button>
         </Text>
       ) : null}
-      {selecting ? (
-        <InlineMessage tone="info">
-          {t(
-            "Point at an element and click to select. Page actions are blocked. Use arrow keys and Enter on the preview; Escape cancels.",
-          )}
-        </InlineMessage>
-      ) : null}
       <div className="host-browser-workspace" data-has-selection={Boolean(selection)}>
-        <div {...surfaceAttributes({ radius: "none" }, "host-browser-stage")}>
-          {limitation && !localPage ? (
-            <Alert
-              tone={limitation.details ? "warning" : "info"}
-              extra={
-                limitation.details ? (
-                  <ErrorDetails title={limitation.message} detail={limitation.details} />
-                ) : undefined
-              }
+        <div ref={stage} {...surfaceAttributes({ radius: "none" }, "host-browser-stage")}>
+          {(error && !selectionOpen) || pageDialog || shownLimitation ? (
+            <div
+              {...surfaceAttributes(
+                {
+                  variant: "floating",
+                  frame: "pane",
+                  edge: "all",
+                  radius: "popup",
+                  elevation: "floating",
+                },
+                "host-browser-messages",
+              )}
+              data-in-flow={localPage ? true : undefined}
             >
-              {limitation.message}
-            </Alert>
+              {error && !selectionOpen ? (
+                <InlineError className="host-browser-error" details={error}>
+                  {errorSummary}
+                </InlineError>
+              ) : null}
+              {pageDialog ? (
+                <BrowserDialogBar
+                  key={pageDialog.id}
+                  dialog={pageDialog}
+                  canAnswer={!!state?.controlling && !!state.leaseId}
+                  disabledReason={t(
+                    "Browser control is unavailable. Try again when the other device releases it.",
+                  )}
+                  onAnswer={async (accept, promptText) => {
+                    await request("browser.dialog", {
+                      dialogId: pageDialog.id,
+                      accept,
+                      ...(promptText === undefined ? {} : { promptText }),
+                    });
+                    if (latest.current?.open) await request("browser.frame");
+                  }}
+                />
+              ) : null}
+              {shownLimitation ? (
+                <Alert
+                  tone={shownLimitation.details ? "warning" : "info"}
+                  extra={
+                    shownLimitation.details ? (
+                      <ErrorDetails
+                        title={shownLimitation.message}
+                        detail={shownLimitation.details}
+                      />
+                    ) : undefined
+                  }
+                >
+                  {shownLimitation.message}
+                </Alert>
+              ) : null}
+            </div>
           ) : null}
           {localPage ? (
             <LocalBrowserSurface

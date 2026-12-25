@@ -3,10 +3,9 @@ import {
   BYCODA_HUB_CALL,
   BYCODA_HUB_DESCRIBE,
   BYCODA_HUB_SEARCH,
-  BYFUSE,
-  byfuseHasPlanOperators,
-  byfuseIndexesConnection,
-  hubIndexesConnection,
+  BYWIRE,
+  bywireHasPlanOperators,
+  bywireIndexesConnection,
 } from "../../src/shared/model/bycoda-tool-guidance";
 
 class McpRateLimited extends Error {
@@ -15,7 +14,7 @@ class McpRateLimited extends Error {
   }
 }
 
-export type McpScope = "conversation" | "runtime-logs" | "social" | "byfuse";
+export type McpScope = "conversation" | "runtime-logs" | "social" | "bywire";
 
 // Code-owned read operations only. Unknown tools remain ordering barriers; never
 // trust client-supplied readOnly annotations to classify a mutation.
@@ -81,12 +80,12 @@ type Message = {
     };
   };
 };
-function independentByfuseRead(args: unknown) {
+function independentBywireRead(args: unknown) {
   if (!args || typeof args !== "object" || Array.isArray(args)) return false;
   const record = args as Record<string, unknown>;
   // The Host refuses anything but trusted reads in a plan. Only a plain call can write.
-  if (record.call !== undefined) return byfuseHasPlanOperators(record);
-  if (record.describe !== undefined) return !byfuseIndexesConnection(record);
+  if (record.call !== undefined) return bywireHasPlanOperators(record);
+  if (record.describe !== undefined) return !bywireIndexesConnection(record);
   return true;
 }
 function independent(message: Message | null, allowHubReadCalls: boolean) {
@@ -98,9 +97,9 @@ function independent(message: Message | null, allowHubReadCalls: boolean) {
   const id = args?.id;
   return (
     name === BYCODA_HUB_SEARCH ||
-    (name === BYCODA_HUB_DESCRIBE && !hubIndexesConnection(args)) ||
+    name === BYCODA_HUB_DESCRIBE ||
     (name === BYCODA_HUB_CALL && typeof id === "string" && READ_IDS.has(id)) ||
-    (name === BYFUSE && independentByfuseRead(args))
+    (name === BYWIRE && independentBywireRead(args))
   );
 }
 
@@ -138,25 +137,25 @@ export async function runMcpProxy(
 ): Promise<void> {
   const prefix = `BYCODA_${scope.replaceAll("-", "_").toUpperCase()}`;
   const token =
-    (scope === "byfuse" ? env.BYFUSE_MCP_TOKEN : undefined) ||
+    (scope === "bywire" ? env.BYWIRE_MCP_TOKEN : undefined) ||
     env[`${prefix}_TOKEN`] ||
-    (scope === "byfuse" ? env.BYCODA_CONVERSATION_TOKEN : undefined) ||
+    (scope === "bywire" ? env.BYCODA_CONVERSATION_TOKEN : undefined) ||
     env.BYCODA_MCP_TOKEN;
   const address =
-    (scope === "byfuse" ? env.BYFUSE_MCP_ENDPOINT : undefined) ||
+    (scope === "bywire" ? env.BYWIRE_MCP_ENDPOINT : undefined) ||
     env[`${prefix}_ENDPOINT`] ||
-    (scope === "byfuse" ? env.BYCODA_CONVERSATION_ENDPOINT : undefined) ||
+    (scope === "bywire" ? env.BYCODA_CONVERSATION_ENDPOINT : undefined) ||
     env.BYCODA_MCP_ENDPOINT;
   if (!token || !address) throw new Error("MCP endpoint and environment credential required.");
   const allowedPathnames =
-    scope === "byfuse"
-      ? ["/", "/mcp", "/mcp/conversation", "/mcp/byfuse"]
+    scope === "bywire"
+      ? ["/", "/mcp", "/mcp/conversation", "/mcp/bywire"]
       : ["/", "/mcp", `/mcp/${scope}`];
   const endpoint = parseProxyEndpoint(address, allowedPathnames, `/mcp/${scope}`);
   await runProxy({
     endpoint,
     token,
-    maxBytes: scope === "conversation" || scope === "byfuse" ? 8 * 1024 * 1024 : 1024 * 1024,
+    maxBytes: scope === "conversation" || scope === "bywire" ? 8 * 1024 * 1024 : 1024 * 1024,
     allowHubReadCalls: true,
     input,
     output,

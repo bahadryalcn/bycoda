@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { PermissionEntry } from "../../../platform/tauri/systemPermissions";
 
 const state = vi.hoisted(() => ({
+  failed: false,
   entry: {
     id: "microphone",
     state: "granted",
@@ -23,7 +24,7 @@ vi.mock("../hooks/usePermissionStatus", () => ({
     report: { platform: "macos" },
     entries: [state.entry],
     loading: false,
-    failed: false,
+    failed: state.failed,
     refresh: state.refresh,
   }),
 }));
@@ -46,6 +47,7 @@ afterEach(async () => {
   root = undefined;
   element?.remove();
   state.request.mockReset();
+  state.failed = false;
   state.refresh.mockClear();
   state.settings.mockClear();
   vi.unstubAllGlobals();
@@ -61,7 +63,23 @@ async function render(id: PermissionEntry["id"] = "microphone", accessActions = 
 const button = (host: HTMLElement, label: string) =>
   [...host.querySelectorAll("button")].find((b) => b.textContent === label);
 
+it("leaves a shared read failure to the page but keeps embedded recovery", async () => {
+  state.failed = true;
+  state.entry = { id: "camera", state: "unknown", canRequest: false, canOpenSettings: false };
+  const pageRow = renderToStaticMarkup(
+    createElement(PermissionRow, { id: "camera", accessActions: true, recheck: false }),
+  );
+  expect(pageRow).toContain('data-setting-id="permission-camera"');
+  expect(pageRow).not.toContain("Status unavailable");
+  expect(pageRow).not.toContain("Check again");
+  const host = await render("camera");
+  expect(host.textContent).toContain("Status unavailable");
+  await act(async () => button(host, "Check again")!.click());
+  expect(state.refresh).toHaveBeenCalledOnce();
+});
+
 it("interpolates permission consumers and helper state using supported locale slots", () => {
+  state.entry = { id: "microphone", state: "granted", canRequest: false, canOpenSettings: false };
   const html = renderToStaticMarkup(
     createElement(PermissionRow, { id: "microphone", helperState: "denied" }),
   );

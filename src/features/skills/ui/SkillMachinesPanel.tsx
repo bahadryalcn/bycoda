@@ -74,9 +74,7 @@ export function SkillMachinesPanel({
                 }
               : !list.policyKnown
                 ? { tone: "idle", label: t("Policy unknown") }
-                : isOff(entry)
-                  ? { tone: "idle", label: t("Off") }
-                  : { tone: "done", label: t("Enabled") };
+                : null;
         return (
           <li key={id} className={styles.machineRow} data-current={here || undefined}>
             <Text

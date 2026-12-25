@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocale } from "../../../../../shared/i18n";
 import { useColorScheme } from "../../../../../shared/hooks/useColorScheme";
-import { ImageOff } from "../../../../../shared/ui/icons";
 import { RadioGroup } from "../../../../../shared/ui/RadioGroup";
 import { useBackgroundPlaybackEnabled } from "../../../model/decorativeMotion";
 import {
@@ -15,6 +14,9 @@ import { readCachedSceneThumbnail, renderSceneThumbnail } from "./sceneThumbnail
 import styles from "./SceneStrip.module.css";
 
 const PREVIEW_MS = 4000;
+const LIVE_SCENES = LIVE_BACKGROUNDS.filter(
+  (scene): scene is Exclude<LiveBackground, "none"> => scene !== "none",
+);
 
 /**
  * Radio selection with a short, optional preview on pointer or keyboard focus. Only the selected
@@ -44,12 +46,9 @@ export function SceneStrip({
     if (!visible) return;
     const host = groupRef.current;
     if (!host) return;
-    const scenes = LIVE_BACKGROUNDS.filter(
-      (scene): scene is Exclude<LiveBackground, "none"> => scene !== "none",
-    );
     const cached: Partial<Record<LiveBackground, string>> = {};
     const pending: Array<Exclude<LiveBackground, "none">> = [];
-    for (const scene of scenes) {
+    for (const scene of LIVE_SCENES) {
       const hit = readCachedSceneThumbnail(scene, host, color);
       if (hit) cached[scene] = hit;
       else pending.push(scene);
@@ -135,7 +134,7 @@ export function SceneStrip({
         className={styles.grid}
         tileClassName={styles.tile}
         tile={{ motion: "none", tooltipWhen: "overflow" }}
-        options={LIVE_BACKGROUNDS.map((scene) => {
+        options={LIVE_SCENES.map((scene) => {
           const name = liveBackgroundLabel(scene);
           return {
             value: scene,
@@ -144,30 +143,22 @@ export function SceneStrip({
             content: (
               <>
                 <span className={styles.thumb}>
-                  {scene === "none" ? (
-                    <span className="absolute inset-0 grid place-items-center" aria-hidden>
-                      <ImageOff className="icon-sm" tone="muted" />
-                    </span>
-                  ) : (
-                    <>
-                      {thumbnails[scene] ? (
-                        <img
-                          src={thumbnails[scene]}
-                          alt=""
-                          className="absolute inset-0 size-full object-cover"
-                        />
-                      ) : null}
-                      {visible && (scene === value || playing === scene) ? (
-                        <LiveBackgroundCanvas
-                          effect={scene}
-                          intensity={1}
-                          still={!motionEnabled || playing !== scene}
-                          demoSpeech
-                          className="absolute inset-0"
-                        />
-                      ) : null}
-                    </>
-                  )}
+                  {thumbnails[scene] ? (
+                    <img
+                      src={thumbnails[scene]}
+                      alt=""
+                      className="absolute inset-0 size-full object-cover"
+                    />
+                  ) : null}
+                  {visible && (scene === value || playing === scene) ? (
+                    <LiveBackgroundCanvas
+                      effect={scene}
+                      intensity={1}
+                      still={!motionEnabled || playing !== scene}
+                      demoSpeech
+                      className="absolute inset-0"
+                    />
+                  ) : null}
                 </span>
                 <span className="w-full line-clamp-2 whitespace-normal px-0.5 text-ui-caption leading-4">
                   {name}

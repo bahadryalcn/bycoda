@@ -21,12 +21,14 @@ export type ChecksPillText = {
 /**
  * The tab row's one-line checks outcome. Running checks lead (the outcome is not settled yet),
  * then checks waiting for a workflow approval, then failures; a settled run reads passed/total.
- * Null when the pull request has no checks.
+ * The Host's failed bucket also holds cancelled checks: when nothing else failed, the pill says
+ * so instead of claiming a failure. Null when the pull request has no checks.
  */
 export function prChecksPillText(
   checks: ChecksSummary,
   t: Translate,
   formatNumber: (value: number) => string = appFormatNumber,
+  cancelled = 0,
 ): ChecksPillText | null {
   if (checks.total === 0) return null;
   const total = formatNumber(checks.total);
@@ -47,7 +49,19 @@ export function prChecksPillText(
     };
   }
   if (checks.failed > 0) {
-    const count = { p0: formatNumber(checks.failed) };
+    const failures = checks.failed - cancelled;
+    if (failures <= 0) {
+      const count = { p0: formatNumber(checks.failed) };
+      return {
+        status: "warning",
+        text: t("{p0} cancelled", count),
+        label:
+          checks.failed === 1
+            ? t("{p0} check cancelled", count)
+            : t("{p0} checks cancelled", count),
+      };
+    }
+    const count = { p0: formatNumber(failures) };
     return {
       status: "failed",
       text: t("{p0} failed", count),
@@ -68,14 +82,17 @@ export function prChecksPillText(
  */
 export function PrChecksPill({
   checks,
+  cancelled = 0,
   onSelect,
 }: {
   checks: ChecksSummary;
+  /** How many of the failed bucket were cancelled (`checkRuns` of the detail). */
+  cancelled?: number;
   onSelect: () => void;
 }) {
   const t = useT();
   const { formatNumber } = useFormat();
-  const pill = prChecksPillText(checks, t, formatNumber);
+  const pill = prChecksPillText(checks, t, formatNumber, cancelled);
   if (!pill) return null;
   return (
     <Button

@@ -12,6 +12,7 @@ import {
   isFatalStreamFailure,
   STREAM_HEALTHY_MS,
   STREAM_RETRY_DELAYS_MS,
+  STREAM_SLOW_RETRY_MS,
 } from "../model/liveStreamRecovery";
 import type { DeviceFrame, DevicePanelApi, DeviceStreamChunk } from "../types";
 
@@ -26,8 +27,13 @@ const PUSH_BASE64_LIMIT =
 const RESTART_PUSH = Symbol("restart device stream");
 // A picture reported complete continued in the next chunk, so it was decoded truncated.
 const LOST_PICTURE = Symbol("device stream picture cut short");
-const INPUT_FRAME_MS = 500;
+/** Longest wait for a picture whose data is already in the decoder; a loaded GPU starts slowly. */
+const DECODE_FRAME_MS = 2000;
+/** Silence after an input before the recorder is asked whether it has a newer picture. */
+const INPUT_PROBE_MS = 500;
 const QUIET_STREAM_MS = 6000;
+/** Lets the subscription deliver a picture that the independent probe read first. */
+const PUSH_GRACE_MS = 500;
 
 function canFallBackToPolling(cause: unknown, setupFailed: boolean | undefined) {
   return (
@@ -42,9 +48,10 @@ function canFallBackToPolling(cause: unknown, setupFailed: boolean | undefined) 
  * when video is available. A decoder that falls behind drops its backlog and resumes
  * at the next key picture. A transient failure (connection, timeout, decoder fault) turns
  * `picture` off, so still captures cover the gap, and retries from a fresh key picture with a
- * short backoff and a cap; a failure no retry fixes (unsupported device, revoked authority,
- * refused credential) or an exhausted cap ends the stream until viewing restarts. Viewing
- * only: no input is sent from here.
+ * short backoff, then at a slow pace; a failure no retry fixes (unsupported device, revoked
+ * authority, refused credential) ends the stream until viewing restarts. Silence is not a
+ * failure: an unchanged screen produces no video, also after an input. Viewing only: no input
+ * is sent from here.
  */
 export function useDeviceLiveStream({
   stream,
@@ -135,8 +142,8 @@ export function useDeviceLiveStream({
       clearTimeout(frameTimer);
       frameTimer = undefined;
     }
-    // A stream can stay connected without producing a picture. Further input
-    // or compressed data must not keep extending the same missing frame's deadline.
+    // A decoder can accept data without producing a picture. Further compressed
+    // data must not keep extending the same missing frame's deadline.
     function awaitPicture() {
       if (frameTimer !== undefined || cancelled || document.hidden) return;
       frameTimer = setTimeout(() => {
@@ -145,10 +152,10 @@ export function useDeviceLiveStream({
         decoderFailure = new Error("Device video stopped updating");
         push?.interrupt();
         interruptPoll?.();
-      }, INPUT_FRAME_MS);
+      }, DECODE_FRAME_MS);
     }
     expectFrame.current = (target) => {
-      if (target === id && picture) awaitPicture();
+      if (target === id && picture) push?.check();
     };
     /** Resolves after `ms`, or at once when the session ends. */
     const pause = (ms: number) =>
@@ -166,6 +173,7 @@ export function useDeviceLiveStream({
       let unsubscribe: (() => void) | undefined;
       let failure: { cause: unknown; setup: boolean } | undefined;
       let receive: (() => void) | undefined;
+      let check: (() => void) | undefined;
       const queue: DeviceStreamChunk[] = [];
       let pictures = 0;
       let queuedChars = 0;
@@ -210,15 +218,20 @@ export function useDeviceLiveStream({
           if (!queue.length && !failure && !closed) {
             await new Promise<void>((resolve) => {
               let timer: ReturnType<typeof setTimeout> | undefined;
+              let checking = false;
               // Static screens produce no push traffic. Restart only if the
               // recorder advanced past us or the independent read also failed.
               const probe = async () => {
                 if (!stream || receive !== finish || document.hidden) return;
+                checking = true;
                 try {
                   const next = await withTimeout(stream(id, cursor), 3000, "Device video probe");
                   if (receive !== finish) return;
-                  if (next.reset || next.cursor !== cursor || next.base64)
-                    return fail(RESTART_PUSH);
+                  if (next.reset || next.cursor !== cursor || next.base64) {
+                    timer = setTimeout(() => fail(RESTART_PUSH), PUSH_GRACE_MS);
+                    return;
+                  }
+                  checking = false;
                   timer = setTimeout(() => void probe(), QUIET_STREAM_MS);
                 } catch (cause) {
                   if (receive === finish) fail(cause);
@@ -227,12 +240,21 @@ export function useDeviceLiveStream({
               const finish = () => {
                 clearTimeout(timer);
                 receive = undefined;
+                check = undefined;
                 resolve();
               };
               receive = finish;
               // The decoder may deliver its first picture after this read starts.
-              if (stream && cursor !== undefined)
+              if (stream && cursor !== undefined) {
                 timer = setTimeout(() => void probe(), QUIET_STREAM_MS);
+                // Continuous input keeps the first check instead of postponing it.
+                check = () => {
+                  if (checking) return;
+                  checking = true;
+                  clearTimeout(timer);
+                  timer = setTimeout(() => void probe(), INPUT_PROBE_MS);
+                };
+              }
             });
           }
           if (failure) throw failure.cause;
@@ -245,6 +267,10 @@ export function useDeviceLiveStream({
         },
         interrupt() {
           receive?.();
+        },
+        /** An input was sent: asks the recorder soon whether the subscription missed a picture. */
+        check() {
+          check?.();
         },
         close() {
           closed = true;
@@ -378,7 +404,7 @@ export function useDeviceLiveStream({
             if (push) {
               push.close();
               push = undefined;
-              recover();
+              recover(true);
             }
             cursor = undefined;
             splitBytes = 0;
@@ -465,9 +491,8 @@ export function useDeviceLiveStream({
           }
           if (cause !== RESTART_PUSH && isFatalStreamFailure(cause)) return stop();
           if (healthyAt !== undefined && elapsedSince(healthyAt) >= STREAM_HEALTHY_MS) failures = 0;
-          const delay = STREAM_RETRY_DELAYS_MS[failures++];
+          const delay = STREAM_RETRY_DELAYS_MS[failures++] ?? STREAM_SLOW_RETRY_MS;
           recover(true);
-          if (delay === undefined) return stop();
           // A cursor gap needs a fresh key frame. Reopen once immediately, then back off.
           if (cause !== RESTART_PUSH || failures > 1) await pause(delay);
         }

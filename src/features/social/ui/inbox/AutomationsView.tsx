@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { formatNumber, t } from "../../../../shared/i18n";
 import { Badge } from "../../../../shared/ui/Badge";
 import { Button } from "../../../../shared/ui/Button";
-import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { Heading } from "../../../../shared/ui/Heading";
 import { ArrowLeft, Plus } from "../../../../shared/ui/icons";
@@ -245,7 +244,6 @@ export function AutomationsView({
   const [accountFilter, setAccountFilter] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [openedAt] = useState(() => Date.now());
-  const confirmation = useConfirm();
   const cache = useQueryClient();
   const followUpKey = kitKey(client, "boosts.list");
   const followUps = useQuery({
@@ -408,20 +406,6 @@ export function AutomationsView({
   const toggleRow = (row: Exclude<AutomationRow, { kind: "follow-up" }>, enabled: boolean) => {
     if (row.kind === "capture") {
       void toggleCaptureRule(row.rule, enabled).catch(() => undefined);
-      return;
-    }
-    if (enabled && row.rule.mode === "automatic") {
-      void confirmation
-        .confirm({
-          title: t("Turn on {p1}?", { p1: row.rule.name }),
-          message: t("This rule sends replies without asking you first."),
-          confirmLabel: t("Turn on rule"),
-          danger: false,
-        })
-        .then((ok) => {
-          if (ok) void activateReplyRule(row.rule).catch(() => undefined);
-        })
-        .catch(() => undefined);
       return;
     }
     if (enabled) void activateReplyRule(row.rule).catch(() => undefined);
@@ -736,7 +720,6 @@ export function AutomationsView({
           }
         />
       ) : null}
-      {confirmation.dialog}
     </div>
   );
 }

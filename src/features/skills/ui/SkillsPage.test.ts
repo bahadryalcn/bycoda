@@ -992,6 +992,10 @@ describe("Skills on connected machines", () => {
       row("kit:plan").querySelector('[role="img"][aria-label="Missing on This computer"]'),
     ).not.toBeNull();
     const panel = await machinesTab("Personal guide");
+    const inspector = panel.closest('[role="complementary"]')!;
+    expect(inspector.querySelectorAll('[role="switch"]')).toHaveLength(1);
+    expect(panel.querySelector('[role="switch"][aria-checked="true"]')).not.toBeNull();
+    expect(panel.textContent).not.toContain("Enabled");
     expect(panel.textContent).toContain("Not installed");
     expect(panel.querySelector('[aria-label="Copy Personal guide to Mac mini"]')).toBeNull();
   });

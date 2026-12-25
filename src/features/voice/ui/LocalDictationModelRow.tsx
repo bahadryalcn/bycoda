@@ -40,7 +40,6 @@ export function ModelCancelButton({
  */
 export function LocalDictationModelRow({
   model,
-  selected,
   busy,
   working,
   pendingAction,
@@ -49,13 +48,11 @@ export function LocalDictationModelRow({
   meta,
   cancelState,
   onDownload,
-  onSelect,
   onTest,
   onDelete,
   onCancel,
 }: {
   model: LocalDictationModel;
-  selected: boolean;
   /** Some model job is starting or running, so every action is blocked. */
   busy: boolean;
   /** This model is the target of the running job, started by someone else or resumed. */
@@ -69,7 +66,6 @@ export function LocalDictationModelRow({
   meta: string;
   cancelState: ModelCancelState;
   onDownload: () => void;
-  onSelect: () => void;
   onTest: () => void;
   onDelete: () => void;
   onCancel: () => void;
@@ -114,23 +110,7 @@ export function LocalDictationModelRow({
         </div>
       ) : (
         <div className="flex items-center gap-2">
-          {selected ? (
-            <StatusText tone="done">{t("Selected")}</StatusText>
-          ) : (
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={busy || unavailable}
-              disabledReason={
-                unavailable
-                  ? t("Unavailable on this platform")
-                  : t("Wait for the current operation to finish")
-              }
-              onClick={onSelect}
-            >
-              {t("Select")}
-            </Button>
-          )}
+          <StatusText tone="done">{t("Installed")}</StatusText>
           <Button
             ref={trigger}
             variant="ghost"

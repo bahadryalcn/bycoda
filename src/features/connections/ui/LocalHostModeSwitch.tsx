@@ -36,20 +36,6 @@ export function LocalHostModeSwitch() {
   const label = t("Keep this computer reachable when bycoda is closed");
   const checked = view.pending ? view.pending === "service" : view.checked;
   const disabled = view.unsupported || switching;
-  const infoContent = (
-    <>
-      <Text as="p">
-        {t(
-          "Your phone and other computers can reach this computer's projects while bycoda is closed, and automations keep running. When off, this computer's host starts and stops with bycoda.",
-        )}
-      </Text>
-      {view.unsupported ? (
-        <Text as="p" tone="muted" className="mbs-2">
-          {t("Update this computer's Host to change this.")}
-        </Text>
-      ) : null}
-    </>
-  );
   const statusLine =
     switching || view.pending ? (
       <div className="flex min-w-0 flex-wrap items-center gap-x-2">
@@ -83,7 +69,11 @@ export function LocalHostModeSwitch() {
         label={label}
         info={
           <InfoPopover label={t("About keeping this computer reachable")}>
-            {infoContent}
+            <Text as="p">
+              {t(
+                "Your phone and other computers can reach this computer's projects while bycoda is closed, and automations keep running. When off, this computer's host starts and stops with bycoda.",
+              )}
+            </Text>
           </InfoPopover>
         }
         disabled={disabled}

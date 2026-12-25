@@ -1,3 +1,4 @@
+import { voiceToolErrorDetails, voiceToolResult } from "../../../../host/voice/voice-tool-error";
 import {
   captureVoiceToolHost,
   featureHost,
@@ -13,7 +14,9 @@ import {
   voiceDesktopInputAction,
   voiceThreadToolAllowed,
 } from "../../../shared/model/voiceToolScope";
+import { VOICE_ADDRESS_REVIEW_ACTION } from "../../../shared/model/outboundAddresses";
 import {
+  isVoiceServiceAction,
   isVoiceToolFamily,
   readVoiceToolCatalog,
   VOICE_TOOL_ACTION,
@@ -205,6 +208,96 @@ export async function callVoiceTool(
   target: VoiceToolTarget,
   call: VoiceToolCall,
 ): Promise<unknown> {
+  let dispatched = false;
+  try {
+    const value = await dispatchVoiceTool(target, call, () => {
+      dispatched = true;
+    });
+    return voiceToolResult(value, call.action);
+  } catch (error) {
+    const text = typeof error === "string" ? error : error instanceof Error ? error.message : "";
+    const wire =
+      /^(?:Host rejected request: )?(?:\[[A-Z_]+\] )?\[voice:([A-Z_]+):(none|unknown|applied)\]/u.exec(
+        text,
+      );
+    // Older Hosts bracket these six codes only for definitive refusals.
+    const legacy =
+      /^(?:Host rejected request: )?\[(VOICE_TOOL_UNKNOWN|VOICE_TOOL_INVALID_PARAMS|DESKTOP_RELAY_TIMEOUT|DESKTOP_RELAY_BUSY|EPIC_MISSING|INTENT_REFUSED)\] /u.test(
+        text,
+      );
+    const details = voiceToolErrorDetails(
+      wire ? { code: wire[1], delivery: wire[2] === "applied" ? "delivered" : wire[2] } : error,
+      wire ? wire[2] === "none" : !dispatched || legacy || call.action === "desktop.windows.list",
+      typeof call.action === "string" ? call.action : "",
+    );
+    const local =
+      !dispatched &&
+      (text.startsWith("[VOICE_TOOL_UNKNOWN]") ||
+        text === "Open a session on this Host before using project tools." ||
+        text === "Open a verified assistant conversation before using tools." ||
+        text === "A coding session requires its exact project target." ||
+        text === "The voice tool session is invalid." ||
+        text === "The assistant thread identity is invalid.");
+    const prefix = details.effect === "none" ? "[" + details.code + "] " : "";
+    const message = local ? text : prefix + details.error;
+    throw Object.assign(
+      new Error(
+        message +
+          " (code=" +
+          details.code +
+          ", effect=" +
+          details.effect +
+          ", next=" +
+          details.next +
+          ") " +
+          details.fix,
+      ),
+      details,
+    );
+  }
+}
+
+/**
+ * Asks the Host about addresses in a call this client runs itself. Returns the refusal, or undefined
+ * when the call may go on.
+ */
+export async function refusedClientToolAddresses(
+  thread: { id: string; environmentId?: string },
+  requestId: string,
+  review: { tool: string; content: unknown },
+) {
+  try {
+    const bound = await captureVoiceToolHost(thread.environmentId);
+    await bound.request("voice.tools.call", {
+      threadId: thread.id,
+      requestId,
+      family: "conversation",
+      action: VOICE_ADDRESS_REVIEW_ACTION,
+      input: review,
+    });
+    return undefined;
+  } catch (error) {
+    // Nothing ran yet, whatever went wrong.
+    const { code, error: cause, next, fix } = voiceToolErrorDetails(error, true);
+    return {
+      status: "refused" as const,
+      accepted: false as const,
+      code,
+      error: `An address in this request was not approved. ${cause}`,
+      next,
+      fix,
+    };
+  }
+}
+
+const isInterruptible = (action: string) =>
+  action.startsWith("desktop.") || isVoiceServiceAction(action);
+
+async function dispatchVoiceTool(
+  target: VoiceToolTarget,
+  call: VoiceToolCall,
+  dispatch: () => void,
+) {
   const context = source(target);
   if (
     !isVoiceToolFamily(call.family) ||
@@ -256,7 +349,7 @@ export async function callVoiceTool(
   // route this operation to a replacement Host/project while proof is pending.
   let expectedSource: AssistantVoiceDisclosureSource | undefined;
   const interrupt =
-    call.family === "conversation" && call.action.startsWith("desktop.") && call.requestId
+    call.family === "conversation" && isInterruptible(call.action) && call.requestId
       ? call.desktopSignal
       : undefined;
   async function invoke(
@@ -265,7 +358,10 @@ export async function callVoiceTool(
       input: Record<string, unknown>,
     ) => Promise<unknown>,
   ) {
-    if (!interrupt) return send("voice.tools.call", params);
+    if (!interrupt) {
+      dispatch();
+      return send("voice.tools.call", params);
+    }
     interrupt.throwIfAborted();
     const cancel = () => {
       // Preserve the original receipt even after cancellation. Never replay input
@@ -282,6 +378,7 @@ export async function callVoiceTool(
     };
     interrupt.addEventListener("abort", cancel, { once: true });
     try {
+      dispatch();
       return await send("voice.tools.call", params);
     } finally {
       interrupt.removeEventListener("abort", cancel);
@@ -333,11 +430,8 @@ export async function callVoiceTool(
               : remoteRequest<unknown>(bound.machine.id, method, { ...payload, projectId }),
           );
         })()
-      : await hostFeatureRequest<unknown>(
-          target.cwd,
-          VOICE_TOOLS_CAPABILITY,
-          "voice.tools.call",
-          params,
+      : await invoke((method, payload) =>
+          hostFeatureRequest<unknown>(target.cwd, VOICE_TOOLS_CAPABILITY, method, payload),
         );
   if (!target.causalContext) return result;
   if (

@@ -240,7 +240,7 @@ export class McpRequestGate {
         "Only one tool group scope is accepted; credentials belong in Authorization.",
       );
     const selected = pathGroup ?? queryGroup;
-    if (selected && selected !== "byfuse" && !(MCP_GROUPS as readonly string[]).includes(selected))
+    if (selected && selected !== "bywire" && !(MCP_GROUPS as readonly string[]).includes(selected))
       return reject(404, "Unknown MCP group.");
     const token = request.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1];
     if (!token) {
@@ -248,7 +248,7 @@ export class McpRequestGate {
       return reject(401, "MCP credential required.");
     }
     const groups = selected
-      ? [selected === "byfuse" ? ("conversation" as const) : (selected as McpGroup)]
+      ? [selected === "bywire" ? ("conversation" as const) : (selected as McpGroup)]
       : [...MCP_GROUPS];
     const groupIdentities = await Promise.all(
       groups.map(async (group) => await identity(token, group)),
@@ -256,7 +256,7 @@ export class McpRequestGate {
     const allowed = groups.filter((_group, index) => {
       const entry = groupIdentities[index];
       if (!entry || !audienceMatches(entry, url.pathname, audience)) return false;
-      if (selected === "byfuse" && entry.grant && !entry.grant.scopes.hub?.includes("read"))
+      if (selected === "bywire" && entry.grant && !entry.grant.scopes.hub?.includes("read"))
         return false;
       return true;
     });

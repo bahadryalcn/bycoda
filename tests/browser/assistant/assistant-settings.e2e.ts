@@ -298,10 +298,6 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await expect(
       dialog.getByRole("switch", { name: tr("Enable computer use"), exact: true }),
     ).not.toBeChecked();
-    // Emergency stop is offered only while computer use is on.
-    await expect(
-      dialog.getByRole("button", { name: tr("Stop computer use"), exact: true }),
-    ).toHaveCount(0);
     await capture("computer");
     await helperOptions.click();
     await expect(

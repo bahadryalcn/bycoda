@@ -67,8 +67,8 @@ const machineIds = (value: unknown): value is readonly string[] =>
 export const toolPreferences = {
   browserViewport: preference(
     "browserViewport",
-    BROWSER_VIEWPORT_PRESETS[0].id as (typeof BROWSER_VIEWPORT_PRESETS)[number]["id"] | "custom",
-    oneOf([...BROWSER_VIEWPORT_PRESETS.map(({ id }) => id), "custom"] as const),
+    "fit" as "fit" | (typeof BROWSER_VIEWPORT_PRESETS)[number]["id"] | "custom",
+    oneOf(["fit", ...BROWSER_VIEWPORT_PRESETS.map(({ id }) => id), "custom"] as const),
   ),
   browserViewportWidth: preference("browserViewportWidth", 1280, (value): value is number =>
     validBrowserViewportDimension(value, BROWSER_VIEWPORT_MAX_WIDTH),
@@ -103,9 +103,8 @@ export const toolPreferences = {
     1 as 1 | 1.5 | 2 | 3,
     oneOf([1, 1.5, 2, 3] as const),
   ),
-  /** Device panel view: a phone frame around the screen, and the screen filling the panel. */
+  /** Device panel view: a phone frame around the screen. */
   deviceFrame: preference("deviceFrame", false, boolean),
-  deviceFillPanel: preference("deviceFillPanel", false, boolean),
   logsFollow: preference("logsFollow", true, boolean),
   logsGrouped: preference("logsGrouped", true, boolean),
   logsRefreshInterval: preference(
@@ -171,6 +170,7 @@ export function resetToolPreferences(names: readonly ToolPreferenceKey[]): void 
   for (const change of plan) announce(change.key, toolPreferences[change.name].defaultValue);
 }
 
+/** Fixed page size for a new page; "fit" starts from the desktop size until the panel is measured. */
 export function browserDefaultViewport() {
   const selected = toolPreferences.browserViewport.load();
   if (selected === "custom") {

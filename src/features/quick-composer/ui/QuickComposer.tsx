@@ -769,6 +769,7 @@ export function QuickComposer({
                   : () => insertPromptText(attachmentDraftTokens(attachments.files)[index])
               }
               onRemove={busy ? undefined : () => removeAttachment(file.id)}
+              onReturnToText={() => promptRef.current?.focus()}
             />
           ))}
         </div>

@@ -414,6 +414,7 @@ export function BrowserSettingsPage() {
         label={t("Default viewport")}
         preference={toolPreferences.browserViewport}
         options={[
+          { value: "fit", label: t("Fit to panel") },
           ...BROWSER_VIEWPORT_PRESETS.map((preset) => ({
             value: preset.id,
             label: `${browserViewportPresetName(preset)} (${preset.width} × ${preset.height})`,

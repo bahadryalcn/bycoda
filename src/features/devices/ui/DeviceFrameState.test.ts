@@ -13,14 +13,19 @@ const capturedAt = "2026-11-04T12:00:00.000Z";
 const frame: DeviceFrame = { mime: "image/png", base64: "x", capturedAt };
 const baseProps = {
   frame,
-  shownFrame: frame,
   live: true,
   streaming: false,
   visible: true,
   annotating: false,
   frameStale: false,
   captureFailed: false,
-  connectionUnavailable: false,
+};
+/** The words behind the mark: shown on hover or keyboard focus, never on the screen itself. */
+const hint = async () => {
+  await act(async () =>
+    container.querySelector<HTMLElement>(".device-panel-frame-state [tabindex]")!.focus(),
+  );
+  return document.querySelector('[role="tooltip"]')?.textContent;
 };
 
 function setHidden(hidden: boolean) {
@@ -54,12 +59,60 @@ it("ticks the captured age inside the label without re-rendering its parent", as
   );
   const rendersAfterMount = parentRenders;
   expect(container.querySelector(".device-panel-frame-state")).toBeNull();
-  await act(async () => vi.advanceTimersByTimeAsync(3000));
+  await act(async () => vi.advanceTimersByTimeAsync(9000));
+  expect(container.querySelector(".device-panel-frame-state")).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
   const state = container.querySelector(".device-panel-frame-state")!;
   expect(state.textContent).toContain("Last frame · Refreshing");
   await act(async () => vi.advanceTimersByTimeAsync(5000));
-  expect(state.textContent).toContain("8 sec");
+  expect(await hint()).toContain("15 sec");
   expect(parentRenders).toBe(rendersAfterMount);
+});
+
+it("reports a retained picture only once a reconnect takes longer than a moment", async () => {
+  await act(async () =>
+    root.render(createElement(DeviceFrameState, { ...baseProps, frameStale: true })),
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(2000));
+  expect(container.querySelector(".device-panel-frame-state")).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(container.querySelector(".device-panel-frame-state")?.textContent).toContain(
+    "Last frame · Not live",
+  );
+});
+
+it("shows nothing over a picture the user paused or is marking", async () => {
+  await act(async () =>
+    root.render(createElement(DeviceFrameState, { ...baseProps, live: false })),
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(container.textContent).toBe("");
+  await act(async () =>
+    root.render(
+      createElement(DeviceFrameState, {
+        ...baseProps,
+        live: false,
+        annotating: true,
+        frameStale: true,
+      }),
+    ),
+  );
+  expect(container.textContent).toBe("");
+});
+
+it("names why a device cannot be controlled, before it has any picture", async () => {
+  await act(async () =>
+    root.render(
+      createElement(DeviceFrameState, {
+        ...baseProps,
+        frame: undefined,
+        reason: "Held by another controller",
+      }),
+    ),
+  );
+  expect(container.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe(
+    "Held by another controller",
+  );
 });
 
 it("stops the timer while the document is hidden and refreshes when it returns", async () => {

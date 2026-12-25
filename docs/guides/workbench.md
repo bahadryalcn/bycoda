@@ -1162,10 +1162,11 @@ recovery copy from Session Notes selects the copy when no newer edits are pendin
 otherwise the current draft stays open. If text changes while an image loads, the
 image is appended at the end so the earlier selection cannot replace new text.
 
-Document is the default editable view: click a paragraph to edit, then Read document
-to return to reading. All formatting commands appear directly in the toolbar while
-editing, including strikethrough, numbered list, quote, code block, table and divider.
-The toolbar wraps in narrow panes. Source and Split remain available for exact Markdown work.
+Document is the default editable view: click anywhere on the page to type. Select text for
+one toolbar with formatting, **Add to chat** and **Copy**. Use the plus beside a line, or type
+`/` on an empty line, for headings, lists, quotes, code blocks, tables and dividers. An image
+goes in after the line with the caret. Source and Split keep every command in a toolbar above
+the text, which wraps in narrow panes; in Split it acts on the side you are editing.
 
 Add to chat prepares context in the note's project. Its adjacent menu selects another
 project without moving or relinking the note. The message remains unsent. The note goes out

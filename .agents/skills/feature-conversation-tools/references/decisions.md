@@ -286,3 +286,18 @@ conversation in its requested sidebar folder through the desktop relay needs no 
 approval, and placement failure never fails the start. `sessions.wait` adds an
 approval-free read for waiting on 1 to 16 sessions under the same visibility rules as
 `sessions.read`.
+
+## Device and browser screens own the panel (2026-12-25)
+
+Owner request, 2026-12-25, original Turkish:
+
+> gereksiz yazı içerik birşey görmek istemiyorum ekranı ne kadar rahat geniş görebiliyorsak o kadar iyi yazılarla filan yerini daraltmayalım
+
+Recorded decision: no text or row may shrink a device screen or browser page. A shown
+device has no header; its picker and refresh live on the rail, which replaces the header
+described in "Device live view and panel header" above. Errors and notices float over the
+screen, confirmations leave on their own, and a stale picture or lost control is a corner
+mark whose words are in its tooltip. A paused or marked picture shows nothing. Browser
+pages default to the panel's size and follow it only from the Host's starting size or a
+size the panel set itself, so a layout an agent chose is never overwritten. A native local
+preview covers this document, so only there messages keep their own row.

@@ -56,6 +56,15 @@ export function composerInputFocused(field: HTMLTextAreaElement) {
   return field.ownerDocument.activeElement === field || editors.get(field)?.hasFocus === true;
 }
 
+/** The owner moved on to another field or dialog, so a finished paste must leave the focus there. */
+export function typingOutsideComposer(field: HTMLTextAreaElement) {
+  const active = field.ownerDocument.activeElement;
+  if (!(active instanceof HTMLElement) || composerInputFocused(field)) return false;
+  if (active.isContentEditable || active.matches("input, textarea, select")) return true;
+  const dialog = active.closest("dialog, [role='dialog']");
+  return dialog !== null && !dialog.contains(field);
+}
+
 export function editComposerInline(
   field: HTMLTextAreaElement,
   edit:
@@ -247,9 +256,14 @@ export function attachComposerInlineInput(
       }),
     ],
   };
+  const wasFocused = field.ownerDocument.activeElement === field;
   const view = new EditorView({
     parent,
     state: seed ? transferHistory(seed, config.extensions) : EditorState.create(config),
+    // A new view starts at the top, which would hide the caret of a tall draft.
+    ...(wasFocused
+      ? { scrollTo: EditorView.scrollIntoView(Math.min(field.selectionEnd, field.value.length)) }
+      : {}),
   });
 
   function isWidget(event: Event) {
@@ -290,7 +304,6 @@ export function attachComposerInlineInput(
   }
 
   editors.set(field, view);
-  const wasFocused = field.ownerDocument.activeElement === field;
   field.focus = () => {
     if (field.disabled) return;
     sync();

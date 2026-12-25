@@ -3,6 +3,7 @@ import { z } from "zod";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { DESKTOP_SNAP_POSITIONS } from "../../src/shared/model/host-contracts/desktop-control";
 import type { HostStore } from "../store";
+import { writeModes } from "./rich-text/write";
 import {
   runWorkflowStep,
   workflowSteps,
@@ -38,7 +39,16 @@ export const workflowTool = {
         additionalProperties: false,
         required: ["kind"],
         properties: {
-          kind: { type: "string", enum: ["focus", "layout", "space", "wait", "watch", "transfer"] },
+          kind: {
+            type: "string",
+            enum: ["focus", "layout", "space", "wait", "watch", "transfer", "write"],
+          },
+          text: {
+            ...text,
+            maxLength: 10000,
+            description:
+              "Required for write. Plain document text only. Never supply credentials. Runs containing write cannot be replayed.",
+          },
           app: {
             ...text,
             description:
@@ -66,8 +76,9 @@ export const workflowTool = {
           },
           mode: {
             type: "string",
-            enum: ["append", "replace"],
-            description: "Transfer appends unless replacement was requested.",
+            enum: ["replace", ...writeModes],
+            description:
+              "Write defaults to insert-at-caret. Use append for the end or replace-all only on explicit request. Transfer uses append or replace.",
           },
           query: {
             ...text,
@@ -250,7 +261,10 @@ export async function byPilotWorkflow(raw: unknown, ctx: RunContext) {
         evidence: "stopped",
         elapsedMs: elapsed(at),
       });
-      error = reason instanceof Error ? reason.message.slice(0, 300) : "Desktop task stopped.";
+      error =
+        step.kind !== "write" && reason instanceof Error
+          ? reason.message.slice(0, 300)
+          : "Desktop task stopped.";
       break;
     }
   }
@@ -267,7 +281,7 @@ export async function byPilotWorkflow(raw: unknown, ctx: RunContext) {
     await store.db
       .prepare("UPDATE bypilot_runs SET report=? WHERE owner=? AND request=?")
       .run(JSON.stringify(report), owner, request);
-    if (verified && input.action === "run") {
+    if (verified && input.action === "run" && !steps.some((step) => step.kind === "write")) {
       await store.db
         .prepare(
           "INSERT INTO bypilot_routines(owner,routine,name,steps,updated) VALUES(?,?,?,?,?) ON CONFLICT(owner,routine) DO UPDATE SET updated=excluded.updated,name=COALESCE(excluded.name,bypilot_routines.name)",

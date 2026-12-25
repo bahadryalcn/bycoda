@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { MachineUpdateProgress } from "../../features/connections/ui/MachineUpdateProgress";
 import { surfaceAttributes } from "../../shared/ui/Surface";
 import { useKeybindingShortcut } from "../../features/settings/model/useKeybindingShortcut";
 import { VoiceLauncherSlot } from "../../features/voice/ui/companion/voiceLauncherSlot";
@@ -57,6 +58,9 @@ export function SidebarAccountFooter({
           {recoveryControl}
           <div className={styles.updateAction}>
             <SidebarUpdateFooter icon compact={compact} />
+          </div>
+          <div className={styles.updateAction}>
+            <MachineUpdateProgress compact={compact} />
           </div>
         </div>
         <div {...surfaceAttributes(compact ? { frame: "pane", edge: "top" } : {}, styles.personal)}>

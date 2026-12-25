@@ -20,6 +20,7 @@ import {
 } from "./desktop-control-host";
 import { isForbiddenDesktopShortcut } from "../../src/shared/model/host-contracts/desktop-control";
 import { readDesktopPresence, WINDOWS_DESKTOP_PRESENCE_SCRIPT } from "./desktop-presence";
+import { confirmAuthority } from "./desktop-not-delivered";
 
 const cleanups: (() => Promise<void>)[] = [];
 it("uses the pinned CLI namespace without unsupported trace flags or inherited agent routing", async () => {
@@ -155,6 +156,48 @@ it.each(["darwin", "linux"] as const)(
     expect(cuaRun).not.toHaveBeenCalled();
   },
 );
+
+it("follows the bundled helper into the new runtime folder after an update removes the old one", async () => {
+  const root = mkdtempSync(join(tmpdir(), "bycoda-desktop-runtime-"));
+  cleanups.push(async () => rmSync(root, { recursive: true, force: true }));
+  const bundle = (version: string) => {
+    const folder = join(root, "runtime", `${version}-win32-x64-package`, "agent-desktop");
+    mkdirSync(folder, { recursive: true });
+    const binaryPath = join(folder, "agent-desktop.exe");
+    writeFileSync(binaryPath, version);
+    return { binaryPath, binarySha256: createHash("sha256").update(version).digest("hex") };
+  };
+  let bundled = bundle("0.7.91");
+  const f = await setup({ platform: "darwin", prepared: async () => bundled });
+  const configure = (helper: typeof bundled, expectedVersion: number) =>
+    f.request({
+      op: "configure",
+      expectedVersion,
+      configuration: {
+        enabled: true,
+        ...helper,
+        allowedApps: ["Notepad"],
+        allowPhysicalInput: false,
+      },
+    });
+  await configure(bundled, 0);
+  bundled = bundle("0.7.92");
+  rmSync(join(root, "runtime", "0.7.91-win32-x64-package"), { recursive: true });
+  await f.restart();
+  expect((await f.snapshot()).snapshotId).toBe("s1");
+  const status = await f.request({ op: "status" }, agent);
+  expect(status.status).toMatchObject({ installed: true, verified: true });
+  expect(status.configuration?.binaryPath).toBe(bundled.binaryPath);
+
+  // An executable the owner chose is never swapped for the bundled one.
+  const custom = { ...bundled, binaryPath: join(root, "custom.exe") };
+  writeFileSync(custom.binaryPath, "0.7.92");
+  await configure(custom, 1);
+  rmSync(custom.binaryPath);
+  const missing = await f.snapshot().catch((error: unknown) => error);
+  expect(missing).toMatchObject({ code: "DESKTOP_HELPER_MISSING", preEffect: true });
+  expect(String(missing)).not.toContain(root);
+});
 
 it("reads finite owner indicator state without hashing or executing a configured helper", async () => {
   const f = await setup();
@@ -1133,13 +1176,13 @@ it("never repeats an uncertain mutation, including after a Host restart", async 
 it("blocks unknown/locked presence and rejects changed executable bytes", async () => {
   const f = await setup({ presence: async () => ({ supported: false, locked: true }) });
   await f.configure();
-  await expect(f.snapshot()).rejects.toThrow("unknown");
+  await expect(f.snapshot()).rejects.toMatchObject({ code: "PRESENCE_UNKNOWN" });
   expect(f.calls).toHaveLength(0);
   expect((await f.request({ op: "status" })).status?.capabilities?.ready).toBe(false);
   const changed = await setup();
   await changed.configure();
   writeFileSync(changed.binary, "replaced bytes");
-  await expect(changed.snapshot()).rejects.toThrow("checksum");
+  await expect(changed.snapshot()).rejects.toMatchObject({ code: "DESKTOP_HELPER_CHECKSUM" });
 });
 it("never converts headless failure into headed input or treats permission configuration as a per-request grant", async () => {
   const f = await setup();
@@ -2170,4 +2213,103 @@ it("routes ByPilot power pack ops (ocr, apps, files, monitors, system, waitFor, 
   );
   expect(waitText.waitResult?.found).toBe(true);
   expect(waitText.waitResult?.match?.text).toBe("Save");
+});
+it.each(["error-without-delivery", "revoked", "sensitive-revoked"])(
+  "settles a system change from what is known about its effect (%s)",
+  async (scenario) => {
+    let physical = true;
+    let sensitive = true;
+    let effects = 0;
+    const f = await setup({
+      platform: "win32",
+      byPilot: {
+        listWindows: vi.fn(),
+        windowAction: vi.fn(),
+        captureScreen: vi.fn(),
+        openTarget: vi.fn(),
+        pointerAction: vi.fn(),
+        close: vi.fn(),
+        systemAction: async (_input, authority) => {
+          // The approval ends while the engine still looks for the adapter.
+          if (scenario === "revoked") physical = false;
+          if (scenario === "sensitive-revoked") sensitive = false;
+          await confirmAuthority(authority);
+          effects++;
+          return { ok: false, verified: false, code: "worker_error", message: "Lost." };
+        },
+      },
+    });
+    await f.request({
+      op: "configure",
+      expectedVersion: 0,
+      configuration: {
+        enabled: true,
+        binaryPath: f.binary,
+        binarySha256: f.digest,
+        allowedApps: [],
+        allowPhysicalInput: true,
+      },
+    });
+    const { operation } = await f.control.request(
+      { op: "system", requestId: "restart-1", action: "restart" },
+      agent,
+      () => true,
+      () => physical,
+      () => sensitive,
+    );
+    if (scenario === "error-without-delivery") {
+      expect(operation).toMatchObject({ ok: false, delivery: "unknown", retry: "unknown" });
+      expect(operation?.errorCode).toBe("worker_error");
+      expect(effects).toBe(1);
+    } else {
+      expect(operation).toMatchObject({ state: "settled", ok: false, delivery: "not_delivered" });
+      expect(effects).toBe(0);
+    }
+  },
+);
+it("names the real cause of a refusal: switched off, stopped, locked or unknown", async () => {
+  let presence = { supported: true, locked: false };
+  const f = await setup({ presence: async () => presence });
+  await expect(f.snapshot()).rejects.toMatchObject({ code: "DESKTOP_DISABLED", preEffect: true });
+  await f.configure();
+  presence = { supported: true, locked: true };
+  await expect(f.snapshot()).rejects.toMatchObject({ code: "SCREEN_LOCKED", preEffect: true });
+  presence = { supported: false, locked: true };
+  await expect(f.snapshot()).rejects.toMatchObject({ code: "PRESENCE_UNKNOWN", preEffect: true });
+  presence = { supported: true, locked: false };
+  await f.request({ op: "stop" });
+  await expect(f.snapshot()).rejects.toMatchObject({ code: "DESKTOP_STOPPED", preEffect: true });
+  await f.request({ op: "resume" });
+  await expect(f.snapshot()).resolves.toBeDefined();
+});
+it("blames a macOS permission only when the probe reports it denied", async () => {
+  let state = "denied";
+  const f = await setup({
+    platform: "darwin",
+    now: (() => {
+      let at = 0;
+      return () => (at += 10_000);
+    })(),
+    run: async (_binary, args) =>
+      args[0] === "permissions"
+        ? envelope("permissions", {
+            accessibility: { state },
+            screen_recording: { state: "granted" },
+          })
+        : {
+            exitCode: 1,
+            stdout: JSON.stringify({
+              version: "2.5",
+              ok: false,
+              command: args[2],
+              error: { code: "PERM_DENIED" },
+            }),
+          },
+  });
+  await f.configure();
+  await expect(f.snapshot()).rejects.toMatchObject({ code: "ACCESSIBILITY_DENIED" });
+  state = "unknown";
+  const error = await f.snapshot().catch((reason: unknown) => reason);
+  expect(error).not.toHaveProperty("code");
+  expect(String(error)).toContain("PERM_DENIED");
 });

@@ -31,10 +31,18 @@ import {
 import { isManagementAction } from "../conversation/conversation-management-tools";
 import { THREAD_CREW_WRITES } from "../conversation/conversation-thread-crew-tools";
 import { isDesktopControlConversationTool } from "../conversation/conversation-desktop-control-tools";
-import { managedDiscoveryResult, managedMcpCatalog } from "../mcp/http/grant-scope";
+import { isAssistantServiceAction } from "../conversation/conversation-tools";
+import { VOICE_ADDRESS_REVIEW_ACTION } from "../../src/shared/model/outboundAddresses";
+import { reviewCallAddresses, reviewClientTool } from "./assistant-address-review";
+import {
+  roomManagementDiscovery,
+  roomManagementInput,
+} from "../assistant/management/assistant-management-dispatch";
+import { roomOperationReadOnly } from "../assistant/management/assistant-permissions";
 import { serializedResponse } from "../sync/sync-transfer";
 import { runWithVoiceCallBudget, withVoiceDisclosureStage } from "../voice/voice-call-budget";
 import { HostVoiceToolDisclosure } from "../voice/voice-tool-disclosure";
+import { VoiceToolError } from "../voice/voice-tool-error";
 import { voiceToolsForScope } from "../voice/voice-tool-scope";
 import { roomToolSelfCheck } from "../assistant/management/assistant-tool-self-check";
 import {
@@ -44,11 +52,31 @@ import {
 } from "../voice/voice-tools";
 import type { ServerBindings } from "./bindings";
 import type { HttpToolRequest } from "./http-tool-context";
+
+const reviewId = (call: { requestId?: string; input: Record<string, unknown> }) =>
+  call.requestId ??
+  (typeof call.input.requestId === "string" ? call.input.requestId : randomUUID());
+
+/** Mail, calendar, home and web calls share the desktop's cancellation registry under this name. */
+const cancellableService = (action: string) => `desktop.service.${action}`;
+
+/** One ID end to end: the client watches the call's ID, so the tool and its approval must carry it. */
+function serviceInput(
+  call: { action: string; input: Record<string, unknown> },
+  requestId: string,
+): Record<string, unknown> {
+  if (!isAssistantServiceAction(call.action)) return call.input;
+  if (call.input.requestId !== undefined && call.input.requestId !== requestId)
+    throw new VoiceToolError("REQUEST_ID_MISMATCH", "The request IDs differ.", true);
+  return roomManagementInput("conversation", call.action, call.input, requestId);
+}
+
 async function dispatchVoiceTools(
   dependencies: Pick<
     ServerBindings,
     | "engine"
     | "assistant"
+    | "connections"
     | "featureMeta"
     | "social"
     | "assistantPorts"
@@ -111,7 +139,9 @@ async function dispatchVoiceTools(
     const result = interruptVoiceDesktop(
       dependencies.engine.store.environmentId,
       request.tokenHash,
-      request.params,
+      typeof request.params.action === "string" && isAssistantServiceAction(request.params.action)
+        ? { ...request.params, action: cancellableService(request.params.action) }
+        : request.params,
     );
     request.response.end(JSON.stringify({ result }));
     return true;
@@ -148,6 +178,16 @@ async function dispatchVoiceTools(
   }
   const log = request.voiceToolLog!;
   log.stage = "validate-call";
+  const ownerPresent = async () =>
+    !request.response.destroyed && !!(await dependencies.engine.store.authenticated(ownerToken));
+  if (request.params.action === VOICE_ADDRESS_REVIEW_ACTION) {
+    const result = await reviewClientTool(dependencies, request.params, {
+      authorized: ownerPresent,
+      signal: request.signal,
+    });
+    request.response.end(JSON.stringify({ result }));
+    return true;
+  }
   // Identifiers only when they are short and plain, so a malformed call still logs what it asked for.
   const loggable = (value: unknown) =>
     typeof value === "string" && /^[a-zA-Z][\w.]{0,63}$/.test(value) ? value : null;
@@ -155,9 +195,10 @@ async function dispatchVoiceTools(
   log.action = loggable(request.params.action);
   log.requestId = loggable(request.params.requestId);
   const call = parseVoiceToolCall(request.params);
-  const desktopSignal =
+  const service = call.family === "conversation" && isAssistantServiceAction(call.action);
+  const register = () =>
     call.family === "conversation" &&
-    isDesktopControlConversationTool(call.action) &&
+    (service || isDesktopControlConversationTool(call.action)) &&
     call.requestId
       ? registerVoiceDesktop(
           dependencies.engine.store.environmentId,
@@ -166,13 +207,20 @@ async function dispatchVoiceTools(
             projectId: call.projectId,
             threadId: call.threadId,
             sessionId: typeof call.sessionId === "string" ? call.sessionId : undefined,
-            action: call.action,
+            action: service ? cancellableService(call.action) : call.action,
             requestId: call.requestId,
           },
           request.response,
           request.signal,
         )
       : undefined;
+  let desktopSignal: AbortSignal | undefined;
+  try {
+    desktopSignal = register();
+  } catch (error) {
+    if (!service) throw error;
+    throw new VoiceToolError("REQUEST_CANCELLED", "Cancelled before it started.", true);
+  }
   log.action = call.action;
   log.requestId = call.requestId ?? null;
   log.projectId = call.projectId ?? null;
@@ -460,12 +508,15 @@ async function dispatchVoiceTools(
     });
     if (
       call.family === "conversation" &&
-      (voiceRoomInboxAction(call.action) || voiceRoomRelayAction(call.action))
+      (voiceRoomInboxAction(call.action) ||
+        voiceRoomRelayAction(call.action) ||
+        isAssistantServiceAction(call.action))
     ) {
       const admission = {
         environmentId: dependencies.engine.store.environmentId,
         deviceHash: request.tokenHash,
         authorized: authorizeGlobal,
+        signal: desktopSignal ?? request.signal,
       };
       // Remote and social relays name their operation inside the input and refuse any other
       // dispatch id, so that id wins over the voice envelope's.
@@ -481,7 +532,7 @@ async function dispatchVoiceTools(
           threadId: call.threadId!,
           family: "conversation",
           action: call.action,
-          input: call.input,
+          input: serviceInput(call, requestId),
           requestId,
         },
         admission,
@@ -508,6 +559,11 @@ async function dispatchVoiceTools(
       }
       return true;
     }
+    await reviewCallAddresses(
+      dependencies,
+      { ...call, requestId: reviewId(call) },
+      { authorized: authorizeGlobal, signal: desktopSignal ?? request.signal },
+    );
     if (call.family === "social") {
       if (call.accountId)
         request.result = await dependencies.executeAccountSocial(
@@ -620,7 +676,7 @@ async function dispatchVoiceTools(
         voiceScope: { threadId: call.threadId! },
       });
     else if (["tools.search", "tools.describe", "tools.status"].includes(call.action))
-      request.result = managedDiscoveryResult(call.action, call.input, managedMcpCatalog());
+      request.result = roomManagementDiscovery(call.action, call.input);
     else if (
       [
         "servers.list",
@@ -687,6 +743,7 @@ async function dispatchVoiceTools(
           ? call.input.operationId
           : undefined;
     const readOnly =
+      (isAssistantServiceAction(call.action) && roomOperationReadOnly(call)) ||
       (projectVoiceDeviceAction(call.action) &&
         ["devices.preflight", "devices.capture"].includes(call.action)) ||
       /(?:^|\.)(?:list|get|read|status|search|describe|inspect|runs|schema|sources)$/.test(
@@ -715,7 +772,9 @@ async function dispatchVoiceTools(
         THREAD_CREW_WRITES.has(call.action) &&
         call.input.operationId === undefined
           ? { ...call.input, operationId: requestId }
-          : call.input,
+          : call.family === "conversation"
+            ? serviceInput(call, requestId)
+            : call.input,
       requestId,
     };
     request.voiceDisclosure?.bind({
@@ -730,7 +789,11 @@ async function dispatchVoiceTools(
         environmentId: dependencies.engine.store.environmentId,
         deviceHash: request.tokenHash,
         authorized,
-        ...(desktopSignal ? { signal: desktopSignal } : {}),
+        ...(desktopSignal
+          ? { signal: desktopSignal }
+          : isAssistantServiceAction(call.action)
+            ? { signal: request.signal }
+            : {}),
       }),
     );
     log.stage = "project-result-disclosure";
@@ -769,6 +832,11 @@ async function dispatchVoiceTools(
     );
     return true;
   }
+  await reviewCallAddresses(
+    dependencies,
+    { ...call, requestId: reviewId(call) },
+    { authorized: ownerPresent, signal: desktopSignal ?? request.signal },
+  );
   const delegated = await prepareVoiceToolDispatch(request.params, {
     authorized: async () =>
       !request.response.destroyed && (await dependencies.engine.store.authenticated(ownerToken)),

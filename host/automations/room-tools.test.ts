@@ -69,6 +69,7 @@ it("passes exact original authority and Stop signal to registered dispatcher", a
     deviceHash: original.deviceHash,
     authorized,
     signal: controller.signal,
+    unattended: { ownerText: "" },
   });
   expect(original.calls).toEqual([{ call, result }]);
 });

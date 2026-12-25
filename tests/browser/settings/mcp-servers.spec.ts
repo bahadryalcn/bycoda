@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { BYWIRE_LABEL } from "../../../src/shared/model/bycoda-tool-guidance";
 import { settleLayout, THEMES, themeByWidth, WINDOW_WIDTHS } from "../support/uiLayoutAssertions";
 
 const catalogList = (page: Page, name: RegExp) =>
@@ -131,10 +132,10 @@ test("Found in your agents imports a server with one click and starts sign-in", 
 
 // Neither theme nor width changes what this asserts: one run at the default width.
 for (const { theme, width } of themeByWidth([1280]))
-  test(`MCP Hub picker ${theme} ${width}`, async ({ page }) => {
+  test(`MCP server picker ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/tests/browser/settings/mcp-servers.html?picker&theme=${theme}`);
-    await expect(page.getByText("bycoda Hub · Global").first()).toBeVisible();
+    await expect(page.getByText(`${BYWIRE_LABEL} · Global`).first()).toBeVisible();
     await page.getByRole("option", { name: /stripe/ }).click();
     await expect(page.locator("body")).toHaveAttribute("data-picked-mcp", "stripe");
   });

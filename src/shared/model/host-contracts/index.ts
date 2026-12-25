@@ -52,5 +52,8 @@ export { default as HOST_CONTRACT_FIXTURES } from "./fixtures.json";
 
 export * from "./native-devices";
 export * from "./voice";
+export * from "./personal-accounts";
+export * from "./smart-home";
+export * from "./web-research";
 export * from "./native-delivery";
 export * from "./native-delivery-identity";

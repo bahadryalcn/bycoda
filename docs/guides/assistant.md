@@ -314,7 +314,7 @@ every changed section succeeds. Errors keep the remaining drafts for retry; edit
 again restores **Save**. Each section retains its own version and permission checks.
 Changing sections does not save drafts. Search
 projects by name or folder path. **Computer use** shows the on/off switch.
-Save applies the switch. **Stop computer use** takes effect immediately.
+Turning it on applies with **Save**; turning it off stops computer use immediately.
 **Open settings** opens **Settings > Tools > Computer use**. On Windows, drag
 providers into priority order and save. Sessions and voice share this choice.
 In Room, open **Advanced helper settings** to review approved apps and check

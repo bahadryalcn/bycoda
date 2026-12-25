@@ -107,3 +107,17 @@ nothing, with a "trust this server" setting as the possible fix, and answered (t
   and a connection only a repository file declares cannot be classified.
 - Only the owner RPC changes it. No conversation action or external grant can.
 - A new command or address drops the list, because the owner spoke about the old server.
+
+## One product and one tool: ByWire (2026-12-25)
+
+> I think these should be one; ByFuse can actually manage all the MCP work, it has not become a separate product yet, but we could remove this confusion and find a better name (translated)
+
+> let's make it bywire (translated)
+
+- MCP Hub and ByFuse are one product named ByWire, with one agent tool, `bywire`, one
+  endpoint, `/mcp/bywire`, and one stdio command, `bywire-mcp`. The old names have no alias.
+- `conversation_tools_search`, `_describe` and `_call` serve bycoda's own actions. They
+  never list or call an MCP server, so an agent has one route to choose, not two.
+- Interpretation, not the owner's words: delegated children get `bywire` within the limits
+  they already had, and services connected in Settings > Integrations stay with the parent
+  because their reads use the owner's accounts.

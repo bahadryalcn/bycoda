@@ -192,8 +192,9 @@ pub(crate) fn decision(
         return Ok(Some(false));
     }
     if request["input"]["requireOwnerApproval"] == true
-        || request["input"]["operation"]["action"] == "liveStream.obsStream"
-        || request["input"]["operation"]["action"] == "liveStream.goLive"
+        || request["input"]["operation"]["action"]
+            .as_str()
+            .is_some_and(crate::conversation_tools_bridge::always_asks_owner)
     {
         return Ok(None);
     }
@@ -609,6 +610,25 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn no_standing_grant_answers_for_broadcasts_mail_calendar_or_home() {
+        let asks = crate::conversation_tools_bridge::always_asks_owner;
+        for action in [
+            "liveStream.goLive",
+            "liveStream.obsStream",
+            "mail.send",
+            "mail.reply",
+            "calendar.delete",
+            "home.control",
+            "web.read",
+        ] {
+            assert!(asks(action), "{action}");
+        }
+        for action in ["files.write", "social.send", "mailbox"] {
+            assert!(!asks(action), "{action}");
+        }
     }
 
     #[test]

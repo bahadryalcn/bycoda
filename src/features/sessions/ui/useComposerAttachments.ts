@@ -5,6 +5,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   type Dispatch,
   type RefObject,
   type SetStateAction,
@@ -192,6 +193,7 @@ export function useComposerAttachmentReads({
 }: ReadOptions) {
   const t = useT();
   const slots = useRef({ generation: 0, pending: new Set<string | symbol>() });
+  const [reading, setReading] = useState(false);
   const rememberAttachmentRead = useCallback(
     (
       read: (
@@ -247,8 +249,11 @@ export function useComposerAttachmentReads({
       const previous = pasteFlightRef.current;
       const joined = previous ? previous.then(() => flight) : flight;
       pasteFlightRef.current = joined;
+      setReading(true);
       void joined.finally(() => {
-        if (pasteFlightRef.current === joined) pasteFlightRef.current = null;
+        if (pasteFlightRef.current !== joined) return;
+        pasteFlightRef.current = null;
+        setReading(false);
       });
     },
     // The ref objects are stable; they are listed so the compiler can keep this memoization.
@@ -310,5 +315,5 @@ export function useComposerAttachmentReads({
     [rememberAttachmentRead, setPasteError, t, sinkRef],
   );
 
-  return { rememberAttachmentRead, readDroppedAttachments };
+  return { rememberAttachmentRead, readDroppedAttachments, reading };
 }

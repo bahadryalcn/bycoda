@@ -80,7 +80,12 @@ close or reopen and **Update branch**; a blocked merge says why. Merging checks 
 new commit arrived since you looked.
 
 The checks pill at the end of the tab row reads `1 of 21 running`, `2 failed` or
-`22/22`; selecting it shows the checks.
+`22/22`, or `1 cancelled` when checks were cancelled and none failed; selecting it shows the
+checks.
+
+**Review** in the header is available on every tab. It opens a form that sends **Comment**,
+**Approve** or **Request changes** with your comments on lines; the button counts those
+comments, and closing the form keeps your text.
 
 - **Summary:** reviewers and labels (add or remove), the description, checks with their
   logs and annotations, and the conversation with a comment form.
@@ -90,8 +95,8 @@ The checks pill at the end of the tab row reads `1 of 21 running`, `2 failed` or
 - **Code:** the diff of **All commits** or one commit. Mark files **Viewed** (synced with
   GitHub; Shift-click marks a range); a file that changed after you viewed it shows
   **Changed**. Add review comments on lines; they are kept as a draft for the current
-  head. A draft from before the last push offers **Re-apply** or **Discard**. **Review**
-  submits the draft as **Comment**, **Approve** or **Request changes**.
+  head. A draft from before the last push offers **Re-apply** or **Discard**. **Review** in
+  the header submits the draft.
 
 ## Review guides
 

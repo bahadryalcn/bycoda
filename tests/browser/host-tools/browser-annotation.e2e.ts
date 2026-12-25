@@ -28,7 +28,7 @@ test("a live Chromium page reaches the viewer over the production binary transpo
   await page.addInitScript(() => {
     Object.assign(globalThis, { isTauri: true, fixtureBrowserFrames: true });
   });
-  const f = await fixture(page, browser);
+  const f = await fixture(page, browser, "en", 0, false, "fit");
   const server = createServer();
   const token = "b".repeat(43);
   const close = attachBrowserMedia({
@@ -78,6 +78,18 @@ test("a live Chromium page reaches the viewer over the production binary transpo
     await expect(canvas).toBeVisible();
     const preview = page.locator("img.host-browser-frame");
     await expect(preview).toHaveAttribute("tabindex", "0");
+    // The page takes the panel's own size, so its picture covers the stage without scaling or bars.
+    const stage = await page
+      .locator(".host-browser-stage")
+      .evaluate((node) => ({ width: node.clientWidth, height: node.clientHeight }));
+    expect(stage).not.toEqual({ width: 1280, height: 720 });
+    await expect.poll(() => f.target.viewportSize()).toEqual(stage);
+    await expect
+      .poll(async () => {
+        const box = (await canvas.boundingBox())!;
+        return { width: Math.round(box.width), height: Math.round(box.height) };
+      })
+      .toEqual(stage);
     await preview.click({ position: { x: 32, y: 32 } });
     await expect(f.target.locator("body")).toHaveAttribute("data-preview-click", "received");
     const canvasPaints = await canvas.evaluate(async (node) => {
@@ -114,7 +126,6 @@ test("a live Chromium page reaches the viewer over the production binary transpo
       contentType: "application/json",
     });
     console.log(`BROWSER_BINARY_FPS ${JSON.stringify(evidence)}`);
-    expect(firstIdentity).toMatchObject({ width: 1280, height: 720 });
     await page.getByRole("button", { name: "Live view", exact: true }).click();
     for (const theme of ["dark", "light"]) {
       await page.evaluate(
@@ -143,6 +154,7 @@ async function fixture(
   language = "en",
   delayMs = 0,
   releaseControl = false,
+  viewport: "fit" | "desktop" = "desktop",
 ) {
   if (!Number.isInteger(delayMs) || delayMs < 0 || delayMs > 150)
     throw new Error("Invalid fixture delay");
@@ -184,6 +196,12 @@ async function fixture(
   await source.dispatch("browser.open", { leaseId: claim.leaseId, url: site }, "fixture-device");
   if (releaseControl)
     await source.dispatch("browser.release", { leaseId: claim.leaseId }, "fixture-device");
+  // Hit tests here use the desktop page size; only the transport test follows the panel.
+  await page.addInitScript(
+    (value) =>
+      localStorage.setItem("bycoda.toolPreferences.browserViewport.v1", JSON.stringify(value)),
+    viewport,
+  );
   await page.addInitScript(() => {
     Object.assign(window, {
       __TAURI_INTERNALS__: {

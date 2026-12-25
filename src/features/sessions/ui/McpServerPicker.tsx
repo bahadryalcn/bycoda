@@ -1,6 +1,7 @@
 import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
 import { useT } from "../../../shared/i18n";
+import { BYWIRE_LABEL } from "../../../shared/model/bycoda-tool-guidance";
 import { useState } from "react";
 import { Server, Settings } from "../../../shared/ui/icons";
 import {
@@ -57,7 +58,7 @@ export function McpServerPicker({
       : servers.map((server) => ({
           value: serverKey(server),
           title: server.provider === "hub" ? server.label : server.name,
-          description: `${server.provider === "hub" ? "bycoda Hub" : MCP_PROVIDER_LABELS[server.provider]} · ${scopeLabelWith(server.scope, t)}`,
+          description: `${server.provider === "hub" ? BYWIRE_LABEL : MCP_PROVIDER_LABELS[server.provider]} · ${scopeLabelWith(server.scope, t)}`,
           icon:
             server.provider === "hub" ? (
               <Server className="icon-md" />

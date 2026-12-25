@@ -324,7 +324,48 @@ it("never moves to an account of the project's other scope", async () => {
   await fixture.failover.settled(fixture.id, {});
 
   expect(fixture.provider.send).toHaveBeenCalledTimes(1);
-  expect((await fixture.store.session(fixture.id)).session.providerAccountId).toBe("work");
+  const { session } = await fixture.store.session(fixture.id);
+  expect(session.providerAccountId).toBe("work");
+  // The other account has quota; saying it has none sent the owner looking in the wrong place.
+  expect(notes(session.blocks)).toContain(
+    "No other account may be used in a Work project. Waiting for the usage limit to reset.",
+  );
+});
+
+it("says when the model order has only accounts of the other project type", async () => {
+  const { failover, store, id } = await limitedChat("order", {
+    routing: () => ({
+      ...noRouting,
+      resolve: async () => ({
+        ok: false,
+        reason: "noEligibleEntry",
+        skipped: [{ entryId: "one", reason: "otherScope" }],
+      }),
+    }),
+  });
+
+  await failover.settled(id, {});
+
+  expect(notes((await store.session(id)).session.blocks)).toContain(
+    "No model in the model order may be used in a Personal project. Waiting for the usage limit to reset.",
+  );
+});
+
+it("says in the chat when the switch fails, and stays where it was", async () => {
+  const { failover, store, id, provider } = await limitedChat("account", {
+    withWriters: async () => {
+      throw new Error("held elsewhere");
+    },
+  });
+
+  await expect(failover.settled(id, {})).rejects.toThrow("held elsewhere");
+
+  expect(provider.send).toHaveBeenCalledTimes(1);
+  const { session } = await store.session(id);
+  expect(session.providerAccountId).toBe("work");
+  expect(notes(session.blocks)).toContain(
+    "Could not continue on Host default · Test. Waiting for the usage limit to reset.",
+  );
 });
 
 it.each([

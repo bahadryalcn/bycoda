@@ -252,18 +252,7 @@ export function HostShellRow({
                   </div>
                   {profile.id === effectiveId ? (
                     <StatusText tone="done">{t("Default")}</StatusText>
-                  ) : (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      type="button"
-                      disabled={disabled || loading}
-                      disabledReason={t("Wait for the current operation to finish")}
-                      onClick={() => onChoose(profile.id)}
-                    >
-                      {t("Set as default")}
-                    </Button>
-                  )}
+                  ) : null}
                 </li>
               ))}
             </ul>

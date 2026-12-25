@@ -5,6 +5,7 @@ import { createCodeRainScene } from "./codeRain";
 import { createCodeShadowScene } from "./codeShadow";
 import { createDotGridScene } from "./dotGrid";
 import { createEdgeScene } from "./edgeScenes";
+import { createMaskScene } from "./mask";
 import { createNeuralTreeScene } from "./neuralTree";
 import { createSilhouetteScene } from "./silhouette";
 import { createStillnessScene } from "./stillness";
@@ -33,6 +34,8 @@ export function createLiveBackgroundScene(
       return createCodeShadowScene(palette);
     case "serene-face":
       return createStillnessScene(palette);
+    case "dot-mask":
+      return createMaskScene(palette);
     case "thought-weaver":
       return createThoughtWeaverScene(palette);
     case "ascii-mask":

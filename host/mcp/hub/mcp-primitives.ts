@@ -177,7 +177,7 @@ export function coercePromptArguments(
 
 /**
  * Normalizes an MCP `resources/read` `{ contents: [...] }` response into a standard Hub `CallResult`
- * so text, JSON objects/arrays (including V8 ByFuse plans), images, audio, and PDFs share one bounded pipeline.
+ * so text, JSON objects/arrays (including V8 ByWire plans), images, audio, and PDFs share one bounded pipeline.
  */
 export async function normalizeResourceReadResult(
   reply: Record<string, any>,

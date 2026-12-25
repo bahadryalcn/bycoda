@@ -206,7 +206,7 @@ const MAX_SAMPLE_BYTES = 2_000;
 const MAX_WHOLE_BYTES = 8_000;
 /** Whether code returns its rows as they are: `rows => rows` or `m => m.list({top: 5})`. */
 function returnsWholeRows(code: string) {
-  // ByFuse wraps the code of a single call: `m => (rows => rows\n)(m.read())`.
+  // ByWire wraps the code of a single call: `m => (rows => rows\n)(m.read())`.
   const own = /^m => \(\n?([\s\S]*)\n\)\(m\.\w+\(\)\)$/.exec(code)?.[1] ?? code;
   return /^\s*\(?([A-Za-z_$][\w$]*)(?::\s*[\w[\]]+)?\)?\s*=>\s*\1(?:\.\w+\([^()]*\))?\s*;?\s*$/.test(
     own,
@@ -552,7 +552,7 @@ async function runPlan(
     (!parsed.data.transform || !!single.path) &&
     !where &&
     !groupBy;
-  // ByFuse also sets it on a grouped read, where it only marks a query rather than a raw stream.
+  // ByWire also sets it on a grouped read, where it only marks a query rather than a raw stream.
   if (!collect && sources.some((s) => s.collectCursor && !(s.stream && s.countBy)))
     throw new Error("collectCursor requires one plain JSON read.");
   const inferKey =

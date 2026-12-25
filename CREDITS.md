@@ -19,6 +19,10 @@ other open source dependencies. Each dependency retains its own license and
 copyright notices. The vendored portable-pty license is preserved in
 [vendor/portable-pty/LICENSE.md](vendor/portable-pty/LICENSE.md).
 
+The Host bundles an unmodified copy of [ical.js](https://github.com/kewisch/ical.js) 2.2.1 under
+the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/). Its source code is available
+from that repository.
+
 Provider names and logos identify their respective products. They belong to
 their owners and do not imply sponsorship or endorsement. See [NOTICE](NOTICE).
 

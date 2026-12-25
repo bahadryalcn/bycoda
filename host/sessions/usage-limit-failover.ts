@@ -44,7 +44,10 @@ export type UsageLimitFailoverPorts = {
 };
 
 /** Only a conversation the owner runs directly moves; work has its own limit handling. */
-async function isOrdinaryChat(value: HostSession, ports: UsageLimitFailoverPorts) {
+export async function isOrdinaryChat(
+  value: HostSession,
+  ports: Pick<UsageLimitFailoverPorts, "workRecords">,
+) {
   const { session } = value;
   if (
     value.archived ||
@@ -78,29 +81,35 @@ function accountHasQuota(
   );
 }
 
+/** Where the chat goes on, or why nothing the owner set up can take it. */
+type FailoverPick = { target: FailoverTarget } | { target?: undefined; why: string };
+
 async function accountTarget(
   value: HostSession,
   ports: UsageLimitFailoverPorts,
   accounts: HostProviderAccountCatalog,
   isLimited: (key: string) => boolean,
-): Promise<FailoverTarget | undefined> {
+): Promise<FailoverPick> {
   const { harness, model, providerAccountId } = value.session;
-  if (!isProfileProvider(harness) || !isQuotaProvider(harness)) return undefined;
+  const noQuota = { why: "No other account has quota left." };
+  if (!isProfileProvider(harness) || !isQuotaProvider(harness)) return noQuota;
   const [state, project] = await Promise.all([
     ports.routing().get(),
     ports.engine.store.project(value.projectId).catch(() => undefined),
   ]);
   const scope = project ? state.projectKinds?.[modelRoutingProjectKey(project.cwd)] : undefined;
   const current = providerAccountId ?? "default";
-  return pickAccountFailover({
+  const others = (accounts[harness] ?? []).map(({ id }) => id).filter((id) => id !== current);
+  const allowed = others.filter((id) => {
+    const kind = scope ? providerAccountKind(accounts, harness, id) : undefined;
+    return !kind || kind === scope;
+  });
+  if (others.length && !allowed.length)
+    return { why: `No other account may be used in a ${scopeName(scope)} project.` };
+  const target = await pickAccountFailover({
     harness,
     model,
-    accountIds: (accounts[harness] ?? [])
-      .map((account) => account.id)
-      .filter((id) => {
-        const kind = scope ? providerAccountKind(accounts, harness, id) : undefined;
-        return id !== current && (!kind || kind === scope);
-      }),
+    accountIds: allowed,
     limited: isLimited,
     hasQuota: async (id) =>
       accountHasQuota(
@@ -110,13 +119,14 @@ async function accountTarget(
         model,
       ),
   });
+  return target ? { target } : noQuota;
 }
 
 async function orderTarget(
   value: HostSession,
   ports: UsageLimitFailoverPorts,
   isLimited: (key: string) => boolean,
-): Promise<FailoverTarget | undefined> {
+): Promise<FailoverPick> {
   const routing = ports.routing();
   const [state, statuses, project] = await Promise.all([
     routing.get(),
@@ -138,10 +148,21 @@ async function orderTarget(
       !isLimited(failoverAccountKey(target.harness, target.providerAccountId)) &&
       !spent.has(targetKey(target)),
   });
-  if (!resolved.ok) return undefined;
+  if (!resolved.ok) {
+    if (resolved.reason === "notConfigured") return { why: "The model order is empty." };
+    const { skipped } = resolved;
+    if (skipped.length && skipped.every(({ reason }) => reason === "otherScope")) {
+      const scope = project && state.projectKinds?.[modelRoutingProjectKey(project.cwd)];
+      return { why: `No model in the model order may be used in a ${scopeName(scope)} project.` };
+    }
+    return { why: "No model in the model order has quota left." };
+  }
   const { harness, model, providerAccountId } = resolved.target;
-  return { harness, model, ...(providerAccountId ? { providerAccountId } : {}) };
+  return { target: { harness, model, ...(providerAccountId ? { providerAccountId } : {}) } };
 }
+
+const scopeName = (scope: "personal" | "work" | undefined) =>
+  scope === "work" ? "Work" : "Personal";
 
 function targetLabel(
   target: FailoverTarget,
@@ -275,26 +296,23 @@ export function createUsageLimitFailover(ports: UsageLimitFailoverPorts) {
       ports.accounts(),
       ports.models().catch(() => undefined),
     ]);
-    const target =
+    const wait = (why: string) =>
+      whileLimited(id, limit, async (current) => {
+        await note(current, `${why} Waiting for the usage limit to reset.`);
+      });
+    const pick =
       mode === "account"
         ? await accountTarget(value, ports, accounts, isLimited)
         : await orderTarget(value, ports, isLimited);
-    const modelSettings = target && targetSettings(target, value, catalog);
-    if (!target || !modelSettings) {
-      await whileLimited(id, limit, async (current) => {
-        await note(
-          current,
-          mode === "account"
-            ? "No other account has quota left. Waiting for the usage limit to reset."
-            : "No model in the model order has quota left. Waiting for the usage limit to reset.",
-        );
-      });
-      return;
-    }
+    const { target } = pick;
+    if (!target) return await wait(pick.why);
+    const label = targetLabel(target, accounts, catalog);
+    const modelSettings = targetSettings(target, value, catalog);
+    if (!modelSettings) return await wait(`${label} is not available now.`);
     const commandId = `usage-limit-failover:${id}:${randomUUID()}`;
-    await ports.withWriters(id, () =>
+    const move = ports.withWriters(id, () =>
       whileLimited(id, limit, async (current) => {
-        await note(current, `Continuing on ${targetLabel(target, accounts, catalog)}.`);
+        await note(current, `Continuing on ${label}.`);
         await engine.command({
           type: "configure",
           commandId: `${commandId}:configure`,
@@ -315,6 +333,11 @@ export function createUsageLimitFailover(ports: UsageLimitFailoverPorts) {
         await engine.command({ type: "send", commandId, sessionId: id, text: RESUME_PROMPT });
       }),
     );
+    await move.catch(async (error: unknown) => {
+      // The switch rolled back, so without this the chat would wait and never say why.
+      await wait(`Could not continue on ${label}.`);
+      throw error;
+    });
   };
 
   return {

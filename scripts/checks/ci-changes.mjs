@@ -23,8 +23,10 @@ const desktopStyles = /^src\/(?:app\/|features\/[^/]+\/ui\/|shared\/ui\/|styles\
 const webTest = /^src\/.+\.test\.ts$/;
 const hostTest = /^host\/.+\.test\.ts$/;
 // Host modules imported by desktop UI (`src/`) or browser fixtures (`tests/browser/`).
-const hostWebInputs = /^host\/workspaces\//;
-const hostBrowserInputs = /^host\/(?:browser|sync|workspaces)\//;
+const hostWebInputs =
+  /^host\/(?:workspaces\/|voice\/(?:voice-tool-error|diagnosis\/failures)\.ts$)/;
+const hostBrowserInputs =
+  /^host\/(?:(?:browser|sync|workspaces)\/|voice\/(?:voice-tool-error|diagnosis\/failures)\.ts$)/;
 
 // Documents the web bundle imports with `?raw`; tests assert on their text, so editing one
 // selects the same gates as a `src/` change.

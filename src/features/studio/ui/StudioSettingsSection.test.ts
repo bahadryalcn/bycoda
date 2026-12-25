@@ -323,4 +323,49 @@ describe("StudioSettingsSection", () => {
     await act(async () => root.render(createElement(StudioSettingsSection)));
     expect(container.querySelector('[data-setting-id="google-ai-ultra-studio"]')).not.toBeNull();
   });
+
+  it("does not repeat off switches or setting values as redundant status badges", async () => {
+    const status = makeStatus({
+      settings: {
+        ...DEFAULT_STUDIO_SETTINGS,
+        enabled: true,
+        surfaces: {
+          ...DEFAULT_STUDIO_SETTINGS.surfaces,
+          "google.flow.music": false,
+        },
+      },
+    });
+    status.surfaces = status.surfaces.map((entry) =>
+      entry.id === "google.flow.music"
+        ? {
+            ...entry,
+            enabled: false,
+            available: false,
+            reason: "Surface is disabled in Studio settings.",
+          }
+        : entry,
+    );
+    mock.getStudioStatus.mockResolvedValue(status);
+    await act(async () => root.render(createElement(StudioSettingsSection)));
+
+    // Header inset keeps credit usage without repeating tier, profile, FFmpeg or TTS badges.
+    const creditSummary = container.querySelector("#studio-credit-usage")?.parentElement;
+    expect(creditSummary?.textContent).toContain("45 / 2,000 credits");
+    expect(creditSummary?.textContent).not.toContain("Google AI Ultra");
+    expect(creditSummary?.textContent).not.toContain("Local FFmpeg Compose");
+    expect(creditSummary?.textContent).not.toContain("Gemini TTS API (v1beta)");
+
+    // An off surface switch says off; no Disabled badge or redundant disabled reason repeats it.
+    const cards = [...container.querySelectorAll("ul.studio-grid > li")];
+    const musicCard = cards.find((card) =>
+      card.textContent?.includes("Google Flow Music (Lyria 4)"),
+    )!;
+    expect(musicCard.textContent).not.toContain("Disabled");
+    expect(musicCard.textContent).not.toContain("Surface is disabled in Studio settings.");
+
+    // An enabled but unavailable surface still explains why it is unavailable.
+    const djCard = cards.find((card) => card.textContent?.includes("MusicFX DJ"))!;
+    expect(djCard.textContent).toContain("Unavailable");
+    expect(djCard.textContent).toContain("Sign in required");
+  });
 });

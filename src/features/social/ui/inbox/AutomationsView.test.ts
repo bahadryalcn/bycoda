@@ -194,29 +194,14 @@ it("renders reply rules and capture rules together in one unified table", async 
   expect(element.textContent).toContain("demo");
 });
 
-it("requires confirmation before enabling an automatic reply rule and sends ENABLE_AUTOMATIC_REPLIES", async () => {
+it("turns an automatic reply rule on at once and sends ENABLE_AUTOMATIC_REPLIES", async () => {
   const fake = fakeClient({
     rules: [makeReplyRule({ mode: "automatic", enabled: false })],
     captureRules: [makeCaptureRule({ enabled: true })],
   });
   await mount(fake.client);
 
-  // Clicking an automatic rule opens the confirmation dialog instead of activating immediately.
   await act(async () => switchOf("Pricing replies")!.click());
-  await flush();
-  expect(fake.calls.filter((call) => call.action === "automations.activate")).toEqual([]);
-  expect(document.body.textContent).toContain("This rule sends replies without asking you first.");
-
-  // Cancel keeps it off.
-  await act(async () => button("Cancel")!.click());
-  await flush();
-  expect(fake.calls.filter((call) => call.action === "automations.activate")).toEqual([]);
-  expect(switchOf("Pricing replies")!.getAttribute("aria-checked")).toBe("false");
-
-  // Confirming activates with explicit confirm token.
-  await act(async () => switchOf("Pricing replies")!.click());
-  await flush();
-  await act(async () => button("Turn on rule")!.click());
   await flush();
   expect(fake.calls.filter((call) => call.action === "automations.activate")).toEqual([
     {
@@ -498,7 +483,7 @@ const labelled = (scope: ParentNode, label: string) => {
   return (owner.control ?? document.getElementById(owner.htmlFor)) as HTMLInputElement;
 };
 
-it("turns a follow-up rule on only after the owner confirms the automatic send", async () => {
+it("turns a follow-up rule on and off at once", async () => {
   const fake = fakeClient({
     followUps: [makeFollowUp()],
     handlers: {
@@ -510,25 +495,11 @@ it("turns a follow-up rule on only after the owner confirms the automatic send",
 
   await act(async () => switchOf("Popular posts")!.click());
   await flush();
-  expect(document.body.textContent).toContain(
-    "This rule sends automatically, without another approval from you.",
-  );
-  expect(document.body.textContent).toContain("Studio X comments: Read more on our site.");
-  await act(async () => button("Cancel")!.click());
-  await flush();
-  expect(sent()).toEqual([]);
-  expect(switchOf("Popular posts")!.getAttribute("aria-checked")).toBe("false");
-
-  await act(async () => switchOf("Popular posts")!.click());
-  await flush();
-  await act(async () => button("Turn on rule")!.click());
-  await flush();
   expect(sent().map((call) => call.input)).toEqual([
     { id: "b1", enabled: true, confirm: "ENABLE_AUTOMATIC_FOLLOW_UPS", expectedUpdatedAt: 1 },
   ]);
   expect(switchOf("Popular posts")!.getAttribute("aria-checked")).toBe("true");
 
-  // Turning it off needs no confirmation.
   await act(async () => switchOf("Popular posts")!.click());
   await flush();
   expect(sent()[1].input).toEqual({ id: "b1", enabled: false });

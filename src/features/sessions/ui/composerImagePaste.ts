@@ -154,6 +154,17 @@ export function pasteComposerImages(
   );
 }
 
+/** The caret after a late edit at `range`. One that has moved on from the paste keeps its place. */
+function caretAfterPaste(
+  before: { text: string; at: number },
+  range: { start: number; end: number },
+  after: { text: string; caret: number },
+): number {
+  if (before.at < range.start) return before.at;
+  if (before.at <= range.end) return after.caret;
+  return before.at + after.text.length - before.text.length;
+}
+
 /** Long text without images. It becomes a file, and stays in the draft when that fails. */
 export function pasteComposerText(paste: PastedTextAttachment, target: ComposerPasteTarget) {
   let done = false;
@@ -163,10 +174,11 @@ export function pasteComposerText(paste: PastedTextAttachment, target: ComposerP
     const before = draftVersion(target, target.attachments());
     const { start, end } = paste.range(before.text);
     const kept = placePastedText(paste, before.text, undefined, before.attachments);
+    const at = target.field()?.selectionEnd ?? before.start;
     const edit = editDraftText(
       { text: before.text, attachments: before.attachments },
       kept.text,
-      kept.caret,
+      caretAfterPaste({ text: before.text, at }, { start, end }, kept),
     );
     const field = target.field();
     if (field)
@@ -211,7 +223,12 @@ export function pasteComposerText(paste: PastedTextAttachment, target: ComposerP
             done = true;
             if (el && el === paste.field) {
               const edit = placePastedText(paste, el.value, incoming[0], attachments);
-              applyTextareaEdit(el, edit.text, edit.caret);
+              const caret = caretAfterPaste(
+                { text: el.value, at: el.selectionEnd },
+                paste.range(el.value),
+                edit,
+              );
+              applyTextareaEdit(el, edit.text, caret);
             }
             return true;
           });

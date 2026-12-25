@@ -47,16 +47,6 @@
   margin: 0;
 }
 
-.social-confirm-autonomy {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-}
-
-.social-confirm-autonomy p {
-  margin: 0;
-}
-
 /* Platform marks: monochrome glyphs on a neutral tile; no brand colors. */
 .social-platform-icon {
   flex: none;

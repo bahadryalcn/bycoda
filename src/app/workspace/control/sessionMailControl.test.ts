@@ -55,12 +55,12 @@ beforeEach(() => {
 });
 
 it("offers recent matching email and reads only the selected plain text with the account revision", async () => {
-  const [search] = await readSessionMail("mail.search", { query: "ada invoice" });
+  const [search] = await readSessionMail("sessionMail.search", { query: "ada invoice" });
   expect(search).toEqual({
     items: [{ token: "@mail:" + ref, title: "Invoice", subtitle: "Ada · me@example.org" }],
   });
   expect(invoke).toHaveBeenCalledTimes(3);
-  const page = await readSessionMail("mail.read", { ref: "@mail:" + ref });
+  const page = await readSessionMail("sessionMail.read", { ref: "@mail:" + ref });
   expect(page).toEqual([{ title: "me@example.org · Ada", body: "Ada\nInvoice details" }]);
   expect(invoke).toHaveBeenCalledWith("messaging_thread_messages", {
     accountId: account.id,
@@ -75,10 +75,10 @@ it("offers recent matching email and reads only the selected plain text with the
 
 it("rejects writes, malformed references, cancelled requests and locked mail before fetching", async () => {
   await expect(readSessionMail("mail.send", { ref })).rejects.toThrow();
-  await expect(readSessionMail("mail.read", { ref: "bad" })).rejects.toThrow();
+  await expect(readSessionMail("sessionMail.read", { ref: "bad" })).rejects.toThrow();
   await expect(mailMentionOptions("", AbortSignal.abort())).rejects.toThrow();
   locked.add("one");
-  await expect(readSessionMail("mail.search", {})).rejects.toThrow();
+  await expect(readSessionMail("sessionMail.search", {})).rejects.toThrow();
   expect(invoke).not.toHaveBeenCalled();
 });
 
@@ -91,7 +91,7 @@ it("reuses a recent list while typing and includes the subject in the selected c
   );
   expect(await mailMentionOptions("invoice", new AbortController().signal)).toHaveLength(1);
   expect(invoke).not.toHaveBeenCalledWith("messaging_list_threads", expect.anything());
-  expect(await readSessionMail("mail.read", { ref })).toMatchObject([
+  expect(await readSessionMail("sessionMail.read", { ref })).toMatchObject([
     { title: "me@example.org · Invoice" },
   ]);
 });
@@ -104,5 +104,5 @@ it("drops a late page after a lock", async () => {
       locked.add("one");
       return { messages: [{ threadId: thread.id, body: "secret" }] };
     });
-  await expect(readSessionMail("mail.read", { ref })).rejects.toThrow();
+  await expect(readSessionMail("sessionMail.read", { ref })).rejects.toThrow();
 });

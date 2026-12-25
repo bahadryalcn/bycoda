@@ -682,12 +682,17 @@ it("exposes configured remote sign-in per provider without offering it to disabl
       name: `${provider}-cloudflare`,
     });
   }
-  expect(rowOf("disabled").textContent).toContain("Off");
+  const disabled = rowOf("disabled");
+  expect(disabled.querySelector('[role="switch"][aria-checked="false"]')).not.toBeNull();
+  expect(disabled.textContent).not.toContain("Off");
   // Configured is the quiet default: the dot names it, the row writes nothing.
   expect(rowOf("local-tool").querySelector('[aria-label="Configured"]')).not.toBeNull();
   expect(rowOf("local-tool").textContent).not.toContain("Configured");
   expect(rowOf("desktop").querySelector('[aria-label="Configured"]')).not.toBeNull();
   expect(container.textContent).not.toContain("Ready");
+  await openDetail("disabled");
+  expect(sheet()!.querySelector('[role="switch"][aria-checked="false"]')).not.toBeNull();
+  expect(sheet()!.textContent).not.toContain("Off");
 });
 
 it("uses Codex sign-in state and explains a missing Cursor CLI", async () => {
