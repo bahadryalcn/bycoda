@@ -1,6 +1,6 @@
-import { mkdtemp, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
-import { cpus, freemem, homedir, loadavg, tmpdir, totalmem } from "node:os";
-import { join, posix } from "node:path";
+import { readdir, realpath, stat } from "node:fs/promises";
+import { cpus, freemem, homedir, loadavg, totalmem } from "node:os";
+import { posix } from "node:path";
 import { z } from "zod";
 import { voiceDesktopSignal, withInputPermit } from "./desktop-voice-interruption";
 import { beforeDispatch, confirmAuthority } from "./desktop-not-delivered";
@@ -12,7 +12,15 @@ import {
   DESKTOP_SNAP_POSITIONS,
   DESKTOP_WINDOW_ACTIONS,
 } from "../../src/shared/model/host-contracts/desktop-control";
-import { writeFileAtomic } from "../storage/atomic-write";
+import {
+  privateRegions,
+  paintMasks,
+  shieldFrame,
+  visibleWindows,
+  maskingFailed,
+  type ImageFrame,
+} from "./privacy/frame";
+import { requireObservable } from "./privacy/text";
 import { MACOS_DOCUMENT_WRITE } from "./rich-text/macos";
 import { assertWriteInput } from "./rich-text/write";
 import {
@@ -127,7 +135,7 @@ export type ByPilotMacosStatFn = (path: string) => Promise<ByPilotMacosStatResul
 export type ByPilotMacosExec = (
   file: string,
   args: string[],
-  options?: { env?: NodeJS.ProcessEnv; timeoutMs?: number; signal?: AbortSignal },
+  options?: { input?: Buffer; env?: NodeJS.ProcessEnv; timeoutMs?: number; signal?: AbortSignal },
 ) => Promise<{ stdout: string; stderr?: string }>;
 
 export type ByPilotMacosOptions = {
@@ -135,7 +143,6 @@ export type ByPilotMacosOptions = {
   platform?: NodeJS.Platform;
   statPath?: ByPilotMacosStatFn;
   readDir?: ByPilotMacosReadDirFn;
-  readFileBytes?: (path: string) => Promise<Buffer>;
   homeDir?: string;
   timeoutMs?: number;
 };
@@ -149,9 +156,6 @@ const POINTER_ACTION_SET = new Set<string>(DESKTOP_POINTER_ACTIONS);
 const DEFAULT_TIMEOUT_MS = 15_000;
 const MDFIND_TIMEOUT_MS = 2_500;
 const MAX_EXEC_BUFFER_BYTES = 16 * 1024 * 1024;
-const MAX_CAPTURE_BYTES = 512 * 1024;
-const SHRINK_DIMENSIONS = [960, 768, 640] as const;
-const MAX_OCR_MATCHES = 500;
 const DEFAULT_APP_LIMIT = 50;
 const MAX_APP_LIMIT = 200;
 const DEFAULT_FILE_LIMIT = 30;
@@ -645,7 +649,7 @@ function getWindowList(onScreenOnly) {
   var optExcludeDesktop = typeof $.kCGWindowListExcludeDesktopElements === "number" ? $.kCGWindowListExcludeDesktopElements : 16;
   var flags = onScreenOnly ? (optOnScreen | optExcludeDesktop) : optExcludeDesktop;
   var raw = $.CGWindowListCopyWindowInfo(flags, 0);
-  var arr = raw ? ObjC.deepUnwrap(raw) : [];
+  var arr = raw ? ObjC.deepUnwrap(ObjC.castRefToObject(raw)) : [];
   return Array.isArray(arr) ? arr : [];
 }
 
@@ -1540,7 +1544,7 @@ function run() {
     if (payload.op === "listWindows") result = handleListWindows(payload);
     else if (payload.op === "listMonitors") result = handleListMonitors();
     else if (payload.op === "windowAction") result = handleWindowAction(payload);
-    else if (payload.op === "queryCaptureTarget") result = handleQueryCaptureTarget(payload);
+    else if (payload.op === "readFrame") result = readFrame(payload);
     else if (payload.op === "pointerAction") result = handlePointerAction(payload);
     else result = { ok: false, code: "unknown_op", message: "Unsupported ByPilot macOS operation." };
     return JSON.stringify(result);
@@ -1556,42 +1560,81 @@ function run() {
 }
 `;
 
-// Fixed static JXA Vision OCR script: never interpolated with user data.
-export const MACOS_BYPILOT_OCR_JXA = String.raw`
+// Keep the capture, window inventory and Vision request in one process. Window
+// helper PNGs arrive on stdin, never in arguments, environment or a temp file.
+export const MACOS_BYPILOT_OCR_JXA =
+  MACOS_BYPILOT_JXA +
+  String.raw`
 ObjC.import("Vision");
-ObjC.import("Foundation");
-ObjC.import("AppKit");
 
-function run() {
-  try {
-    var env = $.NSProcessInfo.processInfo.environment;
-    var raw = ObjC.unwrap(env.objectForKey("BYPILOT_PAYLOAD"));
-    if (!raw) {
-      return JSON.stringify({ ok: false, code: "missing_payload", message: "Missing BYPILOT_PAYLOAD." });
+function inventory() {
+  var raw = $.CGWindowListCopyWindowInfo(17, 0);
+  var list = raw && ObjC.deepUnwrap(ObjC.castRefToObject(raw));
+  if (!Array.isArray(list)) throw Error("Window inventory failed.");
+  return list.filter(function(w) {
+    if (w.kCGWindowAlpha === 0) return false;
+    // An empty helper window shows nothing. Unreadable bounds stay listed and fail closed.
+    var b = parseCgBounds(w.kCGWindowBounds);
+    return !b || (b.width > 0 && b.height > 0);
+  }).map(function(w) {
+    var app = String(w.kCGWindowOwnerName || "");
+    var process = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(w.kCGWindowOwnerPID));
+    if (process && !process.isNil()) {
+      var bundle = ObjC.unwrap(process.bundleIdentifier);
+      if (bundle) app += " " + bundle;
     }
-    var payload = JSON.parse(raw);
-    var imagePath = String(payload.imagePath || "");
-    if (!imagePath) {
-      return JSON.stringify({ ok: false, code: "missing_image_path", message: "Missing imagePath." });
+    return { app: app, title: String(w.kCGWindowName || ""), id: String(w.kCGWindowNumber), bounds: parseCgBounds(w.kCGWindowBounds) };
+  });
+}
+
+function resizeImage(image, maxDimension) {
+  var w = Number($.CGImageGetWidth(image)), h = Number($.CGImageGetHeight(image));
+  var scale = Math.min(1, maxDimension / Math.max(w, h));
+  w = Math.max(1, Math.round(w * scale));
+  h = Math.max(1, Math.round(h * scale));
+  var ctx = $.CGBitmapContextCreate(null, w, h, 8, w * 4, $.CGColorSpaceCreateDeviceRGB(), 1);
+  $.CGContextDrawImage(ctx, $.CGRectMake(0, 0, w, h), image);
+  return $.CGBitmapContextCreateImage(ctx);
+}
+
+function readFrame(payload) {
+    var result, cgImage;
+    if (payload.helper) {
+      var bytes = $.NSFileHandle.fileHandleWithStandardInput.readDataToEndOfFile;
+      var bitmap = $.NSBitmapImageRep.alloc.initWithData(bytes);
+      cgImage = bitmap.CGImage;
+      result = { ok: true };
+    } else {
+      result = handleQueryCaptureTarget(payload);
+      if (!result.ok) return result;
+      var before = inventory();
+      var b = result.bounds;
+      var source = $.CGWindowListCreateImage($.CGRectMake(b.x, b.y, b.width, b.height),
+        result.mode === "window" ? 8 : 1, Number(result.windowId || 0), 1);
+      if (!source || !Number($.CGImageGetWidth(source))) throw Error("Capture failed.");
+      result.windows = before.concat(inventory());
+      var dimensions = [payload.input.maxDimension, 960, 768, 640];
+      for (var d = 0; d < dimensions.length; d++) {
+        if (d && dimensions[d] >= Math.max($.CGImageGetWidth(cgImage), $.CGImageGetHeight(cgImage))) continue;
+        cgImage = resizeImage(source, dimensions[d]);
+        if (!payload.includeImage) break;
+        var rep = $.NSBitmapImageRep.alloc.initWithCGImage(cgImage);
+        var png = rep.representationUsingTypeProperties(4, $.NSDictionary.dictionary);
+        result.data = ObjC.unwrap(png.base64EncodedStringWithOptions(0));
+        if (Number(png.length) <= 512 * 1024) break;
+      }
     }
-    var url = $.NSURL.fileURLWithPath(imagePath);
-    var nsImage = $.NSImage.alloc.initWithContentsOfURL(url);
-    if (!nsImage) {
-      return JSON.stringify({ ok: false, code: "image_load_failed", message: "Could not load PNG image for OCR." });
-    }
-    var cgImage = nsImage.CGImageForProposedRectContextHints(null, null, null);
-    if (!cgImage) {
-      return JSON.stringify({ ok: false, code: "cgimage_failed", message: "Could not obtain CGImage for OCR." });
-    }
-    var request = $.VNRecognizeTextRequest.alloc.init();
+    result.width = Number($.CGImageGetWidth(cgImage));
+    result.height = Number($.CGImageGetHeight(cgImage));
+    var request = $.VNRecognizeTextRequest.alloc.init;
     request.recognitionLevel =
       typeof $.VNRequestTextRecognitionLevelAccurate === "number"
         ? $.VNRequestTextRecognitionLevelAccurate
         : 0;
-    request.usesLanguageCorrection = true;
+    request.usesLanguageCorrection = false;
     var handler = $.VNImageRequestHandler.alloc.initWithCGImageOptions(
       cgImage,
-      $.NSDictionary.dictionary(),
+      $.NSDictionary.dictionary,
     );
     var errorRef = Ref();
     var performed = handler.performRequestsError(
@@ -1599,14 +1642,12 @@ function run() {
       errorRef,
     );
     if (!performed) {
-      var errObj = errorRef[0];
-      var errMsg = errObj ? ObjC.unwrap(errObj.localizedDescription) : "Vision OCR failed.";
-      return JSON.stringify({ ok: false, code: "vision_failed", message: String(errMsg) });
+      return { ok: false, code: "vision_failed" };
     }
     var results = request.results;
     var count = results ? Number(results.count) : 0;
     var observations = [];
-    for (var i = 0; i < count && observations.length < 500; i++) {
+    for (var i = 0; i < count; i++) {
       var obs = results.objectAtIndex(i);
       var candidates = obs.topCandidates(1);
       if (!candidates || Number(candidates.count) === 0) continue;
@@ -1619,14 +1660,8 @@ function run() {
         size: { width: Number(bbox.size.width), height: Number(bbox.size.height) },
       });
     }
-    return JSON.stringify({ ok: true, observations: observations });
-  } catch (err) {
-    return JSON.stringify({
-      ok: false,
-      code: "ocr_jxa_error",
-      message: String(err && err.message ? err.message : err),
-    });
-  }
+    result.observations = observations;
+    return result;
 }
 `;
 
@@ -1663,16 +1698,6 @@ const ActionResultSchema = z.object({
   message: z.string().nullable().optional(),
 });
 
-const CaptureTargetResponseSchema = z.object({
-  ok: z.boolean(),
-  mode: z.enum(["window", "screen"]).optional(),
-  windowId: z.string().min(1).optional(),
-  monitor: z.number().int().nonnegative().optional(),
-  bounds: BoundsSchema.optional(),
-  code: z.string().nullable().optional(),
-  message: z.string().nullable().optional(),
-});
-
 const VisionObservationSchema = z.object({
   text: z.string().min(1),
   origin: z.object({
@@ -1687,7 +1712,13 @@ const VisionObservationSchema = z.object({
 
 const OcrResponseSchema = z.object({
   ok: z.boolean(),
-  observations: z.array(VisionObservationSchema).max(MAX_OCR_MATCHES).optional(),
+  observations: z.array(VisionObservationSchema).max(8000).optional(),
+  data: z.string().min(1).optional(),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+  monitor: z.number().int().nonnegative().optional(),
+  bounds: BoundsSchema.optional(),
+  windows: visibleWindows.optional(),
   code: z.string().nullable().optional(),
   message: z.string().nullable().optional(),
 });
@@ -1814,13 +1845,14 @@ const defaultExec: ByPilotMacosExec = async (file, args, options) => {
     signal: options?.signal,
     maxBuffer: MAX_EXEC_BUFFER_BYTES,
     env: options?.env,
+    input: options?.input,
   });
   return { stdout: result.stdout, stderr: result.stderr };
 };
 
 /**
  * Native macOS ByPilot desktop automation engine built on static JXA (`osascript`),
- * CoreGraphics/AppKit/System Events, `screencapture`, `sips`, and `/usr/bin/open`.
+ * CoreGraphics/AppKit/System Events, Vision, and /usr/bin/open.
  */
 export class ByPilotMacosWorker {
   private readonly appsCache = new ByPilotAppCache();
@@ -1829,7 +1861,6 @@ export class ByPilotMacosWorker {
   private readonly platform: NodeJS.Platform;
   private readonly statPath: ByPilotMacosStatFn;
   private readonly readDir: ByPilotMacosReadDirFn;
-  private readonly readFileBytes: (path: string) => Promise<Buffer>;
   private readonly homeDir: string;
   private readonly timeoutMs: number;
 
@@ -1839,7 +1870,6 @@ export class ByPilotMacosWorker {
     this.platform = options.platform ?? process.platform;
     this.statPath = options.statPath ?? stat;
     this.readDir = options.readDir ?? defaultReadDir;
-    this.readFileBytes = options.readFileBytes ?? ((path) => readFile(path));
     this.homeDir = options.homeDir ?? homedir();
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   }
@@ -1874,49 +1904,64 @@ export class ByPilotMacosWorker {
   }
 
   async captureScreen(input: ByPilotCaptureInput = {}): Promise<ByPilotCaptureResult> {
+    const { data, width, height, monitor, bounds, frame } = await this.readFrame(input, true);
+    if (!data) throw maskingFailed();
+    return {
+      data: await paintMasks({ data, width, height }, frame),
+      width,
+      height,
+      monitor,
+      bounds,
+      masked: true,
+    };
+  }
+
+  async maskWindowImage(image: ImageFrame) {
+    const { width, height, boxes } = await this.vision(
+      { helper: true },
+      Buffer.from(image.data, "base64"),
+    );
+    if (width !== image.width || height !== image.height) throw maskingFailed();
+    return paintMasks(image, shieldFrame(boxes));
+  }
+
+  private async vision(options: object, input?: Buffer) {
+    this.assertSupportedPlatform();
+    voiceDesktopSignal()?.throwIfAborted();
+    const { stdout } = await (this.customExec ?? defaultExec)(
+      "/usr/bin/osascript",
+      ["-l", "JavaScript", "-e", MACOS_BYPILOT_OCR_JXA],
+      {
+        input,
+        timeoutMs: this.timeoutMs,
+        signal: voiceDesktopSignal(),
+        env: {
+          ...process.env,
+          BYPILOT_PAYLOAD: serializeAsciiJson({ op: "readFrame", ...options }),
+        },
+      },
+    );
+    const result = OcrResponseSchema.parse(JSON.parse(stdout));
+    if (!result.ok || !result.observations || !result.width || !result.height)
+      throw maskingFailed();
+    const boxes = result.observations.map((obs) => ({
+      text: obs.text,
+      ...visionBoxToTopLeft(obs),
+    }));
+    return { ...result, width: result.width, height: result.height, boxes };
+  }
+
+  private async readFrame(input: ByPilotCaptureInput, includeImage: boolean) {
     const validated = validateCaptureInput(input);
-    const raw = await this.runJxa({ op: "queryCaptureTarget", input: validated });
-    const target = CaptureTargetResponseSchema.parse(raw);
-    if (!target.ok || !target.mode || target.monitor === undefined || !target.bounds) {
-      throw new Error(target.message ?? target.code ?? "Screen capture failed.");
-    }
-
-    const tempDir = await mkdtemp(join(tmpdir(), "bypilot-macos-cap-"));
-    const capturePath = join(tempDir, "capture.png");
-    try {
-      const captureArgs =
-        target.mode === "window" && target.windowId
-          ? ["-x", "-t", "png", "-l", target.windowId, capturePath]
-          : ["-x", "-t", "png", "-D", String(target.monitor + 1), capturePath];
-      await this.runCommand("/usr/sbin/screencapture", captureArgs);
-
-      let bytes = await this.readFileBytes(capturePath);
-      let dims = parsePngDimensions(bytes);
-
-      if (dims.width > validated.maxDimension || dims.height > validated.maxDimension) {
-        await this.runCommand("/usr/bin/sips", ["-Z", String(validated.maxDimension), capturePath]);
-        bytes = await this.readFileBytes(capturePath);
-        dims = parsePngDimensions(bytes);
-      }
-
-      for (const shrinkDim of SHRINK_DIMENSIONS) {
-        if (bytes.length <= MAX_CAPTURE_BYTES) break;
-        if (Math.max(dims.width, dims.height) <= shrinkDim) continue;
-        await this.runCommand("/usr/bin/sips", ["-Z", String(shrinkDim), capturePath]);
-        bytes = await this.readFileBytes(capturePath);
-        dims = parsePngDimensions(bytes);
-      }
-
-      return {
-        data: bytes.toString("base64"),
-        width: dims.width,
-        height: dims.height,
-        monitor: target.monitor,
-        bounds: target.bounds,
-      };
-    } finally {
-      await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
-    }
+    if (input.windowId) requireObservable(input.app ?? "");
+    const { windows, bounds, monitor, width, height, boxes, data } = await this.vision({
+      input: validated,
+      includeImage,
+    });
+    if (!windows || !bounds?.width || !bounds.height || monitor === undefined)
+      throw maskingFailed();
+    const frame = shieldFrame(boxes, privateRegions(windows, bounds, input.windowId));
+    return { data, width, height, bounds, monitor, frame };
   }
 
   async pointerAction(
@@ -1984,34 +2029,15 @@ export class ByPilotMacosWorker {
             monitor: validated.monitor,
             maxDimension: validated.maxDimension,
           };
-    const captured = await this.captureScreen(captureInput);
-    const pngBytes = Buffer.from(captured.data, "base64");
-    const tempDir = await mkdtemp(join(tmpdir(), "bypilot-macos-ocr-"));
-    const imagePath = join(tempDir, "ocr.png");
-    try {
-      await writeFileAtomic(imagePath, pngBytes, { mode: 0o600 });
-      const raw = await this.runJxa({ imagePath }, MACOS_BYPILOT_OCR_JXA);
-      const parsed = OcrResponseSchema.parse(raw);
-      if (!parsed.ok) {
-        throw new Error(parsed.message ?? parsed.code ?? "Vision OCR failed.");
-      }
-      const boxes: ByPilotOcrBox[] = (parsed.observations ?? []).map((obs) => ({
-        text: obs.text,
-        ...visionBoxToTopLeft({ origin: obs.origin, size: obs.size }),
-      }));
-      const fullText = boxes.map((box) => box.text).join("\n");
-      const matches = filterOcrMatches(boxes, validated.query);
-      return {
-        engine: "native",
-        scope: validated.scope,
-        width: captured.width,
-        height: captured.height,
-        fullText,
-        matches,
-      };
-    } finally {
-      await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
-    }
+    const { width, height, frame } = await this.readFrame(captureInput, false);
+    return {
+      engine: "native",
+      scope: validated.scope,
+      width,
+      height,
+      fullText: frame.fullText,
+      matches: filterOcrMatches(frame.matches, validated.query),
+    };
   }
 
   async listApps(input: { query?: string; limit?: number } = {}): Promise<ByPilotAppEntry[]> {

@@ -269,6 +269,42 @@ describe("desktop conversation tool authority", () => {
     expect(f.allowApp).not.toHaveBeenCalled();
     expect(f.request).toHaveBeenCalledOnce();
   });
+  it("never opens a dialog for an early voice step and refuses it outside full access", async () => {
+    const steps = [
+      ["desktop.launch", { requestId: "voice-early-1", app: "Editor" }],
+      ["desktop.launch", { requestId: "voice-early-2", app: "Chrome" }],
+      [
+        "desktop.window",
+        { requestId: "voice-early-3", app: "Editor", windowId: "w1", action: "focus" },
+      ],
+    ] as const;
+    for (const [action, input] of steps) {
+      const ask = fixture();
+      await expect(ask.call(action, input, thread)).rejects.toMatchObject({
+        code: "APP_NOT_APPROVED",
+        preEffect: true,
+      });
+      expect(ask.approved).not.toHaveBeenCalled();
+      expect(ask.request).not.toHaveBeenCalled();
+      const full = fixture();
+      full.setMode("full");
+      await full.call(action, input, thread);
+      expect(full.approved).not.toHaveBeenCalled();
+      expect(full.request).toHaveBeenCalledOnce();
+    }
+  });
+  it("refuses an early voice step when full access ends before its approval check", async () => {
+    // Lowered after the first check: a new app at its access check, a known one at the gate.
+    for (const app of ["Chrome", "Editor"]) {
+      const f = fixture();
+      f.permission.mockResolvedValueOnce({ mode: "full" });
+      await expect(
+        f.call("desktop.launch", { requestId: "voice-early-1", app }, thread),
+      ).rejects.toMatchObject({ code: "APP_NOT_APPROVED" });
+      expect(f.approved).not.toHaveBeenCalled();
+      expect(f.request).not.toHaveBeenCalled();
+    }
+  });
   it("requires separate exact launch approval when joining a pending app approval", async () => {
     const f = fixture();
     await Promise.all([
@@ -555,6 +591,7 @@ describe("desktop conversation tool authority", () => {
     const f = fixture();
     const result = await f.call("desktop.status", {}, thread);
     expect(result).toMatchObject({ allowedApps: ["Editor"], status: { verified: true } });
+    expect(result.allowEarlyStart).toBe(false);
     expect(result).not.toHaveProperty("configuration");
     expect(JSON.stringify(result)).not.toContain("private/path");
     expect(f.presence).not.toHaveBeenCalled();

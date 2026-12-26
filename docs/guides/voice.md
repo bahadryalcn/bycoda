@@ -1534,6 +1534,28 @@ checks, Stop control and operation receipts:
   Stop command cancels pending approval and stops pointer, window, open and system
   actions that are running, releasing held buttons and keys. Escape or moving the mouse
   interrupts an active drag. Inspect the result before repeating a partially delivered action.
+- **Taking over.** While the assistant is working on the desktop, and for 20 seconds
+  after its last action, press **Esc** twice quickly to cancel its running and waiting
+  desktop work. Computer use stays on: the assistant is told once that you stopped it
+  and should ask before going on. If you are using the mouse, the next window or input
+  action waits until the mouse has rested for a moment. After 15 seconds of movement it
+  is not sent. Volume and media keys do not wait. This works on Windows and macOS. On
+  macOS it may need the Accessibility or Input Monitoring permission; bycoda does not
+  open a permission prompt for it.
+- **Privacy masking.** On Windows and macOS, bycoda covers card numbers, keys,
+  tokens and passwords it recognizes before a picture, on-screen text or window content
+  reaches the assistant. Covered text appears as `[redacted:…]`, and a routine does not
+  copy it to another app. Windows of known password managers cannot be read. If masking
+  cannot run, the picture is not shared. There is no setting to turn it off. Recognition
+  can miss a secret, so keep sensitive windows closed while you share the screen. On
+  Linux, window content is masked but screenshots are not.
+- **Instant commands.** Short, complete commands in English and Turkish run without
+  waiting for the assistant's reply: open or switch to a common app, minimize, maximize or
+  restore the front window, scroll, change or mute the volume, and play, pause or skip
+  music. For example, “Open Calendar”, “Sesi kıs” or “Scroll down”. A longer or unclear
+  request goes to the assistant as before. Closing, deleting, sending, typing and power
+  actions are never instant. With **Full access**, “Open Calendar and read tomorrow” can
+  start opening the app while you are still speaking. App permission works the same way.
 
 macOS and Linux use **agent-desktop**. Windows also offers a choice of drivers in
 **Computer use** settings. **Cua Driver** is downloaded once from its pinned release and

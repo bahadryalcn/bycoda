@@ -1,3 +1,4 @@
+import { encodePng } from "../devices/device-frame-fit";
 import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -447,6 +448,7 @@ describe("ByPilotWindowsWorker RPC and validation", () => {
 
   it("round-trips listWindows, windowAction, captureScreen, pointerAction, and openTarget", async () => {
     const seen: ByPilotWorkerRequest[] = [];
+    const png = (await encodePng(1280, 720, new Uint8Array(1280 * 720 * 3))).toString("base64");
     const pilot = createByPilotWindows({
       executor: async (req) => {
         seen.push(req);
@@ -480,7 +482,9 @@ describe("ByPilotWindowsWorker RPC and validation", () => {
           case "captureScreen":
             return {
               ok: true,
-              data: "iVBORw0KGgo=",
+              data: png,
+              windows: [],
+              matches: [],
               width: 1280,
               height: 720,
               bounds: { x: 0, y: 0, width: 2560, height: 1440 },
@@ -522,7 +526,8 @@ describe("ByPilotWindowsWorker RPC and validation", () => {
 
     const shot = await pilot.captureScreen({ windowId: "65536", pid: 4242 });
     expect(shot).toEqual({
-      data: "iVBORw0KGgo=",
+      data: png,
+      masked: true,
       width: 1280,
       height: 720,
       bounds: { x: 0, y: 0, width: 2560, height: 1440 },
@@ -579,7 +584,9 @@ describe("ByPilotWindowsWorker RPC and validation", () => {
               scope: req.input.scope,
               width: 1920,
               height: 1080,
-              fullText: "File Edit\nSave Changes",
+              monitor: 0,
+              bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+              windows: [],
               matches: [
                 { text: "Autosave", x: 0.1, y: 0.1, width: 0.1, height: 0.04 },
                 { text: "Save Changes", x: 0.5, y: 0.2, width: 0.2, height: 0.04 },

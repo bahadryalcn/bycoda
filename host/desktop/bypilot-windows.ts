@@ -4,6 +4,15 @@ import { stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { SHARE_ENV, Worker } from "node:worker_threads";
 import { z } from "zod";
+import {
+  privateRegions,
+  paintMasks,
+  shieldFrame,
+  visibleWindows,
+  maskingFailed,
+  type ImageFrame,
+} from "./privacy/frame";
+import { requireObservable } from "./privacy/text";
 import { requestAdminClick, type ClickAuthority } from "./bypilot-admin-click";
 import { voiceDesktopSignal, withInputPermit } from "./desktop-voice-interruption";
 import { beforeDispatch, confirmAuthority, type DesktopAuthority } from "./desktop-not-delivered";
@@ -79,6 +88,7 @@ export type ByPilotCaptureInput = {
 
 export type ByPilotCaptureResult = {
   data: string;
+  masked?: true;
   width: number;
   height: number;
   bounds: ByPilotBounds;
@@ -182,6 +192,7 @@ export type ByPilotWorkerRequest =
   | { op: "listWindows"; app?: string }
   | { op: "windowAction"; input: ByPilotWindowActionInput }
   | { op: "captureScreen"; input: ByPilotCaptureInput & { maxDimension: number } }
+  | { op: "ocrImage"; input: ImageFrame }
   | {
       op: "pointerAction";
       input: ByPilotPointerInput & { parsedKeys?: string[] };
@@ -1107,28 +1118,42 @@ public static class BycodaByPilot {
   }
 
   public static object[] ListWindows(string appFilter) {
+    return ListWindows(appFilter, false);
+  }
+
+  public static object[] ListWindows(string appFilter, bool privacy) {
     var rows = new List<object>();
     var cache = new Dictionary<uint, string>();
     var titleBuf = new StringBuilder(4001);
     IntPtr fg = GetForegroundWindow();
-    EnumWindows(delegate(IntPtr hwnd, IntPtr data) {
+    bool complete = EnumWindows(delegate(IntPtr hwnd, IntPtr data) {
       if (!IsWindowVisible(hwnd)) return true;
       int exStyle = GetWindowLongW(hwnd, -20);
-      if ((exStyle & 0x00000080) != 0 && (exStyle & 0x00040000) == 0) return true;
+      if (!privacy && ((exStyle & 0x00000080) != 0 && (exStyle & 0x00040000) == 0)) return true;
       int cloaked = 0;
       if (DwmGetWindowAttribute(hwnd, 14, out cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
       int len = GetWindowTextW(hwnd, titleBuf, titleBuf.Capacity);
-      if (len <= 0) return true;
-      string title = titleBuf.ToString();
-      if (string.IsNullOrWhiteSpace(title)) return true;
+      if (!privacy && len <= 0) return true;
+      string title = len > 0 ? titleBuf.ToString() : "";
+      if (!privacy && string.IsNullOrWhiteSpace(title)) return true;
+      if (privacy && IsIconic(hwnd)) return true;
       uint pid;
       if (GetWindowThreadProcessId(hwnd, out pid) == 0) return true;
       string name = ReadProcessImageName(pid, cache);
-      if (string.IsNullOrEmpty(name)) return true;
+      if (string.IsNullOrEmpty(name)) {
+        if (!privacy) return true;
+        name = "";
+      }
       if (!MatchesApp(name, appFilter)) return true;
       uint checkedPid;
       if (GetWindowThreadProcessId(hwnd, out checkedPid) == 0 || checkedPid != pid) return true;
       RECT r = GetFrameRect(hwnd);
+      if (privacy && (r.Right <= r.Left || r.Bottom <= r.Top)) {
+        // An empty helper window shows nothing. A window whose size cannot be read stays listed,
+        // so masking fails closed when it belongs to a password manager.
+        RECT raw;
+        if (GetWindowRect(hwnd, out raw) || !IsWindow(hwnd)) return true;
+      }
       rows.Add(new {
         id = hwnd.ToInt64().ToString(CultureInfo.InvariantCulture),
         title = title,
@@ -1139,8 +1164,9 @@ public static class BycodaByPilot {
         foreground = hwnd == fg,
         bounds = BoundsObj(r)
       });
-      return rows.Count < 200;
+      return privacy || rows.Count < 200;
     }, IntPtr.Zero);
+    if (privacy && !complete) throw new InvalidOperationException("Window inventory failed.");
     return rows.ToArray();
   }
 
@@ -2419,14 +2445,6 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       $wVal = if ($null -ne $inp.width) { [int]$inp.width } else { 0 }
       $hVal = if ($null -ne $inp.height) { [int]$inp.height } else { 0 }
       $res = [BycodaByPilot]::WindowAction([string]$inp.windowId, $pidVal, $appVal, [string]$inp.action, $posVal, $monVal, $xVal, $yVal, $wVal, $hVal)
-    } elseif ($op -eq 'captureScreen') {
-      $inp = $req.input
-      $monVal = if ($null -ne $inp.monitor) { [int]$inp.monitor } else { -1 }
-      $widVal = if ($null -ne $inp.windowId) { [string]$inp.windowId } else { '' }
-      $pidVal = if ($null -ne $inp.pid) { [long]$inp.pid } else { [long]0 }
-      $appVal = if ($null -ne $inp.app) { [string]$inp.app } else { '' }
-      $maxDim = if ($null -ne $inp.maxDimension) { [int]$inp.maxDimension } else { 1280 }
-      $res = [BycodaByPilot]::CaptureScreen($monVal, $widVal, $pidVal, $appVal, $maxDim)
     } elseif ($op -eq 'pointerAction') {
       $inp = $req.input
       $widVal = if ($null -ne $inp.windowId) { [string]$inp.windowId } else { '' }
@@ -2611,14 +2629,18 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         if ($merged.Count -ge $limVal) { break }
       }
       $res = @{ ok = $true; apps = @($merged.ToArray()) }
-    } elseif ($op -eq 'ocrScreen') {
+    } elseif ($op -in @('ocrScreen', 'captureScreen', 'ocrImage')) {
       $inp = $req.input
-      $scopeVal = if ($inp.scope -eq 'window') { 'window' } else { 'screen' }
-      $monVal = if ($null -ne $inp.monitor) { [int]$inp.monitor } else { -1 }
-      $widVal = if ($scopeVal -eq 'window' -and $null -ne $inp.windowId) { [string]$inp.windowId } else { '' }
-      $pidVal = if ($null -ne $inp.pid) { [long]$inp.pid } else { [long]0 }
-      $appVal = if ($null -ne $inp.app) { [string]$inp.app } else { '' }
-      $cap = [BycodaByPilot]::CaptureScreen($monVal, $widVal, $pidVal, $appVal, 1920)
+      $scopeVal = if ($op -eq 'ocrImage' -or $inp.windowId) { 'window' } else { 'screen' }
+      if ($op -eq 'ocrImage') {
+        $cap = @{ ok = $true; data = $inp.data; width = $inp.width; height = $inp.height }
+      } else {
+        $monVal = if ($null -ne $inp.monitor) { [int]$inp.monitor } else { -1 }
+        $maxDim = if ($op -eq 'captureScreen') { [int]$inp.maxDimension } else { 1920 }
+        $inventory = [BycodaByPilot]::ListWindows('', $true)
+        $cap = [BycodaByPilot]::CaptureScreen($monVal, [string]$inp.windowId, [long]$inp.pid, [string]$inp.app, $maxDim)
+        $inventory += [BycodaByPilot]::ListWindows('', $true)
+      }
       if (-not $cap.ok) {
         $res = $cap
       } else {
@@ -2643,6 +2665,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
               $writer.Dispose(); $writer = $null
               $ras.Seek(0)
               $decoder = Await-WinRt ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($ras)) ([Windows.Graphics.Imaging.BitmapDecoder])
+              if ($decoder.PixelWidth -ne $cap.width -or $decoder.PixelHeight -ne $cap.height) { throw 'Unexpected image dimensions' }
               $softBmp = Await-WinRt ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
               $ocr = Await-WinRt ($engine.RecognizeAsync($softBmp)) ([Windows.Media.Ocr.OcrResult])
             } finally {
@@ -2654,9 +2677,9 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
             $ih = [double]([Math]::Max(1, [int]$cap.height))
             $boxes = New-Object 'System.Collections.Generic.List[object]'
             foreach ($ln in @($ocr.Lines)) {
-              if ($boxes.Count -ge 2000) { break }
+              if ($boxes.Count -ge 8000) { throw 'Incomplete OCR' }
               $words = @($ln.Words)
-              if ($words.Count -eq 0) { continue }
+              if ($words.Count -eq 0) { throw 'Incomplete OCR' }
               $minX = [double]::MaxValue; $minY = [double]::MaxValue
               $maxX = 0.0; $maxY = 0.0
               foreach ($wd in $words) {
@@ -2679,9 +2702,10 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
               })
               if ($words.Count -gt 1) {
                 foreach ($wd in $words) {
-                  if ($boxes.Count -ge 2000) { break }
+                  if ($boxes.Count -ge 8000) { throw 'Incomplete OCR' }
                   $r = $wd.BoundingRect
                   $boxes.Add(@{
+                    word = $true
                     text = [string]$wd.Text
                     x = Clamp-Unit (([double]$r.X + ([double]$r.Width / 2.0)) / $iw)
                     y = Clamp-Unit (([double]$r.Y + ([double]$r.Height / 2.0)) / $ih)
@@ -2697,8 +2721,13 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
               scope = $scopeVal
               width = [int]$cap.width
               height = [int]$cap.height
-              fullText = [string]$ocr.Text
               matches = @($boxes.ToArray())
+            }
+            if ($op -ne 'ocrImage') {
+              $res.windows = @($inventory)
+              $res.bounds = $cap.bounds
+              $res.monitor = $cap.monitor
+              if ($op -eq 'captureScreen') { $res.data = $cap.data }
             }
           }
         } catch {
@@ -2790,8 +2819,12 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     }
     $json = $res | ConvertTo-Json -Depth 6 -Compress
   } catch {
-    $msg = if ($_.Exception -and $_.Exception.Message) { $_.Exception.Message } else { [string]$_ }
-    $json = (@{ ok = $false; verified = $false; code = 'worker_error'; message = $msg } | ConvertTo-Json -Depth 3 -Compress)
+    if ($op -in @('ocrScreen', 'captureScreen', 'ocrImage')) {
+      $json = '{"ok":false,"code":"privacy_failed"}'
+    } else {
+      $msg = if ($_.Exception -and $_.Exception.Message) { $_.Exception.Message } else { [string]$_ }
+      $json = (@{ ok = $false; verified = $false; code = 'worker_error'; message = $msg } | ConvertTo-Json -Depth 3 -Compress)
+    }
   }
   [Console]::Out.WriteLine($json)
   [Console]::Out.Flush()
@@ -2956,17 +2989,6 @@ const ActionResultSchema = z.object({
   message: z.string().nullable().optional(),
 });
 
-const CaptureResponseSchema = z.object({
-  ok: z.boolean(),
-  data: z.string().min(1).optional(),
-  width: z.number().int().positive().optional(),
-  height: z.number().int().positive().optional(),
-  bounds: BoundsSchema.optional(),
-  monitor: z.number().int().nonnegative().optional(),
-  code: z.string().nullable().optional(),
-  message: z.string().nullable().optional(),
-});
-
 const coerceArray = <T extends z.ZodTypeAny>(itemSchema: T, max: number) =>
   z.preprocess(
     (value) => (value == null ? [] : Array.isArray(value) ? value : [value]),
@@ -2975,10 +2997,11 @@ const coerceArray = <T extends z.ZodTypeAny>(itemSchema: T, max: number) =>
 
 const OcrBoxSchema = z.object({
   text: z.string(),
-  x: z.number(),
-  y: z.number(),
-  width: z.number(),
-  height: z.number(),
+  word: z.boolean().optional(),
+  x: z.number().transform(clampUnit),
+  y: z.number().transform(clampUnit),
+  width: z.number().transform(clampUnit),
+  height: z.number().transform(clampUnit),
 });
 
 const OcrResponseSchema = z.object({
@@ -2987,8 +3010,11 @@ const OcrResponseSchema = z.object({
   scope: z.enum(["window", "screen"]).optional(),
   width: z.number().int().nonnegative().optional(),
   height: z.number().int().nonnegative().optional(),
-  fullText: z.string().nullable().optional(),
-  matches: coerceArray(OcrBoxSchema, 2000).optional(),
+  data: z.string().min(1).optional(),
+  bounds: BoundsSchema.optional(),
+  monitor: z.number().int().nonnegative().optional(),
+  windows: visibleWindows.optional(),
+  matches: z.array(OcrBoxSchema).max(8000).optional(),
   code: z.string().nullable().optional(),
   message: z.string().nullable().optional(),
 });
@@ -3155,25 +3181,53 @@ export class ByPilotWindowsWorker {
 
   async captureScreen(input: ByPilotCaptureInput = {}): Promise<ByPilotCaptureResult> {
     const validated = validateCaptureInput(input);
+    if (input.windowId) requireObservable(input.app ?? "");
     const raw = await this.dispatch({ op: "captureScreen", input: validated });
-    const parsed = CaptureResponseSchema.parse(raw);
-    if (
-      !parsed.ok ||
-      !parsed.data ||
-      parsed.width === undefined ||
-      parsed.height === undefined ||
-      !parsed.bounds ||
-      parsed.monitor === undefined
-    ) {
-      throw new Error(parsed.message ?? parsed.code ?? "Screen capture failed.");
-    }
+    const { data, width, height, bounds, monitor, frame } = this.readFrame(raw, input.windowId);
+    if (!data) throw maskingFailed();
     return {
-      data: parsed.data,
-      width: parsed.width,
-      height: parsed.height,
-      bounds: parsed.bounds,
-      monitor: parsed.monitor,
+      data: await paintMasks({ data, width, height }, frame),
+      width,
+      height,
+      bounds,
+      monitor,
+      masked: true,
     };
+  }
+
+  async maskWindowImage(image: ImageFrame) {
+    const raw = await this.dispatch({ op: "ocrImage", input: image });
+    const result = OcrResponseSchema.parse(raw);
+    if (
+      !result.ok ||
+      !result.matches ||
+      image.width !== result.width ||
+      image.height !== result.height
+    )
+      throw maskingFailed();
+    return paintMasks(image, shieldFrame(result.matches));
+  }
+
+  private readFrame(raw: unknown, windowId?: string) {
+    const result = OcrResponseSchema.parse(raw);
+    const { width, height, bounds, monitor, windows, matches, data } = result;
+    if (
+      !result.ok ||
+      !width ||
+      !height ||
+      !bounds?.width ||
+      !bounds.height ||
+      monitor === undefined ||
+      !windows ||
+      !matches
+    ) {
+      if (result.code === "ocr_unavailable")
+        throw new Error("Windows OCR is unavailable on this machine.");
+      throw maskingFailed();
+    }
+    const privateAreas = privateRegions(windows, bounds, windowId);
+    const frame = shieldFrame(matches, privateAreas);
+    return { data, width, height, bounds, monitor, frame };
   }
 
   async pointerAction(
@@ -3204,34 +3258,30 @@ export class ByPilotWindowsWorker {
 
   async ocrScreen(input: ByPilotOcrInput = {}): Promise<ByPilotOcrResult> {
     const validated = validateOcrInput(input);
+    if (validated.scope === "window") requireObservable(input.app ?? "");
     const raw = await this.dispatch({
       op: "ocrScreen",
       input: {
         scope: validated.scope,
-        ...(validated.windowId !== undefined ? { windowId: validated.windowId } : {}),
+        ...(validated.scope === "window" && validated.windowId !== undefined
+          ? { windowId: validated.windowId }
+          : {}),
         ...(validated.pid !== undefined ? { pid: validated.pid } : {}),
         ...(validated.app !== undefined ? { app: validated.app } : {}),
         ...(validated.monitor !== undefined ? { monitor: validated.monitor } : {}),
       },
     });
-    const parsed = OcrResponseSchema.parse(raw);
-    if (!parsed.ok || parsed.width === undefined || parsed.height === undefined) {
-      throw new Error(parsed.message ?? "Windows OCR is unavailable on this machine.");
-    }
-    const normalizedBoxes: ByPilotOcrBox[] = (parsed.matches ?? []).map((box) => ({
-      text: box.text,
-      x: clampUnit(box.x),
-      y: clampUnit(box.y),
-      width: clampUnit(box.width),
-      height: clampUnit(box.height),
-    }));
+    const { width, height, frame } = this.readFrame(
+      raw,
+      validated.scope === "window" ? validated.windowId : undefined,
+    );
     return {
       engine: "native",
-      scope: parsed.scope ?? validated.scope,
-      width: parsed.width,
-      height: parsed.height,
-      fullText: parsed.fullText ?? "",
-      matches: filterOcrMatches(normalizedBoxes, validated.query),
+      scope: validated.scope,
+      width,
+      height,
+      fullText: frame.fullText,
+      matches: filterOcrMatches(frame.matches, validated.query),
     };
   }
 

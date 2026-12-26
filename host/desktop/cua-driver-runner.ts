@@ -9,6 +9,7 @@ import { chatGptKeys, sendChatGptInput, type ChatGptInput } from "./chatgpt-inpu
 import { sameDesktopApp } from "./desktop-control-permission";
 import { CuaDriverRestarted, type CuaDriverClient, type CuaToolResult } from "./cua-driver-client";
 import type { ByPilotWindowsWorker } from "./bypilot-windows";
+import { maskFields, requireObservable } from "./privacy/text";
 
 /**
  * Serves the agent-desktop command lines HostDesktopControl builds through cua-driver's MCP tools
@@ -378,9 +379,10 @@ export function createCuaDriverRunner(
         ...(query ? { query } : {}),
       });
       const content = result.structuredContent ?? {};
+      requireObservable(window.app_name, String(content.window_title ?? window.title));
       return {
         snapshotId: String(content.snapshot_id ?? ""),
-        elements: (content.elements ?? []) as Element[],
+        elements: maskFields((content.elements ?? []) as Element[]),
         complete: content.elements_complete === true && content.truncated !== true,
         title: String(content.window_title ?? window.title),
         bounds: content.window_bounds,

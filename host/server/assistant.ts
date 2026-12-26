@@ -25,6 +25,7 @@ import { HostAssistantManualSessions } from "../assistant/sessions/assistant-man
 import { assistantSessionRuntime } from "../assistant/sessions/assistant-session-runtime";
 import { HostDesktopHelper } from "../desktop-helper";
 import { HostDesktopControl } from "../desktop/desktop-control-host";
+import { createOwnerInputMonitor } from "../desktop/owner-input";
 import {
   readDesktopPresenceWithVoice,
   readOwnerAvailability,
@@ -324,6 +325,7 @@ export async function createAssistantRuntime(
     prepared: (driver) => desktopHelper.prepared(driver),
     onOperation: (event) => assistant.recordDesktopOperation(event),
     presence: readDesktopPresenceWithVoice,
+    ownerInput: createOwnerInputMonitor,
     // Headed actions on this route are explicitly requested by the device owner.
     // Agents use their separate captured principal and never inherit this grant.
     physicalGrant: async (principal) => principal.kind === "owner",

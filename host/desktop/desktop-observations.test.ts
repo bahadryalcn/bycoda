@@ -13,7 +13,14 @@ const owner = { kind: "owner" as const, id: "owner" },
   agent = { kind: "assistant" as const, id: "conversation-one" };
 const png =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==";
-async function fixture() {
+async function fixture(
+  options: {
+    platform?: NodeJS.Platform;
+    mask?: (image: { data: string }) => Promise<string>;
+    title?: string;
+    password?: string;
+  } = {},
+) {
   const directory = mkdtempSync(join(tmpdir(), "bycoda-desktop-reads-")),
     binary = join(directory, "helper.exe"),
     bytes = Buffer.from("isolated protocol fixture");
@@ -27,9 +34,9 @@ async function fixture() {
   const calls: string[][] = [];
   const homes: string[] = [];
   const audits = vi.fn(async () => undefined);
-  const run: DesktopRunner = async (_binary, args, options) => {
+  const run: DesktopRunner = async (_binary, args, runnerOptions) => {
     calls.push(args);
-    homes.push(options.env.AGENT_DESKTOP_HOME!);
+    homes.push(runnerOptions.env.AGENT_DESKTOP_HOME!);
     const command = args[2];
     let data: unknown;
     if (command === "list-apps") data = { apps: [{ name: "Editor", pid }] };
@@ -37,7 +44,7 @@ async function fixture() {
       data = [
         {
           id: "window-one",
-          title: "Allowed window",
+          title: options.title ?? "Allowed window",
           app_name: foreign ? "Private" : "Editor",
           pid,
         },
@@ -50,12 +57,21 @@ async function fixture() {
             ref_id: "@search:e1",
             role: "button",
             name: "Save",
-            value: null,
+            value: options.password ?? null,
+            is_password: !!options.password,
             states: [],
             interactive: true,
           },
         ],
         truncated: false,
+      };
+    else if (command === "snapshot")
+      data = {
+        app: "Editor",
+        window: { id: "window-one" },
+        snapshot_id: "tree",
+        complete: true,
+        tree: { role: "AXGroup", name: "Vault items" },
       };
     else if (command === "screenshot") {
       data = {
@@ -75,6 +91,16 @@ async function fixture() {
     return { stdout: JSON.stringify({ version: "2.5", ok: true, command, data }), exitCode: 0 };
   };
   const control = new HostDesktopControl(store, {
+    platform: options.platform ?? "linux",
+    byPilot: {
+      maskWindowImage: options.mask,
+      listWindows: vi.fn(),
+      captureScreen: vi.fn(),
+      openTarget: vi.fn(),
+      windowAction: vi.fn(),
+      pointerAction: vi.fn(),
+      close: vi.fn(),
+    },
     run,
     presence: async () => ({ supported: true, locked: false }),
     onOperation: audits,
@@ -116,6 +142,50 @@ async function fixture() {
     },
   };
 }
+it.each(["darwin", "win32"] as const)(
+  "only discloses a protected helper image on %s",
+  async (platform) => {
+    const mask = vi.fn(async () => "safe");
+    const f = await fixture({ platform, mask });
+    const input = { op: "screenshot", app: "Editor", windowId: "window-one" };
+    expect((await f.control.request(input, agent)).screenshot?.data).toBe("safe");
+    expect(mask).toHaveBeenCalledExactlyOnceWith({ data: png, width: 1, height: 1 });
+    mask.mockRejectedValueOnce(new Error("raw vision error"));
+    await expect(f.control.request(input, agent)).rejects.toThrow(/masking failed/);
+  },
+);
+
+it("protects Linux helper titles and secure find values and refuses manager identities before capture", async () => {
+  const f = await fixture({
+    title: "Invoice 4111 1111 1111 1111",
+    password: "ordinary-private-value",
+  });
+  const windows = await f.control.request({ op: "windows.list", app: "Editor" }, agent);
+  expect(windows.windows?.[0].title).toBe("Invoice [redacted:card]");
+  const found = await f.control.request(
+    { op: "find", app: "Editor", windowId: "window-one", query: { role: "button" } },
+    agent,
+  );
+  expect(found.snapshot?.treeJson).toContain("[redacted:password]");
+  expect(JSON.stringify(found)).not.toContain("ordinary-private-value");
+  // The helper finds the real value. A returned match would confirm the guess.
+  const guessed = await f.control.request(
+    { op: "find", app: "Editor", windowId: "window-one", query: { text: "ordinary-p" } },
+    agent,
+  );
+  expect(JSON.stringify(guessed)).not.toContain("redacted");
+  const privateApp = await fixture({ title: "Vault - 1Password" });
+  await expect(
+    privateApp.control.request({ op: "snapshot", app: "Editor" }, agent),
+  ).rejects.toMatchObject({ code: "PASSWORD_MANAGER_BLOCKED" });
+  for (const app of ["Editor", "KeePassXC.exe"]) {
+    await expect(
+      privateApp.control.request({ op: "screenshot", app, windowId: "window-one" }, agent),
+    ).rejects.toMatchObject({ code: "PASSWORD_MANAGER_BLOCKED" });
+  }
+  expect(privateApp.calls.some((args) => args[2] === "screenshot")).toBe(false);
+});
+
 it("scopes window inventory and search refs to the exact allowed process/window without action audit", async () => {
   const f = await fixture();
   expect((await f.control.request({ op: "windows.list", app: "Editor" }, agent)).windows).toEqual([

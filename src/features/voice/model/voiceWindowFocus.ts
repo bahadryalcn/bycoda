@@ -22,7 +22,7 @@ export function directWindowFocus(text: string) {
     /^(?:please )?bring ([\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+){0,3}) to (?:the )?front$/iu.exec(
       command,
     ) ??
-    /^([\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+){0,3}?)(?:['’]y?[ıiuü])? (?:uygulamasını |penceresini )?öne getir$/iu.exec(
+    /^([\p{L}\p{N}_-]+(?: [\p{L}\p{N}_-]+){0,3}?)(?:['’][yn]?[ıiuü])? (?:uygulamasını |penceresini )?öne getir$/iu.exec(
       command,
     );
   const app = match?.[1];

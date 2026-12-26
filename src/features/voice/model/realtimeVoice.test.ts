@@ -17,7 +17,7 @@ import { stopMicrophone } from "./microphoneAccess";
 
 const localPreview = vi.hoisted(() => ({
   show: undefined as ((text: string) => void) | undefined,
-  detect: vi.fn<() => Promise<boolean>>(),
+  detect: vi.fn<() => Promise<boolean>>(async () => false),
   created: vi.fn(),
   next: vi.fn(),
   close: vi.fn(),
@@ -1584,6 +1584,113 @@ it("switches an active cloud utterance to manual completion before its automatic
   );
   voice.close();
 });
+it.each(["openai", "xai"] as const)(
+  "%s waits for the command receipt, skips successful turns and explains refusals before answering",
+  async (provider) => {
+    setup();
+    const receipt = Promise.withResolvers<{ handled: boolean; note: string }>();
+    const consumeOwnerTranscript = vi
+      .fn()
+      .mockReturnValueOnce(receipt.promise)
+      .mockResolvedValueOnce({ handled: false, note: "APP_NOT_APPROVED: do not repeat" });
+    const events = { ...callbacks(), consumeOwnerTranscript };
+    const voice = new RealtimeVoice(provider, events, "en");
+    await voice.connect(secret(provider));
+    const socket = sockets[0];
+    const responses = () => socket.sent().filter((event) => event.type === "response.create");
+    acceptInput(socket, "Open Calendar");
+    expect(voice.canRotate).toBe(false);
+    expect(responses()).toHaveLength(0);
+    receipt.resolve({ handled: true, note: "Calendar already opened. Do not repeat." });
+    await vi.waitFor(() => expect(voice.canRotate).toBe(true));
+    expect(responses()).toHaveLength(0);
+    expect(JSON.stringify(socket.sent())).toContain("Calendar already opened");
+    acceptInput(socket, "Mute", "input2");
+    await vi.waitFor(() => expect(responses()).toHaveLength(1));
+    const sent = socket.sent();
+    expect(JSON.stringify(sent[sent.length - 2])).toContain("APP_NOT_APPROVED");
+    expect(events.transcript).toHaveBeenCalledTimes(2);
+    expect(events.transcript).toHaveBeenLastCalledWith("Mute");
+    voice.close();
+  },
+);
+
+it.each(["openai", "xai"] as const)(
+  "routes the %s live local preview only to the onset candidate, never after mute or before manual Finish",
+  async (provider) => {
+    setup();
+    const instant = { partial: vi.fn(), finish: vi.fn(), identify: vi.fn() };
+    const captureTurn = () => Object.assign(vi.fn(), { instant });
+    const voice = new RealtimeVoice(
+      provider,
+      { ...callbacks(), captureTurn },
+      "en",
+      undefined,
+      undefined,
+      "",
+      "auto",
+      {
+        localPreview: { natural: false },
+      },
+    );
+    await voice.connect(secret(provider));
+    speechFrames(10, 0);
+    localPreview.show!("open Calendar and");
+    expect(instant.partial).toHaveBeenCalledOnce();
+    const live = instant.partial.mock.calls[0][1];
+    expect(live()).toBe(true);
+    voice.configureConversation({ manualTurnEnd: true });
+    expect(live()).toBe(false);
+    voice.mute(true);
+    localPreview.show!("open Calendar and check");
+    expect(instant.partial).toHaveBeenCalledOnce();
+    expect(instant.finish).not.toHaveBeenCalled();
+    voice.close();
+  },
+);
+
+it("binds OpenAI deltas to their committed item, preserving choice priority over instant commands", async () => {
+  setup();
+  const instant = { partial: vi.fn(), finish: vi.fn(), identify: vi.fn() };
+  const activate = Object.assign(vi.fn(), { instant });
+  const events = {
+    ...callbacks(),
+    captureTurn: () => activate,
+    interceptTranscript: vi.fn(() => true),
+    consumeOwnerTranscript: vi.fn(),
+  };
+  const voice = new RealtimeVoice("openai", events, "en");
+  await voice.connect(secret("openai"));
+  const socket = sockets[0];
+  candidateInput(socket, "committed");
+  const delta = (item_id: string, text: string) =>
+    socket.emit({
+      type: "conversation.item.input_audio_transcription.delta",
+      item_id,
+      delta: text,
+    });
+  delta("other", "open Calendar and");
+  expect(instant.partial).not.toHaveBeenCalled();
+  delta("committed", "open Calendar and");
+  delta("committed", " read");
+  expect(instant.partial).toHaveBeenLastCalledWith(
+    "open Calendar and read",
+    expect.any(Function),
+    "committed",
+  );
+  const live = instant.partial.mock.lastCall![1];
+  expect(live()).toBe(true);
+  socket.emit({
+    type: "conversation.item.input_audio_transcription.completed",
+    item_id: "committed",
+    transcript: "tamam",
+  });
+  expect(live()).toBe(false);
+  expect(activate).not.toHaveBeenCalled();
+  expect(events.consumeOwnerTranscript).not.toHaveBeenCalled();
+  voice.close();
+});
+
 it("consumes a proven owner correction after transcript activation without creating a model response", async () => {
   setup();
   const consumeOwnerTranscript = vi.fn(() => true),
@@ -4702,7 +4809,8 @@ it("cancels the late created event of an abandoned request and never runs its to
 
 it("ignores the assistant's own echoed words in OpenAI partials and transcripts while allowing real barge-in", async () => {
   setup();
-  const activate = vi.fn();
+  const instant = { partial: vi.fn(), finish: vi.fn(), identify: vi.fn() };
+  const activate = Object.assign(vi.fn(), { instant });
   const consumeOwnerTranscript = vi.fn(() => false);
   const events = {
     ...callbacks(),
@@ -4735,6 +4843,7 @@ it("ignores the assistant's own echoed words in OpenAI partials and transcripts 
     item_id: "echo1",
     delta: "bugün hava çok güzel dışarı",
   });
+  expect(instant.partial).not.toHaveBeenCalled();
   expect(events.partial).not.toHaveBeenCalled();
   socket.emit({
     type: "conversation.item.input_audio_transcription.completed",

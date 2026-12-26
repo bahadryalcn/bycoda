@@ -1284,7 +1284,7 @@ it.each(["openai", "grok"] as const)(
     const text = "Chrome’u öne getir.";
     await acceptCloudSpeech(text);
     await act(async () => {
-      expect(mock.realtime.consumeOwnerTranscript(text)).toBe(true);
+      expect(await mock.realtime.consumeOwnerTranscript(text)).toMatchObject({ handled: true });
     });
     expect(mock.toolCall).toHaveBeenCalledTimes(4);
     expect(mock.toolCall).toHaveBeenLastCalledWith(
@@ -1311,15 +1311,16 @@ it("warms one local source and resolves a spoken alias without another cloud tur
   );
   localDecision.mockResolvedValueOnce({ answers: { match: { value: true, confidence: 0.96 } } });
   mockWindowFocus();
-  const text = "Bring Google Chrome to the front.";
+  const text = "Bring Work Chrome to the front.";
   await acceptCloudSpeech(text);
   await act(async () => {
     expect(mock.realtime.consumeOwnerTranscript(text)).toBe(true);
+    await vi.waitFor(() => expect(mock.toolCall).toHaveBeenCalledTimes(4));
   });
   expect(localDecision).toHaveBeenLastCalledWith(
     "decisionModels.decide",
     expect.objectContaining({
-      state: { app: "Google Chrome", executable: "chrome.exe" },
+      state: { app: "Work Chrome", executable: "chrome.exe" },
       firstLocalOnly: true,
       timeoutMs: 200,
     }),
@@ -1347,6 +1348,75 @@ it("accepts one focus tool per turn and shares the verified result on repeats", 
     ]);
     expect(mock.toolCall).toHaveBeenCalledTimes(4);
   });
+});
+
+it("starts the app from the captured global voice thread and gives the rest to the model exactly once", async () => {
+  await setupGlobal("a", "openai");
+  const activate = mock.realtime.captureTurn();
+  for (const result of [
+    {
+      allowEarlyStart: true,
+      allowedApps: ["Calendar"],
+      status: { enabled: true, capabilities: { ready: true } },
+    },
+    { windows: [] },
+    { operation: { ok: true, delivery: "delivered_verified" } },
+  ])
+    mock.toolCall.mockResolvedValueOnce(result as never);
+  activate.instant.partial("Open Calendar and", () => true);
+  activate.instant.partial("Open Calendar and read", () => true);
+  await vi.waitFor(() => expect(mock.toolCall).toHaveBeenCalledTimes(3));
+  expect(mock.toolCall).toHaveBeenLastCalledWith(
+    expect.objectContaining({ cwd: "", threadId: "global" }),
+    expect.objectContaining({
+      action: "desktop.launch",
+      requestId: expect.stringMatching(/^voice-early-/),
+    }),
+  );
+  await act(async () => {
+    const text = "Open Calendar and read tomorrow's events";
+    activate();
+    mock.realtime.transcript(text);
+    expect(await mock.realtime.consumeOwnerTranscript(text)).toMatchObject({
+      handled: false,
+      note: expect.stringContaining("delivered_verified"),
+    });
+    expect(
+      await mock.realtime.tool("app_tool_call", {
+        family: "conversation",
+        action: "desktop.launch",
+        requestId: "retry",
+        input: { app: "Calendar" },
+      }),
+    ).toMatchObject({ status: "refused" });
+  });
+  expect(mock.toolCall).toHaveBeenCalledTimes(3);
+});
+
+it("runs a complete local media command and returns refusals to the model with original speech", async () => {
+  await setupGlobal("a", "local");
+  mock.toolCall.mockResolvedValueOnce({
+    operation: { ok: true, delivery: "delivered_unverified" },
+  } as never);
+  await speech("Sesi kıs");
+  expect(mock.assistant).not.toHaveBeenCalled();
+  expect(mock.toolCall).toHaveBeenLastCalledWith(
+    expect.objectContaining({ threadId: "global" }),
+    expect.objectContaining({
+      action: "desktop.pointer",
+      input: expect.objectContaining({ keys: "volume_down" }),
+    }),
+  );
+  mock.toolCall.mockResolvedValueOnce({
+    operation: { ok: false, errorCode: "APP_NOT_APPROVED" },
+  } as never);
+  await speech("Set volume to 20%");
+  expect(mock.assistant).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      transcript: "Set volume to 20%",
+      desktopReceipt: expect.stringContaining("APP_NOT_APPROVED"),
+    }),
+  );
 });
 
 it("focuses directly on local voice without a model turn", async () => {

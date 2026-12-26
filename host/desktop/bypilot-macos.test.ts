@@ -1,6 +1,7 @@
-import { access, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
+import { encodePng, decodePng } from "../devices/device-frame-fit";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import vm from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import { DesktopControlResponseSchema } from "../../src/shared/model/host-contracts/desktop-control";
@@ -487,108 +488,71 @@ describe("ByPilotMacosWorker", () => {
     expect(seenPayloads).toHaveLength(4);
   });
 
-  it("captures screen and window, resizes with sips under 512 KB, and cleans temp dir", async () => {
-    let capturedTempDir = "";
-    let currentPng = makeFakePng(2560, 1440, 600 * 1024);
-    const commands: { file: string; args: string[] }[] = [];
-
+  it("captures and shields screen and helper PNGs in memory with a single Vision call per frame", async () => {
+    const png = await encodePng(960, 540, new Uint8Array(960 * 540 * 3).fill(255));
     const exec = vi.fn<ByPilotMacosExec>(async (file, args, options) => {
-      commands.push({ file, args });
-      if (file === "/usr/bin/osascript") {
-        const payload = parsePayloadFromCall(options);
-        const input = payload.input as { windowId?: string; monitor?: number };
-        if (input.windowId) {
-          return {
-            stdout: JSON.stringify({
-              ok: true,
-              mode: "window",
-              windowId: input.windowId,
-              monitor: 1,
-              bounds: { x: 1920, y: 40, width: 1000, height: 700 },
-            }),
-          };
-        }
-        return {
-          stdout: JSON.stringify({
-            ok: true,
-            mode: "screen",
-            monitor: input.monitor ?? 0,
-            bounds: { x: 0, y: 0, width: 2560, height: 1440 },
-          }),
-        };
-      }
-      if (file === "/usr/sbin/screencapture") {
-        capturedTempDir = dirname(args[args.length - 1]);
-        return { stdout: "" };
-      }
-      if (file === "/usr/bin/sips") {
-        const targetDim = Number(args[1]);
-        if (targetDim === 1280) {
-          // Still oversized after first resize (> 512 KB) to exercise iterative shrink
-          currentPng = makeFakePng(1280, 720, 560 * 1024);
-        } else if (targetDim === 960) {
-          currentPng = makeFakePng(960, 540, 120 * 1024);
-        }
-        return { stdout: "" };
-      }
-      throw new Error(`Unexpected command: ${file}`);
+      expect(file).toBe("/usr/bin/osascript");
+      expect(args[3]).toBe(MACOS_BYPILOT_OCR_JXA);
+      const payload = parsePayloadFromCall(options);
+      if (payload.helper) {
+        expect(options?.input).toEqual(png);
+        expect(JSON.stringify(payload)).not.toContain(png.toString("base64"));
+      } else expect(payload.input).toMatchObject({ monitor: 0, maxDimension: 1280 });
+      return {
+        stdout: JSON.stringify({
+          ok: true,
+          width: 960,
+          height: 540,
+          monitor: 0,
+          windows: [],
+          bounds: { x: 0, y: 0, width: 2560, height: 1440 },
+          data: png.toString("base64"),
+          observations: [
+            {
+              text: "4111 1111 1111 1111",
+              origin: { x: 0.2, y: 0.7 },
+              size: { width: 0.2, height: 0.2 },
+            },
+          ],
+        }),
+      };
     });
-
-    const pilot = createByPilotMacos({
-      exec,
-      readFileBytes: async () => currentPng,
-    });
-
+    const pilot = createByPilotMacos({ exec });
     const screen = await pilot.captureScreen({ monitor: 0, maxDimension: 1280 });
-    expect(screen.width).toBe(960);
-    expect(screen.height).toBe(540);
-    expect(screen.monitor).toBe(0);
-    expect(screen.bounds).toEqual({ x: 0, y: 0, width: 2560, height: 1440 });
-    expect(Buffer.from(screen.data, "base64").length).toBeLessThanOrEqual(512 * 1024);
-
-    expect(commands[1].file).toBe("/usr/sbin/screencapture");
-    expect(commands[1].args.slice(0, 5)).toEqual(["-x", "-t", "png", "-D", "1"]);
-    expect(commands[2].file).toBe("/usr/bin/sips");
-    expect(commands[2].args.slice(0, 2)).toEqual(["-Z", "1280"]);
-    expect(commands[3].file).toBe("/usr/bin/sips");
-    expect(commands[3].args.slice(0, 2)).toEqual(["-Z", "960"]);
-
-    // Verify private temp directory was removed in finally
-    await expect(access(capturedTempDir)).rejects.toThrow();
-
-    // Window capture uses -l <windowId> and skips sips when already small enough
-    currentPng = makeFakePng(1000, 700, 1024);
-    const winShot = await pilot.captureScreen({ windowId: "2048", maxDimension: 1280 });
-    expect(winShot.width).toBe(1000);
-    expect(winShot.height).toBe(700);
-    expect(winShot.monitor).toBe(1);
-    const winCapCmd = commands.find(
-      (c) => c.file === "/usr/sbin/screencapture" && c.args.includes("-l"),
-    );
-    expect(winCapCmd?.args.slice(0, 5)).toEqual(["-x", "-t", "png", "-l", "2048"]);
+    expect(screen).toMatchObject({
+      width: 960,
+      height: 540,
+      monitor: 0,
+      masked: true,
+      bounds: { x: 0, y: 0, width: 2560, height: 1440 },
+    });
+    const data = await pilot.maskWindowImage({
+      data: png.toString("base64"),
+      width: 960,
+      height: 540,
+    });
+    expect(data).toBe(screen.data);
+    const pixels = await decodePng(Buffer.from(data, "base64"));
+    expect(pixels?.data[(108 * 960 + 288) * 3]).toBe(0);
+    expect(pixels?.data[(432 * 960 + 288) * 3]).toBe(255);
+    expect(exec).toHaveBeenCalledTimes(2);
   });
 
-  it("cleans up temp directory when screencapture fails", async () => {
-    let failedTempDir = "";
-    const exec = vi.fn<ByPilotMacosExec>(async (file, args) => {
-      if (file === "/usr/bin/osascript") {
-        return {
-          stdout: JSON.stringify({
-            ok: true,
-            mode: "screen",
-            monitor: 0,
-            bounds: { x: 0, y: 0, width: 1280, height: 800 },
-          }),
-        };
-      }
-      failedTempDir = dirname(args[args.length - 1]);
-      throw new Error("screencapture permission denied");
+  it("rejects a capture without Vision evidence", async () => {
+    const pilot = createByPilotMacos({
+      exec: async () => ({
+        stdout: JSON.stringify({
+          ok: true,
+          data: "raw",
+          width: 10,
+          height: 10,
+          windows: [],
+          monitor: 0,
+          bounds: { x: 0, y: 0, width: 10, height: 10 },
+        }),
+      }),
     });
-
-    const pilot = createByPilotMacos({ exec });
-    await expect(pilot.captureScreen()).rejects.toThrow(/permission denied/i);
-    expect(failedTempDir.length).toBeGreaterThan(0);
-    await expect(access(failedTempDir)).rejects.toThrow();
+    await expect(pilot.captureScreen()).rejects.toThrow(/masking failed/);
   });
 
   it("dispatches pointerAction click, drag takeover, scroll, Unicode type, press, and media keys", async () => {
@@ -790,34 +754,18 @@ describe("visionBoxToTopLeft", () => {
 });
 
 describe("ByPilotMacosWorker extended capabilities", () => {
-  it("runs Vision OCR via static JXA, ranks query matches, and cleans up temp dir", async () => {
-    let ocrTempDir = "";
-    let ocrImageByteLength = 0;
-    const png = makeFakePng(1000, 500, 128);
-
+  it("ranks query matches after Vision OCR in one process", async () => {
     const exec = vi.fn<ByPilotMacosExec>(async (file, args, options) => {
-      if (file === "/usr/bin/osascript" && args[3] === MACOS_BYPILOT_JXA) {
-        return {
-          stdout: JSON.stringify({
-            ok: true,
-            mode: "window",
-            windowId: "2048",
-            monitor: 0,
-            bounds: { x: 100, y: 50, width: 1000, height: 500 },
-          }),
-        };
-      }
-      if (file === "/usr/sbin/screencapture") {
-        return { stdout: "" };
-      }
       if (file === "/usr/bin/osascript" && args[3] === MACOS_BYPILOT_OCR_JXA) {
-        const payload = parsePayloadFromCall(options);
-        const imagePath = String(payload.imagePath);
-        ocrTempDir = dirname(imagePath);
-        ocrImageByteLength = (await readFile(imagePath)).length;
+        expect(parsePayloadFromCall(options).input).toMatchObject({ windowId: "2048" });
         return {
           stdout: JSON.stringify({
             ok: true,
+            width: 1000,
+            height: 500,
+            monitor: 0,
+            windows: [],
+            bounds: { x: 0, y: 0, width: 1000, height: 500 },
             observations: [
               {
                 text: "Autosave enabled",
@@ -834,10 +782,10 @@ describe("ByPilotMacosWorker extended capabilities", () => {
       throw new Error(`Unexpected command: ${file}`);
     });
 
-    const pilot = createByPilotMacos({ exec, readFileBytes: async () => png });
+    const pilot = createByPilotMacos({ exec });
     const result = await pilot.ocrScreen({ scope: "window", windowId: "2048", query: "save" });
 
-    expect(ocrImageByteLength).toBe(png.length);
+    expect(exec).toHaveBeenCalledTimes(1);
     expect(result.engine).toBe("native");
     expect(result.scope).toBe("window");
     expect(result.width).toBe(1000);
@@ -853,46 +801,18 @@ describe("ByPilotMacosWorker extended capabilities", () => {
       height: 0.1,
     });
     expect(() => DesktopControlResponseSchema.parse({ ocr: result })).not.toThrow();
-    await expect(access(ocrTempDir)).rejects.toThrow();
   });
 
-  it("validates ocrScreen inputs and cleans up temp dir on Vision failure", async () => {
-    let failedOcrDir = "";
-    const png = makeFakePng(640, 480, 64);
-    const exec = vi.fn<ByPilotMacosExec>(async (file, args, options) => {
-      if (file === "/usr/bin/osascript" && args[3] === MACOS_BYPILOT_JXA) {
-        return {
-          stdout: JSON.stringify({
-            ok: true,
-            mode: "screen",
-            monitor: 0,
-            bounds: { x: 0, y: 0, width: 640, height: 480 },
-          }),
-        };
-      }
-      if (file === "/usr/sbin/screencapture") return { stdout: "" };
-      if (file === "/usr/bin/osascript" && args[3] === MACOS_BYPILOT_OCR_JXA) {
-        const payload = parsePayloadFromCall(options);
-        failedOcrDir = dirname(String(payload.imagePath));
-        return {
-          stdout: JSON.stringify({
-            ok: false,
-            code: "vision_failed",
-            message: "Vision unavailable",
-          }),
-        };
-      }
-      throw new Error(`Unexpected command: ${file}`);
-    });
-
-    const pilot = createByPilotMacos({ exec, readFileBytes: async () => png });
+  it("validates ocrScreen inputs and fails closed on Vision failure", async () => {
+    const exec = vi.fn<ByPilotMacosExec>(async () => ({
+      stdout: JSON.stringify({ ok: false, code: "vision_failed" }),
+    }));
+    const pilot = createByPilotMacos({ exec });
     await expect(pilot.ocrScreen({ scope: "window" })).rejects.toThrow(/windowId/i);
     await expect(pilot.ocrScreen({ query: "bad\nquery" })).rejects.toThrow(/query/i);
     expect(exec).not.toHaveBeenCalled();
 
-    await expect(pilot.ocrScreen({ scope: "screen" })).rejects.toThrow(/Vision unavailable/i);
-    expect(failedOcrDir.length).toBeGreaterThan(0);
-    await expect(access(failedOcrDir)).rejects.toThrow();
+    await expect(pilot.ocrScreen({ scope: "screen" })).rejects.toThrow(/masking failed/i);
   });
 
   it("lists macOS app bundles across standard folders at depth 2 with dedupe, query ranking, and limit", async () => {

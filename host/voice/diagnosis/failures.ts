@@ -26,6 +26,14 @@ export const failures = {
     "Resume it in Settings > Assistant > Computer use.",
   ),
   DESKTOP_INACTIVE: owner("Computer use is stopped or disabled.", computer),
+  OWNER_CANCELLED: owner(
+    "The owner stopped this desktop action.",
+    "Do not continue it. Wait for the owner's next request.",
+  ),
+  OWNER_TAKEOVER: owner(
+    "The owner is using the mouse or keyboard.",
+    "Ask before continuing the desktop action.",
+  ),
   ACCESSIBILITY_DENIED: owner(
     "macOS denied Accessibility.",
     "Check System Settings > Privacy & Security > Accessibility.",

@@ -439,6 +439,28 @@ it("shows the words so far without admitting them, and settles them once", async
   voice.close();
 });
 
+it("binds a live preview to the same Local voice candidate and revokes it on mute", async () => {
+  setup();
+  const instant = { partial: vi.fn(), identify: vi.fn(), finish: vi.fn() };
+  const events = { ...callbacks(), partial: vi.fn(), start: () => ({ sequence: 1, instant }) };
+  const voice = new LocalVoice(events, "tr");
+  await voice.connect();
+  backend.transcribe.mockResolvedValueOnce({
+    text: "Takvim'i aç ve",
+    language: "tr",
+    inferenceMs: 1,
+  });
+  pushFrames(voicedFrame, 20);
+  await vi.waitFor(() => expect(instant.partial).toHaveBeenCalledOnce());
+  const [text, live] = instant.partial.mock.calls[0];
+  expect(text).toBe("Takvim'i aç ve");
+  expect(live()).toBe(true);
+  voice.mute(true);
+  expect(live()).toBe(false);
+  expect(events.transcript).not.toHaveBeenCalled();
+  voice.close();
+});
+
 it("drops a preview that arrives after mute", async () => {
   setup();
   let finish!: (result: any) => void;

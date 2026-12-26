@@ -5,6 +5,7 @@ import { boundToolOutput } from "./voiceToolOutput";
 import captureUrl from "./voiceCapture.js?url&no-inline";
 import type { RealtimeProvider, RealtimeSecret } from "./realtimeVoiceClient";
 import type { TranscriptUtterance } from "./liveTranscript";
+import type { InstantResult, VoiceActivation } from "./voiceInstantTurn";
 import { LocalPreview } from "./localPreview";
 import { speakVoiceTurn, type VoiceReplyMode } from "./voiceReplyPolicy";
 import type { VoiceRuntimeConfig } from "./localVoiceClient";
@@ -228,9 +229,9 @@ type Callbacks = {
     contentIndex: number;
     audioEndMs: number;
   }) => void;
-  consumeOwnerTranscript?: (text: string) => boolean;
+  consumeOwnerTranscript?: (text: string) => boolean | Promise<InstantResult>;
   /** Snapshot at acoustic onset; activate only if that candidate becomes speech. */
-  captureTurn?: () => () => void;
+  captureTurn?: () => VoiceActivation;
   /** Capture the default target once for accepted speech, before any tool can run. */
   turnStart?: (text: string) => void;
   playback: (active: boolean) => void;
@@ -330,7 +331,7 @@ export class RealtimeVoice {
       epoch: number;
       committedAt: number;
       overlapped?: boolean;
-      activate?: () => void;
+      activate?: VoiceActivation;
       timer: ReturnType<typeof setTimeout>;
     };
   };
@@ -379,7 +380,7 @@ export class RealtimeVoice {
     overlapped?: boolean;
     timer: ReturnType<typeof setTimeout>;
   };
-  private activateCandidate?: () => void;
+  private activateCandidate?: VoiceActivation;
   private speakingOverlapped = false;
   /** Forced-flush chunks of one long turn, joined into one candidate once the speaker stops. */
   private heldTurn?: { parts: Int16Array[]; samples: number; epoch: number; overlapped?: boolean };
@@ -396,7 +397,7 @@ export class RealtimeVoice {
     audio: Int16Array;
     epoch: number;
     overlapped?: boolean;
-    activate?: () => void;
+    activate?: VoiceActivation;
   }[] = [];
   private pendingInput?: {
     epoch: number;
@@ -408,10 +409,11 @@ export class RealtimeVoice {
     /** Its committed/item event was consumed as stale, so a drop must not mark it again. */
     staleConsumed?: { committed?: boolean; item?: boolean };
     diagnostic?: CommitDiagnostic;
-    activate?: () => void;
+    activate?: VoiceActivation;
     timer: ReturnType<typeof setTimeout>;
   };
   private pendingTurn = false;
+  private decidingCommand?: Promise<InstantResult>;
   private quietTurn = false;
   private textResponses = new Set<string>();
   /** Since when the socket has kept a large unsent backlog. */
@@ -538,6 +540,7 @@ export class RealtimeVoice {
       !this.pendingCalls &&
       !this.expectedResponse &&
       !this.pendingTurn &&
+      !this.decidingCommand &&
       !this.notice &&
       !this.updates.length
     );
@@ -1737,7 +1740,7 @@ export class RealtimeVoice {
     awaitingTranscript?: {
       epoch: number;
       committedAt: number;
-      activate?: () => void;
+      activate?: VoiceActivation;
       timer: ReturnType<typeof setTimeout>;
     },
   ) {
@@ -1790,13 +1793,34 @@ export class RealtimeVoice {
     )
       pending.itemId = id;
     if (!pending.itemId || id !== pending.itemId) return;
-    // The whole turn is on screen already. Starting again from its first piece would jump.
-    if (this.partial && this.partial.id === this.localWordsId) return;
-    this.partialRaw = (this.partial?.id === id ? this.partialRaw : "") + event.delta;
+    // Only one matched item can be pending. Keep the provider stream even
+    // when the local caption is ahead and should stay on screen.
+    this.partialRaw += event.delta;
     const text = speechTranscript(this.partialRaw);
     if (pending.overlapped && text && isEchoOfSpeech(text, this.spoken)) return;
+    if (text && !pending.overlapped && event.delta)
+      pending.activate?.instant?.partial(
+        text,
+        () => this.pendingInput === pending && !pending.overlapped && this.canStartEarly(),
+        pending.itemId,
+      );
+    if (this.partial && this.partial.id === this.localWordsId) return;
     this.partial = { id: pending.itemId, source: "microphone", text, final: false };
     if (text) this.callbacks.partial?.(this.partial);
+  }
+
+  private canStartEarly() {
+    return (
+      !this.closed &&
+      !this.muted &&
+      !this.capturePaused &&
+      !this.playing &&
+      !this.pushToTalkActive &&
+      !this.conversation.manualTurnEnd &&
+      !this.pendingCalls &&
+      !this.decidingCommand &&
+      !this.candidates.length
+    );
   }
 
   private clearPartial() {
@@ -1825,6 +1849,16 @@ export class RealtimeVoice {
     const text = `${this.earlierWords} ${clean}`.trim();
     this.partial = { id: this.localWordsId, source: "microphone", text, final: false };
     this.callbacks.partial?.(this.partial);
+    const candidate = this.activateCandidate;
+    if (candidate && !this.speakingOverlapped)
+      candidate.instant?.partial(
+        text,
+        () =>
+          this.canStartEarly() &&
+          this.speaking &&
+          !this.speakingOverlapped &&
+          candidate === this.activateCandidate,
+      );
   }
 
   /** The detector handed over a part of a long turn; its words stay before the next ones. */
@@ -1918,6 +1952,7 @@ export class RealtimeVoice {
       stage: "accepted_transcription",
       durationMs: Math.max(0, performance.now() - committedAt),
     });
+    activate?.instant?.identify(id);
     activate?.();
     this.callbacks.turnStart?.(text);
     if (this.closed) return;
@@ -1942,7 +1977,35 @@ export class RealtimeVoice {
     this.settleAwaitingTurns();
     this.notice = undefined;
     this.continueReadOnly = false;
-    if (this.callbacks.consumeOwnerTranscript?.(text)) {
+    // Keep the accepted audio in context. A refusal resumes this exact turn,
+    // never a synthetic second user message or a replay of the tool call.
+    this.decidingCommand = undefined;
+    const consumed = this.callbacks.consumeOwnerTranscript?.(text);
+    if (consumed && typeof consumed === "object") {
+      this.decidingCommand = consumed;
+      this.pendingTurn = false;
+      this.continueAfterTools = false;
+      this.pendingAdmissionAt = undefined;
+      this.commitCandidate();
+      const settle = (result: InstantResult) => {
+        if (this.closed) return;
+        // A newer turn may have taken over. The model still has to learn what already ran.
+        if (result.note) this.addRecoveryContext(() => result.note ?? "");
+        if (this.decidingCommand !== consumed) return;
+        this.decidingCommand = undefined;
+        this.finishAdmission(result.handled);
+        this.flushUpdates();
+      };
+      void consumed.then(settle, () =>
+        settle({ handled: false, note: "Desktop outcome unknown. Do not repeat the action." }),
+      );
+      return;
+    }
+    this.finishAdmission(!!consumed);
+  }
+
+  private finishAdmission(consumed: boolean) {
+    if (consumed) {
       this.interceptedTurns++;
       this.pendingTurn = false;
       this.continueAfterTools = false;
@@ -2164,6 +2227,7 @@ export class RealtimeVoice {
   /** A response cannot start while another runs; continue after tool outputs. */
   private continueResponse() {
     if (
+      this.decidingCommand ||
       this.pendingCalls ||
       this.responding ||
       this.closed ||
@@ -2370,6 +2434,7 @@ export class RealtimeVoice {
 
   private flushUpdates() {
     if (
+      this.decidingCommand ||
       this.closed ||
       !this.ready ||
       this.speaking ||
@@ -2495,6 +2560,7 @@ export class RealtimeVoice {
 
   /** Explicitly yield the turn, including responses that have not been created yet. */
   pause() {
+    this.decidingCommand = undefined;
     this.settleAwaitingTurns();
     this.pendingAdmissionAt = undefined;
     this.pendingTurn = false;
