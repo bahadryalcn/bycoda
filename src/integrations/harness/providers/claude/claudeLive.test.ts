@@ -228,7 +228,7 @@ function emitInlineSubagent(taskId = "t1") {
   });
 }
 
-function emitBackgroundBash(taskId = "b1") {
+function emitBackgroundBashStart(taskId = "b1") {
   emit({
     type: "assistant",
     session_id: "sess_1",
@@ -275,6 +275,10 @@ function emitBackgroundBash(taskId = "b1") {
       ],
     },
   });
+}
+
+/** Claude's reply after starting background work, and the result that ends its query. */
+function emitWaitingReply() {
   emit({
     type: "stream_event",
     session_id: "sess_1",
@@ -290,6 +294,12 @@ function emitBackgroundBash(taskId = "b1") {
     message: { content: [{ type: "text", text: "waiting" }] },
   });
   emit({ type: "result", subtype: "success", session_id: "sess_1" });
+}
+
+/** Claude starts a background command and yields while it runs. */
+function emitBackgroundBash(taskId = "b1") {
+  emitBackgroundBashStart(taskId);
+  emitWaitingReply();
 }
 
 function emitBashFinished(taskId = "b1") {
@@ -2430,6 +2440,7 @@ describe("claude subagents", () => {
         summary: "Second agent finished",
       });
       emit({ type: "result", subtype: "success", session_id: "sess_1" });
+      emitFollowUpTurn("Both agents finished.");
       await turn;
     },
   );
@@ -2474,6 +2485,7 @@ describe("claude subagents", () => {
       summary: "Found the auth entry points",
     });
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    emitFollowUpTurn("The agent finished.");
     await turn;
 
     const finished = applyHarnessEvents(newSession("claude", "/repo"), events);
@@ -2519,6 +2531,7 @@ describe("claude subagents", () => {
       summary: "Done",
     });
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    emitFollowUpTurn("The workflow finished.");
     await turn;
     const session = applyHarnessEvents(newSession("claude", "/repo"), events);
     expect(
@@ -2663,6 +2676,7 @@ describe("claude subagents", () => {
       "workflow agent completion",
     );
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    emitFollowUpTurn("The workflow finished.");
     await turn;
     invokeProviderCommand.mockReset();
   });
@@ -2738,6 +2752,7 @@ describe("claude subagents", () => {
         summary: "Done",
       });
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    emitFollowUpTurn("The agents finished.");
     await turn;
     expect(events.filter((event) => event.type === "agent.address")).toEqual([
       { type: "agent.address", callId: "toolu_agent", agentId: "agent-7" },
@@ -3630,6 +3645,84 @@ describe("claude background tasks", () => {
     expect(group?.type === "activity" && workSummaryLine(group.blocks, true)).toBe(
       "Running in background",
     );
+  });
+
+  it("keeps the turn open when a command finishes while Claude is still replying", async () => {
+    const { events, turn } = await startTurn("s1");
+    let settled = false;
+    void turn.then(() => {
+      settled = true;
+    });
+
+    emitBackgroundBashStart();
+    // The reply was already requested, so Claude reads the notification only after its result.
+    emitBashFinished();
+    emitWaitingReply();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(settled).toBe(false);
+
+    // Several queued notifications: all but the last are answered with an empty result.
+    emit({ type: "system", subtype: "init", session_id: "sess_1" });
+    emit({
+      type: "result",
+      subtype: "success",
+      session_id: "sess_1",
+      num_turns: 0,
+      result: "",
+      origin: { kind: "task-notification" },
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(settled).toBe(false);
+
+    emitFollowUpTurn("It finished and printed done.");
+    await turn;
+    const session = applyHarnessEvents(newSession("claude", "/repo"), events);
+    expect(
+      session.blocks.filter((block) => block.role === "assistant").map((block) => block.text),
+    ).toEqual(["waiting", "It finished and printed done."]);
+  });
+
+  it("lets the turn go if a command finished mid-reply never wakes Claude", async () => {
+    const { turn } = await startTurn("s1");
+    let settled = false;
+    void turn.then(() => {
+      settled = true;
+    });
+
+    vi.useFakeTimers();
+    try {
+      emitBackgroundBashStart();
+      emitBashFinished();
+      emitWaitingReply();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(settled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("ends at the result when Claude read the notification with a later tool result", async () => {
+    const { turn } = await startTurn("s1");
+    let settled = false;
+    void turn.then(() => {
+      settled = true;
+    });
+
+    emitBackgroundBashStart();
+    emitBashFinished();
+    // Claude attaches queued notifications to the request that carries this result.
+    emit({
+      type: "user",
+      session_id: "sess_1",
+      message: {
+        content: [{ type: "tool_result", tool_use_id: "toolu_other", content: "ok" }],
+      },
+    });
+    emitWaitingReply();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(settled).toBe(true);
   });
 
   it("lets the turn go if a finished task never wakes Claude", async () => {

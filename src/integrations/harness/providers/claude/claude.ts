@@ -305,6 +305,11 @@ type Live = {
   stoppedCalls: Set<string>;
   /** A task finished after Claude yielded; its follow-up turn is on the way. */
   awaitingResume: ReturnType<typeof setTimeout> | null;
+  /**
+   * A task finished while Claude was still working and Claude has not read its notification yet.
+   * It reads it with its next tool result, or, when it replies without one, in a follow-up turn.
+   */
+  unreadTaskNotice: boolean;
   /** Last background list sent to the UI, to skip repeats. */
   backgroundKey: string;
   /** Finished-subagent notes held until Claude picks the thread back up. */
@@ -966,6 +971,7 @@ function newLiveState(input: {
     stoppedTasks: new Set(),
     stoppedCalls: new Set(),
     awaitingResume: null,
+    unreadTaskNotice: false,
     backgroundKey: "",
     taskNotes: [],
     claudeTasks: input.claudeTasks ?? new Map(),
@@ -1306,6 +1312,7 @@ async function runTurn(live: Live, input: SendTurnInput, writer: ByteTurnWriter)
   live.stoppedTasks.clear();
   live.stoppedCalls.clear();
   clearAwaitingResume(live);
+  live.unreadTaskNotice = false;
   live.backgroundKey = "";
   live.taskNotes = [];
   live.turnResultSeen = false;
@@ -1835,8 +1842,10 @@ function handleUser(live: Live, rec: Record<string, unknown>): void {
   ) {
     watchWorkflow(live, workflow);
   }
-  for (const result of toolResultsFromUserMessage(rec))
-    applyToolResult(live, rec, workflow, result);
+  const results = toolResultsFromUserMessage(rec);
+  // The request that carries these results also carries every queued notification.
+  if (results.length) live.unreadTaskNotice = false;
+  for (const result of results) applyToolResult(live, rec, workflow, result);
 }
 
 function applyToolResult(
@@ -2017,6 +2026,7 @@ function handleResult(live: Live, rec: Record<string, unknown>): void {
     live.onEvent({ type: "usage.limited", ...usageLimit });
   }
   live.turnResultSeen = true;
+  if (live.unreadTaskNotice) holdForFollowUp(live);
   maybeFinishTurn(live);
   showBackgroundRows(live);
   syncBackgroundWait(live);
@@ -2741,23 +2751,30 @@ function completeAgentTask(live: Live, taskId: string, status: string, detail?: 
 }
 
 /**
- * A task is done. If Claude had already yielded, the notification about it
- * starts a follow-up turn, so hold the Bycoda turn open for that too rather
- * than settling in the gap between the two.
+ * A task is done and Claude gets a notification about it. If Claude had already
+ * yielded, that starts a follow-up turn, so hold the Bycoda turn open for it
+ * rather than settling in the gap between the two. While Claude still works,
+ * its result decides whether the notification was read.
  */
 function finishBackgroundTask(live: Live, taskId: string): void {
   if (!live.backgroundTasks.delete(taskId)) return;
-  if (live.turnResultSeen && live.activeTurn && !live.awaitingResume) {
-    live.awaitingResume = scheduleNativeOutputCallback(() => {
-      live.awaitingResume = null;
-      // Grace expired: stop waiting and clear the fence so the next message is admitted.
-      live.queryFence.settle();
-      maybeFinishTurn(live);
-      syncBackgroundWait(live);
-    }, RESUME_GRACE_MS);
-  }
+  if (live.turnResultSeen) holdForFollowUp(live);
+  else live.unreadTaskNotice = true;
   maybeFinishTurn(live);
   syncBackgroundWait(live);
+}
+
+/** Keeps the Bycoda turn open until the follow-up turn starts or the grace runs out. */
+function holdForFollowUp(live: Live): void {
+  live.unreadTaskNotice = false;
+  if (!live.activeTurn || live.awaitingResume) return;
+  live.awaitingResume = scheduleNativeOutputCallback(() => {
+    live.awaitingResume = null;
+    // Grace expired: stop waiting and clear the fence so the next message is admitted.
+    live.queryFence.settle();
+    maybeFinishTurn(live);
+    syncBackgroundWait(live);
+  }, RESUME_GRACE_MS);
 }
 
 /**
