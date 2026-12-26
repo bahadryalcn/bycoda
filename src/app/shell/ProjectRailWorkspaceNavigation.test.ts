@@ -10,6 +10,8 @@ import { OPEN_REMOTE_PROJECT_EVENT } from "../../features/connections/model/conn
 import { CLONE_REPOSITORY_EVENT } from "../../features/projects/model/cloneRepository";
 import { applyRemoteGroupRecords } from "../../features/sync/model/syncGroups";
 import { applyRemoteProjectRecords } from "../../features/sync/model/syncProjects";
+import { dismissProjectIds } from "../../features/sync/model/syncAutoAdded";
+import { setRemoteOpenTargets } from "../../features/sync/model/syncRemoteProjects";
 import {
   loadProjectGroups,
   saveProjectGroups,
@@ -115,6 +117,63 @@ it("keeps an unavailable remote project within its synced workspace group", asyn
   expect(row?.getAttribute("data-remote-project-id")).toBe(projectId);
   await act(async () => row.click());
   expect(open).toHaveBeenCalledWith(projectId, "mobile");
+});
+
+it("opens a synced workspace on its own computer when its root is not on this rail", async () => {
+  saveProjectGroups([]);
+  const rootId = "loc:windows:g:/wallet";
+  const records = [
+    { table: "group", id: "wallet", rev: 1, value: { id: "wallet", name: "Wallet" } },
+    {
+      table: "workspaceLayout",
+      id: "wallet",
+      rev: 2,
+      value: { rootProjectId: rootId, includesRoot: false },
+    },
+    {
+      table: "projectPath",
+      id: rootId,
+      rev: 3,
+      value: {
+        projectId: rootId,
+        path: "G:/wallet",
+        hostEnvironmentId: "windows",
+        archived: false,
+      },
+    },
+  ] as const;
+  applyRemoteProjectRecords("fixture", records);
+  applyRemoteGroupRecords("fixture", records);
+  dismissProjectIds([rootId]);
+  const open = vi.fn();
+  const mount = () =>
+    act(async () =>
+      root.render(
+        createElement(ProjectRail, {
+          cwd: "~",
+          recents: [],
+          onSelectProject: select,
+          onOpenProject: vi.fn(),
+          onOpenSyncedProject: open,
+        }),
+      ),
+    );
+  try {
+    // Its computer is not connected here: the name only opens and closes the group.
+    await mount();
+    expect(workspaceButton()).toBeNull();
+    await act(async () =>
+      setRemoteOpenTargets([
+        { environmentId: "windows", name: "Windows PC", request: async () => undefined },
+      ]),
+    );
+    await act(async () => workspaceButton().click());
+    expect(open).toHaveBeenCalledWith(rootId, "Wallet");
+    expect(select).not.toHaveBeenCalled();
+    expect(loadProjectGroups()[0].collapsed).toBe(false);
+  } finally {
+    await act(async () => setRemoteOpenTargets([]));
+  }
 });
 
 it.each(["panel", "navigator"] as const)(

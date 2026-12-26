@@ -577,6 +577,24 @@ describe("nameAutoAddedProjects", () => {
 describe("openSyncedProjectRemotely", () => {
   beforeEach(mockLocalStorage);
 
+  it("opens a workspace root again after its row was removed here", async () => {
+    const sync = await load();
+    sync.setRemoteOpenTargets([target("env-a").value]);
+    applyRemoteProjectRecords(PEER, [pathRecord("G:/wallet", "env-a")]);
+    const id = idOf("G:/wallet", "env-a");
+    const [root] = await sync.autoAddRemoteProjects(0);
+    captureLocalProjectChanges(PEER);
+    forgetProject(root!);
+    captureLocalProjectChanges(PEER);
+    expect(await sync.autoAddRemoteProjects(0)).toEqual([]);
+
+    expect(await sync.openSyncedProjectRemotely(id)).toEqual({ status: "opened", key: root });
+    expect(loadRecents().map((item) => item.path)).toEqual([root]);
+    // Back on the rail its id resolves again, which gives the workspace header its folder.
+    captureLocalProjectChanges(PEER);
+    expect(Object.values(localProjectIdsByPath())).toContain(id);
+  });
+
   it("is unavailable when no connected machine has the project", async () => {
     const sync = await load();
     sync.setRemoteOpenTargets([target("env-a").value]);

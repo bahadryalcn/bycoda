@@ -432,7 +432,8 @@ is open. **New session** starts on this computer's copy while the other machine'
 unless this copy is locked; the **Run on** picker chooses another machine. Arrow keys step through
 the list across both machines, and a locked copy adds nothing to the list, its counts, search or
 keyboard steps.
-Once the remote workspace is available, its header opens the workspace on its owning machine.
+Once the remote workspace is available, its header opens the workspace on its owning machine,
+also when the workspace's root folder was removed from this computer's project list.
 Activity sits below the project list and starts collapsed. Its header shows activity counts.
 Projects with a waiting conversation show a clock on the project row. A collapsed group
 shows the clock for the projects inside it. In the compact rail, the **Projects and groups**

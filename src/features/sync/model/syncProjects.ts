@@ -277,6 +277,20 @@ export function remoteOnlyProjects(): RemoteOnlyProject[] {
   );
 }
 
+/** A synced project by id, also when the user took it off this rail: what an explicit open and a
+ * workspace header, which has no row of its own to bring back, look up. */
+export function syncedProject(projectId: string): RemoteOnlyProject | undefined {
+  const entry = loadKnownProjectPaths()[projectId];
+  if (typeof entry?.path !== "string" || !looksLikeProject(entry.path) || entry.archived)
+    return undefined;
+  return {
+    projectId,
+    name: folderName(entry.path),
+    path: entry.path,
+    ...(entry.hostEnvironmentId ? { hostEnvironmentId: entry.hostEnvironmentId } : {}),
+  };
+}
+
 /** Synced projects whose folder is on this machine (their record names this
  * machine's own host) but that are not on its rail or in its archive: another
  * desktop opened the folder remotely. Excludes ones the user removed here. */
