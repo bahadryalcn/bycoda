@@ -3845,7 +3845,7 @@
   "Update available": "Update available",
   "Couldn't install the update.\n\n{p0}": "Couldn't install the update.\n\n{p0}",
   "Agent finished": "Agent finished",
-  "A turn ended, or only background commands are left running.": "A turn ended, or only background commands are left running.",
+  "A turn finished.": "A turn finished.",
   "Needs your input": "Needs your input",
   "An approval or a question is waiting.": "An approval or a question is waiting.",
   "Failed or usage limit": "Failed or usage limit",

@@ -3845,7 +3845,7 @@
   "Update available": "Доступне оновлення",
   "Couldn't install the update.\n\n{p0}": "Не вдалося встановити оновлення.\n\n{p0}",
   "Agent finished": "Агент завершив роботу",
-  "A turn ended, or only background commands are left running.": "Крок завершився або залишилися працювати лише фонові команди.",
+  "A turn finished.": "Відповідь завершено.",
   "Needs your input": "Потрібна ваша відповідь",
   "An approval or a question is waiting.": "Очікується підтвердження або відповідь на запитання.",
   "Failed or usage limit": "Помилка або ліміт використання",

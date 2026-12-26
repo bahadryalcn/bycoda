@@ -3457,7 +3457,7 @@
   "Update available": "Actualización disponible",
   "Couldn't install the update.\n\n{p0}": "No se pudo instalar la actualización. {p0}",
   "Agent finished": "Agente terminado",
-  "A turn ended, or only background commands are left running.": "Un turno finalizó o solo quedan ejecutándose comandos en segundo plano.",
+  "A turn finished.": "Finalizó un turno.",
   "Needs your input": "Necesita tu aporte",
   "An approval or a question is waiting.": "Una aprobación o una pregunta está esperando.",
   "Failed or usage limit": "Límite de uso o error",

@@ -4696,7 +4696,7 @@
   "You're on the latest version.": "Bạn đang dùng phiên bản mới nhất.",
   "Update available": "Có bản cập nhật",
   "Couldn't install the update.\n\n{p0}": "Không cài được bản cập nhật.\n\n{p0}",
-  "A turn ended, or only background commands are left running.": "Một lượt đã kết thúc, hoặc chỉ còn lệnh nền đang chạy.",
+  "A turn finished.": "Một lượt đã hoàn tất.",
   "An approval or a question is waiting.": "Có phê duyệt hoặc câu hỏi đang chờ.",
   "Failed or usage limit": "Lỗi hoặc hết giới hạn",
   "A turn errored or the provider's usage limit was reached.": "Một lượt bị lỗi hoặc đã chạm giới hạn sử dụng của nhà cung cấp.",

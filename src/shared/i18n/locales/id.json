@@ -2162,7 +2162,7 @@
   "A group with this name already exists": "Grup dengan nama ini sudah ada",
   "A project named “{p0}” already exists. Give this one a different name.": "Proyek bernama “{p0}” sudah ada. Berikan nama lain untuk proyek ini.",
   "A session in a locked group needs attention": "Ada sesi di grup terkunci yang memerlukan perhatian",
-  "A turn ended, or only background commands are left running.": "Giliran selesai, atau hanya perintah latar belakang yang masih berjalan.",
+  "A turn finished.": "Satu giliran selesai.",
   "A turn errored or the provider's usage limit was reached.": "Giliran mengalami kesalahan atau batas penggunaan provider tercapai.",
   "A workspace's own folder cannot be added to a workspace. Choose another folder.": "Folder milik ruang kerja sendiri tidak dapat ditambahkan ke ruang kerja. Pilih folder lain.",
   "ACP agent saved on the target machine.": "Agen ACP disimpan di komputer target.",

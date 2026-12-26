@@ -712,7 +712,7 @@
   "Dismiss notice": "Bildirimi kapat",
   "Couldn't install the update.\n\n{p0}": "Güncelleme yüklenemedi.\n\n{p0}",
   "Agent finished": "Ajan tamamladı",
-  "A turn ended, or only background commands are left running.": "Yanıt tamamlandı veya yalnızca arka plan komutları çalışmaya devam ediyor.",
+  "A turn finished.": "Yanıt tamamlandı.",
   "A turn errored or the provider's usage limit was reached.": "Yanıtta hata oluştu veya sağlayıcının kullanım limitine ulaşıldı.",
   "Taskbar badge and flash": "Görev çubuğu rozeti ve yanıp sönme",
   "Stop every running subagent and background command. The turn itself is not interrupted.": "Çalışan tüm alt ajanları ve arka plan komutlarını durdurun. Yanıtın kendisi kesintiye uğramaz.",

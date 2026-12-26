@@ -4709,7 +4709,7 @@
   "You're on the latest version.": "Hai già l'ultima versione.",
   "Update available": "Aggiornamento disponibile",
   "Couldn't install the update.\n\n{p0}": "Impossibile installare l'aggiornamento.\n\n{p0}",
-  "A turn ended, or only background commands are left running.": "Un turno è terminato, oppure restano in esecuzione solo comandi in background.",
+  "A turn finished.": "Un turno è terminato.",
   "An approval or a question is waiting.": "Un'approvazione o una domanda è in attesa.",
   "Failed or usage limit": "Errore o limite d'uso",
   "A turn errored or the provider's usage limit was reached.": "Un turno è andato in errore o è stato raggiunto il limite d'uso del provider.",

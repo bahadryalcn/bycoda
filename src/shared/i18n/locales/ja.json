@@ -3457,7 +3457,7 @@
   "Update available": "利用可能なアップデート",
   "Couldn't install the update.\n\n{p0}": "アップデートをインストールできませんでした。 {p0}",
   "Agent finished": "エージェントが終了しました",
-  "A turn ended, or only background commands are left running.": "ターンが終了したか、バックグラウンド コマンドのみが実行されたままになっています。",
+  "A turn finished.": "ターンが完了しました。",
   "Needs your input": "あなたの意見が必要です",
   "An approval or a question is waiting.": "承認または質問をお待ちしています。",
   "Failed or usage limit": "失敗または使用制限",

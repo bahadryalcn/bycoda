@@ -82,7 +82,7 @@ function session(patch: Partial<Session>): Session {
   };
 }
 
-it("announces an agent that finished while background commands keep running", async () => {
+it("waits for the turn to end even when only background commands are running", async () => {
   const working = session({ busy: true });
   await render([working]);
   expect(calls("show_notification")).toEqual([]);
@@ -102,6 +102,12 @@ it("announces an agent that finished while background commands keep running", as
     backgroundAgents: 0,
   };
   await render([background]);
+  await render([working]);
+  await render([background]);
+  expect(calls("show_notification")).toEqual([]);
+
+  const done = { ...working, busy: false };
+  await render([done]);
   expect(calls("show_notification")).toEqual([
     expect.objectContaining({
       sessionId: "s1",
@@ -109,8 +115,7 @@ it("announces an agent that finished while background commands keep running", as
       body: "Server is up.",
     }),
   ]);
-  // More renders while it stays in that state say nothing new.
-  await render([{ ...background }]);
+  await render([{ ...done }]);
   expect(calls("show_notification")).toHaveLength(1);
 });
 

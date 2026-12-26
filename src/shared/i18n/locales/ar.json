@@ -8029,7 +8029,7 @@
   "{p0} sessions finished": "انتهت {p0} جلسات",
   "{p0} sessions failed": "فشلت {p0} جلسات",
   "{p0} sessions need you": "تحتاجك {p0} جلسات",
-  "A turn ended, or only background commands are left running.": "انتهى دور، أو لم يبقَ قيد التشغيل سوى أوامر خلفية.",
+  "A turn finished.": "اكتمل الرد.",
   "An approval or a question is waiting.": "هناك طلب موافقة أو سؤال بانتظارك.",
   "A turn errored or the provider's usage limit was reached.": "حدث خطأ في دور أو تم بلوغ حد الاستخدام لدى المزوّد.",
   "On Windows, count sessions that need you on the taskbar button.": "على Windows، عرض عدد الجلسات التي تحتاجك على زر شريط المهام.",

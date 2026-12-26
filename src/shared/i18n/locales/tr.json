@@ -3636,7 +3636,7 @@
   "Update available": "Güncelleme mevcut",
   "Couldn't install the update.\n\n{p0}": "Güncelleme yüklenemedi.\n\n{p0}",
   "Agent finished": "Ajan tamamladı",
-  "A turn ended, or only background commands are left running.": "Yanıt tamamlandı veya yalnızca arka plan komutları çalışmaya devam ediyor.",
+  "A turn finished.": "Yanıt tamamlandı.",
   "Needs your input": "Yanıtınız bekleniyor",
   "An approval or a question is waiting.": "Bir onay veya bir soru bekliyor.",
   "Failed or usage limit": "Başarısız veya kullanım sınırı",

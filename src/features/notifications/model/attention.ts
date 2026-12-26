@@ -174,18 +174,6 @@ export function sessionPhase(session: Session, delegatedRunning = false): Sessio
   return phase;
 }
 
-/**
- * The agent finished and only background commands keep the turn open. Yielding
- * to subagents (`waiting`) is not a finish; leaving `background` is not a
- * second one.
- */
-export function enteredBackgroundFinish(
-  previous: SessionPhase | undefined,
-  next: SessionPhase,
-): boolean {
-  return next === "background" && previous !== "background";
-}
-
 /** What the OS banner says for one session and moment. */
 export function attentionText(
   session: Session,

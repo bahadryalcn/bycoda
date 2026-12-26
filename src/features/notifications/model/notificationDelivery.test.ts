@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, expect, it, vi } from "vitest";
 import {
-  announceBackgroundFinish,
   announceSessionFinished,
   notifySession,
   notifyBackground,
@@ -179,7 +178,7 @@ it.each([
 
   await announceSessionFinished(session, false);
   setWindowFocused(true);
-  await announceBackgroundFinish(session, true);
+  await announceSessionFinished(session, true);
 
   expect(banners()).toEqual([]);
   expect(play).not.toHaveBeenCalled();
@@ -204,10 +203,8 @@ it("stays quiet when the user stopped the turn", async () => {
   expect(banners()).toEqual([]);
 });
 
-it("announces a background-only finish once, not again at the turn end", async () => {
+it("announces consecutive completed turns in the same session", async () => {
   const session = turn({ id: "a", role: "assistant", text: "Server is up." });
-  await announceBackgroundFinish(session, false);
-  await announceBackgroundFinish(session, false);
   await announceSessionFinished(session, false);
   expect(banners()).toEqual([
     expect.objectContaining({ title: "Finished, app", body: "Server is up." }),
@@ -219,11 +216,10 @@ it("announces a background-only finish once, not again at the turn end", async (
   expect(banners()).toHaveLength(2);
 });
 
-it("announces a failure even after an early background finish", async () => {
+it("announces only failure when an error follows assistant text", async () => {
   const session = turn({ id: "a", role: "assistant", text: "Up." });
   // Issue announcements are deduplicated per session turn across the module.
   session.id = "s-early-failure";
-  await announceBackgroundFinish(session, false);
   await announceSessionFinished(
     {
       ...session,
@@ -231,7 +227,7 @@ it("announces a failure even after an early background finish", async () => {
     },
     false,
   );
-  expect(banners().map((banner) => banner.title)).toEqual(["Finished, app", "Failed, app"]);
+  expect(banners().map((banner) => banner.title)).toEqual(["Failed, app"]);
 });
 
 it("honours the per-event toggles", async () => {

@@ -3845,7 +3845,7 @@
   "Update available": "Update beschikbaar",
   "Couldn't install the update.\n\n{p0}": "Kon de update niet installeren.\n\n{p0}",
   "Agent finished": "Agent klaar",
-  "A turn ended, or only background commands are left running.": "Een beurt is beëindigd, of er draaien alleen nog achtergrondopdrachten.",
+  "A turn finished.": "Een beurt is voltooid.",
   "Needs your input": "Invoer vereist",
   "An approval or a question is waiting.": "Er wacht een goedkeuring of een vraag.",
   "Failed or usage limit": "Mislukt of gebruikslimiet",

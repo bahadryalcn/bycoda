@@ -3457,7 +3457,7 @@
   "Update available": "可用更新",
   "Couldn't install the update.\n\n{p0}": "无法安装更新。 {p0}",
   "Agent finished": "代理完毕",
-  "A turn ended, or only background commands are left running.": "一轮结束，或者只有后台命令仍在运行。",
+  "A turn finished.": "一轮对话已完成。",
   "Needs your input": "需要您的意见",
   "An approval or a question is waiting.": "正在等待批准或提问。",
   "Failed or usage limit": "失败或使用限制",

@@ -3821,7 +3821,7 @@
   "Update available": "Доступно обновление",
   "Couldn't install the update.\n\n{p0}": "Не удалось установить обновление.\n\n{p0}",
   "Agent finished": "Агент завершил работу",
-  "A turn ended, or only background commands are left running.": "Ход завершился или остались только фоновые команды.",
+  "A turn finished.": "Ответ завершён.",
   "Needs your input": "Нужен ваш ввод",
   "An approval or a question is waiting.": "Ждёт подтверждения или ответа на вопрос.",
   "Failed or usage limit": "Ошибка или лимит использования",

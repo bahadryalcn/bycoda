@@ -3964,7 +3964,7 @@
   "{p0} sessions failed": "{p0} सत्र विफल रहे",
   "{p0} sessions need you": "{p0} सत्रों को आपकी ज़रूरत है",
   "+{p0} more": "+{p0} और",
-  "A turn ended, or only background commands are left running.": "एक बारी समाप्त हुई, या केवल पृष्ठभूमि कमांड चल रही हैं।",
+  "A turn finished.": "जवाब पूरा हुआ।",
   "An approval or a question is waiting.": "कोई मंज़ूरी या प्रश्न प्रतीक्षा में है।",
   "A turn errored or the provider's usage limit was reached.": "किसी बारी में त्रुटि आई या प्रदाता की उपयोग सीमा पूरी हो गई।",
   "On Windows, count sessions that need you on the taskbar button.": "Windows पर, टास्कबार बटन पर उन सत्रों की संख्या दिखाएं जिन्हें आपकी ज़रूरत है।",
