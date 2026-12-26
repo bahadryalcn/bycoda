@@ -39,7 +39,7 @@ test("devices, runtime logs and browser selections render as compact chips in dr
       await composer.locator('[data-inline-reference="tool"][data-inline-icon="device"]').click();
       const details = page.getByRole("dialog", { name: "Edit citation comment" });
       await expect(details).toContainText("iPhone 16 Pro");
-      await expect(details).toContainText("iOS 18.2 simulator · This computer");
+      await expect(details).toContainText("iOS 18.2 simulator, This computer");
       await details.getByRole("button", { name: "Cancel" }).click();
 
       await composer.getByRole("button", { name: "Send", exact: true }).click();

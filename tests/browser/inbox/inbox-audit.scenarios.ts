@@ -174,7 +174,7 @@ test.describe("Inbox audit", () => {
       await page.goto(
         `/tests/browser/inbox/jira-board.html?auditProvider=github&auditScreen=githubCollection&auditPrPolish&auditCancelledRun&theme=${theme}`,
       );
-      await page.getByRole("button", { name: "GitHub: Pull requests", exact: true }).click();
+      await page.getByRole("button", { name: /^GitHub: Pull requests(?:, \d+)?$/ }).click();
       const output = `temp/verification/inbox-pr-review-ux/${theme}-${width}`;
       // A cancelled run is not a failure, in the pill or in the list.
       await expect(page.locator("[data-pr-checks-pill]")).toHaveText("1 cancelled");
@@ -210,8 +210,8 @@ test.describe("Inbox audit", () => {
       await page.goto(
         `/tests/browser/inbox/jira-board.html?auditProvider=github&auditScreen=githubCollection&theme=${theme}`,
       );
-      const issues = page.getByRole("button", { name: "GitHub: Issues", exact: true });
-      const pulls = page.getByRole("button", { name: "GitHub: Pull requests", exact: true });
+      const issues = page.getByRole("button", { name: /^GitHub: Issues(?:, \d+)?$/ });
+      const pulls = page.getByRole("button", { name: /^GitHub: Pull requests(?:, \d+)?$/ });
       const issueRow = page.getByRole("button", { name: /issue #42: Keep payment form drafts/ });
       const prRow = page.getByRole("button", {
         name: /pull request #58: Preserve payment drafts/,

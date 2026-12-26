@@ -727,7 +727,7 @@ test("switching from the project host clears the previous browser controls", asy
     "true",
   );
   await expect(
-    page.getByRole("heading", { name: "Shared host browser, Fixture MacBook", exact: true }),
+    page.getByRole("heading", { name: "Shared bycoda browser, Fixture MacBook", exact: true }),
   ).toBeVisible();
   await selectTool(page, "Resource usage");
   await page.getByRole("button", { name: "Sample now", exact: true }).click();
@@ -1174,12 +1174,12 @@ test("finds servers by port and name and retains list scroll across updates and 
   await selectTool(page, "Development servers");
   const search = page.getByLabel("Find server", { exact: true });
   const list = page.getByRole("list", { name: "Development servers", exact: true });
-  await expect(list.getByRole("listitem")).toHaveCount(26);
+  await expect(list.locator(":scope > li")).toHaveCount(26);
   await search.fill("5173");
-  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(list.locator(":scope > li")).toHaveCount(1);
   await expect(list.getByRole("listitem", { name: "Demo dev server", exact: true })).toBeVisible();
   await search.fill("external");
-  await expect(list.getByRole("listitem")).toHaveCount(1);
+  await expect(list.locator(":scope > li")).toHaveCount(1);
   await expect(list.getByRole("listitem", { name: "External server", exact: true })).toBeVisible();
   await search.fill("");
   const panel = page.getByRole("tabpanel");
@@ -1190,7 +1190,7 @@ test("finds servers by port and name and retains list scroll across updates and 
   expect(scrollBefore).toBeGreaterThan(0);
   // The reading position is the row under the viewport: a banner inserted above the
   // list may move scrollTop (scroll anchoring) but must not move what the user reads.
-  const anchor = list.getByRole("listitem").nth(12);
+  const anchor = list.locator(":scope > li").nth(12);
   const anchorTop = async () => (await anchor.boundingBox())!.y;
   const anchoredAt = await anchorTop();
   const controls = page.getByRole("region", { name: "Development servers", exact: true });
@@ -1204,7 +1204,7 @@ test("finds servers by port and name and retains list scroll across updates and 
     ).hostToolFixture.scanDelayMs = 150;
   });
   await refresh();
-  await expect(list.getByRole("listitem")).toHaveCount(26);
+  await expect(list.locator(":scope > li")).toHaveCount(26);
   await expect(page.locator('.dev-servers-panel[aria-busy="true"]')).toHaveCount(0);
   await expect.poll(anchorTop).toBeCloseTo(anchoredAt, 0);
   await page.evaluate(() => {
@@ -1216,7 +1216,7 @@ test("finds servers by port and name and retains list scroll across updates and 
   await expect(
     page.getByText("Showing the last successful scan. Retry to update.", { exact: true }),
   ).toBeAttached();
-  await expect(list.getByRole("listitem")).toHaveCount(26);
+  await expect(list.locator(":scope > li")).toHaveCount(26);
   await expect.poll(anchorTop).toBeCloseTo(anchoredAt, 0);
   await page.evaluate(() => {
     const fixture = (

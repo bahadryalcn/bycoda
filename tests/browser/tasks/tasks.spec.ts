@@ -85,7 +85,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await page.getByRole("tab", { name: "Work items", exact: true }).click();
     await openFilter(page);
     await page.getByRole("button", { name: /^Project:/ }).click();
-    await page.getByRole("option", { name: /^local-project / }).click();
+    await page.getByRole("option", { name: /^local-project, / }).click();
     await page.keyboard.press("Escape");
     await page.getByRole("radio", { name: "List view", exact: true }).check();
     await expect(
@@ -1647,7 +1647,7 @@ type OpenedSession = {
   projectId: string;
   sessionId: string;
 };
-const machine = (form: Locator) => form.getByRole("button", { name: /^Machine:/ });
+const machine = (form: Locator) => form.getByRole("button", { name: /^Computer:/ });
 const project = (form: Locator) => form.getByRole("button", { name: /^Project:/ });
 /** Open optional form settings while retaining the current draft. */
 async function openOptions(form: Locator) {
@@ -1731,7 +1731,7 @@ test("a task defaults locally from a remote workspace and saves on the local hos
   page,
 }) => {
   const form = await start(page, "task");
-  await expect(machine(form)).toHaveAccessibleName("Machine: This computer");
+  await expect(machine(form)).toHaveAccessibleName("Computer: This computer");
   await expect(form.getByRole("textbox", { name: "Task title", exact: true })).toBeEmpty();
   await form
     .getByRole("combobox", { name: "Description", exact: true })
@@ -1757,9 +1757,9 @@ test("an explicit remote task discovers remote projects and sends the remote pro
 }) => {
   const form = await start(page, "task");
   await choose(page, machine(form), "Demo MacBook");
-  await expect(machine(form)).toHaveAccessibleName("Machine: Demo MacBook");
+  await expect(machine(form)).toHaveAccessibleName("Computer: Demo MacBook");
   await choose(page, project(form), "remote-api /fixture");
-  await expect(machine(form)).toHaveAccessibleName("Machine: Demo MacBook");
+  await expect(machine(form)).toHaveAccessibleName("Computer: Demo MacBook");
   await fillTask(form);
   await form.getByRole("button", { name: "Start", exact: true }).click();
   await expect.poll(() => mutations(page)).toHaveLength(1);
@@ -1773,7 +1773,7 @@ test("an epic defaults locally and changing machines clears its projects before 
   page,
 }) => {
   const form = await start(page, "goal");
-  await expect(machine(form)).toHaveAccessibleName("Machine: This computer");
+  await expect(machine(form)).toHaveAccessibleName("Computer: This computer");
   await expect(project(form)).toHaveAccessibleName(/local-project/);
   await fillEpic(form);
   await choose(page, machine(form), "Demo MacBook");
@@ -1830,7 +1830,7 @@ test("machine and project selection work by keyboard and restore trigger focus",
   await expect(search).toBeFocused();
   await search.fill("Demo MacBook");
   await page.keyboard.press("Enter");
-  await expect(machine(form)).toHaveAccessibleName("Machine: Demo MacBook");
+  await expect(machine(form)).toHaveAccessibleName("Computer: Demo MacBook");
   await expect(machine(form)).toBeFocused();
   await project(form).focus();
   await page.keyboard.press("ArrowDown");

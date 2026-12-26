@@ -573,7 +573,7 @@ for (const { theme, width } of themeByWidth([320, 390, 1024])) {
     await expect(
       page.getByRole("list", { name: "Servers" }).locator("[data-server-row]"),
     ).toHaveCount(35);
-    await expect(page.getByRole("list", { name: "Servers" })).toContainText("Not connected");
+    await expect(page.getByRole("list", { name: "Servers" })).toContainText("Unreachable");
     await mkdir(evidence, { recursive: true });
     await page.screenshot({ path: `${evidence}/servers-${theme}-${width}-inventory.png` });
     // Select from the unfiltered long inventory: actions must not live below it.
@@ -582,7 +582,7 @@ for (const { theme, width } of themeByWidth([320, 390, 1024])) {
     await first.focus();
     await page.keyboard.press("Enter");
     await expect(first).toBeFocused();
-    await expect(first).not.toContainText("The computer did not answer");
+    await expect(first).not.toContainText("The machine did not answer");
     const details = page.getByRole("region", { name: "Server details" });
     await expect(details).toBeInViewport();
     await expect(
@@ -591,7 +591,7 @@ for (const { theme, width } of themeByWidth([320, 390, 1024])) {
     await expect(details.getByRole("button", { name: "Reconnect", exact: true })).toBeInViewport();
     const connectionError = details.getByRole("button", { name: /^Details/ });
     await expect(connectionError).toBeVisible();
-    await expectErrorDetail(page, "The computer did not answer", details);
+    await expectErrorDetail(page, "The machine did not answer", details);
     const disclosure = details
       .locator("details")
       .filter({ has: page.locator("summary").filter({ hasText: /^Diagnostics/ }) });

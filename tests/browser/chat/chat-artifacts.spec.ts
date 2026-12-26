@@ -723,7 +723,7 @@ test("chat messages, attachment references and running work keep a readable hier
       // The transcript re-follows its tail after a script-driven scroll; a reader's wheel stays put.
       await scrollToAsReader(page, image);
       await image.hover();
-      await expect(page.getByRole("tooltip")).toContainText("image1 · screenshot-1.png");
+      await expect(page.getByRole("tooltip")).toContainText("image1, screenshot-1.png");
       await page.mouse.move(0, 0);
       const cardBox = (await card.boundingBox())!;
       expect(cardBox.width).toBeGreaterThanOrEqual(108);

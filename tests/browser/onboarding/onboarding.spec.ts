@@ -211,9 +211,9 @@ test("adds only the chosen missing provider after validation and keeps it on res
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(add.getByRole("textbox", { name: "CLI path", exact: true })).toBeVisible();
-  await expect(add.getByRole("button", { name: "Add provider", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Add provider", exact: true })).toBeDisabled();
   await add.getByRole("textbox", { name: "CLI path", exact: true }).fill("D:/invalid.exe");
-  await add.getByRole("button", { name: "Add provider", exact: true }).click();
+  await page.getByRole("button", { name: "Add provider", exact: true }).click();
   await expect(add.getByRole("alert")).toContainText("Could not inspect the CLI executable.");
   // The raw reason sits behind the shared Details control.
   await add
@@ -232,16 +232,18 @@ test("adds only the chosen missing provider after validation and keeps it on res
   await expect(add.getByRole("alert")).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await page.getByRole("button", { name: "Back", exact: true }).click();
-  await page.getByRole("button", { name: "Add provider", exact: true }).click();
+  const openProvider = page
+    .locator(".onboarding-provider-footer")
+    .getByRole("button", { name: "Add provider", exact: true });
+  await openProvider.click();
   await page.keyboard.press("Escape");
-  const reopen = page.getByRole("button", { name: "Add provider", exact: true });
-  await expect(reopen).toBeFocused();
-  await reopen.click();
+  await expect(openProvider).toBeFocused();
+  await openProvider.click();
   await expect(add.getByRole("textbox", { name: "CLI path" })).toHaveValue(
     "D:/custom/cursor-agent.exe",
   );
   await page.screenshot({ path: `${captures}/add-provider-path.png` });
-  await add.getByRole("button", { name: "Add provider", exact: true }).click();
+  await page.getByRole("button", { name: "Add provider", exact: true }).click();
   await expect(add).toHaveCount(0);
   const cursor = page
     .locator(".onboarding-agent")
@@ -273,10 +275,10 @@ test("keeps the add form and long discovered lists reachable on small and landsc
     await page.getByRole("combobox", { name: "Search providers…", exact: true }).fill("cursor");
     await page.keyboard.press("Enter");
     await add.getByRole("button", { name: "Choose executable", exact: true }).click();
-    await add.getByRole("button", { name: "Add provider", exact: true }).scrollIntoViewIfNeeded();
-    await expect(add.getByRole("button", { name: "Add provider", exact: true })).toBeInViewport();
+    await page.getByRole("button", { name: "Add provider", exact: true }).scrollIntoViewIfNeeded();
+    await expect(page.getByRole("button", { name: "Add provider", exact: true })).toBeInViewport();
     await page.screenshot({ path: `${captures}/add-provider-${viewport.width}.png` });
-    await add.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(page.locator(".onboarding-agent")).toHaveCount(0);
     expect(
       await page.evaluate(() => localStorage.getItem("bycoda.providerBinaryPaths.v1")),

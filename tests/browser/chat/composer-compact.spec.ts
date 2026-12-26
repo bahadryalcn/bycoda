@@ -1219,7 +1219,7 @@ test("the session composer renders all eight compact references in the editable 
       "bycoda-usage.csv",
       "bycoda-export.json",
       "PreviewTunnel.ts",
-      "github.com · project",
+      "github.com, project",
       "ui-ux-pro-max",
       "Design and polish interfaces",
     ]);

@@ -10,7 +10,7 @@ for (const { theme, width } of themeByWidth([390, 768, 1440])) {
     const row = page.locator('[data-server-row="fixture-0"]');
     await row.click();
     const details = page.getByRole("region", { name: "Server details" });
-    await expect(row).toContainText("Not connected");
+    await expect(row).toContainText("Unreachable");
     await page.evaluate(() => (window as any).serversFixtureRecovery("pending"));
     // Exercise the shared timer recovery, without a manual reconnect action.
     await expect(row).toContainText("Reconnecting");

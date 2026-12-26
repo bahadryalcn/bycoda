@@ -661,7 +661,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       await sheet.getByRole("button", { name: "Allow", exact: true }).click();
       const message =
         variant === "approvalOldHost"
-          ? "Update the Host before responding"
+          ? "Update bycoda before responding"
           : "Refresh the conversation or update its execution client";
       await expect(sheet).toContainText(message);
       await expect(page.getByLabel("Approval callback count", { exact: true })).toHaveText("0");

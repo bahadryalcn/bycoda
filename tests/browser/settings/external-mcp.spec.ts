@@ -241,7 +241,10 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
       expiresInDays: 30,
     });
     await expect(
-      page.getByText("OAuth client · Returns to 127.0.0.1:53682", { exact: true }),
+      page
+        .getByRole("list")
+        .filter({ has: page.getByText("OAuth client", { exact: true }) })
+        .getByText("Returns to 127.0.0.1:53682", { exact: true }),
     ).toBeVisible();
     await expect(page.getByText("Fixture MCP client with a long display name")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(

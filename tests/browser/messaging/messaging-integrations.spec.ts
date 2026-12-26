@@ -87,9 +87,9 @@ test("adds another Gmail mailbox without replacing saved accounts", async ({ pag
   await panel.getByRole("button", { name: "Sign in with Google" }).click();
   await expect(panel.getByText("Signed in as another@gmail.com")).toBeVisible();
   await panel.getByRole("button", { name: "Save and test connection" }).click();
-  await expect(panel.getByText("another@gmail.com · Gmail")).toBeVisible();
-  await expect(panel.getByText("me@example.org · Gmail")).toBeVisible();
-  await expect(panel.getByText("work@example.com · Outlook")).toBeVisible();
+  await expect(panel.getByText("another@gmail.com, Gmail")).toBeVisible();
+  await expect(panel.getByText("me@example.org, Gmail")).toBeVisible();
+  await expect(panel.getByText("work@example.com, Outlook")).toBeVisible();
 });
 
 test("email address-first setup handles consumer presets, discovery, manual fallback and edit", async ({
@@ -147,7 +147,7 @@ test("email address-first setup handles consumer presets, discovery, manual fall
   await expect(panel.getByLabel("SMTP server")).toHaveValue("smtp.studio.example");
   await passwordInput.fill("fixture-app-secret");
   await panel.getByRole("button", { name: "Save and test connection" }).click();
-  await expect(panel.getByText("Alex.User@Studio.Example · Other IMAP/SMTP")).toBeVisible();
+  await expect(panel.getByText("Alex.User@Studio.Example, Other IMAP/SMTP")).toBeVisible();
   expect(await emailSaves(page)).toEqual([
     expect.objectContaining({
       provider: "email",
@@ -341,8 +341,8 @@ for (const { theme, width } of themeByWidth(widths)) {
   test(`integrations email accounts and form (${suffix})`, async ({ page }) => {
     await openSettings(page, "email", theme, width);
     const panel = servicePanel(page, "email");
-    await expect(panel.getByText("work@example.com · Outlook")).toBeVisible();
-    await expect(panel.getByText("me@example.org · Gmail")).toBeVisible();
+    await expect(panel.getByText("work@example.com, Outlook")).toBeVisible();
+    await expect(panel.getByText("me@example.org, Gmail")).toBeVisible();
     await capture(page, `a-email-list-${suffix}`);
 
     await panel.getByRole("button", { name: "Add account" }).click();

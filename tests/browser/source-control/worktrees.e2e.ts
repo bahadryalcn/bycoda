@@ -246,7 +246,7 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440], "dark")) {
       name: "Worktrees",
       exact: true,
     });
-    await expect(list.getByRole("listitem")).toHaveCount(4);
+    await expect(list.locator(':scope > [role="listitem"]')).toHaveCount(4);
     await expect(
       surface.getByRole("button", { name: "Create worktree", exact: true }),
     ).toBeEnabled();
@@ -257,7 +257,7 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440], "dark")) {
       }),
     ).toBeDisabled();
     const locked = list
-      .getByRole("listitem")
+      .locator(':scope > [role="listitem"]')
       .filter({ hasText: "Unlock this worktree in Git first" });
     // Deletion is an inline row action; a locked worktree offers it disabled with a reason.
     await expect(locked.getByRole("button", { name: /^Delete / })).toBeDisabled();
@@ -302,7 +302,7 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440], "dark")) {
       exact: true,
     });
     await search.fill("MC/851");
-    await expect(list.getByRole("listitem")).toHaveCount(1);
+    await expect(list.locator(':scope > [role="listitem"]')).toHaveCount(1);
     await search.fill("no-such-worktree");
     const empty = surface.getByRole("status").filter({ hasText: /^No results$/ });
     await expect(empty).toHaveCount(1);
@@ -312,7 +312,7 @@ for (const { theme, width } of themeByWidth([390, 768, 1024, 1440], "dark")) {
       .getByRole("button", { name: "Clear search", exact: true })
       .filter({ hasText: /^Clear search$/ })
       .click();
-    await expect(list.getByRole("listitem")).toHaveCount(4);
+    await expect(list.locator(':scope > [role="listitem"]')).toHaveCount(4);
     await expect(details).toContainText("New worktrees are created in");
     await page.screenshot({
       path: `temp/verification/2026-11-06-worktrees/${theme}-${width}-details.png`,
@@ -535,7 +535,9 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     );
     await page.getByRole("tab", { name: "Worktrees", exact: true }).press("Enter");
     const list = page.getByRole("list", { name: "Worktrees", exact: true });
-    const row = list.getByRole("listitem").filter({ hasText: "wt-populated-1-deep-folder-end" });
+    const row = list
+      .locator(':scope > [role="listitem"]')
+      .filter({ hasText: "wt-populated-1-deep-folder-end" });
     await expectInfo(page, row, "Folder", "Missing folder");
     await expect(row.getByRole("button", { name: "More actions" })).toHaveCount(0);
     for (const name of ["Review changes", "Reveal folder", "Pin workspace", "Remove record"])
@@ -598,7 +600,9 @@ test("cleanup blockers prevent owner removal and preserve unsaved policy", async
 test("individual pinning persists and older pinning capability is explicit", async ({ page }) => {
   await page.goto("/tests/browser/source-control/worktrees.html?managed&theme=light");
   const list = page.getByRole("list", { name: "Worktrees", exact: true });
-  const workspace = list.getByRole("listitem").filter({ hasText: "bycoda/s/settings-draft" });
+  const workspace = list
+    .locator(':scope > [role="listitem"]')
+    .filter({ hasText: "bycoda/s/settings-draft" });
   await workspace.getByRole("button", { name: "Unpin workspace", exact: true }).click();
   await expect(workspace.getByText("Pinned", { exact: true })).toHaveCount(0);
   await expect(workspace.getByRole("button", { name: "Pin workspace", exact: true })).toBeVisible();
@@ -631,7 +635,7 @@ test("individual pinning persists and older pinning capability is explicit", asy
   await expect(
     page
       .getByRole("list", { name: "Worktrees", exact: true })
-      .getByRole("listitem")
+      .locator(':scope > [role="listitem"]')
       .filter({ hasText: "bycoda/s/settings-draft" })
       .getByRole("button", { name: "Unpin workspace", exact: true }),
   ).toBeDisabled();
@@ -700,9 +704,9 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     // The policy stays mounted while switching between settings tabs.
     await expect(policy.locator('[data-setting-id="workspace-policy"]')).toBeVisible();
     const trees = repo.getByRole("list", { name: "Worktrees", exact: true });
-    await expect(trees.getByRole("listitem").first()).toBeVisible();
+    await expect(trees.locator(':scope > [role="listitem"]').first()).toBeVisible();
     const unmanagedRow = trees
-      .getByRole("listitem")
+      .locator(':scope > [role="listitem"]')
       .filter({ has: page.getByRole("button", { name: /^Reveal (?!folder$)/ }) })
       .first();
     const rowActions = unmanagedRow.locator('[data-action-hide="dim"]');
@@ -742,9 +746,9 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       exact: true,
     });
     await treeSearch.fill("archive-search");
-    await expect(trees.getByRole("listitem")).toHaveCount(1);
+    await expect(trees.locator(':scope > [role="listitem"]')).toHaveCount(1);
     await treeSearch.fill("spike/ui");
-    await expect(trees.getByRole("listitem")).toHaveCount(2);
+    await expect(trees.locator(':scope > [role="listitem"]')).toHaveCount(2);
     await treeSearch.fill("");
 
     // Only exceptions carry a status icon (a clean worktree shows none); each exception is
@@ -903,7 +907,7 @@ test("populated source control for a remote project keeps restrictions visible",
     name: "Worktrees",
     exact: true,
   });
-  await expect(remoteTrees.getByRole("listitem").first()).toBeVisible();
+  await expect(remoteTrees.locator(':scope > [role="listitem"]').first()).toBeVisible();
   // Every unmanaged row offers Delete inline, disabled for a remote project.
   const remoteDeletes = remoteTrees.getByRole("button", { name: /^Delete (?!directory$)/ });
   const deleteCount = await remoteDeletes.count();
@@ -940,7 +944,7 @@ for (const { theme, width } of themeByWidth([1280])) {
       name: "Worktrees",
       exact: true,
     });
-    const workspace = list.getByRole("listitem").filter({
+    const workspace = list.locator(':scope > [role="listitem"]').filter({
       hasText: "Provider settings parity across AI providers",
     });
     await expect(workspace).toBeVisible();
@@ -1011,7 +1015,7 @@ test("missing managed folder is warned in storage, flagged in its row, and filte
   const storage = surface.locator('[data-setting-id="workspace-storage-status"]');
   await expect(storage).toContainText("Missing worktree folders: 1");
   const list = surface.getByRole("list", { name: "Worktrees", exact: true });
-  const row = list.getByRole("listitem").filter({ hasText: "wt-merged" });
+  const row = list.locator(':scope > [role="listitem"]').filter({ hasText: "wt-merged" });
   await expectInfo(page, row, "Folder", "Missing folder");
   mkdirSync("temp/verification/sc-redesign", { recursive: true });
   await page.screenshot({
@@ -1020,7 +1024,7 @@ test("missing managed folder is warned in storage, flagged in its row, and filte
   await surface.getByRole("button", { name: /^Filter worktrees:/ }).click();
   await page.getByRole("option", { name: "Needs attention", exact: true }).click();
   await expect(row).toBeVisible();
-  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(list.locator(':scope > [role="listitem"]')).toHaveCount(2);
   await surface.getByRole("button", { name: /^Filter worktrees:/ }).click();
   await page.getByRole("option", { name: "Active", exact: true }).click();
   await expect(row).toHaveCount(0);
@@ -1045,7 +1049,7 @@ for (const { theme, width } of [
       page
         .getByTestId("populated-settings")
         .getByRole("list", { name: "Worktrees", exact: true })
-        .getByRole("listitem")
+        .locator(':scope > [role="listitem"]')
         .first(),
     ).toBeVisible();
     await page.screenshot({ path: `${redesignEvidence}/trees-${theme}-${width}.png` });

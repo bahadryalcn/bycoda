@@ -484,7 +484,7 @@ test("usage meters share a solid popover and show reset actions only with credit
     ["Codex", 2],
     ["OpenCode", 0],
     ["Grok Build", 0],
-    ["Pi, OpenAI Codex", 0],
+    ["Pi · OpenAI Codex", 0],
   ] as const) {
     if (provider.startsWith("Pi")) {
       await page.goto(
