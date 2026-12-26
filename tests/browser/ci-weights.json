@@ -152,7 +152,10 @@
       "webkit": 29
     },
     "render-budget": {
-      "chromium": 7
+      "chromium": 6
+    },
+    "render-budget-tasks": {
+      "chromium": 1
     },
     "s31-outbox-storage": {
       "chromium": 3
@@ -422,7 +425,10 @@
       "webkit": 60000
     },
     "render-budget": {
-      "chromium": 286800
+      "chromium": 210000
+    },
+    "render-budget-tasks": {
+      "chromium": 90000
     },
     "s31-outbox-storage": {
       "chromium": 3900

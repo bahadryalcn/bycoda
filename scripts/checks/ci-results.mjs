@@ -45,7 +45,7 @@ export function hostMatrix(eventName, ref = "") {
 }
 
 // The one definition of the browser-full matrix: routine main pushes run all
-// Chromium shards (14); release branches, merge queue, nightly schedule and manual
+// Chromium shards (18); release branches, merge queue, nightly schedule and manual
 // runs also include all WebKit shards (4).
 export function browserMatrix(eventName, ref = "") {
   const full = isFullCrossOsEvent(eventName, ref);

@@ -146,23 +146,28 @@ types, shard 4 the test type ratchet. The production web build and mount run in
 the Web boot job, and the final Check requires its boot receipt.
 
 The pull-request Browser smoke is one spec file, so three jobs each run one
-Playwright slice of its test cases (`--case-shard`, which sets `--shard`,
-`--fully-parallel` and one worker). Fixture ownership and browser config types run
-on the first. Check requires the receipt of every slice.
+Playwright slice of its test cases (`--case-shard`, which sets `--shard` and
+`--fully-parallel`). Fixture ownership and browser config types run on the first.
+Check requires the receipt of every slice.
+
+On CI a browser suite runs four tests at a time, also from one spec file, with twice
+the local time limits. A spec must not depend on another test of its file. The
+`render-budget` suites stay at one test at a time because they measure the page.
 
 Host Linux runs the complete scope. macOS/Windows run
 `BYCODA_HOST_TEST_SCOPE=integration`: only unchanged, explicitly reviewed portable
 runtime graphs are omitted there. The LF-normalized source hashes in
 `scripts/checks/host-portable-tests.json` make any changed/missing graph fall back
 to all-OS integration coverage. New tests also default to integration. The shard
-checker proves disjoint/full selection, retaining serial isolated files.
+checker proves disjoint/full selection and isolated files. On CI each core of the
+runner takes one Host file at a time, longest first (`hostRunnerCores`).
 `host-test-environment.mjs` uses the installed Vitest sequencer to install Chromium
 only for shards containing real Playwright consumers. Runtime caches never cache
 test success. The Windows self-hosted heavy lane remains serial by design.
 
 CI assigns Vitest files to shards using measured durations for Web and each
 Host OS. The heaviest files carry their own weight and the remaining files use
-a positive fallback, the group's `fallbackMs`. Host files run one at a time, so
+a positive fallback, the group's `fallbackMs`. A Host file has its own process, so
 each also costs its group's `perFileMs` to load, and the first Host shard of each
 OS reserves the time of `node host/package.mjs`. New files are included
 automatically. Both the Web and

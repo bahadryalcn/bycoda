@@ -11,7 +11,7 @@ import {
   compareSelections,
 } from "./browser-test-support.mjs";
 
-export const browserShards = { chromium: 14, webkit: 4 };
+export const browserShards = { chromium: 18, webkit: 4 };
 const weights = JSON.parse(
   readFileSync(new URL("../../tests/browser/ci-weights.json", import.meta.url), "utf8"),
 );
@@ -27,7 +27,7 @@ export function partitionSuites(suites, project, shard = 1, count = 1, schedulin
   assert(
     Number.isInteger(count) &&
       count > 0 &&
-      count <= 16 &&
+      count <= 24 &&
       Number.isInteger(shard) &&
       shard >= 1 &&
       shard <= count,
@@ -123,11 +123,9 @@ export const browserSmokeVariants = () =>
     variant: `chromium-smoke-${index + 1}-of-${browserSmokeShards}`,
   }));
 
-/** Playwright arguments for one slice. Without full parallelism a file is never split;
- * one worker keeps the tests of a slice running one at a time. */
+/** Playwright arguments for one slice. Without full parallelism a file is never split. */
 export const caseShardArguments = ({ shard, count }) => [
   "--fully-parallel",
-  "--workers=1",
   `--shard=${shard}/${count}`,
 ];
 
