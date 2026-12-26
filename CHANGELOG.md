@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.98]
+
+### Added
+
+- Computer use on Windows and macOS covers card numbers, keys, tokens and passwords it recognizes in pictures and on-screen text before the assistant sees them, and does not read windows of known password managers. If this cannot run, the picture is not shared.
+- Press Esc twice quickly to cancel the desktop work the assistant is doing, without turning Computer use off. While you move the mouse, its next click or key waits until you rest.
+- Short voice commands in English and Turkish, such as "Open Calendar", "Scroll down" or "Sesi kıs", run at once instead of waiting for the assistant's reply. With Full access, an app named at the start of a longer request can open while you are still speaking.
+
+### Changed
+
+- **Agent finished** is announced once, when the turn ends. It no longer appears while background commands are still running.
+
+### Fixed
+
+- Cards, fields and menus no longer look strongly colored on a black or nearly black background. With the **Pure** background they lift from neutral black.
+
 ## [0.7.97]
 
 ### Changed
