@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.97]
+
+### Changed
+
+- When a dev server's port is already taken, the agent is told which free port to use and how to write the start command for your shell, so it no longer needs an extra turn to find out. bycoda does not close the other program or change the port by itself.
+
+### Fixed
+
+- Stopping a dev server that bycoda started ends it with all its child processes in one step on Windows, usually in a few seconds. Before, it could take over 15 seconds and still leave the server running. A server bycoda did not start is still closed by force only after you or the agent explicitly ask for it.
+- When a dev server fails because a port is in use, the error names the port that collided instead of the one you expected.
+
 ## [0.7.96]
 
 ### Changed
