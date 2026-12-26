@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.96]
+
+### Changed
+
+- **Usage** counts tokens used outside bycoda in Grok Build, Antigravity, OpenCode, Pi and Oh My Pi, beside Claude Code and Codex, and counts a session once when both bycoda and the provider recorded it.
+- **Usage** charts start with the estimated cost. **By provider** also names connected providers without usage in the period, and says **No list price** or **Not reported** where a value is missing. Prices cover the current Claude, GPT and Grok models, and one model no longer appears under two names.
+- When a session finishes that an agent started, its result reaches the agent in the turn it is working in, or together with the other waiting results in one turn. Before, each result opened a turn of its own, and an agent that had already read the results answered every one of them again. A result the agent already read is no longer sent.
+- Results of sessions an agent started no longer appear among your queued messages. The conversation shows each one as a short row with its outcome; open it for the reply and a link to the session.
+- Agents can start a dev server, check a page or open the preview without searching for the tool first.
+
+### Fixed
+
+- Claude gets 60 seconds instead of 30 to answer when it starts, and bycoda restarts it once when it stays silent. Before, a slow start with several MCP servers ended the turn.
+- On Windows, starting a dev server with an expected port no longer fails when the process list is slow to load.
+- A turn no longer waits behind Git status refreshes before its agent starts.
+
 ## [0.7.95]
 
 ### Added
