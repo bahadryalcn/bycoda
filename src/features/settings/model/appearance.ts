@@ -8,6 +8,7 @@ import {
   THEME_HUE_MIN,
   THEME_SATURATION_MIN,
 } from "./themeRanges";
+import { darkLayerBase } from "./textInk";
 import { initWorkspaceBackground } from "./workspaceBackground";
 import { clamp } from "../../../shared/lib/numbers";
 import {
@@ -361,10 +362,9 @@ const appliedTint: {
 function themeCanvases(): AccentCanvas {
   const hue = appliedTint.hue ?? loadThemeHue();
   const saturation = appliedTint.saturation ?? loadThemeSaturation();
-  // Mirrors --ui-layer-base in src/styles/index.css: derived layers never mix from below 4%.
-  const darkBase = hex(
-    hslToRgb(hue, saturation, Math.max(4, appliedTint.darkLightness ?? loadThemeDarkLightness())),
-  );
+  const depth = appliedTint.darkLightness ?? loadThemeDarkLightness();
+  const pure = document.documentElement.dataset.canvasBackground === "pure";
+  const darkBase = darkLayerBase(hue, saturation, pure ? 0 : depth);
   const darkContent = hex(hslToRgb(hue, saturation, 92));
   const lightBase = hex(hslToRgb(hue, saturation * 0.2, 98.6));
   const lightContent = hex(hslToRgb(hue, saturation * 0.35, 13));
@@ -482,7 +482,7 @@ function currentCanvasBackground(): CanvasBackground {
 /**
  * True when the shared canvas is painted pure black (dark) or pure white (light). The owner's
  * choice applies to every tint, custom surface colors included (owner 2026-11-09: Pure "does not
- * work" while it was locked to theme palettes); raised layers keep mixing from the tint.
+ * work" while it was locked to theme palettes).
  */
 export function canvasBackgroundIsPure(preference: CanvasBackground) {
   return preference === "pure";
@@ -490,8 +490,7 @@ export function canvasBackgroundIsPure(preference: CanvasBackground) {
 
 /**
  * Publishes the effective canvas tone as `data-canvas-background` on the document; the shared theme
- * (src/styles/index.css) maps "pure" to the canvasPure palette roles. Raised surfaces, borders and
- * text keep deriving from the palette tint, so they stay distinct on pure black or white.
+ * (src/styles/index.css) maps "pure" to the canvasPure palette roles. Dark surfaces lift from neutral black.
  */
 export function applyCanvasBackground(preference: CanvasBackground = currentCanvasBackground()) {
   const root = document.documentElement;
@@ -499,6 +498,7 @@ export function applyCanvasBackground(preference: CanvasBackground = currentCanv
   const next = pure ? "pure" : "tinted";
   if (root.dataset.canvasBackground === next) return pure;
   root.dataset.canvasBackground = next;
+  refreshAccentRoles();
   refreshTextInk();
   // The opaque native window behind the page follows the canvas it shows through resize gaps.
   if (nativeGlassReady) syncNativeGlass(isLightScheme() ? "light" : "dark");

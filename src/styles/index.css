@@ -544,9 +544,7 @@ html.theme-light {
   --ui-terminal-suggestion: color-mix(in oklab, var(--color-info) 55%, var(--ui-tint-base));
   /* Canvas = navigation panel < reading/form surface < floating surface.
      Navigation shares the chat ground; existing borders separate panes (V3-033).
-     Derive every layer from the user's tint rather than a second gray palette. Layers mix with
-     --ui-tint-base (the palette ground), not the painted canvas, so they keep the same steps when
-     the Pure background paints the canvas pure black or white (V3-039). */
+     Dark layers preserve the canvas chroma while lifting near-black grounds. */
   --ui-surface-panel: var(--ui-chat-canvas);
   /* --appearance-layer-strength (Appearance > Surface contrast, default 1) scales how far every
      derived layer lifts off the ground: surfaces, floating containers, cards and group frames. */
@@ -589,7 +587,7 @@ html.theme-light {
   --ui-surface-floating: color-mix(
     in oklab,
     var(--color-content) calc(6% * var(--appearance-layer-strength, 1)),
-    var(--ui-tint-base)
+    var(--ui-layer-base)
   );
   --ui-floating-edge: color-mix(
     in oklab,
@@ -962,11 +960,14 @@ html.theme-light {
   /* The palette ground every derived layer mixes from. The painted canvas
      (--color-background-base) equals it unless the Pure background is active. */
   --ui-tint-base: hsl(var(--theme-hue) var(--theme-saturation) var(--background-lightness));
-  /* Ground for derived layers (cards, fields, hover/selected, borders). It never drops below the
-     default depth, so a fully black canvas (Depth 0) keeps the same visible steps instead of
-     collapsing every layer into the canvas. Painted canvases keep --ui-tint-base. */
-  --ui-layer-base: hsl(
-    var(--theme-hue) var(--theme-saturation) max(var(--background-lightness), 4%)
+  --ui-layer-neutral: color-mix(in srgb, var(--palette-solidInk) 4%, var(--palette-canvasPureDark));
+  /* Lift near-black grounds to 4% without adding chroma. At 0% the lift is neutral,
+     at 2% half the saturation remains, and from 4% on the tint is unchanged. */
+  --ui-layer-base: color-mix(
+    in srgb,
+    hsl(var(--theme-hue) var(--theme-saturation) max(var(--background-lightness), 4%))
+      min(100%, calc(var(--background-lightness) * 25)),
+    var(--ui-layer-neutral)
   );
   --content-lightness: 92%;
   --link-color: var(--palette-hex7dd3fc);
@@ -1188,19 +1189,21 @@ html.theme-light {
 
 /* Pure background (V3-039, owner decision 2026-10-31; default on): the canvas every pane shares
    (window, project rail, session sidebar, chat, side panels, settings) is pure black in dark mode
-   and pure white in light mode for every palette and custom tint (owner 2026-11-09). Derived layers keep
-   mixing from --ui-tint-base, so cards, fields, composer, popovers, hover/selection and borders
-   keep their palette steps above the pure ground. Native glass keeps its opacity settings. */
+   and pure white in light mode for every palette and custom tint (owner 2026-11-09). Dark layers lift from neutral black.
+   Native glass keeps its opacity settings. */
+html:where(:not(.theme-light))[data-canvas-background="pure"] {
+  --ui-layer-base: var(--ui-layer-neutral);
+}
 html[data-canvas-background="pure"] {
   --color-background-base: var(--palette-canvasPureDark);
   --ui-chat-canvas: var(--color-background-base);
   --ui-chat-pane-canvas: var(--ui-chat-canvas);
-  /* Opaque floating ground a quiet, theme-tinted step above the pure ground instead of a mid gray
+  /* Opaque floating ground a quiet step above the pure ground instead of a mid gray
      slab. The mix is in srgb: an oklab mix this close to black rounds to the canvas itself. */
   --ui-surface-floating: color-mix(
     in srgb,
     var(--color-content) calc(7% * var(--appearance-layer-strength, 1)),
-    color-mix(in srgb, var(--ui-tint-base) 40%, var(--color-background-base))
+    var(--color-background-base)
   );
   /* Groups and cards read as cards on the black ground: a faint ink fill over whatever surface
      holds them, framed by the card border. */
