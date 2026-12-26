@@ -7,6 +7,12 @@ entry here in the same change as the fix. When it repeats a known reason,
 sharpen the existing rule instead of adding another entry. Keep entries short: what
 failed, why, and what to do. No session logs, SHAs or run IDs.
 
+## Voice download progress under runner load
+
+The slow-download test could report a stall when filesystem writes and polls
+ran late. Append chunks and advance the monotonic clock only after each byte
+count is observed. Keep the separate no-progress abort test.
+
 ## Windows multi-worker child_process.spawn handle leaks
 
 Splitting `GitExecPool` into two concurrent `worker_threads` on Windows caused unrelated long-lived children to inherit stdio pipe handles from simultaneously spawned short-lived children (`CreateProcessW` with `bInheritHandles=TRUE`), hanging `close` until timeout. Keep `GitExecPool` on one worker thread with lane-based capacity isolation instead of spawning child processes concurrently from multiple worker threads in the same Windows process.
