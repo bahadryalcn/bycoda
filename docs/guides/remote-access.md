@@ -180,8 +180,10 @@ computers first, combining computers signed in to your account, Tailscale
 devices, SSH config aliases and known hosts, each with its sources,
 and searches them as you type. Git hosting services such as github.com are left out.
 An SSH entry no other source vouches for is checked on its SSH port; entries that are
-offline or do not answer wait in the closed **Not reachable now** section and can still
-be added from there. The same computer found by several sources is one
+offline or do not answer wait in the closed **Not reachable now** section. Those with an SSH
+setup or an account can still be added from there; for the rest **Add** stays off until the
+computer is on. A computer another Tailscale user shared with you is marked **Tailscale,
+another user**. The same computer found by several sources is one
 row: an account computer joins the SSH entry on its Tailscale or home-network address.
 Saved computers are hidden from the list. If a saved SSH computer changes its address,
 discovery can also recognize it when both addresses have the same public host key in
@@ -190,9 +192,34 @@ Choose **Add** to connect one; the app picks the way. A machine with an
 SSH address is set up as in the SSH section below, without a form; for an account
 computer, setup stops if that address answers as a different computer. Its progress and
 any host key or password prompt show on the page. The **Connect link or address** field takes
-a connect link or `user@host`, **Copy link to add this computer elsewhere** makes a link for
-the other computer, and **Advanced** holds the Host URL and token form. A failed add keeps
-what you typed. Adding a computer a second way keeps the first one.
+a connect link or `user@host`, and **Advanced** holds the Host URL and token form. A failed
+add keeps what you typed. Adding a computer a second way keeps the first one.
+
+A computer that runs bycoda on the same home network or tailnet needs no account, SSH or link.
+**Add** asks it directly: it shows the requester's name and a six-digit code, and
+connects after you choose **Allow** there. Compare the code on both screens first. A request
+lasts two minutes, is accepted only on the private network address and never through a public
+tunnel, and does not let the requester read files outside projects. Both computers need a
+version with this feature, and **Allow my computers to connect** on at the other one.
+
+When a computer does not show up, open **Add device → Share this computer** on it and copy the
+link. Opening the link on the other computer fills it into **Add device**, where you choose
+**Connect**; pasting it there works too. The link works once, within an hour, and **Cancel link**
+ends it early. Anyone who has the link can connect, so send it privately.
+
+The link always works on the same network or tailnet. To connect from anywhere, add one or both:
+
+- **Tailscale** opens this computer's `ts.net` address with Tailscale Funnel. The address stays
+  the same, and the other computer does not need Tailscale. The first time, Tailscale may ask you
+  to allow it.
+- **Cloudflare** opens a temporary address that changes when bycoda restarts.
+
+The other computer keeps every address and uses the next one when one fails. Both addresses open
+again after a restart until you choose **Stop tunnel**. A connected computer learns an address
+you open later, or one that changed, by itself while it can reach this one some other way.
+
+**Cancel link** also closes an address that was opened for that link, unless a computer has
+connected with it.
 
 Selecting a computer says how it is connected and whether it works away from home, with at
 most one action such as **Try now** or **Pair again**. **Use this computer** turns its

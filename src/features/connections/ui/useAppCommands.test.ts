@@ -163,7 +163,7 @@ it("starts nothing and keeps the composer's text while the Host is unknown", asy
   let handled: boolean | undefined;
   await act(async () => void (handled = commands.runAppCommand("/task Fix it", [], undefined)));
   expect(handled).toBe(false);
-  expect(refuse).toHaveBeenCalledWith("The host is not connected.");
+  expect(refuse).toHaveBeenCalledWith("The computer is not connected.");
   expect(createSessionTask).not.toHaveBeenCalled();
 });
 

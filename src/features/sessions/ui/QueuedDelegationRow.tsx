@@ -52,12 +52,12 @@ export function QueuedDelegationRow({
       className="grid min-h-7 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 ps-1"
     >
       <Bot className="icon-sm shrink-0" aria-hidden />
-      <OverflowTooltip label={titles ? `${label} · ${titles}` : label}>
+      <OverflowTooltip label={titles ? `${label}, ${titles}` : label}>
         <Text as="div" size="inherit" tone="secondary" truncate>
           {label}
           {titles ? (
             <Text size="inherit" tone="muted">
-              {" · "}
+              {" "}
               {titles}
             </Text>
           ) : null}

@@ -5,7 +5,7 @@ import { Popover } from "../../../shared/ui/Popover";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { TextField } from "../../../shared/ui/TextField";
 
-/** Search and project filters share one reset with the overview status tiles. */
+/** Search and project filters share one reset with the status filter. */
 export function AutomationFilter({
   query,
   status,

@@ -43,38 +43,45 @@ const single = stopped
 const visible = multi ? devices : single;
 function Fixture() {
   const [selected, setSelected] = useState("");
+  const device = single[0] ?? devices.find((item) => item.id === selected);
   return (
-    <main style={{ height: "100vh", display: "grid", placeItems: "center" }}>
-      {!loaded && (
+    <main className="host-tool-panel device-panel" style={{ height: "100vh" }}>
+      {!device && (
         <DeviceBar
-          devices={[]}
-          selected=""
-          disabled
-          loading
+          devices={visible}
+          selected={selected}
+          disabled={!loaded}
+          loading={!loaded}
           discoveryFailed={false}
-          refreshing
-          refreshDisabled
-          onSelect={() => {}}
+          refreshing={!loaded}
+          refreshDisabled={!loaded}
+          onSelect={setSelected}
           onRefresh={() => {}}
         />
       )}
-      <DeviceWaitingState
-        devices={visible}
-        device={single[0] ?? devices.find((item) => item.id === selected)}
-        selected={selected || (single[0]?.id ?? "")}
-        loadingDevices={!loaded}
-        error={false}
-        live={false}
-        facts={(item) => `Android ${item.version}`}
-        booting={false}
-        bootDisabled={false}
-        refreshing={false}
-        refreshDisabled={false}
-        onBoot={() => {}}
-        onRefresh={() => {}}
-        onSetup={() => {}}
-        onSelect={(id) => setSelected(id)}
-      />
+      <div className="device-panel-stage">
+        <div className="device-panel-viewport">
+          <div className="device-panel-canvas" style={{ width: "100%", height: "100%" }}>
+            <DeviceWaitingState
+              devices={visible}
+              device={device}
+              selected={selected || (single[0]?.id ?? "")}
+              loadingDevices={!loaded}
+              error={false}
+              live={false}
+              facts={(item) => `Android ${item.version}`}
+              booting={false}
+              bootDisabled={false}
+              refreshing={false}
+              refreshDisabled={false}
+              onBoot={() => {}}
+              onRefresh={() => {}}
+              onSetup={() => {}}
+              onSelect={(id) => setSelected(id)}
+            />
+          </div>
+        </div>
+      </div>
     </main>
   );
 }

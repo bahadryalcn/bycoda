@@ -18,7 +18,8 @@ import {
 } from "../noteDrafts";
 import { getNote, NOTES_CHANGED_EVENT, noteTitle, upsertNote } from "../notes";
 import { TextareaField } from "../../../shared/ui/TextareaField";
-import { Toast, ToastCard, ToastSlot } from "../../../shared/ui/ToastRegion";
+import { ToastCard } from "../../../shared/ui/ToastCard";
+import { Toast, ToastSlot } from "../../../shared/ui/ToastRegion";
 import {
   getNotePrivateRecoveries,
   discardNotePrivateRecovery,

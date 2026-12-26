@@ -1,4 +1,6 @@
 import { EventEmitter } from "node:events";
+import { tracingChannel } from "node:diagnostics_channel";
+import { closeSpawnWorker } from "../execution/spawn-worker";
 import { PassThrough } from "node:stream";
 import { spawn, type ChildProcess } from "node:child_process";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -112,6 +114,37 @@ it("drains only owned exact process identities on close and rejects new starts",
     ),
   ).rejects.toThrow("closing");
 });
+
+it.runIf(process.platform === "win32")(
+  "discovers the worker-launched shell by PID without blocking Host",
+  async () => {
+    const discovery = new Discovery();
+    discovery.identity.mockImplementation(async (pid) => ({ ...root, pid }));
+    const { service } = fixture({ discovery, spawnProcess: undefined });
+    const starts = tracingChannel("child_process.spawn").start;
+    const direct = vi.fn();
+    starts.subscribe(direct);
+    try {
+      const result = (await service.handle(
+        "devServers.start",
+        { command: "Write-Output ready", projectId: "project" },
+        projects,
+      )) as DevServerStartResult;
+      expect(result.server?.process?.pid).toBeGreaterThan(0);
+      expect(direct).not.toHaveBeenCalled();
+      await vi.waitFor(
+        async () => {
+          const logs = await service.handle("devServers.logs", { id: result.server!.id }, projects);
+          expect(logs).toMatchObject({ output: expect.stringContaining("ready") });
+        },
+        { timeout: 10_000 },
+      );
+    } finally {
+      starts.unsubscribe(direct);
+      await closeSpawnWorker();
+    }
+  },
+);
 
 it("drains independently owned children across projects", async () => {
   const f = fixture();

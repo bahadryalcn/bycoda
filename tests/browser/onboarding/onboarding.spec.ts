@@ -32,7 +32,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     };
     await expect(dialog.getByRole("heading", { name: "Sign in", level: 3 })).toBeVisible();
     await checkScene("guide-tip");
-    await dialog.getByRole("button", { name: /\d\s*Machines/ }).click();
+    await dialog.getByRole("button", { name: /\d\s*Computers/ }).click();
     await expect(dialog.getByRole("button", { name: /Manage connections/ })).toBeVisible();
     await checkScene("connect-computer");
   });
@@ -45,15 +45,21 @@ test("saves workspace and appearance choices, finishes directly and can reopen",
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(fixture);
   const dialog = page.getByRole("dialog");
+  const stepHelp = dialog.locator(".onboarding-topline-actions").getByRole("img");
+  await expect(stepHelp).toHaveAccessibleName("Workspace");
   await expect(dialog.getByRole("heading", { name: "Workspace", level: 3 })).toBeVisible();
   await dialog
     .locator(".onboarding-feature")
     .filter({ hasText: "Notes" })
     .getByRole("checkbox")
     .uncheck();
-  await expect(dialog.getByRole("heading", { name: "Workspace", level: 3 })).toBeInViewport();
+  await expect(dialog.getByRole("heading", { name: "Workspace", level: 3 })).toHaveCSS(
+    "position",
+    "absolute",
+  );
   await page.screenshot({ path: `${captures}/workspace-dark.png` });
   await dialog.getByRole("button", { name: /2\s*Appearance/ }).click();
+  await expect(stepHelp).toHaveCount(0);
   await expect(dialog.locator(".onboarding-crew-preview canvas")).toHaveCount(4);
   await expect
     .poll(() =>
@@ -69,14 +75,17 @@ test("saves workspace and appearance choices, finishes directly and can reopen",
   await expect(dialog.getByRole("switch", { name: "Decorative animations" })).toBeInViewport();
   await page.screenshot({ path: `${captures}/appearance-light.png` });
   await dialog.getByRole("button", { name: /3\s*Agents/ }).click();
+  await expect(stepHelp).toHaveAccessibleName("Agents");
   await expect(dialog.getByRole("heading", { name: "Agents", level: 3 })).toBeVisible();
   await expect(dialog.locator(".onboarding-agent")).toHaveCount(0);
   await expect(dialog.getByText("No providers found", { exact: true })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Add provider", exact: true })).toBeVisible();
   await page.screenshot({ path: `${captures}/providers-light.png` });
-  await dialog.getByRole("button", { name: /4\s*Machines/ }).click();
+  await dialog.getByRole("button", { name: /4\s*Computers/ }).click();
+  await expect(stepHelp).toHaveAccessibleName("Computers");
   await expect(dialog.getByRole("button", { name: /Manage connections/ })).toBeVisible();
   await dialog.getByRole("button", { name: /5\s*Projects/ }).click();
+  await expect(stepHelp).toHaveAccessibleName("Projects");
   // Nothing is selected, so the primary Import action is disabled and Skip import finishes setup.
   await dialog.getByRole("button", { name: "Skip import" }).click();
   await expect(page.getByText("Workspace ready")).toBeVisible();
@@ -195,7 +204,7 @@ test("adds only the chosen missing provider after validation and keeps it on res
   await page.goto(`${fixture}?providers&agents`);
   await expect(page.locator(".onboarding-agent")).toHaveCount(2);
   await page.getByRole("button", { name: "Add provider", exact: true }).click();
-  const add = page.getByRole("dialog", { name: "Add provider", exact: true });
+  const add = page.getByRole("region", { name: "Add provider", exact: true });
   await add.getByRole("button", { name: /^Provider:/ }).click();
   await expect(page.getByRole("option", { name: "Codex", exact: true })).toHaveCount(0);
   await page.getByRole("combobox", { name: "Search providers…", exact: true }).fill("cursor");
@@ -221,6 +230,16 @@ test("adds only the chosen missing provider after validation and keeps it on res
     "D:/custom/cursor-agent.exe",
   );
   await expect(add.getByRole("alert")).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await page.getByRole("button", { name: "Back", exact: true }).click();
+  await page.getByRole("button", { name: "Add provider", exact: true }).click();
+  await page.keyboard.press("Escape");
+  const reopen = page.getByRole("button", { name: "Add provider", exact: true });
+  await expect(reopen).toBeFocused();
+  await reopen.click();
+  await expect(add.getByRole("textbox", { name: "CLI path" })).toHaveValue(
+    "D:/custom/cursor-agent.exe",
+  );
   await page.screenshot({ path: `${captures}/add-provider-path.png` });
   await add.getByRole("button", { name: "Add provider", exact: true }).click();
   await expect(add).toHaveCount(0);
@@ -228,7 +247,7 @@ test("adds only the chosen missing provider after validation and keeps it on res
     .locator(".onboarding-agent")
     .filter({ has: page.getByRole("switch", { name: "Use Cursor", exact: true }) });
   await expect(cursor.locator(".onboarding-agent-status")).toHaveText(
-    "CLI path saved · restart required",
+    "CLI path saved. Restart required.",
   );
   await expect(cursor.getByRole("button", { name: "Sign in to Cursor", exact: true })).toHaveCount(
     0,
@@ -249,7 +268,7 @@ test("keeps the add form and long discovered lists reachable on small and landsc
     await page.setViewportSize(viewport);
     await page.goto(`${fixture}?providers=none&agents`);
     await page.getByRole("button", { name: "Add provider", exact: true }).click();
-    const add = page.getByRole("dialog", { name: "Add provider", exact: true });
+    const add = page.getByRole("region", { name: "Add provider", exact: true });
     await add.getByRole("button", { name: /^Provider:/ }).click();
     await page.getByRole("combobox", { name: "Search providers…", exact: true }).fill("cursor");
     await page.keyboard.press("Enter");
@@ -532,5 +551,5 @@ test("the Machines step appears only while a remote machine exists", async ({ pa
   await page.goto(`${fixture}?noMachines`);
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("button", { name: /4\s*Projects/ })).toBeVisible();
-  await expect(dialog.getByRole("button", { name: /Machines/ })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: /Computers/ })).toHaveCount(0);
 });

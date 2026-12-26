@@ -69,19 +69,19 @@ it("shows distinct accounts together by default and obeys provider/account filte
           `${node.children[1].textContent}${node.querySelector(".usage-quota-legend-value")!.textContent}`,
       );
     expect(legend()).toEqual([
-      "Codex · Personal10%",
-      "Claude Code · Work80%",
-      "Claude Code · UnusedNo records",
-      "Antigravity · Default accountNo records",
+      "Codex, Personal10%",
+      "Claude Code, Work80%",
+      "Claude Code, UnusedNo records",
+      "Antigravity, Default accountNo records",
     ]);
     // The legend follows the page's remaining/used switch, as the account rows do.
     prefs.remaining = true;
     await render();
     expect(legend()).toEqual([
-      "Codex · Personal90%",
-      "Claude Code · Work20%",
-      "Claude Code · UnusedNo records",
-      "Antigravity · Default accountNo records",
+      "Codex, Personal90%",
+      "Claude Code, Work20%",
+      "Claude Code, UnusedNo records",
+      "Antigravity, Default accountNo records",
     ]);
     prefs.remaining = false;
     await render();
@@ -93,13 +93,13 @@ it("shows distinct accounts together by default and obeys provider/account filte
         ),
       ).size,
     ).toBe(2);
-    expect(host.querySelector("tbody")?.textContent).toContain("Claude Code · Work");
+    expect(host.querySelector("tbody")?.textContent).toContain("Claude Code, Work");
     await render(["claude"]);
     expect(host.querySelectorAll(".usage-quota-point")).toHaveLength(1);
-    expect(host.textContent).not.toContain("Codex · Personal");
+    expect(host.textContent).not.toContain("Codex, Personal");
     await render([], ["codex:default"]);
     expect(host.querySelectorAll(".usage-quota-point")).toHaveLength(1);
-    expect(host.querySelector("tbody")?.textContent).toContain("Codex · Personal");
+    expect(host.querySelector("tbody")?.textContent).toContain("Codex, Personal");
     history.push({
       at: 150,
       account: "antigravity:default",
@@ -109,8 +109,8 @@ it("shows distinct accounts together by default and obeys provider/account filte
       resetsAt: null,
     });
     await render(["antigravity"], ["antigravity:default"]);
-    expect(legend()).toEqual(["Antigravity · Default account35%"]);
-    expect(host.querySelector("tbody")?.textContent).toContain("Antigravity · Default account");
+    expect(legend()).toEqual(["Antigravity, Default account35%"]);
+    expect(host.querySelector("tbody")?.textContent).toContain("Antigravity, Default account");
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -246,7 +246,7 @@ it("sorts Time and Reset chronologically over year boundaries, with missing rese
   }
 });
 it.each([
-  ["unavailable", "This computer's Host does not keep limit history yet"],
+  ["unavailable", "bycoda on this computer does not keep limit history yet"],
   ["error", "Limit history could not be read"],
   ["loading", "Limit history"],
   ["ready", "No limit history yet"],

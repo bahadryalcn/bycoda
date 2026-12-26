@@ -22,7 +22,7 @@ export function FacebookReelFields({ value, media, disabled, onChange }: Platfor
         {probe?.durationSeconds
           ? t("Video length {p0} seconds.", { p0: Math.round(probe.durationSeconds) })
           : t("Attach one 9:16 video to continue.")}
-        {probe?.width && probe.height ? ` · ${probe.width} × ${probe.height}` : ""}
+        {probe?.width && probe.height ? `, ${probe.width} × ${probe.height}` : ""}
       </InlineMessage>
       <NumberField
         label={t("Video frame rate (fps)")}

@@ -1,3 +1,4 @@
+import { activityTitle } from "../command/commandModel";
 import { redactDiagnosticText } from "@bycoda/account-contracts";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import type { InstagramInsightResult } from "../../../../integrations/social/adapters/instagram-insights";
@@ -23,7 +24,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
-  Sparkles,
+  WandSparkles,
   TriangleAlert,
   X,
 } from "../../../../shared/ui/icons";
@@ -401,10 +402,10 @@ function buildHistoryEvents(
       id: `ai:${item.id}`,
       at: item.at,
       actor: item.actor || t("AI"),
-      title: item.summary || item.action,
+      title: activityTitle(item),
       meta: item.reason ? redactDiagnosticText(item.reason) : undefined,
       tone,
-      icon: <Sparkles className="icon-xs" aria-hidden />,
+      icon: <WandSparkles className="icon-xs" aria-hidden />,
     });
   }
   return events.map((event) => ({ icon: toneIcon(event.tone), ...event }));
@@ -736,7 +737,11 @@ export function PostInspector({
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               <DeliveryState state={overallState} late={anyLate} size="caption" />
               {author === "ai" ? (
-                <Badge size="xs" tone="accent" icon={<Sparkles className="icon-xs" aria-hidden />}>
+                <Badge
+                  size="xs"
+                  tone="accent"
+                  icon={<WandSparkles className="icon-xs" aria-hidden />}
+                >
                   {t("by AI")}
                 </Badge>
               ) : author === "owner" ? (

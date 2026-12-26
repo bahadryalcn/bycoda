@@ -197,7 +197,8 @@
   }
   :global([data-action-host]):has(:global([data-action-slot="collapse"]))
     :global([data-action-yield]) {
-    min-inline-size: 1.5rem;
+    /* A row with a wider slot raises the floor; wider metadata still grows past it. */
+    min-inline-size: var(--action-yield-floor, 1.5rem);
     text-align: end;
     transition: opacity var(--duration-fast) var(--ease-standard);
   }

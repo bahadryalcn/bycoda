@@ -526,7 +526,7 @@ export function SearchView({
       <Text as="p" size="caption" tone="muted" className="ms-auto">
         {truncated ? t("Results limited to the first matches") : t("Showing first matches")}
         {!chatMode && grouped.omitted > 0
-          ? ` · ${format.formatNumber(grouped.omitted)} ${t("more loaded matches")}`
+          ? `, ${format.formatNumber(grouped.omitted)} ${t("more loaded matches")}`
           : ""}
       </Text>
     ) : null;

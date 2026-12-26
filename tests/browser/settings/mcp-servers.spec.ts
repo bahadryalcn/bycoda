@@ -19,7 +19,12 @@ for (const { theme, width } of themeByWidth([1280]))
     await expect(list.getByText(/Overrides global connection/)).toHaveCount(1);
     await list.getByRole("button", { name: "Open hostinger" }).click();
     const detail = page.getByRole("dialog", { name: "hostinger" });
-    await expect(detail.getByText("Project · Overrides global connection")).toBeVisible();
+    await expect(
+      detail
+        .getByRole("list")
+        .filter({ hasText: "Overrides global connection" })
+        .getByRole("listitem"),
+    ).toHaveText(["Project", "Overrides global connection"]);
     await expect(detail.getByRole("switch", { name: "Enable hostinger in Project" })).toBeChecked();
   });
 
@@ -101,7 +106,7 @@ test("Found in your agents adds a Claude Desktop command without a URL prompt", 
   await page.getByRole("tab", { name: /^Found in your agents/ }).click();
   const found = catalogList(page, /^Found in your agents/);
   const row = found.getByRole("button", { name: "Open search-console" }).locator("..");
-  await expect(row).toContainText("STDIO · Claude Desktop");
+  await expect(row.getByRole("listitem")).toHaveText(["STDIO", "Claude Desktop"]);
   await row.getByRole("button", { name: "Add", exact: true }).click();
   const primary = catalogList(page, /^MCP servers/);
   await expect(primary.getByRole("button", { name: "Open search-console" })).toBeVisible();
@@ -135,7 +140,7 @@ for (const { theme, width } of themeByWidth([1280]))
   test(`MCP server picker ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/tests/browser/settings/mcp-servers.html?picker&theme=${theme}`);
-    await expect(page.getByText(`${BYWIRE_LABEL} · Global`).first()).toBeVisible();
+    await expect(page.getByText(`${BYWIRE_LABEL}, Global`).first()).toBeVisible();
     await page.getByRole("option", { name: /stripe/ }).click();
     await expect(page.locator("body")).toHaveAttribute("data-picked-mcp", "stripe");
   });
@@ -164,7 +169,7 @@ for (const width of [1280, 800, 480])
     await page.goto("/tests/browser/settings/mcp-servers.html");
     const group = page.getByRole("region", { name: "Session startup" });
     await expect(group.getByText("Applies to new sessions on this computer.")).toBeVisible();
-    await expect(group.getByText("The Host starts servers when requested.")).toHaveCount(0);
+    await expect(group.getByText("bycoda starts servers when requested.")).toHaveCount(0);
     await expect(group.getByText("Open a server to start just that one")).toHaveCount(0);
     const mode = group.getByRole("button", { name: "Start MCP servers: When needed" });
     await expect(mode).toBeEnabled();
@@ -287,7 +292,7 @@ for (const { theme, width } of THEMES.flatMap((theme) =>
     // Active Bycoda servers show in the primary list; untouched agent configs appear under Found in your agents.
     await expect(list.getByRole("button", { name: "Open firebase" })).toHaveCount(1);
     await expect(list.getByRole("button", { name: "Open stripe" })).toBeVisible();
-    await expect(list.getByText(/Global · When needed/)).toHaveCount(0);
+    await expect(list.getByText(/Global, When needed/)).toHaveCount(0);
     const split = width >= 932;
     if (split) {
       await expect(foundTab).toHaveCount(0);
@@ -321,8 +326,8 @@ for (const { theme, width } of THEMES.flatMap((theme) =>
     if (!split) await serversTab.click();
     await historySummary.click();
     await expect(page.getByText("Integration cleanup")).toBeVisible();
-    await expect(page.getByText(/^Attached · Last verified/)).toBeVisible();
-    await expect(page.getByText(/^Detached · Last verified/)).toBeVisible();
+    await expect(page.getByText(/^Attached, Last verified/)).toBeVisible();
+    await expect(page.getByText(/^Detached, Last verified/)).toBeVisible();
     await expect(page.getByText("Unverified")).toBeVisible();
     await historySummary.click();
 
@@ -332,7 +337,7 @@ for (const { theme, width } of THEMES.flatMap((theme) =>
     await settleLayout(page);
     await page.screenshot({ path: `${out}/detail-${theme}-${width}.png`, animations: "disabled" });
     await sheet.getByRole("button", { name: "Test connection" }).click();
-    await expect(sheet.getByText(/STDIO · Ready/)).toBeVisible();
+    await expect(sheet.getByText(/STDIO, Ready/)).toBeVisible();
     await sheet.getByText("Tools", { exact: true }).click();
     await expect(sheet.getByText("list_projects", { exact: true })).toBeVisible();
     await sheet.getByRole("searchbox", { name: "Search" }).fill("read_");
@@ -348,7 +353,7 @@ for (const { theme, width } of THEMES.flatMap((theme) =>
     await expect(sheet).toBeHidden();
     await list.getByRole("button", { name: "Open firebase" }).click();
     await expect(
-      page.getByRole("dialog", { name: "firebase" }).getByText(/STDIO · Ready/),
+      page.getByRole("dialog", { name: "firebase" }).getByText(/STDIO, Ready/),
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();

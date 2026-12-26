@@ -108,6 +108,10 @@ import {
 } from "../../features/pull-requests/public/sessionBadge";
 import { pullRequestErrorMessage } from "../../features/pull-requests/public/snapshot";
 import { PullRequestOpenContext } from "../../features/source-control/ui/PullRequestOpenContext";
+import {
+  SourceControlPullRequestSessions,
+  type RepairChecks,
+} from "./SourceControlPullRequestSessions";
 import { sessionForPullRequest } from "../workspace/bridges/useLinkedWorkItemPanels";
 import { parseGithubWorkItemUrl } from "../../shared/lib/githubWorkItem";
 import { confirmSessionDelete } from "../../features/sessions/model/confirmSessionDelete";
@@ -402,12 +406,14 @@ import { FileTree } from "../../features/files/ui/FileTree";
 import {
   SessionRowStatus,
   sessionRowStatusKind,
+  type SessionRowStatusKind,
 } from "../../features/sessions/ui/SessionRowStatus";
 import type { SessionWait } from "../../features/sessions/model/sessionWait";
 import { HarnessIcon } from "../../features/sessions/ui/HarnessIcon";
 import type { RecentSessionsSource } from "./LastSessionsSection";
 import { LiveAgentsPreview } from "../../features/sessions/ui/LiveAgentsPreview";
 import { ProjectRail } from "./ProjectRail";
+import { ProjectCloneRail } from "../../features/connections/ui/ProjectCloneRow";
 import { SidebarAccountFooter } from "./SidebarAccountFooter";
 import { SidebarUsageSlot } from "./SidebarUsageSlot";
 import { actionContentAttributes, ActionHost, InlineAction } from "../../shared/ui/ActionHost";
@@ -619,6 +625,8 @@ type Props = {
   onSearchConversations?: (query?: string) => void;
   onOpenInbox?: () => void;
   onOpenInboxItem?: (item: LinkedWorkItem, sessionId: string) => void;
+  /** Starts an agent on a pull request's failed checks. */
+  onRepairChecks?: RepairChecks;
   onOpenNotes?: () => void;
   onOpenServers?: () => void;
   onOpenTasks?: () => void;
@@ -751,6 +759,7 @@ function SidebarComponent({
   onSearchConversations,
   onOpenInbox,
   onOpenInboxItem,
+  onRepairChecks,
   onOpenNotes,
   onOpenServers,
   onOpenTasks,
@@ -4514,10 +4523,14 @@ function SidebarComponent({
                         inPinnedSection,
                         projectGrouped,
                         jumpHint,
+                        placement,
                       ) => (
                         <SessionCard
                           session={session}
                           inPinnedSection={inPinnedSection}
+                          sectionCard={placement.card}
+                          sectionPeek={placement.peek}
+                          sectionState={placement.headerState}
                           jumpHint={jumpHint}
                           onMiddleClick={() => quickSettleGlobalSession(session)}
                           renameEditor={
@@ -4560,7 +4573,7 @@ function SidebarComponent({
                           startedAt={liveAgentsById.get(session.id)?.startedAt}
                           inputKind={liveAgentsById.get(session.id)?.inputKind}
                           groupDelayMs={listDisplay.groupDelayMs}
-                          density={listDisplay.density}
+                          density={placement.peek ? "compact" : listDisplay.density}
                           showModel={listDisplay.showModel}
                           showBranch={listDisplay.showBranch}
                           showProjectAppearance
@@ -4771,21 +4784,33 @@ function SidebarComponent({
         {tab === "changes" ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <PullRequestOpenContext.Provider value={openSourceControlPullRequest}>
-              <SourceControl
-                cwd={gitRoot}
-                sessionCwd={remoteProject ? undefined : sessionGitCwd}
-                repositoryPaths={repositoryPaths}
-                onOpenRepository={onOpenRepository}
-                enabled={panelOpen}
-                textHarness={textHarness}
-                selectedPath={selectedDiffPath}
-                selectedKind={selectedDiffKind}
-                selectedSha={selectedCommitSha}
-                onOpenFile={onOpenDiff ?? ((path) => onOpenFile(path, undefined, { exact: true }))}
-                onOpenInEditor={(path, pin) => onOpenFile(path, undefined, { exact: true, pin })}
-                onOpenAllChanges={onOpenAllChanges ?? (() => {})}
-                onOpenCommit={onOpenCommit ?? (() => {})}
-              />
+              <SourceControlPullRequestSessions
+                cwd={cwd}
+                sessions={projectSessions}
+                busyIds={liveBusyIds}
+                approvalIds={liveApprovalIds}
+                waitingIds={sessionWaits}
+                onOpenSession={(id) => void onSelectSession(id)}
+                onRepairChecks={remoteProject ? undefined : onRepairChecks}
+              >
+                <SourceControl
+                  cwd={gitRoot}
+                  sessionCwd={remoteProject ? undefined : sessionGitCwd}
+                  repositoryPaths={repositoryPaths}
+                  onOpenRepository={onOpenRepository}
+                  enabled={panelOpen}
+                  textHarness={textHarness}
+                  selectedPath={selectedDiffPath}
+                  selectedKind={selectedDiffKind}
+                  selectedSha={selectedCommitSha}
+                  onOpenFile={
+                    onOpenDiff ?? ((path) => onOpenFile(path, undefined, { exact: true }))
+                  }
+                  onOpenInEditor={(path, pin) => onOpenFile(path, undefined, { exact: true, pin })}
+                  onOpenAllChanges={onOpenAllChanges ?? (() => {})}
+                  onOpenCommit={onOpenCommit ?? (() => {})}
+                />
+              </SourceControlPullRequestSessions>
             </PullRequestOpenContext.Provider>
           </div>
         ) : null}
@@ -4795,11 +4820,14 @@ function SidebarComponent({
                 set it apart from the scrolling list above, whatever the tab. */}
             <div
               data-live-agents-band
+              // The All sessions list already shows every session's state.
+              hidden={lastSessionsOpen}
               {...surfaceAttributes(
                 { frame: "pane", edge: "top" },
                 "mt-1 shrink-0 px-2 pt-2 empty:hidden",
               )}
             >
+              <ProjectCloneRail />
               <LiveAgentsPreview
                 agents={liveAgents}
                 activeSessionId={activeSessionId}
@@ -5976,6 +6004,9 @@ const SessionCard = memo(function SessionCard({
   showModel,
   showBranch,
   inPinnedSection = false,
+  sectionCard = false,
+  sectionPeek = false,
+  sectionState,
   onPin,
   onSelect,
   onLongPress,
@@ -6030,6 +6061,13 @@ const SessionCard = memo(function SessionCard({
   showBranch: boolean;
   /** Listed directly under the Pinned header, which already says it is pinned. */
   inPinnedSection?: boolean;
+  /** Inside a status section card: the row drops its second time, computer mark and earlier
+   *  providers. Its details still list them. */
+  sectionCard?: boolean;
+  /** The one session a collapsed section keeps in view: project, title and time only. */
+  sectionPeek?: boolean;
+  /** The state the section header names, so the row does not repeat it. */
+  sectionState?: SessionRowStatusKind;
   onPin?: (sessionId: string, pinned: boolean) => void;
   onSelect: (
     sessionId: string,
@@ -6178,11 +6216,16 @@ const SessionCard = memo(function SessionCard({
   });
   const working = statusKind === "working" || statusKind === "waiting";
   const idle = statusKind === "idle";
+  // A question is more precise than the "Needs approval" header, so its row keeps the word.
+  const statusNamed =
+    statusKind === sectionState &&
+    !(statusKind === "input" && (orchestration || inputKind === "question"));
   const rowPath = (worktree && session.worktreeCwd) || session.cwd;
   const detailPath = parseRemotePath(rowPath)?.hostPath ?? rowPath;
   const status = (
     <SessionRowStatus
       kind={statusKind}
+      named={statusNamed}
       startedAt={startedAt}
       wait={wait}
       needsInputLabel={
@@ -6730,12 +6773,17 @@ const SessionCard = memo(function SessionCard({
         <MachineIcon className="icon-xs shrink-0" strokeWidth={1.5} aria-hidden="true" />
       </Text>
     ) : null;
-  const providerMarks = showModel ? (
-    <span data-session-row-model className="flex shrink-0">
-      {/* A one-line row leads with the current provider only; its details list the earlier ones. */}
-      <SessionProviderMarks history={providerHistory} maximum={compact ? 1 : detailed ? 6 : 4} />
-    </span>
-  ) : null;
+  const rowMachineMark = sectionCard || sectionPeek ? null : machineMark;
+  const providerMarks =
+    showModel && !sectionPeek ? (
+      <span data-session-row-model className="flex shrink-0">
+        {/* A one-line row leads with the current provider only; its details list the earlier ones. */}
+        <SessionProviderMarks
+          history={providerHistory}
+          maximum={compact || sectionCard ? 1 : detailed ? 6 : 4}
+        />
+      </span>
+    ) : null;
   const BranchIcon = worktree ? FolderTree : GitBranch;
   const branchLabel =
     showBranch && !compact && branchText ? (
@@ -6781,7 +6829,7 @@ const SessionCard = memo(function SessionCard({
   ).length;
   const timeYields =
     trailingActionCount > 0 &&
-    idle &&
+    (idle || (statusNamed && !working)) &&
     (!compact || (!badgeItem && !session.automationId && !orchestration));
   const statusSlot = (
     <span className="flex shrink-0 items-center gap-1.5">
@@ -6915,9 +6963,9 @@ const SessionCard = memo(function SessionCard({
   const metaLine = (children: ReactNode) => (
     <span className="relative flex min-h-5 min-w-0 items-center gap-1.5">{children}</span>
   );
-  const hasLeftMeta = Boolean(branchLabel || machineMark || appearance.value?.tag);
+  const hasLeftMeta = Boolean(branchLabel || rowMachineMark || appearance.value?.tag);
   const activityLabel =
-    projectLine && detailed && activityText ? (
+    projectLine && detailed && activityText && !sectionCard ? (
       <Text data-session-row-activity size="caption" tone="muted" className="shrink-0 tabular-nums">
         {activityText}
       </Text>
@@ -7106,7 +7154,7 @@ const SessionCard = memo(function SessionCard({
                 />
                 <BackgroundSessionMark owner={session.backgroundOwner} />
                 <StartedSessionMark startedBy={session.startedBy} cwd={session.cwd} />
-                {compact ? machineMark : null}
+                {compact ? rowMachineMark : null}
               </Button>
             )}
             {compact ? actions : null}
@@ -7121,7 +7169,7 @@ const SessionCard = memo(function SessionCard({
             ? metaLine(
                 <>
                   {branchLabel}
-                  {machineMark}
+                  {rowMachineMark}
                   {appearance.value?.tag ? (
                     <SessionAppearanceTag tag={appearance.value.tag} />
                   ) : null}

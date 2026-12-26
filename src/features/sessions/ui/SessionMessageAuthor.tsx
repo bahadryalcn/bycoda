@@ -61,7 +61,7 @@ export function SessionMessageAuthor({
     <>
       <Icon className="icon-xs shrink-0" aria-hidden />
       <span>{label}</span>
-      {reason && <span> · {reason}</span>}
+      {reason && <span> {reason}</span>}
     </>
   );
   return onOpen ? (

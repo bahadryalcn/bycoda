@@ -58533,6 +58533,31 @@
       "retry": "never",
       "scope": "device"
     },
+    "projects.clone.cancel": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": { "operationId": { "maxLength": 80, "minLength": 1, "type": "string" } },
+        "required": ["operationId"],
+        "type": "object"
+      },
+      "requiredCapability": "projects.clone.jobs.v1",
+      "responseTimeoutMs": 30000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": { "cancelled": { "type": "boolean" } },
+        "required": ["cancelled"],
+        "type": "object"
+      },
+      "retry": "never",
+      "scope": "device"
+    },
     "projects.clone.progress": {
       "admissionTimeoutMs": 5000,
       "cancellation": "query",
@@ -58569,6 +58594,116 @@
           }
         },
         "required": ["progress"],
+        "type": "object"
+      },
+      "retry": "safe-query",
+      "scope": "device"
+    },
+    "projects.clone.start": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "wait-only",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "control",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "operationId": { "maxLength": 80, "minLength": 1, "type": "string" },
+          "parentPath": { "type": "string" },
+          "url": { "type": "string" }
+        },
+        "required": ["url", "parentPath", "operationId"],
+        "type": "object"
+      },
+      "requiredCapability": "projects.clone.jobs.v1",
+      "responseTimeoutMs": 30000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "operationId": { "maxLength": 80, "minLength": 1, "type": "string" },
+          "path": { "type": "string" }
+        },
+        "required": ["path", "operationId"],
+        "type": "object"
+      },
+      "retry": "never",
+      "scope": "device"
+    },
+    "projects.clone.status": {
+      "admissionTimeoutMs": 5000,
+      "cancellation": "query",
+      "controlTypes": [],
+      "cost": "read",
+      "kind": "query",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": { "operationId": { "maxLength": 80, "minLength": 1, "type": "string" } },
+        "required": ["operationId"],
+        "type": "object"
+      },
+      "requiredCapability": "projects.clone.jobs.v1",
+      "responseTimeoutMs": 30000,
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "clone": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "bytesPerSecond": { "type": ["number", "null"] },
+                  "error": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "enum": [
+                              "git-missing",
+                              "access",
+                              "host-key",
+                              "not-found",
+                              "network",
+                              "timeout",
+                              "failed"
+                            ],
+                            "type": "string"
+                          },
+                          "message": { "type": "string" }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      { "type": "null" }
+                    ]
+                  },
+                  "path": { "type": "string" },
+                  "percent": { "type": ["number", "null"] },
+                  "phase": { "type": "string" },
+                  "receivedBytes": { "type": ["number", "null"] },
+                  "state": { "enum": ["running", "done", "failed", "cancelled"], "type": "string" }
+                },
+                "required": [
+                  "state",
+                  "phase",
+                  "percent",
+                  "receivedBytes",
+                  "bytesPerSecond",
+                  "path",
+                  "error"
+                ],
+                "type": "object"
+              },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": ["clone"],
         "type": "object"
       },
       "retry": "safe-query",
@@ -116345,6 +116480,72 @@
               "type": "string"
             },
             "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "projects.clone.start", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string" },
+                "operationId": { "maxLength": 80, "minLength": 1, "type": "string" },
+                "parentPath": { "type": "string" },
+                "url": { "type": "string" }
+              },
+              "required": ["url", "parentPath", "operationId"],
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "projects.clone.status", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "operationId": { "maxLength": 80, "minLength": 1, "type": "string" }
+              },
+              "required": ["operationId"],
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
+            "method": { "const": "projects.clone.cancel", "type": "string" },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "operationId": { "maxLength": 80, "minLength": 1, "type": "string" }
+              },
+              "required": ["operationId"],
+              "type": "object"
+            }
+          },
+          "required": ["jsonrpc", "id", "method", "params"],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+              "type": "string"
+            },
+            "jsonrpc": { "const": "2.0", "type": "string" },
             "method": { "const": "environment.persistence.status", "type": "string" },
             "params": { "additionalProperties": false, "properties": {}, "type": "object" }
           },
@@ -136092,5 +136293,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "268e186c800eb637c5c261df095d52fe0b933773a590d7e0c5c80fdd169a0092"
+  "schemaHash": "ded5fcdbca34796c3f92a0e57f6461e4b3cc2b30f88218757e8c713119188992"
 }

@@ -77,7 +77,7 @@ export function fullReparseInlineReferences(
       end,
       kind: "url",
       value: link.url,
-      label: last && last !== link.host ? `${link.host} · ${last}` : link.host,
+      label: last && last !== link.host ? `${link.host}, ${last}` : link.host,
     });
   }
   const groups = new Map(skillGroups?.map((group) => [group.invocation, group]));

@@ -11,7 +11,7 @@ describe("inlineBlameUnavailableReason", () => {
     const cwd = "remote://env/repo";
     const path = "remote://env/repo/a.ts";
     expect(inlineBlameUnavailableReason(cwd, path, true)).toBeNull();
-    expect(inlineBlameUnavailableReason(cwd, path, false)).toMatch(/Update bycoda Host/);
+    expect(inlineBlameUnavailableReason(cwd, path, false)).toMatch(/Update bycoda/);
     expect(inlineBlameUnavailableReason(cwd, path, undefined)).toMatch(/Checking/);
     expect(inlineBlameUnavailableReason(cwd, "/repo/a.ts", true)).toMatch(/inside a git project/);
   });

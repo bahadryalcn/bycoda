@@ -182,14 +182,16 @@ export function SidebarWorktreeSwitcher({
   const copyName = !onPrimary
     ? activeBranch
     : listedCount > 1 || (!showProjectIdentity && listedCount > 0)
-      ? t("{p0} wt", { p0: listedCount })
+      ? listedCount === 1
+        ? t("1 worktree")
+        : t("{p0} worktrees", { p0: listedCount })
       : undefined;
   const showBranchIcon = !onPrimary || !showProjectIdentity;
   const CopyIcon = showProjectIdentity ? GitBranch : FolderTree;
   const project = projectLabel ?? projectName(cwd);
-  const fullTitle = activeBranch ? `${project} · ${activeBranch}` : project;
+  const fullTitle = activeBranch ? `${project}, ${activeBranch}` : project;
   const shortProject = graphemeLength(project) <= 6;
-  const shortCopyName = copyName !== undefined && graphemeLength(copyName) <= 6;
+  const shortCopyName = onPrimary || (copyName !== undefined && graphemeLength(copyName) <= 6);
   // Grow from the branch floor so it uses spare width after the project is laid out.
   const copyNameWidth = !showProjectIdentity
     ? "min-w-0"

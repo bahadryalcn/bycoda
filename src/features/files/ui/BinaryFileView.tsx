@@ -404,7 +404,7 @@ export function UnsupportedFile({ path, size }: { path: string; size?: number })
     >
       {size !== undefined ? (
         <Text as="span" size="secondary" tone="secondary" className="break-words">
-          {`${formatFileSize(size)} · ${t("Not an image")}`}
+          {`${formatFileSize(size)}, ${t("Not an image")}`}
         </Text>
       ) : null}
       {revealFailure ? (

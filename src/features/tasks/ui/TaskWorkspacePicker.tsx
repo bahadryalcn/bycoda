@@ -295,7 +295,7 @@ export function TaskWorkspacePicker({
                   .filter((tree) => tree.branch)
                   .map((tree) => ({
                     value: tree.path,
-                    label: `${tree.branch ?? t("Detached")} · ${tree.path}`,
+                    label: `${tree.branch ?? t("Detached")}, ${tree.path}`,
                   })),
               ]}
               onChange={(path) =>

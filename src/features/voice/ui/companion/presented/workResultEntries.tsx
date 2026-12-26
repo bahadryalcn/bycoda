@@ -95,7 +95,7 @@ const WorkStatusFilter = presentedWork({
         pressed={props.filter === filter}
         onClick={() => setFilter(props.filter)}
       >
-        {`${workFilterLabel(props.filter)} · ${formatNumber(count)}`}
+        {workFilterLabel(props.filter)} ({formatNumber(count)})
       </Button>
     );
   },

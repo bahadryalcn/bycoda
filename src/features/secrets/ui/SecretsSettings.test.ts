@@ -234,7 +234,7 @@ it("offers Reconnect when this computer's Host revoked its link, and pairs only 
   mocks.client.mockReturnValue(api);
   mocks.invoke.mockResolvedValue({ ...machine("local"), environmentId: "local" });
   await render();
-  expect(container.textContent).toContain("This computer's connection to its Host was revoked.");
+  expect(container.textContent).toContain("This computer’s access to bycoda was revoked.");
   expect(container.textContent).not.toContain("synthetic-private-read-error");
   expect(mocks.invoke).not.toHaveBeenCalled();
   await act(async () => button("Reconnect").click());
@@ -251,7 +251,7 @@ it("keeps the revoked notice and shows the reason when Reconnect fails", async (
   mocks.invoke.mockRejectedValue(new Error("The local Host is not installed on this computer"));
   await render();
   await act(async () => button("Reconnect").click());
-  expect(container.textContent).toContain("This computer's connection to its Host was revoked.");
+  expect(container.textContent).toContain("This computer’s access to bycoda was revoked.");
   await act(async () =>
     container.querySelector<HTMLButtonElement>('button[aria-label^="Details"]')!.click(),
   );
@@ -292,7 +292,7 @@ it("reports a removed machine and goes back to this computer only on request", a
   mocks.missing = true;
   await render();
   expect(mocks.client).not.toHaveBeenCalled();
-  expect(container.textContent).toContain("This machine is no longer available.");
+  expect(container.textContent).toContain("This computer is no longer available.");
   expect(mocks.select).not.toHaveBeenCalled();
   await act(async () => button("Use this computer").click());
   expect(mocks.select).toHaveBeenCalledWith(undefined);

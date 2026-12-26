@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../../shared/ui/MetaLine";
 import { isProjectLocked } from "../../../group-lock/public/projectLock";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -172,11 +173,7 @@ function ActiveRow({
               {roleLabel(item.memberRole)}
             </Text>
           </span>
-          <Text tone="muted" truncate>
-            {[item.definitionName, focus !== item.definitionName ? focus : ""]
-              .filter(Boolean)
-              .join(" · ")}
-          </Text>
+          <MetaLine items={[item.definitionName, focus !== item.definitionName && focus]} />
         </span>
         {attention && item.attention ? (
           <Badge size="xs" tone={CREW_ATTENTION_TONE[item.attention]}>

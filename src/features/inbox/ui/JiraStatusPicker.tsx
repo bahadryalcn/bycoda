@@ -86,7 +86,7 @@ export function JiraStatusPicker({
         size="xs"
         padding={{ inline: "xs" }}
         tone={mark.tone}
-        aria-label={`${t("Change status")} · ${status}`}
+        aria-label={`${t("Change status")}, ${status}`}
         aria-haspopup="dialog"
         expanded={open}
         loading={saving}
@@ -130,9 +130,9 @@ export function JiraStatusPicker({
                   >
                     {transition.name}
                     {transition.statusName && transition.statusName !== transition.name
-                      ? ` · ${transition.statusName}`
+                      ? `, ${transition.statusName}`
                       : ""}
-                    {transition.requiresFields ? ` · ${t("Requires fields in Jira")}` : ""}
+                    {transition.requiresFields ? `, ${t("Requires fields in Jira")}` : ""}
                   </Button>
                 ))
               ) : (

@@ -341,7 +341,7 @@ it.each([
     if (provider === "github" && kind === "pr") {
       await act(async () =>
         container
-          .querySelector<HTMLButtonElement>('button[aria-label="GitHub: Pull requests"]')!
+          .querySelector<HTMLButtonElement>('button[aria-label="GitHub: Pull requests, 1"]')!
           .click(),
       );
     }

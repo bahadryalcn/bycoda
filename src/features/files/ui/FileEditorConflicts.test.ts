@@ -157,7 +157,7 @@ describe("merge conflicts and blame in the file editor", () => {
     await render();
     expect(container.querySelector(".cm-merge-b")).toBeNull();
     expect(container.querySelectorAll(".conflict-source-actions")).toHaveLength(4);
-    expect(conflictStatus()).toBe("1 / 2 · 2 unresolved");
+    expect(conflictStatus()).toBe("1 / 2, 2 unresolved");
     expect(view().state.doc.toString()).not.toContain("<<<<<<<");
     expect(container.querySelector(".conflict-workspace")?.getAttribute("data-layout")).toBe(
       "stacked",
@@ -222,16 +222,16 @@ describe("merge conflicts and blame in the file editor", () => {
     disk = CONFLICTED;
     await render();
     expect(container.querySelector('[data-merge-widget="0"]')?.textContent).toContain(
-      "Conflict 1 of 2 · Unresolved · showing current",
+      "Conflict 1 of 2, Unresolved, showing current",
     );
     await act(async () => choice(0, "Accept Current").click());
-    expect(conflictStatus()).toBe("1 / 2 · 1 unresolved");
+    expect(conflictStatus()).toBe("1 / 2, 1 unresolved");
     expect(choice(0, "Accept Current").getAttribute("aria-pressed")).toBe("true");
     await act(async () =>
       container.querySelector<HTMLButtonElement>('button[aria-label="Next conflict"]')!.click(),
     );
     await act(async () => choice(1, "Accept Incoming").click());
-    expect(conflictStatus()).toBe("2 / 2 · 0 unresolved");
+    expect(conflictStatus()).toBe("2 / 2, 0 unresolved");
     expect(view().state.doc.toString()).toBe("top\nmine\nmiddle\nt2\nend\n");
 
     await act(async () => buttonByText("Save and stage")!.click());
@@ -278,11 +278,11 @@ describe("merge conflicts and blame in the file editor", () => {
       ".conflict-pane-theirs .conflict-source-actions button",
     )[1];
     expect(accept.textContent).toBe("Accept Incoming");
-    expect(accept.getAttribute("aria-label")).toBe("Accept Incoming · Conflict 2 of 2");
+    expect(accept.getAttribute("aria-label")).toBe("Accept Incoming, Conflict 2 of 2");
     await act(async () => accept.click());
     expect(view().state.doc.toString()).toContain("middle\nt2\nend");
     expect(accept.getAttribute("aria-pressed")).toBe("true");
-    expect(conflictStatus()).toBe("2 / 2 · 1 unresolved");
+    expect(conflictStatus()).toBe("2 / 2, 1 unresolved");
   });
 
   it("shows no conflict UI for an ordinary file", async () => {
@@ -345,7 +345,7 @@ describe("merge conflicts and blame in the file editor", () => {
         }),
       ),
     );
-    await act(async () => vi.waitFor(() => expect(gutterText()).toContain("Ann ·")));
+    await act(async () => vi.waitFor(() => expect(gutterText()).toContain("Ann,")));
 
     await act(async () => blameToggle().click());
     expect(container.querySelector(".cm-blameGutter")).toBeNull();
@@ -386,7 +386,7 @@ describe("merge conflicts and blame in the file editor", () => {
     localStorage.setItem("bycoda.inlineBlame", "1");
     disk = "one\ntwo\n";
     await render(CWD, false);
-    await act(async () => vi.waitFor(() => expect(gutterText()).toContain("Ann ·")));
+    await act(async () => vi.waitFor(() => expect(gutterText()).toContain("Ann,")));
   });
 
   it("reports a blame failure quietly in the editor", async () => {

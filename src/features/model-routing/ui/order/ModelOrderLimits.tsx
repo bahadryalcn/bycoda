@@ -113,7 +113,7 @@ export function ModelOrderLimits({
           p1: formatAgentMinutes(usage.dailyAgentMinutes),
         })
       : formatAgentMinutes(usage.usedMinutes);
-  const used = usage.stale ? t("{p0} · {p1}", { p0: t("Out of date"), p1: usedText }) : usedText;
+  const used = usage.stale ? t("{p0}: {p1}", { p0: t("Out of date"), p1: usedText }) : usedText;
   const scopeCaps = capsFor(draft, activeScope) ?? EMPTY_CAPS;
   const updateCap = (period: keyof CapDraft, metric: "tokens" | "costUsd", value: string) =>
     setCaps(activeScope, {

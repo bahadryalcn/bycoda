@@ -189,7 +189,7 @@ export function RoomCommandDialog({
       return {
         id: `job:${job.id}`,
         label: job.title,
-        meta: projectMeta ? `${status} · ${projectMeta}` : status,
+        meta: projectMeta ? `${status}, ${projectMeta}` : status,
         keywords: `${job.request} ${job.summary ?? ""} ${job.status} ${projectMeta}`,
         icon: <Briefcase className="icon-sm" aria-hidden />,
         run: () => onOpenJob(job.id),

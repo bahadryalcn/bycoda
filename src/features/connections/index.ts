@@ -23,6 +23,7 @@ export type * as modelMachineFolderPickApi from "./public/machineFolderPick";
 export type * as adoptedStoppingApi from "./public/adoptedStopping";
 export type * as modelLocalHostRetryApi from "./public/localHostRetry";
 export type * as modelProjectAppearanceApi from "./public/projectAppearance";
+export type * as modelProjectClonesApi from "./public/projectClones";
 export type * as modelProtocolApi from "./public/protocol";
 export type * as modelQueueStateApi from "./public/queueState";
 export type * as modelRemoteCapabilitiesApi from "./public/remoteCapabilities";

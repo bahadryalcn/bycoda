@@ -19,8 +19,8 @@ export type StatTileProps = {
 /**
  * One stat inside a StatRow: caption label above a medium figure; a button when `onOpen` is set.
  * @group data
- * @use One headline figure with its label inside StatRow, optionally opening what it counts.
- * @avoid Standalone use outside StatRow, or a figure in running text: Text.
+ * @use Headline figures inside StatRow on usage, analytics and report screens.
+ * @avoid Never use StatRow or StatTile as a filter or above a list. Use SegmentedControl with counts for filters.
  */
 export function StatTile({ label, value, onOpen, selected, children }: StatTileProps) {
   const body = (

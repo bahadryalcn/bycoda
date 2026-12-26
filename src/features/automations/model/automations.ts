@@ -383,11 +383,11 @@ export function automationScheduleLabel(
     Partial<Pick<Automation, "hostRunAt">>,
 ): string {
   if (automation.hostRunAt !== undefined)
-    return t("Once · {p0}", {
+    return t("Once, {p0}", {
       p0: formatDate(automation.hostRunAt, { dateStyle: "medium", timeStyle: "short" }),
     });
   if (automation.hostTrigger?.kind === "continuous")
-    return `${t("Continuous")} · ${t("{p0} min", { p0: automation.hostTrigger.minimumGapMinutes })}`;
+    return `${t("Continuous")}, ${t("{p0} min", { p0: automation.hostTrigger.minimumGapMinutes })}`;
   if (automation.hostTrigger?.kind === "event") return hostEventLabel(automation.hostTrigger.event);
   const time = formatClock(automation.time);
   if (automation.scheduleKind === "hourly")

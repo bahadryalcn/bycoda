@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { memo, useEffect, useRef, useState } from "react";
 import { projectName } from "../../../shared/lib/paths";
 import { t, useLocale } from "../../../shared/i18n";
@@ -102,9 +103,8 @@ export const InboxCard = memo(function InboxCard({
       : "";
   const statusWord = jira
     ? statusLabel
-    : `${status.label}${attentionLabel ? ` · ${attentionLabel}` : ""}`;
+    : `${status.label}${attentionLabel ? `, ${attentionLabel}` : ""}`;
   const reference = inboxItemRef(item);
-  const secondary = [reference, source].filter(Boolean).join(" · ");
   // The status word shows only where it carries more than the icon: a tracker's own workflow
   // status or a code host's attention reason. Every other row shows the icon.
   const showStatusWord = jira || !!attentionLabel;
@@ -195,9 +195,9 @@ export const InboxCard = memo(function InboxCard({
             tone="secondary"
             className="flex min-w-0 items-center gap-1.5"
           >
-            <Text as="span" size="inherit" tone="muted" truncate className="min-w-0 flex-1">
-              {secondary}
-            </Text>
+            <span className="min-w-0 flex-1">
+              <MetaLine items={[reference, source]} />
+            </span>
             {relatedSessionCount > 0 ? (
               <Text
                 as="span"

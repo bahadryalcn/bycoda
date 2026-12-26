@@ -1,9 +1,9 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { useState, type ReactNode } from "react";
 import { t } from "../../../shared/i18n";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { NumberField } from "../../../shared/ui/NumberField";
-import { Text } from "../../../shared/ui/Text";
 import { TaskFormRow } from "./TaskFormFields";
 
 export function TaskMoreOptions({
@@ -14,7 +14,7 @@ export function TaskMoreOptions({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const hint = summary.filter(Boolean).join(" · ");
+  const hint = summary.filter(Boolean);
   return (
     <Disclosure
       variant="compact"
@@ -23,11 +23,7 @@ export function TaskMoreOptions({
       summary={
         <>
           {t("More options")}
-          {!open && hint ? (
-            <Text truncate size="caption" tone="muted" className="task-form-summary-hint">
-              · {hint}
-            </Text>
-          ) : null}
+          {!open && hint.length ? <MetaLine items={hint} /> : null}
         </>
       }
     >

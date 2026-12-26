@@ -215,8 +215,7 @@ function CheckAnnotation({
               <>
                 <Text size="inherit" tone="neutral" weight="medium">
                   {levelLabel}
-                </Text>
-                {" · "}
+                </Text>{" "}
               </>
             ) : null}
             {messageTitle}

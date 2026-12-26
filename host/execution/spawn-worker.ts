@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { PassThrough, Writable } from "node:stream";
+import { finished, PassThrough, Writable } from "node:stream";
 import { MessageChannel, SHARE_ENV, Worker } from "node:worker_threads";
 
 export type SpawnIdentity = {
@@ -13,6 +13,7 @@ export type OffloadedSpawnOptions = {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   windowsHide?: boolean;
+  windowsVerbatimArguments?: boolean;
   detached?: boolean;
   stdin?: "pipe" | "ignore";
   stdout?: "pipe" | "ignore";
@@ -38,18 +39,19 @@ export type SpawnLikeChild = Pick<EventEmitter, "on" | "once"> & {
   kill(signal?: NodeJS.Signals): boolean;
 };
 
-export type OffloadedChild = SpawnLikeChild & {
-  /** Settles after the worker has finished using the executable and its open descriptor. */
-  readonly processSpawned: Promise<void>;
-  /** Until the worker reports the start. `pid` stays undefined when the start failed. */
-  readonly launching: boolean;
-  readonly pid: number | undefined;
-  /** With `ipc`. The callback reports whether the child's channel took the message. */
-  send(message: unknown, callback?: (error: Error | null) => void): void;
-  /** Whether this child keeps the calling thread alive. */
-  ref(): void;
-  unref(): void;
-};
+export type OffloadedChild = SpawnLikeChild &
+  Pick<EventEmitter, "off"> & {
+    /** Settles after the worker has finished using the executable and its open descriptor. */
+    readonly processSpawned: Promise<void>;
+    /** Until the worker reports the start. `pid` stays undefined when the start failed. */
+    readonly launching: boolean;
+    readonly pid: number | undefined;
+    /** With `ipc`. The callback reports whether the child's channel took the message. */
+    send(message: unknown, callback?: (error: Error | null) => void): void;
+    /** Whether this child keeps the calling thread alive. */
+    ref(): void;
+    unref(): void;
+  };
 
 // One private channel per child. The serving Host embeds this in its existing command worker,
 // so long-lived helpers and short probes cannot inherit each other's pipes during Windows spawn.
@@ -78,9 +80,10 @@ export const SPAWN_WORKER_SOURCE = `
       child = spawn(file, args, {
         cwd: options.cwd, env: options.env, shell: false,
         windowsHide: options.windowsHide ?? true, detached: options.detached ?? false,
+        windowsVerbatimArguments: options.windowsVerbatimArguments ?? false,
         stdio: [options.stdin ?? "pipe", options.stdout ?? "pipe", options.stderr === "ignore" ? "ignore" : "pipe",
-          ...(options.ipc ? ["ipc"] : [])],
-        serialization: "advanced",
+          ...(options.watchdog ? ["pipe", "ipc"] : options.ipc ? ["ipc"] : [])],
+        serialization: options.watchdog ? "json" : "advanced",
       });
     } catch (error) {
       port.postMessage({ type: "error", error: failure(error) });
@@ -88,18 +91,29 @@ export const SPAWN_WORKER_SOURCE = `
       port.close();
       return;
     }
-    port.postMessage({ type: "spawned", pid: child.pid });
-    if (options.ipc) {
+    const watchdog = options.watchdog && child.stdio[3];
+    const spawned = () => port.postMessage({ type: "spawned", pid: child.pid });
+    if (options.watchdog) {
+      child.once("spawn", spawned);
+      watchdog?.on("error", () => watchdog.destroy());
+      child.on("message", message => {
+        if (message?.type === "child-exited") watchdog?.end();
+      });
+    } else spawned();
+    if (options.ipc && !options.watchdog) {
       child.on("message", message => port.postMessage({ type: "message", message }));
       child.once("disconnect", () => port.postMessage({ type: "disconnect" }));
     }
     const kill = (signal = "SIGTERM", sync = false) => {
+      // The guard must survive to retire its tree, even during worker teardown.
+      if (watchdog) return watchdog.destroy();
       if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
       if (process.platform === "win32" && options.killTreeOnKill) {
         const args = ["/PID", String(child.pid), "/T", "/F"];
         try {
           if (sync) execFileSync("taskkill", args, { windowsHide: true, stdio: "ignore", timeout: 2000 });
-          else execFile("taskkill", args, { windowsHide: true, timeout: 1500 }, () => child.kill(signal));
+          // Cutting taskkill short on a busy PC would end only the leader and orphan its children.
+          else execFile("taskkill", args, { windowsHide: true, timeout: 5000 }, () => child.kill(signal));
           return;
         } catch {}
       }
@@ -111,6 +125,7 @@ export const SPAWN_WORKER_SOURCE = `
       child.stderr?.destroy();
     };
     const stop = (sync) => {
+      if (watchdog) return watchdog.destroy();
       if (options.killOnWorkerExit ?? !options.detached) {
         kill("SIGKILL", sync);
         destroyPipes();
@@ -140,7 +155,7 @@ export const SPAWN_WORKER_SOURCE = `
     child.on("error", error => port.postMessage({ type: "error", error: failure(error) }));
     child.once("exit", (code, signal) => {
       port.postMessage({ type: "exit", code, signal });
-      if (options.finishOnExit || Atomics.load(cancelled, 0)) {
+      if (!options.watchdog && (options.finishOnExit || Atomics.load(cancelled, 0))) {
         destroyPipes();
         finish(code, signal);
       }
@@ -160,6 +175,7 @@ export const SPAWN_WORKER_SOURCE = `
         case "resume": child[message.stream]?.resume(); break;
         case "destroy": child[message.stream]?.destroy(); break;
         case "kill":
+          if (watchdog) { watchdog.destroy(); break; }
           // A descendant can keep stdio open after the parent has already exited.
           if (child.exitCode !== null || child.signalCode !== null) {
             destroyPipes();
@@ -220,7 +236,30 @@ export function spawnOffMainThread(
   args: readonly string[],
   options: OffloadedSpawnOptions = {},
 ): OffloadedChild {
-  const worker = processWorker(options.ipc);
+  return startWorkerChild(file, args, options);
+}
+
+/** fd 3 is the guard's private liveness pipe. Only the worker owns its Host end. */
+export function spawnWindowsProviderGuard(args: string[], cwd: string, env: NodeJS.ProcessEnv) {
+  const child = startWorkerChild(process.execPath, args, { cwd, env, watchdog: true });
+  const retirement = new Promise<void>((resolve, reject) => {
+    child.once("workerLost", reject);
+    child.once("close", () => resolve());
+  });
+  return Object.assign(child, {
+    stdin: child.stdin!,
+    stdout: child.stdout!,
+    stderr: child.stderr!,
+    retirement,
+  });
+}
+
+function startWorkerChild(
+  file: string,
+  args: readonly string[],
+  options: OffloadedSpawnOptions & { watchdog?: boolean },
+) {
+  const worker = processWorker(options.ipc || options.watchdog);
   const { port1: port, port2 } = new MessageChannel();
   const cancelled = new Int32Array(new SharedArrayBuffer(4));
   let spawned!: () => void;
@@ -292,9 +331,20 @@ export function spawnOffMainThread(
     for (const callback of sendCallbacks.splice(0))
       callback?.(new Error("Child process closed before the message was sent."));
     stdin?.destroy();
-    stdout?.end();
-    stderr?.end();
-    child.emit("close", code, signal);
+    // Give decoders and line readers their final "end" before publishing guard close.
+    let pending = 1;
+    const drained = () => {
+      if (--pending === 0) child.emit("close", code, signal);
+    };
+    for (const output of [stdout, stderr]) {
+      if (output && options.watchdog && !output.destroyed) {
+        pending++;
+        finished(output, drained);
+        if (output.readableFlowing === null) output.resume();
+      }
+      output?.end();
+    }
+    drained();
     port.close();
   };
   port.on("message", (message) => {
@@ -304,6 +354,7 @@ export function spawnOffMainThread(
         handle.launching = false;
         handle.pid = message.pid;
         spawned();
+        if (options.watchdog) child.emit("spawn");
         break;
       case "message":
         child.emit("message", message.message);
@@ -349,7 +400,9 @@ export function spawnOffMainThread(
   port.once("close", () => {
     if (!closed) {
       spawned();
-      child.emit("error", new Error("Host process worker exited"));
+      const error = new Error("Host process worker exited");
+      if (options.watchdog) child.emit("workerLost", error);
+      child.emit("error", error);
       // The worker takes its children down with it; owners that wait for the exit must see one.
       if (options.ipc) child.emit("exit", null, null);
       finish(null, null);

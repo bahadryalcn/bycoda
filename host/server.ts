@@ -173,6 +173,7 @@ export async function createHostServer(
       mobileTailnet: () => mobileRuntime.mobileTailnet,
       desktopTls: () => mobileRuntime.desktopTls,
       lanDiscovery: () => mobileRuntime.lanDiscovery,
+      nearbyRequests: () => mobileRuntime.nearbyRequests,
       featureClaims: () => workspacesRuntime.featureClaims,
       projectsService: () => sessionServicesRuntime.projectsService,
       workspacePolicy: () => workspacesRuntime.workspacePolicy,

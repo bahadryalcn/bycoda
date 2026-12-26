@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { ActionHost } from "../../../shared/ui/ActionHost";
 import { Text } from "../../../shared/ui/Text";
 import { ScrollArea } from "../../../shared/ui/ScrollArea";
@@ -627,26 +628,21 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
                     </Badge>
                   ) : null}
                 </div>
-                <Text as="p" size="caption" tone="secondary" leading="normal">
-                  {data?.projects.find((p) => p.id === grant.projectId)?.name ?? grant.projectId}
-                  {grant.oauth ? (
-                    <>
-                      {" · "}
-                      <span>{`${t("OAuth client")} · ${t("Returns to {p0}", { p0: grant.oauth.redirectHost })}`}</span>
-                    </>
-                  ) : null}
-                  {status !== "revoked" ? (
-                    <>
-                      {" · "}
-                      {t("Expires {p0}", {
-                        p0: format.formatDate(grant.expiresAt, {
-                          dateStyle: "medium",
-                          timeStyle: "short",
-                        }),
-                      })}
-                    </>
-                  ) : null}
-                </Text>
+                <MetaLine
+                  items={[
+                    data?.projects.find((p) => p.id === grant.projectId)?.name ?? grant.projectId,
+                    grant.oauth ? t("OAuth client") : null,
+                    grant.oauth ? t("Returns to {p0}", { p0: grant.oauth.redirectHost }) : null,
+                    status !== "revoked"
+                      ? t("Expires {p0}", {
+                          p0: format.formatDate(grant.expiresAt, {
+                            dateStyle: "medium",
+                            timeStyle: "short",
+                          }),
+                        })
+                      : null,
+                  ]}
+                />
                 <div role="group" aria-label={t("Scopes")} className={styles.scopes}>
                   {Object.entries(grant.scopes).map(([group, modes]) => {
                     const permissions = modes
@@ -704,14 +700,14 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
                 )}
               </p>
               <Text as="strong" size="inherit" tone="inherit" weight="medium">
-                Claude Code · .mcp.json
+                Claude Code, .mcp.json
               </Text>
               <OutputBlock frame="filled" scroll>
                 {examples.claude}
               </OutputBlock>
               <CopyButton size="sm" text={examples.claude} label={t("Copy Claude Code example")} />
               <Text as="strong" size="inherit" tone="inherit" weight="medium">
-                Codex · config.toml
+                Codex, config.toml
               </Text>
               <OutputBlock frame="filled" scroll>
                 {examples.codex}

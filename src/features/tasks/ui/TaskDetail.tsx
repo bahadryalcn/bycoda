@@ -25,7 +25,6 @@ import {
   type TaskStatus,
 } from "../model/hostTasks";
 import {
-  MetaLine,
   TaskOutcomeSummary,
   TaskOwnerNotices,
   statusTextTone,
@@ -41,10 +40,11 @@ import { InlineMessage } from "../../../shared/ui/InlineError";
 import { taskStateText } from "../model/taskTextLabels";
 import { runtimeModeLabel } from "../model/runtimeModeLabel";
 import { formatDate, t, useLocale } from "../../../shared/i18n";
-import { Fragment, type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { MetaLine } from "../../../shared/ui/MetaLine";
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { observeResize } from "../../../shared/lib/observeResize";
 import { HarnessIcon } from "../../sessions/public/HarnessIcon";
-import { Bot, Clock, Pencil, Sparkles } from "../../../shared/ui/icons";
+import { Bot, Clock, Pencil, GitBranch } from "../../../shared/ui/icons";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { TaskReviewNotes } from "./TaskReviewNotes";
 import { TaskAcceptanceEvidence } from "./TaskAcceptanceEvidence";
@@ -193,15 +193,11 @@ export function TaskDetail({
   // Who runs it and where, on one line; the dated and technical facts are under Details.
   const meta = [
     project,
-    task.machineName,
+    task.machineName !== t("this computer") && task.machineName,
     task.modelChoice && task.modelChoice.kind !== "fixed" ? (
-      <Fragment key="model">
-        <TaskModelChoiceLabel choice={task.modelChoice} machineId={task.machineId} /> · {model.name}
-      </Fragment>
-    ) : (
-      model.name
-    ),
-    elapsed,
+      <TaskModelChoiceLabel key="model" choice={task.modelChoice} machineId={task.machineId} />
+    ) : null,
+    model.name,
   ].filter(Boolean);
 
   return (
@@ -324,7 +320,8 @@ export function TaskDetail({
               className="flex min-w-0 flex-wrap items-center gap-x-1"
             >
               <HarnessIcon harness={task.harness} />
-              <MetaLine parts={meta} />
+              <MetaLine items={meta} />
+              {elapsed ? <span className="ms-auto">{elapsed}</span> : null}
             </Text>
             {epic ? (
               <Text
@@ -333,7 +330,7 @@ export function TaskDetail({
                 tone="secondary"
                 className="flex min-w-0 items-center gap-1"
               >
-                <Sparkles className="icon-xs shrink-0" />
+                <GitBranch className="icon-xs shrink-0" />
                 <Text truncate size="inherit" tone="inherit" className="min-w-0">
                   {t("Part of the epic “")}
                   {epic}”
@@ -539,7 +536,7 @@ export function TaskDetail({
             {task.autoMerged ? (
               <DetailRow label={t("Merge")}>
                 {t("Merged automatically")}
-                {task.mergedAt ? ` · ${formatTime(task.mergedAt)}` : ""}
+                {task.mergedAt ? `, ${formatTime(task.mergedAt)}` : ""}
               </DetailRow>
             ) : null}
             {waitingFor.length > 0 ? (

@@ -78,7 +78,7 @@ export function ModelSettingPicker({
       const account = option.followsChat ? option.chatAccountId : ref?.providerAccountId;
       const harness = delegationOptionHarness(setting, option.value);
       const provider = harness ? HARNESS_TITLE[harness] : undefined;
-      const group = bulk && option.accountLabel ? `${provider} · ${option.accountLabel}` : provider;
+      const group = bulk && option.accountLabel ? `${provider}, ${option.accountLabel}` : provider;
       return {
         option,
         group,
@@ -105,7 +105,7 @@ export function ModelSettingPicker({
     label:
       number !== undefined &&
       [...accountGroups].some(([key, account]) => key !== value && account.group === group)
-        ? `${group} · ${number}`
+        ? `${group}, ${number}`
         : group,
   }));
   const shown = entries.filter(
@@ -163,7 +163,7 @@ export function ModelSettingPicker({
           detail,
         ]
           .filter(Boolean)
-          .join(" · ") || undefined,
+          .join(", ") || undefined,
       group: accountFilter ? undefined : group,
       disabled:
         disabled ||

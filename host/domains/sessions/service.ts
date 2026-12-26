@@ -184,22 +184,41 @@ export function createSessionReadService<
         context.signal?.throwIfAborted();
         if (blocks !== sync.blocks) sync = { ...sync, blocks };
       }
-      if (params.partial === true && (!epoch || params.sourceEpoch === epoch)) {
-        const ids = params.loadedBlockIds ?? [];
-        if (
-          !Array.isArray(ids) ||
-          ids.length > 32768 ||
-          ids.some((id) => typeof id !== "string" || !id || id.length > 512)
-        )
-          throw new Error("Invalid loaded block IDs");
-        if (sync.kind !== "unchanged") {
-          const partial = ports.transcript.partial(
-            sync,
-            current,
-            ids as string[],
-            params.digests === true,
-          );
-          sync = partial ?? {
+      if (params.partial === true) {
+        if (!epoch || params.sourceEpoch === epoch) {
+          const ids = params.loadedBlockIds ?? [];
+          if (
+            !Array.isArray(ids) ||
+            ids.length > 32768 ||
+            ids.some((id) => typeof id !== "string" || !id || id.length > 512)
+          )
+            throw new Error("Invalid loaded block IDs");
+          if (sync.kind !== "unchanged") {
+            const partial = ports.transcript.partial(
+              sync,
+              current,
+              ids as string[],
+              params.digests === true,
+            );
+            sync = partial ?? {
+              kind: "snapshot",
+              value: (
+                await ports.transcript.page(
+                  () => current,
+                  id,
+                  undefined,
+                  undefined,
+                  true,
+                  params.digests === true,
+                )
+              ).value,
+            };
+          }
+        } else if (sync.kind === "snapshot" && !("history" in sync.value)) {
+          // A partial-history reader whose sourceEpoch rotated (e.g. after a Host
+          // restart) cannot reuse its old loaded block IDs, so send a bounded tail
+          // page instead of the full transcript that can exceed the transfer budget.
+          sync = {
             kind: "snapshot",
             value: (
               await ports.transcript.page(

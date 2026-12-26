@@ -158,6 +158,53 @@ describe("breadcrumbs", () => {
     );
     expect(rpcErrorCode("Shared remote read timed out")).toBe("SHARED_REMOTE_READ_TIMEOUT");
     expect(rpcErrorCode("Shared remote read ended")).toBe("SHARED_REMOTE_READ_ENDED");
+    expect(
+      rpcErrorCode(
+        "Host rejected request: ENOENT: no such file or directory, open 'C:/Users/secret/img.png'",
+      ),
+    ).toBe("ENOENT");
+    expect(
+      rpcErrorCode("Host rejected request: ETIMEDOUT: git status failed in /private/repo"),
+    ).toBe("ETIMEDOUT");
+    expect(rpcErrorCode("Host rejected request: Command timed out: git status /private/repo")).toBe(
+      "HOST_COMMAND_TIMEOUT",
+    );
+    expect(rpcErrorCode("Host rejected request: Command timed out before launch.")).toBe(
+      "GIT_START_TIMEOUT",
+    );
+    expect(rpcErrorCode("Host rejected request: Session does not belong to this project")).toBe(
+      "SESSION_PROJECT_MISMATCH",
+    );
+    expect(rpcErrorCode("Host rejected request: Session read owner changed; retry")).toBe(
+      "SESSION_SOURCE_CHANGED",
+    );
+    expect(
+      rpcErrorCode("Host rejected request: Session was deleted; start a new conversation."),
+    ).toBe("SESSION_DELETED");
+    expect(rpcErrorCode("Host rejected request: Invalid session title")).toBe(
+      "SESSION_UPDATE_INVALID",
+    );
+    expect(rpcErrorCode("Host rejected request: Path is outside this machine’s projects")).toBe(
+      "PATH_OUTSIDE_WORKSPACE",
+    );
+    expect(
+      rpcErrorCode(
+        "Host rejected request: [COMMAND_INVALID] Choose an absolute directory path on the host",
+      ),
+    ).toBe("COMMAND_INVALID");
+    expect(
+      rpcErrorCode("Host rejected request: Project folder not found on this machine: /secret/dir"),
+    ).toBe("PROJECT_FOLDER_MISSING");
+    expect(
+      rpcErrorCode(
+        "Host rejected request: Checkpoint snapshot failed for /secret [CHECKPOINT_FAILED]",
+      ),
+    ).toBe("CHECKPOINT_FAILED");
+    expect(rpcErrorCode("Host rejected request: Host read could not be completed.")).toBe(
+      "HOST_READ_FAILED",
+    );
+    expect(rpcErrorCode("Invalid host response")).toBe("INVALID_HOST_RESPONSE");
+    expect(rpcErrorCode("Host did not answer sessions.sync within 30 s.")).toBe("HOST_TIMEOUT");
   });
 
   it("keeps a confirmed missing CLI visible to the caller without warning about discovery", async () => {

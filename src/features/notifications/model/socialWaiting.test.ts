@@ -125,7 +125,7 @@ it("announces preview feedback under a fixed title, with the stranger's text onl
   expect(banners()).toHaveLength(1);
   const [, banner] = banners()[0]! as [string, Record<string, unknown>];
   expect(banner.title).toBe("New feedback on a post");
-  expect(JSON.stringify(banner)).toContain(`Changes requested · ${text}`);
+  expect(JSON.stringify(banner)).toContain(`Changes requested, ${text}`);
 });
 
 it("lists a connected, unpaused account whose session expired, keyed by its expiry", () => {
@@ -164,7 +164,7 @@ it("logs a sign-in item that opens Accounts on that account, without the account
   const [logEntry] = await logged(1);
   expect(logEntry.target).toBe("background:social-accounts:o1");
   expect(logEntry.title).toBe("Sign in again");
-  expect(logEntry.label).toBe("X · Sign-in needed");
+  expect(logEntry.label).toBe("X, Sign-in needed");
   const [, payload] = banners()[0];
   expect(payload).toMatchObject({ sessionId: "background:social-accounts:o1" });
   expect(JSON.stringify([logEntry, payload])).not.toMatch(/Secret|work/);

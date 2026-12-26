@@ -64,10 +64,7 @@ export function useProjectPlaces(paths: readonly string[], enabled = true) {
       id,
       reason
         ? {
-            heading: t("{p0} · {p1}", {
-              p0: computer,
-              p1: reason === "offline" ? t("Offline") : t("Unavailable"),
-            }),
+            heading: `${computer}, ${reason === "offline" ? t("Offline") : t("Unavailable")}`,
             computer,
             unavailable: reasonText(reason, computer),
           }

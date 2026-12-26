@@ -111,7 +111,7 @@ it("renders the Mail shortcut alongside GitHub and scoped Mail threads with subt
       {
         token: "@mail:550e8400-e29b-41d4-a716-446655440000_1_0123456789abcdef0123456789abcdef",
         title: "Q4 Invoice",
-        subtitle: "billing@acme.com · me@acme.com",
+        subtitle: "billing@acme.com, me@acme.com",
       },
     ],
     "invoice",
@@ -132,7 +132,7 @@ it("renders the Mail shortcut alongside GitHub and scoped Mail threads with subt
   );
   const option = host.querySelector<HTMLButtonElement>('[role="option"]')!;
   expect(option.textContent).toContain("Q4 Invoice");
-  expect(option.textContent).toContain("billing@acme.com · me@acme.com");
+  expect(option.textContent).toContain("billing@acme.com, me@acme.com");
   act(() => option.click());
   expect(onPick).toHaveBeenCalledExactlyOnceWith(mailFiles[0]);
 });

@@ -98,7 +98,7 @@ export function InboxApprovalPreview({
       {review?.comments.length ? (
         <section aria-label={t("Line comments")} className="flex flex-col gap-2">
           <Text size="caption" tone="secondary">
-            {t("Line comments")} · {review.comments.length}
+            {t("Line comments")} ({review.comments.length})
           </Text>
           {review.comments.map((comment, index) => (
             <Surface

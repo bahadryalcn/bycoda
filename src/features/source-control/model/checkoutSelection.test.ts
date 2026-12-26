@@ -34,7 +34,7 @@ it("keeps checkout titles identical with an explicit translator", () => {
   for (const entry of [main, tree("/detached", { branch: null })])
     expect(checkoutTitleWith(entry, t)).toBe(checkoutTitle(entry));
   expect(checkoutTitleWith(tree("/detached", { branch: null }), () => "Detached translated")).toBe(
-    "Detached translated · abcdef1",
+    "Detached translated, abcdef1",
   );
 });
 

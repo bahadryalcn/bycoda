@@ -71,7 +71,7 @@ describe("AttachmentTokenText", () => {
       rememberMailMentionTitle(token, "Q4 Invoice");
     });
     expect(container.querySelector('[data-scoped-mention="mail"]')?.textContent).toBe(
-      "Mail · Q4 Invoice",
+      "Mail, Q4 Invoice",
     );
 
     act(() => {

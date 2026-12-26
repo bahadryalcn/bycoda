@@ -58,6 +58,7 @@ function runtime(options: {
     tunnels: {
       publicPhoneUrls: () => options.publicPhoneUrls ?? [],
       publicHostUrl: () => undefined,
+      publicHostOrigins: () => ["https://box.tail.ts.net"],
     },
     buildIdentity: undefined,
     providers: ["codex"],
@@ -78,6 +79,7 @@ describe("createEnvironmentRuntime", () => {
     });
     const described = await environmentService.describe();
     expect(described.environmentId).toBe("env-test");
+    expect(described.publicRoutes).toEqual(["https://box.tail.ts.net"]);
     expect(described.mobileRoutes).toEqual([
       { endpoint: tailnetReady.endpoint, lanKey: tailnetReady.lanKey },
       { endpoint: "https://phone.example.com", public: true },
@@ -129,6 +131,15 @@ describe("createEnvironmentRuntime", () => {
     expect(described.capabilities).toContain("decision.assist.v1");
     expect(described.capabilities).toContain("inbox.providers.desktop");
     expect(described.capabilities).toContain("inbox.bundle.v1");
+    expect(described.capabilities).toEqual(
+      expect.arrayContaining([
+        "projects.clone.v1",
+        "projects.clone.jobs.v1",
+        "projects.clone.start",
+        "projects.clone.status",
+        "projects.clone.cancel",
+      ]),
+    );
     expect(described.capabilities).toContain("assistant.passiveProfile.v1");
     // Desktops gate SSH device sources on this exact wire string.
     expect(described.capabilities).toContain("devices.sources.ssh.v1");

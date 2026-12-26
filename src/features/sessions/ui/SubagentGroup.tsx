@@ -45,6 +45,7 @@ export function SubagentGroup({
         return child
           ? {
               harness: child.runningModelTarget?.harness ?? child.harness,
+              model: child.runningModelTarget?.model || child.model,
               waiting: sessionNeedsInput(child),
             }
           : undefined;
@@ -54,7 +55,11 @@ export function SubagentGroup({
       a.every((member, i) => {
         const other = b[i];
         if (!member || !other) return member === other;
-        return member.harness === other.harness && member.waiting === other.waiting;
+        return (
+          member.harness === other.harness &&
+          member.model === other.model &&
+          member.waiting === other.waiting
+        );
       }),
   );
   const [expanded, setExpanded] = useRetainedDisclosure<boolean>(`subagents:${runs[0]?.id}`, true);
@@ -74,6 +79,7 @@ export function SubagentGroup({
       id: block.id,
       blockId: block.id,
       harness: members[index]?.harness ?? harnesses[index] ?? (childId ? undefined : turnHarness),
+      model: members[index]?.model ?? block.agentRun?.model,
       status: blockLifecycle(block, live),
       needsInput: needsApproval(block) || !!members[index]?.waiting,
       stopFailed: !!childId && stops.failed.has(childId),

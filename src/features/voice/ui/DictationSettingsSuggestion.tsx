@@ -99,7 +99,7 @@ export function DictationSettingsSuggestion({
         </Button>
       </Row>
       {suggestion ? (
-        <Row label={t("Suggestion · {p0}", { p0: suggestion.label })} stacked>
+        <Row label={t("Suggestion: {p0}", { p0: suggestion.label })} stacked>
           <div className="grid gap-2">
             {suggestion.language !== language ? (
               <SettingsFeedback state="warning">

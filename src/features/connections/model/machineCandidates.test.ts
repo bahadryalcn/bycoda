@@ -2,6 +2,7 @@ import type { Computer } from "@bycoda/account-contracts";
 import { expect, it } from "vitest";
 import {
   addWay,
+  cannotAddNow,
   candidateFromComputer,
   hostOf,
   isComputerToAdd,
@@ -306,14 +307,44 @@ it("asks for the user name or a copied link when a found computer does not say h
     routes: [{ address: "100.64.0.5", kind: "tailscale" }],
   });
   expect(addWay(found([tailscale]))).toMatchObject({ way: "ssh", needsUser: true });
-  // It answers bycoda directly and nothing here knows it over SSH.
+  // It answers bycoda directly, so it is asked instead of the owner typing a user name.
   const directRoutes = [{ url: "https://100.64.0.5:3778", kind: "tailscale" }];
-  expect(addWay(found([{ ...tailscale, directRoutes }]))).toEqual({ way: "link" });
+  const nearby = { way: "nearby", plan: { name: "box", routes: ["https://100.64.0.5:3778"] } };
+  expect(addWay(found([{ ...tailscale, directRoutes }]))).toEqual(nearby);
   // Online in Tailscale, but no SSH server answered.
   expect(addWay(found([{ ...tailscale, sshReachable: false }]))).toEqual({ way: "link" });
-  expect(addWay(found([{ ...tailscale, directRoutes, sshReachable: true }]))).toMatchObject({
-    way: "ssh",
+  expect(addWay(found([{ ...tailscale, directRoutes, sshReachable: true }]))).toEqual(nearby);
+  // SSH that is already set up here needs nobody at the other computer.
+  expect(addWay(found([native({ directRoutes })]))).toMatchObject({ way: "ssh" });
+});
+
+it("lists computers another Tailscale user shared after the owner's own", () => {
+  const entry = (name: string, address: string, group?: "shared") =>
+    native({
+      key: name,
+      name,
+      sources: ["tailscale"],
+      routes: [{ address, kind: "tailscale" }],
+      online: true,
+      group,
+    });
+  const list = mergeMachineCandidates({
+    native: [entry("Reception", "100.64.0.20", "shared"), entry("Studio", "100.64.0.12")],
+    account: [],
+    saved: [],
   });
+  expect(list.map((machine) => machine.name)).toEqual(["Studio", "Reception"]);
+});
+
+it("offers a computer that is off only when something here can reach it later", () => {
+  const off = native({
+    sources: ["tailscale"],
+    routes: [{ address: "100.64.0.5", kind: "tailscale" }],
+    online: false,
+  });
+  expect(cannotAddNow(found([off]))).toBe(true);
+  expect(cannotAddNow(found([native({ online: false })]))).toBe(false);
+  expect(cannotAddNow(found([{ ...off, online: true }]))).toBe(false);
 });
 
 it("lists computers, not phones or old SSH hosts", () => {

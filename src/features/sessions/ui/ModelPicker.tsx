@@ -574,7 +574,7 @@ export function ModelPicker({
       : [];
   const triggerTitle = inheritSelected
     ? inherit.label
-    : [HARNESS_TITLE[current.harness], current.provider?.name].filter(Boolean).join(" · ");
+    : [HARNESS_TITLE[current.harness], current.provider?.name].filter(Boolean).join(", ");
   const triggerAccountName = fieldAccount?.label ?? triggerAccountLabel;
   // In Settings fields, a retired/unknown model id keeps its own readable name instead of
   // silently displaying the provider's fallback default (which makes stale rows look duplicated).
@@ -1096,7 +1096,6 @@ export function ModelPicker({
                     <span
                       className={`flex min-w-0 max-w-24 shrink-[2] items-center gap-1${compactIdentity ? " @max-[31rem]/chat-composer:hidden" : ""}`}
                     >
-                      {compactIdentity ? <span aria-hidden="true">·</span> : null}
                       <Text
                         data-model-account
                         size="inherit"
@@ -1110,16 +1109,7 @@ export function ModelPicker({
                   ) : null}
 
                   {triggerEffortLabel ? (
-                    <Text
-                      data-model-effort
-                      size="inherit"
-                      tone="secondary"
-                      className={
-                        compactIdentity
-                          ? "shrink-0 before:me-1 before:content-['·'] @max-[31rem]/chat-composer:before:hidden"
-                          : "shrink-0"
-                      }
-                    >
+                    <Text data-model-effort size="inherit" tone="secondary" className="shrink-0">
                       {triggerEffortLabel}
                     </Text>
                   ) : null}

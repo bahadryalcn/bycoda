@@ -369,8 +369,7 @@ export function ServerFiles({
                 {recoveries.map((item) => (
                   <div key={item.id} className="flex flex-wrap items-center gap-2">
                     <span className="min-w-0 basis-full break-all">
-                      {item.direction === "upload" ? t("upload") : t("download")} ·{" "}
-                      {item.remotePath}
+                      {item.direction === "upload" ? t("upload") : t("download")}: {item.remotePath}
                       {item.publication ? (
                         <Text size="inherit" tone="muted" className="block">
                           {item.publication === "completed"

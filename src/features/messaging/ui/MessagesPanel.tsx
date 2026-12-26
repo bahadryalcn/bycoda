@@ -358,7 +358,7 @@ export function MessagesPanel({
               )
               .map((thread) => ({
                 id: threadKey(thread),
-                label: [thread.title || t("(No subject)"), ...thread.participants].join(" · "),
+                label: [thread.title || t("(No subject)"), ...thread.participants].join(", "),
                 open: () => selectThread(thread),
               }))
           : [],
@@ -389,7 +389,7 @@ export function MessagesPanel({
                       value: account.id,
                       label:
                         account.label && account.identity && account.label !== account.identity
-                          ? t("{p0} · {p1}", { p0: account.label, p1: account.identity })
+                          ? `${account.label}, ${account.identity}`
                           : account.label || account.identity,
                     })),
                   ]}

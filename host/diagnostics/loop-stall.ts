@@ -2,6 +2,7 @@ import { tracingChannel } from "node:diagnostics_channel";
 import { readdir, rm } from "node:fs/promises";
 import { Session } from "node:inspector/promises";
 import { join } from "node:path";
+import { performance } from "node:perf_hooks";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { writeFileAtomic } from "../storage/atomic-write";
 import type { Logger } from "./logger";
@@ -16,7 +17,7 @@ const PROFILE_WINDOW_MS = 60_000;
 const PROFILE_MS = 30_000;
 const PROFILE_EVERY_MS = 60 * 60_000;
 const PROFILES_KEPT = 3;
-/** Profiling starts only on a tick this long after the last stall, never inside a load wave. */
+/** Require a continuous quiet interval after both stalls and ordinary Host work. */
 const PROFILE_IDLE_MS = 10_000;
 /** Wall-minus-monotonic drift this far above the tick means the machine was suspended. */
 const SUSPEND_DRIFT_MS = 1_000;
@@ -71,10 +72,10 @@ export function trackRpc(
   now: () => number = monotonicNow,
   held = false,
 ): () => void {
-  const id = ++inflightId;
+  const id = held ? 0 : ++inflightId;
   const name = method.slice(0, METHOD_NAME_MAX);
   const startedAt = now();
-  if (inflight.size >= INFLIGHT_MAX) {
+  if (!held && inflight.size >= INFLIGHT_MAX) {
     const oldest = inflight.keys().next().value;
     if (oldest !== undefined) inflight.delete(oldest);
   }
@@ -122,8 +123,8 @@ const PROFILE_FILE = /^stall-.+\.cpuprofile$/;
 /** Records the main thread for `durationMs` and returns a `.cpuprofile` JSON document. */
 export type StallProfiler = (durationMs: number) => Promise<string>;
 
-// Off by default: `Profiler.start` itself freezes the main thread (0.8–3.4 s measured on a
-// busy Host), so stall profiles are a developer switch (Settings > General > Diagnostics).
+// Opt-in only. Profiler.start synchronously pauses the target isolate (up to 31 s observed).
+// Posting from another thread would still pause that isolate.
 let stallProfilesEnabled = false;
 /** The owner's Host setting, applied at start-up and on each save. */
 export function setStallProfilesEnabled(enabled: boolean) {
@@ -167,7 +168,9 @@ export function watchLoopStalls(options: {
   let last = now();
   let lastWall = wall();
   let completedAtTick = completedRpcs;
-  let lastStall: number | undefined;
+  let lastBusy = last;
+  let idleSample: ReturnType<typeof performance.eventLoopUtilization> | undefined;
+  let startsAtTick = inflightId;
   let profilePending = false;
   let lastWarn: number | undefined;
   let suppressed = 0;
@@ -229,6 +232,13 @@ export function watchLoopStalls(options: {
     const spawnedBy = slowSpawn?.site;
     slowSpawn = undefined;
     const settled = takeFinished();
+    // A responsive loop may still be serving requests. Include short calls that started
+    // and finished between ticks, but let idle long polls remain connected.
+    if (lag >= STALL_MS || hasActiveRpc() || startsAtTick !== inflightId || syncSpawnMs) {
+      lastBusy = at;
+      idleSample = undefined;
+    }
+    startsAtTick = inflightId;
     // The monotonic clock stands still while the machine sleeps (macOS/Linux), the wall clock
     // does not. On Windows both advance, so a pause past PAUSE_MS is logged and kept in the
     // health maximum with an uncertain cause (it may be a real freeze), but it does not count
@@ -238,15 +248,18 @@ export function watchLoopStalls(options: {
       return;
     }
     if (lag < STALL_MS) {
+      if (profilePending) idleSample ??= performance.eventLoopUtilization();
       // Profiling starts only on a quiet tick: `Profiler.start` freezes the thread itself.
-      if (
-        profilePending &&
-        (lastStall === undefined || elapsedSince(lastStall, at) >= PROFILE_IDLE_MS)
-      ) {
+      if (profilePending && idleSample && elapsedSince(lastBusy, at) >= PROFILE_IDLE_MS) {
         // The wave may be long gone by now: profile only if it still counts, and only once.
         recent = recent.filter((time) => elapsedSince(time, at) < PROFILE_WINDOW_MS);
         profilePending = false;
-        if (recent.length >= PROFILE_AFTER_STALLS) startProfile(at);
+        // Use the same idle budget as browser prewarming for work outside RPCs.
+        if (
+          recent.length >= PROFILE_AFTER_STALLS &&
+          performance.eventLoopUtilization(idleSample).utilization <= 0.05
+        )
+          startProfile(at);
       }
       return;
     }
@@ -256,7 +269,6 @@ export function watchLoopStalls(options: {
       peakSpawnMs = syncSpawnMs;
     }
     if (!paused) {
-      lastStall = at;
       recent = [...recent.filter((time) => elapsedSince(time, at) < PROFILE_WINDOW_MS), at];
     }
     if (!paused && lastWarn !== undefined && elapsedSince(lastWarn, at) < WARN_EVERY_MS)

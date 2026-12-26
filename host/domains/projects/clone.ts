@@ -1,5 +1,8 @@
 import type { z } from "zod";
-import { ProjectsCloneParamsSchema } from "../../../src/shared/model/host-contracts/projects";
+import {
+  ProjectsCloneParamsSchema,
+  type ProjectCloneStatus,
+} from "../../../src/shared/model/host-contracts/projects";
 export {
   ProjectsCloneParamsSchema,
   ProjectsCloneProgressParamsSchema,
@@ -67,12 +70,11 @@ export type PathExists = (path: string) => Promise<boolean>;
 
 /**
  * Folder operations the Host injects. `claim` creates the folder only when nothing exists at
- * that path and reports false otherwise, so a folder this attempt claimed is provably its own.
+ * that path. The cleanup callback stays bound to the folder this attempt created.
  */
 export interface CloneFolderPorts {
   exists: PathExists;
-  claim(path: string): Promise<boolean>;
-  remove(path: string): Promise<void>;
+  claim(path: string): Promise<false | (() => Promise<void>)>;
 }
 
 /** Destination under an already-validated absolute parent; it must not exist yet. */
@@ -99,7 +101,62 @@ export function cloneProgress(operationId: string): ProjectCloneProgress | null 
   return progress.get(operationId)?.value ?? null;
 }
 
-const PROGRESS_LINE = /([A-Za-z][A-Za-z ]+?):\s+(\d{1,3})%/;
+type Transfer = Pick<ProjectCloneStatus, "phase" | "percent" | "receivedBytes" | "bytesPerSecond">;
+type Failure = NonNullable<ProjectCloneStatus["error"]>;
+const PROGRESS_LINE = /^(?:remote:\s*)?([A-Za-z][A-Za-z ]+?):\s+(\d{1,3})%/;
+const TRANSFER = /,\s*([\d.]+)\s+(bytes|KiB|MiB|GiB)(?:\s*\|\s*([\d.]+)\s+(bytes|KiB|MiB|GiB)\/s)?/;
+
+function bytes(value?: string, unit?: string): number | null {
+  if (!value || !unit) return null;
+  const count = Math.round(Number(value) * 1024 ** ["bytes", "KiB", "MiB", "GiB"].indexOf(unit));
+  return Number.isSafeInteger(count) ? count : null;
+}
+
+export class CloneFailure extends Error {
+  constructor(
+    readonly code: Failure["code"],
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function classify(line: string): Failure["code"] {
+  if (
+    /host key verification failed|remote host identification has changed|no .*host key is known/i.test(
+      line,
+    )
+  )
+    return "host-key";
+  if (
+    /repository .*not found|repository not found|does not appear to be a git repository|returned error: 404|project you were looking for could not be found/i.test(
+      line,
+    )
+  )
+    return "not-found";
+  if (
+    /authentication failed|permission denied|access denied|could not read (username|password)|terminal prompts disabled|returned error: 40[13]|invalid username or (password|token)|authorization failed|authentication required/i.test(
+      line,
+    )
+  )
+    return "access";
+  if (/timed? out|timeout/i.test(line)) return "timeout";
+  if (
+    /could not resolve|failed to connect|couldn.t connect|connection (refused|reset|closed)|network is unreachable|unable to connect|early EOF|SSL certificate|TLS connection|no route to host|network is down/i.test(
+      line,
+    )
+  )
+    return "network";
+  return "failed";
+}
+
+function safeMessage(message: string, url: string): string {
+  // Git can echo the URL, a redirected URL, or just a decoded credential.
+  if (/^[a-z]+:\/\/[^/]*@|[?#]/i.test(url)) return "git clone failed";
+  return message.replace(/[a-z]+:\/\/[^\s'"]+/gi, (address) =>
+    address.replace(/(\/\/)[^/]*@/, "$1").replace(/[?#].*$/, ""),
+  );
+}
 
 /** The process runner a clone needs; the Host injects its Git worker pool. */
 export type CloneExec = (
@@ -108,7 +165,9 @@ export type CloneExec = (
   options: {
     windowsHide: boolean;
     timeout: number;
-    lane: "network";
+    lane: "clone";
+    signal?: AbortSignal;
+    preserveSuccessfulExit?: boolean;
     env: NodeJS.ProcessEnv;
     onOutput: (stream: "stdout" | "stderr", chunk: Uint8Array) => void;
   },
@@ -123,18 +182,47 @@ export async function runGitClone(
     operationId?: string;
     deadlineMs?: number;
     gitBinary?: string;
+    signal?: AbortSignal;
+    onProgress?: (progress: Transfer) => void;
   },
 ): Promise<void> {
   let lastLine = "";
+  let code: Failure["code"] = "failed";
+  let receivedBytes: number | null = null;
   let buffer = "";
   const decoder = new TextDecoder();
-  await options
-    .exec(options.gitBinary ?? "git", ["clone", "--progress", "--", url, dest], {
+  function consume(line: string) {
+    if (!line.trim()) return;
+    lastLine = line.trim();
+    const match = PROGRESS_LINE.exec(lastLine);
+    if (!match) {
+      if (code === "failed") code = classify(lastLine);
+      return;
+    }
+    const phase = match[1]!.trim();
+    const percent = Math.min(100, Number(match[2]));
+    const transfer = TRANSFER.exec(lastLine);
+    receivedBytes = bytes(transfer?.[1], transfer?.[2]) ?? receivedBytes;
+    remember(options.operationId, { state: "running", phase, percent });
+    options.onProgress?.({
+      phase,
+      percent,
+      receivedBytes,
+      bytesPerSecond: bytes(transfer?.[3], transfer?.[4]),
+    });
+  }
+  try {
+    await options.exec(options.gitBinary ?? "git", ["clone", "--progress", "--", url, dest], {
       windowsHide: true,
       timeout: options.deadlineMs ?? CLONE_DEADLINE_MS,
-      lane: "network",
+      lane: "clone",
+      signal: options.signal,
+      preserveSuccessfulExit: !!options.signal,
       env: {
         ...process.env,
+        // The pool sets the locale; a LANGUAGE from the Host would still translate the messages.
+        LANGUAGE: "",
+        GCM_INTERACTIVE: "Never",
         GIT_TERMINAL_PROMPT: "0",
         GIT_ASKPASS: "",
         SSH_ASKPASS: "",
@@ -145,27 +233,35 @@ export async function runGitClone(
         buffer += decoder.decode(chunk, { stream: true });
         const lines = buffer.split(/[\r\n]+/);
         buffer = lines.pop() ?? "";
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          lastLine = line.trim();
-          const match = PROGRESS_LINE.exec(line);
-          if (match)
-            remember(options.operationId, {
-              state: "running",
-              phase: match[1]!.trim(),
-              percent: Math.min(100, Number(match[2])),
-            });
-        }
+        for (const line of lines) consume(line);
+        if (buffer.length > 16_384) buffer = "git clone failed";
       },
-    })
-    .catch((error: Error & { code?: string | number | null; killed?: boolean }) => {
-      if (error.code === "ENOENT") throw new Error("git is not installed");
-      if (error.killed || error.code === "ETIMEDOUT") throw new Error("git clone timed out");
-      if (typeof error.code === "string") throw new Error(`git clone failed: ${error.message}`);
-      buffer += decoder.decode();
-      if (buffer.trim()) lastLine = buffer.trim();
-      throw new Error(lastLine || "git clone failed");
     });
+  } catch (cause) {
+    const error = cause as (NodeJS.ErrnoException & { killed?: boolean }) | undefined;
+    if (error?.code === "ENOENT") throw new CloneFailure("git-missing", "git is not installed");
+    if (error?.killed || error?.code === "ETIMEDOUT")
+      throw new CloneFailure("timeout", "git clone timed out");
+    consume(buffer + decoder.decode());
+    const detail =
+      typeof error?.code === "string" ? "git clone failed: " + error.message : lastLine;
+    throw new CloneFailure(code, safeMessage(detail || "git clone failed", url));
+  }
+  consume(buffer + decoder.decode());
+}
+
+export async function claimCloneDestination(
+  params: z.infer<typeof ProjectsCloneParamsSchema>,
+  parentPath: string,
+  folders: CloneFolderPorts,
+) {
+  const url = validateCloneUrl(params.url);
+  const name =
+    params.name ?? inferCloneName(url.replace(/[?#].*$/, "").replace(/(\/\/)[^/]*@/, "$1"));
+  const path = await resolveCloneDestination(parentPath, name, folders.exists);
+  const claim = await folders.claim(path);
+  if (!claim) throw new Error(path + " already exists");
+  return { url, path, remove: claim };
 }
 
 /**
@@ -179,20 +275,14 @@ export async function cloneRepository(
   run: (url: string, dest: string, options: { operationId?: string }) => Promise<void>,
   folders: CloneFolderPorts,
 ): Promise<{ path: string }> {
-  const url = validateCloneUrl(params.url);
-  const dest = await resolveCloneDestination(
-    parentPath,
-    params.name ?? inferCloneName(url),
-    folders.exists,
-  );
-  if (!(await folders.claim(dest))) throw new Error(`${dest} already exists`);
+  const { url, path: dest, remove } = await claimCloneDestination(params, parentPath, folders);
   remember(params.operationId, { state: "running", phase: "Starting", percent: null });
   try {
     await run(url, dest, { operationId: params.operationId });
   } catch (error) {
     remember(params.operationId, { state: "failed", phase: "Failed", percent: null });
     // Cleanup is best effort: the clone error is the one the caller needs to see.
-    await folders.remove(dest).catch(() => {});
+    await remove().catch(() => {});
     throw error;
   }
   remember(params.operationId, { state: "done", phase: "Done", percent: 100 });

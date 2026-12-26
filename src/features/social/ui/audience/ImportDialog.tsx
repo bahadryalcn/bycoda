@@ -256,7 +256,7 @@ export function ImportDialog({
                 p1: formatNumber(table.rows.length),
                 p2: formatNumber(ready),
               })}
-              {format === "xlsx" ? ` · ${t("First sheet only")}` : ""}
+              {format === "xlsx" ? `, ${t("First sheet only")}` : ""}
             </Text>
             {tooMany ? (
               <InlineMessage tone="warning">
@@ -274,7 +274,7 @@ export function ImportDialog({
                 ...accounts.map((account) => ({
                   value: account.id,
                   icon: <PlatformIcon platform={account.platform} />,
-                  label: `${SOCIAL_PLATFORM_NAMES[account.platform]} · ${account.name}`,
+                  label: `${SOCIAL_PLATFORM_NAMES[account.platform]}, ${account.name}`,
                 })),
               ]}
               onValueChange={setAccountId}
@@ -312,7 +312,7 @@ export function ImportDialog({
                   key={field}
                   label={
                     REQUIRED.includes(field)
-                      ? `${fieldLabel(field)} · ${t("Required")}`
+                      ? `${fieldLabel(field)}, ${t("Required")}`
                       : fieldLabel(field)
                   }
                   value={mapping[field] ?? ""}

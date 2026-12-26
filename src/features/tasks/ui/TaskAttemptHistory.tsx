@@ -18,12 +18,12 @@ export function repairStopLabel(task: HostTask): string | undefined {
     return t("Independent AI completing blocked work");
   if (taskRequiresInstructions(task)) return t("Waiting for your instructions");
   if (task.stop?.repair === "external") return t("Waiting for external verification");
-  if (task.stop?.repair === "no_progress") return t("Correction stopped · findings unchanged");
+  if (task.stop?.repair === "no_progress") return t("Correction stopped, findings unchanged");
   if (
     task.stop?.repair === "limit" ||
     (!task.continueUntilDone && task.status === "blocked" && (task.repairAttempts ?? 0) >= 3)
   )
-    return t("Correction stopped · attempt limit reached");
+    return t("Correction stopped, attempt limit reached");
   return undefined;
 }
 
@@ -66,7 +66,7 @@ export function TaskAttemptHistory({
                 ? t("Correction {p0}", { p0: entry.attempt })
                 : t("Initial attempt"),
             entry.verdict === "pass" ? t("Review passed") : t("Review failed"),
-          ].join(" · "),
+          ].join(", "),
           tone: entry.verdict === "pass" ? ("success" as const) : ("danger" as const),
           meta: new Date(entry.at).toLocaleString(getLocale()),
           detail: <AttemptDetail summary={entry.workerSummary} note={entry.note} />,

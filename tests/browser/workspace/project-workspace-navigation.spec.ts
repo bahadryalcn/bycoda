@@ -484,7 +484,7 @@ test("usage meters share a solid popover and show reset actions only with credit
     ["Codex", 2],
     ["OpenCode", 0],
     ["Grok Build", 0],
-    ["Pi · OpenAI Codex", 0],
+    ["Pi, OpenAI Codex", 0],
   ] as const) {
     if (provider.startsWith("Pi")) {
       await page.goto(
@@ -1167,7 +1167,7 @@ test("main and worktrees remain separate and usable in narrow and wide Changes p
   const panel = page.locator('[data-workspace-source-control="G:/wallet/api"]');
   await expect(panel).toBeVisible();
   await expect(page.getByRole("button", { name: "Switch worktree", exact: true })).toContainText(
-    "2 wt",
+    "2 worktrees",
   );
   await expect(panel.locator("[data-repository-switch]")).toHaveCount(0);
   for (const width of [390, 768, 1024, 1440]) {
@@ -1192,7 +1192,7 @@ test("main and worktrees remain separate and usable in narrow and wide Changes p
   });
 });
 
-test("workspace Git stays in the main panel with inline repository pills and focused rebase", async ({
+test("workspace Git stays in the main panel with repository rows and focused rebase", async ({
   page,
 }, testInfo) => {
   await page.getByRole("button", { name: "Open wallet", exact: true }).click();

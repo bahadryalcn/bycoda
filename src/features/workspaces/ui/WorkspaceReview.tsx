@@ -595,7 +595,7 @@ export function WorkspaceReview({
           <DescriptionList>
             <DescriptionItem term={t("Branch push")}>
               {receipt.push
-                ? `${receipt.push.remote} · ${shortSha(receipt.push.sourceHead)}`
+                ? `${receipt.push.remote}, ${shortSha(receipt.push.sourceHead)}`
                 : t("Not confirmed")}
             </DescriptionItem>
             <DescriptionItem term={t("Pull request")}>
@@ -703,7 +703,7 @@ export function WorkspaceReview({
             {diffCommit && plan.commits.includes(diffCommit) && (
               <section className="min-w-0 overflow-hidden">
                 <Heading size="item" level={3}>
-                  {t("Commit diff")} · {shortSha(diffCommit)}
+                  {t("Commit diff")} {shortSha(diffCommit)}
                 </Heading>
                 <Suspense fallback={<LoadingText>{t("Loading diff…")}</LoadingText>}>
                   <CommitDiff cwd={executionCwd} sha={diffCommit} />
@@ -723,7 +723,7 @@ export function WorkspaceReview({
                   ))}
                 </DescriptionList>
                 {!!plan.artifacts.blockers.length && (
-                  <InlineError>{plan.artifacts.blockers.join(" · ")}</InlineError>
+                  <InlineError>{plan.artifacts.blockers.join(", ")}</InlineError>
                 )}
               </section>
             )}

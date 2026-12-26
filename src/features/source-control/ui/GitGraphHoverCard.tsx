@@ -16,9 +16,11 @@ import { GraphAvatar, RefPill } from "./GitGraphParts";
 export function GitGraphHoverCard({
   commit,
   row,
+  unpushed = false,
 }: {
   commit: GitHistoryCommit;
   row: HistoryItemViewModel;
+  unpushed?: boolean;
 }) {
   useLocale();
   const refs = useMemo(() => orderGraphRefs(row.refs, commit.head), [row.refs, commit.head]);
@@ -44,6 +46,11 @@ export function GitGraphHoverCard({
       <Text as="p" size="inherit" tone="secondary">
         {formatAbsoluteTime(commit.timestamp)} ({formatRelativeTime(commit.timestamp, Date.now())})
       </Text>
+      {unpushed ? (
+        <Text as="p" size="inherit" tone="secondary">
+          {t("Not pushed")}
+        </Text>
+      ) : null}
       <div className="flex items-center gap-1.5">
         <Code size="caption" tone="secondary">
           {commit.shortSha}

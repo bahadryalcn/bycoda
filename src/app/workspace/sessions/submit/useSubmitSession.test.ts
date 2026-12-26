@@ -9,6 +9,7 @@ import {
 import { newSession } from "../../../../features/sessions/model/session";
 import { resetSessionsStore } from "../../../../features/sessions/model/sessionsStore";
 import { useSubmitSession } from "./useSubmitSession";
+import { beginProjectMove } from "../../../../features/connections/model/projectClones";
 import type { SubmitOptions } from "../../helpers/types";
 import type { SubmitDeps } from "./submitTypes";
 
@@ -50,6 +51,23 @@ const pane = (submit: () => boolean) => ({
   compact: vi.fn(() => true),
   approve: vi.fn(),
   answer: vi.fn(),
+});
+
+it("refuses keyboard and queued sends to the old Host while a draft is moving", async () => {
+  const { api, id, close } = await setup();
+  const actions = pane(() => true);
+  const release = registerRemoteSessionActions(id, actions);
+  const finishMove = beginProjectMove(id);
+  const onRefused = vi.fn();
+  expect(api.onSubmit(id, "keep typing", [], { onRefused })).toBe(false);
+  expect(api.submitSession(id, "queued", [], { queuedMessageId: "q" })).toBe(false);
+  expect(onRefused).toHaveBeenCalledWith(expect.stringContaining("selected computer"));
+  expect(actions.submit).not.toHaveBeenCalled();
+  finishMove();
+  expect(api.onSubmit(id, "keep typing", [])).toBe(true);
+  expect(actions.submit).toHaveBeenCalledOnce();
+  release();
+  await close();
 });
 
 it("sends once to a conversation whose pane is still opening", async () => {

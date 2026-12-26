@@ -39,6 +39,8 @@ type SavedDesktopAccess = {
 export type DesktopTlsRelay = {
   listen(port: number): Promise<void>;
   address(): AddressInfo | undefined;
+  /** The private address whose session this relay forwards from the given loopback port. */
+  peerOf(port: number): string | undefined;
   setSecureContext(material: MobileTlsMaterial): void;
   close(): Promise<void>;
 };
@@ -81,6 +83,7 @@ export function createDesktopTlsRelay(options: DesktopTlsRelayOptions): DesktopT
   const raw = new Set<Socket>();
   const admitted = new Set<Socket>();
   const upstreams = new Set<Socket>();
+  const peers = new Map<number, string>();
   let closing = false;
   const context = (material: MobileTlsMaterial) => ({
     key: material.privateKeyPem,
@@ -126,7 +129,14 @@ export function createDesktopTlsRelay(options: DesktopTlsRelayOptions): DesktopT
     upstreams.add(upstream);
     upstream.once("close", () => upstreams.delete(upstream));
     upstream.setTimeout(limits.connectTimeoutMs, () => upstream.destroy());
-    upstream.once("connect", () => upstream.setTimeout(0));
+    // Runs before any relayed byte is written, so the Host can ask who is behind its request.
+    upstream.once("connect", () => {
+      upstream.setTimeout(0);
+      const { localPort } = upstream;
+      if (!localPort || !socket.remoteAddress) return;
+      peers.set(localPort, socket.remoteAddress);
+      upstream.once("close", () => peers.delete(localPort));
+    });
     upstream.on("error", () => {
       upstream.destroy();
       socket.destroy();
@@ -152,6 +162,7 @@ export function createDesktopTlsRelay(options: DesktopTlsRelayOptions): DesktopT
       const bound = server.address();
       return bound && typeof bound !== "string" ? bound : undefined;
     },
+    peerOf: (port) => peers.get(port),
     setSecureContext(material) {
       server.setSecureContext(context(material));
     },
@@ -386,6 +397,16 @@ export class DesktopTlsAccess {
 
   listensOn(port: number) {
     return Array.from(this.listeners.values()).some(({ relay }) => relay.address()?.port === port);
+  }
+
+  /** Who is behind a connection to the tunnel ingress; undefined for a public tunnel or any other. */
+  peerOf(port: number | undefined): string | undefined {
+    if (port === undefined) return undefined;
+    for (const { relay } of this.listeners.values()) {
+      const peer = relay.peerOf(port);
+      if (peer) return peer;
+    }
+    return undefined;
   }
 
   async status(): Promise<DesktopAccessStatus> {

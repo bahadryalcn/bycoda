@@ -65,7 +65,7 @@ export function SnapchatNewChat({
   };
   const confirmRequest = {
     title: t("Start a Snapchat chat?"),
-    message: `@${payload.username.replace(/^@/, "")} · ${accounts.find((item) => item.id === payload.accountId)?.name ?? account.name}`,
+    message: `@${payload.username.replace(/^@/, "")}, ${accounts.find((item) => item.id === payload.accountId)?.name ?? account.name}`,
     details: [payload.text],
     confirmLabel: t("Send message"),
     onConfirm: async () => {

@@ -147,7 +147,7 @@ function AssignmentModel({
         <HarnessIcon harness={task.harness} />
         <Text size="inherit" tone="inherit" truncate>
           {selected?.name ?? modelDisplayName(task.model, task.harness)}
-          {selectedEffortLabel ? ` · ${selectedEffortLabel}` : ""}
+          {selectedEffortLabel ? `, ${selectedEffortLabel}` : ""}
         </Text>
       </Button>
       {open && (
@@ -412,7 +412,7 @@ export function OrchestrationPreview({ block, busy }: { block: Block; busy?: boo
                         <HarnessIcon harness={task.harness} />
                         <Text size="inherit" tone="inherit" wrap="anywhere">
                           {taskChoice?.name ?? modelDisplayName(task.model, task.harness)}
-                          {taskEffort ? ` · ${taskEffort}` : ""}
+                          {taskEffort ? `, ${taskEffort}` : ""}
                         </Text>
                       </Text>
                     )}

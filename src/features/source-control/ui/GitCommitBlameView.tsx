@@ -94,7 +94,7 @@ export function GitCommitBlameView({
                     onClick={() => openCommit?.open(entry.sha)}
                     tooltip={entry.summary}
                     tooltipDetails={[
-                      `${entry.author} · ${entry.shortSha} · ${formatAbsoluteTime(entry.timestamp)}`,
+                      `${entry.author}, ${entry.shortSha}, ${formatAbsoluteTime(entry.timestamp)}`,
                     ]}
                   >
                     <span className="shrink-0 font-mono">{entry.shortSha}</span>

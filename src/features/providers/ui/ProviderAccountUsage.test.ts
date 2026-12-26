@@ -116,7 +116,9 @@ it("titles the 5-hour window with the shared translated name and reads a reset w
       }),
     ),
   );
-  expect(container.textContent).toContain("5-hour · Resets now");
+  expect(
+    [...container.querySelectorAll('[role="listitem"]')].map((node) => node.textContent),
+  ).toEqual(expect.arrayContaining(["5-hour", "Resets now"]));
   expect(container.textContent).not.toContain("reset due");
 });
 

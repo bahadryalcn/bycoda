@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { useEffect, useRef, useState } from "react";
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { Heading } from "../../../shared/ui/Heading";
@@ -6,7 +7,6 @@ import { Alert } from "../../../shared/ui/Alert";
 import { Button } from "../../../shared/ui/Button";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { Modal } from "../../../shared/ui/Modal";
-import { Text } from "../../../shared/ui/Text";
 import { Plus } from "../../../shared/ui/icons";
 import { workflowDialogClass } from "../../tasks/public/WorkflowPrompt";
 import {
@@ -322,9 +322,7 @@ function ConnectedCrewEditor({
       t("{p0} min each", { p0: draft.policy.maxRunMinutes }),
     draft.policy.delegateApprovals === true && t("Coordinator answers permission requests"),
     draft.policy.allowSubagents !== defaults.allowSubagents && t("Allow provider sub-agents"),
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  ].filter(Boolean);
   const longRoster = rosterSearchable(draft.agents.length, rosterQuery.trim().length > 0);
 
   const liveSelected = selected.filter((id) => draft.agents.some((agent) => agent.id === id));
@@ -406,12 +404,7 @@ function ConnectedCrewEditor({
       summary={
         <>
           {t("More options")}
-          {!moreOpen && moreSummary ? (
-            <Text truncate size="caption" tone="muted">
-              {" "}
-              · {moreSummary}
-            </Text>
-          ) : null}
+          {!moreOpen && moreSummary.length ? <MetaLine items={moreSummary} /> : null}
         </>
       }
     >

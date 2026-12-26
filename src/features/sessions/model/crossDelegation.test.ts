@@ -52,7 +52,7 @@ function input(overrides: Partial<DelegationInput> = {}): DelegationInput {
     harnesses: ["claude", "codex", "cursor"] as DelegationInput["harnesses"],
     source: source as DelegationInput["source"],
     values: {},
-    unavailable: (name) => `Unavailable · ${name}`,
+    unavailable: (name) => `Unavailable, ${name}`,
     ...overrides,
   };
 }
@@ -119,7 +119,7 @@ describe("crossDelegationSettings", () => {
       values,
     });
     expect(advisor.options).toHaveLength(3);
-    expect(advisor.options[1]?.label).toBe("Claude Code · Opus 5.5");
+    expect(advisor.options[1]?.label).toBe("Claude Code, Opus 5.5");
     expect(advisorPick(advisor, advisor.options[1]!.value)).toBe(value);
   });
 
@@ -146,8 +146,8 @@ describe("crossDelegationSettings", () => {
       expect(advisor.options).toHaveLength(3);
       expect(advisor.options.map(({ label }) => label)).toEqual([
         "Off",
-        "Claude Code · Opus 5.5",
-        "Claude Code · Sonnet 5",
+        "Claude Code, Opus 5.5",
+        "Claude Code, Sonnet 5",
       ]);
       if (value) {
         const selected = advisor.options.filter((row) =>
@@ -166,9 +166,9 @@ describe("crossDelegationSettings", () => {
       harnesses: ["claude"],
       source: { ...source, accounts: { claude: [{ id: "work", label: "Work" }] } },
     });
-    expect(advisor.options.map(({ label }) => label)).toContain("Claude Code · Opus 5.5 · Work");
+    expect(advisor.options.map(({ label }) => label)).toContain("Claude Code, Opus 5.5, Work");
     expect(advisor.options.map(({ label }) => label)).toContain(
-      "Claude Code · Opus 5.5 · Chat's account",
+      "Claude Code, Opus 5.5, Chat's account",
     );
   });
 
@@ -233,7 +233,7 @@ describe("crossDelegationSettings", () => {
       });
       // Without an account it can only mean the one account; a removed one waits for a choice.
       expect(crossDelegationSummary(advisor, values)).toBe(
-        providerAccountId ? "Codex · GPT A · Choose an account" : "Codex · GPT A · Work",
+        providerAccountId ? "Codex, GPT A, Choose an account" : "Codex, GPT A, Work",
       );
     },
   );
@@ -269,15 +269,15 @@ describe("crossDelegationSettings", () => {
     const labels = advisor.options.map((option) => option.label);
     expect(labels.slice(0, 5)).toEqual([
       "Off",
-      "Claude Code · Opus 5.5 · Home",
-      "Claude Code · Sonnet 5 · Home",
-      "Claude Code · Opus 5.5 · Work",
-      "Claude Code · Sonnet 5 · Work",
+      "Claude Code, Opus 5.5, Home",
+      "Claude Code, Sonnet 5, Home",
+      "Claude Code, Opus 5.5, Work",
+      "Claude Code, Sonnet 5, Work",
     ]);
     expect(labels.filter((label) => label.startsWith("Codex"))).toHaveLength(4);
     expect(advisor.description).toContain("built-in advisor");
     // Nobody chose this saved account, so the advisor is on the chat's, and its value stays.
-    expect(selected).toBe("Claude Code · Sonnet 5 · Home");
+    expect(selected).toBe("Claude Code, Sonnet 5, Home");
     const [own, , named] = advisor.options.slice(1).map((option) => decodeAdvisor(option.value));
     expect(own).toEqual(ref("claude", CLAUDE_OPUS.id));
     expect(named).toEqual({
@@ -286,9 +286,9 @@ describe("crossDelegationSettings", () => {
       accountChosen: true,
     });
     const chosen: DelegateModelRef = { ...onWork, accountChosen: true };
-    expect(menu(chosen).selected).toBe("Claude Code · Sonnet 5 · Work");
+    expect(menu(chosen).selected).toBe("Claude Code, Sonnet 5, Work");
     // A chosen account stays a row of its own while it is also the chat's account.
-    expect(menu(chosen, "work").selected).toBe("Claude Code · Sonnet 5 · Work");
+    expect(menu(chosen, "work").selected).toBe("Claude Code, Sonnet 5, Work");
     // Extras and task helpers may not know the chat's account: no listed account stands for it.
     const unknown = settingsFor({
       harnesses: ["claude"],
@@ -298,12 +298,12 @@ describe("crossDelegationSettings", () => {
     }).advisor;
     expect(unknown.options.map((option) => option.label)).toEqual([
       "Off",
-      "Claude Code · Opus 5.5 · Chat's account",
-      "Claude Code · Sonnet 5 · Chat's account",
-      "Claude Code · Opus 5.5 · Work",
-      "Claude Code · Sonnet 5 · Work",
-      "Claude Code · Opus 5.5 · Home",
-      "Claude Code · Sonnet 5 · Home",
+      "Claude Code, Opus 5.5, Chat's account",
+      "Claude Code, Sonnet 5, Chat's account",
+      "Claude Code, Opus 5.5, Work",
+      "Claude Code, Sonnet 5, Work",
+      "Claude Code, Opus 5.5, Home",
+      "Claude Code, Sonnet 5, Home",
     ]);
     expect(decodeAdvisor(unknown.options[1]!.value)).toEqual(ref("claude", CLAUDE_OPUS.id));
     // Subagents are Host children on their own accounts.
@@ -333,11 +333,11 @@ describe("crossDelegationSettings", () => {
     const { subagents } = settingsFor();
     expect(subagents.options[0]).toEqual({ value: "", label: "Off" });
     expect(subagents.options.slice(2).map((option) => option.label)).toEqual([
-      "Claude Code · Opus 5.5",
-      "Claude Code · Sonnet 5",
-      "Codex · GPT A",
-      "Codex · GPT B",
-      "Cursor · Composer",
+      "Claude Code, Opus 5.5",
+      "Claude Code, Sonnet 5",
+      "Codex, GPT A",
+      "Codex, GPT B",
+      "Cursor, Composer",
     ]);
   });
 
@@ -345,7 +345,7 @@ describe("crossDelegationSettings", () => {
     const { subagents } = settingsFor({ harnesses: ["codex"] });
     expect(subagents.options[2]).toMatchObject({
       value: encodeAdvisor(ref("codex", "codex:gpt-a")),
-      label: "Codex · GPT A",
+      label: "Codex, GPT A",
       modelLabel: "GPT A",
     });
   });
@@ -356,7 +356,7 @@ describe("crossDelegationSettings", () => {
     expect(subagents.options.map((option) => option.label)).toEqual([
       "Off",
       "Automatic",
-      "Codex · GPT A",
+      "Codex, GPT A",
     ]);
   });
 
@@ -364,9 +364,9 @@ describe("crossDelegationSettings", () => {
     const { subagents, advisor } = settingsFor();
     const advisorLabels = advisor.options.map((option) => option.label);
     const subagentLabels = subagents.options.map((option) => option.label);
-    expect(advisorLabels).toContain("Claude Code · Opus 5.5");
-    expect(advisorLabels).toContain("Claude Code · Sonnet 5");
-    expect(subagentLabels).toContain("Claude Code · Opus 5.5");
+    expect(advisorLabels).toContain("Claude Code, Opus 5.5");
+    expect(advisorLabels).toContain("Claude Code, Sonnet 5");
+    expect(subagentLabels).toContain("Claude Code, Opus 5.5");
   });
 
   it("keeps saved refs that are no longer offered, marked unavailable", () => {
@@ -377,7 +377,7 @@ describe("crossDelegationSettings", () => {
     });
     expect(subagents.options.at(-1)).toMatchObject({
       value: encodeAdvisor(ref("codex", "codex:retired")),
-      label: "Unavailable · Codex · Retired",
+      label: "Unavailable, Codex, Retired",
       modelLabel: "Retired",
     });
   });
@@ -388,7 +388,7 @@ describe("crossDelegationSettings", () => {
       harnesses: ["codex"],
       values: { [CROSS_ADVISOR_KEY]: saved },
     });
-    expect(advisor.options.at(-1)?.label).toBe("Unavailable · Codex · Retired");
+    expect(advisor.options.at(-1)?.label).toBe("Unavailable, Codex, Retired");
   });
 
   it("does not add an unavailable row for a saved ref that is still offered", () => {
@@ -493,7 +493,7 @@ describe("crossDelegationSummary", () => {
   it("names the one chosen model", () => {
     const { advisor } = settingsFor({ harnesses: ["codex"] });
     const values = { [CROSS_ADVISOR_KEY]: encodeAdvisor(ref("codex", "codex:gpt-b")) ?? "" };
-    expect(crossDelegationSummary(advisor, values)).toBe("Codex · GPT B");
+    expect(crossDelegationSummary(advisor, values)).toBe("Codex, GPT B");
   });
 
   it("reads the first name and the remaining count for several subagents", () => {
@@ -528,14 +528,14 @@ describe("delegationShortLabel", () => {
       const option = subagents.options.find((item) => item.value === encodeAdvisor(ref))!;
       return delegationShortLabel(subagents, option.value, option.label);
     };
-    expect(label(available)).toBe("Opus 5.5 · Personal");
-    expect(label(retired)).toBe("Sonnet 5.5 · Personal");
+    expect(label(available)).toBe("Opus 5.5, Personal");
+    expect(label(retired)).toBe("Sonnet 5.5, Personal");
     expect(label(removed)).toBe("Haiku 5.5");
   });
 
   it("drops the provider prefix that the option's icon already shows", () => {
     const { advisor } = settingsFor({ harnesses: ["codex"] });
-    const option = advisor.options.find((item) => item.label === "Codex · GPT B")!;
+    const option = advisor.options.find((item) => item.label === "Codex, GPT B")!;
     expect(delegationShortLabel(advisor, option.value, option.label)).toBe("GPT B");
   });
 
@@ -543,8 +543,8 @@ describe("delegationShortLabel", () => {
     const { advisor } = settingsFor({ harnesses: ["codex"] });
     expect(delegationShortLabel(advisor, "", "Off")).toBe("Off");
     const value = encodeAdvisor(ref("codex", "codex:gone")) ?? "";
-    expect(delegationShortLabel(advisor, value, "Unavailable: Codex · gone")).toBe(
-      "Unavailable: Codex · gone",
+    expect(delegationShortLabel(advisor, value, "Unavailable: Codex, gone")).toBe(
+      "Unavailable: Codex, gone",
     );
   });
 });
@@ -566,7 +566,7 @@ it("keeps distinct provider account identities in delegation choices", () => {
   expect(subagents.options.map((option) => option.value)).toContain(
     encodeAdvisor({ harness: "codex", model: CODEX_A.id, providerAccountId: "work" }),
   );
-  expect(subagents.options.map((option) => option.label)).toContain("Codex · GPT A · Work");
+  expect(subagents.options.map((option) => option.label)).toContain("Codex, GPT A, Work");
 });
 
 it("selects the same Claude model on two accounts as separate subagents", () => {
@@ -612,11 +612,11 @@ it("labels expired authentication for the exact selected account", () => {
       },
     },
   });
+  expect(subagents.options.find((option) => option.label.includes("GPT A, Work"))?.label).toContain(
+    "Not signed in",
+  );
   expect(
-    subagents.options.find((option) => option.label.includes("GPT A · Work"))?.label,
-  ).toContain("Not signed in");
-  expect(
-    subagents.options.find((option) => option.label.includes("GPT A · Personal"))?.label,
+    subagents.options.find((option) => option.label.includes("GPT A, Personal"))?.label,
   ).not.toContain("Not signed in");
 });
 
@@ -793,12 +793,12 @@ describe("the account an advisor is saved with", () => {
       menu(CLAUDE_OPUS, [work, main], { ...overrides, chatAccountKnown })
         .options.slice(1, 5)
         .map((option) => option.label);
-    expect(labels()[0]).toBe("Claude Code · Opus 5.5 · Main · Not signed in");
+    expect(labels()[0]).toBe("Claude Code, Opus 5.5, Main, Not signed in");
     expect(labels(false)).toEqual([
-      "Claude Code · Opus 5.5 · Main · Not signed in",
-      "Claude Code · Sonnet 5 · Main · Not signed in",
-      "Claude Code · Opus 5.5 · Work",
-      "Claude Code · Sonnet 5 · Work",
+      "Claude Code, Opus 5.5, Main, Not signed in",
+      "Claude Code, Sonnet 5, Main, Not signed in",
+      "Claude Code, Opus 5.5, Work",
+      "Claude Code, Sonnet 5, Work",
     ]);
   });
 
@@ -871,14 +871,14 @@ describe("saved delegation against a Host account list", () => {
 
   it("keeps the saved ref neutral and offers Host models without local accounts while the list is unknown", () => {
     const { advisor, subagents } = run(remote({}, false), true);
-    const hostModels = source.modelsFor("claude").map((m) => `Claude Code · ${m.name}`);
+    const hostModels = source.modelsFor("claude").map((m) => `Claude Code, ${m.name}`);
     expect(labelsOf(advisor)).toEqual([
       ...hostModels,
-      "Claude Code · Claude Opus 5.5 · Saved account",
+      "Claude Code, Claude Opus 5.5, Saved account",
     ]);
     expect(labelsOf(subagents).filter((l) => !l.startsWith("Automatic"))).toEqual([
       ...hostModels,
-      "Claude Code · Claude Opus 5.5 · Saved account",
+      "Claude Code, Claude Opus 5.5, Saved account",
     ]);
     expect(advisor.options.map((o) => o.label).join()).not.toContain("Unavailable");
   });
@@ -886,8 +886,8 @@ describe("saved delegation against a Host account list", () => {
   it("asks for an account only when a known list lacks the saved one", () => {
     const without = remote({ claude: [{ id: "default", label: "Host main" }] }, true);
     const { advisor, subagents } = run(without, true);
-    expect(labelsOf(subagents)).toContain("Claude Code · Opus 5.5 · Choose an account");
-    expect(labelsOf(advisor)).toContain("Claude Code · Opus 5.5 · Choose an account");
+    expect(labelsOf(subagents)).toContain("Claude Code, Opus 5.5, Choose an account");
+    expect(labelsOf(advisor)).toContain("Claude Code, Opus 5.5, Choose an account");
     // An account nobody chose is not used, so a missing one changes nothing.
     expect(labelsOf(run(without).advisor).join()).not.toContain("Choose an account");
   });
@@ -897,8 +897,8 @@ describe("saved delegation against a Host account list", () => {
       remote({ claude: [{ id: "account-win", label: "Windows" }] }, true),
       true,
     );
-    expect(labelsOf(subagents)).toContain("Claude Code · Opus 5.5 · Windows");
-    expect(labelsOf(advisor)).toContain("Claude Code · Opus 5.5");
+    expect(labelsOf(subagents)).toContain("Claude Code, Opus 5.5, Windows");
+    expect(labelsOf(advisor)).toContain("Claude Code, Opus 5.5");
     expect(labelsOf(advisor).join()).not.toContain("Unavailable");
   });
 });
@@ -978,7 +978,7 @@ describe("saved helpers whose account is not clear", () => {
     });
     expect(helperAccountProblems(subagents, wire)).toEqual([]);
     const row = subagents.options.find((option) => option.value === encodeAdvisor(only[0]))!;
-    expect(row.label).toBe("Claude Code · Sonnet 5 · Work");
+    expect(row.label).toBe("Claude Code, Sonnet 5, Work");
     expect(delegationOptionSelected(subagents, wire, row.value)).toBe(true);
     const off = delegationNextValue(subagents, wire, row.value);
     expect(off).toBe("[]");

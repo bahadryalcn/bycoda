@@ -65,7 +65,7 @@ export function LinkSessionWorkItemDialog({
             if (!link) continue;
             options.set(link.url, {
               value: link.url,
-              label: `${item.kind === "pr" ? "PR" : t("Issue")} #${item.number} · ${item.title}`,
+              label: `${item.kind === "pr" ? "PR" : t("Issue")} #${item.number}, ${item.title}`,
               keywords: [query],
             });
           }

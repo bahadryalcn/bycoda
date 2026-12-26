@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { PickerListRoot } from "../../../shared/ui/picker/PickerList";
 import {
   PICKER_WINDOW_THRESHOLD,
@@ -430,7 +431,14 @@ export function FolderPicker({ title, multiple, onPick, onClose }: Props) {
             </div>
           ) : null}
           <Text id={keyboardHelpId} className="sr-only">
-            {t("↑ ↓ Navigate · Enter Open folder · Backspace Parent folder · Esc Close")}
+            <MetaLine
+              items={[
+                t("↑ ↓ Navigate"),
+                t("Enter Open folder"),
+                t("Backspace Parent folder"),
+                t("Esc Close"),
+              ]}
+            />
           </Text>
           <div className="relative flex h-[min(340px,50dvh)] min-h-0 shrink flex-col px-3 py-2">
             {/* Status overlays the list, so the rows never jump while loading. */}

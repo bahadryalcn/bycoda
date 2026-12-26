@@ -136,7 +136,7 @@ describe("character limits", () => {
 
   it("starts an account problem with the platform and the account name", () => {
     const problems = draftProblems(input({ text: "a".repeat(6) }, [x], limit(5)));
-    expect(problems[0]!.text.startsWith("X · Studio: ")).toBe(true);
+    expect(problems[0]!.text.startsWith("X, Studio: ")).toBe(true);
   });
 });
 
@@ -202,7 +202,7 @@ describe("account access", () => {
   it("names a selected account that lost project access", () => {
     const noAccess = account({ id: "x1", platform: "x", grants: {} });
     expect(texts(draftProblems(input({}, [noAccess])))).toEqual([
-      "X · Studio: No access to this project. Grant it in Accounts & Settings.",
+      "X, Studio: No access to this project. Grant it in Accounts & Settings.",
     ]);
   });
 
@@ -210,7 +210,7 @@ describe("account access", () => {
     const problems = draftProblems(
       input({}, [x], undefined, { x1: [capability("expired", "api.token_expired")] }),
     );
-    expect(texts(problems)).toEqual(["X · Studio: Connection needed"]);
+    expect(texts(problems)).toEqual(["X, Studio: Connection needed"]);
   });
 
   it("reports an account problem next to a platform problem of another account", () => {

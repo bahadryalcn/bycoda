@@ -307,7 +307,7 @@ export function ConflictLayout({
           controls.state.regions.every((region) => region.choice !== null) ? "success" : "warning"
         }
         className="conflict-progress"
-        text={`${controls.state.active + 1} / ${controls.state.regions.length} · ${t(
+        text={`${controls.state.active + 1} / ${controls.state.regions.length}, ${t(
           "{p0} unresolved",
           { p0: controls.state.regions.filter((region) => region.choice === null).length },
         )}`}
@@ -625,7 +625,7 @@ function ConflictSourcePane({
                 provenance?.subject,
               ]
                 .filter(Boolean)
-                .join(" · ")}
+                .join(", ")}
             >
               <Badge
                 size="xs"
@@ -701,7 +701,7 @@ class SourceChoiceWidget extends WidgetType {
       this.side === "ours" ? t("Accept Current (Alt+1)") : t("Accept Incoming (Alt+2)");
     button.setAttribute(
       "aria-label",
-      `${button.textContent} · ${t("Conflict {p0} of {p1}", {
+      `${button.textContent}, ${t("Conflict {p0} of {p1}", {
         p0: this.id + 1,
         p1: controls?.state.regions.length ?? this.id + 1,
       })}`,

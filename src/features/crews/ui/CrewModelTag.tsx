@@ -44,7 +44,7 @@ export function CrewModelTag({
       <Text size="inherit" tone="inherit" truncate>
         {candidateLabel(catalog, full)}
       </Text>
-      {effort ? <span className="shrink-0">· {effort}</span> : null}
+      {effort ? <span className="shrink-0">{effort}</span> : null}
     </Text>
   );
 }

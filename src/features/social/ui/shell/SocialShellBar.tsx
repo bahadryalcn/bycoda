@@ -24,10 +24,6 @@ export type SocialShellBarProps = {
   onOpenSearch?: () => void;
 };
 
-function computerName(machine: RemoteMachine): string {
-  return isLocalSyncMachine(machine) ? t("This computer") : machine.name;
-}
-
 /** The one workspace selector (computer and project), quick-jump search, and the one AI status control, which opens the confirmed stop or resume. It lives in the header row. */
 export function SocialShellBar({
   client,
@@ -44,16 +40,21 @@ export function SocialShellBar({
 }: SocialShellBarProps) {
   const { confirm, dialog } = useConfirm();
   const selected = machines.find((machine) => machine.id === machineId);
-  const selectedName = selected ? computerName(selected) : machineId;
+  const selectedName = selected?.name ?? machineId;
   const options = [
     ...machines.map((machine) => ({
       value: workspaceValue(machine.id),
-      label: `${computerName(machine)} · ${t("All projects")}`,
+      label: isLocalSyncMachine(machine)
+        ? t("All projects")
+        : `${machine.name}, ${t("All projects")}`,
       icon: <Laptop className="icon-sm" aria-hidden />,
     })),
     ...projects.map((project) => ({
       value: workspaceValue(machineId, project.id),
-      label: `${selectedName} · ${project.name}`,
+      label:
+        selected && isLocalSyncMachine(selected)
+          ? project.name
+          : `${selectedName}, ${project.name}`,
       icon: <Folder className="icon-sm" aria-hidden />,
     })),
   ];

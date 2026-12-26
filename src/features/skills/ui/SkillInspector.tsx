@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { ClampText } from "../../../shared/ui/ClampText";
@@ -160,16 +161,22 @@ export function SkillInspector({
             <div className={styles.meta}>
               <DescriptionList size="sm" columns={2} className="w-full min-w-0">
                 <DescriptionItem term={t("Source")} truncate>
-                  {skillSourceLabel(previewSkill.source)} ·{" "}
-                  {previewSkill.scope === "user"
-                    ? t("All projects")
-                    : previewSkill.scope === "builtin"
-                      ? PRODUCT_IDENTITY.displayName
-                      : t("Project")}
+                  <MetaLine
+                    items={[
+                      skillSourceLabel(previewSkill.source),
+                      previewSkill.scope === "user"
+                        ? t("All projects")
+                        : previewSkill.scope === "builtin"
+                          ? PRODUCT_IDENTITY.displayName
+                          : t("Project"),
+                    ]}
+                  />
                 </DescriptionItem>
-                <DescriptionItem term={t("Machine")} truncate>
-                  {previewMachine?.name ?? t("This computer")}
-                </DescriptionItem>
+                {previewMachine && (
+                  <DescriptionItem term={t("Machine")} truncate>
+                    {previewMachine.name}
+                  </DescriptionItem>
+                )}
               </DescriptionList>
               <div className="flex w-full min-w-0 items-center gap-2">
                 <Text size="caption" tone="secondary" truncate>

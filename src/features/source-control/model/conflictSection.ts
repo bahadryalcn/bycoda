@@ -225,11 +225,11 @@ export function commitBlockedMessage(conflicts: readonly { relative: string }[])
       });
 }
 
-/** The banner's one-line summary: "Merge in progress · 3 conflicts". */
+/** The banner's one-line summary: "Merge in progress, 3 conflicts". */
 export function operationSummary(label: string, conflictCount: number): string {
-  if (conflictCount === 0) return t("{p0} in progress · no conflicts left", { p0: label });
-  if (conflictCount === 1) return t("{p0} in progress · 1 conflict", { p0: label });
-  return t("{p0} in progress · {p1} conflicts", { p0: label, p1: conflictCount });
+  if (conflictCount === 0) return t("{p0} in progress, no conflicts left", { p0: label });
+  if (conflictCount === 1) return t("{p0} in progress, 1 conflict", { p0: label });
+  return t("{p0} in progress, {p1} conflicts", { p0: label, p1: conflictCount });
 }
 
 /** The conflicted file after `current` in `relatives`, wrapping; null when no other has a conflict. */

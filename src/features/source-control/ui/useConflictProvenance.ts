@@ -57,7 +57,7 @@ export function useConflictProvenance(cwd: string | undefined, ours: string, the
         return {
           label: branch || (hash ? shortSha(hash) : marker),
           subject: message.split(/\r?\n/)[0] || undefined,
-          detail: [marker, commit?.sha, message].filter(Boolean).join(" · "),
+          detail: [marker, commit?.sha, message].filter(Boolean).join(", "),
         };
       };
       const [current, incoming] = await Promise.all([

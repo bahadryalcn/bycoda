@@ -276,6 +276,51 @@ describe("session read domain", () => {
     );
     expect(ports.transcript.preview).toHaveBeenCalledWith(expect.any(Object), true);
   });
+  it("returns a bounded tail page for partial sync after sourceEpoch rotates on restart", async () => {
+    const { ports, auth, value } = setup();
+    const paged = {
+      ...value,
+      history: { before: 2, revision: 8, totalBlocks: 4 },
+      session: { ...value.session, blocks: value.session.blocks.slice(2) },
+    };
+    vi.mocked(ports.transcript.page).mockResolvedValueOnce({
+      value: paged,
+      before: 2,
+      revision: 8,
+      totalBlocks: 4,
+    });
+    const service = createSessionReadService({
+      ...ports,
+      sourceEpoch: async () => "epoch-after-restart",
+    });
+    const result = await service.sync(
+      {
+        sessionId: "s",
+        revision: 8,
+        sourceEpoch: "epoch-before-restart",
+        partial: true,
+        loadedBlockIds: ["u"],
+        digests: true,
+      },
+      auth,
+    );
+    expect(ports.transcript.partial).not.toHaveBeenCalled();
+    expect(ports.transcript.page).toHaveBeenCalledWith(
+      expect.any(Function),
+      "s",
+      undefined,
+      undefined,
+      true,
+      true,
+    );
+    expect(result).toMatchObject({
+      kind: "snapshot",
+      value: {
+        sourceEpoch: "epoch-after-restart",
+        history: { before: 2, revision: 8, totalBlocks: 4 },
+      },
+    });
+  });
   it.each([
     { label: "empty ID", ids: [""] },
     { label: "oversize ID", ids: ["x".repeat(513)] },

@@ -29,7 +29,7 @@ export function FilePathLabel({
 }) {
   const { dir, name } = splitFilePath(displayPath);
   return (
-    <Tooltip label={fullPath} when="always">
+    <Tooltip label={fullPath} when="always" wide>
       <UiText
         as="span"
         size="inherit"

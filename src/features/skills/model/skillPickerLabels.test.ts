@@ -19,7 +19,7 @@ describe("skill picker labels", () => {
 
     expect(context).toBeDefined();
     expect(skillPickerDescription(context!)).toBe("T:Show current context usage");
-    expect(skillScopeLabel(context!)).toBe("claude · T:Built-in");
+    expect(skillScopeLabel(context!)).toBe("claude, T:Built-in");
   });
 
   it("translates the Codex goal description", () => {
@@ -40,7 +40,7 @@ describe("skill picker labels", () => {
 
     expect(review).toBeDefined();
     expect(skillPickerDescription(review!)).toBe("Review the diff");
-    expect(skillScopeLabel(review!)).toBe("claude · T:Session");
+    expect(skillScopeLabel(review!)).toBe("claude, T:Session");
   });
 
   it("localizes the scope labels of template and file skills", () => {

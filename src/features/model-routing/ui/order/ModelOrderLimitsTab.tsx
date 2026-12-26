@@ -27,7 +27,7 @@ import { PlanShareList } from "../limits/PlanShareList";
 
 /** Provider title and account name: the plan-share header of one account. */
 const planShareAccountLabel = (provider: string, name: string) =>
-  `${HARNESS_TITLE[provider as keyof typeof HARNESS_TITLE] ?? provider} · ${name}`;
+  `${HARNESS_TITLE[provider as keyof typeof HARNESS_TITLE] ?? provider}, ${name}`;
 
 const labelsSnapshot = () =>
   JSON.stringify(

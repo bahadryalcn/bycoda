@@ -28,7 +28,7 @@ for (const { theme, width } of themeByWidth([390, 768, 1440])) {
     await expect(details).toContainText("Unavailable");
     await details.getByText("Diagnostics", { exact: true }).click();
     await details.getByText("Connection history", { exact: false }).click();
-    await expect(details).toContainText("Host verified");
+    await expect(details).toContainText("Computer verified");
     await page.evaluate(() => (window as any).serversFixtureFilesReady(true));
     await expect(row).toContainText("Connected");
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(

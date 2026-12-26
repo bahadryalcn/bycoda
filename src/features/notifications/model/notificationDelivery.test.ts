@@ -191,7 +191,7 @@ it("announces a failed turn as a failure, not a finish", async () => {
     false,
   );
   expect(banners()).toEqual([
-    expect.objectContaining({ title: "Failed · app", body: "Out of credits" }),
+    expect.objectContaining({ title: "Failed, app", body: "Out of credits" }),
   ]);
   expect(play).not.toHaveBeenCalled();
 });
@@ -210,7 +210,7 @@ it("announces a background-only finish once, not again at the turn end", async (
   await announceBackgroundFinish(session, false);
   await announceSessionFinished(session, false);
   expect(banners()).toEqual([
-    expect.objectContaining({ title: "Finished · app", body: "Server is up." }),
+    expect.objectContaining({ title: "Finished, app", body: "Server is up." }),
   ]);
   // The next turn is announced again.
   const next = turn({ id: "a2", role: "assistant", text: "Again." });
@@ -231,7 +231,7 @@ it("announces a failure even after an early background finish", async () => {
     },
     false,
   );
-  expect(banners().map((banner) => banner.title)).toEqual(["Finished · app", "Failed · app"]);
+  expect(banners().map((banner) => banner.title)).toEqual(["Finished, app", "Failed, app"]);
 });
 
 it("honours the per-event toggles", async () => {
@@ -355,7 +355,7 @@ it("filters a newly muted project before coalescing a mixed batch", async () => 
     expect(await visible).toBe(true);
     expect(banners()).toHaveLength(1);
     expect(JSON.stringify(banners())).not.toContain("Secret");
-    expect(banners()[0].title).toBe("Finished · app");
+    expect(banners()[0].title).toBe("Finished, app");
   } finally {
     vi.useRealTimers();
   }

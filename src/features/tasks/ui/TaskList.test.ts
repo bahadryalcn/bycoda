@@ -106,16 +106,16 @@ it("shows the assignment title without repeating crew role instructions", async 
     crewRunId: "crew-run",
     status: "todo",
     machineId: "machine",
-    machineName: "Workstation",
+    machineName: "this computer",
     cwd: "/project",
   } as BoardTask;
   await draw([task]);
   expect(container.textContent).toContain("Repair standalone packaging");
   expect(container.textContent).not.toContain("Responsibilities");
-  expect(container.textContent).not.toContain("Workstation");
+  expect(container.textContent).not.toContain("this computer");
 });
 
-it("shows a failure's reason on the row and names machines only when several are listed", async () => {
+it("shows a failure's reason on the row and names a remote machine even when it is the only one", async () => {
   const failed = {
     ...base,
     id: "failed-task",
@@ -134,7 +134,7 @@ it("shows a failure's reason on the row and names machines only when several are
   };
   await draw([failed]);
   expect(container.textContent).toContain("Checks failed: 2 tests.");
-  expect(container.textContent).not.toContain("Workstation");
+  expect(container.textContent).toContain("Workstation");
   await draw([failed, other]);
   expect(container.textContent).toContain("Workstation");
   expect(container.textContent).toContain("Laptop");
@@ -169,11 +169,19 @@ it("sections tasks by state with a count, keeps queued in To do and retries from
   expect(headings[1].textContent).toContain("To do");
   expect(headings[1].textContent).toContain("2");
   // Queued keeps its own label inside the To do section; a plain todo row names no state.
+  expect(rows[0].textContent).not.toContain("Blocked");
   expect(rows[2].textContent).toContain("Queued");
   expect(rows[1].textContent).not.toContain("To do");
   const retry = [...rows[0].querySelectorAll("button")].find((b) => b.textContent === "Retry")!;
   await act(async () => retry.click());
   expect(onRetry).toHaveBeenCalledWith(blocked);
+});
+
+it("names the status when filtering hides its heading", async () => {
+  const task = { ...base, id: "run", title: "Ship", status: "running" } as BoardTask;
+  await draw([task], { selectedFilter: "running" });
+  expect(container.querySelector("[data-task-group]")).toBeNull();
+  expect(container.querySelector(".task-management-row")?.textContent).toContain("Running");
 });
 
 it("offers one lead action per row and moves the rest into the overflow", async () => {
@@ -294,6 +302,7 @@ it("lists an epic as a parent row in its own state's section, its tasks under it
   const nested = [...container.querySelectorAll('[data-depth="1"]')].map((row) => row.textContent);
   expect(nested.join(" ")).toContain("Child c1");
   expect(nested.join(" ")).toContain("Child c2");
+  expect(nested.every((row) => row?.includes("To do"))).toBe(true);
 });
 
 it("opens an epic that waits for the owner by itself", async () => {

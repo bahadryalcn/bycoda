@@ -207,9 +207,9 @@ function LocalAgentTabView({
       >
         <HarnessIcon harness={session.harness} />
         {/* No composer is the read-only signal; the footer only names the model. */}
-        <Tooltip label={`${title} · ${HARNESS_TITLE[session.harness]}`} asChild>
+        <Tooltip label={`${title}, ${HARNESS_TITLE[session.harness]}`} asChild>
           <Text size="inherit" tone="inherit" truncate className="min-w-0 flex-1">
-            <span className="sr-only">{HARNESS_TITLE[session.harness]} · </span>
+            <span className="sr-only">{HARNESS_TITLE[session.harness]}, </span>
             {model}
           </Text>
         </Tooltip>

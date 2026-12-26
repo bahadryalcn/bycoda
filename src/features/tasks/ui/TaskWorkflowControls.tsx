@@ -403,8 +403,8 @@ export function TaskResourceFields({
             {catalogText(t, item.label)}
             {!item.required ? ` (${t("Optional")})` : ""}
             {item.detail
-              ? ` · ${item.detail}`
-              : ` · ${item.state === "blocked" ? t("Unavailable") : t("Not checked")}`}
+              ? `, ${item.detail}`
+              : `, ${item.state === "blocked" ? t("Unavailable") : t("Not checked")}`}
           </Text>
         ))}
     </div>

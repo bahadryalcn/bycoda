@@ -123,7 +123,7 @@ it("shows local Host startup progress before the slow threshold and offers Conti
   await act(async () => {
     vi.advanceTimersByTime(BOOT_HOST_NOTICE_DELAY_MS);
   });
-  expect(container.querySelector("[role=status]")?.textContent).toContain("Starting host…");
+  expect(container.querySelector("[role=status]")?.textContent).toContain("Starting bycoda…");
   expect(container.querySelector("button")).toBeNull();
 
   await act(async () => {
@@ -157,7 +157,9 @@ it("offers Retry, Continue and error details when local Host startup fails", asy
     await Promise.resolve();
   });
   await vi.waitFor(() =>
-    expect(container.querySelector("[role=alert]")?.textContent).toContain("Could not start host."),
+    expect(container.querySelector("[role=alert]")?.textContent).toContain(
+      "Could not start bycoda.",
+    ),
   );
   const buttons = [...container.querySelectorAll("button")].map((button) => button.textContent);
   expect(buttons).toContain("Retry");

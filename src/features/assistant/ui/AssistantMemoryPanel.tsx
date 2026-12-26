@@ -190,19 +190,13 @@ export function AssistantMemoryPanel(props: Props) {
                     >
                       {/* Everywhere is the default; only a narrower scope is worth saying. */}
                       {entry.scope !== "all" && (
-                        <>
-                          <span>
-                            {entry.scope === "voice" ? t("Voice only") : t("Coding sessions only")}
-                          </span>
-                          <span aria-hidden>·</span>
-                        </>
+                        <span>
+                          {entry.scope === "voice" ? t("Voice only") : t("Coding sessions only")}
+                        </span>
                       )}
                       {/* The group title already says "Learned". */}
                       {(entry.source === "typed" || entry.source === "spoken") && (
-                        <>
-                          <span>{entry.source === "typed" ? t("You wrote") : t("You said")}</span>
-                          <span aria-hidden>·</span>
-                        </>
+                        <span>{entry.source === "typed" ? t("You wrote") : t("You said")}</span>
                       )}
                       <Timestamp className={styles.time} value={entry.createdAt} />
                     </div>

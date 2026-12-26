@@ -53,12 +53,12 @@ it("omits the mcp url and hub servers when the host is not on loopback", async (
   expect(externalMcp).not.toHaveBeenCalled();
 });
 
-it("includes and deduplicates the Host Quick Tunnel origin in proofOrigins", async () => {
-  let hostTunnel: string | undefined = "https://desk.trycloudflare.com";
+it("includes and deduplicates every Host tunnel origin in proofOrigins", async () => {
+  const hostTunnels = ["https://desk.trycloudflare.com", "https://desk.tail.ts.net:8443"];
   let phoneTunnels: string[] = [];
   const { mobile } = runtime({
     tunnelsOverride: {
-      publicHostUrl: () => hostTunnel,
+      publicHostOrigins: () => hostTunnels,
       publicPhoneUrls: () => phoneTunnels,
       allowsPhonesOverPublic: () => phoneTunnels.length > 0,
     },
@@ -72,7 +72,7 @@ it("includes and deduplicates the Host Quick Tunnel origin in proofOrigins", asy
     "http://127.0.0.1:4321",
     "http://localhost:4321",
     "http://[::1]:4321",
-    "https://desk.trycloudflare.com",
+    ...hostTunnels,
   ]);
 
   // Deduplicated when phonesOverPublic is on and publicPhoneUrls also lists it.
@@ -81,16 +81,7 @@ it("includes and deduplicates the Host Quick Tunnel origin in proofOrigins", asy
     "http://127.0.0.1:4321",
     "http://localhost:4321",
     "http://[::1]:4321",
-    "https://desk.trycloudflare.com",
+    ...hostTunnels,
     "https://box.tail.ts.net",
-  ]);
-
-  // Non-HTTPS values are ignored.
-  hostTunnel = "http://desk.trycloudflare.com";
-  phoneTunnels = [];
-  expect(await proofOrigins()).toEqual([
-    "http://127.0.0.1:4321",
-    "http://localhost:4321",
-    "http://[::1]:4321",
   ]);
 });

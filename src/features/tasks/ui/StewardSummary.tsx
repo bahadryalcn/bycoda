@@ -1,6 +1,5 @@
 import { useT, useFormat } from "../../../shared/i18n";
-import { StatRow, StatTile } from "../../../shared/ui/StatTile";
-import { SubTabs } from "../../../shared/ui/SubTabs";
+import { Select } from "../../../shared/ui/Select";
 import type { BoardSteward } from "../model/stewardClient";
 
 const states = ["enabled", "running", "failed", "skipped"] as const;
@@ -30,25 +29,19 @@ export function StewardSummary({
     failed: t("Failed"),
     skipped: t("Skipped"),
   };
-  const items = states.map((value) => ({ value, label: labels[value] }));
+  const items = states.map((value) => {
+    const count = stewards.filter((row) => matchesSteward(row, value)).length;
+    const label = labels[value];
+    return { value, label: count ? `${label} (${formatNumber(count)})` : label };
+  });
   return (
-    <>
-      <StatRow label={t("Stewards")}>
-        {items.map(({ value, label }) => (
-          <StatTile
-            key={value}
-            label={label}
-            value={formatNumber(stewards.filter((row) => matchesSteward(row, value)).length)}
-          />
-        ))}
-      </StatRow>
-      <SubTabs<StewardFilter>
-        wrap
-        label={t("Status")}
-        value={filter}
-        onValueChange={onFilter}
-        items={[{ value: "all", label: t("All") }, ...items]}
-      />
-    </>
+    <Select
+      hideLabel
+      controlWidth="compact"
+      label={t("Status")}
+      value={filter}
+      onValueChange={(value) => onFilter(value as StewardFilter)}
+      options={[{ value: "all", label: t("All statuses") }, ...items]}
+    />
   );
 }

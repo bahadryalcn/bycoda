@@ -67,7 +67,7 @@ function stopTitle(code: TaskStopCode, phase?: string, repair?: string): string 
       return repair === "external"
         ? t("Needs an external check")
         : repair === "no_progress"
-          ? t("Correction stopped · findings unchanged")
+          ? t("Correction stopped, findings unchanged")
           : t("Correction limit reached");
     case "preparation_failed":
       return t("Could not prepare");

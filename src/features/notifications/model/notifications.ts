@@ -467,7 +467,7 @@ function socialWaitingReason(item: SocialWaitingItem): string {
   if (item.feedback) {
     const { decision, text } = item.feedback;
     const answer = decision && (decision === "approve" ? t("Looks good") : t("Changes requested"));
-    return [answer, text].filter(Boolean).join(" · ");
+    return [answer, text].filter(Boolean).join(", ");
   }
   switch (item.reason) {
     case "challenge":
@@ -529,7 +529,7 @@ export async function notifySocialWaiting(
       kind: "background",
       key: `social:${item.id}`,
       title: socialWaitingTitle(item),
-      label: `${SOCIAL_PLATFORM_NAMES[item.platform]} · ${socialWaitingReason(item)}`,
+      label: `${SOCIAL_PLATFORM_NAMES[item.platform]}, ${socialWaitingReason(item)}`,
       target: socialWaitingTarget(item, machineId),
       occurredAt: item.at,
       locked: visibility === "locked",
@@ -553,7 +553,7 @@ export async function notifySocialWaiting(
     title: single ? socialWaitingTitle(single) : t("Social Media"),
     subtitle: "",
     body: single
-      ? `${SOCIAL_PLATFORM_NAMES[single.platform]} · ${socialWaitingReason(single)}`
+      ? `${SOCIAL_PLATFORM_NAMES[single.platform]}, ${socialWaitingReason(single)}`
       : t("{p0} items are waiting for you", { p0: open.length }),
     projectName: "",
     sessionTitle: "",

@@ -50,7 +50,7 @@ it("shows how to recover a missing attachment as visible text", async () => {
     root.render(createElement(MessageQueue, { messages: [missing], canAttach: true })),
   );
   const note = container.querySelector("[data-queue-attachment-missing]");
-  expect(note?.textContent).toBe("Attachment missing · Edit to drop it, or remove the message.");
+  expect(note?.textContent).toBe("Attachment missing. Edit to drop it, or remove the message.");
 });
 
 // #280: a Resume that cannot run stays focusable and names why.

@@ -40,7 +40,8 @@ Own input preparation and its UI state. Provider/account policy belongs to featu
 - Stop stays usable during preparation, visible at any size. Question drafts retain exact input and separate semantic lineages; bounded admission must not evict pending/unknown data.
 - Keep citation snapshots in drafts through remount, rejection and retained input. Only `[quoteN]` tokens enter text (`citationTokens.ts`). Removal drops tokens and renumbers. A file comment or terminal result (`isChipCitation`) follows its last token, renumbers on save and survives undo/cut/paste. Providers get expanded input plus literal `ref` snapshots. Never expand files or skills in quotes.
 - Reply appends the final answer reference. Selection inserts at caret. Reuse identical quotes and comments. Previews fit 6 words/80 graphemes.
-- A draft with a line of 16,000+ characters moves from inline CodeMirror, which cannot measure it, to the native field (`composerInlineLongLine.ts`), with its undo/redo history (`composerInlineHistory.ts`). It returns when every line is under 8,000; a composition in the editor finishes first.
+- Drafts with a 16,000+ char line move from inline CodeMirror to the native field (`composerInlineLongLine.ts`, `composerInlineHistory.ts`), returning once all lines are under 8,000 after composition finishes.
+- Drafts stay held while cloning a project (`projectMoveHeld`); cancel or dismiss always releases them.
 
 ## Focused checks
 

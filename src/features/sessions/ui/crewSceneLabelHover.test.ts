@@ -14,7 +14,7 @@ it("reveals a clipped crew member's full name and context on pointer hover", () 
   try {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(100);
     vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(400);
-    const hint = "Research Lead · Context: 70%";
+    const hint = "Research Lead, Context: 70%";
     act(() =>
       root.render(
         createElement(

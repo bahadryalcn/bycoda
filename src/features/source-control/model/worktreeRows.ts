@@ -68,7 +68,7 @@ export const worktreeGroupLabel = (group: WorktreeRowGroup, count: number) =>
   group === "changes"
     ? t("Uncommitted changes")
     : group === "agent"
-      ? t("Agent worktrees · {p0}", { p0: count })
+      ? t("Agent worktrees {p0}", { p0: count })
       : undefined;
 
 const GROUP_ORDER: readonly WorktreeRowGroup[] = ["changes", "primary", "other", "agent"];

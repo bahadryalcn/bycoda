@@ -27,7 +27,7 @@ export function BrowserLiveToggle({
       label={t("Live view")}
       tooltip={
         live && targetFps
-          ? `${t("Pause live view")} · ${t("Target {p0} fps", { p0: targetFps })}`
+          ? `${t("Pause live view")}, ${t("Target {p0} fps", { p0: targetFps })}`
           : live
             ? t("Pause live view")
             : t("Resume live view")

@@ -49,7 +49,7 @@ export function projectGitChange(
 type Translate = (text: string, params?: Record<string, string | number>) => string;
 
 /**
- * "3 files · +1,234 -56": the short tooltip text. Files and lines keep their own words so a line count is
+ * "3 files, +1,234 -56": the short tooltip text. Files and lines keep their own words so a line count is
  * never read as a file count. Uses the same wording as the Changes tab.
  */
 export function projectGitChangeSummary(
@@ -66,7 +66,7 @@ export function projectGitChangeSummary(
     change.detail,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 }
 
 /** The spoken form: "3 changed files, 1,234 lines added, 56 lines removed". */

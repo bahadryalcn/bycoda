@@ -122,14 +122,14 @@ export function ContextMeter({
   const agents = subagentReadings(contextBlocks);
   if (empty && !usage && !sessionUsage && agents.size === 0 && !speed) {
     return (
-      <Tooltip label={`0% · ${t("No context used yet")}`} asChild>
+      <Tooltip label={`0%, ${t("No context used yet")}`} asChild>
         <Text
           tone="disabled"
           leading="inherit"
 
           className="context-meter-summary context-meter-empty"
         >
-          <ContextSignal ratio={0} label={`0% · ${t("No context used yet")}`} />
+          <ContextSignal ratio={0} label={`0%, ${t("No context used yet")}`} />
         </Text>
       </Tooltip>
     );
@@ -209,7 +209,7 @@ export function ContextMeter({
           aria-label={t("Subagents")}
         >
           <Text as="div" size="inherit" tone="inherit" weight="medium">
-            {t("Subagents")} · {agents.size}
+            {t("Subagents")}, {agents.size}
           </Text>
           {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the capped subagent list must stay keyboard-scrollable */}
           <ul className="context-meter-agent-list" tabIndex={0} aria-label={t("Subagents")}>

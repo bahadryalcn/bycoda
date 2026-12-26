@@ -5,13 +5,15 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { RemoteMachine } from "../model/protocol";
 import { SessionMachinePicker } from "./SessionMachinePicker";
 
-const { inventory, connection, disabled } = vi.hoisted(() => ({
+const { inventory, connection, disabled, requestAdd } = vi.hoisted(() => ({
   inventory: vi.fn(),
   connection: vi.fn(),
   disabled: vi.fn(),
+  requestAdd: vi.fn(),
 }));
 
 vi.mock("../model/connections", () => ({ useRemoteMachines: inventory }));
+vi.mock("../model/machineAdd", () => ({ requestMachineAdd: requestAdd }));
 vi.mock("../model/remoteHealth", () => ({
   readRemoteConnection: connection,
   subscribeChanges: () => () => undefined,
@@ -139,7 +141,39 @@ it("keeps this computer first when it holds the project", async () => {
     "Build box (http://home)",
     "Add to Build box (http://office)",
   ]);
+  const addGroup = document.querySelector('[role="group"][aria-label="Add project"]');
+  expect(addGroup?.textContent).toContain("Add to Build box (http://office)");
+  expect(addGroup?.textContent).not.toContain("This computer");
   const options = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
   await act(async () => options[2]?.click());
   expect(onSelect).toHaveBeenCalledWith(office.environmentId);
+});
+
+it("adds a separator and Add computer action last, calling requestMachineAdd instead of onSelect", async () => {
+  const onSelect = vi.fn();
+  await render({ environmentId: undefined, onSelect });
+  await act(async () => trigger().click());
+  const separators = document.querySelectorAll('[role="separator"]');
+  expect(separators.length).toBeGreaterThanOrEqual(1);
+  const actions = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+  const addComputer = actions.at(-1);
+  expect(addComputer?.textContent).toBe("Add computer…");
+  await act(async () => addComputer?.click());
+  expect(requestAdd).toHaveBeenCalledOnce();
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
+it("still offers Add computer when no other computer is connected", async () => {
+  inventory.mockReturnValue({ machines: [local], loaded: true });
+  const onSelect = vi.fn();
+  await render({ environmentId: undefined, onSelect });
+  await act(async () => trigger().click());
+  const radios = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
+  expect(radios.map((option) => option.textContent)).toEqual(["This computer"]);
+  expect(document.querySelectorAll('[role="separator"]').length).toBe(1);
+  const addComputer = document.querySelector<HTMLButtonElement>('[role="menuitem"]');
+  expect(addComputer?.textContent).toBe("Add computer…");
+  await act(async () => addComputer?.click());
+  expect(requestAdd).toHaveBeenCalledOnce();
+  expect(onSelect).not.toHaveBeenCalled();
 });

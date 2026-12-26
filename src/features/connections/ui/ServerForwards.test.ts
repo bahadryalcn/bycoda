@@ -295,7 +295,7 @@ it("restores saved SOCKS5 rules without autostart and starts only by explicit ac
   };
   const saved = { ...server, metadata: { ...server.metadata, forwards: [proxy] } };
   await act(async () => root.render(createElement(ServerForwards, { server: saved })));
-  expect(container.textContent).toContain("SOCKS5 · 127.0.0.1:1080");
+  expect(container.textContent).toContain("SOCKS5 127.0.0.1:1080");
   expect(mocks.start).not.toHaveBeenCalled();
   await act(async () => root.render(null));
   await act(async () => root.render(createElement(ServerForwards, { server: saved })));

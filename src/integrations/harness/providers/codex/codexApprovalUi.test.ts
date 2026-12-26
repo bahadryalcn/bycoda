@@ -446,7 +446,7 @@ describe("Codex requests reach the chat and notifications", () => {
         input: [{ type: "text", text: "Choose a source\nRemote" }],
       });
       expect(sent.some((message) => message.method === "turn/steer")).toBe(false);
-      expect(form()?.textContent).toContain("Answer saved · waiting to continue");
+      expect(form()?.textContent).toContain("Answer saved. Waiting to continue.");
       expect(session.blocks.some((block) => block.questionAnswers?.length)).toBe(false);
       await act(async () => {
         onLine(JSON.stringify({ id: continuation.id, result: { turn: { id: "turn_2" } } }));

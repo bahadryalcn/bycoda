@@ -57,7 +57,7 @@ beforeEach(() => {
 it("offers recent matching email and reads only the selected plain text with the account revision", async () => {
   const [search] = await readSessionMail("sessionMail.search", { query: "ada invoice" });
   expect(search).toEqual({
-    items: [{ token: "@mail:" + ref, title: "Invoice", subtitle: "Ada · me@example.org" }],
+    items: [{ token: "@mail:" + ref, title: "Invoice", subtitle: "Ada, me@example.org" }],
   });
   expect(invoke).toHaveBeenCalledTimes(3);
   const page = await readSessionMail("sessionMail.read", { ref: "@mail:" + ref });

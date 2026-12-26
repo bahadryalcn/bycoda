@@ -10,6 +10,7 @@ import { formatDate, t } from "../../../../shared/i18n";
 import { truncateGraphemes } from "../../../../shared/lib/text/truncate";
 import { InlineMessage } from "../../../../shared/ui/InlineError";
 import { ActivityRow, type ActivityKind } from "../common/ActivityRow";
+import { activitySummary } from "../command/commandModel";
 import { TechnicalDetails } from "../common/TechnicalDetails";
 import type { StatusTextStatus } from "../common/StatusText";
 import { CollectionFooter } from "../../../../shared/ui/ContinuousList";
@@ -236,7 +237,7 @@ export function ActivityHistory({ client, accounts, projectId }: ActivityHistory
           return (
             <div key={`job:${job.id}`}>
               <ActivityRow
-                title={`${jobKindText(job.kind)} · ${nameOf(job.accountId)}`}
+                title={`${jobKindText(job.kind)}, ${nameOf(job.accountId)}`}
                 time={formatDate(job.createdAt, {
                   dateStyle: "medium",
                   timeStyle: "short",
@@ -289,7 +290,7 @@ export function ActivityHistory({ client, accounts, projectId }: ActivityHistory
                     {job.error ? (
                       <ErrorDetails
                         detail={job.error}
-                        title={`${jobKindText(job.kind)} · ${nameOf(job.accountId)}`}
+                        title={`${jobKindText(job.kind)}, ${nameOf(job.accountId)}`}
                       />
                     ) : null}
                   </>
@@ -302,7 +303,7 @@ export function ActivityHistory({ client, accounts, projectId }: ActivityHistory
         return (
           <ActivityRow
             key={`action:${action.id}`}
-            title={action.summary}
+            title={activitySummary(action)}
             time={formatDate(action.at, {
               dateStyle: "medium",
               timeStyle: "short",
@@ -310,12 +311,7 @@ export function ActivityHistory({ client, accounts, projectId }: ActivityHistory
             status={aiStatus(action.status)}
             kind="other"
             details={
-              <>
-                <TechnicalDetails>
-                  <p>{action.action}</p>
-                  {action.reason ? <p>{action.reason}</p> : null}
-                </TechnicalDetails>
-              </>
+              action.reason ? <TechnicalDetails>{action.reason}</TechnicalDetails> : undefined
             }
             undo={
               action.undo

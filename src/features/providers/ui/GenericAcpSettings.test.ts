@@ -63,7 +63,7 @@ function button(text: string) {
 it("keeps every advanced value when editing and saves on the selected host without overwriting stored environment", async () => {
   const cwd = "remote://host-one/project";
   await render(cwd);
-  expect(container.textContent).toContain("Target machine: Remote host.");
+  expect(container.textContent).toContain("Target computer: Remote computer.");
   expect(container.textContent).not.toContain("host-one");
   act(() => button("Edit").click());
   expect(container.querySelector("#acp-agent-form-disclosure h3")?.textContent).toBe("Edit agent");
@@ -89,7 +89,7 @@ it("keeps every advanced value when editing and saves on the selected host witho
   expect(mock.local).not.toHaveBeenCalled();
   expect(mock.catalog).not.toHaveBeenCalled();
   expect(mock.probe).not.toHaveBeenCalled();
-  expect(container.textContent).toContain("ACP agent saved on the target machine.");
+  expect(container.textContent).toContain("ACP agent saved on the target computer.");
   expect(container.querySelector("input")?.value).toBe("");
 });
 
@@ -113,14 +113,14 @@ it("retains the form after a failed save and allows retry", async () => {
   expect(container.querySelector("#acp-agent-form-disclosure h3")?.textContent).toBe("Edit agent");
   expect(container.querySelector("input")?.value).toBe(config.id);
   expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(false);
-  expect(container.textContent).not.toContain("ACP agent saved on the target machine.");
+  expect(container.textContent).not.toContain("ACP agent saved on the target computer.");
   mock.local.mockResolvedValue([config]);
   await act(async () =>
     container
       .querySelector("form")!
       .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
   );
-  expect(container.textContent).toContain("ACP agent saved on the target machine.");
+  expect(container.textContent).toContain("ACP agent saved on the target computer.");
   expect(container.querySelector("input")?.value).toBe("");
 });
 
@@ -144,7 +144,7 @@ it("does not show an empty list before loading finishes or replace a new machine
   expect(button("Save agent").disabled).toBe(true);
   await render("remote://new-host/project");
   await act(async () => resolveOld([config]));
-  expect(container.textContent).toContain("Target machine: Remote host.");
+  expect(container.textContent).toContain("Target computer: Remote computer.");
   expect(container.textContent).not.toContain("new-host");
   expect(container.textContent).toContain("No ACP agents configured");
   expect(container.textContent).not.toContain(config.name);
@@ -155,7 +155,7 @@ it("names the remote machine in the scope line instead of its environment id", a
     environmentId === "host-one" ? { name: "Studio Mac" } : undefined,
   );
   await render("remote://host-one/project");
-  expect(container.textContent).toContain("Target machine: Studio Mac.");
+  expect(container.textContent).toContain("Target computer: Studio Mac.");
   expect(container.textContent).not.toContain("host-one");
 });
 

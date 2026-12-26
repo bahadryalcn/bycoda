@@ -94,7 +94,7 @@ export function useWorktreeList({
               value: MORE_AGENTS_ACTIVE,
               title:
                 shownAgents === 0
-                  ? t("Agent worktrees · {p0}", { p0: shown.hidden })
+                  ? t("Agent worktrees {p0}", { p0: shown.hidden })
                   : t("… {p0} more", { p0: shown.hidden }),
               textValue: "",
               group: shownAgents === 0 ? undefined : worktreeGroupLabel("agent", totalAgents),

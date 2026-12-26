@@ -71,10 +71,7 @@ function targetOptions(
       value: FOLLOW,
       label: t("Follow active session"),
       description: active
-        ? t("{p0} · {p1}", {
-            p0: identity.name(active.cwd),
-            p1: voiceWorkSessionTitle(active.title).label || t("Untitled session"),
-          })
+        ? `${identity.name(active.cwd)}, ${voiceWorkSessionTitle(active.title).label || t("Untitled session")}`
         : undefined,
       icon: active ? identity.icon(active.cwd) : undefined,
     },

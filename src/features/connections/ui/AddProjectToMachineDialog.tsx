@@ -7,44 +7,40 @@ import { Checkbox } from "../../../shared/ui/Checkbox";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { ArrowRight, FolderOpen } from "../../../shared/ui/icons";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
-import { Progress } from "../../../shared/ui/Progress";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Surface } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { TextField } from "../../../shared/ui/TextField";
-import { toast } from "../../../shared/ui/ToastRegion";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
 import {
   cloneDestination,
-  cloneProjectToMachine,
   cloneUrlChoices,
   copiedByDefault,
-  copyIgnoredFiles,
   defaultCloneParent,
   listIgnoredFiles,
   repositoryNames,
   type AddProjectToMachineRequest,
-  type CloneProgress,
   type CloneProtocol,
 } from "../model/addProjectToMachine";
 import { useRemoteMachines } from "../model/connections";
 import { remoteProjectMachines } from "../model/localSync";
 import { machineLabel } from "../model/machineIdentity";
 import { pickFolderOnMachine } from "../model/machineFolderPick";
+import { startProjectClone } from "../model/projectClones";
 import { parseRemotePath } from "../model/remoteProjects";
 
 /**
  * Puts the project at `request.sourceCwd` on another machine: clone its repository there
  * (optionally with files git ignores), or locate a folder that machine already has.
- * Answers through `onDone` with the new project's rail path, or undefined on cancel.
+ * Pass the pending result to the caller so the dialog can close as soon as a clone starts.
  */
 export function AddProjectToMachineDialog({
   request,
   onDone,
 }: {
   request: AddProjectToMachineRequest;
-  onDone: (path?: string) => void;
+  onDone: AddProjectToMachineRequest["settle"];
 }) {
   useLocale();
   const { target, sourceCwd, url } = request;
@@ -62,9 +58,7 @@ export function AddProjectToMachineDialog({
   // undefined while the ignored files are being listed.
   const [ignored, setIgnored] = useState<string[]>();
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
-  const [running, setRunning] = useState(false);
   const [locating, setLocating] = useState(false);
-  const [progress, setProgress] = useState<CloneProgress>();
   const [error, setError] = useState("");
   const alive = useRef(true);
   const busy = useRef(false);
@@ -119,7 +113,6 @@ export function AddProjectToMachineDialog({
   }, [sourceCwd]);
 
   const chosenUrl = choices[protocol];
-  const busyReason = t("Wait for the current action to finish.");
   const unavailableReason = t("That machine is not available.");
   const ready =
     !unavailable && !loadingParent && !!parent.trim() && (target.kind === "local" || !!machine);
@@ -130,38 +123,20 @@ export function AddProjectToMachineDialog({
       ? t("Enter the folder to clone into.")
       : t("Wait for the folder to load.");
 
-  const clone = async () => {
+  const clone = () => {
     if (busy.current || !ready) return;
     busy.current = true;
-    setRunning(true);
-    setError("");
-    setProgress({ phase: t("Cloning…"), percent: null });
-    try {
-      const path = await cloneProjectToMachine({
-        machine: machine ? { id: machine.id, environmentId: machine.environmentId } : undefined,
+    onDone(
+      startProjectClone({
+        target: machine
+          ? { machineId: machine.id, environmentId: machine.environmentId, label: targetName }
+          : { label: targetName },
         url: chosenUrl,
         parent,
-        onProgress: (next) => {
-          if (alive.current) setProgress(next);
-        },
-      });
-      const files = [...checked];
-      if (files.length > 0) {
-        // The clone stands even when some files do not copy.
-        const failed = await copyIgnoredFiles(sourceCwd, path, files).catch(() => files);
-        if (failed.length > 0)
-          toast.show({
-            tone: "warning",
-            message: t("{p0} files could not be copied.", { p0: failed.length }),
-          });
-      }
-      if (alive.current) onDone(path);
-    } catch (reason) {
-      if (alive.current) setError(errorText(reason));
-    } finally {
-      busy.current = false;
-      if (alive.current) setRunning(false);
-    }
+        sessionId: request.sessionId,
+        copyFrom: { cwd: sourceCwd, files: [...checked] },
+      }),
+    );
   };
 
   const locate = async () => {
@@ -209,7 +184,6 @@ export function AddProjectToMachineDialog({
       title={t("Add to {p0}", { p0: targetName })}
       description={names.label}
       size="md"
-      closeDisabled={running}
       onClose={() => onDone(undefined)}
       footer={
         <ModalActions
@@ -218,28 +192,21 @@ export function AddProjectToMachineDialog({
               type="button"
               variant="secondary"
               startIcon={<FolderOpen aria-hidden className="icon-sm" strokeWidth={1.5} />}
-              disabled={running || unavailable}
-              disabledReason={running ? busyReason : unavailable ? unavailableReason : undefined}
+              disabled={unavailable}
+              disabledReason={unavailable ? unavailableReason : undefined}
               onClick={() => void locate()}
             >
               {t("Locate folder")}
             </Button>
           }
         >
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={running}
-            disabledReason={running ? busyReason : undefined}
-            onClick={() => onDone(undefined)}
-          >
+          <Button type="button" variant="ghost" onClick={() => onDone(undefined)}>
             {t("Cancel")}
           </Button>
           <Button
             type="submit"
             form={formId}
             variant="primary"
-            loading={running}
             disabled={!ready}
             disabledReason={ready ? undefined : cloneBlockedReason}
           >
@@ -253,7 +220,7 @@ export function AddProjectToMachineDialog({
         className="flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          void clone();
+          clone();
         }}
       >
         {unavailable ? (
@@ -283,8 +250,8 @@ export function AddProjectToMachineDialog({
                   label={t("Clone over")}
                   value={protocol}
                   options={[
-                    { value: "ssh", label: "SSH", disabled: running },
-                    { value: "https", label: "HTTPS", disabled: running },
+                    { value: "ssh", label: "SSH" },
+                    { value: "https", label: "HTTPS" },
                   ]}
                   onValueChange={(value) => setProtocol(value as CloneProtocol)}
                 />
@@ -303,7 +270,7 @@ export function AddProjectToMachineDialog({
               autoCorrect="off"
               autoCapitalize="off"
               autoComplete="off"
-              disabled={running || loadingParent}
+              disabled={loadingParent}
               onChange={(event) => setParent(event.target.value)}
             />
             {ignored === undefined ? (
@@ -318,8 +285,6 @@ export function AddProjectToMachineDialog({
                         key={relative}
                         label={relative}
                         checked={checked.has(relative)}
-                        disabled={running}
-                        disabledReason={running ? busyReason : undefined}
                         onChange={(event) => {
                           const next = new Set(checked);
                           if (event.target.checked) next.add(relative);
@@ -331,13 +296,6 @@ export function AddProjectToMachineDialog({
                   </div>
                 </Surface>
               </div>
-            ) : null}
-            {running && progress ? (
-              <Progress
-                label={progress.phase}
-                value={progress.percent ?? undefined}
-                showValue={progress.percent !== null}
-              />
             ) : null}
           </>
         )}

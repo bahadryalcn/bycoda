@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { Text } from "../../../shared/ui/Text";
 import { useId, useMemo, useState, type ReactNode } from "react";
@@ -114,12 +115,14 @@ export function TodayView() {
       label={t("Active time")}
       value={activeMinutes == null ? "—" : formatActiveMinutes(activeMinutes)}
       info={
-        activity
-          ? t("This month {p0} · This year {p1}", {
-              p0: formatActiveMinutes(activity.month),
-              p1: formatActiveMinutes(activity.year),
-            })
-          : null
+        activity ? (
+          <MetaLine
+            items={[
+              t("This month {p0}", { p0: formatActiveMinutes(activity.month) }),
+              t("This year {p0}", { p0: formatActiveMinutes(activity.year) }),
+            ]}
+          />
+        ) : null
       }
       hint={!activity && activityFailed ? t("Active time is unavailable right now.") : null}
     />

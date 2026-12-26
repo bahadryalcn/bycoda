@@ -48,6 +48,7 @@ function StateLineSpecimens() {
     { id: "interrupted", status: "interrupted" },
     { id: "failed", status: "failed" },
     { id: "no-model", status: "completed", noModel: true },
+    { id: "other-provider", status: "failed", otherProvider: true },
   ];
   const icon = (label: string, glyph: ReactNode) => (
     <Button iconOnly size="sm" variant="ghost" label={label}>
@@ -56,7 +57,7 @@ function StateLineSpecimens() {
   );
   return (
     <div className="flex min-w-0 flex-col gap-3 py-3">
-      {specimens.map(({ id, status, back, stopFailed, noModel }) => (
+      {specimens.map(({ id, status, back, stopFailed, noModel, otherProvider }) => (
         <div key={id} className="min-w-0 px-4" data-state-line-specimen={id}>
           <SubagentStateLine
             block={{
@@ -73,7 +74,7 @@ function StateLineSpecimens() {
             }}
             busy={status === "in_progress"}
             steps={headerSteps}
-            harness="claude"
+            harness={otherProvider ? "antigravity" : "claude"}
             account={{ accountNumber: 2, accountLabel: "Personal" }}
             model={noModel ? undefined : "Claude Sonnet 5.6"}
             effort={noModel ? undefined : "Medium"}

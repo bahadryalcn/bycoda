@@ -104,7 +104,7 @@ describe("model panel defaults", () => {
     pinProjectDefault(PROJECT, "claude", "claude:opus-5.5", "account-work");
     await open({ project: PROJECT, accountId: "account-work" });
     expect(providerTab("Claude Code").getAttribute("aria-label")).toBe(
-      "Claude Code · work · Default: Claude Code › work › Opus 5.5",
+      "Claude Code, work, Default: Claude Code › work › Opus 5.5",
     );
     // The account number stands with the logo in the composer trigger and on the rail; the rail's
     // default mark shows together with it.
@@ -128,7 +128,7 @@ describe("model panel defaults", () => {
     await open({ project: PROJECT, accountId: "account-lab" });
     expect(row("Opus 5.5").querySelector("[data-model-default]")).toBeNull();
     const menu = panel().querySelector<HTMLButtonElement>("[data-model-account-menu]")!;
-    expect(menu.getAttribute("aria-label")).toBe("Account: lab · Default: work");
+    expect(menu.getAttribute("aria-label")).toBe("Account: lab, Default: work");
     expect(menu.querySelector("[data-model-default-elsewhere]")).not.toBeNull();
     await click(menu);
     const marked = panel().querySelectorAll("[data-model-default-account]");

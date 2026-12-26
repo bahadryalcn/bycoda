@@ -3,7 +3,7 @@ import { it, expect, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { ServersOverview } from "./ServersOverview";
-it("selects the same filter from tiles and segments and clears a selected tile", async () => {
+it("carries known counts in one filter and returns to all servers", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const node = document.createElement("div"),
     root = createRoot(node),
@@ -12,21 +12,25 @@ it("selects the same filter from tiles and segments and clears a selected tile",
     await act(async () =>
       root.render(
         createElement(ServersOverview, {
-          counts: { online: 2, unreachable: 1, ssh: 1, running: undefined },
+          counts: { all: 3, online: 2, unreachable: 0, ssh: 1, running: undefined },
           filter: "online",
           onChange,
         }),
       ),
     );
-    expect(node.textContent).toContain("Unavailable");
-    const buttons = node.querySelectorAll("button");
-    await act(async () => buttons[1].click());
-    expect(onChange).toHaveBeenCalledWith("all");
-    await act(async () => buttons[3].click());
+    const radios = [...node.querySelectorAll<HTMLElement>('[role="radio"]')];
+    expect(radios).toHaveLength(5);
+    const option = (label: string) =>
+      radios.find((radio) => radio.textContent?.startsWith(label)) as HTMLElement;
+    expect(option("Online").getAttribute("aria-checked")).toBe("true");
+    expect(option("Online").textContent).toContain("2");
+    // Zero and unknown counts show no number, and the filter stays available.
+    expect(option("Unreachable").textContent).not.toMatch(/\d/);
+    expect(option("Forwards").textContent).not.toMatch(/\d/);
+    await act(async () => option("Forwards").click());
     expect(onChange).toHaveBeenLastCalledWith("running");
-    expect(node.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toContain(
-      "Online",
-    );
+    await act(async () => option("All").click());
+    expect(onChange).toHaveBeenLastCalledWith("all");
   } finally {
     act(() => root.unmount());
     vi.unstubAllGlobals();

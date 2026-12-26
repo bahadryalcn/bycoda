@@ -10,7 +10,10 @@ import {
   WORK_ATTACHMENTS_CAPABILITY,
   WORK_COMPOSE_CAPABILITY,
 } from "../../src/shared/model/host-contracts/work-draft";
-import { PROJECTS_ICONS_CAPABILITY } from "../../src/shared/model/host-contracts/projects";
+import {
+  PROJECTS_CLONE_JOBS_CAPABILITY,
+  PROJECTS_ICONS_CAPABILITY,
+} from "../../src/shared/model/host-contracts/projects";
 import {
   PULL_REQUESTS_GUIDE_CAPABILITY,
   PULL_REQUESTS_SERVICE_CAPABILITY,
@@ -105,6 +108,7 @@ export function createWebsocketRuntime(
       "transport.ws.tasks.v2",
       "transport.ws.epics.v2",
       PROJECTS_ICONS_CAPABILITY,
+      PROJECTS_CLONE_JOBS_CAPABILITY,
       WORK_ATTACHMENTS_CAPABILITY,
       WORK_COMPOSE_CAPABILITY,
       SESSION_WORK_CAPABILITY,

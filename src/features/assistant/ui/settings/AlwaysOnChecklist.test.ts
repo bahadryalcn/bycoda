@@ -70,7 +70,7 @@ it("summarizes ready checks and keeps the complete checklist behind a disclosure
   const details = container.querySelector("details")!;
   expect(details.open).toBe(false);
   expect(details.textContent).toContain("Assistant is turned on");
-  expect(details.textContent).toContain("The Host keeps running after you sign out");
+  expect(details.textContent).toContain("bycoda keeps running after you sign out");
   await act(async () => details.querySelector("summary")!.click());
   expect(details.open).toBe(true);
 });
@@ -94,7 +94,7 @@ it("shows every unresolved check and its explanation before opening all checks",
   visibleSummary.querySelector("details")?.remove();
   expect(visibleSummary.textContent).toContain("Stalled jobs reach your phone");
   expect(visibleSummary.textContent).toContain("Phone notification status could not be read.");
-  expect(visibleSummary.textContent).toContain("The Host keeps running after you sign out");
+  expect(visibleSummary.textContent).toContain("bycoda keeps running after you sign out");
   expect(visibleSummary.textContent).toContain("Cannot be detected.");
 });
 

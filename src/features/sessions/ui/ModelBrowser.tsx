@@ -153,7 +153,7 @@ export function ModelBrowser({
           inlineReason,
         ]
           .filter(Boolean)
-          .join(" · ");
+          .join(", ");
         return {
           value: keys[index]!,
           title: modelChoiceBaseName(item as AccountModelChoice),
@@ -270,7 +270,7 @@ export function ModelBrowser({
             const name =
               account?.accountNumber === undefined
                 ? HARNESS_TITLE[harness]
-                : `${HARNESS_TITLE[harness]} · ${account.accountLabel}`;
+                : `${HARNESS_TITLE[harness]}, ${account.accountLabel}`;
             const tooltip = [
               name,
               limit,
@@ -279,7 +279,7 @@ export function ModelBrowser({
                 : undefined,
             ]
               .filter(Boolean)
-              .join(" · ");
+              .join(", ");
             return (
               <ProviderTabButton
                 key={harness}

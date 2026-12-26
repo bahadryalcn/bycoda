@@ -94,7 +94,7 @@ export function InstagramInsightsPanel({
               ))}
               {metric.breakdown?.map((entry) => (
                 <Text key={entry.dimensions.join("|")} as="p" size="caption" tone="secondary">
-                  {entry.dimensions.join(" · ")} {formatNumber(entry.value)}
+                  {entry.dimensions.join(", ")} {formatNumber(entry.value)}
                 </Text>
               ))}
             </DescriptionItem>

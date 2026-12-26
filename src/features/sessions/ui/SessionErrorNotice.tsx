@@ -113,7 +113,7 @@ export function SessionErrorNotice({ text, errorId }: { text: string; errorId?: 
     <ErrorNotice
       variant="card"
       tone={message.advisorCredits ? "warning" : "danger"}
-      title={message.advisorCredits ? `${message.advisorCredits} · ${t("Advisor")}` : undefined}
+      title={message.advisorCredits ? `${message.advisorCredits}, ${t("Advisor")}` : undefined}
       message={
         message.advisorCredits
           ? t(

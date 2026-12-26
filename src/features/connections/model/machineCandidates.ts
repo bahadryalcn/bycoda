@@ -1,5 +1,6 @@
 import type { Computer } from "@bycoda/account-contracts";
 import type { AccountPairPlan } from "./accountDesktopPairing";
+import type { NearbyPairPlan } from "./nearbyPairing";
 import type { RemoteMachine } from "./protocol";
 
 export type CandidateSource =
@@ -249,6 +250,7 @@ export function mergeMachineCandidates({
   return groups.sort(
     (a, b) =>
       Number(b.online === true) - Number(a.online === true) ||
+      Number(a.group === "shared") - Number(b.group === "shared") ||
       bestSourceRank(a) - bestSourceRank(b) ||
       a.name.localeCompare(b.name),
   );
@@ -321,15 +323,18 @@ export function isComputerToAdd(candidate: MachineCandidate): boolean {
 /** How Add connects to a found computer. The app decides; the owner only presses Add. */
 export type AddWay =
   | { way: "account"; plan: AccountPairPlan }
+  /** It answers bycoda on this network or tailnet: it is asked directly, without an account. */
+  | { way: "nearby"; plan: NearbyPairPlan }
   /** `needsUser`: nothing here knows the user name on that computer, so it is asked first. */
   | { way: "ssh"; plan: SshAddPlan; needsUser: boolean }
   /** The owner copies a link on that computer. */
   | { way: "link" };
 
 /**
- * The account first, since it needs no address or password; then SSH; then a copied link. Seeing a
- * computer on Tailscale says nothing about SSH, so one without an SSH entry here or an SSH server
- * that answered goes straight to the link instead of a password prompt that may never come.
+ * The account first, since it needs no address or password; then SSH that is already set up here;
+ * then asking the computer itself; then SSH with a user name; then a copied link. Seeing a computer
+ * on Tailscale says nothing about SSH, so one without an SSH entry here or an SSH server that
+ * answered goes straight to the link instead of a password prompt that may never come.
  */
 export function addWay(candidate: DiscoveredMachine): AddWay {
   const { accountPair, environmentId, name } = candidate;
@@ -339,13 +344,21 @@ export function addWay(candidate: DiscoveredMachine): AddWay {
   );
   const trySsh = knownToSsh || (candidate.sshReachable ?? !candidate.directRoutes?.length);
   const sshWay = trySsh ? ssh : null;
-  if (accountPair && environmentId && (accountPair.online || !sshWay))
+  const needsUser =
+    !!sshWay && !sshWay.target.includes("@") && !candidate.sources.includes("ssh-config");
+  const routes = candidate.directRoutes?.map((route) => route.url) ?? [];
+  const nearby = routes.length > 0 && (!sshWay || needsUser);
+  if (accountPair && environmentId && (accountPair.online || (!sshWay && !nearby)))
     return { way: "account", plan: { deviceId: accountPair.deviceId, environmentId, name } };
-  if (sshWay)
-    return {
-      way: "ssh",
-      plan: sshWay,
-      needsUser: !sshWay.target.includes("@") && !candidate.sources.includes("ssh-config"),
-    };
+  if (nearby)
+    return { way: "nearby", plan: { name, routes, ...(environmentId ? { environmentId } : {}) } };
+  if (sshWay) return { way: "ssh", plan: sshWay, needsUser };
   return { way: "link" };
+}
+
+/** Off or away, and nothing here is set up to reach it later: adding it now cannot work. */
+export function cannotAddNow(candidate: DiscoveredMachine): boolean {
+  if (candidate.online !== false) return false;
+  const next = addWay(candidate);
+  return next.way === "link" || (next.way === "ssh" && next.needsUser);
 }

@@ -251,7 +251,7 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
  * `Toast` places it in a corner stack. Not public API: use Toast.
  * @group feedback
  * @use Card content inside the Toast stack and caller-positioned container notices (internal).
- * @avoid Queue placement: Toast. Inline feedback: InlineMessage. Never import it from a feature.
+ * @avoid Queue placement: Toast. Inline feedback: InlineMessage. Use directly only in a caller-positioned ToastSlot.
  * @status internal
  * @arc toast-stack
  */

@@ -1,5 +1,5 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { errorText } from "../../../shared/lib/errors";
-import { Text } from "../../../shared/ui/Text";
 import { ClampText } from "../../../shared/ui/ClampText";
 import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
@@ -78,12 +78,14 @@ export function ClaudeSessionPicker({ cwd, providerAccountId, onPick, onClose }:
                 <ClampText as="span" lines={2} expandable={false} size="body">
                   {session.title}
                 </ClampText>
-                <Text size="caption" tone="inherit" className="opacity-60">
-                  {formatWhen(session.updatedAt, t("Unknown date"))} ·{" "}
-                  {session.messageCount === 1
-                    ? t("1 message")
-                    : t("{p0} messages", { p0: session.messageCount })}
-                </Text>
+                <MetaLine
+                  items={[
+                    session.messageCount === 1
+                      ? t("1 message")
+                      : t("{p0} messages", { p0: session.messageCount }),
+                    formatWhen(session.updatedAt, t("Unknown date")),
+                  ]}
+                />
               </Button>
             </li>
           ))}

@@ -200,7 +200,7 @@ it("advisor: the current model is offered, and an unavailable saved advisor stay
   )!;
   expect(withGone.options.map((option) => option.value)).toContain(gone);
   expect(crossDelegationSummary(withGone, { [CROSS_ADVISOR_KEY]: gone })).toBe(
-    "Unavailable · Pi · Gone",
+    "Unavailable · Pi, Gone",
   );
 });
 
@@ -239,8 +239,8 @@ it("names the account on an advisor model that more than one account offers", ()
   } as unknown as ModelSetting;
   const t = (text: string) => text;
   expect(delegationPickerOptions(setting, t).map((option) => option.label)).toEqual([
-    "Haiku 5.5 · work",
-    "Haiku 5.5 · home",
+    "Haiku 5.5, work",
+    "Haiku 5.5, home",
     "Fable 5.2",
   ]);
 });
@@ -270,7 +270,7 @@ it("groups advisor models by account and keeps account identity in the closed pi
   expect(choices[0]?.group).toContain("Default account");
   expect(choices[0]?.group).toBe(choices[1]?.group);
   expect(choices[2]?.group).toContain("Work");
-  expect(choices[2]?.label).toBe("Fable · 2 · Work");
+  expect(choices[2]?.label).toBe("Fable, 2, Work");
   expect(choices[2]?.value).toBe(options[1]?.value);
 });
 

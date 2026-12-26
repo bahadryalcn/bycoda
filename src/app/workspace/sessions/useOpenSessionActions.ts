@@ -1,5 +1,8 @@
 import { workspaceFailureDetail } from "../../model/workspaceActionError";
-import { reserveSessionWindow } from "../../model/sessionWindowOwnership";
+import {
+  remoteSessionOwnershipKey,
+  reserveSessionWindow,
+} from "../../model/sessionWindowOwnership";
 import {
   useCallback,
   useEffect,
@@ -20,6 +23,10 @@ import { requestViewDelegated } from "../../../features/sessions/ui/delegatedFoc
 import { subscribeSideQuestionAsked } from "../../../features/connections/public/sideQuestions";
 import { remoteSessionFor } from "../../../features/connections/public/connections";
 import { parseRemotePath } from "../../../features/connections/public/remoteProjects";
+import {
+  remoteExecutionEnvironment,
+  remoteSessionProjectKey,
+} from "../../../features/connections/model/sessionMachineTarget";
 import { subscribeComposerDrafts } from "../../../features/sessions/model/draftCache";
 import {
   hasSessionDraft,
@@ -58,6 +65,14 @@ export interface OpenSessionActionsDeps {
   revealLinkedSessionUpdate: (sessionId: string, update: LinkedSessionUpdate) => void;
   orchestrator: typeof orchestrator;
   workspaceNavigation: { cancel: () => void; captureRequest?: () => () => boolean };
+}
+
+/** Every window claims another computer's session by its Host identity, not by its own tab id. */
+function windowKeys(session: Session): string[] {
+  const remoteId = remoteExecutionEnvironment(session) && remoteSessionFor(session.id);
+  return remoteId
+    ? [session.id, remoteSessionOwnershipKey(remoteSessionProjectKey(session), remoteId)]
+    : [session.id];
 }
 
 /** Opens a history session in the workspace, or several side by side in one tab. */
@@ -242,7 +257,7 @@ export function useOpenSessionActions({
       }
       let release: Awaited<ReturnType<typeof reserveSessionWindow>>;
       try {
-        release = await reserveSessionWindow([session.id], inspectedWorkerId);
+        release = await reserveSessionWindow(windowKeys(session), inspectedWorkerId);
       } catch (error) {
         if (options?.privacyToken) throw error;
         toast.show({
@@ -369,7 +384,7 @@ export function useOpenSessionActions({
       }
       let release: Awaited<ReturnType<typeof reserveSessionWindow>>;
       try {
-        release = await reserveSessionWindow(opened.map((session) => session.id));
+        release = await reserveSessionWindow(opened.flatMap(windowKeys));
       } catch (error) {
         toast.show({
           tone: "warning",

@@ -88,6 +88,24 @@ export async function handleProjectsRpc(
         request.domainContext,
       );
       break;
+    case "projects.clone.start":
+      request.result = await dependencies.projectsService.cloneStart(
+        request.params,
+        request.domainContext,
+      );
+      break;
+    case "projects.clone.status":
+      request.result = await dependencies.projectsService.cloneStatus(
+        request.params,
+        request.domainContext,
+      );
+      break;
+    case "projects.clone.cancel":
+      request.result = await dependencies.projectsService.cloneCancel(
+        request.params,
+        request.domainContext,
+      );
+      break;
     case "projects.organization.read":
     case "projects.organization.patch":
     case "projects.organization.status": {

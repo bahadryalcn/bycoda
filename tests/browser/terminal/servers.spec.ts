@@ -410,7 +410,7 @@ for (const { theme, width } of themeByWidth([390, 1240])) {
     });
     // The exit notice is a warning-tone polite `role="status"` (the tab badge is one too).
     await expect(
-      page.getByRole("status").filter({ hasText: "Terminal closed · Exit code: 255" }),
+      page.getByRole("status").filter({ hasText: "Terminal closed, Exit code: 255" }),
     ).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Resume input", exact: true })).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -582,7 +582,7 @@ for (const { theme, width } of themeByWidth([320, 390, 1024])) {
     await first.focus();
     await page.keyboard.press("Enter");
     await expect(first).toBeFocused();
-    await expect(first).not.toContainText("The machine did not answer");
+    await expect(first).not.toContainText("The computer did not answer");
     const details = page.getByRole("region", { name: "Server details" });
     await expect(details).toBeInViewport();
     await expect(
@@ -591,7 +591,7 @@ for (const { theme, width } of themeByWidth([320, 390, 1024])) {
     await expect(details.getByRole("button", { name: "Reconnect", exact: true })).toBeInViewport();
     const connectionError = details.getByRole("button", { name: /^Details/ });
     await expect(connectionError).toBeVisible();
-    await expectErrorDetail(page, "The machine did not answer", details);
+    await expectErrorDetail(page, "The computer did not answer", details);
     const disclosure = details
       .locator("details")
       .filter({ has: page.locator("summary").filter({ hasText: /^Diagnostics/ }) });
@@ -600,7 +600,7 @@ for (const { theme, width } of themeByWidth([320, 390, 1024])) {
     await page.keyboard.press("Enter");
     await expect(disclosure).toHaveAttribute("open", "");
     await expect(disclosure.getByRole("status")).toBeVisible();
-    await expect(disclosure.getByRole("term").filter({ hasText: /^Host$/ })).toBeVisible();
+    await expect(disclosure.getByRole("term").filter({ hasText: /^Computer$/ })).toBeVisible();
     await disclosure.locator(":scope > summary").press("Enter");
     await expect(disclosure).not.toHaveAttribute("open");
     await expect(connectionError).toBeVisible();
@@ -947,7 +947,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
         ).serversFixtureSelectAgentText(),
       );
     await selectExcerpt();
-    await expect(page.getByRole("button", { name: "Send to Host", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send to computer", exact: true })).toBeVisible();
     await page.screenshot({ path: `${directory}/selection-${theme}-${width}.png` });
     await page.getByRole("button", { name: "Send to agent", exact: true }).click();
     const selections = await page.evaluate(
@@ -961,7 +961,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     expect(selections).toEqual([{ sessionId: "agent-fixture-3", text: "private log" }]);
     await expect(pane.locator("[data-session-composer]")).toContainText("private log");
     await selectExcerpt();
-    await page.getByRole("button", { name: "Send to Host", exact: true }).click();
+    await page.getByRole("button", { name: "Send to computer", exact: true }).click();
     const sends = await page.evaluate(
       () =>
         (
@@ -1956,7 +1956,7 @@ for (const theme of ["light", "dark"]) {
       exact: true,
     });
     await expect(effective).toContainText("group-user@duplicate.example.invalid:22");
-    await expect(effective).toContainText("Group · Personal defaults · r1");
+    await expect(effective).toContainText("Group, Personal defaults, r1");
     await expect(effective).toContainText("Connection");
     await effective.locator("summary").click();
     await expect(effective).toContainText("APP_STAGE=prod");

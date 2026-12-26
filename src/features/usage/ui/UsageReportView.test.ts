@@ -78,7 +78,7 @@ it("draws provider, model and month charts from the report, with a single provid
   for (const label of ["codex", "GPT-5", "2026-10", "2026-11", "Partial"])
     expect(text).toContain(label);
   // The tail names how many models it groups.
-  expect(text).toContain("Other · 3");
+  expect(text).toContain("Other (3)");
   expect(container.querySelectorAll("figure, [role='img']").length).toBeGreaterThanOrEqual(3);
 });
 

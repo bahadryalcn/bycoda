@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Text } from "../../../shared/ui/Text";
 import { SkeletonList } from "../../../shared/ui/SkeletonList";
@@ -22,7 +23,7 @@ import { NumberField } from "../../../shared/ui/NumberField";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { UsageMeter } from "../../../shared/ui/UsageMeter";
 import { useLockSnapshot } from "../../group-lock/public/useGroupLock";
-import { isProjectLockedIn } from "../../group-lock/model/lockState";
+import { isProjectLockedIn } from "../../group-lock/public/lockState";
 import {
   loadProjectGroupAssignments,
   loadProjectGroups,
@@ -36,6 +37,7 @@ import type { ExtraQuota } from "./UsagePage";
 import { usageProviderLabel } from "./UsageProviderIdentity";
 import { formatUsageTokens } from "../../providers/model/providerUsage";
 import { formatResetCountdown } from "../../providers/model/rateLimits";
+import { sessionDisplayTitle } from "../../sessions/model/session";
 import { getSessions, useShellSessions } from "../../sessions/model/sessionsStore";
 import { pathKey } from "../../../shared/lib/paths";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
@@ -52,6 +54,14 @@ import {
   type BudgetScope,
   type UsageBudget,
 } from "../model/usageBudgets";
+
+function budgetDisplayLabel(budget: UsageBudget, session?: ReturnType<typeof getSessions>[number]) {
+  if (budget.scope !== "session" || !budget.project) return budget.label;
+  const suffix = ` · ${budget.project}`;
+  if (!budget.label.endsWith(suffix)) return budget.label;
+  const title = budget.label.slice(0, -suffix.length);
+  return `${session ? sessionDisplayTitle(title, session.harness) : title}, ${budget.project}`;
+}
 
 const scopes = ["machine", "project", "session", "workspace"] as const;
 function scopeLabel(scope: BudgetScope): string {
@@ -317,6 +327,10 @@ function UsageBudgetsContent({ refresh, hidden, extra }: { refresh: number } & B
             ? undefined
             : readings[budget.id];
         const known = reading?.used != null;
+        const session =
+          budget.scope === "session"
+            ? sessions.find((item) => item.id === budget.target)
+            : undefined;
         const formatReading = (n: number) =>
           budget.metric === "tokens"
             ? formatUsageTokens(n)
@@ -330,12 +344,15 @@ function UsageBudgetsContent({ refresh, hidden, extra }: { refresh: number } & B
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0">
                 <Heading size="item" level={3} className="[overflow-wrap:anywhere]">
-                  {budget.label}
+                  {budgetDisplayLabel(budget, session)}
                 </Heading>
-                <Text as="p" size="caption" tone="muted">
-                  {scopeLabel(budget.scope)} · {periodLabel(budget.period)} ·{" "}
-                  {budget.action === "block" ? t("Block new turns") : t("Monitor only")}
-                </Text>
+                <MetaLine
+                  items={[
+                    scopeLabel(budget.scope),
+                    periodLabel(budget.period),
+                    budget.action === "block" ? t("Block new turns") : t("Monitor only"),
+                  ]}
+                />
                 <Text as="p" size="caption" tone="muted" className="[overflow-wrap:anywhere]">
                   {budget.scope === "machine"
                     ? t("Supported local Codex and Claude usage")
@@ -343,8 +360,9 @@ function UsageBudgetsContent({ refresh, hidden, extra }: { refresh: number } & B
                       ? (catalog.groups.find(({ group }) => group.id === budget.target)?.label ??
                         t("Workspace unavailable"))
                       : budget.scope === "session"
-                        ? (sessions.find((session) => session.id === budget.target)?.title ??
-                          budget.target)
+                        ? session
+                          ? sessionDisplayTitle(session.title, session.harness)
+                          : budget.target
                         : budget.target}
                 </Text>
               </div>
@@ -363,7 +381,7 @@ function UsageBudgetsContent({ refresh, hidden, extra }: { refresh: number } & B
             {known && reading ? (
               <>
                 <UsageMeter
-                  label={budget.label}
+                  label={budgetDisplayLabel(budget, session)}
                   segments={[{ id: "used", label: t("used"), value: reading.used! }]}
                   limit={reading.limit}
                   unit={budget.metric === "tokens" ? t("tokens") : "%"}
@@ -399,10 +417,12 @@ function UsageBudgetsContent({ refresh, hidden, extra }: { refresh: number } & B
               </Text>
             )}
             {budget.metric === "accountPercent" ? (
-              <Text as="p" size="caption" tone="muted">
-                {usageProviderLabel(budget.provider.startsWith("pi-") ? "pi" : budget.provider)} ·{" "}
-                {budgetAccountName(budget)}
-              </Text>
+              <MetaLine
+                items={[
+                  usageProviderLabel(budget.provider.startsWith("pi-") ? "pi" : budget.provider),
+                  budgetAccountName(budget),
+                ]}
+              />
             ) : null}
           </Surface>
         );
@@ -474,12 +494,12 @@ function BudgetEditor({
       .map((a) => ({
         provider: a.provider,
         id: a.id,
-        label: `${usageProviderLabel(a.provider)} · ${accountDisplayLabel(a, profiles)}`,
+        label: `${usageProviderLabel(a.provider)}, ${accountDisplayLabel(a, profiles)}`,
       })),
     ...extra.map((a) => ({
       provider: a.source,
       id: "default",
-      label: `${usageProviderLabel(a.provider)} · ${a.label}`,
+      label: `${usageProviderLabel(a.provider)}, ${a.label}`,
     })),
   ];
   const [account, setAccount] = useRetainedState(
@@ -494,9 +514,12 @@ function BudgetEditor({
         ? projectPaths.map((p) => ({ value: pathKey(p), label: p }))
         : scope === "workspace"
           ? groups.map(({ group, label }) => ({ value: group.id, label }))
-          : sessions.map((s) => ({ value: s.id, label: `${s.title} · ${s.cwd}` }));
+          : sessions.map((s) => ({
+              value: s.id,
+              label: `${sessionDisplayTitle(s.title, s.harness)}, ${s.cwd}`,
+            }));
   if (budget?.scope === scope && !targets.some((o) => o.value === budget.target)) {
-    targets.push({ value: budget.target, label: budget.label });
+    targets.push({ value: budget.target, label: budgetDisplayLabel(budget) });
   }
   const selectedAccount = accounts.find((a) => `${a.provider}:${a.id}` === account);
   const clearDraft = (saved?: UsageBudget) => {
@@ -515,19 +538,22 @@ function BudgetEditor({
       className="space-y-3"
       onSubmit={(event) => {
         event.preventDefault();
+        const session = scope === "session" ? sessions.find((s) => s.id === target) : undefined;
         const next = normalizeBudget({
           id: budget?.id ?? crypto.randomUUID(),
           scope,
           target,
-          project: sessions.find((s) => s.id === target)?.cwd ?? budget?.project,
+          project: session?.cwd ?? budget?.project,
           // The name follows the target; a budget keeps its saved name while its target is unchanged.
           // A workspace saves its own name only: its group can change or be hidden later.
           label:
             budget && budget.scope === scope && budget.target === target
               ? budget.label
-              : ((scope === "workspace"
-                  ? groups.find(({ group }) => group.id === target)?.group.name
-                  : undefined) ?? targets.find((o) => o.value === target)?.label),
+              : session
+                ? `${session.title} · ${session.cwd}`
+                : ((scope === "workspace"
+                    ? groups.find(({ group }) => group.id === target)?.group.name
+                    : undefined) ?? targets.find((o) => o.value === target)?.label),
           metric,
           period,
           capacity: metric === "tokens" ? Number(capacity) : 100,

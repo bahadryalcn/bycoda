@@ -6,7 +6,7 @@ import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Text } from "../../../shared/ui/Text";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
-import { Settings, Sparkles } from "../../../shared/ui/icons";
+import { Settings, WandSparkles } from "../../../shared/ui/icons";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { openModelsSettings } from "../../settings/public/modelsSettingsLink";
 import {
@@ -81,7 +81,7 @@ export function AutoGroupDialog({ cwd, skills }: { cwd: string; skills: Grouping
     <>
       <Button
         size="sm"
-        startIcon={<Sparkles className="icon-sm" strokeWidth={1.5} />}
+        startIcon={<WandSparkles className="icon-sm" strokeWidth={1.5} />}
         disabled={running || !skills.length}
         disabledReason={skills.length ? undefined : t("Install a skill first.")}
         loading={running}

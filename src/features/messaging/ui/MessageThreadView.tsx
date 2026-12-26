@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { FailureState } from "../../../shared/ui/FailureState";
@@ -179,9 +180,9 @@ export function MessageThreadView({
     ? project(messages, openLink, locale, isEmail ? "document" : "timeline")
     : [];
   const providerLabel = messagingProviderLabel(thread.provider);
-  const accountLine = account
-    ? [...new Set([account.label || providerLabel, account.identity].filter(Boolean))].join(" · ")
-    : providerLabel;
+  const accountItems = account
+    ? [...new Set([account.label || providerLabel, account.identity].filter(Boolean))]
+    : [providerLabel];
   const participantLine = thread.participants.join(", ");
   const slackKind = isSlack ? classifySlackConversation(thread) : null;
   const slackParticipants = isSlack ? slackActiveParticipants(thread, messages).join(", ") : "";
@@ -195,18 +196,10 @@ export function MessageThreadView({
     ? [
         slackKind ? slackConversationKindLabel(slackKind) : null,
         slackParticipants,
-        accountLine,
+        ...accountItems,
         countLine,
       ]
-        .filter(Boolean)
-        .join(" · ")
-    : participantLine
-      ? t("{p0} · {p1}", { p0: participantLine, p1: accountLine })
-      : accountLine;
-  // An email reads as a document: the subject wraps at page size, people and account on their own lines.
-  const accountMeta = countLine
-    ? t("{p0} · {p1}", { p0: accountLine, p1: countLine })
-    : accountLine;
+    : [participantLine, ...accountItems];
   const openSlackSettings = () => openMessagingSettings("slack");
   const slackDisconnected = isSlack && account !== undefined && !account.connected;
   const draftKey = replyDraftKey(thread.accountId, thread.id);
@@ -251,11 +244,7 @@ export function MessageThreadView({
                 tone="secondary"
                 className="block icon-xs shrink-0"
               />
-              <Tooltip label={accountMeta} when="overflow" asChild>
-                <Text as="p" size="caption" tone="secondary" truncate>
-                  {accountMeta}
-                </Text>
-              </Tooltip>
+              <MetaLine items={[...accountItems, countLine]} />
             </div>
           </div>
         ) : (
@@ -294,11 +283,7 @@ export function MessageThreadView({
                   {thread.title || t("(No subject)")}
                 </Heading>
               </Tooltip>
-              <Tooltip label={metaLine} when="overflow" asChild>
-                <Text as="p" size="caption" tone="secondary" truncate>
-                  {metaLine}
-                </Text>
-              </Tooltip>
+              <MetaLine items={metaLine} />
             </div>
           </>
         )}

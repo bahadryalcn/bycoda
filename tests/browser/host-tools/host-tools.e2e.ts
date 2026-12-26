@@ -139,7 +139,7 @@ for (const { theme, width } of themeByWidth([800, 1280]))
       ),
     );
     await page.goto(`/tests/browser/host-tools/host-tools.html?theme=${theme}`);
-    await selectTool(page, "Host browser");
+    await selectTool(page, "bycoda browser");
     const bar = page.locator(".host-browser-bar");
     const rows = page.locator(".host-browser-recents li");
     await expect(bar).toBeVisible();
@@ -176,9 +176,11 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
   test(`host browser viewport menu presets ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 850 });
     await page.goto(`${fixture}?theme=${theme}`);
-    await selectTool(page, "Host browser");
+    await selectTool(page, "bycoda browser");
     await page.getByRole("button", { name: "Open website", exact: true }).click();
-    await expect(page.getByRole("img", { name: "Shared host browser", exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("img", { name: "Shared bycoda browser", exact: true }),
+    ).toBeVisible();
     const trigger = page.getByRole("button", { name: "Browser viewport", exact: true });
     await trigger.click();
     await page.getByRole("button", { name: /^Preset:/ }).click();
@@ -199,18 +201,18 @@ test("tools share a compact responsive top bar", async ({ page }) => {
   for (const width of [390, 768, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${fixture}?detached=1`);
-    await selectTool(page, "Host browser");
+    await selectTool(page, "bycoda browser");
     // Tool navigation is a visible tablist; the machine (and workspace when
     // there is room) sit in the same row's trailing slot.
     const bar = page.locator(".host-tools-topbar");
     const context = bar.locator(".host-tools-contextbar");
-    await expect(context.getByRole("button", { name: /^Tool machine:/ })).toBeVisible();
+    await expect(context.getByRole("button", { name: /^Tool computer:/ })).toBeVisible();
     expect(await bar.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
     const tabs = bar.getByRole("tablist", { name: "Conversation tool selection", exact: true });
     if (width >= NARROW_TOOLS_WIDTH) {
       // Wide panes keep the visible tab strip.
       await expect(tabs.getByRole("tab")).toHaveCount(5);
-      await expect(tabs.getByRole("tab", { name: "Host browser", exact: true })).toHaveAttribute(
+      await expect(tabs.getByRole("tab", { name: "bycoda browser", exact: true })).toHaveAttribute(
         "aria-selected",
         "true",
       );
@@ -222,11 +224,11 @@ test("tools share a compact responsive top bar", async ({ page }) => {
         name: "Conversation tool selection",
         exact: true,
       });
-      await expect(selector).toContainText("Host browser");
+      await expect(selector).toContainText("bycoda browser");
       await selector.click();
       await expect(page.getByRole("menuitemradio")).toHaveCount(5);
       await expect(
-        page.getByRole("menuitemradio", { name: "Host browser", exact: true }),
+        page.getByRole("menuitemradio", { name: "bycoda browser", exact: true }),
       ).toBeChecked();
       await page.keyboard.press("Escape");
       await expect(selector).toBeFocused();
@@ -461,7 +463,7 @@ test("resource charts show empty and sampled states without overflow", async ({ 
   await page.setViewportSize({ width: 1000, height: 900 });
   await page.goto(fixture);
   await selectTool(page, "Resource usage");
-  const panel = page.getByRole("region", { name: "Host resource diagnostics", exact: true });
+  const panel = page.getByRole("region", { name: "bycoda resource diagnostics", exact: true });
   await expect(
     panel.getByText("Take a sample to start the charts.", { exact: true }),
   ).toBeVisible();
@@ -597,7 +599,7 @@ test("inspects unified logs, prepares an agent draft and clears a scoped view", 
     0,
   );
   await page.keyboard.press("Escape");
-  await selectOption(page, page, "Tool machine", "Fixture MacBook");
+  await selectOption(page, page, "Tool computer", "Fixture MacBook");
   await expect(
     timeline.getByText("MacBook development server ready on port 5173", { exact: true }),
   ).toBeVisible();
@@ -652,9 +654,9 @@ test("keeps the log workspace within narrow and wide layouts", async ({ page }) 
   test(`lists the local tool machine once in ${theme} mode`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(`${fixture}?theme=${theme}`);
-    await selectTool(page, "Host browser");
-    await page.getByRole("button", { name: /^Tool machine:/ }).click();
-    const picker = page.getByRole("listbox", { name: "Tool machine" });
+    await selectTool(page, "bycoda browser");
+    await page.getByRole("button", { name: /^Tool computer:/ }).click();
+    const picker = page.getByRole("listbox", { name: "Tool computer" });
     const local = picker.getByRole("option", { name: /This computer/ });
     await expect(local).toHaveCount(1);
     await expect(local).toHaveAttribute("aria-selected", "true");
@@ -670,14 +672,14 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${fixture}?remote-machine-picker&theme=${theme}`);
     await selectTool(page, "Devices");
-    const machine = page.getByRole("button", { name: /^Tool machine:/ });
-    await expect(machine).toHaveAccessibleName("Tool machine: Fixture MacBook");
+    const machine = page.getByRole("button", { name: /^Tool computer:/ });
+    await expect(machine).toHaveAccessibleName("Tool computer: Fixture MacBook");
     await machine.click();
-    const picker = page.getByRole("listbox", { name: "Tool machine" });
+    const picker = page.getByRole("listbox", { name: "Tool computer" });
     const owner = picker.getByRole("option", { name: /Fixture MacBook/ });
     const local = picker.getByRole("option", { name: "This computer" });
     await expect(owner).toHaveCount(1);
-    await expect(owner).toContainText("Project host");
+    await expect(owner).toContainText("Project computer");
     await expect(owner).toHaveAttribute("aria-selected", "true");
     await local.click();
     await machine.click();
@@ -689,9 +691,9 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Setup and access", exact: true }).click();
     const setup = page.getByRole("dialog", { name: "Setup and access" });
-    await setup.getByRole("button", { name: /^Tool machine:/ }).click();
+    await setup.getByRole("button", { name: /^Tool computer:/ }).click();
     await expect(owner).toHaveCount(1);
-    await expect(owner).toContainText("Project host");
+    await expect(owner).toContainText("Project computer");
     await expect(local).toHaveAttribute("aria-selected", "true");
     await page.screenshot({
       path: `temp/verification/project-host-picker/setup-${theme}-${width}.png`,
@@ -702,22 +704,22 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
 
 test("switching from the project host clears the previous browser controls", async ({ page }) => {
   await page.goto(fixture);
-  await selectTool(page, "Host browser");
-  const machine = page.getByRole("button", { name: /^Tool machine:/ });
-  await expect(machine).toHaveAccessibleName("Tool machine: This computer");
+  await selectTool(page, "bycoda browser");
+  const machine = page.getByRole("button", { name: /^Tool computer:/ });
+  await expect(machine).toHaveAccessibleName("Tool computer: This computer");
   await page.getByRole("button", { name: "Open website", exact: true }).click();
   await expect(
     page.getByRole("img", {
-      name: "Shared host browser",
+      name: "Shared bycoda browser",
     }),
   ).toBeVisible();
   const liveView = page.getByRole("button", { name: "Live view", exact: true });
   if ((await liveView.getAttribute("aria-pressed")) !== "true") await liveView.click();
-  await selectOption(page, page, "Tool machine", "Fixture MacBook");
+  await selectOption(page, page, "Tool computer", "Fixture MacBook");
   await expect(page.getByRole("button", { name: "Open website", exact: true })).toBeEnabled();
   await expect(
     page.getByRole("img", {
-      name: "Shared host browser",
+      name: "Shared bycoda browser",
     }),
   ).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Live view", exact: true })).toHaveAttribute(
@@ -725,7 +727,7 @@ test("switching from the project host clears the previous browser controls", asy
     "true",
   );
   await expect(
-    page.getByRole("heading", { name: "Shared host browser · Fixture MacBook", exact: true }),
+    page.getByRole("heading", { name: "Shared host browser, Fixture MacBook", exact: true }),
   ).toBeVisible();
   await selectTool(page, "Resource usage");
   await page.getByRole("button", { name: "Sample now", exact: true }).click();
@@ -845,14 +847,14 @@ test("development server tools fit wide and narrow terminal docks", async ({ pag
 });
 test("opens the browser and sends input directly from the preview", async ({ page }) => {
   await page.goto(fixture);
-  await selectTool(page, "Host browser");
+  await selectTool(page, "bycoda browser");
   await page.getByRole("button", { name: "Open website", exact: true }).click();
   await expect(
     page.getByRole("img", {
-      name: "Shared host browser",
+      name: "Shared bycoda browser",
     }),
   ).toBeVisible();
-  await page.getByRole("img", { name: "Shared host browser", exact: true }).click();
+  await page.getByRole("img", { name: "Shared bycoda browser", exact: true }).click();
   await expect(page.getByLabel("Direct browser input")).toBeFocused();
   await page.keyboard.insertText("Example text");
   await page.keyboard.press("Enter");
@@ -878,7 +880,7 @@ test("opens the browser and sends input directly from the preview", async ({ pag
     ]),
   );
   await page.getByRole("button", { name: "Back", exact: true }).click();
-  const preview = page.getByRole("img", { name: "Shared host browser", exact: true });
+  const preview = page.getByRole("img", { name: "Shared bycoda browser", exact: true });
   await preview.dispatchEvent("pointerdown", { button: 4, bubbles: true, cancelable: true });
   await expect
     .poll(async () =>
@@ -976,8 +978,14 @@ for (const locale of ["en", "tr"]) {
       await expect(page.locator(".host-tools-window")).toBeVisible();
       const names =
         locale === "en"
-          ? ["Devices", "Host browser", "Development servers", "Logs", "Resource usage"]
-          : ["Cihazlar", "Tarayıcı", "Geliştirme sunucuları", "Loglar", "Kaynak kullanımı"];
+          ? ["Devices", "bycoda browser", "Development servers", "Logs", "Resource usage"]
+          : [
+              "Cihazlar",
+              "bycoda tarayıcısı",
+              "Geliştirme sunucuları",
+              "Loglar",
+              "Kaynak kullanımı",
+            ];
       const toolTabs = page.getByRole("tablist", {
         name: locale === "en" ? "Conversation tool selection" : "Konuşma aracı seçimi",
         exact: true,
@@ -1126,12 +1134,12 @@ for (const locale of ["en", "tr"]) {
 
 test("keeps preview separate from explicit website log monitoring", async ({ page }) => {
   await page.goto(fixture + "?detached=1");
-  await selectTool(page, "Host browser");
+  await selectTool(page, "bycoda browser");
   await page.getByLabel("Website address").fill("http://localhost:5173");
   await page.getByRole("button", { name: "Open website", exact: true }).click();
   await expect(
     page.getByRole("img", {
-      name: "Shared host browser",
+      name: "Shared bycoda browser",
     }),
   ).toBeVisible();
   const monitorStarts = () =>
@@ -1241,7 +1249,7 @@ test("compact browser keeps preview and keyboard controls usable at all panel wi
         (theme) => document.documentElement.classList.toggle("theme-light", theme === "light"),
         theme,
       );
-      await selectTool(page, "Host browser");
+      await selectTool(page, "bycoda browser");
       const panel = page.locator(".host-browser-panel");
       await expect(panel.getByRole("button", { name: "Open website", exact: true })).toBeEnabled();
       await expect(
@@ -1297,7 +1305,7 @@ test("compact browser keeps preview and keyboard controls usable at all panel wi
   }
   await page.setViewportSize({ width: 1920, height: 640 });
   await page.goto(`${fixture}?detached=1`);
-  await selectTool(page, "Host browser");
+  await selectTool(page, "bycoda browser");
   const shortPanel = page.locator(".host-browser-panel");
   await expect(shortPanel.getByRole("button", { name: "Open website", exact: true })).toBeEnabled();
   await shortPanel.getByRole("textbox", { name: "Website address" }).focus();
@@ -1394,11 +1402,11 @@ for (const { theme, width } of themeByWidth([800, 1280]))
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${fixture}?theme=${theme}`);
-    await selectTool(page, "Host browser");
+    await selectTool(page, "bycoda browser");
     await page.getByRole("button", { name: "Open website", exact: true }).click();
     await expect(
       page.getByRole("img", {
-        name: "Shared host browser",
+        name: "Shared bycoda browser",
       }),
     ).toBeVisible();
     await page.screenshot({

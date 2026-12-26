@@ -33,6 +33,9 @@ const HELD_POLLS: Record<string, (params: Record<string, unknown>) => number> = 
   "sessions.sideThreads.read": heldPollMs,
   "conversation.desktop.take": heldTakeMs,
   "native.services.conversation.desktop.take": heldTakeMs,
+  // Desktop status uses timeoutMs, bounded by its RPC schema.
+  "native.services.desktop.status.wait": ({ timeoutMs }) =>
+    typeof timeoutMs === "number" && timeoutMs > 0 ? Math.min(25_000, timeoutMs) : 0,
   [HARNESS_COMMAND_METHOD]: heldHarnessPollMs,
 };
 

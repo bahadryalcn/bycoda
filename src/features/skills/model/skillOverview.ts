@@ -12,12 +12,7 @@ export function copyOff(
   return policies[key] ? skillDisabled(policies[key], skill) : disabledPaths.includes(skill.path);
 }
 
-export function skillOverview(
-  entries: SkillEntry[],
-  isOff: (copy: SkillCopy) => boolean | null,
-  groups: number,
-  machines: number,
-) {
+export function skillOverview(entries: SkillEntry[], isOff: (copy: SkillCopy) => boolean | null) {
   let enabled = 0,
     off = 0,
     unknown = 0;
@@ -29,5 +24,5 @@ export function skillOverview(
     else if (state) off++;
     else enabled++;
   }
-  return { enabled, off, unknown, groups, machines, sources: [...sources].sort() };
+  return { enabled, off, unknown, sources: [...sources].sort() };
 }

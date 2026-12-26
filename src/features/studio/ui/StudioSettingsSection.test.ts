@@ -315,9 +315,7 @@ describe("StudioSettingsSection", () => {
     mock.studioSupported.mockResolvedValue(false);
     await act(async () => root.render(createElement(StudioSettingsSection)));
     expect(container.querySelector('[data-setting-id="google-ai-ultra-studio"]')).not.toBeNull();
-    expect(container.textContent).toContain(
-      "Update bycoda Host on this computer to use Google AI.",
-    );
+    expect(container.textContent).toContain("Update bycoda on this computer to use Google AI.");
 
     mock.isTauri.mockReturnValue(false);
     await act(async () => root.render(createElement(StudioSettingsSection)));

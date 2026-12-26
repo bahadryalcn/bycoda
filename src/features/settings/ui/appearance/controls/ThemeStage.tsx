@@ -218,7 +218,7 @@ export function ThemeStage({
             <StatusText tone="done">{t("Verified for this background")}</StatusText>
           ) : calibration?.adjustments.length ? (
             <InfoTooltip label={t("Tuned for this background")}>
-              {calibration.adjustments.join(" · ")}
+              {calibration.adjustments.join(", ")}
             </InfoTooltip>
           ) : undefined
         }

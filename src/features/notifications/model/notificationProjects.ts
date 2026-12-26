@@ -241,7 +241,7 @@ function providerNotificationProject(item: NotificationWorkItem): NotificationPr
     return {
       id: `jira:${site}:project:${item.teamId || item.repo.toLowerCase() || "unknown"}`,
       name: item.teamName || item.repo || "Jira project",
-      detail: `Jira · ${site}`,
+      detail: `Jira, ${site}`,
       kind: "jira",
       paths: [],
     };
@@ -253,7 +253,7 @@ function providerNotificationProject(item: NotificationWorkItem): NotificationPr
         ? `linear:project:${project}`
         : `linear:team:${item.teamId || "unknown"}:unassigned`,
       name: project ? item.projectName || project : "Standalone chats",
-      detail: `Linear · ${item.teamName || item.teamId || "Unknown team"}`,
+      detail: `Linear, ${item.teamName || item.teamId || "Unknown team"}`,
       kind: "linear",
       paths: [],
     };

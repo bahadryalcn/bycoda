@@ -58,7 +58,7 @@ it("explains a deferred host update with both versions and the reason", async ()
     installed: "0.5.53",
   };
   const text = (await render()).textContent ?? "";
-  expect(text).toContain("A host update is waiting.");
+  expect(text).toContain("A bycoda update is waiting.");
   expect(text).toContain("0.5.53");
   expect(text).toContain("0.5.54");
   // The Host's own sentence is behind Details.
@@ -76,17 +76,17 @@ it("updates a busy host only after the owner confirms the interruption", async (
   status.value = { state: "deferred", message: BUSY, bundled: "0.7.8", installed: "0.7.7" };
   status.updates.mockReset();
   await render();
-  await act(async () => button("Update host now")?.click());
+  await act(async () => button("Update bycoda now")?.click());
   expect(document.body.textContent).toContain("Running sessions and shells");
   expect(status.updates).not.toHaveBeenCalled();
   await act(async () => button("Cancel")?.click());
   expect(status.updates).not.toHaveBeenCalled();
 
-  await act(async () => button("Update host now")?.click());
+  await act(async () => button("Update bycoda now")?.click());
   status.value = { state: "upgraded", bundled: "0.7.8", installed: "0.7.8" };
   await act(async () => button("Stop and update")?.click());
   expect(status.updates).toHaveBeenCalledTimes(1);
-  expect(document.body.textContent).not.toContain("A host update is waiting.");
+  expect(document.body.textContent).not.toContain("A bycoda update is waiting.");
 });
 
 it("offers no second installer while another update is being installed", async () => {
@@ -97,7 +97,7 @@ it("offers no second installer while another update is being installed", async (
     installed: "0.7.7",
   };
   await render();
-  expect(button("Update host now")).toBeUndefined();
+  expect(button("Update bycoda now")).toBeUndefined();
 });
 
 it("renders nothing for equal versions once the serving host is verified", async () => {
@@ -107,11 +107,11 @@ it("renders nothing for equal versions once the serving host is verified", async
   expect((await render()).textContent).toBe("");
 });
 
-it("says the host could not be verified for equal versions without a local machine", async () => {
+it("reports verification failure for equal versions without a local machine", async () => {
   status.value = { state: "deferred", message: BUSY, bundled: "0.7.7", installed: "0.7.7" };
   const text = (await render()).textContent ?? "";
-  expect(text).toContain("could not be verified");
-  expect(text).toContain("It continues when the host can be restarted safely.");
+  expect(text).toContain("Could not verify bycoda on this computer");
+  expect(text).toContain("It continues when bycoda can be restarted safely.");
   expect(text).not.toContain("will update soon");
 });
 

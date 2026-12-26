@@ -250,7 +250,7 @@ export function loadMachineUsage(
             account: {
               id: `${machine.id}/${entry.accountId}`,
               provider: entry.provider,
-              label: `${machine.label} · ${
+              label: `${machine.label}, ${
                 entry.accountId === "default" ? t("Default account") : entry.label
               }`,
               ...(isProviderAccountKind(entry.kind) ? { kind: entry.kind } : {}),

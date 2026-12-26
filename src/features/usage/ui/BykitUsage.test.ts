@@ -27,7 +27,7 @@ it("checks sessions only on request and clears old measurements after a failed r
       printed: 100,
     });
     await act(async () => node.querySelector("button")!.click());
-    expect(node.textContent).toContain("bykit_batch · Codex Verified / Total");
+    expect(node.textContent).toContain("bykit_batch, Codex Verified / Total");
     expect(node.textContent).toContain("2 / 7");
     expect(node.textContent).toContain("Codex bykit_batch: Transcript");
     expect(node.textContent).toContain("1 / 1 / 0");
@@ -69,7 +69,7 @@ it("prefers the all-MCP aggregate for verified fraction and transcript coverage 
       printed: 100,
     });
     await act(async () => node.querySelector("button")!.click());
-    expect(node.textContent).toContain("MCP · Codex Verified / Total");
+    expect(node.textContent).toContain("MCP, Codex Verified / Total");
     expect(node.textContent).toContain("6 / 9");
     expect(node.textContent).not.toContain("1 / 2");
     expect(node.textContent).not.toContain("7 / 11");
@@ -97,7 +97,7 @@ it("prefers the all-MCP aggregate for verified fraction and transcript coverage 
       printed: 0,
     });
     await act(async () => node.querySelector("button")!.click());
-    expect(node.textContent).toContain("MCP · Codex Verified / Total");
+    expect(node.textContent).toContain("MCP, Codex Verified / Total");
     expect(node.textContent).toContain("2 / 3");
     expect(node.textContent).toContain("2 / 0 / 0");
 
@@ -114,7 +114,7 @@ it("prefers the all-MCP aggregate for verified fraction and transcript coverage 
       printed: 0,
     });
     await act(async () => node.querySelector("button")!.click());
-    expect(node.textContent).toContain("bykit_batch · Codex Verified / Total");
+    expect(node.textContent).toContain("bykit_batch, Codex Verified / Total");
     expect(node.textContent).toContain("3 / 5");
     expect(node.textContent).not.toContain("Transcript");
   } finally {

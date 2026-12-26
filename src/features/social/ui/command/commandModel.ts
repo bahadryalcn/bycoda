@@ -1,13 +1,8 @@
-import { formatNumber, t } from "../../../../shared/i18n";
+import { t } from "../../../../shared/i18n";
 import { formatChatDate } from "../../../../shared/i18n/format";
 import { AI_MODEL_REQUIRED_MESSAGE } from "../../model/socialTools";
 import type { AiAction } from "../../model/autonomy";
-import type {
-  AiPlanRunResult,
-  AiPlanStep,
-  AiSummary,
-  NeedsHumanItem,
-} from "../../model/socialActions";
+import type { AiPlanRunResult, AiPlanStep, NeedsHumanItem } from "../../model/socialActions";
 import type { ActivityKind } from "../common/ActivityRow";
 import type { StatusTextStatus } from "../common/StatusText";
 
@@ -55,6 +50,7 @@ const ACTION_LABELS: Record<string, () => string> = {
   "replies.send": () => t("Sent a reply"),
   "messages.send": () => t("Sent a message"),
   "comments.send": () => t("Posted a comment"),
+  "campaigns.create": () => t("Post created"),
   "campaigns.schedule": () => t("Scheduled a post"),
   "email.send": () => t("Sent an email"),
   "sequences.start": () => t("Started a sequence"),
@@ -67,7 +63,20 @@ const ACTION_LABELS: Record<string, () => string> = {
 
 /** Plain title for an activity row; falls back to the Host's summary for other operations. */
 export function activityTitle(item: AiAction): string {
-  return ACTION_LABELS[item.action]?.() ?? item.summary;
+  const label = ACTION_LABELS[item.action]?.();
+  if (label) return label;
+  return activitySummary(item);
+}
+
+/** Keep descriptive summaries, but never substitute an internal operation or record ID. */
+export function activitySummary(item: AiAction): string {
+  const summary = item.summary.trim();
+  return !summary ||
+    summary === item.id ||
+    summary.startsWith(item.action) ||
+    /^[\w-]+(?:\.[\w-]+)+(\s|$)/.test(summary)
+    ? (ACTION_LABELS[item.action]?.() ?? t("Action"))
+    : summary;
 }
 
 /** Which glyph an activity row shows, from the Host action name ("replies.send" is a reply). */
@@ -143,34 +152,6 @@ export function undoBlockedReason(item: AiAction): string | undefined {
   if (item.status === "undone") return t("Already undone.");
   if (!item.undo) return t("This action cannot be undone.");
   return undefined;
-}
-
-export type SummaryCard = {
-  key: "sent" | "pending" | "people" | "reply";
-  label: string;
-  value: string;
-  /** 0-100 measure for the tile's meter; only the reply rate has one, and only once loaded. */
-  percent?: number;
-};
-
-/** The four summary cards. Before the first load every value is a dash, never a zero. */
-export function summaryCards(summary?: AiSummary): SummaryCard[] {
-  const count = (value: number | undefined) => (summary ? formatNumber(value ?? 0) : "—");
-  return [
-    { key: "sent", label: t("Sent today"), value: count(summary?.sentToday) },
-    { key: "pending", label: t("Pending"), value: count(summary?.pending) },
-    { key: "people", label: t("New people"), value: count(summary?.newPeople) },
-    {
-      key: "reply",
-      label: t("Reply rate"),
-      value: summary
-        ? formatNumber(summary.replyRate, { style: "percent", maximumFractionDigits: 0 })
-        : "—",
-      ...(summary
-        ? { percent: Math.max(0, Math.min(100, Math.round(summary.replyRate * 100))) }
-        : {}),
-    },
-  ];
 }
 
 /** Matches the exact missing-model message so the setup card, not a generic error, is shown. */

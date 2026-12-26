@@ -7,7 +7,7 @@ import { SearchInput } from "../../../../shared/ui/SearchInput";
 import { Select } from "../../../../shared/ui/Select";
 import { Popover } from "../../../../shared/ui/Popover";
 import { FilterTrigger } from "../../../../shared/ui/FilterTrigger";
-import { Plus, Sparkles, Trash2 } from "../../../../shared/ui/icons";
+import { Plus, WandSparkles, Trash2 } from "../../../../shared/ui/icons";
 import styles from "../AssistantView.module.css";
 import toolbar from "./CollectionToolbar.module.css";
 import { assistantActivityLabel } from "../AssistantHistory";
@@ -80,7 +80,7 @@ export function CollectionToolbar({ snapshot }: { snapshot: AssistantSnapshot })
           {view === "Notes" && (
             <>
               <Button
-                startIcon={<Sparkles className="icon-sm" />}
+                startIcon={<WandSparkles className="icon-sm" />}
                 loading={pending?.key === "notes.summary"}
                 disabled={Boolean(pending) || !environmentId}
                 disabledReason={

@@ -118,9 +118,9 @@ export function rateLimitWindowTooltipWith(
   const percentText = formatUsagePercentWith(showRemaining ? 100 - pct : pct, format);
   const usage = `${percentText} ${translate(showRemaining ? "remaining" : "used")}`;
   if (window.resetsAt == null) {
-    return `${usage} · ${translate("{p0} window", { p0: formatWindowLabel(window.windowMinutes) })}`;
+    return `${usage}, ${translate("{p0} window", { p0: formatWindowLabel(window.windowMinutes) })}`;
   }
-  return `${usage} · ${formatResetCountdownWith(window.resetsAt - now, translate, format)}`;
+  return `${usage}, ${formatResetCountdownWith(window.resetsAt - now, translate, format)}`;
 }
 
 /** When a used-up window resets; the later one when several are spent. */

@@ -80,7 +80,7 @@ export function QuotaHistory({
   );
   const accountLabel = (account: HistoryAccount) => {
     const name = "source" in account ? account.label : accountDisplayLabel(account, accounts);
-    return `${usageProviderLabel(account.provider)} · ${name}`;
+    return `${usageProviderLabel(account.provider)}, ${name}`;
   };
   // Samples are used-based; the remaining toggle only changes what is shown.
   const shownValue = (used: number) => (showRemaining ? 100 - used : used);
@@ -256,7 +256,7 @@ export function QuotaHistory({
               return (
                 <Tooltip
                   key={`${row.account}:${row.kind}:${row.at}`}
-                  label={`${accountLabel(rowAccount)} · ${observationTime(row.at)}: ${exactPercent(shownValue(row.used))}`}
+                  label={`${accountLabel(rowAccount)}, ${observationTime(row.at)}: ${exactPercent(shownValue(row.used))}`}
                   asChild
                 >
                   <span

@@ -1,0 +1,96 @@
+import type { ExternalTunnel } from "../../../integrations/external-tunnels";
+import { t } from "../../../shared/i18n";
+import { externalTunnelApi, readTunnelOverview } from "./externalTunnelController";
+import { PairingProblem } from "./pairingProblem";
+import type { RemoteMachine } from "./protocol";
+
+/** The services that can give a Host an internet address, the lasting one first. */
+export const INTERNET_PROVIDERS = ["tailscale", "cloudflare"] as const;
+export type InternetProvider = (typeof INTERNET_PROVIDERS)[number];
+
+/** Tailscale asks its owner once, in the browser, before a computer may have an internet address. */
+export class TailscaleApprovalNeeded extends PairingProblem {
+  constructor(readonly approvalUrl: string) {
+    super(t("Allow this computer in Tailscale, then copy the link again."));
+  }
+}
+
+const READY_MS = 90_000;
+const POLL_MS = 1_000;
+
+function problem(provider: InternetProvider, tunnel: ExternalTunnel | undefined) {
+  if (provider === "cloudflare")
+    return new PairingProblem(
+      t("This computer could not get an internet address. Check its connection, then try again."),
+    );
+  if (tunnel?.approvalUrl) return new TailscaleApprovalNeeded(tunnel.approvalUrl);
+  return new PairingProblem(
+    t("Tailscale could not open an internet address. Check that it is connected, then try again."),
+  );
+}
+
+/**
+ * Gives this computer's Host an internet address, or keeps the one it already has. Returns the
+ * tunnel only when this call opened it, so an unused share can close it again.
+ */
+async function openOne(
+  machine: RemoteMachine,
+  provider: InternetProvider,
+): Promise<string | undefined> {
+  const api = externalTunnelApi(machine);
+  const read = async () =>
+    readTunnelOverview(await api.status(true), machine.environmentId).tunnels.filter(
+      (tunnel) => tunnel.target === "host" && tunnel.provider === provider,
+    );
+  // The Host opens it again after a restart; connected computers learn a changed address over
+  // another route. Asked for only once it works: until then there is nothing to keep open.
+  const keep = () => api.start({ provider, target: "host", automatic: true });
+  const isReady = (tunnel: ExternalTunnel) => tunnel.state === "ready";
+  const before = await read();
+  if (before.some(isReady)) {
+    await keep();
+    return undefined;
+  }
+  const deadline = Date.now() + READY_MS;
+  // The first start downloads Cloudflare's program and can outlast one request; the list tells.
+  let startEnded = false;
+  void api
+    .start({ provider, target: "host" })
+    .catch(() => undefined)
+    .finally(() => {
+      startEnded = true;
+    });
+  let latest: ExternalTunnel | undefined;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+    const ended = startEnded;
+    const tunnels = await read().catch(() => undefined);
+    const ready = tunnels?.find(isReady);
+    if (ready) {
+      await keep();
+      return before.some((tunnel) => tunnel.id === ready.id) ? undefined : ready.id;
+    }
+    latest = tunnels?.[tunnels.length - 1];
+    if (ended && tunnels && !tunnels.some((tunnel) => tunnel.state === "starting")) break;
+  }
+  throw problem(provider, latest);
+}
+
+/** All of `providers` or none: when one fails, the addresses this call opened close again. */
+export async function openInternetAddresses(
+  machine: RemoteMachine,
+  providers: readonly InternetProvider[],
+): Promise<string[]> {
+  const results = await Promise.allSettled(providers.map((name) => openOne(machine, name)));
+  const opened = results.flatMap((result) =>
+    result.status === "fulfilled" && result.value ? [result.value] : [],
+  );
+  const failed = results.find((result) => result.status === "rejected");
+  if (!failed) return opened;
+  await closeInternetAddresses(machine, opened).catch(() => undefined);
+  throw failed.reason;
+}
+
+export async function closeInternetAddresses(machine: RemoteMachine, tunnelIds: string[]) {
+  for (const id of tunnelIds) await externalTunnelApi(machine).stop(id);
+}

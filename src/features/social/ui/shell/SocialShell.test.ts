@@ -189,6 +189,25 @@ it("shows the sections in order", () => {
   ]);
 });
 
+it("names a local project without repeating the default computer in the scope picker", () => {
+  render({
+    machineId: "local",
+    machines: [
+      {
+        id: "local",
+        name: "This computer (local sync)",
+        endpoint: "http://127.0.0.1:5500",
+        environmentId: "local-env",
+      },
+    ] as RemoteMachine[],
+    projectId: "brand",
+    projects: [{ id: "brand", name: "Demo project", cwd: "/work/brand" }],
+  });
+  const header = element.querySelector("[data-header]");
+  expect(header?.textContent).toContain("Demo project");
+  expect(header?.textContent).not.toContain("This computer");
+});
+
 it("rejects a remote main-workspace folder as the local Host's all-projects fallback", async () => {
   const open = vi.fn(async (_scope: { cwd: string }) => "social-session");
   render(
@@ -291,7 +310,7 @@ it("warns when the Host is offline and offers a retry", () => {
   render({ shell: { hostOnline: false, unreachable: false, aiStopped: false }, loaded: true });
   expect(element.textContent).toContain("Scheduling is offline");
   expect(element.textContent).not.toContain("AI active");
-  expect(buttonWithText("Host offline")?.getAttribute("aria-disabled")).toBe("true");
+  expect(buttonWithText("bycoda offline")?.getAttribute("aria-disabled")).toBe("true");
   act(() => buttonWithText("Try again")?.click());
   expect(retry).toHaveBeenCalledTimes(1);
 });
@@ -302,8 +321,12 @@ it("does not show the offline warning before the first snapshot is read", () => 
 });
 
 it("shows the connection error with a retry when no Host is available", () => {
-  render({ machineId: "", client: null, problem: "Connect a bycoda Host for Social Media." });
-  expect(element.textContent).toContain("Connect a bycoda Host for Social Media.");
+  render({
+    machineId: "",
+    client: null,
+    problem: "Connect a computer running bycoda for Social Media.",
+  });
+  expect(element.textContent).toContain("Connect a computer running bycoda for Social Media.");
   act(() => buttonWithText("Try again")?.click());
   expect(retry).toHaveBeenCalledTimes(1);
 });
@@ -312,7 +335,7 @@ it("blocks the AI status and says why when no Host client exists", () => {
   render({ machineId: "", client: null });
   const status = buttonWithText("AI active");
   expect(status?.getAttribute("aria-disabled")).toBe("true");
-  expect(status?.getAttribute("aria-description")).toBe("Connect a bycoda Host first.");
+  expect(status?.getAttribute("aria-description")).toBe("Connect a computer running bycoda first.");
 });
 
 it("hands the app header the rail state and the close action", () => {

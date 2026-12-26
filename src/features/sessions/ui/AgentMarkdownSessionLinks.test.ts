@@ -232,7 +232,8 @@ describe("local references in the actual Markdown pipeline", () => {
       host.querySelector<HTMLButtonElement>('[aria-label="Session details"]')!.click(),
     );
     const dialog = document.querySelector('[role="dialog"][aria-label="Session details"]')!;
-    expect(dialog.textContent).toContain("Subagent · Running");
+    expect(dialog.textContent).toContain("Subagent");
+    expect(dialog.textContent).toContain("Running");
     const buttons = [...dialog.querySelectorAll("button")];
     expect(buttons.map((button) => button.textContent)).toEqual(["Open"]);
     await act(async () => buttons[0].click());

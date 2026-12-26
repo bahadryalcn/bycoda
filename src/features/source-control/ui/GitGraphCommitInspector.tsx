@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Code } from "../../../shared/ui/Code";
 import { DiffStat } from "../../../shared/ui/DiffStat";
@@ -142,13 +143,15 @@ export function GitGraphCommitInspector({
         <Heading size="item" className="break-words">
           {commit.subject}
         </Heading>
-        <Text as="p" size="caption" tone="secondary" className="mt-1">
-          {commit.author} ·{" "}
-          {format.formatDate(commit.timestamp * 1000, {
-            dateStyle: "medium",
-            timeStyle: "short",
-          })}
-        </Text>
+        <MetaLine
+          items={[
+            commit.author,
+            format.formatDate(commit.timestamp * 1000, {
+              dateStyle: "medium",
+              timeStyle: "short",
+            }),
+          ]}
+        />
         <Text as="p" size="caption" tone="secondary" className="flex gap-2 tabular-nums">
           <span>{files.data ? fileCountLabel(files.data.length, format) : "…"}</span>
           <DiffStat additions={totals.additions} deletions={totals.deletions} showZero />

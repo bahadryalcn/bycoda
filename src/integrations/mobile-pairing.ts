@@ -4,6 +4,8 @@ import { isLanKey, isPrivateRouteAddress } from "./mobile-lan";
 /** Shared, credential-free contract for the desktop-to-phone pairing QR. */
 export const MOBILE_PAIRING_VERSION = 1 as const;
 export const MOBILE_PAIRING_TTL_MS = 120_000;
+/** A link the owner sends to another computer: still one use, but it survives a chat message. */
+export const DESKTOP_SHARE_TTL_MS = 60 * 60_000;
 export const MOBILE_PAIRING_MAX_BYTES = 4_096;
 export const MOBILE_PAIRING_MAX_ROUTES = 4;
 

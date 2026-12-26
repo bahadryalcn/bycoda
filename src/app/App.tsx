@@ -2845,14 +2845,14 @@ function Workspace({
   const onSessionMachineChange = useSessionMachineActions({
     sessionsRef,
     onCwdChange,
-    chooseProject: async (environmentId, cwd) => {
+    chooseProject: async (environmentId, cwd, sessionId) => {
       // The same repository already on that machine needs no folder picker.
       const copy = linkedProjectOnMachine(savedProjectLinks(loadRecents()), cwd, environmentId);
       if (copy) return copy;
-      if (!environmentId) return pickProjectOnMachine({ kind: "local" }, cwd);
+      if (!environmentId) return pickProjectOnMachine({ kind: "local" }, cwd, sessionId);
       const machine = await remoteMachineFor(environmentId);
       if (!machine) throw new Error("The selected machine is unavailable");
-      return pickProjectOnMachine({ kind: "remote", machineId: machine.id }, cwd);
+      return pickProjectOnMachine({ kind: "remote", machineId: machine.id }, cwd, sessionId);
     },
   });
   const { sessionPaneProps } = useSessionPaneProps({
@@ -3437,6 +3437,7 @@ function Workspace({
                       onSearchConversations={onSearchConversations}
                       onOpenInbox={sidebarActions.onOpenInbox}
                       onOpenInboxItem={sidebarActions.onOpenInboxItem}
+                      onRepairChecks={onRepairChecks}
                       onOpenServers={onOpenServers}
                       serversActive={serversViewOpen}
                       onOpenNotes={sidebarActions.onOpenNotes}

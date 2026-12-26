@@ -8,7 +8,7 @@ import { Button } from "../../../../shared/ui/Button";
 import { Heading } from "../../../../shared/ui/Heading";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { SegmentedControl } from "../../../../shared/ui/SegmentedControl";
-import { surfaceAttributes, Surface } from "../../../../shared/ui/Surface";
+import { Surface } from "../../../../shared/ui/Surface";
 import type { AiReport } from "../../model/socialActions";
 import type { ReportState } from "./useCommandScreen";
 
@@ -84,12 +84,7 @@ export function ReportPanel({ report, busy, disabled, onLoad }: ReportPanelProps
         </div>
       </header>
       {data ? (
-        <div
-          {...surfaceAttributes(
-            { frame: "pane", edge: "block-start" },
-            "command-frame-body command-report-body",
-          )}
-        >
+        <div className="command-frame-body command-report-body">
           {report?.period !== period ? (
             <SectionLabel as="h4">
               {report?.period === "week" ? t("Weekly") : t("Daily")}

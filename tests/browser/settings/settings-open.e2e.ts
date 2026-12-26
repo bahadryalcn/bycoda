@@ -201,7 +201,9 @@ test("settings expose advanced controls without opening a menu", async ({ page }
       await form.getByRole("button", { name: "Add device", exact: true }).click();
       const addDialog = page.getByRole("dialog", { name: "Add device", exact: true });
       await addDialog.getByText("Advanced", { exact: true }).click();
-      await expect(addDialog.getByRole("textbox", { name: "Host URL", exact: true })).toBeVisible();
+      await expect(
+        addDialog.getByRole("textbox", { name: "bycoda URL", exact: true }),
+      ).toBeVisible();
       await expect(addDialog.getByLabel("Device token", { exact: true })).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(addDialog).toHaveCount(0);

@@ -164,7 +164,7 @@ function LargeTextFileView({ path, onRetry }: { path: string; onRetry: () => voi
         )}
       >
         <Text size="inherit" tone="inherit" truncate className="min-w-0 flex-1">
-          {t("Read-only preview, too large to edit · {p0}–{p1} of {p2}", {
+          {t("Read-only preview, too large to edit ({p0}–{p1} of {p2})", {
             p0: formatBytes(page.offset),
             p1: formatBytes(page.end),
             p2: formatBytes(page.size),

@@ -1636,9 +1636,10 @@ function handleStreamEvent(live: Live, rec: Record<string, unknown>): void {
 }
 
 function reportAssistantContext(live: Live, rec: Record<string, unknown>): void {
+  const model = stringField(asRecord(rec.message), "model");
+  if (model) live.onEvent({ type: "turn.model", model });
   const used = contextUsedFromAssistant(rec);
   if (used === undefined) return;
-  const model = stringField(asRecord(rec.message), "model");
   live.contextModel = model;
   const capacity = live.contextCapacity;
   live.onEvent({

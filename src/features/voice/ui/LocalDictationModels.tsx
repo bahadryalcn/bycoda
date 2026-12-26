@@ -324,7 +324,7 @@ export function LocalDictationModels({
                     : "",
                 ]
                   .filter(Boolean)
-                  .join(" · ")}
+                  .join(", ")}
                 cancelState={cancelState}
                 onDownload={() => void action("download", model)}
                 onTest={() => void action("test", model)}

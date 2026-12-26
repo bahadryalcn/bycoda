@@ -172,7 +172,7 @@ const providerTab = (label: string) =>
     ...panel()!.querySelectorAll<HTMLButtonElement>(
       '[role="tablist"][aria-label="Providers"] [role="tab"]',
     ),
-  ].find((tab) => tab.getAttribute("aria-label")?.split(" · ")[0] === label)!;
+  ].find((tab) => tab.getAttribute("aria-label")?.split(", ")[0] === label)!;
 
 /** A setting block, switching to the column tab that holds it when needed. */
 async function settingBlock(id: string) {
@@ -590,7 +590,7 @@ describe("model panel", () => {
       container.querySelector<HTMLInputElement>('input[aria-label="Search models"]')!,
       "OpenAI",
     );
-    expect(groups()).toEqual(["OpenCode · OpenAI"]);
+    expect(groups()).toEqual(["OpenCode, OpenAI"]);
     expect(listbox().querySelectorAll('[role="option"]')).toHaveLength(2);
   });
 
@@ -734,7 +734,7 @@ describe("model panel settings column", () => {
       options: [
         { value: "auto", label: "Automatic" },
         { value: "", label: "Off" },
-        { value: choice, label: "Codex · One" },
+        { value: choice, label: "Codex, One" },
       ],
     };
     function ControlledColumn() {
@@ -777,7 +777,7 @@ describe("model panel settings column", () => {
     expect(picker()).toBeNull();
     expect(document.activeElement).toBe(radio("Custom"));
     const remove = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Remove Codex · One"]',
+      'button[aria-label="Remove Codex, One"]',
     )!;
     expect(remove.disabled).toBe(false);
     await act(async () => remove.focus());
@@ -1571,7 +1571,7 @@ describe("model panel accounts", () => {
     ).toBe("Grok Alpha");
   });
 
-  it("shows Unavailable Host account with no checked radio when explicit default account is absent", async () => {
+  it("shows Unavailable computer account with no checked radio when explicit default account is absent", async () => {
     seedClaude();
     const hostSource: ModelSource = {
       ...LOCAL_MODEL_SOURCE,
@@ -1599,9 +1599,9 @@ describe("model panel accounts", () => {
         ),
       ),
     );
-    expect(trigger().getAttribute("aria-label")).toContain("Account: Unavailable Host account");
+    expect(trigger().getAttribute("aria-label")).toContain("Account: Unavailable computer account");
     await openPanel();
-    expect(accountMenu()!.getAttribute("aria-label")).toBe("Account: Unavailable Host account");
+    expect(accountMenu()!.getAttribute("aria-label")).toBe("Account: Unavailable computer account");
     await click(accountMenu()!);
     expect(accountRows().filter((row) => row.getAttribute("aria-checked") === "true")).toHaveLength(
       0,

@@ -17,6 +17,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -24,7 +25,6 @@ import {
 } from "react";
 import { openExternal } from "../../../platform/tauri/openExternal";
 import { t, useLocale } from "../../../shared/i18n";
-import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { ExternalLink, MoreHorizontal, Plus, RefreshCw } from "../../../shared/ui/icons";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { supportsHarnessLogin } from "../../../integrations/harness/core/authSupport";
@@ -80,12 +80,18 @@ const SETUP_COMMANDS: Partial<Record<HarnessId, string>> = {
   antigravity: "agy",
 };
 
+export type AgentView = "add" | "custom" | { setup: HarnessId } | null;
+
 export function OnboardingAgents({
+  view,
+  onViewChange,
   onSignIn,
   signedIn,
   providers,
   onAddProviders,
 }: {
+  view: AgentView;
+  onViewChange: (view: AgentView) => void;
   onSignIn: (harness: HarnessId) => void;
   signedIn: ReadonlySet<string>;
   providers: HarnessId[];
@@ -102,10 +108,19 @@ export function OnboardingAgents({
     getPickerVisibilitySnapshot,
     getPickerVisibilitySnapshot,
   );
-  const [custom, setCustom] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const [visitedCustom, setVisitedCustom] = useState(false);
+  const [visitedAdd, setVisitedAdd] = useState(false);
+  const back = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const setup = view && typeof view === "object" ? view.setup : null;
+  function openView(next: NonNullable<AgentView>, button: HTMLButtonElement) {
+    opener.current = button;
+    if (next === "add") setVisitedAdd(true);
+    if (next === "custom") setVisitedCustom(true);
+    onViewChange(next);
+  }
   const [candidate, setCandidate] = useState<HarnessId | "">("");
-  const [setup, setSetup] = useState<HarnessId | null>(null);
   const [auth, setAuth] = useState<Partial<Record<HarnessId, HarnessAuthStatus>>>({});
   const [checking, setChecking] = useState(true);
   // False until the first scan settles; after that, refreshes keep buttons in place.
@@ -177,8 +192,20 @@ export function OnboardingAgents({
       Boolean(loadProviderBinaryPath(provider)),
   );
   const missing = HARNESSES.filter((provider) => !listed.includes(provider));
+  const previousView = useRef(view);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Restore focus when the parent Modal handles Escape or the view changes.
+  useLayoutEffect(() => {
+    if (view) back.current?.focus();
+    else if (previousView.current) {
+      opener.current?.focus();
+      if (document.activeElement !== opener.current) list.current?.focus();
+      if (previousView.current === "custom") refresh();
+    }
+    previousView.current = view;
+  }, [view, refresh]);
   const closeAdd = () => {
-    setAdding(false);
+    onViewChange(null);
+    setVisitedAdd(false);
     setCandidate("");
   };
   const added = (provider: HarnessId) => {
@@ -190,256 +217,263 @@ export function OnboardingAgents({
 
   return (
     <>
-      <div className="onboarding-provider-heading">
-        <div className="onboarding-heading">
-          <Heading size="page" level={3}>
+      <div
+        ref={list}
+        tabIndex={-1}
+        hidden={!!view}
+        className={view ? undefined : "flex min-h-0 flex-1 flex-col"}
+        aria-label={t("Agents")}
+        role="group"
+      >
+        <div className="onboarding-provider-heading">
+          <Heading size="page" level={3} className="sr-only">
             {t("Agents")}
           </Heading>
-          <InfoTooltip label={t("Agents")}>
-            {t("Use the providers found on this computer, or add one from another location.")}
-          </InfoTooltip>
+          <Button
+            iconOnly
+            label={t("Refresh agent status")}
+            variant="ghost"
+            disabled={checking}
+            loading={checking && probed && listed.length > 0}
+            onClick={refresh}
+          >
+            <RefreshCw className="icon-md" />
+          </Button>
         </div>
-        <Button
-          iconOnly
-          label={t("Refresh agent status")}
-          variant="ghost"
-          disabled={checking}
-          loading={checking && probed && listed.length > 0}
-          onClick={refresh}
-        >
-          <RefreshCw className="icon-md" />
-        </Button>
-      </div>
-      <div className="onboarding-scroll">
-        {checking && listed.length === 0 ? <OnboardingAgentsSkeleton /> : null}
-        {!checking && probed && listed.length === 0 ? (
-          <div className="onboarding-provider-empty">
-            <EmptyState size="inline" kind="empty" description={t("No providers found")} />
-          </div>
-        ) : null}
-        <div
-          {...surfaceAttributes(
-            { frame: "pane", edge: "block", dividers: "pane" },
-            "onboarding-agent-list",
-          )}
-        >
-          {listed.map((provider) => {
-            const available = isHarnessAvailable(provider);
-            const visible = isPickerProviderVisible(provider);
-            const accountId = supportsProviderAccounts(provider)
-              ? defaultProviderAccountId(provider)
-              : "default";
-            const connected =
-              signedIn.has(`${provider}:${accountId}`) || auth[provider] === "signedIn";
-            const restartRequired = providerBinaryPathChangePending(provider);
-            const title = HARNESS_TITLE[provider];
-            const guide = INSTALL_GUIDES[provider];
-            let busy = reading.has(provider);
-            const canSignIn = available && supportsHarnessLogin(provider) && !connected;
-            let status: string | undefined;
-            if (!probed) {
-              busy = true;
-              status = t("Checking…");
-            } else if (restartRequired) {
-              status = t("CLI path saved · restart required");
-            } else if (provider === "acp") {
-              status = available ? t("ACP agents configured") : undefined;
-            } else if (connected) {
-              status = t("Signed in");
-            } else if (available && auth[provider] === undefined) {
-              busy = true;
-              status = t("Checking…");
-            } else if (available && auth[provider] === "signedOut") {
-              status = canSignIn ? undefined : t("Not signed in");
-            } else if (available) {
-              status = t("Sign-in not checked");
-            }
-            // One primary action per row, in a fixed column. CLI path and account live in the overflow.
-            let primary: ReactNode = null;
-            let cliSetupIsPrimary = false;
-            if (provider === "acp") {
-              primary = (
-                <Button onClick={() => setCustom(true)} variant="secondary" type="button">
-                  {t("Configure")}
-                </Button>
-              );
-            } else if (probed && !available && guide) {
-              primary = (
-                <Button
-                  onClick={() =>
-                    void openExternal(guide).catch((reason) => {
-                      if (alive.current) setError({ kind: "guide", detail: errorText(reason) });
-                    })
-                  }
-                  variant="secondary"
-                  type="button"
-                >
-                  {t("Install guide")}
-                  <ExternalLink aria-hidden className="icon-sm" />
-                </Button>
-              );
-            } else if (probed && !available) {
-              cliSetupIsPrimary = true;
-              primary = (
-                <ProviderBinaryControl
-                  key={provider}
-                  provider={provider}
-                  missing
-                  showLabel
-                  onPathSaved={refresh}
-                />
-              );
-            } else if (probed && canSignIn) {
-              primary = (
-                <Button
-                  aria-label={t("Sign in to {p0}", { p0: title })}
-                  disabled={restartRequired}
-                  disabledReason={
-                    restartRequired ? t("CLI path saved · restart required") : undefined
-                  }
-                  onClick={() => onSignIn(provider)}
-                  variant="secondary"
-                  type="button"
-                >
-                  {t("Sign in")}
-                </Button>
-              );
-            } else if (SETUP_COMMANDS[provider]) {
-              primary = (
-                <Button onClick={() => setSetup(provider)} variant="secondary" type="button">
-                  {t("Configure")}
-                </Button>
-              );
-            }
-            const hasMore =
-              (provider !== "acp" && !cliSetupIsPrimary) ||
-              supportsProviderAccounts(provider) ||
-              available;
-            return (
-              <div className="onboarding-agent" key={provider}>
-                <div className="onboarding-agent-identity">
-                  <HarnessIcon harness={provider} size="header" />
-                  <div>
-                    <Text
-                      as="strong"
-                      size="secondary"
-                      tone="inherit"
-                      weight="medium"
-                      leading="inherit"
-                    >
-                      {title}
-                    </Text>
-                    {status ? (
-                      <Text
-                        as="small"
-                        size="caption"
-                        tone="secondary"
-                        leading="normal"
-                        className="onboarding-agent-status"
-                      >
-                        {busy ? <Spinner size="xs" /> : null}
-                        <Text as="span" size="inherit" tone="inherit" wrap="anywhere">
-                          {status}
-                        </Text>
-                      </Text>
-                    ) : null}
-                  </div>
-                </div>
-                <div className="onboarding-agent-controls">
-                  <span className="onboarding-agent-primary">{primary}</span>
-                  <span className="onboarding-agent-visibility">
-                    <Switch
-                      aria-label={t("Use {p0}", { p0: title })}
-                      checked={visible}
-                      onCheckedChange={(next) => savePickerProviderVisible(provider, next)}
-                    />
-                  </span>
-                  <span className="onboarding-agent-more">
-                    {hasMore ? (
-                      <AgentMore label={t("More options for {p0}", { p0: title })}>
-                        {provider !== "acp" && !cliSetupIsPrimary ? (
-                          <ProviderBinaryControl
-                            key={provider}
-                            provider={provider}
-                            showLabel
-                            onPathSaved={refresh}
-                          />
-                        ) : null}
-                        {supportsProviderAccounts(provider) ? (
-                          <TerminalProfileDiscovery
-                            key={provider}
-                            provider={provider}
-                            disabled={checking}
-                            autoDiscover
-                            onConnected={(account) =>
-                              setDefaultProviderAccount(account.provider, account.id)
-                            }
-                          />
-                        ) : null}
-                      </AgentMore>
-                    ) : null}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        {/* One live region for the whole list; rows only show their own visual status. */}
-        <LiveText className="sr-only" text={checking ? t("Scanning this computer…") : ""} />
-        {missing.length > 0 ? (
-          <div className="onboarding-provider-footer">
-            <Button
-              disabled={checking}
-              onClick={() => setAdding(true)}
-              variant="secondary"
-              type="button"
-            >
-              <Plus className="icon-md" />
-              {t("Add provider")}
-            </Button>
-            <InfoTooltip label={t("About existing accounts")}>
-              {t("Existing CLI accounts are reused. Choose another account from its profile menu.")}
-            </InfoTooltip>
-          </div>
-        ) : null}
-        {error ? (
-          <ErrorNotice
-            variant="banner"
-            title={
-              error.kind === "guide"
-                ? t("Could not open the install guide.")
-                : t("Could not read the provider status.")
-            }
-            detail={error.detail}
-          />
-        ) : null}
-      </div>
-      {adding ? (
-        <Modal
-          title={t("Add provider")}
-          size="sm"
-          onClose={closeAdd}
-          footer={
-            !candidate || candidate === "acp" ? (
-              <ModalActions>
-                <Button variant="ghost" type="button" onClick={closeAdd}>
-                  {t("Cancel")}
-                </Button>
-                {candidate === "acp" ? (
+        <div className="onboarding-scroll">
+          {checking && listed.length === 0 ? <OnboardingAgentsSkeleton /> : null}
+          {!checking && probed && listed.length === 0 ? (
+            <div className="onboarding-provider-empty">
+              <EmptyState size="inline" kind="empty" description={t("No providers found")} />
+            </div>
+          ) : null}
+          <div
+            {...surfaceAttributes(
+              { frame: "pane", edge: "block", dividers: "pane" },
+              "onboarding-agent-list",
+            )}
+          >
+            {listed.map((provider) => {
+              const available = isHarnessAvailable(provider);
+              const visible = isPickerProviderVisible(provider);
+              const accountId = supportsProviderAccounts(provider)
+                ? defaultProviderAccountId(provider)
+                : "default";
+              const connected =
+                signedIn.has(`${provider}:${accountId}`) || auth[provider] === "signedIn";
+              const restartRequired = providerBinaryPathChangePending(provider);
+              const title = HARNESS_TITLE[provider];
+              const guide = INSTALL_GUIDES[provider];
+              let busy = reading.has(provider);
+              const canSignIn = available && supportsHarnessLogin(provider) && !connected;
+              let status: string | undefined;
+              if (!probed) {
+                busy = true;
+                status = t("Checking…");
+              } else if (restartRequired) {
+                status = t("CLI path saved. Restart required.");
+              } else if (provider === "acp") {
+                status = available ? t("ACP agents configured") : undefined;
+              } else if (connected) {
+                status = t("Signed in");
+              } else if (available && auth[provider] === undefined) {
+                busy = true;
+                status = t("Checking…");
+              } else if (available && auth[provider] === "signedOut") {
+                status = canSignIn ? undefined : t("Not signed in");
+              } else if (available) {
+                status = t("Sign-in not checked");
+              }
+              // One primary action per row, in a fixed column. CLI path and account live in the overflow.
+              let primary: ReactNode = null;
+              let cliSetupIsPrimary = false;
+              if (provider === "acp") {
+                primary = (
                   <Button
-                    variant="primary"
+                    onClick={(event) => openView("custom", event.currentTarget)}
+                    variant="secondary"
                     type="button"
-                    onClick={() => {
-                      added("acp");
-                      setCustom(true);
-                    }}
                   >
                     {t("Configure")}
                   </Button>
-                ) : null}
-              </ModalActions>
-            ) : undefined
+                );
+              } else if (probed && !available && guide) {
+                primary = (
+                  <Button
+                    onClick={() =>
+                      void openExternal(guide).catch((reason) => {
+                        if (alive.current) setError({ kind: "guide", detail: errorText(reason) });
+                      })
+                    }
+                    variant="secondary"
+                    type="button"
+                  >
+                    {t("Install guide")}
+                    <ExternalLink aria-hidden className="icon-sm" />
+                  </Button>
+                );
+              } else if (probed && !available) {
+                cliSetupIsPrimary = true;
+                primary = (
+                  <ProviderBinaryControl
+                    key={provider}
+                    provider={provider}
+                    missing
+                    showLabel
+                    onPathSaved={refresh}
+                  />
+                );
+              } else if (probed && canSignIn) {
+                primary = (
+                  <Button
+                    aria-label={t("Sign in to {p0}", { p0: title })}
+                    disabled={restartRequired}
+                    disabledReason={
+                      restartRequired ? t("CLI path saved. Restart required.") : undefined
+                    }
+                    onClick={() => onSignIn(provider)}
+                    variant="secondary"
+                    type="button"
+                  >
+                    {t("Sign in")}
+                  </Button>
+                );
+              } else if (SETUP_COMMANDS[provider]) {
+                primary = (
+                  <Button
+                    onClick={(event) => openView({ setup: provider }, event.currentTarget)}
+                    variant="secondary"
+                    type="button"
+                  >
+                    {t("Configure")}
+                  </Button>
+                );
+              }
+              const hasMore =
+                (provider !== "acp" && !cliSetupIsPrimary) ||
+                supportsProviderAccounts(provider) ||
+                available;
+              return (
+                <div className="onboarding-agent" key={provider}>
+                  <div className="onboarding-agent-identity">
+                    <HarnessIcon harness={provider} size="header" />
+                    <div>
+                      <Text
+                        as="strong"
+                        size="secondary"
+                        tone="inherit"
+                        weight="medium"
+                        leading="inherit"
+                      >
+                        {title}
+                      </Text>
+                      {status ? (
+                        <Text
+                          as="small"
+                          size="caption"
+                          tone="secondary"
+                          leading="normal"
+                          className="onboarding-agent-status"
+                        >
+                          {busy ? <Spinner size="xs" /> : null}
+                          <Text as="span" size="inherit" tone="inherit" wrap="anywhere">
+                            {status}
+                          </Text>
+                        </Text>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="onboarding-agent-controls">
+                    <span className="onboarding-agent-primary">{primary}</span>
+                    <span className="onboarding-agent-visibility">
+                      <Switch
+                        aria-label={t("Use {p0}", { p0: title })}
+                        checked={visible}
+                        onCheckedChange={(next) => savePickerProviderVisible(provider, next)}
+                      />
+                    </span>
+                    <span className="onboarding-agent-more">
+                      {hasMore ? (
+                        <AgentMore label={t("More options for {p0}", { p0: title })}>
+                          {provider !== "acp" && !cliSetupIsPrimary ? (
+                            <ProviderBinaryControl
+                              key={provider}
+                              provider={provider}
+                              showLabel
+                              onPathSaved={refresh}
+                            />
+                          ) : null}
+                          {supportsProviderAccounts(provider) ? (
+                            <TerminalProfileDiscovery
+                              key={provider}
+                              provider={provider}
+                              disabled={checking}
+                              autoDiscover
+                              onConnected={(account) =>
+                                setDefaultProviderAccount(account.provider, account.id)
+                              }
+                            />
+                          ) : null}
+                        </AgentMore>
+                      ) : null}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {/* One live region for the whole list; rows only show their own visual status. */}
+          <LiveText className="sr-only" text={checking ? t("Scanning this computer…") : ""} />
+          {missing.length > 0 ? (
+            <div className="onboarding-provider-footer">
+              <Button
+                disabled={checking}
+                onClick={(event) => openView("add", event.currentTarget)}
+                variant="secondary"
+                type="button"
+              >
+                <Plus className="icon-md" />
+                {t("Add provider")}
+              </Button>
+              <InfoTooltip label={t("About existing accounts")}>
+                {t(
+                  "Existing CLI accounts are reused. Choose another account from its profile menu.",
+                )}
+              </InfoTooltip>
+            </div>
+          ) : null}
+        </div>
+      </div>
+      {error ? (
+        <ErrorNotice
+          variant="banner"
+          title={
+            error.kind === "guide"
+              ? t("Could not open the install guide.")
+              : t("Could not read the provider status.")
           }
+          detail={error.detail}
+        />
+      ) : null}
+      {view ? (
+        <div className="onboarding-heading">
+          <Button ref={back} variant="ghost" onClick={() => onViewChange(null)}>
+            {t("Back")}
+          </Button>
+          <Heading size="section" level={3}>
+            {setup
+              ? t("Set up {p0}", { p0: HARNESS_TITLE[setup] })
+              : view === "add"
+                ? t("Add provider")
+                : t("ACP Agent")}
+          </Heading>
+        </div>
+      ) : null}
+      {visitedAdd ? (
+        <section
+          hidden={view !== "add"}
+          aria-label={t("Add provider")}
+          className="onboarding-scroll"
         >
           <div className="onboarding-provider-add">
             <div className="onboarding-provider-select">
@@ -488,21 +522,23 @@ export function OnboardingAgents({
               </Text>
             )}
           </div>
-        </Modal>
+          {candidate === "acp" ? (
+            <Button
+              variant="primary"
+              type="button"
+              onClick={() => {
+                added("acp");
+                setVisitedCustom(true);
+                onViewChange("custom");
+              }}
+            >
+              {t("Configure")}
+            </Button>
+          ) : null}
+        </section>
       ) : null}
       {setup ? (
-        <Modal
-          title={t("Set up {p0}", { p0: HARNESS_TITLE[setup] })}
-          size="sm"
-          onClose={() => setSetup(null)}
-          footer={
-            <ModalActions>
-              <Button variant="primary" type="button" onClick={() => setSetup(null)}>
-                {t("Done")}
-              </Button>
-            </ModalActions>
-          }
-        >
+        <div className="onboarding-scroll">
           <div className="flex flex-col gap-3">
             <Text as="p" size="body" tone="secondary" leading="normal">
               {t(
@@ -516,21 +552,14 @@ export function OnboardingAgents({
               )}
             </Text>
           </div>
-        </Modal>
+        </div>
       ) : null}
-      {custom ? (
-        <Modal
-          title={t("ACP Agent")}
-          size="lg"
-          onClose={() => {
-            setCustom(false);
-            refresh();
-          }}
-        >
+      {visitedCustom ? (
+        <div className="onboarding-scroll" hidden={view !== "custom"}>
           <Suspense fallback={<SurfaceLoading />}>
             <GenericAcpSettings />
           </Suspense>
-        </Modal>
+        </div>
       ) : null}
     </>
   );

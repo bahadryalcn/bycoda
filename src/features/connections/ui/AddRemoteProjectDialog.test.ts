@@ -86,7 +86,7 @@ it.each(["online", "recovered"])(
       document.querySelector('[data-remote-data-state="error"][aria-busy="true"]'),
     ).not.toBeNull();
     const input = document.body.querySelector<HTMLInputElement>(
-      'input[aria-label="Folder path on the machine"]',
+      'input[aria-label="Folder path on the computer"]',
     )!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
@@ -178,7 +178,7 @@ it("browses a machine's folders and adds the chosen one as a project", async () 
   await act(async () => button("code").click());
   await act(async () => button("app").click());
   const path = document.body.querySelector<HTMLInputElement>(
-    'input[aria-label="Folder path on the machine"]',
+    'input[aria-label="Folder path on the computer"]',
   )!;
   expect(path.value).toBe("/home/me/code/app");
   expect(path.getAttribute("spellcheck")).toBe("false");
@@ -219,7 +219,7 @@ it("creates a new folder on the remote machine and updates the path to open", as
   });
   await act(async () => button("Create").click());
   expect(
-    document.body.querySelector<HTMLInputElement>('input[aria-label="Folder path on the machine"]')
+    document.body.querySelector<HTMLInputElement>('input[aria-label="Folder path on the computer"]')
       ?.value,
   ).toBe("/home/me/Yeni proje");
 });
@@ -228,7 +228,7 @@ it("points to Settings when no machine is connected", async () => {
   machines = [];
   await render();
   expect(document.body.textContent).toContain("No computers are connected yet");
-  expect(button("Add a machine")).toBeTruthy();
+  expect(button("Add a computer")).toBeTruthy();
 });
 
 it("retains the old folder during failed navigation and retries the requested folder before allowing Open", async () => {
@@ -265,7 +265,7 @@ it("retains the old folder during failed navigation and retries the requested fo
     (document.querySelector('button[aria-label^="Retry loading"]') as HTMLButtonElement).click(),
   );
   expect(
-    document.body.querySelector<HTMLInputElement>('input[aria-label="Folder path on the machine"]')
+    document.body.querySelector<HTMLInputElement>('input[aria-label="Folder path on the computer"]')
       ?.value,
   ).toBe("/home/me/code");
   expect((button("Open") as HTMLButtonElement).disabled).toBe(false);
@@ -405,7 +405,7 @@ it("browses only the requested machine and offers no machine switch", async () =
 
 it("does not fall back to another machine when the requested one is not connected", async () => {
   await renderFor("gone");
-  expect(document.body.textContent).toContain("That machine is not available");
+  expect(document.body.textContent).toContain("That computer is not available");
   expect(
     vi
       .mocked(invoke)

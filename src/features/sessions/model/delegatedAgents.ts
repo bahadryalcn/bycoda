@@ -390,9 +390,10 @@ export function delegatedAgentBlock(
       ? latest.startedAt + latest.durationMs
       : undefined;
   const outcome = delegatedStatus(child);
-  // Runs started before the task title was kept are named "Subagent · <model>";
+  // Older runs used a middle dot before the model, newer runs use a comma.
   // recover their task line from the brief instead of repeating the model.
-  const named = child.title && !/^(?:Subagent|Advisor) · /.test(child.title) ? child.title : "";
+  const named =
+    child.title && !/^(?:Subagent|Advisor)(?: · |, )/.test(child.title) ? child.title : "";
   const task = first?.text.match(/\n(?:Task|Question):\n(.+)/)?.[1]?.trim();
   const member = crewMemberOf(child);
   // A member's run is named for the member; its @handle leads the state line.

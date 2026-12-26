@@ -49,7 +49,7 @@ export function WebSearchState({
     : answering.length === 0
       ? status.order
           .map((provider) => `${NAMES[provider]}: ${reason(status.issues?.[provider])}`)
-          .join(" · ")
+          .join(", ")
       : answering.length > 1
         ? t("{p0} answers. {p1} takes over when it cannot.", {
             p0: NAMES[answering[0]],

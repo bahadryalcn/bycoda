@@ -295,9 +295,6 @@ export function AssistantView(props: AssistantViewProps) {
               >
                 <StatusDot tone={mode.tone} />
                 <span>{mode.label}</span>
-                <Text as="span" size="inherit" tone="muted" aria-hidden="true">
-                  ·
-                </Text>
                 <AssistantPresenceIndicator state={effectivePresence} />
               </Button>
             )}

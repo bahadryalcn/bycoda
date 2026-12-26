@@ -1,150 +1,87 @@
 import {
   useCallback,
   useContext,
-  useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent,
-  type RefObject,
 } from "react";
-import { observeResize } from "../../../shared/lib/observeResize";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { t, useLocale, useT } from "../../../shared/i18n/git";
-import { useFormat } from "../../../shared/i18n";
-import { Badge } from "../../../shared/ui/Badge";
-import { Button } from "../../../shared/ui/Button";
 import { ContextMenu } from "../../../shared/ui/ContextMenu";
-import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineMessage } from "../../../shared/ui/InlineError";
-import { Popover } from "../../../shared/ui/Popover";
-import { SectionLabel } from "../../../shared/ui/SectionLabel";
-import { LoadingText } from "../../../shared/ui/LoadingText";
-import { Text } from "../../../shared/ui/Text";
-import { Archive, Clock, GitGraph, GitPullRequest, RefreshCw } from "../../../shared/ui/icons";
-import { gitStashList, type GitHistoryCommit } from "../../../platform/tauri/fs";
+import { Archive, Clock, GitGraph, GitPullRequest } from "../../../shared/ui/icons";
+import { gitStashList, type GitDiffIndex, type GitHistoryCommit } from "../../../platform/tauri/fs";
 import { GIT_ACTIONS, useRemoteSupports } from "../../connections/public/remoteCapabilities";
-import { useDiffIndex } from "../hooks/useDiffIndex";
 import { useGitResource } from "../hooks/useGitResource";
 import { usePrStatus } from "../hooks/usePrStatus";
 import {
   saveGitPanelSection,
+  saveGitPanelSectionOpen,
   useGitPanelSections,
+  useGitPanelSectionsOpen,
   type GitPanelSection,
-  type SectionRepositoryChoice,
 } from "../model/panelSections";
-import { GitFeedback } from "./GitFeedback";
-import { GitHistoryGraph } from "./GitHistoryGraph";
+import {
+  GitHistoryGraph,
+  GraphResizeSash,
+  loadGraphPanelHeight,
+  saveGraphPanelHeight,
+} from "./GitHistoryGraph";
 import { GitPullRequestSection } from "./GitPullRequestSection";
 import { GitStashSection } from "./GitStashSection";
 import { openPullRequestLink, PullRequestOpenContext } from "./PullRequestOpenContext";
 
-type DockKey = GitPanelSection | null;
-
 /**
- * Compact 1-row bottom utility dock for Stashes, Pull request and Graph.
- * Clicking any control opens an upward Popover above the dock so the changed-files list
- * keeps 100% of the sidebar height without vertical jumping.
+ * Pull request, Graph and Stashes of the shown repository, open in place below the commit box.
+ * Each collapses to its heading and gives its space back to the changed files; a section with
+ * nothing to show (no open pull request, no stashes) is left out.
  */
 export function GitPanelSections({
   cwd,
+  index,
   enabled,
   hasChanges,
   selectedSha,
   onOpenCommit,
-  paneRef,
-  repositories,
-  pullRequestBranch,
-  hasRemote,
-  canCreatePr = false,
-  onCreatePr,
 }: {
   cwd: string;
+  index: Pick<GitDiffIndex, "branch" | "remote" | "upstream" | "ahead" | "aheadOfDefault">;
   enabled: boolean;
-  hasChanges?: boolean;
+  hasChanges: boolean;
   selectedSha?: string;
   onOpenCommit: (commit: GitHistoryCommit, pin?: boolean) => void;
-  paneRef: RefObject<HTMLDivElement | null>;
-  /** Legacy overview repository choice, retained for backwards compatibility. */
-  repositories?: SectionRepositoryChoice;
-  /** The checked-out branch; its open pull request (or empty PR state) shows in the dock. */
-  pullRequestBranch?: string;
-  /** Whether the repository has a remote configured for pull request lookups. */
-  hasRemote?: boolean;
-  /** Whether Create PR is currently eligible on this branch. */
-  canCreatePr?: boolean;
-  /** Opens/runs the Create PR action for the focused branch. */
-  onCreatePr?: () => void;
 }) {
   useLocale();
   const translate = useT();
-  const format = useFormat();
   const shown = useGitPanelSections();
-  const { index } = useDiffIndex(cwd, enabled && !!repositories, true, paneRef);
-  const [openDock, setOpenDock] = useState<DockKey>(null);
-  const [fullGraphOpen, setFullGraphOpen] = useState(false);
-  const [dockWidth, setDockWidth] = useState(0);
-
-  const dockRef = useRef<HTMLDivElement>(null);
+  const open = useGitPanelSectionsOpen();
+  const [graphHeight, setGraphHeight] = useState(loadGraphPanelHeight);
+  const sections = useRef<HTMLDivElement>(null);
 
   const stashSupported = useRemoteSupports(cwd, GIT_ACTIONS) === true;
   const stashActive = shown.stashes && enabled && !!cwd && cwd !== "~" && stashSupported;
   const readStashes = useCallback(() => gitStashList(cwd), [cwd]);
-  const { data: stashes } = useGitResource(cwd, `stashes:${cwd}`, stashActive, readStashes);
-  const stashCount = stashes?.length ?? 0;
+  const stashes = useGitResource(cwd, `stashes:${cwd}`, stashActive, readStashes);
+  const showStashes = stashActive && (!!stashes.data?.length || !!stashes.error);
 
-  const prBranch = pullRequestBranch ?? (repositories ? (index?.branch ?? undefined) : undefined);
-  const prHasRemote =
-    hasRemote ?? (repositories ? Boolean(index?.remote) : Boolean(pullRequestBranch));
-  const {
-    pr,
-    loading: prLoading,
-    unsupported: prUnsupported,
-    error: prError,
-    reload: reloadPr,
-  } = usePrStatus(
+  const readsPr = shown.pullRequest && !!index.remote;
+  const { pr, unsupported } = usePrStatus(
     cwd,
-    shown.pullRequest && prHasRemote ? prBranch : undefined,
-    shown.pullRequest && enabled && prHasRemote,
+    readsPr ? (index.branch ?? undefined) : undefined,
+    readsPr && enabled,
   );
   const openPullRequest = useContext(PullRequestOpenContext);
-
-  const hasOpenPr = pr?.state === "open" && Boolean(pr.url);
-  const showStashes = shown.stashes && stashSupported;
-  const showPr = shown.pullRequest;
-  const showGraph = shown.graph;
-  const showDock =
-    !(repositories && (!index || index.repository === false)) &&
-    (showStashes || showPr || showGraph);
-
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- subscribes to ResizeObserver on the dock container so upward popovers match the Changes panel width
-  useEffect(() => {
-    if (!showDock) return;
-    const element = dockRef.current;
-    if (!element) return;
-    const measure = (width: number) => {
-      const next = Math.round(width);
-      if (next > 0) setDockWidth((current) => (current === next ? current : next));
-    };
-    measure(element.offsetWidth || element.getBoundingClientRect().width);
-    return observeResize(element, (entry) =>
-      measure(entry.borderBoxSize?.[0]?.inlineSize ?? entry.contentRect.width),
-    );
-  }, [showDock]);
-
-  if (!showDock) return null;
-
-  const panelWidth = dockWidth > 12 ? dockWidth - 12 : dockWidth > 0 ? dockWidth : undefined;
-  const compact = dockWidth > 0 && dockWidth < 340;
-  const iconsOnly = compact && dockWidth < 230;
-  const prLabel = hasOpenPr && pr ? `${t("PR")} #${pr.number}` : t("Pull request");
-
-  const toggleDock = (key: GitPanelSection) => {
-    setOpenDock((current) => (current === key ? null : key));
-  };
+  const openPr = shown.pullRequest && pr?.state === "open" && pr.url ? pr : null;
 
   return (
-    <>
-      {showPr && prUnsupported && openDock !== "pullRequest" ? (
+    <div
+      ref={sections}
+      // The files keep the room they need first; what is left scrolls here.
+      className={`flex min-h-0 flex-col overflow-y-auto overscroll-none ${hasChanges ? "shrink" : "flex-1"}`}
+      data-git-panel-sections=""
+    >
+      {shown.pullRequest && unsupported ? (
         <div
           {...surfaceAttributes({ frame: "pane", edge: "top" }, "shrink-0")}
           data-git-pr-unsupported=""
@@ -154,271 +91,58 @@ export function GitPanelSections({
           </InlineMessage>
         </div>
       ) : null}
-      <div
-        ref={dockRef}
-        {...surfaceAttributes(
-          { frame: "pane", edge: "top" },
-          "flex shrink-0 items-center justify-between gap-1 px-1.5 py-2",
-        )}
-        data-git-panel-dock=""
-      >
-        {showStashes ? (
-          <Button
-            variant="item"
-            size="sm"
-            padding={{ inline: "sm" }}
-            motion="none"
-            type="button"
-            selected={openDock === "stashes"}
-            expanded={compact ? undefined : openDock === "stashes"}
-            aria-expanded={openDock === "stashes"}
-            aria-label={
-              stashCount ? `${t("Stashes")} ${format.formatNumber(stashCount)}` : t("Stashes")
-            }
-            tooltip={compact ? t("Stashes") : undefined}
-            opens="up"
-            aria-haspopup="dialog"
-            data-section="stashes"
-            startIcon={<Archive className="icon-sm shrink-0" strokeWidth={1.5} />}
-            className="min-w-0 flex-auto justify-center gap-1"
-            onClick={() => toggleDock("stashes")}
-          >
-            {!iconsOnly && (
-              <Text size="caption" truncate>
-                {t("Stashes")}
-              </Text>
-            )}
-            {stashCount > 0 ? (
-              <Badge size="xs" tone="neutral" appearance="subtle">
-                {format.formatNumber(stashCount)}
-              </Badge>
-            ) : null}
-          </Button>
-        ) : null}
-
-        {showPr ? (
-          <Button
-            variant="item"
-            size="sm"
-            padding={{ inline: "sm" }}
-            motion="none"
-            type="button"
-            selected={openDock === "pullRequest"}
-            expanded={compact ? undefined : openDock === "pullRequest"}
-            aria-expanded={openDock === "pullRequest"}
-            aria-label={prLabel}
-            tooltip={compact ? prLabel : undefined}
-            opens="up"
-            aria-haspopup="dialog"
-            data-section="pullRequest"
-            data-git-pull-request=""
-            startIcon={<GitPullRequest className="icon-sm shrink-0" strokeWidth={1.5} />}
-            className="min-w-0 flex-auto justify-center gap-1"
-            onClick={() => toggleDock("pullRequest")}
-          >
-            {(!iconsOnly || hasOpenPr) && (
-              <Text size="caption" truncate>
-                {compact ? (hasOpenPr && pr ? `#${pr.number}` : t("PR")) : prLabel}
-              </Text>
-            )}
-          </Button>
-        ) : null}
-
-        {showGraph ? (
-          <Button
-            variant="item"
-            size="sm"
-            padding={{ inline: "sm" }}
-            motion="none"
-            type="button"
-            selected={openDock === "graph"}
-            expanded={compact ? undefined : openDock === "graph"}
-            aria-expanded={openDock === "graph"}
-            aria-label={t("Graph")}
-            tooltip={compact ? t("Graph") : undefined}
-            opens="up"
-            aria-haspopup="dialog"
-            data-section="graph"
-            startIcon={<GitGraph className="icon-sm shrink-0" strokeWidth={1.5} />}
-            className="min-w-0 flex-auto justify-center gap-1"
-            onClick={() => toggleDock("graph")}
-          >
-            {!iconsOnly && (
-              <Text size="caption" truncate>
-                {t("Graph")}
-              </Text>
-            )}
-          </Button>
-        ) : null}
-      </div>
-
-      {openDock === "stashes" && showStashes ? (
-        <Popover
-          anchor={dockRef}
-          side="top"
-          align="center"
-          width={panelWidth}
-          minWidth={panelWidth == null ? 280 : undefined}
-          maxHeight={460}
-          kind="dialog"
-          aria-label={t("Stashes")}
-          onDismiss={() => setOpenDock(null)}
-          className="flex flex-col overflow-hidden"
-        >
-          <GitStashSection
-            key={cwd}
-            cwd={cwd}
-            enabled={enabled}
-            hasChanges={
-              hasChanges ?? (!!index && (index.files.length > 0 || !!index.conflicts?.length))
-            }
-            onOpenCommit={(commit, pin) => {
-              setOpenDock(null);
-              onOpenCommit(commit, pin);
-            }}
-            popover
-          />
-        </Popover>
+      {openPr ? (
+        <GitPullRequestSection
+          cwd={cwd}
+          pr={openPr}
+          onFocus={() => openPullRequestLink(cwd, openPr.url, openPullRequest)}
+        />
       ) : null}
-
-      {openDock === "pullRequest" && showPr ? (
-        <Popover
-          anchor={dockRef}
-          side="top"
-          align="center"
-          width={panelWidth}
-          minWidth={panelWidth == null ? 280 : undefined}
-          maxHeight={480}
-          kind="dialog"
-          aria-label={t("Pull request")}
-          onDismiss={() => setOpenDock(null)}
-          className="flex flex-col overflow-hidden"
-        >
-          {hasOpenPr && pr ? (
-            <GitPullRequestSection
-              cwd={cwd}
-              pr={pr}
-              popover
-              onFocus={() => {
-                setOpenDock(null);
-                openPullRequestLink(cwd, pr.url, openPullRequest);
-              }}
-            />
-          ) : (
-            <div className="flex min-h-0 flex-col pb-1" data-git-pull-request-empty="">
-              <SectionLabel
-                className="px-1.5"
-                actions={
-                  prHasRemote && prBranch && !prUnsupported && !prError && !prLoading ? (
-                    <Button
-                      iconOnly
-                      variant="ghost"
-                      size="sm"
-                      label={t("Refresh")}
-                      onClick={reloadPr}
-                    >
-                      <RefreshCw className="icon-sm" strokeWidth={1.5} />
-                    </Button>
-                  ) : undefined
-                }
-              >
-                <span className="inline-flex min-w-0 items-center gap-1.5">
-                  <GitPullRequest className="icon-sm shrink-0" strokeWidth={1.5} />
-                  <span>{t("Pull request")}</span>
-                  {prBranch ? (
-                    <Text size="caption" tone="secondary" truncate>
-                      {prBranch}
-                    </Text>
-                  ) : null}
-                </span>
-              </SectionLabel>
-              {prUnsupported ? (
-                <InlineMessage tone="neutral" inset="row" live="off">
-                  {translate("Update bycoda Host to see pull requests.")}
-                </InlineMessage>
-              ) : prLoading ? (
-                <LoadingText inset="row">{t("Checking pull request…")}</LoadingText>
-              ) : prError ? (
-                <GitFeedback
-                  title={t("Couldn’t check pull request")}
-                  detail={prError}
-                  onRetry={reloadPr}
-                />
-              ) : !prBranch ? (
-                <EmptyState
-                  size="inline"
-                  kind="empty"
-                  inset="row"
-                  description={t("Detached HEAD")}
-                />
-              ) : !prHasRemote ? (
-                <EmptyState size="inline" kind="empty" inset="row" description={t("No remote")} />
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                  <Text size="caption" tone="secondary">
-                    {t("No open pull request")}
-                  </Text>
-                  {canCreatePr && onCreatePr ? (
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      motion="none"
-                      type="button"
-                      startIcon={<GitPullRequest className="icon-sm" strokeWidth={1.5} />}
-                      onClick={() => {
-                        setOpenDock(null);
-                        onCreatePr();
-                      }}
-                    >
-                      {t("Create PR")}
-                    </Button>
-                  ) : null}
-                </div>
-              )}
-            </div>
+      {shown.graph ? (
+        <div
+          {...surfaceAttributes(
+            { frame: "pane", edge: "top" },
+            open.graph
+              ? `flex min-h-30 flex-col basis-(--git-graph-height) ${hasChanges ? "shrink" : "grow"}`
+              : "shrink-0",
           )}
-        </Popover>
-      ) : null}
-
-      {(openDock === "graph" || fullGraphOpen) && showGraph ? (
-        <Popover
-          anchor={dockRef}
-          side="top"
-          align="center"
-          width={panelWidth}
-          minWidth={panelWidth == null ? 280 : undefined}
-          maxHeight={520}
-          kind="dialog"
-          aria-label={t("Graph")}
-          onDismiss={() => {
-            if (!fullGraphOpen) setOpenDock(null);
-          }}
-          className="flex h-112 flex-col overflow-hidden"
+          style={{ "--git-graph-height": `${graphHeight}px` } as CSSProperties}
+          data-section="graph"
         >
+          {open.graph && hasChanges ? (
+            <GraphResizeSash
+              height={graphHeight}
+              onHeightPaint={setGraphHeight}
+              onHeightCommit={saveGraphPanelHeight}
+              maxHeight={() => (sections.current?.parentElement?.clientHeight ?? 0) * 0.6}
+            />
+          ) : null}
           <GitHistoryGraph
             cwd={cwd}
             enabled={enabled}
-            expanded
-            popover
+            expanded={open.graph}
+            upstream={index.upstream}
+            ahead={index.upstream ? index.ahead : index.remote ? index.aheadOfDefault : 0}
             selectedSha={selectedSha}
-            repositories={repositories}
-            onToggleExpanded={() => setOpenDock(null)}
-            onFullOpenChange={(open) => {
-              setFullGraphOpen(open);
-              if (!open) setOpenDock(null);
-            }}
-            onOpenCommit={(commit, pin) => {
-              setOpenDock(null);
-              onOpenCommit(commit, pin);
-            }}
+            onToggleExpanded={() => saveGitPanelSectionOpen("graph", !open.graph)}
+            onOpenCommit={onOpenCommit}
           />
-        </Popover>
+        </div>
       ) : null}
-    </>
+      {showStashes ? (
+        <GitStashSection
+          key={cwd}
+          cwd={cwd}
+          enabled={enabled}
+          hasChanges={hasChanges}
+          onOpenCommit={onOpenCommit}
+        />
+      ) : null}
+    </div>
   );
 }
 
-const SECTIONS: GitPanelSection[] = ["stashes", "pullRequest", "graph"];
+const SECTIONS: GitPanelSection[] = ["pullRequest", "graph", "stashes"];
 const SECTION_LABELS: Record<GitPanelSection, () => string> = {
   stashes: () => t("Stashes"),
   pullRequest: () => t("Pull request"),

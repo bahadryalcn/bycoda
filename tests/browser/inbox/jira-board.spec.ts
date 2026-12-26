@@ -166,7 +166,7 @@ for (const view of ["list", "board"] as const) {
         await changeStatus.click();
         const picker = page.getByRole("dialog", { name: "Change status" });
         const transition = picker.getByRole("button", {
-          name: "Start work · In Progress",
+          name: "Start work, In Progress",
           exact: true,
         });
         await expect(transition).toBeVisible();
@@ -202,9 +202,9 @@ test("Jira detail handles a rejected write and retries a saved status read witho
   const changeStatus = page.getByRole("button", { name: /^Change status/ });
   await changeStatus.press("Enter");
   const picker = page.getByRole("dialog", { name: "Change status" });
-  const transition = picker.getByRole("button", { name: "Start work · In Progress" });
+  const transition = picker.getByRole("button", { name: "Start work, In Progress" });
   await expect(
-    picker.getByRole("button", { name: /Resolve · Requires fields in Jira/ }),
+    picker.getByRole("button", { name: /Resolve, Requires fields in Jira/ }),
   ).toBeDisabled();
   await expect(picker.getByRole("button", { name: "Open in Jira" })).toBeVisible();
   await page.evaluate(() =>

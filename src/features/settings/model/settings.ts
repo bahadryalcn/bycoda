@@ -1451,7 +1451,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
     id: "terminal-account-profiles-codex",
     section: "providers",
     get label() {
-      return `Codex · ${t("Add existing account")}`;
+      return `Codex, ${t("Add existing account")}`;
     },
     keywords:
       "codex existing import discover connect directory folder cli sign in profile terminal mevcut hesap profil klasör keşfet",
@@ -1600,7 +1600,7 @@ function settingsControlLabels(): Record<string, readonly string[]> {
       t("Show branch"),
       t("Group after holding"),
     ],
-    "diff-colors": [t("Red & green"), t("Blue & orange"), t("Blue & orange · stronger")],
+    "diff-colors": [t("Red & green"), t("Blue & orange"), t("Blue & orange, stronger")],
     "chat-width": [t("Comfortable"), t("Wide"), t("Full width")],
     "interface-font": [t("System default")],
     "transcript-layout": [t("Full width"), t("Chat")],
@@ -1653,10 +1653,7 @@ function settingsControlLabels(): Record<string, readonly string[]> {
     "prompt-templates": [t("Template name"), t("Template trigger"), t("Template text")],
     "cost-overview": [t("Cost range"), t("Estimated cost"), t("Input"), t("Output"), t("Cache")],
     "daily-summary": [t("Daily summary time")],
-    "terminal-available-shells": [
-      t("Advanced terminal settings"),
-      t("This computer · Available shells"),
-    ],
+    "terminal-available-shells": [t("Advanced terminal settings"), t("Available shells")],
     "group-lock-options": [t("Advanced: automatic locking")],
     "claude-hooks": [t("Advanced provider options")],
     "archived-projects": [t("Restore"), t("Delete")],

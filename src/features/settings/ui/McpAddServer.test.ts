@@ -170,7 +170,7 @@ it("names a saved Hub server in the description instead of showing locked identi
       }),
     );
   });
-  expect(dialog().textContent).toContain(`${BYWIRE_LABEL} · Global · This computer`);
+  expect(dialog().textContent).toContain(`${BYWIRE_LABEL}, Global`);
   expect(dialog().querySelector('[aria-label^="Provider:"]')).toBeNull();
   expect(dialog().querySelector('[aria-label^="Scope:"]')).toBeNull();
   expect(dialog().textContent).not.toContain("Name");

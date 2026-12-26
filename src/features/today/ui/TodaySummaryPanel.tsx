@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { useMemo, useRef, useState } from "react";
 import { formatDate, t } from "../../../shared/i18n";
 import { Alert } from "../../../shared/ui/Alert";
@@ -178,12 +179,7 @@ export function SummaryPanel({
       )}
       {result && (
         <>
-          <Text size="caption" tone="muted">
-            {t("Summary context: {p0} · {p1}", {
-              p0: result.period,
-              p1: result.language,
-            })}
-          </Text>
+          <MetaLine items={[t("Summary context: {p0}", { p0: result.period }), result.language]} />
           <TextareaField
             label={t("Summary")}
             hideLabel

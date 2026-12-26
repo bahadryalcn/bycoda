@@ -112,7 +112,7 @@ export function ServerTerminalRestorePreview({
                 <Text as="p" size="secondary" tone="inherit" weight="medium">
                   {server?.name ?? tab.serverId}
                   {restore.tabs.filter((item) => item.serverId === tab.serverId).length > 1
-                    ? ` · ${t("Tab {p0}", { p0: restore.tabs.slice(0, index + 1).filter((item) => item.serverId === tab.serverId).length })}`
+                    ? `, ${t("Tab {p0}", { p0: restore.tabs.slice(0, index + 1).filter((item) => item.serverId === tab.serverId).length })}`
                     : ""}
                 </Text>
                 <Text as="p" size="caption" tone="muted">

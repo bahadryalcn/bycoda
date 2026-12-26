@@ -298,6 +298,7 @@ async function setup() {
   const tunnels = {
     boot: vi.fn(async () => {}),
     publicHostUrl: vi.fn(() => undefined),
+    publicHostOrigins: vi.fn(() => []),
     publicPhoneUrls: vi.fn(() => [] as string[]),
     allowsPhonesOverPublic: vi.fn(() => phonesPublic),
     setPhonesOverPublic: vi.fn(async (input: { enabled?: unknown }) => {

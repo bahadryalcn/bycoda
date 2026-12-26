@@ -124,6 +124,19 @@ async function pruneCorruptCopies(directory: string): Promise<void> {
 /** A start whose CLI download runs outside the control lane; its identity fences the launch. */
 type PendingInstall = { abort: AbortController };
 
+/** The saved choice per provider; Cloudflare's file predates the other. */
+const AUTOMATIC_FILES = { cloudflare: "automatic.json", tailscale: "automatic-tailscale.json" };
+type AutomaticProvider = keyof typeof AUTOMATIC_FILES;
+const AUTOMATIC_PROVIDERS = Object.keys(AUTOMATIC_FILES) as AutomaticProvider[];
+type AutomaticAccess = {
+  enabled: boolean;
+  failures: number;
+  notBefore: number;
+  readySince?: number;
+};
+const keepsOpen = (provider: unknown): provider is AutomaticProvider =>
+  AUTOMATIC_PROVIDERS.includes(provider as AutomaticProvider);
+
 /** Host-owned control lane. A manifest contains no tokens or reusable PID authority. */
 export class ExternalTunnels {
   private records: ExternalTunnel[] = [];
@@ -136,15 +149,17 @@ export class ExternalTunnels {
   private initialized = false;
   private closing = false;
   private repair?: TunnelRepair;
-  private automaticHostAccess = false;
+  /** Host tunnels the owner wants open whenever this Host runs, each with its own retry wait. */
+  private readonly automatic: Record<AutomaticProvider, AutomaticAccess> = {
+    cloudflare: { enabled: false, failures: 0, notBefore: 0 },
+    tailscale: { enabled: false, failures: 0, notBefore: 0 },
+  };
   private portAccess = false;
   private readonly portClosers = new Set<() => void>();
   private phonesOverPublic = false;
   private remoteMcp = false;
   private automaticTimer?: ReturnType<typeof setTimeout>;
-  private automaticFailures = 0;
-  private automaticNotBefore = 0;
-  private automaticReadySince?: number;
+
   private readonly dependencies: Dependencies;
 
   constructor(
@@ -199,14 +214,16 @@ export class ExternalTunnels {
       try {
         await mkdir(this.directory, { recursive: true, mode: 0o700 });
         await this.load();
-        const setting = await readStateFile(join(this.directory, "automatic.json"), (text) => {
+        const file = join(this.directory, AUTOMATIC_FILES.cloudflare);
+        const setting = await readStateFile(file, (text) => {
           const value = JSON.parse(text);
           if (value.environmentId !== this.environmentId || typeof value.enabled !== "boolean")
             throw new Error("Invalid automatic tunnel setting");
           return value.enabled as boolean;
         });
         if (setting.status === "corrupt") throw new Error("Invalid automatic tunnel setting");
-        this.automaticHostAccess = setting.value ?? false;
+        this.automatic.cloudflare.enabled = setting.value ?? false;
+        this.automatic.tailscale.enabled = await this.readOptIn(AUTOMATIC_FILES.tailscale);
         // Never on by default; damaged or unreadable state counts as off until the owner sets it.
         this.phonesOverPublic = await this.readOptIn("phones.json");
         this.portAccess = await this.readOptIn("ports.json", true);
@@ -232,7 +249,7 @@ export class ExternalTunnels {
 
   private scheduleAutomatic(delay = 5_000): void {
     clearTimeout(this.automaticTimer);
-    if (this.closing || !this.automaticHostAccess) return;
+    if (this.closing || !AUTOMATIC_PROVIDERS.some((name) => this.automatic[name].enabled)) return;
     this.automaticTimer = setTimeout(() => {
       void this.reconcileAutomatic()
         .finally(() => this.scheduleAutomatic(5_000))
@@ -241,54 +258,57 @@ export class ExternalTunnels {
     this.automaticTimer.unref();
   }
 
+  /** Each provider on its own: one that cannot start never holds up the other. */
   private async reconcileAutomatic(): Promise<void> {
-    if (this.closing || !this.automaticHostAccess) return;
+    await Promise.allSettled(AUTOMATIC_PROVIDERS.map((provider) => this.reconcile(provider)));
+  }
+
+  private async reconcile(provider: AutomaticProvider): Promise<void> {
+    const access = this.automatic[provider];
+    if (this.closing || !access.enabled) return;
     // Unknown retirement retains ownership and blocks a replacement.
     const owned = this.records.find(
       (record) =>
-        record.provider === "cloudflare" && record.target === "host" && this.active(record.id),
+        record.provider === provider && record.target === "host" && this.active(record.id),
     );
     if (owned) {
-      if (owned.state !== "ready") this.automaticReadySince = undefined;
+      if (owned.state !== "ready") access.readySince = undefined;
       else {
-        this.automaticReadySince ??= monotonicNow();
+        access.readySince ??= monotonicNow();
         // A tunnel that stayed up proves the last failures are over.
-        if (elapsedSince(this.automaticReadySince) >= AUTOMATIC_STABLE_MS)
-          this.resetAutomaticBackoff();
+        if (elapsedSince(access.readySince) >= AUTOMATIC_STABLE_MS)
+          this.resetAutomaticBackoff(provider);
       }
       return;
     }
-    this.automaticReadySince = undefined;
-    if (monotonicNow() < this.automaticNotBefore) return;
+    access.readySince = undefined;
+    if (monotonicNow() < access.notBefore) return;
     // Every attempt that has not yet proven stable widens the wait: 5 s, 10 s ... 5 min.
-    this.automaticFailures++;
-    this.automaticNotBefore =
+    access.failures++;
+    access.notBefore =
       monotonicNow() +
-      Math.min(AUTOMATIC_RETRY_MS * 2 ** (this.automaticFailures - 1), AUTOMATIC_MAX_RETRY_MS);
-    const attempt = await this.start({ provider: "cloudflare", target: "host" });
+      Math.min(AUTOMATIC_RETRY_MS * 2 ** (access.failures - 1), AUTOMATIC_MAX_RETRY_MS);
+    const attempt = await this.start({ provider, target: "host" });
     // Without the CLI each retry would run the installer again; wait the longest time.
-    if (attempt.issue === "cli-missing")
-      this.automaticNotBefore = monotonicNow() + AUTOMATIC_MAX_RETRY_MS;
+    if (attempt.issue === "cli-missing") access.notBefore = monotonicNow() + AUTOMATIC_MAX_RETRY_MS;
   }
 
-  private resetAutomaticBackoff(): void {
-    this.automaticFailures = 0;
-    this.automaticNotBefore = 0;
-    this.automaticReadySince = undefined;
+  private resetAutomaticBackoff(provider: AutomaticProvider): void {
+    Object.assign(this.automatic[provider], { failures: 0, notBefore: 0, readySince: undefined });
   }
 
-  private async setAutomatic(enabled: boolean): Promise<void> {
+  private async setAutomatic(provider: AutomaticProvider, enabled: boolean): Promise<void> {
     await writeFileAtomic(
-      join(this.directory, "automatic.json"),
+      join(this.directory, AUTOMATIC_FILES[provider]),
       JSON.stringify({
         environmentId: this.environmentId,
         enabled,
       }),
       { mode: 0o600 },
     );
-    this.automaticHostAccess = enabled;
+    this.automatic[provider].enabled = enabled;
     // The owner acted: start over instead of waiting out an earlier backoff.
-    this.resetAutomaticBackoff();
+    this.resetAutomaticBackoff(provider);
     this.scheduleAutomatic();
   }
 
@@ -375,7 +395,7 @@ export class ExternalTunnels {
   }
 
   /** Origins of live, owned https Host tunnels, whatever the provider. */
-  private liveHostOrigins(): string[] {
+  publicHostOrigins(): string[] {
     return this.records
       .filter(
         (record) =>
@@ -389,12 +409,12 @@ export class ExternalTunnels {
 
   /** Live public Host addresses a phone may use; none unless the owner allowed it. */
   publicPhoneUrls(): string[] {
-    return this.phonesOverPublic ? this.liveHostOrigins() : [];
+    return this.phonesOverPublic ? this.publicHostOrigins() : [];
   }
 
   /** Public origins remote MCP clients may use (issuer and resource); none while off. */
   remoteMcpOrigins(): string[] {
-    return this.remoteMcp ? this.liveHostOrigins() : [];
+    return this.remoteMcp ? this.publicHostOrigins() : [];
   }
 
   /** Only a live, owned Host tunnel may be advertised. */
@@ -537,16 +557,30 @@ export class ExternalTunnels {
         }),
       );
       return {
-        automaticHostAccess: this.automaticHostAccess,
+        automaticHostAccess: this.automatic.cloudflare.enabled,
         phonesOverPublic: this.phonesOverPublic,
         environmentId: this.environmentId,
         hostLocalUrl: tunnelLocalUrl(this.hostUrl()),
         providers,
-        tunnels: this.records.map((record) => ({ ...record, canStop: this.active(record.id) })),
+        tunnels: this.records.map((record) => ({
+          ...record,
+          canStop: this.active(record.id) || this.reopens(record),
+        })),
         publicReachability: "unverified",
         ...(this.repair ? { repair: { ...this.repair } } : {}),
       };
     });
+  }
+
+  /**
+   * The Tailscale record that stands for an address kept open but down right now. It can be
+   * stopped, or nothing would end the retries. Cloudflare has its own switch for that.
+   */
+  private reopens(record: ExternalTunnel): boolean {
+    return (
+      this.automatic.tailscale.enabled &&
+      record === this.records.findLast((entry) => entry.provider === "tailscale")
+    );
   }
 
   credential(input: Record<string, unknown>): Promise<{ saved: boolean }> {
@@ -622,7 +656,7 @@ export class ExternalTunnels {
     // Funnel publishes this Host only; a dev server is never put on the internet through it.
     if (provider === "tailscale" && target !== "host") throw new TunnelError("invalid-target");
     if (input.automatic !== undefined) {
-      if (input.automatic !== true || provider !== "cloudflare" || target !== "host")
+      if (input.automatic !== true || !keepsOpen(provider) || target !== "host")
         throw new TunnelError("invalid-target");
     }
     const host = tunnelLocalUrl(this.hostUrl());
@@ -640,7 +674,7 @@ export class ExternalTunnels {
       (localPort === hostPort || this.dependencies.reservedPorts().includes(localPort))
     )
       throw new TunnelError("host-target-required");
-    if (input.automatic === true) await this.setAutomatic(true);
+    if (input.automatic === true && keepsOpen(provider)) await this.setAutomatic(provider, true);
     // A start still preparing its CLI counts: a second request joins it, never a second download.
     const existing = this.records.find(
       (record) =>
@@ -787,7 +821,7 @@ export class ExternalTunnels {
     return this.serialized(async () => {
       await this.initialize();
       if (input.automatic === true) {
-        await this.setAutomatic(false);
+        await this.setAutomatic("cloudflare", false);
         const active = this.records.find(
           (entry) =>
             entry.provider === "cloudflare" && entry.target === "host" && this.active(entry.id),
@@ -805,8 +839,13 @@ export class ExternalTunnels {
       }
       const record = this.records.find((entry) => entry.id === input.id);
       if (!record) throw new TunnelError("invalid-target");
-      if (record.provider === "cloudflare" && record.target === "host" && this.automaticHostAccess)
-        await this.setAutomatic(false);
+      const reopened = this.reopens(record);
+      if (
+        keepsOpen(record.provider) &&
+        record.target === "host" &&
+        this.automatic[record.provider].enabled
+      )
+        await this.setAutomatic(record.provider, false);
       const preparing = this.pending.get(record.id);
       if (preparing) {
         // No process exists yet: cancelling the preparation fences the launch.
@@ -815,7 +854,16 @@ export class ExternalTunnels {
         return { ...record };
       }
       const child = this.owned.get(record.id);
-      if (!child) return { ...record }; // Restarted records convey no authority to kill.
+      if (!child) {
+        // Restarted records convey no authority to kill; one kept open only stops coming back.
+        if (reopened) {
+          record.state = "stopped";
+          delete record.issue;
+          delete record.approvalUrl;
+          await this.persist();
+        }
+        return { ...record };
+      }
       record.state = "stopping";
       delete record.publicUrl;
       // A broken manifest must never prevent stopping an owned public tunnel.

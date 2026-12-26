@@ -31,9 +31,10 @@ function render(props: Partial<Parameters<typeof WorkspaceManagedRow>[0]> = {}) 
 
 it("shows the folder and branch caption only when the title differs from the branch", () => {
   const html = render();
-  expect(html).toContain("wt-a · bycoda/s/branch-a");
+  expect(html).toContain(">wt-a<");
+  expect(html).toContain(">bycoda/s/branch-a<");
   expect(render({ title: "bycoda/s/branch-a" })).toContain(">wt-a<");
-  expect(render({ title: "bycoda/s/branch-a" })).not.toContain("bycoda/s/branch-a · ");
+  expect(render({ title: "bycoda/s/branch-a" }).match(/>bycoda\/s\/branch-a</g)).toHaveLength(1);
 });
 
 it("adds a keyboard-focusable status icon only for a missing folder", () => {

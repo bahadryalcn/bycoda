@@ -673,7 +673,7 @@ describe("activityPhaseTitle", () => {
         edit("e1", "a.ts"),
         edit("e2", "b.ts"),
       ]),
-    ).toBe("Ran 3 commands · Searched the project · Edited 2 files");
+    ).toBe("Ran 3 commands, Searched the project, Edited 2 files");
   });
 
   it("summarises readable historical Codex shell rows by their inferred work", () => {
@@ -694,7 +694,7 @@ sed -n '330,430p' src/lib/harness/codexProtocol.test.ts"`,
         storedCodexTool("r2", `/bin/zsh -lc "nl -ba src/lib/harness/apply.ts | sed -n '520,620p'"`),
         storedCodexTool("run", "/bin/zsh -lc 'npm test'"),
       ]),
-    ).toBe("Read 2 files · Ran a command");
+    ).toBe("Read 2 files, Ran a command");
   });
 
   it("names no command before the call has sent one", () => {
@@ -739,7 +739,7 @@ describe("running subagents", () => {
     const phases = buildActivityPhases([read("r1"), agent("ag")]);
     expect(phases).toHaveLength(1);
     expect(activityPhaseTitle(phases[0], true)).toBe("Running a subagent");
-    expect(activityPhaseTitle(phases[0])).toBe("Read App.tsx · Ran a subagent");
+    expect(activityPhaseTitle(phases[0])).toBe("Read App.tsx, Ran a subagent");
   });
 
   it("flags a live subagent until the tool completes", () => {
@@ -897,7 +897,7 @@ describe("the settled work trail", () => {
     expect(items).toHaveLength(1);
     if (items[0]?.type !== "activity") throw new Error("expected activity");
     expect(items[0].blocks.map((block) => block.id)).toEqual(["a", "ag", "b"]);
-    expect(workSummaryLine(items[0].blocks)).toBe("Ran 2 commands · Ran a subagent");
+    expect(workSummaryLine(items[0].blocks)).toBe("Ran 2 commands, Ran a subagent");
   });
 
   it("keeps a failed run on its own row once settled, outside the fold", () => {
@@ -951,7 +951,7 @@ describe("the settled work trail", () => {
     const folded = foldedBlocks(items, fold!);
     expect(folded.map((block) => block.id)).toEqual(["t1", "st", "t2", "i1", "i2", "t3"]);
     const summary = workSummaryLine(folded);
-    expect(summary).toBe("Ran 3 commands · 2 notes");
+    expect(summary).toBe("Ran 3 commands, 2 notes");
     expect(summary).not.toContain("Advisor reviewed");
   });
 

@@ -155,7 +155,7 @@ export function ConversationThreadList({
                   className={styles.threadName}
                 >
                   {thread.purpose === "job-planning"
-                    ? t("Job planning · {p0}", { p0: scopeName })
+                    ? t("Job planning for {p0}", { p0: scopeName })
                     : scopeName}
                 </Text>
                 <Text size="caption" tone="muted" leading="inherit" className={styles.threadTime}>

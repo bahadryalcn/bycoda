@@ -14,6 +14,7 @@ import {
   sessionsRef,
 } from "../../../features/sessions/model/sessionsStore";
 import { useSessionMachineActions } from "./useSessionMachineActions";
+import { projectMoveHeld } from "../../../features/connections/model/projectClones";
 
 const mocks = vi.hoisted(() => ({ preview: vi.fn(), outbox: vi.fn(), toast: vi.fn() }));
 vi.mock("../../../features/connections/model/connections", async (importOriginal) => ({
@@ -39,6 +40,7 @@ let root: Root;
 let choose: ReturnType<typeof useSessionMachineActions>;
 const capabilities = [PROJECTLESS_SESSIONS_CAPABILITY];
 const onCwdChange = vi.fn();
+const chooseProject = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -47,7 +49,7 @@ beforeEach(() => {
   act(() =>
     root.render(
       createElement(function Fixture() {
-        choose = useSessionMachineActions({ sessionsRef, onCwdChange });
+        choose = useSessionMachineActions({ sessionsRef, onCwdChange, chooseProject });
         return null;
       }),
     ),
@@ -55,6 +57,47 @@ beforeEach(() => {
 });
 
 afterEach(() => act(() => root.unmount()));
+
+it("holds one machine choice per draft until the new copy is ready", async () => {
+  const draft = newDefaultSession("/work/app");
+  resetSessionsStore([draft]);
+  const copy = Promise.withResolvers<string>();
+  chooseProject.mockReturnValueOnce(copy.promise);
+  mocks.outbox.mockResolvedValue({});
+  choose(draft.id, "office");
+  choose(draft.id, "office");
+  choose(draft.id, "other");
+  choose(draft.id, undefined);
+  expect(chooseProject).toHaveBeenCalledExactlyOnceWith("office", draft.cwd, draft.id);
+  expect(projectMoveHeld(draft.id)).toBe(true);
+  expect(onCwdChange).not.toHaveBeenCalled();
+  await act(async () => copy.resolve("remote://office/work/app"));
+  expect(onCwdChange).toHaveBeenCalledWith(draft.id, "remote://office/work/app", undefined);
+  expect(projectMoveHeld(draft.id)).toBe(false);
+});
+
+it.each(["closed", "sent", "moved"])(
+  "ignores a late clone when the draft was %s",
+  async (state) => {
+    const draft = newDefaultSession("/work/app");
+    resetSessionsStore([draft]);
+    const copy = Promise.withResolvers<string>();
+    chooseProject.mockReturnValueOnce(copy.promise);
+    choose(draft.id, "office");
+    resetSessionsStore(
+      state === "closed"
+        ? []
+        : [
+            state === "sent"
+              ? { ...draft, providerSessionId: "sent" }
+              : { ...draft, cwd: "/other" },
+          ],
+    );
+    await act(async () => copy.resolve("remote://office/work/app"));
+    expect(onCwdChange).not.toHaveBeenCalled();
+    expect(projectMoveHeld(draft.id)).toBe(false);
+  },
+);
 
 it("keeps the latest machine choice when an older Host lookup finishes late", async () => {
   let resolveOffice!: (value: string[]) => void;

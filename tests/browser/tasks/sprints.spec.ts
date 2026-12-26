@@ -124,7 +124,7 @@ test("current project is isolated and all-project overview remains explicit", as
   await open(page);
   // The board opens on every project; the Scope popover narrows it to one.
   await expect(page.getByRole("button", { name: "PC onboarding", exact: true })).toBeVisible();
-  await choose(page, "Project", /^remote-project · Demo MacBook/);
+  await choose(page, "Project", /^remote-project, Demo MacBook/);
   await expect(page.getByRole("button", { name: "PC onboarding", exact: true })).not.toBeVisible();
   await expect(page.getByRole("button", { name: "API stability", exact: true })).not.toBeVisible();
   await allProjects(page);
@@ -221,12 +221,12 @@ test("cross-machine sprint supports planning, inheritance, completion and frozen
   await page.getByRole("button", { name: /^Project:/ }).click();
   await expect(page.getByRole("option", { name: /^remote-api / })).toHaveCount(0);
   await expect(page.getByRole("option", { name: /^local-docs / })).toHaveCount(0);
-  await expect(page.getByRole("option", { name: /^local-project ·/ })).toBeVisible();
-  await expect(page.getByRole("option", { name: /^remote-project ·/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: /^local-project,/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: /^remote-project,/ })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("article", { name: "PC onboarding", exact: true })).toBeVisible();
   await expect(page.getByRole("article", { name: "MacBook checkout", exact: true })).toBeVisible();
-  await choose(page, "Project", /^remote-project · Demo MacBook/);
+  await choose(page, "Project", /^remote-project, Demo MacBook/);
   await filterSprint(page, "Release confidence");
   await page.getByRole("button", { name: "New work", exact: true }).click();
   const newTask = page.getByRole("dialog", { name: "New work", exact: true });
@@ -331,7 +331,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
       animations: "disabled",
     });
     const status = page.getByRole("region", { name: "Sprint status", exact: true });
-    await status.getByRole("button", { name: /^Active · / }).click();
+    await status.getByRole("button", { name: /^Active, / }).click();
     await expect(completed).toHaveCount(0);
     await active.getByRole("button", { name: /^Sprint 43/ }).click();
     await expect(page.getByRole("button", { name: "Edit sprint", exact: true })).toBeVisible();

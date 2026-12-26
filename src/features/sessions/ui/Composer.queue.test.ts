@@ -99,7 +99,7 @@ describe("retained queue-row actions", () => {
   it("shows one polite ownership status alongside the retained row", async () => {
     const row = { id: "writer-wait", text: "Review this", attachments: [] };
     const waiting = "Waiting for the previous run to finish.";
-    const blocked = "Check the conversation on its Host before resuming.";
+    const blocked = "Check the conversation on its original computer before resuming.";
     const progress = beginDeliveryProgress("s1", row.id, "preparing");
     updateDeliveryProgress("s1", progress, "waiting", waiting, false, true);
     try {
@@ -858,10 +858,10 @@ it("shows the queued model, the account it will run on and effort in order", asy
   const [same, other] = [...container.querySelectorAll("[data-queue-target]")].map(
     (node) => node.textContent!,
   );
-  expect(same).toContain(" · Work");
+  expect(same).toContain(", Work");
   expect(same).not.toContain("Claude Code");
   // A row for another provider starts on the account it was queued with.
-  expect(other).toContain(" · Personal");
+  expect(other).toContain(", Personal");
   const remove = container.querySelector<HTMLButtonElement>(
     'button[aria-label="Remove queued message"]',
   )!;

@@ -139,7 +139,7 @@ function ClipJobRow({
     <Row
       label={job.name}
       descriptionVisible
-      description={details.join(" · ")}
+      description={details.join(", ")}
       feedback={
         active || job.error || fallback || job.clips.length ? (
           <div className="flex min-w-0 flex-col gap-(--space-2)">

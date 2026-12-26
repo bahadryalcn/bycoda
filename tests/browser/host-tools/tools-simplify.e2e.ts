@@ -5,7 +5,7 @@ const fixture = "/tests/browser/host-tools/host-tools.html?detached=1";
 const captures = "temp/verification/2026-10-26-tools-simplify";
 const tools = [
   { name: "Devices", id: "devices" },
-  { name: "Host browser", id: "browser" },
+  { name: "bycoda browser", id: "browser" },
   { name: "Development servers", id: "servers" },
   { name: "Logs", id: "logs" },
   { name: "Resource usage", id: "resources" },
@@ -83,7 +83,7 @@ for (const { theme, width } of themeByWidth([360, 480], "dark")) {
       } else if (tool.id === "browser") {
         await openBrowser(page);
         await expect(
-          page.getByRole("textbox", { name: "Text to type into host browser", exact: true }),
+          page.getByRole("textbox", { name: "Text to type into the bycoda browser", exact: true }),
         ).toHaveCount(0);
       } else if (tool.id === "servers") {
         await expect(
@@ -98,9 +98,7 @@ for (const { theme, width } of themeByWidth([360, 480], "dark")) {
         expect(await methodCount(page, "resources.read")).toBe(0);
         await page.getByRole("button", { name: "Sample now", exact: true }).click();
         await expect(page.locator(".resource-value").first()).toHaveText("2.4%");
-        await expect(
-          page.getByRole("img", { name: /^bycoda host CPU: Latest 2.4%/ }),
-        ).toBeVisible();
+        await expect(page.getByRole("img", { name: /^bycoda CPU: Latest 2.4%/ })).toBeVisible();
       }
       await expectCompactHeader(page);
       await expectNoHorizontalOverflow(page);
@@ -122,7 +120,7 @@ test("the compact tool menu preserves keyboard navigation and returns focus", as
   await expect(page.getByRole("menuitemradio", { name: "Devices", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("tabpanel", { name: "Host browser", exact: true })).toBeVisible();
+  await expect(page.getByRole("tabpanel", { name: "bycoda browser", exact: true })).toBeVisible();
   await expect(picker).toBeFocused();
   await page.keyboard.press("Enter");
   await page.keyboard.press("End");
@@ -225,7 +223,7 @@ test("opening and editing a server start form preserves its draft without starti
 
 test("browser URL and direct input stay on the selected host", async ({ page }) => {
   await page.goto(fixture);
-  await selectTool(page, "Host browser");
+  await selectTool(page, "bycoda browser");
   await openBrowser(page);
   await expect(page.getByRole("button", { name: "Claim control", exact: true })).toHaveCount(0);
   await expect(

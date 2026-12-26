@@ -245,6 +245,7 @@ Connect another computer using an SSH forward to the loopback port.`);
     serviceRegistered,
     uninstallService,
     stopHostWithServicePolicy,
+    stopPosixHostForUninstall,
     stopWindowsHostForUninstall,
     posixHostPath,
   } = await import("./service");
@@ -368,7 +369,13 @@ Connect another computer using an SSH forward to the loopback port.`);
           exitedState = state;
         }
       } else {
-        await lifecycle(state, "stop", args.includes("--if-idle"));
+        await stopPosixHostForUninstall(
+          () => lifecycle(state, "stop", args.includes("--if-idle")),
+          {
+            ifIdle: args.includes("--if-idle"),
+            isUnreachable: (error) => error instanceof HostUnreachableError,
+          },
+        );
       }
       const stopStarted = monotonicNow();
       while (
@@ -857,13 +864,18 @@ Connect another computer using an SSH forward to the loopback port.`);
         backend.prepareShutdown();
         const pendingSteps = new Set<string>();
         // A drain that never settles must not keep a dead listener alive.
-        armShutdownDeadline(() => [
-          ...pendingSteps,
-          ...(pendingSteps.has("server resources") ? server.closeResources().pendingDrains() : []),
-          ...(pendingSteps.has("engine") || pendingSteps.has("provider backend")
-            ? backend.pendingShutdown()
-            : []),
-        ]);
+        armShutdownDeadline(
+          () => [
+            ...pendingSteps,
+            ...(pendingSteps.has("server resources")
+              ? server.closeResources().pendingDrains()
+              : []),
+            ...(pendingSteps.has("engine") || pendingSteps.has("provider backend")
+              ? backend.pendingShutdown()
+              : []),
+          ],
+          { exitCode: shutdownExitCode(reason, true) },
+        );
         const drain = async (name: string, work: () => Promise<unknown>) => {
           pendingSteps.add(name);
           try {

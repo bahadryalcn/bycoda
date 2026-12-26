@@ -442,6 +442,7 @@ type Props = {
   hideProjectPicker?: boolean;
   hideBranchPicker?: boolean;
   machinePicker?: (locked: boolean) => ReactNode;
+  projectCloneRow?: ReactNode;
   machineEnvironmentId?: string;
   hideTopBar?: boolean;
   /** Disables pasted, dropped and menu attachments for text-only surfaces such as side questions. */
@@ -716,6 +717,7 @@ export const Composer = memo(function Composer({
   hideProjectPicker = false,
   hideBranchPicker = false,
   machinePicker,
+  projectCloneRow,
   machineEnvironmentId,
   hideTopBar = false,
   allowAttachments = true,
@@ -5410,7 +5412,9 @@ export const Composer = memo(function Composer({
             </div>
           </div>
 
+          {/* The clone row already says why Send waits and how to release it. */}
           {sendNotice &&
+          !projectCloneRow &&
           hasValue &&
           !liveQuestionActive &&
           !editingQueuedMessage &&
@@ -6064,6 +6068,7 @@ export const Composer = memo(function Composer({
             ) : null}
           </Text>
         ) : null}
+        {projectCloneRow}
         {sessionId && !draftWorkspace && !worktreeRemoved ? (
           <SessionWorkspaceActions
             key={`workspace-actions:${sessionId}`}

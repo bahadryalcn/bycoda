@@ -73,9 +73,9 @@ describe("formatUsageLimitReset", () => {
   it("shows the time and what is left", () => {
     const now = new Date(2026, 8, 25, 22, 34).getTime();
     const today = new Date(2026, 8, 25, 23, 50).getTime();
-    expect(formatUsageLimitReset(today, now)).toMatch(/ · in 1h 16m$/);
+    expect(formatUsageLimitReset(today, now)).toMatch(/ \(in 1h 16m\)$/);
     const tomorrow = new Date(2026, 8, 26, 3, 16).getTime();
-    expect(formatUsageLimitReset(tomorrow, now)).toMatch(/26.* · in 4h 42m$/);
+    expect(formatUsageLimitReset(tomorrow, now)).toMatch(/26.* \(in 4h 42m\)$/);
   });
 });
 

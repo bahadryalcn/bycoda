@@ -121,7 +121,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       (window as any).hostToolFixture.deviceCaptureFailure = true;
     });
     await page.getByRole("button", { name: "Capture", exact: true }).click();
-    const mark = page.getByRole("img", { name: "Last frame · Not live", exact: true });
+    const mark = page.getByRole("img", { name: "Last frame, Not live", exact: true });
     await expect(mark).toBeVisible();
     await expect(image(page)).toBeVisible();
     await capture(page, `${theme}-${width}-capture-recovery`);
@@ -251,11 +251,23 @@ test("device loading visual caller state 1280 light", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/devices/device-stage.html?theme=light");
-  await expect(page.getByText("Loading devices…", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status", { name: "Loading devices…", exact: true })).toBeVisible();
+  const toolbar = page.locator(".device-panel-bar");
+  const list = page.locator(".device-panel-device-list");
+  const bar = await toolbar.boundingBox();
+  expect(bar?.y).toBe(0);
+  expect(bar?.width).toBe(1280);
+  const loading = (await list.boundingBox())!;
   await page.screenshot({
     path: "temp/verification/automations-devices-visual/light-1280-device-loading.png",
     animations: "disabled",
   });
+  await page.goto("/tests/browser/devices/device-stage.html?multi&theme=light");
+  await expect(list).toBeVisible();
+  const loaded = (await list.boundingBox())!;
+  expect(loaded.x).toBeCloseTo(loading.x, 0);
+  expect(loaded.width).toBeCloseTo(loading.width, 0);
+  expect(Math.abs(loaded.y + loaded.height / 2 - (loading.y + loading.height / 2))).toBeLessThan(2);
 });
 for (const { theme, width } of themeByWidth([800, 1280]))
   test(`device multi-row selection ${theme} ${width}`, async ({ page }, info) => {

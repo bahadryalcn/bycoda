@@ -6,7 +6,7 @@ import { Surface } from "../../../shared/ui/Surface";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Text } from "../../../shared/ui/Text";
 import { Heading } from "../../../shared/ui/Heading";
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { ActionHost, InlineMoreAction } from "../../../shared/ui/ActionHost";
 import { Button } from "../../../shared/ui/Button";
@@ -25,7 +25,7 @@ import { epicTasks } from "../model/taskRelatedWork";
 import { EpicStatusBadge } from "./EpicStatusBadge";
 import { EpicFinalReview } from "./EpicFinalReview";
 import { EpicApprovalBar, EpicPlanSteps } from "./EpicPlanSteps";
-import { MetaLine } from "./TaskStatusLine";
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import "./task-epics.css";
 
 /** One epic as a compact card: its title, how many of its tasks are done, one muted line about
@@ -96,7 +96,7 @@ export function EpicCard({
         <Badge
           tone={finalStatus === "failed" ? "danger" : finalStatus === "passed" ? "success" : "info"}
         >
-          {t("Final review")} ·{" "}
+          {t("Final review")},{" "}
           {finalStatus === "failed"
             ? t("Failed")
             : finalStatus === "passed"
@@ -167,15 +167,11 @@ export function EpicCard({
         </Text>
       </OverflowTooltip>
     ) : null,
-    <Fragment key="model">
-      {epic.modelChoice && epic.modelChoice.kind !== "fixed" ? (
-        <>
-          <TaskModelChoiceLabel choice={epic.modelChoice} machineId={epic.machineId} /> ·{" "}
-        </>
-      ) : null}
-      <ModelLabel harness={epic.harness} model={epic.model} />
-    </Fragment>,
-    epic.machineName,
+    epic.modelChoice && epic.modelChoice.kind !== "fixed" ? (
+      <TaskModelChoiceLabel key="choice" choice={epic.modelChoice} machineId={epic.machineId} />
+    ) : null,
+    <ModelLabel key="model" harness={epic.harness} model={epic.model} />,
+    epic.machineName !== t("this computer") && epic.machineName,
     epic.stale && !epic.pendingRefresh ? (
       <Text key="offline" size="inherit" tone="warning" leading="inherit">
         {t("Offline")}
@@ -322,13 +318,13 @@ export function EpicCard({
               <Text as="span" size="caption" tone="muted" truncate>
                 {/* One line like a task row; "Epic" names the kind (owner decision K1). */}
                 <MetaLine
-                  parts={[
+                  items={[
                     t("Epic"),
                     progress.total > 0
                       ? t("{p0}/{p1} done", { p0: progress.done, p1: progress.total })
                       : "",
                     projects,
-                    epic.machineName,
+                    epic.machineName !== t("this computer") && epic.machineName,
                     epic.stale && !epic.pendingRefresh ? t("Offline") : "",
                   ].filter(Boolean)}
                 />
@@ -372,7 +368,7 @@ export function EpicCard({
             {stage}
           </div>
           <Text as="div" size="caption" tone="muted" leading="inherit" className="epic-card-meta">
-            <MetaLine parts={meta} />
+            <MetaLine items={meta} />
           </Text>
         </div>
         {actions}

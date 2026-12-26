@@ -8,6 +8,7 @@ import {
   runGitClone,
   type CloneFolderPorts,
 } from "./clone";
+import { createCloneJobs } from "./clone-jobs";
 
 export type ProjectsReadOptions = { signal?: AbortSignal };
 export interface ProjectDirectoryPorts {
@@ -44,6 +45,11 @@ export function createProjectsService<Project>(dependencies: {
     if (!dependencies.directoryPorts) throw new Error("Project directory access is unavailable");
     return dependencies.directoryPorts;
   };
+  const runtime = () => {
+    if (!dependencies.clonePorts) throw new Error("Project cloning is unavailable");
+    return dependencies.clonePorts;
+  };
+  const jobs = createCloneJobs((path) => ports().browse(path), runtime);
   type Options = { legacy?: boolean };
   return {
     async list(options: ProjectsReadOptions = {}, context?: HostDomainContext): Promise<Project[]> {
@@ -106,10 +112,6 @@ export function createProjectsService<Project>(dependencies: {
       // Same folder vetting as projects.browse: absolute, existing directory.
       const parent = await ports().browse(params.parentPath);
       await assertDomainAuthority(context);
-      const runtime = () => {
-        if (!dependencies.clonePorts) throw new Error("Project cloning is unavailable");
-        return dependencies.clonePorts;
-      };
       // The URL and destination are validated before the ports are needed, so an invalid
       // request fails with its own message on any Host.
       const result = await cloneRepository(
@@ -124,12 +126,24 @@ export function createProjectsService<Project>(dependencies: {
         {
           exists: (path) => runtime().folders.exists(path),
           claim: (path) => runtime().folders.claim(path),
-          remove: (path) => runtime().folders.remove(path),
         },
       );
       await assertDomainAuthority(context);
       return result;
     },
+    async cloneStart(raw: unknown, context: HostDomainContext) {
+      await assertDomainAuthority(context);
+      return jobs.start(dto.ProjectsCloneStartParamsSchema.parse(raw), context);
+    },
+    async cloneStatus(raw: unknown, context: HostDomainContext) {
+      await assertDomainAuthority(context);
+      return jobs.status(ProjectsCloneProgressParamsSchema.parse(raw).operationId, context);
+    },
+    async cloneCancel(raw: unknown, context: HostDomainContext) {
+      await assertDomainAuthority(context);
+      return jobs.cancel(ProjectsCloneProgressParamsSchema.parse(raw).operationId, context);
+    },
+    closeCloneJobs: jobs.close,
     async cloneProgress(raw: unknown, context: HostDomainContext) {
       await assertDomainAuthority(context);
       const params = ProjectsCloneProgressParamsSchema.strip().parse(raw);

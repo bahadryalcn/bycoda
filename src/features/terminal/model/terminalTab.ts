@@ -83,7 +83,7 @@ export function listRunningTerminals(files: Iterable<FilePaneTab>): RunningTermi
   return running;
 }
 
-/** Status-bar chip copy: `vite`, or `vite · jest`, or `vite ×2`. */
+/** Status-bar chip copy: `vite`, or `vite, jest`, or `vite ×2`. */
 export function runningTerminalChipLabel(terminals: RunningTerminal[]): string {
   if (terminals.length === 0) return "";
   const counts = new Map<string, number>();
@@ -97,7 +97,7 @@ export function runningTerminalChipLabel(terminals: RunningTerminal[]): string {
       const n = counts.get(name) ?? 1;
       return n > 1 ? `${name} ×${n}` : name;
     })
-    .join(" · ");
+    .join(", ");
 }
 
 const OSC_CWD = /\x1b\]7;file:\/\/[^/]*(\/[^\x07\x1b]*)(?:\x07|\x1b\\)/g;

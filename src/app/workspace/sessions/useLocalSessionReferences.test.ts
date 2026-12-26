@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 vi.mock("../../model/sessionWindowOwnership", () => ({
   reserveSessionWindow: vi.fn(async () => async () => {}),
+  remoteSessionOwnershipKey: (project: string, id: string) => `remote:${project}:${id}`,
 }));
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -32,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   sessionAccessForMachine: vi.fn(),
   privacy: { lock: {} },
   locked: false,
+  remoteBindings: new Map<string, string>(),
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({
   message: vi.fn(async () => undefined),
@@ -55,7 +57,12 @@ vi.mock("../../../features/sessions/data/sessionStore", () => ({
 vi.mock("../../../features/connections/model/connections", () => ({
   loadRemoteBlock: mocks.loadRemoteBlock,
   sessionAccessForMachine: mocks.sessionAccessForMachine,
+  remoteSessionFor: (shellId: string) => mocks.remoteBindings.get(shellId),
+  rememberRemoteSession: (shellId: string, sessionId: string) =>
+    mocks.remoteBindings.set(shellId, sessionId),
 }));
+import { reserveSessionWindow } from "../../model/sessionWindowOwnership";
+import { remoteProjectFor } from "../../../features/connections/model/remoteProjects";
 import { useLocalSessionReferences } from "./useLocalSessionReferences";
 
 let root: Root;
@@ -93,7 +100,12 @@ const hostTarget = (): ResolvedLocalSession => ({
   cwd: "/project",
   archived: true,
   host: {
-    machine: { id: "machine", environmentId: "local-env" } as never,
+    machine: {
+      id: "machine",
+      environmentId: "local-env",
+      localHost: true,
+      endpoint: "http://127.0.0.1:7010",
+    } as never,
     project: { id: "project", cwd: "/project", name: "Project" },
     snapshot: {
       session: { ...target, id: "host-target" },
@@ -148,6 +160,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.clearAllMocks();
   localStorage.clear();
+  mocks.remoteBindings.clear();
   mocks.privacy = { lock: {} };
   mocks.locked = false;
   epoch = 0;
@@ -701,6 +714,77 @@ it("keeps a cited Host child's lineage on its display shell so no session list s
   await open({ locator: child.locator }).catch(() => undefined);
   const shell = getSessions().find((session) => session.hostBinding?.sessionId === "host-target");
   expect(shell?.modelSettings.delegationParent).toBe(lineage);
+});
+
+const pairedKey = "remote://paired-env/G:/work/app";
+const pairedTarget = (sessionId = "host-target"): ResolvedLocalSession => {
+  const local = hostTarget();
+  return {
+    ...local,
+    locator: { kind: "host", environmentId: "paired-env", sessionId },
+    cwd: "G:/work/app",
+    host: {
+      machine: {
+        id: "paired",
+        environmentId: "paired-env",
+        endpoint: "https://paired.test",
+      } as never,
+      project: { id: "project", cwd: "G:/work/app", name: "App" },
+      snapshot: { ...local.host!.snapshot, session: { ...target, id: sessionId } },
+    },
+  };
+};
+
+it("opens another computer's session in its remote project, once", async () => {
+  mocks.resolve.mockResolvedValue(pairedTarget());
+  await open({ locator: pairedTarget().locator });
+  const shell = getSessions().find((session) => session.cwd === pairedKey)!;
+  expect(mocks.remoteBindings.get(shell.id)).toBe("host-target");
+  expect(shell.hostBinding).toBeUndefined();
+  expect(remoteProjectFor(pairedKey)?.projectId).toBe("project");
+  expect(deps.followProject).toHaveBeenCalledWith(pairedKey);
+  expect(vi.mocked(reserveSessionWindow)).toHaveBeenCalledWith(
+    [shell.id, `remote:${pairedKey}:host-target`],
+    undefined,
+  );
+  await open({ locator: pairedTarget().locator, turnId: "user-turn" });
+  expect(getSessions()).toHaveLength(3);
+  expect(deps.tabsRef.current).toHaveLength(2);
+  expect(peekTranscriptJump(shell.id)?.blockId).toBe("user-turn");
+});
+
+it("opens another computer's projectless session on that computer", async () => {
+  const chat = pairedTarget();
+  chat.cwd = "~";
+  chat.host!.project = { id: "projectless", cwd: "~", name: "" };
+  mocks.resolve.mockResolvedValue(chat);
+  await open({ locator: chat.locator });
+  expect(getSessions()[2]).toMatchObject({
+    cwd: "~",
+    remoteExecutionEnvironmentId: "paired-env",
+  });
+});
+
+it("opens another computer's subagent in its parent's panel", async () => {
+  const child = pairedTarget("paired-child");
+  child.host!.snapshot.session.modelSettings = {
+    delegationParent: JSON.stringify({
+      parentSessionId: "paired-parent",
+      runId: "run-1",
+      kind: "subagent",
+      model: "codex",
+      startedAt: 1,
+    }),
+  };
+  const parent = pairedTarget("paired-parent");
+  mocks.resolve.mockImplementation(async (ref: LocalSessionReference) =>
+    ref.locator.sessionId === "paired-parent" ? parent : child,
+  );
+  await open({ locator: child.locator });
+  const shown = deps.tabsRef.current.find((tab) => tab.id === active)!.focusedId;
+  expect(mocks.remoteBindings.get(shown)).toBe("paired-parent");
+  // Subagent discovery adopts children under the Host's own id.
+  expect(consumeViewDelegated(shown)).toBe("paired-child");
 });
 
 it("never focuses a same-id Host shell for a verified Native reference", async () => {

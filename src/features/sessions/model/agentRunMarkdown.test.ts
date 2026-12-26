@@ -43,7 +43,7 @@ describe("agentRunMarkdown", () => {
       "Done",
     );
     expect(text).toContain("# Correctness review");
-    expect(text).toContain("_Done · code-reviewer_");
+    expect(text).toContain("_Done, code-reviewer_");
     const order = [
       "## Prompt",
       "Review the reducer.",

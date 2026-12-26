@@ -46,6 +46,7 @@ export type * as uiExplorerMenuItemsApi from "./public/explorerMenuItems";
 export type * as uiFileActionErrorApi from "./public/FileActionError";
 export type * as uiFileReferenceApi from "./public/FileReference";
 export type * as uiFilePreviewApi from "./public/FilePreview";
+export type * as uiFilePathLabelApi from "./public/FilePathLabel";
 export type * as uiFileTypeIconApi from "./public/FileTypeIcon";
 export type * as uiHtmlPreviewApi from "./public/HtmlPreview";
 export type * as uiPdfViewerApi from "./public/PdfViewer";

@@ -149,6 +149,36 @@ it("waits for successful edit evidence and keeps uncertain legacy counts absent"
   ]);
 });
 
+it("names files outside the project as their own computer does, never by a remote:// address", () => {
+  const write = (path: string): Block => ({
+    id: path,
+    text: `Write ${path}`,
+    role: "tool",
+    tool: { status: "completed", preview: { kind: "write", path, contentOnly: true } },
+  });
+  const shown = (cwd: string, ...paths: string[]) =>
+    turnChangedFiles(paths.map(write), cwd).map(({ path, openPath }) => [path, openPath]);
+  expect(
+    shown(
+      "remote://env-1/C:/work/shop",
+      "C:/Users/me/AppData/Local/Temp/ui/setup.mjs",
+      "D:/data/a.json",
+      "C:/work/shop/home/me/a.ts",
+    ),
+  ).toEqual([
+    [
+      "~/AppData/Local/Temp/ui/setup.mjs",
+      "remote://env-1/C:/Users/me/AppData/Local/Temp/ui/setup.mjs",
+    ],
+    ["D:/data/a.json", "remote://env-1/D:/data/a.json"],
+    ["home/me/a.ts", "remote://env-1/C:/work/shop/home/me/a.ts"],
+  ]);
+  expect(shown("remote://env-1/srv/shop", "/tmp/a.ts")).toEqual([
+    ["/tmp/a.ts", "remote://env-1/tmp/a.ts"],
+  ]);
+  expect(shown("/repo", "/home/me/notes.md")).toEqual([["~/notes.md", "/home/me/notes.md"]]);
+});
+
 it("marks a file Claude's Write created as added and an overwritten one as modified", () => {
   const write = (id: string, path: string, detail: string): Block => ({
     id,

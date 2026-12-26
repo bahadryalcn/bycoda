@@ -33,7 +33,14 @@ export function InboxQuickJump({ entries }: { entries: JumpEntry[] }) {
   }, []);
   return (
     <>
-      <Button ref={trigger} variant="ghost" label={t("Quick jump")} onClick={() => setOpen(true)}>
+      <Button
+        ref={trigger}
+        variant="ghost"
+        size="sm"
+        label={t("Quick jump")}
+        onClick={() => setOpen(true)}
+      >
+        {t("Quick jump")}
         <ShortcutKeys className="shrink-0" shortcut="mod+k" />
       </Button>
       {open ? <JumpDialog entries={entries} close={() => setOpen(false)} /> : null}
@@ -50,12 +57,7 @@ export function JumpDialog({ entries, close }: { entries: JumpEntry[]; close: ()
     entry.open();
   }
   return (
-    <Modal
-      title={t("Quick jump")}
-      initialFocus="input"
-      onClose={close}
-      toolbar={<ShortcutKeys className="shrink-0" shortcut="mod+k" />}
-    >
+    <Modal title={t("Quick jump")} initialFocus="input" onClose={close}>
       <SearchInput
         aria-activedescendant={matches.length ? "inbox-jump-" + active : undefined}
         autoFocus

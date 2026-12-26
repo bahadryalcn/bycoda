@@ -13,10 +13,10 @@ export function InterfaceSection({ appearance }: { appearance: AppearanceSetting
   return (
     <AppearanceSection id="reading" title={t("Interface")}>
       <InterfaceSizeGroup appearance={appearance} />
+      <ScrollbarGroup />
       <InterfaceReadabilityGroup appearance={appearance} />
       <InterfaceLayoutGroup appearance={appearance} />
       <InterfaceRowStripingGroup appearance={appearance} />
-      <ScrollbarGroup />
       <AppearanceSaveFeedback
         settingIds={["ui-scale", "diff-palette", "scrollbar-style", "glass-blur", "glass-opacity"]}
       />

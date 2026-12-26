@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../../shared/ui/MetaLine";
 import { Text, textAttributes } from "../../../../shared/ui/Text";
 import { useState } from "react";
 import type { AssistantJob } from "../../../../shared/model/host-contracts/assistant";
@@ -176,7 +177,7 @@ export function JobRow({
               />
             </div>
           )}
-          <span>{caption.join(" · ")}</span>
+          <MetaLine items={caption} />
           {projectName && (
             <span className="inline-flex items-center gap-1 min-w-0">
               <Folder className="icon-xs shrink-0" aria-hidden />

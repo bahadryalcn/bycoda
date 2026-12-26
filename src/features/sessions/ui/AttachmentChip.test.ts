@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Attachment, GeneratedImageMeta } from "../model/session";
 import * as fs from "../../../platform/tauri/fs";
+import { resetMissingImagePathsForTests } from "../model/transcriptImageBytes";
 import { GeneratedImage } from "./GeneratedImage";
 
 vi.mock("../../../platform/tauri/fs", async (importOriginal) => ({
@@ -45,6 +46,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
+  resetMissingImagePathsForTests();
   vi.mocked(fs.readBinaryFile).mockReset();
 });
 
@@ -643,7 +645,7 @@ describe("AttachmentChip image preview", () => {
     );
     const card = container.querySelector<HTMLElement>("[data-attachment-chip]")!;
     expect(card.dataset.attachmentKind).toBe("spreadsheet");
-    expect(card.textContent).toContain("CSV · 32 KB");
+    expect(card.textContent).toContain("CSV, 32 KB");
     expect(card.textContent).not.toContain("Text");
     expect(card.hasAttribute("title")).toBe(false);
     expect(container.querySelector("[title]")).toBeNull();
@@ -739,5 +741,42 @@ describe("AttachmentChip image preview", () => {
     await act(async () => item.querySelector<HTMLButtonElement>("button")!.click());
     expect(item.querySelector('[role="alert"]')?.textContent).toContain("Try again");
     expect(container.children).toHaveLength(1);
+  });
+
+  it("does not re-read a missing image path across remounts until the user explicitly opens it", async () => {
+    const gone: Attachment = {
+      ...attachment,
+      id: "gone-remote",
+      previewUrl: undefined,
+      path: "remote://win/G:/Projects/app/missing.png",
+    };
+    vi.mocked(fs.readBinaryFile).mockRejectedValue(
+      "Host rejected request: ENOENT: no such file or directory, open 'G:/Projects/app/missing.png'",
+    );
+    act(() => root.render(createElement(AttachmentChip, { attachment: gone })));
+    await act(async () =>
+      intersect(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      ),
+    );
+    expect(fs.readBinaryFile).toHaveBeenCalledTimes(1);
+
+    // Remounting skips passive preload for a path already confirmed ENOENT.
+    act(() => root.render(null));
+    act(() => root.render(createElement(AttachmentChip, { attachment: gone })));
+    await act(async () =>
+      intersect(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      ),
+    );
+    expect(fs.readBinaryFile).toHaveBeenCalledTimes(1);
+
+    // Explicitly opening the image forgets the cache and retries once.
+    vi.mocked(fs.readBinaryFile).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:restored");
+    await act(async () => container.querySelector<HTMLButtonElement>("button")!.click());
+    expect(fs.readBinaryFile).toHaveBeenCalledTimes(2);
   });
 });

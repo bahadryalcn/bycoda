@@ -410,3 +410,60 @@ it("notifies localHost subscribers when whenLocalHostIndexed completes on an emp
     stop();
   }
 });
+
+it("stops repeating projects.open after a non-transient refusal while still retrying transient errors", async () => {
+  const { host } = await load();
+  let folders = ["/work/refused", "/work/transient"];
+  const listeners = new Set<() => void>();
+  let transientCalls = 0;
+  request.mockImplementation(async (_machine, method, params?: { cwd?: string }) => {
+    if (method === "projects.list" || method === "sessions.list") return [];
+    if (method === "projects.open" && params?.cwd === "/work/refused")
+      throw new Error(
+        "Host rejected request: [COMMAND_INVALID] Choose an absolute directory path on the host",
+      );
+    if (method === "projects.open" && params?.cwd === "/work/transient") {
+      transientCalls += 1;
+      if (transientCalls === 1) throw new Error("RPC_WS_DEADLINE: Host did not answer in time");
+      return { id: "transient-id", cwd: "/work/transient", name: "transient" };
+    }
+    return [];
+  });
+  const stop = host.startLocalHostIndex(
+    () => folders,
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  );
+  try {
+    await vi.waitFor(() =>
+      expect(request.mock.calls.filter(([, method]) => method === "projects.open")).toHaveLength(2),
+    );
+    // Subsequent shell updates do not re-open the refused folder, while retrying the transient one.
+    listeners.forEach((listener) => listener());
+    await vi.waitFor(() => expect(transientCalls).toBe(2));
+    listeners.forEach((listener) => listener());
+    await Promise.resolve();
+    const openCwds = request.mock.calls
+      .filter(([, method]) => method === "projects.open")
+      .map(([, , params]) => (params as { cwd: string }).cwd);
+    expect(openCwds.filter((cwd) => cwd === "/work/refused")).toHaveLength(1);
+
+    // Closing and reopening the folder forgets the refusal so it can be tried once again.
+    folders = ["/work/transient"];
+    listeners.forEach((listener) => listener());
+    folders = ["/work/refused", "/work/transient"];
+    listeners.forEach((listener) => listener());
+    await vi.waitFor(() =>
+      expect(
+        request.mock.calls.filter(
+          ([, method, params]) =>
+            method === "projects.open" && (params as { cwd?: string })?.cwd === "/work/refused",
+        ),
+      ).toHaveLength(2),
+    );
+  } finally {
+    stop();
+  }
+});

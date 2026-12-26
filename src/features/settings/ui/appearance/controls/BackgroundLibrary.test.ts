@@ -95,7 +95,7 @@ function render(busy = false, choose = vi.fn(async () => "/fixture.png")) {
 }
 
 const menuButton = () =>
-  host.querySelector<HTMLButtonElement>('button[aria-label="More actions · Image"]')!;
+  host.querySelector<HTMLButtonElement>('button[aria-label="More actions, Image"]')!;
 const menuItem = (label: string) =>
   [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
     (item) => item.textContent?.trim() === label,
@@ -149,7 +149,7 @@ it.each([false, true])("opens the naming dialog from the card menu (named=%s)", 
     expected: named ? design : null,
     image: fixture,
   });
-  const label = named ? "Night lake · Image" : "Image";
+  const label = named ? "Night lake, Image" : "Image";
   render();
   const card = host.querySelector("li")!;
   const apply = card.querySelector(`button[aria-label="${label}"]`)!;

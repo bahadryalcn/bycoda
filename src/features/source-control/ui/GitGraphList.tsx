@@ -40,6 +40,8 @@ import type { GitHistoryFilters } from "../model/gitHistoryFilters";
 export type GraphListItem = {
   commit: GitHistoryCommit;
   row: HistoryItemViewModel;
+  /** The branch has this commit but its upstream does not. */
+  unpushed?: boolean;
 };
 
 export type GraphVariant = "compact" | "wide" | "workspace";
@@ -445,9 +447,10 @@ const CompactRow = memo(function CompactRow(props: RowProps) {
         {...button}
         className={`${button.className} flex items-stretch`}
       >
-        {plain ? null : <GraphLane row={row} />}
+        {plain ? null : <GraphLane row={row} hollow={item.unpushed} />}
         <span className="ms-1 flex min-w-0 flex-1 items-center">
           <Subject item={item} />
+          {item.unpushed ? <span className="sr-only">{t("Not pushed")}</span> : null}
         </span>
         <RefPills
           refs={refs}
@@ -469,7 +472,7 @@ const CompactRow = memo(function CompactRow(props: RowProps) {
           </Text>
         </Tooltip>
       </Button>
-      {hover.card(<GitGraphHoverCard commit={commit} row={row} />)}
+      {hover.card(<GitGraphHoverCard commit={commit} row={row} unpushed={item.unpushed} />)}
     </li>
   );
 });
@@ -505,7 +508,8 @@ const WideRow = memo(function WideRow(props: RowProps & { columns: string; works
           </span>
         ) : null}
         <span className="flex h-full min-w-0 items-stretch overflow-x-clip">
-          {plain ? null : <GraphLane row={row} />}
+          {plain ? null : <GraphLane row={row} hollow={item.unpushed} />}
+          {item.unpushed ? <span className="sr-only">{t("Not pushed")}</span> : null}
         </span>
         {workspace ? (
           <span className={styles.subject}>
@@ -546,7 +550,7 @@ const WideRow = memo(function WideRow(props: RowProps & { columns: string; works
           <Code size="inherit">{commit.shortSha}</Code>
         </Text>
       </Button>
-      {hover.card(<GitGraphHoverCard commit={commit} row={row} />)}
+      {hover.card(<GitGraphHoverCard commit={commit} row={row} unpushed={item.unpushed} />)}
     </li>
   );
 });

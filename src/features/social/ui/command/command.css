@@ -21,6 +21,10 @@
   flex-direction: column;
   min-width: 0;
 }
+/* Keep the readers mounted so requests, failures and retries can appear after an empty poll. */
+.command-waiting:has(> .command-frame-body:empty) {
+  display: none;
+}
 .command-screen {
   container: command-screen / inline-size;
   gap: 1rem;

@@ -1,5 +1,6 @@
 import type { SubmitDeps, SubmitInput } from "./submitTypes";
 import { remoteSessionActions } from "../../../../features/connections/model/remoteSessionActions";
+import { projectMoveHeld } from "../../../../features/connections/model/projectClones";
 import { sessionsRef } from "../../../../features/sessions/model/sessionsStore";
 import { t } from "../../../../shared/i18n";
 import { showSubmitNotice } from "./submitNotice";
@@ -24,6 +25,8 @@ export function routeSubmitSession(
     options?.onRefused?.(reason);
     return false;
   };
+  if (projectMoveHeld(sessionId))
+    return refuse(t("Wait for the project to open on the selected computer or cancel the move."));
   // Preserve composer text while this session is handed to another window.
   if (windowTransferPendingRef.current || movingSessionIds.current.has(sessionId))
     return refuse(t("This conversation is being moved to another window. Send again in a moment."));

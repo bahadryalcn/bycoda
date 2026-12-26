@@ -87,14 +87,14 @@ it.each([false, true])(
     expect(document.body.textContent).toContain("Could not update the SSH review queue.");
     expect(await detailsText()).toContain("Queue read unavailable");
     expect(document.body.textContent).not.toContain("No pending SSH reviews.");
-    expect(document.body.textContent).not.toContain("SSH reviews · 0");
-    if (stale) expect(document.body.textContent).toContain("Nightly · r4");
+    expect(document.body.textContent).not.toContain("SSH reviews 0");
+    if (stale) expect(document.body.textContent).toContain("Nightly (r4)");
     expect(native.dismiss).not.toHaveBeenCalled();
   },
 );
 it("shows pending reviews without lookup or execution on mount, and dismisses metadata explicitly", async () => {
   await open();
-  expect(document.body.textContent).toContain("Nightly · r4");
+  expect(document.body.textContent).toContain("Nightly (r4)");
   expect(native.invoke).not.toHaveBeenCalled();
   // Opening only reads runbook names; no review lookup happens.
   expect(native.list).toHaveBeenCalledOnce();
@@ -153,7 +153,7 @@ it("retains the visible native intent and error message when dismiss fails", asy
   await act(async () => button("Dismiss").click());
   expect(await detailsText()).toContain("not dismissed");
   expect(document.body.textContent).not.toContain("Error: not dismissed");
-  expect(document.body.textContent).toContain("Nightly · r4");
+  expect(document.body.textContent).toContain("Nightly (r4)");
   expect(native.refresh).not.toHaveBeenCalled();
 });
 it("synchronously prevents duplicate review lookup before a pending render", async () => {

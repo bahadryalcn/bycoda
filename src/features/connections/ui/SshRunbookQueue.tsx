@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { Text } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { useEffect, useRef, useState } from "react";
@@ -120,8 +121,12 @@ export function SshRunbookQueue({ openRequest = 0 }: { openRequest?: number }) {
                 )}
               >
                 <span className="min-w-0 break-all">
-                  {intent.trigger === "startup" ? t("Startup") : t("Scheduled")} ·{" "}
-                  {names[intent.automationId] ?? intent.automationId} · r{intent.revision}
+                  <MetaLine
+                    items={[
+                      intent.trigger === "startup" ? t("Startup") : t("Scheduled"),
+                      `${names[intent.automationId] ?? intent.automationId} (r${intent.revision})`,
+                    ]}
+                  />
                 </span>
                 <div className="flex gap-2">
                   <Button

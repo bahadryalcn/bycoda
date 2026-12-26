@@ -49,7 +49,7 @@ export function PolicyUpdateNotice() {
     <Toast
       tone="info"
       title={t("Policies")}
-      message={`${formatDate(new Date(update.publishedOn), { dateStyle: "long", timeZone: "UTC" })} · ${locale === "tr" ? update.tr : update.en}`}
+      message={`${formatDate(new Date(update.publishedOn), { dateStyle: "long", timeZone: "UTC" })}, ${locale === "tr" ? update.tr : update.en}`}
       durationMs={null}
       width="lg"
       actionsPlacement="footer"

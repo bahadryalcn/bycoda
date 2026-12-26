@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { errorText } from "../../../shared/lib/errors";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { Disclosure } from "../../../shared/ui/Disclosure";
@@ -110,12 +111,15 @@ export function GroupGitPopover({
       className={popupListClassName}
     >
       <Text as="p" size="caption" tone="muted" className="px-2.5 pb-1 pt-1.5">
-        {t("{p0} of {p1} local projects loaded · {p2} with uncommitted changes", {
-          p0: summary.known,
-          p1: summary.local,
-          p2: summary.dirty,
-        })}
-        {summary.syncKnown > 0 ? ` · ↑${summary.ahead} ↓${summary.behind}` : ""}
+        <MetaLine
+          items={[
+            t("{p0} of {p1} local projects loaded", { p0: summary.known, p1: summary.local }),
+            summary.dirty > 0 && t("{p0} with uncommitted changes", { p0: summary.dirty }),
+            summary.syncKnown > 0 &&
+              (summary.ahead > 0 || summary.behind > 0) &&
+              `↑${summary.ahead} ↓${summary.behind}`,
+          ]}
+        />
       </Text>
       <ul>
         {paths.map((path) => {

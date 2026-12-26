@@ -1,4 +1,7 @@
 import { spawn } from "node:child_process";
+import type { EventEmitter } from "node:events";
+import type { Readable } from "node:stream";
+import { spawnOffMainThread } from "../execution/spawn-worker";
 
 /** Raw capture per stream; larger than the reported limit so redaction sees whole values. */
 export const RAW_CAPTURE_BYTES = 128 * 1024;
@@ -33,19 +36,6 @@ export function limitBytes(
 
 function killTree(pid: number | undefined, fallback: () => void): void {
   if (!pid) return fallback();
-  if (process.platform === "win32") {
-    const helper = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], {
-      windowsHide: true,
-      stdio: "ignore",
-    });
-    const deadline = setTimeout(() => helper.kill(), 5_000);
-    helper.on("error", () => {
-      clearTimeout(deadline);
-      fallback();
-    });
-    helper.on("close", () => clearTimeout(deadline));
-    return;
-  }
   try {
     process.kill(-pid, "SIGKILL");
   } catch {
@@ -72,7 +62,12 @@ export function runShellCommand(options: {
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let hard: ReturnType<typeof setTimeout> | undefined;
-    let child: ReturnType<typeof spawn>;
+    let child: Pick<EventEmitter, "on"> & {
+      readonly pid?: number;
+      stdout: Readable | null;
+      stderr: Readable | null;
+      kill(): boolean;
+    };
     const finish = (exitCode: number | null, signal?: string) => {
       if (settled) return;
       settled = true;
@@ -88,25 +83,25 @@ export function runShellCommand(options: {
       });
     };
     try {
-      child = spawn(
-        windows ? "powershell.exe" : "/bin/sh",
-        windows
-          ? [
+      const env = { ...process.env, ...options.env };
+      child = windows
+        ? spawnOffMainThread(
+            "powershell.exe",
+            [
               "-NoProfile",
               "-NonInteractive",
               "-Command",
               `${options.command}
 if ($LASTEXITCODE) { exit $LASTEXITCODE }`,
-            ]
-          : ["-c", options.command],
-        {
-          cwd: options.cwd,
-          env: { ...process.env, ...options.env },
-          stdio: ["ignore", "pipe", "pipe"],
-          windowsHide: true,
-          detached: !windows,
-        },
-      );
+            ],
+            { cwd: options.cwd, env, stdin: "ignore", killTreeOnKill: true },
+          )
+        : spawn("/bin/sh", ["-c", options.command], {
+            cwd: options.cwd,
+            env,
+            stdio: ["ignore", "pipe", "pipe"],
+            detached: true,
+          });
     } catch {
       resolve({
         exitCode: null,
@@ -151,10 +146,14 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }`,
       err.push(Buffer.from("Command could not start."));
       finish(null);
     });
-    child.on("close", (code, signal) => finish(code, signal ?? undefined));
+    child.on("close", (code: number | null, signal: NodeJS.Signals | null) =>
+      finish(code, signal ?? undefined),
+    );
     timer = setTimeout(() => {
       timedOut = true;
-      killTree(child.pid, () => child.kill());
+      // The worker owns the Windows tree, including cancellation before PID delivery.
+      if (windows) child.kill();
+      else killTree(child.pid, () => child.kill());
       // A grandchild may keep the pipes open after the tree kill; do not wait for it.
       hard = setTimeout(() => finish(null, "SIGKILL"), KILL_GRACE_MS);
     }, options.timeoutMs);

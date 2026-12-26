@@ -266,7 +266,7 @@ it("shows a clean sidebar message for RPC_WS_REMOTE Host read failed with raw te
   const raw =
     "RPC_WS_REMOTE: Host read failed. The operation outcome is unknown; reconcile its command receipt before retrying.";
   await renderFeed({ ...visibleFailure(new Error(raw)), refetch: vi.fn() });
-  expect(container.textContent).toContain("Couldn’t load from the machine");
+  expect(container.textContent).toContain("Couldn’t load from the computer");
   expect(container.textContent).not.toContain("RPC_WS_REMOTE:");
   const detailsButtons = [...container.querySelectorAll("button")].filter(
     (button) => button.textContent?.trim() === "Details",

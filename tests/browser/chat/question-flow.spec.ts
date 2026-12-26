@@ -179,7 +179,7 @@ for (const { theme, width } of themeByWidth([390, 1100])) {
       );
     await expect(page.getByLabel("Send count")).toHaveText("1");
     await page.getByRole("button", { name: "Queue answer", exact: true }).click();
-    await expect(form.getByRole("status")).toHaveText("Answer saved · waiting to continue");
+    await expect(form.getByRole("status")).toHaveText("Answer saved. Waiting to continue.");
     await expect(submit).toHaveText("Waiting");
     await expect(submit).toBeDisabled();
     await expect(form.locator('[aria-busy="true"]')).toHaveCount(0);

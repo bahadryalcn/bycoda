@@ -32,7 +32,7 @@ export function AccessPicker({
   const t = useT();
   const current = runtimeModeCopy(t, value);
   const labeled = toolbar === "labeled";
-  const label = labeled && value === "auto" ? `${t("Access")} · ${current.label}` : current.label;
+  const label = labeled && value === "auto" ? `${t("Access")}, ${current.label}` : current.label;
   return (
     <div data-usage-guide="access-mode">
       <SearchableSelect

@@ -160,8 +160,8 @@ export function TypographyPreview({
     kind === "interface" ? p.interfaceTextSize : kind === "code" ? p.codeSize : p.terminalSize;
   const metaLabel =
     kind === "terminal"
-      ? `${fontLabel} · ${format.formatNumber(sizeValue)}px · ${format.formatNumber(p.terminalWeight)} · ${format.formatNumber(p.terminalLineHeight)}×`
-      : `${fontLabel} · ${format.formatNumber(sizeValue)}px`;
+      ? `${fontLabel}, ${format.formatNumber(sizeValue)}px, ${format.formatNumber(p.terminalWeight)}, ${format.formatNumber(p.terminalLineHeight)}×`
+      : `${fontLabel}, ${format.formatNumber(sizeValue)}px`;
 
   const inkSummary =
     kind === "interface"
@@ -180,7 +180,7 @@ export function TypographyPreview({
     ? `${format.formatNumber(inkSummary.minContrast, {
         minimumFractionDigits: 1,
         maximumFractionDigits: 1,
-      })}:1${inkSummary.wcagGrade ? ` · ${inkSummary.wcagGrade}` : ""}`
+      })}:1${inkSummary.wcagGrade ? `, ${inkSummary.wcagGrade}` : ""}`
     : null;
 
   return (
@@ -209,12 +209,12 @@ export function TypographyPreview({
           <InterfaceSurfaceSample
             surface="canvas"
             label={t("Canvas")}
-            sampleBody="Aa Bb Cc · Ğğ Üü Şş Iı İi Öö Çç · Il1 O0"
+            sampleBody="Aa Bb Cc  Ğğ Üü Şş Iı İi Öö Çç  Il1 O0"
           />
           <InterfaceSurfaceSample
             surface="card"
             label={t("Card")}
-            sampleBody="Aa Bb Cc · 0123456789 · Il1 O0"
+            sampleBody="Aa Bb Cc  0123456789  Il1 O0"
           />
         </div>
       )}
@@ -258,7 +258,7 @@ export function TypographyPreview({
           }
         >
           <code>
-            {'bycoda $ echo "Hello, bycoda"\nHello, bycoda · 0123456789\nAa Bb Cc → [] {} () => !='}
+            {'bycoda $ echo "Hello, bycoda"\nHello, bycoda  0123456789\nAa Bb Cc → [] {} () => !='}
           </code>
         </pre>
       )}

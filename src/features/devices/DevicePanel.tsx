@@ -1785,7 +1785,7 @@ function DevicePanelSurface({
                     label={
                       inspection
                         ? t(
-                            "Native accessibility snapshot · Point at the preview to inspect. Select a node, then press it explicitly.",
+                            "Native accessibility snapshot. Point at the preview to inspect. Select a node, then press it explicitly.",
                           )
                         : t(
                             "Device screen. Use arrow keys to swipe; use coordinate controls to press.",
@@ -2163,7 +2163,7 @@ function DevicePanelSurface({
                       ? t("Exit inspection and return to the device screen.")
                       : inspection
                         ? t(
-                            "Native accessibility snapshot · Point at the preview to inspect. Select a node, then press it explicitly.",
+                            "Native accessibility snapshot. Point at the preview to inspect. Select a node, then press it explicitly.",
                           )
                         : t(
                             "Pause live view and inspect an accessibility snapshot. Selecting a node does not press it.",

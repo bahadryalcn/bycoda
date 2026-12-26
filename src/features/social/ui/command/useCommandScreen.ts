@@ -26,7 +26,6 @@ export function useCommandScreen(client: SocialClient, projectId?: string, activ
     plan,
     results,
     approved,
-    summary,
     actions,
     report,
     error,
@@ -41,7 +40,6 @@ export function useCommandScreen(client: SocialClient, projectId?: string, activ
   const setPlan = setter("plan");
   const setResults = setter("results");
   const setApproved = setter("approved");
-  const setSummary = setter("summary");
   const setActions = setter("actions");
   const setReport = setter("report");
   const setError = setter("error");
@@ -66,26 +64,21 @@ export function useCommandScreen(client: SocialClient, projectId?: string, activ
     const owner = lifetime.current.version;
     runtime.update({ feedRead: token, feedVersion: owner });
     try {
-      const [sum, feed] = await Promise.allSettled([client.ai.summary(), client.ai.actions()]);
+      const feed = await client.ai.actions();
       if (owner !== lifetime.current.version) return;
-      if (sum.status === "fulfilled") setSummary(sum.value);
-      if (feed.status === "fulfilled") {
-        setActions((old) =>
-          runtime.read().paged ? mergeActions(old ?? [], feed.value.items) : feed.value.items,
-        );
-        // A disjoint refreshed head may hide whole pages above the retained tail.
-        // Traverse its continuation again; mergeActions deduplicates retained history.
-        const connected = feed.value.items.some((item) => runtime.read().headIds?.has(item.id));
-        if (!runtime.read().paged || !connected) setNext(feed.value.next);
-        runtime.update({
-          headIds: new Set(feed.value.items.map((item) => item.id)),
-        });
-      }
-      setActivityError(
-        sum.status === "rejected" || feed.status === "rejected"
-          ? t("Could not load AI activity.")
-          : undefined,
+      setActions((old) =>
+        runtime.read().paged ? mergeActions(old ?? [], feed.items) : feed.items,
       );
+      // A disjoint refreshed head may hide whole pages above the retained tail.
+      // Traverse its continuation again; mergeActions deduplicates retained history.
+      const connected = feed.items.some((item) => runtime.read().headIds?.has(item.id));
+      if (!runtime.read().paged || !connected) setNext(feed.next);
+      runtime.update({
+        headIds: new Set(feed.items.map((item) => item.id)),
+      });
+      setActivityError(undefined);
+    } catch {
+      if (owner === lifetime.current.version) setActivityError(t("Could not load AI activity."));
     } finally {
       if (runtime.read().feedRead === token) runtime.update({ feedRead: undefined });
     }
@@ -203,7 +196,6 @@ export function useCommandScreen(client: SocialClient, projectId?: string, activ
     plan,
     results,
     approved,
-    summary,
     actions,
     report,
     error,

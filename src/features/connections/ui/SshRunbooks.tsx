@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Code } from "../../../shared/ui/Code";
@@ -392,9 +393,13 @@ export function SshRunbooks({
                 <div key={intent.id} className="flex min-w-0 flex-wrap items-center gap-2">
                   <p className="min-w-0 flex-1 break-all">
                     {profiles.find((item) => item.id === intent.automationId)?.name ??
-                      intent.automationId}{" "}
-                    · {intent.trigger === "startup" ? t("After connection") : t("Scheduled")} ·{" "}
-                    {t("Pending review")}
+                      intent.automationId}
+                    <MetaLine
+                      items={[
+                        intent.trigger === "startup" ? t("After connection") : t("Scheduled"),
+                        t("Pending review"),
+                      ]}
+                    />
                   </p>
                   <Button
                     disabled={busy || frozen}
@@ -502,7 +507,7 @@ export function SshRunbooks({
                         unknown: t("Unknown"),
                       }[target.state as "exited" | "cancelled" | "unknown"]
                     )}
-                    {target.exitCode != null ? ` · ${target.exitCode}` : ""}
+                    {target.exitCode != null ? ` (${target.exitCode})` : ""}
                   </p>
                   {target.reason ? (
                     <Text as="div" size="inherit" tone="muted" className="w-full min-w-0">
@@ -694,13 +699,14 @@ export function SshRunbooks({
             >
               <p>{selectedIntent ? t("Pending review") : t("Manual execution")}</p>
               <Text as="p" size="inherit" tone="inherit" weight="medium">
-                {activeReview.value.profile.name} · r{activeReview.value.profile.revision}
+                {activeReview.value.profile.name} (r{activeReview.value.profile.revision})
               </Text>
-              <p>
-                {t("Concurrency")}: {activeReview.value.profile.limits.concurrency} ·{" "}
-                {t("Timeout per target (seconds)")}:{" "}
-                {activeReview.value.profile.limits.timeoutSeconds}
-              </p>
+              <MetaLine
+                items={[
+                  `${t("Concurrency")}: ${activeReview.value.profile.limits.concurrency}`,
+                  `${t("Timeout per target (seconds)")}: ${activeReview.value.profile.limits.timeoutSeconds}`,
+                ]}
+              />
               <OutputBlock tone="inherit" scroll className="max-h-40 break-all">
                 {activeReview.value.profile.script}
               </OutputBlock>
@@ -734,9 +740,13 @@ export function SshRunbooks({
                             </>
                           }
                         >
-                          {t("Identity file")}: {hop.identityFile ?? t("Default")} ·{" "}
-                          {t("Public SSH certificate file")}: {hop.certificateFile ?? t("Default")}{" "}
-                          · {t("Known hosts file")}: {hop.knownHostsFile ?? t("Default")}
+                          <MetaLine
+                            items={[
+                              `${t("Identity file")}: ${hop.identityFile ?? t("Default")}`,
+                              `${t("Public SSH certificate file")}: ${hop.certificateFile ?? t("Default")}`,
+                              `${t("Known hosts file")}: ${hop.knownHostsFile ?? t("Default")}`,
+                            ]}
+                          />
                         </DescriptionItem>
                       ))}
                       {target.endpoint.jumpHosts?.length || target.endpoint.jumpHost ? (

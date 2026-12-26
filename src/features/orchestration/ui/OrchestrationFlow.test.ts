@@ -443,7 +443,7 @@ describe("orchestration composer and card", () => {
     expect(document.activeElement?.textContent).toBe("Extra High");
     // A focused button turns Enter into a click in the browser; happy-dom does not.
     await click(document.activeElement!);
-    expect(container.textContent).toContain("Worker Two · Extra High");
+    expect(container.textContent).toContain("Worker Two, Extra High");
     // The pointer reaches the same rows.
     await click(document.querySelector('[aria-label="Model for Settings UI"]')!);
     const workerTwo = [...document.querySelectorAll('[role="menuitemradio"]')].find((row) =>
@@ -457,7 +457,7 @@ describe("orchestration composer and card", () => {
         (option) => option.textContent === "High",
       )!,
     );
-    expect(container.textContent).toContain("Worker Two · High");
+    expect(container.textContent).toContain("Worker Two, High");
     expect(container.querySelector("textarea")).toBeNull();
     await click(document.querySelector('[aria-label="Details for Settings UI"]')!);
     await input(

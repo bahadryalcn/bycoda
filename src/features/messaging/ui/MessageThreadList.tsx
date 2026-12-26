@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { Text } from "../../../shared/ui/Text";
 import { ClampText } from "../../../shared/ui/ClampText";
 import { memo } from "react";
@@ -100,7 +101,7 @@ const MessageThreadRow = memo(function MessageThreadRow({
     (slack ? slackDisplayParticipants(thread) : thread.participants).join(", "),
     PARTICIPANTS_GRAPHEMES,
   );
-  const source = mail ? accountLabel : [participants, accountLabel].filter(Boolean).join(" · ");
+  const source = mail ? [accountLabel] : [participants, accountLabel];
   const heading = mail ? participants || t("Unknown") : title;
   const provider = slackKind
     ? slackConversationKindLabel(slackKind)
@@ -120,7 +121,7 @@ const MessageThreadRow = memo(function MessageThreadRow({
           provider,
           mail ? heading : "",
           title,
-          source,
+          ...source,
           preview || fallbackPreview,
           time,
           unread ? t("Unread") : "",
@@ -196,16 +197,11 @@ const MessageThreadRow = memo(function MessageThreadRow({
             {fallbackPreview}
           </Text>
         ) : null}
-        {source ? (
-          <Text
-            size="caption"
-            tone="muted"
-            truncate
-            className={mail ? "min-w-0 ps-3.5" : "min-w-0"}
-          >
-            {source}
-          </Text>
-        ) : null}
+        {source.some(Boolean) && (
+          <span className={mail ? "min-w-0 ps-3.5" : "min-w-0"}>
+            <MetaLine items={source} />
+          </span>
+        )}
       </Button>
     </ActionHost>
   );

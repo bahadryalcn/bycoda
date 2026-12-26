@@ -77,7 +77,7 @@ it("requires the undo capability before requesting an undo preview", async () =>
   capabilities.mockResolvedValue(["sessions.git-rewind.v1"]);
   await expect(
     planWorkspaceRewind(session, "workspace", { operationId: "rescue" }),
-  ).rejects.toThrow("Update bycoda Host");
+  ).rejects.toThrow("Update bycoda");
   expect(request).not.toHaveBeenCalled();
 });
 it("does not apply blocked plans and names blockers rather than expiry", async () => {

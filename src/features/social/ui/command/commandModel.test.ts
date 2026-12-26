@@ -11,7 +11,6 @@ import {
   needsHumanReason,
   pendingApprovalIds,
   stepStatusLabel,
-  summaryCards,
   undoBlockedReason,
 } from "./commandModel";
 
@@ -50,19 +49,6 @@ describe("Command screen model", () => {
     );
   });
 
-  it("shows dashes before the summary loads and percentages after", () => {
-    expect(summaryCards().map((card) => card.value)).toEqual(["—", "—", "—", "—"]);
-    expect(
-      summaryCards({
-        sentToday: 3,
-        pending: 2,
-        newPeople: 5,
-        replyRate: 0.25,
-        waitingForYou: 0,
-      }).map((card) => card.value),
-    ).toEqual(["3", "2", "5", "25%"]);
-  });
-
   it("matches only the exact missing-model message for the setup card", () => {
     expect(isModelRequired(AI_MODEL_REQUIRED_MESSAGE)).toBe(true);
     expect(isModelRequired("Connect a social account before asking AI to plan.")).toBe(false);
@@ -81,11 +67,9 @@ describe("Command screen model", () => {
     ).toBe("Already undone.");
   });
 
-  it("uses a plain title for known operations and the Host summary otherwise", () => {
+  it("keeps internal operation names out of activity titles", () => {
     expect(activityTitle(action({ action: "replies.send" }))).toBe("Sent a reply");
-    expect(activityTitle(action({ action: "captureRules.delete" }))).toBe(
-      "replies.send · account a1",
-    );
+    expect(activityTitle(action({ action: "captureRules.delete" }))).toBe("Action");
   });
 
   it("maps every action status to a plain status word the owner can read", () => {
@@ -154,15 +138,5 @@ describe("Command screen model", () => {
       ["d"],
     ]);
     expect(groups[2]?.label).not.toMatch(/Today|Yesterday/);
-  });
-
-  it("gives only the loaded reply rate a meter value, clamped to 0-100", () => {
-    expect(summaryCards().find((card) => card.key === "reply")?.percent).toBeUndefined();
-    const loaded = (replyRate: number) =>
-      summaryCards({ sentToday: 0, pending: 0, newPeople: 0, replyRate, waitingForYou: 0 }).find(
-        (card) => card.key === "reply",
-      )?.percent;
-    expect(loaded(0.254)).toBe(25);
-    expect(loaded(1.4)).toBe(100);
   });
 });

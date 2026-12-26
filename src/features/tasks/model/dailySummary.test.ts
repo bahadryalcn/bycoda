@@ -194,7 +194,7 @@ describe("summaryHeadline", () => {
         task({ id: "f", status: "review" }),
       ],
     });
-    expect(summaryHeadline(summary)).toBe("3 finished · 1 blocked · 2 waiting for you");
+    expect(summaryHeadline(summary)).toBe("3 finished, 1 blocked, 2 waiting for you");
   });
 
   it("mentions suggestions and omits zero parts", () => {
@@ -214,7 +214,7 @@ describe("summaryHeadline", () => {
           task({ source: "steward", createdAt: 1500 }),
         ],
       });
-      expect(summaryHeadline(summary)).toBe("1 engellendi · 1 sizi bekliyor · 1 yeni öneri");
+      expect(summaryHeadline(summary)).toBe("1 engellendi, 1 sizi bekliyor, 1 yeni öneri");
       expect(summary.waiting[0].detail).toBe("İncelemeye hazır");
       expect(summaryHeadline(build())).toBe("Arka plan etkinliği yok");
     } finally {

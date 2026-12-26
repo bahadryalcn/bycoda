@@ -1,6 +1,17 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { THEMES, themeByWidth } from "../support/uiLayoutAssertions";
+
+async function selectSkillOption(page: Page, filter: "Skill view" | "Show skills", name: string) {
+  const radio = page
+    .getByRole("radiogroup", { name: filter, exact: true })
+    .getByRole("radio", { name: new RegExp(`^${name}(?:, [0-9]+)?$`) });
+  const trigger = page.getByRole("button", { name: new RegExp(`^${filter}: `) });
+  await expect(radio.or(trigger)).toBeVisible();
+  if (await radio.isVisible()) return radio.click();
+  await trigger.click();
+  await page.getByRole("option", { name: new RegExp(`^${name}(?: [(][0-9]+[)])?$`) }).click();
+}
 
 for (const { theme, width } of themeByWidth([800, 1280])) {
   test(`skill group checklist ${theme} ${width}`, async ({ page }) => {
@@ -9,7 +20,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await page.goto(
       `/tests/browser/settings/settings.html?section=skills&skills=1&skillGroupSources=1&theme=${theme}&lang=en`,
     );
-    await page.getByRole("radio", { name: "Groups", exact: true }).click();
+    await selectSkillOption(page, "Skill view", "Groups");
     await page.getByRole("button", { name: "New", exact: true }).click();
     await page.getByRole("menuitem", { name: "New group", exact: true }).click();
     await page.getByRole("textbox", { name: "Group name" }).fill("Skills and agent setup");
@@ -32,13 +43,13 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     // Same name and source in two scopes: the scope tells them apart.
     await expect(
       editor.getByRole("checkbox", {
-        name: "find-skills, .agents/skills · All projects",
+        name: "find-skills, .agents/skills, All projects",
         exact: true,
       }),
     ).toBeVisible();
     await expect(
       editor.getByRole("checkbox", {
-        name: "find-skills, .agents/skills · Project",
+        name: "find-skills, .agents/skills, Project",
         exact: true,
       }),
     ).toBeVisible();
@@ -77,7 +88,7 @@ for (const { theme, width } of themeByWidth([390, 800, 1280])) {
       `/tests/browser/settings/settings.html?section=skills&skills=1&theme=${theme}&lang=en`,
     );
     // Grouping tools belong to the Groups view; creating a group is a New menu action.
-    await page.getByRole("radio", { name: "Groups", exact: true }).click();
+    await selectSkillOption(page, "Skill view", "Groups");
     const grouping = page.getByRole("button", { name: "Group with AI", exact: true });
     const settings = page.getByRole("button", { name: "Manage models", exact: true });
     await expect(grouping).toBeVisible();
@@ -250,9 +261,9 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
       0,
     );
     await page.getByRole("button", { name: "skill-2, Off", exact: true }).click();
-    await page.getByRole("tab", { name: "Machines", exact: true }).click();
-    const machines = page.getByRole("list", { name: "Machines", exact: true });
-    await expect(machines).toContainText("Not installed");
+    await page.getByRole("tab", { name: "Computers", exact: true }).click();
+    const computers = page.getByRole("list", { name: "Computers", exact: true });
+    await expect(computers).toContainText("Not installed");
     await page.screenshot({ path: `${dir}/machines-${theme}-${width}.png` });
     await page.getByRole("button", { name: /^(Close skill preview|Back)$/ }).click();
 
@@ -343,15 +354,25 @@ for (const theme of THEMES)
       const dir = "temp/verification/wave4/mcp-skills";
       mkdirSync(dir, { recursive: true });
       const list = page.getByRole("region", { name: "Skills", exact: true });
+      const search = list.getByRole("textbox", { name: "Filter skills" });
+      const create = list.getByRole("button", { name: "New", exact: true });
+      await expect(create).toBeVisible();
+      expect(
+        await create.evaluate((node) =>
+          [node, ...node.querySelectorAll("span")].every(
+            (part) => part.scrollWidth <= part.clientWidth + 1,
+          ),
+        ),
+      ).toBe(true);
+      expect(await search.evaluate((node) => node.clientWidth)).toBeGreaterThanOrEqual(144);
       await expect(list.getByRole("switch", { name: "Enable arc", exact: true })).toBeChecked();
       await expect(
         list.getByRole("switch", { name: "Enable skill-2", exact: true }),
       ).not.toBeChecked();
       // Status chips narrow the list without the search box.
-      const status = page.getByRole("radiogroup", { name: "Show skills", exact: true });
-      await status.getByRole("radio", { name: "Off", exact: true }).click();
+      await selectSkillOption(page, "Show skills", "Off");
       await expect(list.getByRole("switch")).toHaveCount(1);
-      await status.getByRole("radio", { name: "All", exact: true }).click();
+      await selectSkillOption(page, "Show skills", "All");
 
       // A group is one click from the row: the add icon opens the group checklist.
       const row = list.locator("[data-action-host]").filter({

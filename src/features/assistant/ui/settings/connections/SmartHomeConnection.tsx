@@ -61,7 +61,7 @@ export function SmartHomeConnection({
       label={t("Smart home")}
       description={
         saved
-          ? `Home Assistant · ${status.baseUrl}`
+          ? `Home Assistant, ${status.baseUrl}`
           : t("Connect Home Assistant so the assistant can check and control your devices.")
       }
       stacked={!usable}

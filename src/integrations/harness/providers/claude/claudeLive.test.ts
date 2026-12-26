@@ -3007,6 +3007,24 @@ describe("claude subagents", () => {
     },
   );
 
+  it("reports the model that answers the turn, not a subagent's", async () => {
+    const { events, turn } = await startTurn("s1");
+    emit({
+      type: "assistant",
+      message: { id: "m1", model: "claude-opus-5-6", content: [{ type: "text", text: "Hi" }] },
+    });
+    emit({
+      type: "assistant",
+      parent_tool_use_id: "toolu_agent",
+      message: { id: "m2", model: "claude-haiku-5-5", content: [{ type: "text", text: "Sub" }] },
+    });
+    emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    await turn;
+    expect(events.filter((event) => event.type === "turn.model")).toEqual([
+      { type: "turn.model", model: "claude-opus-5-6" },
+    ]);
+  });
+
   it("reports subagent context to its parent without touching the main context", async () => {
     const { events, turn } = await startTurn("s1");
     emit({

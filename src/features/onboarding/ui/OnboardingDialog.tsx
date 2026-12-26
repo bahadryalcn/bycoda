@@ -70,8 +70,9 @@ import { pickFolders } from "../../../platform/tauri/fs";
 import { rememberProject } from "../../projects/model/recents";
 import { parentPath, prettyCwd, projectName } from "../../../shared/lib/paths";
 import { OnboardingWorkspace, OnboardingAppearance } from "./OnboardingPreferences";
-import { OnboardingAgents } from "./OnboardingAgents";
+import { OnboardingAgents, type AgentView } from "./OnboardingAgents";
 import { OnboardingFooter } from "./OnboardingFooter";
+import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { OnboardingHeading } from "./OnboardingHeading";
 import { OnboardingAccount } from "./OnboardingAccount";
 import { OnboardingStatistics } from "./OnboardingStatistics";
@@ -104,7 +105,19 @@ export default function OnboardingDialog({ onFinish, onImported, onOpenProject }
   const [currentId, setCurrentId] = useState(steps[0]);
   const step = Math.max(0, steps.indexOf(currentId));
   const current = steps[step];
+  const stepHelp = {
+    Workspace: t("Choose the tools you want close by. You can change these in Settings anytime."),
+    Agents: t("Use the providers found on this computer, or add one from another location."),
+    Machines: t("Remote agents stay on their own computer. Add machines later in Settings."),
+    Projects: t(
+      "Import local projects and conversations from Claude Code, Codex and other coding agents, or choose a folder.",
+    ),
+    Appearance: null,
+    Account: null,
+    Statistics: null,
+  }[current];
   const [visited, setVisited] = useState<ReadonlySet<string>>(new Set([steps[0]]));
+  const [agentView, setAgentView] = useState<AgentView>(null);
   const [connections, setConnections] = useState(false);
   const [remotePicker, setRemotePicker] = useState(false);
   const [signIn, setSignIn] = useState<{
@@ -141,13 +154,14 @@ export default function OnboardingDialog({ onFinish, onImported, onOpenProject }
       height="tall"
       minimalHeader
       bodyText={{ size: "secondary", leading: "inherit" }}
-      onClose={busy ? () => undefined : onFinish}
+      onClose={agentView ? () => setAgentView(null) : busy ? () => undefined : onFinish}
     >
       <div className="onboarding-layout" ref={body}>
         <LiveText className="sr-only" text={stepLabels[current]} />
         <header {...surfaceAttributes({ frame: "pane", edge: "block-end" }, "onboarding-header")}>
           <div className="onboarding-topline">
             <div className="onboarding-topline-actions">
+              {stepHelp ? <InfoTooltip label={stepLabels[current]}>{stepHelp}</InfoTooltip> : null}
               <div className="onboarding-language">
                 <Select
                   hideLabel
@@ -182,7 +196,7 @@ export default function OnboardingDialog({ onFinish, onImported, onOpenProject }
               current={step}
               completed={[...visited].filter((id) => id !== current)}
               selectable="all"
-              disabled={busy}
+              disabled={busy || !!agentView}
               onStepSelect={goTo}
             />
           </div>
@@ -196,6 +210,8 @@ export default function OnboardingDialog({ onFinish, onImported, onOpenProject }
               {current === "Appearance" ? <OnboardingAppearance /> : null}
               {current === "Agents" ? (
                 <OnboardingAgents
+                  view={agentView}
+                  onViewChange={setAgentView}
                   onSignIn={(provider) =>
                     setSignIn({
                       provider,
@@ -213,29 +229,31 @@ export default function OnboardingDialog({ onFinish, onImported, onOpenProject }
                 <OnboardingConnections remotes={remotes} onManage={() => setConnections(true)} />
               ) : null}
             </div>
-            <OnboardingFooter
-              start={
-                <Button
-                  onClick={step === 0 ? onFinish : () => goTo(step - 1)}
-                  variant={step === 0 ? "ghost" : "secondary"}
-                  type="button"
-                >
-                  {step === 0 ? (
-                    t("Set up later")
-                  ) : (
-                    <>
-                      <ArrowLeft className="icon-sm" />
-                      {t("Back")}
-                    </>
-                  )}
+            {!agentView ? (
+              <OnboardingFooter
+                start={
+                  <Button
+                    onClick={step === 0 ? onFinish : () => goTo(step - 1)}
+                    variant={step === 0 ? "ghost" : "secondary"}
+                    type="button"
+                  >
+                    {step === 0 ? (
+                      t("Set up later")
+                    ) : (
+                      <>
+                        <ArrowLeft className="icon-sm" />
+                        {t("Back")}
+                      </>
+                    )}
+                  </Button>
+                }
+              >
+                <Button onClick={() => goTo(step + 1)} variant="primary" type="button">
+                  {t("Continue")}
+                  <ChevronRight className="icon-sm" />
                 </Button>
-              }
-            >
-              <Button onClick={() => goTo(step + 1)} variant="primary" type="button">
-                {t("Continue")}
-                <ChevronRight className="icon-sm" />
-              </Button>
-            </OnboardingFooter>
+              </OnboardingFooter>
+            ) : null}
           </div>
         ) : null}
         {visited.has("Projects") ? (
@@ -426,12 +444,7 @@ function Projects({
   return (
     <>
       <div className="onboarding-body">
-        <OnboardingHeading
-          title={t("Projects")}
-          info={t(
-            "Import local projects and conversations from Claude Code, Codex and other coding agents, or choose a folder.",
-          )}
-        />
+        <OnboardingHeading title={t("Projects")} />
         <div className="onboarding-scroll">
           {error ? (
             <ErrorNotice
@@ -627,7 +640,7 @@ function Projects({
               ) : null}
               {summary.readOnly || summary.truncated ? (
                 <Text as="p" size="inherit" tone="muted" leading="normal">
-                  {t("{p0} history-only conversations · {p1} shortened transcripts", {
+                  {t("{p0} history-only conversations, {p1} shortened transcripts", {
                     p0: summary.readOnly,
                     p1: summary.truncated,
                   })}

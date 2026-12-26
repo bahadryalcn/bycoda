@@ -58,7 +58,7 @@ export function McpServerPicker({
       : servers.map((server) => ({
           value: serverKey(server),
           title: server.provider === "hub" ? server.label : server.name,
-          description: `${server.provider === "hub" ? BYWIRE_LABEL : MCP_PROVIDER_LABELS[server.provider]} · ${scopeLabelWith(server.scope, t)}`,
+          description: `${server.provider === "hub" ? BYWIRE_LABEL : MCP_PROVIDER_LABELS[server.provider]}, ${scopeLabelWith(server.scope, t)}`,
           icon:
             server.provider === "hub" ? (
               <Server className="icon-md" />

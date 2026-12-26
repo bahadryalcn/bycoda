@@ -237,8 +237,7 @@ function SkillPickerList({
               tone="secondary"
               leading="inherit"
             >
-              {skill.inputHint ||
-                skill.subcommands?.map((sub) => sub.usage || sub.name).join(" · ")}
+              {skill.inputHint || skill.subcommands?.map((sub) => sub.usage || sub.name).join(", ")}
             </ClampText>
           ) : null}
         </span>

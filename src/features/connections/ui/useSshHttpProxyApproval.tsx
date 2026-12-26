@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { Text } from "../../../shared/ui/Text";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { t } from "../../../shared/i18n";
@@ -129,24 +130,30 @@ function ProxyApprovalDialog({
             {sshProxyEndpointText(request.endpoint.httpProxy!)}
           </Text>
           <Text wrap="anywhere" as="p" size="inherit" tone="muted" className="mbs-1">
-            {t("SSH target")}: {sshEndpointPreview(request.endpoint)} ·{" "}
-            {
-              {
-                terminal: t("Terminal"),
-                runbook: t("SSH runbooks"),
-                forward: t("Port forwarding"),
-                sftpList: t("List directory"),
-                sftpDownload: t("Download"),
-                sftpUpload: t("Upload"),
-                sftpResume: t("Resume"),
-                sftpDiscard: t("Discard partial"),
-              }[request.operation.kind]
-            }
+            <MetaLine
+              items={[
+                `${t("SSH target")}: ${sshEndpointPreview(request.endpoint)}`,
+                {
+                  terminal: t("Terminal"),
+                  runbook: t("SSH runbooks"),
+                  forward: t("Port forwarding"),
+                  sftpList: t("List directory"),
+                  sftpDownload: t("Download"),
+                  sftpUpload: t("Upload"),
+                  sftpResume: t("Resume"),
+                  sftpDiscard: t("Discard partial"),
+                }[request.operation.kind],
+              ]}
+            />
           </Text>
           {request.operation.kind === "runbook" ? (
             <p className="mbs-1 break-all">
-              {request.operation.automationId} · r{request.operation.revision} ·{" "}
-              {request.operation.serverId}
+              <MetaLine
+                items={[
+                  `${request.operation.automationId} (r${request.operation.revision})`,
+                  request.operation.serverId,
+                ]}
+              />
             </p>
           ) : null}
           {request.operation.kind === "sftpList" ? (
@@ -162,7 +169,7 @@ function ProxyApprovalDialog({
               127.0.0.1:{request.operation.localPort}
               {request.operation.forwardKind === "local"
                 ? ` → ${request.operation.targetHost}:${request.operation.targetPort}`
-                : " · SOCKS5"}
+                : " (SOCKS5)"}
             </p>
           ) : null}
         </Text>

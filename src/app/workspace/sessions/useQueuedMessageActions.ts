@@ -53,6 +53,10 @@ import {
   requestDeliveryReview,
 } from "../../../features/sessions/model/deliveryReview";
 import { messageCards } from "../../../features/connections/model/messageCards";
+import {
+  projectMoveHeld,
+  useProjectMoves,
+} from "../../../features/connections/model/projectClones";
 import { DeliveryUnknownError } from "../../../shared/lib/deliveryUnknown";
 import type { QueueActionResult } from "../../../features/sessions/model/queueAction";
 import {
@@ -203,6 +207,7 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
   // Since when a dispatchable queue waits for the Host; the value is -1 once explained.
   const hostWaitSince = useRef(new Map<string, number>());
   const [retryTick, setRetryTick] = useState(0);
+  const projectMoves = useProjectMoves();
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- clears the queue retry timer on unmount
   useEffect(() => () => window.clearTimeout(retryTimer.current), []);
 
@@ -238,6 +243,7 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
         retryAttempts.current.delete(session.id);
       if (
         windowTransferPending ||
+        projectMoves.has(session.id) ||
         movingSessionIds.current.has(session.id) ||
         // A turn held open only by background commands takes the head as a steer.
         (session.busy && !canSteerQueuedHeadIntoBackground(session)) ||
@@ -336,6 +342,7 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
             head.id !== next.id ||
             windowTransferPendingRef.current ||
             movingSessionIds.current.has(session.id) ||
+            projectMoveHeld(session.id) ||
             retiringTurns.current.has(session.id) ||
             !mode
           ) {
@@ -454,7 +461,7 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
       for (const timer of timers) window.clearTimeout(timer);
       for (const id of scheduled) queueDispatchingRef.current.delete(id);
     };
-  }, [onSubmit, sessions, movingWindows, windowTransferPending, retryTick]);
+  }, [onSubmit, sessions, movingWindows, projectMoves, windowTransferPending, retryTick]);
 
   const undoOrders = useRef(new Map<string, ReturnType<typeof createQueuedUndoOrder>>());
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- prunes per-session undo-order ref entries for closed sessions
@@ -679,6 +686,7 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
           preparing:
             windowTransferPendingRef.current ||
             movingSessionIds.current.has(sessionId) ||
+            projectMoveHeld(sessionId) ||
             retiringTurns.current.has(sessionId) ||
             !!session.historyLoading,
           editing: !!session.editingQueuedMessageId,

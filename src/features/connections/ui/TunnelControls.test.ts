@@ -219,7 +219,7 @@ it("can explicitly stop automatic Host access even without an active link", asyn
   current = { ...current, automaticHostAccess: true, tunnels: [] };
   await render();
   await chooseTarget("host");
-  await act(async () => button("Stop automatic Host access").click());
+  await act(async () => button("Stop automatic access to bycoda").click());
   expect(remoteRequest).toHaveBeenCalledWith(
     "local",
     "tunnels.stop",

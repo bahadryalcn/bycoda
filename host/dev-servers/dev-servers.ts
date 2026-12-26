@@ -7,6 +7,7 @@ import type { EventEmitter } from "node:events";
 import type { Readable } from "node:stream";
 import { monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { prepareDevServerGuardian } from "../dev-server-guardian";
+import { spawnOffMainThread } from "../execution/spawn-worker";
 import type { NativeGuardianChild } from "../provider-guardian";
 import type {
   DevProcess,
@@ -62,7 +63,7 @@ export interface DevServerProcessDiscovery {
   invalidate?(): void;
 }
 
-type DevServerChild = EventEmitter & {
+type DevServerChild = Pick<EventEmitter, "on" | "once" | "off"> & {
   readonly pid?: number;
   readonly stdout: Readable | null;
   readonly stderr: Readable | null;
@@ -1258,6 +1259,7 @@ export class DevServersService {
       await prepared?.dispose();
       throw error;
     }
+    const env = { ...process.env, ...invocation.env, ...environment };
     let guardian: NativeGuardianChild | undefined;
     if (prepared) {
       try {
@@ -1266,7 +1268,7 @@ export class DevServersService {
             command: invocation.file,
             args: invocation.args,
             cwd,
-            env: { ...process.env, ...invocation.env, ...environment },
+            env,
           },
           async () => {
             await authorize?.();
@@ -1279,11 +1281,21 @@ export class DevServersService {
         await prepared.dispose();
       }
     }
+    const workerChild =
+      windows && !guardian && !this.options.spawnProcess
+        ? spawnOffMainThread(invocation.file, invocation.args, {
+            cwd,
+            env,
+            windowsVerbatimArguments: invocation.verbatim,
+            stdin: "ignore",
+          })
+        : undefined;
     const child: DevServerChild =
       guardian ??
+      workerChild ??
       (this.options.spawnProcess ?? spawn)(invocation.file, invocation.args, {
         cwd,
-        env: { ...process.env, ...invocation.env, ...environment },
+        env,
         windowsVerbatimArguments: invocation.verbatim,
         windowsHide: true,
         // A dedicated command, separate from shared terminal tabs. No group-wide kills.
@@ -1485,6 +1497,8 @@ export class DevServersService {
         });
       }
     }
+    // Attach stream and exit listeners before waiting for the PID used for ownership.
+    if (workerChild) await workerChild.processSpawned;
     this.invalidate();
     const until = Date.now() + 2000;
     while (child.pid && record.exitCode === undefined && record.server.state !== "error") {

@@ -211,35 +211,39 @@ export const ChangeRow = memo(function ChangeRow({
           </Button>
         </div>
         {/* Counts and status sit at the row end and yield to the actions on hover, keyboard
-            focus or an open menu; they are as wide as the action slot so the actions never
-            cover the file name. When busy, the inline WorkingIndicator replaces the counts inside
-            the same fixed-width cell so there is zero layout shift. */}
+            focus or an open menu; they are at least as wide as the action slot so the actions
+            never cover the file name, and grow with large counts so the name truncates instead of
+            running under them. When busy, the WorkingIndicator covers the hidden counts, which
+            keep their width so there is zero layout shift. */}
         <Text
           role="gridcell"
           data-action-yield=""
           size="caption"
           tone="primary"
           weight="medium"
-          className={`flex shrink-0 items-center justify-end gap-1.5 tabular-nums ${
-            kind === "unstaged" ? "pointer-fine:@min-[220px]/changes:w-17" : "pointer-fine:w-11"
+          className={`relative flex shrink-0 items-center justify-end tabular-nums ${
+            kind === "unstaged"
+              ? "@min-[220px]/changes:[--action-yield-floor:--spacing(17)]"
+              : "[--action-yield-floor:--spacing(11)]"
           }`}
         >
           {busy ? (
-            <WorkingIndicator label={t("Working")} />
-          ) : (
-            <>
-              <DiffStat additions={file.additions} deletions={file.deletions} />
-              <Tooltip label={statusLabel(file.status)} asChild>
-                <Text
-                  size="inherit"
-                  tone={statusTone(file.status)}
-                  className="w-3.5 text-center font-mono"
-                >
-                  {statusLetter(file.status)}
-                </Text>
-              </Tooltip>
-            </>
-          )}
+            <span className="absolute inset-y-0 end-0 flex items-center">
+              <WorkingIndicator label={t("Working")} />
+            </span>
+          ) : null}
+          <span className={`flex items-center gap-1.5 ${busy ? "invisible" : ""}`}>
+            <DiffStat additions={file.additions} deletions={file.deletions} />
+            <Tooltip label={statusLabel(file.status)} asChild>
+              <Text
+                size="inherit"
+                tone={statusTone(file.status)}
+                className="w-3.5 text-center font-mono"
+              >
+                {statusLetter(file.status)}
+              </Text>
+            </Tooltip>
+          </span>
         </Text>
         {/* Independent actions are not tab stops: the list moves into them with ArrowRight. */}
         <div

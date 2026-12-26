@@ -7,7 +7,6 @@ import type {
   SocialJob,
   SocialSnapshot,
 } from "../../model/social";
-import type { InboxUnifiedResult } from "../../model/socialActions";
 import type { SocialClient } from "../../model/socialClient";
 import { socialQueryScope } from "../../model/socialQuery";
 import { socialRows } from "../../model/socialWorkspace";
@@ -15,7 +14,6 @@ import { socialRows } from "../../model/socialWorkspace";
 const OVERVIEW_POLL_MS = 30_000;
 const NEXT_POSTS_WINDOW_MS = 14 * 86_400_000;
 const NEXT_POSTS_LIMIT = 20;
-const UNREAD_LIMIT = 25;
 
 type OverviewState = {
   scope: string;
@@ -28,8 +26,6 @@ type OverviewState = {
   scheduledJobs: SocialJob[];
   scheduledCampaigns: SocialCampaign[];
   scheduledLoaded: boolean;
-  unreadCount?: number;
-  unreadHasMore: boolean;
   needsHumanAccountIds?: Set<string>;
   needsHumanUnavailableAsHealthy: boolean;
 };
@@ -44,21 +40,13 @@ function emptyState(scope: string): OverviewState {
     scheduledJobs: [],
     scheduledCampaigns: [],
     scheduledLoaded: false,
-    unreadHasMore: false,
     needsHumanUnavailableAsHealthy: true,
   };
 }
 
-function parseUnreadResult(value: unknown): { count: number; hasMore: boolean } | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const candidate = value as Partial<InboxUnifiedResult>;
-  if (!Array.isArray(candidate.items)) return undefined;
-  return { count: candidate.items.length, hasMore: Boolean(candidate.next) };
-}
-
 /**
  * Lightweight Control Room data reader: accounts + capabilities, upcoming 14-day scheduled publish
- * jobs, unread inbox count, and per-account NEEDS_HUMAN flags. Polls every 30s while active, drops
+ * jobs and per-account NEEDS_HUMAN flags. Polls every 30s while active, drops
  * stale responses across Host/project changes, and degrades cleanly when test stubs omit APIs.
  */
 export function useOverviewData(
@@ -74,7 +62,7 @@ export function useOverviewData(
   const currentState = stored.scope === scopeKey ? stored : emptyState(scopeKey);
   const runIdRef = useRef(0);
 
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Polls lightweight Control Room snapshots and unread counts only while this Host and project are active.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Polls lightweight Control Room snapshots only while this Host and project are active.
   useEffect(() => {
     if (!active || disabled || !hasSnapshotApi) return;
     let mounted = true;
@@ -115,8 +103,6 @@ export function useOverviewData(
           scheduledJobs: [],
           scheduledCampaigns: [],
           scheduledLoaded: true,
-          unreadCount: undefined,
-          unreadHasMore: false,
           needsHumanAccountIds: new Set(),
           needsHumanUnavailableAsHealthy: true,
         });
@@ -152,20 +138,6 @@ export function useOverviewData(
         })
         .catch(() => undefined);
 
-      const readInbox =
-        typeof client.inbox?.unified === "function"
-          ? client.inbox
-              .unified({ filter: { status: "unread" }, limit: UNREAD_LIMIT })
-              .catch(() => undefined)
-          : typeof client.request === "function"
-            ? client
-                .request<InboxUnifiedResult>("inbox.unified", {
-                  filter: { status: "unread" },
-                  limit: UNREAD_LIMIT,
-                })
-                .catch(() => undefined)
-            : Promise.resolve(undefined);
-
       const hasNeedsHumanApi = typeof client.browser?.needsHuman?.list === "function";
       const readNeedsHuman = hasNeedsHumanApi
         ? client.browser.needsHuman.list().then(
@@ -174,15 +146,10 @@ export function useOverviewData(
           )
         : Promise.resolve(undefined);
 
-      const [campaignsRes, inboxRes, needsHumanRes] = await Promise.all([
-        readCampaigns,
-        readInbox,
-        readNeedsHuman,
-      ]);
+      const [campaignsRes, needsHumanRes] = await Promise.all([readCampaigns, readNeedsHuman]);
       if (!isCurrent(runId)) return;
 
       const campaignsSnap = campaignsRes?.snapshot;
-      const unread = parseUnreadResult(inboxRes);
 
       setStored((prev) => {
         const base = prev.scope === scopeKey ? prev : emptyState(scopeKey);
@@ -197,7 +164,6 @@ export function useOverviewData(
           scheduledJobs,
           scheduledCampaigns,
           scheduledLoaded: campaignsSnap ? true : base.scheduledLoaded,
-          ...(unread ? { unreadCount: unread.count, unreadHasMore: unread.hasMore } : {}),
           ...(needsHumanRes
             ? needsHumanRes.ok
               ? {
@@ -236,8 +202,6 @@ export function useOverviewData(
     scheduledJobs: currentState.scheduledJobs,
     scheduledCampaigns: currentState.scheduledCampaigns,
     scheduledLoaded: currentState.scheduledLoaded,
-    unreadCount: currentState.unreadCount,
-    unreadHasMore: currentState.unreadHasMore,
     needsHumanAccountIds: currentState.needsHumanAccountIds,
     needsHumanUnavailableAsHealthy: currentState.needsHumanUnavailableAsHealthy,
     refresh,

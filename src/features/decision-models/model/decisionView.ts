@@ -254,7 +254,7 @@ export function errorDetail(error: unknown): string {
 }
 
 export function catalogLabel(entry: DecisionCatalogEntry): string {
-  return entry.verified ? entry.name : `${entry.name} · ${t("Not verified")}`;
+  return entry.verified ? entry.name : `${entry.name}, ${t("Not verified")}`;
 }
 
 /** A loopback address is a local service; anything else is treated as a remote API. */

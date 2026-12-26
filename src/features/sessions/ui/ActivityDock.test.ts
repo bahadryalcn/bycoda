@@ -292,7 +292,7 @@ describe("ActivityDock", () => {
     expect(dock()?.getAttribute("data-activity-dock")).toBe("waiting");
     expect(visibleSessionTestText(dock())).not.toContain("Waiting on");
     expect(container.querySelector(".sr-only[role='status']")?.textContent).toBe(
-      "Waiting on 1 background agent · 1 command running",
+      "Waiting on 1 background agent and 1 command running",
     );
   });
   it("keeps child identity and failed step metrics separate from lifecycle and opens the exact run", () => {

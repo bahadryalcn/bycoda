@@ -77,7 +77,7 @@ export class RemoteChanges {
     readProject: (id: string) => Promise<{ etag: string; sessions: HostSessionSummary[] }>,
     cancelled: () => boolean = () => false,
     readTasks?: () => Promise<string>,
-    readGit?: (cwd: string) => Promise<{ etag: string; watching: boolean }>,
+    readGit?: (cwd: string) => Promise<{ etag: string; watching: boolean; pending?: boolean }>,
     owner?: string,
     authorized?: () => Promise<boolean>,
   ): Promise<RemoteChangesValue> {
@@ -121,7 +121,9 @@ export class RemoteChanges {
     readProject: (id: string) => Promise<{ etag: string; sessions: HostSessionSummary[] }>,
     cancelled: () => boolean,
     readTasks: (() => Promise<string>) | undefined,
-    readGit: ((cwd: string) => Promise<{ etag: string; watching: boolean }>) | undefined,
+    readGit:
+      | ((cwd: string) => Promise<{ etag: string; watching: boolean; pending?: boolean }>)
+      | undefined,
     owner: { signal: ChangeSignal } | undefined,
     authorized?: () => Promise<boolean>,
   ): Promise<RemoteChangesValue> {
@@ -303,6 +305,8 @@ export class RemoteChanges {
       if (readGit) {
         for (const { cwd, known } of gitCursors) {
           const current = await readGit(cwd);
+          // Still being set up: say nothing, the change signal wakes this reader when it is ready.
+          if (current.pending) continue;
           if (!current.watching) {
             // Reported once; the client then answers with known "".
             if (known !== "")

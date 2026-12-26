@@ -664,10 +664,10 @@ async function changeInput(input: HTMLInputElement, value: string) {
   });
 }
 
-it("offers filters and all four status tiles for one automation", async () => {
+it("offers filters and all four status choices for one automation", async () => {
   await renderControlEditor();
   expect(container.querySelector('[aria-label="Filter automations"]')).not.toBeNull();
-  expect(container.querySelectorAll("[data-automation-overview] button")).toHaveLength(4);
+  expect(container.querySelectorAll("[data-automation-overview] [role=radio]")).toHaveLength(4);
 });
 
 it("opens the collection before a detail on a narrow pane", async () => {

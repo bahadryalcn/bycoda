@@ -1291,7 +1291,7 @@ it("creates on the owning Host but keeps delete off for a project on a connected
       }),
     ),
   );
-  expect(container.textContent).toContain("unavailable for a project on a connected machine");
+  expect(container.textContent).toContain("unavailable for a project on a connected computer");
   expect(container.textContent).not.toContain("Creating and deleting");
   expect(button("Create worktree").disabled).toBe(false);
   expect(unavailable(worktreeDelete(container, '[aria-label="Delete feature"]'))).toBe(true);

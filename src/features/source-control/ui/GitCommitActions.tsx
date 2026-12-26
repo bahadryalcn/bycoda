@@ -12,7 +12,7 @@ import {
   GitPullRequest,
   PenLine,
   RefreshCw,
-  Sparkles,
+  WandSparkles,
 } from "../../../shared/ui/icons";
 import { busyLabel } from "../model/gitBusyLabel";
 import type { GitDiffIndex, GitPr } from "../../../platform/tauri/fs";
@@ -103,7 +103,7 @@ export function GitCommitActions({
           : ahead === 1
             ? t("Push {p0} commit to {p1}", { p0: ahead, p1: dest })
             : t("Push {p0} commits to {p1}", { p0: ahead, p1: dest });
-  const syncDetail = `${syncTitle}${canPublish || !index?.upstream ? ` · ${dest}` : ""}`;
+  const syncDetail = `${syncTitle}${canPublish || !index?.upstream ? `, ${dest}` : ""}`;
   const syncLabel = canPublish
     ? t("Publish Branch")
     : behind > 0 && ahead > 0
@@ -268,7 +268,7 @@ export function GitCommitActions({
     actions.push({
       id: "summarize",
       label: appT("Summarize"),
-      icon: <Sparkles className="icon-sm" strokeWidth={1.5} />,
+      icon: <WandSparkles className="icon-sm" strokeWidth={1.5} />,
       onSelect: onSummarize,
     });
   }

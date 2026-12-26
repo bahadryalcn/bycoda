@@ -147,7 +147,7 @@ function SwitchState({
             truncate
             className="min-w-0 @max-[420px]/switch:hidden"
           >
-            · {labelText}
+            {labelText}
           </Text>
         ) : null}
         {identity?.accountNumber !== undefined ? (
@@ -190,5 +190,5 @@ function StepNote({ step, note }: { step: ModelSwitchStep; note?: string }) {
 function describe(state: ModelSwitchState, extra?: string): string {
   return [HARNESS_TITLE[state.harness], state.account, state.model, extra]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 }

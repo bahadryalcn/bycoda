@@ -96,7 +96,7 @@ export function defaultsTargetOptions(
       value: targetValue({ kind: "project", path }),
       title: projectDisplayName(path),
       textValue: `${projectDisplayName(path)} ${remote?.hostPath ?? path}`,
-      meta: [owner, machine].filter(Boolean).join(" · ") || undefined,
+      meta: [owner, machine].filter(Boolean).join(", ") || undefined,
       group: t("Projects"),
     });
   }

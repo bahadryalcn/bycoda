@@ -283,7 +283,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       session.locator("[data-session-row-project]").getByText("bycoda", { exact: true }),
     ).toBeVisible();
     await expect(session.locator("[data-session-row-model]")).toBeVisible();
-    const marker = session.getByRole("img", { name: "On another machine" });
+    const marker = session.getByRole("img", { name: "On another computer" });
     const directory = path.resolve("temp/verification/project-row-tooltip");
     await mkdir(directory, { recursive: true });
     await writeFile(
@@ -309,7 +309,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect(marker.locator("svg.lucide-server")).toBeVisible();
     await expect(session.locator("[data-session-provider=codex]")).toBeVisible();
     await expect(tooltip).toContainText("Last activity");
-    await expect(tooltip).toContainText("On another machine");
+    await expect(tooltip).toContainText("On another computer");
     await page.screenshot({ path: path.join(directory, `${theme}-${width}-session.png`) });
 
     await page.locator('[data-project-path="/fixture/demo-repo"] [data-project-primary]').hover();
@@ -517,7 +517,7 @@ for (const [light, width, rail] of [
     await machine.click();
     await expect(machine).toBeEnabled();
     const picker = header.getByRole("button", { name: "Switch worktree" });
-    await expect(picker).toContainText("2 wt");
+    await expect(picker).toContainText("2 worktrees");
     await expect(
       machine.locator("xpath=following::button[@aria-label='Switch worktree'][1]"),
     ).toBeVisible();
@@ -525,7 +525,7 @@ for (const [light, width, rail] of [
     const worktrees = page.getByRole("dialog", { name: "Worktrees" });
     await expect(worktrees.getByRole("option", { name: "All repositories" })).toHaveCount(0);
     await worktrees.getByRole("option", { name: /main/ }).click();
-    await expect(picker).toContainText("2 wt");
+    await expect(picker).toContainText("2 worktrees");
   });
 for (const { theme, width } of themeByWidth([1280, 800])) {
   const light = theme === "light";
@@ -1951,7 +1951,7 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     await state.click();
     await expect(project).not.toBeChecked();
     await expect(state).toBeChecked();
-    const stateOrder = ["Interrupted", "Working", "Idle"];
+    const stateOrder = [/^Interrupted/, /^Working/, /^Idle/];
     await expect(list.getByRole("heading")).toHaveText(stateOrder);
     // Interrupted and Working each have one row. Only Idle has multiple dates.
     await expect(rows.nth(2)).toHaveAttribute("data-session-card", "row-demo");
@@ -2119,7 +2119,7 @@ for (const { theme, width } of PANE_MATRIX)
     await expect(
       page
         .locator('[data-session-card="row-multi"]')
-        .getByRole("img", { name: "On another machine" }),
+        .getByRole("img", { name: "On another computer" }),
       "the remote session still names its destination at 320px",
     ).toBeVisible();
   });
@@ -2199,6 +2199,51 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       path: `temp/verification/last-sessions-paging/${theme}-1280-collapsed.png`,
       animations: "disabled",
     });
+  });
+}
+
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`All sessions by status draws section cards that keep active work in view in ${theme} at ${width}px`, async ({
+    page,
+  }) => {
+    const directory = path.resolve("temp/verification/all-sessions-sections");
+    await mkdir(directory, { recursive: true });
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const fixture = `/tests/browser/sessions/session-row-layout.html?statuses&with-history&session-outcomes&density=detailed&wide-workspace&${theme}`;
+    await page.goto(`${fixture}&global&group=state`);
+    const panel = page.locator("[data-session-list-panel]");
+    const capture = (state: string) =>
+      page
+        .locator("[data-workspace-sidebar], .bycoda-sidebar")
+        .last()
+        .screenshot({ path: path.join(directory, `${theme}-${width}-${state}.png`) });
+    const header = (key: string) =>
+      panel.locator(`[data-global-section="${key}"] [data-folder-row]`);
+    await expect(header("state:working")).toHaveAttribute("aria-expanded", "true");
+    // The header names the state, so its rows do not repeat it.
+    await expect(
+      panel.locator('[data-session-card="status-working"] .session-working-label'),
+    ).toHaveCount(0);
+    // Every session's state is in the list, so the Activity summary steps aside.
+    await expect(page.locator("[data-live-agents-band]")).toBeHidden();
+    await capture("open");
+
+    for (const key of ["state:input", "state:working", "state:waiting", "state:done"])
+      await header(key).click();
+    await expect(panel.locator('[data-session-card="status-approval"]')).toBeVisible();
+    await expect(panel.locator('[data-session-card="status-working"]')).toBeVisible();
+    await expect(panel.locator('[data-session-card="status-wait-commands"]')).toHaveCount(0);
+    await expect(panel.locator('[data-session-card="status-done"]')).toHaveCount(0);
+    await capture("collapsed");
+
+    const more = panel.locator('[data-global-peek-tail="state:working"]').getByRole("button");
+    await more.press("Enter");
+    await expect(panel.locator('[data-session-card="status-wait-commands"]')).toBeVisible();
+    await expect(header("state:working")).toBeFocused();
+
+    await page.goto(fixture);
+    await expect(page.locator("[data-live-agents-band]")).toBeVisible();
   });
 }
 

@@ -31,8 +31,8 @@ export function WorkFilter({
           />
         ) : undefined
       }
-      trailing={amount}
-      aria-label={`${label} · ${amount}`}
+      trailing={count ? amount : undefined}
+      aria-label={count ? `${label}, ${amount}` : label}
       onClick={onSelect}
     >
       {label}

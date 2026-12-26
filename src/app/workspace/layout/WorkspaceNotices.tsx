@@ -2,6 +2,7 @@ import { AnnouncementNotices, FeedbackDialog, StatsConsentNotice } from "../../.
 import { CrashReportNotice } from "../../../features/diagnostics";
 import { DataSharingNotices } from "../../../features/data-sharing";
 import { PhoneAccountConnect } from "../../../features/connections/ui/PhoneAccountConnect";
+import { NearbyConnectRequests } from "../../../features/connections/ui/NearbyConnectRequests";
 import { ContributePrompt } from "../../../features/projects/ui/ContributePrompt";
 import { HarnessUpdateNotice } from "../../../features/providers/ui/HarnessUpdateNotice";
 import { ReminderNotices } from "../../../features/sessions/ui/ReminderNotices";
@@ -40,6 +41,7 @@ export function WorkspaceNotices({ sessionReminders }: WorkspaceNoticesProps) {
       <PolicyUpdateNotice />
       <FeedbackDialog />
       <PhoneAccountConnect />
+      <NearbyConnectRequests />
       <ContributePrompt />
       <WindowTransferNotice />
       <AppearanceStudioHost />

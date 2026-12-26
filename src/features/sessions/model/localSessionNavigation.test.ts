@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   remoteRequest: vi.fn(),
   remoteMachineFor: vi.fn(),
   locked: false,
+  lockedPath: undefined as string | undefined,
   privacy: { lock: {} } as { lock: object },
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke, isTauri: () => false }));
@@ -21,7 +22,7 @@ vi.mock("../../group-lock/model/groupLock", () => ({
   getGroupLockView: () => mocks.privacy,
 }));
 vi.mock("../../group-lock/model/lockState", () => ({
-  isProjectLockedIn: () => mocks.locked,
+  isProjectLockedIn: (_lock: object, cwd: string) => mocks.locked || cwd === mocks.lockedPath,
 }));
 import { localReferenceForSession, resolveLocalSessionReference } from "./localSessionNavigation";
 
@@ -56,6 +57,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   mocks.locked = false;
+  mocks.lockedPath = undefined;
   mocks.privacy = { lock: {} };
   mocks.remoteMachineFor.mockResolvedValue(undefined);
   mocks.invoke.mockResolvedValue(machine);
@@ -65,6 +67,30 @@ beforeEach(() => {
 });
 
 describe("local session owner resolution", () => {
+  it("refuses a paired computer's session whose remote project is locked here", async () => {
+    const paired = {
+      ...machine,
+      localHost: false,
+      name: "Paired",
+      environmentId: "paired-env",
+      endpoint: "https://paired.test",
+    };
+    const locator = { kind: "host" as const, environmentId: "paired-env", sessionId: "same-id" };
+    mocks.remoteMachineFor.mockResolvedValue(paired);
+    mocks.remoteRequest.mockImplementation(async (_machine, method) =>
+      method === "environment.describe"
+        ? { environmentId: "paired-env", capabilities: ["sessions.references.v1"] }
+        : method === "projects.list"
+          ? [project]
+          : snapshot,
+    );
+    await expect(resolveLocalSessionReference({ locator })).resolves.toMatchObject({
+      title: "Current title",
+    });
+    mocks.lockedPath = "remote://paired-env/project";
+    await expect(resolveLocalSessionReference({ locator })).rejects.toThrow("unavailable");
+  });
+
   it("retains a temporary Host resolution failure for the mounted session reader", async () => {
     const failure = new Error("Host is stopping.");
     mocks.remoteRequest.mockRejectedValue(failure);

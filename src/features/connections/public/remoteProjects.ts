@@ -4,6 +4,7 @@ export {
   remotePath,
   remoteProjectsOn,
   remoteProjectFor,
+  remoteProjectKey,
   rememberRemoteProject,
   subscribeRemoteProjects,
 } from "../model/remoteProjects";

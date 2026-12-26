@@ -377,9 +377,9 @@ export function AutomationEditor({
               {assistantAction}
             </div>
           ) : null}
+          {nameField}
           {draft.workRecipe ? (
             <>
-              {nameField}
               <RecipeStepsEditor
                 steps={draft.workRecipe.steps}
                 disabled={saving}
@@ -406,7 +406,6 @@ export function AutomationEditor({
               harness={draft.harness}
               cwd={draft.cwd}
               onChange={(prompt) => update("prompt", prompt)}
-              header={nameField}
               toolbar={targets}
               autoFocus={!saved}
               disabled={saving}

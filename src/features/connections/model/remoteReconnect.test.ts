@@ -735,7 +735,10 @@ describe("reconnect failures", () => {
     registry.missing = true;
     recordRemoteConnection("env", down);
     const result = await reconnectRemoteMachine("env");
-    expect(result).toEqual({ ok: false, error: "This machine is not connected on this computer." });
+    expect(result).toEqual({
+      ok: false,
+      error: "This computer is not connected to that computer.",
+    });
     expect(readRemoteConnection("env").status).toBe("connecting");
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(request).not.toHaveBeenCalled();

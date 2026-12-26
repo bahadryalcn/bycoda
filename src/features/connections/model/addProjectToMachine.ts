@@ -1,15 +1,13 @@
 import {
-  cloneRepo,
   gitRemotes,
   homeDir,
   listDir,
   readTextFile,
   writeTextFileChecked,
 } from "../../../platform/tauri/fs";
-import { loadRemoteCapabilities, remoteRequest } from "./connections";
+import { remoteRequest } from "./connections";
 import { pickFolderOnMachine, type MachineFolderTarget } from "./machineFolderPick";
 import type { HostDirectory } from "./protocol";
-import { openRemoteProject } from "./remoteProjects";
 
 /**
  * Putting a project this app already has on one machine onto another: clone
@@ -17,8 +15,6 @@ import { openRemoteProject } from "./remoteProjects";
  * folder that machine already has.
  */
 export const ADD_PROJECT_TO_MACHINE_EVENT = "bycoda:add-project-to-machine";
-const CLONE_CAPABILITY = "projects.clone.v1";
-const CLONE_PROGRESS_INTERVAL_MS = 1_000;
 // shortcut: a bounded walk instead of a git query on the owning machine; ignored
 // files deeper or later than this are not offered. Upgrade to a `git ls-files
 // --others --ignored` command when a project needs them.
@@ -26,6 +22,7 @@ const IGNORED_WALK = { depth: 3, folders: 120, files: 60 };
 
 export interface AddProjectToMachineRequest {
   target: MachineFolderTarget;
+  sessionId?: string;
   /** The copy the project is added from. */
   sourceCwd: string;
   /** The source repository's remote URL. */
@@ -33,7 +30,7 @@ export interface AddProjectToMachineRequest {
   /** Called by the host that will show the dialog, before the event returns. */
   claim: () => void;
   /** Answers once with the new project's rail path, or undefined on cancel. */
-  settle: (path: string | undefined) => void;
+  settle: (path: string | undefined | Promise<string | undefined>) => void;
 }
 
 /**
@@ -44,6 +41,7 @@ export interface AddProjectToMachineRequest {
 export async function addProjectToMachine(
   target: MachineFolderTarget,
   sourceCwd: string,
+  sessionId?: string,
 ): Promise<string | undefined> {
   const url = await sourceCloneUrl(sourceCwd).catch(() => undefined);
   if (!url) return pickFolderOnMachine(target);
@@ -52,6 +50,7 @@ export async function addProjectToMachine(
     let settled = false;
     const request: AddProjectToMachineRequest = {
       target,
+      sessionId,
       sourceCwd,
       url,
       claim: () => {
@@ -107,6 +106,7 @@ export function cloneUrlChoices(url: string): Record<CloneProtocol, string> & {
 /** `owner/repo` for display and `repo` as the folder `git clone` creates. */
 export function repositoryNames(url: string): { label: string; folder: string } {
   const path = (parseHostedUrl(url.trim())?.path ?? url)
+    .replace(/[?#].*$/, "")
     .replace(/^\/+|\/+$/g, "")
     .replace(/\.git$/i, "");
   return { label: path, folder: path.split("/").pop() ?? path };
@@ -167,56 +167,6 @@ export async function listIgnoredFiles(root: string): Promise<string[]> {
 /** Environment files are what a fresh clone most often cannot run without. */
 export function copiedByDefault(relative: string): boolean {
   return /^\.env(\..+)?$/.test(relative.split("/").pop() ?? "");
-}
-
-export type CloneProgress = { phase: string; percent: number | null };
-
-/**
- * Clones `url` under `parent` on the target machine and registers the clone as
- * a project there. Resolves the project's rail path.
- */
-export async function cloneProjectToMachine(input: {
-  machine: AddTargetMachine | undefined;
-  url: string;
-  parent: string;
-  onProgress?: (progress: CloneProgress) => void;
-}): Promise<string> {
-  const { machine, url, onProgress } = input;
-  const parent = input.parent.trim();
-  if (!machine) return cloneRepo(url, parent);
-  const capabilities = await loadRemoteCapabilities(machine.environmentId);
-  if (capabilities && !capabilities.includes(CLONE_CAPABILITY))
-    throw new Error("This host cannot clone repositories. Update it and try again.");
-  const operationId = crypto.randomUUID();
-  const poll = setInterval(() => {
-    remoteRequest<{ progress: (CloneProgress & { state: string }) | null }>(
-      machine.id,
-      "projects.clone.progress",
-      { operationId },
-    )
-      .then(({ progress }) => {
-        if (progress?.state === "running") onProgress?.(progress);
-      })
-      // Progress is a courtesy; the clone request itself reports the outcome.
-      .catch(() => undefined);
-  }, CLONE_PROGRESS_INTERVAL_MS);
-  try {
-    const cloned = await remoteRequest<{ path: string }>(
-      machine.id,
-      "projects.clone",
-      { url, parentPath: parent, name: repositoryNames(url).folder, operationId },
-      false,
-      true,
-    );
-    const project = await openRemoteProject(
-      (method, params) => remoteRequest(machine.id, method, params, false, true),
-      machine.environmentId,
-      cloned.path,
-    );
-    return project.key;
-  } finally {
-    clearInterval(poll);
-  }
 }
 
 /**

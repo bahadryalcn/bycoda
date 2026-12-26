@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { useState, type ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
 import type { RemoteMachine } from "../../connections";
@@ -110,7 +111,6 @@ export function SprintList({
                           ? `${sprint.serverName}${sprint.unavailable ? ` (${t("Offline")})` : ""}`
                           : "";
                       const dates = sprintDateRange(sprint, t);
-                      const scope = [projects, server].filter(Boolean).join(" · ");
                       return (
                         <li key={id}>
                           <Button
@@ -135,11 +135,7 @@ export function SprintList({
                                     {dates}
                                   </Text>
                                 ) : null}
-                                {scope ? (
-                                  <Text as="span" tone="muted" size="caption" truncate>
-                                    {scope}
-                                  </Text>
-                                ) : null}
+                                <MetaLine items={[projects, server]} />
                               </span>
                             </span>
                           </Button>

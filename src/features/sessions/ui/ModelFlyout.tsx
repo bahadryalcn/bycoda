@@ -142,7 +142,7 @@ function ExtrasView({ extras, onBack }: { extras: ModelFlyoutExtras; onBack: () 
         onSettingsChange={extras.onSettingsChange}
         disabled={extras.disabled}
         disabledReason={extras.disabledReason}
-        title={`${HARNESS_TITLE[extras.harness]} · ${name}`}
+        title={`${HARNESS_TITLE[extras.harness]}, ${name}`}
         leading={
           <Button
             iconOnly

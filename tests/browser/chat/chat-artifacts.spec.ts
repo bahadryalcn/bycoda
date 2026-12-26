@@ -59,7 +59,7 @@ for (const { theme, width } of themeByWidth([320, 800, 1280]))
     await expect(
       dialog.getByText("Result added to chat. Review and send when ready.", { exact: true }),
     ).toBeVisible();
-    await expect(dialog.getByText("Terminal closed · Exit code: 7")).toBeVisible();
+    await expect(dialog.getByText("Terminal closed, Exit code: 7")).toBeVisible();
     await settled(page);
     await page.screenshot({
       path: `temp/verification/code-terminal-1114/${theme}-${width}-result.png`,

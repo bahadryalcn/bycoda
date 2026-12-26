@@ -135,6 +135,7 @@ import { TerminalSpinner } from "../../features/sessions/ui/TerminalSpinner";
 import { ProjectLogoIcon } from "../../features/projects/ui/ProjectLogoIcon";
 import { ProjectMascot } from "../../features/projects/ui/ProjectMascot";
 import { SidebarToolRow, useSidebarTools } from "./SidebarTools";
+import { ProjectCloneRail } from "../../features/connections/ui/ProjectCloneRow";
 import {
   dismissRemoteProjects,
   type RemoteOnlyProject,
@@ -370,6 +371,7 @@ export function ProjectRail({
     projectGroups,
     projectGroupAssignments,
     remoteOnly,
+    unopenedWorkspaceRoots,
   } = useProjectRailData();
   // The group the failed add targeted keeps Retry pointed at it; Dismiss clears it.
   const [groupMutationError, setGroupMutationError] = useState<{
@@ -865,6 +867,7 @@ export function ProjectRail({
       items={items}
       remoteItems={remoteItems}
       onOpenSynced={onOpenSyncedProject}
+      unopenedRoot={unopenedWorkspaceRoots[group.id]}
       workspaceItems={workspaceItems}
       working={groupWorking(group.id)}
       waiting={groupHas(group.id, waiting)}
@@ -1105,6 +1108,7 @@ export function ProjectRail({
   const renderedSectionIds = rail.order.filter((id) => sectionNodes[id] != null);
   const liveStatus = showLiveAgents ? (
     <>
+      <ProjectCloneRail />
       {/* The status block is inset 7px (bycoda.css), the same column as the tools above. */}
       <div className="shrink-0 @max-[140px]/rail:hidden">
         <LiveAgentsPreview
@@ -1757,6 +1761,7 @@ function ProjectGroupSection({
   items,
   remoteItems,
   onOpenSynced,
+  unopenedRoot,
   workspaceItems,
   working,
   waiting,
@@ -1796,6 +1801,8 @@ function ProjectGroupSection({
   items: RecentProject[];
   remoteItems: RemoteOnlyProject[];
   onOpenSynced?: (projectId: string, name: string) => void | Promise<void>;
+  /** A synced workspace's root folder while it is not on this rail; the header opens it. */
+  unopenedRoot?: RemoteOnlyProject;
   workspaceItems: RecentProject[];
   /** An agent works somewhere inside; the collapsed header carries the working decoration. */
   working: boolean;
@@ -1866,6 +1873,16 @@ function ProjectGroupSection({
   const renderBody = !locked && retainedBody;
   const linkStatus = useLinkedGroupStatus(group.id);
   const workspaceRoot = projectGroupWorkspaceRoot(group);
+  const openTargets = useRemoteOpenTargets();
+  const unopenedMatch = unopenedRoot && remoteOpenMatchIn(unopenedRoot, openTargets);
+  const headerRoot = workspaceRoot
+    ? { detail: workspaceRoot, open: () => onSelect(workspaceRoot) }
+    : unopenedRoot && unopenedMatch && onOpenSynced
+      ? {
+          detail: remoteOnlyProjectHint(unopenedRoot, unopenedMatch, t),
+          open: () => void onOpenSynced(unopenedRoot.projectId, group.name),
+        }
+      : null;
   const workspaceSelected = !!workspaceRoot && !searchActive && sameProjectPath(workspaceRoot, cwd);
   const localPaths = items.map((item) => item.path).filter(isLocalProject);
   // Share card stats, but wait until opening settles before starting subscriptions.
@@ -2000,7 +2017,7 @@ function ProjectGroupSection({
           data-group-labels
           className="flex min-w-0 flex-1 items-center gap-1.5 @max-[140px]/rail:hidden"
         >
-          {workspaceRoot && !locked ? (
+          {headerRoot && !locked ? (
             <Button
               variant="ghost"
               selected={workspaceSelected}
@@ -2010,10 +2027,10 @@ function ProjectGroupSection({
               aria-label={t("Open {p0}", { p0: group.name })}
               aria-current={workspaceSelected ? "page" : undefined}
               tooltip={group.name}
-              tooltipDetails={[workspaceRoot]}
+              tooltipDetails={[headerRoot.detail]}
               tooltipWide
               // The name is part of the drag handle; the click that ends a drag is swallowed above.
-              onClick={() => onSelect(workspaceRoot)}
+              onClick={headerRoot.open}
               size="sm"
               padding={{ start: "xs" }}
               {...surfaceAttributes({ frame: "none" }, "min-w-8 flex-1 justify-start text-left")}

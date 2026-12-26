@@ -269,13 +269,13 @@ it("uses setup navigation until a name exists, and keeps the chosen name unchang
   } as any;
   expect(assistantIdentity(profile, "en")).toMatchObject({
     title: "Assistant Emir",
-    room: "Room · Emir",
+    room: "Room for Emir",
   });
   expect(assistantIdentity({ ...profile, showTitle: false }, "tr")).toMatchObject({
     title: "Emir",
     room: "Emir'in room",
   });
-  expect(assistantIdentity({ ...profile, name: "X" }, "tr").room).toBe("Room · X");
+  expect(assistantIdentity({ ...profile, name: "X" }, "tr").room).toBe("Room for X");
 });
 
 it("does not re-notify consumers for an unchanged 15 s poll, and notifies once for a changed one", async () => {

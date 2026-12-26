@@ -153,7 +153,7 @@ export function useAssistantRoomJobs(core: AssistantRoomCore) {
                     >
                       {task.title}
                     </Text>
-                    <span>· {projectName(task.projectId)}</span>
+                    <span>{projectName(task.projectId)}</span>
                   </li>
                 ))}
               </ul>

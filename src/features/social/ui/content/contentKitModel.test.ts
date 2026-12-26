@@ -75,13 +75,13 @@ describe("text per account", () => {
     const own = input({ text: "Short", overrides: { x2: { text: "a".repeat(281) } } }, [x1, x2]);
     expect(buildVariants(own).map(({ text }) => text)).toEqual(["Short", "a".repeat(281)]);
     expect(draftProblems(own)).toEqual([
-      { text: "X · x2: Content for this account can be at most 280 characters.", accountId: "x2" },
+      { text: "X, x2: Content for this account can be at most 280 characters.", accountId: "x2" },
     ]);
   });
 
   it("names the account whose own text is blank, and accepts one text per account without a shared one", () => {
     expect(texts(input({ text: "Shared", overrides: { x2: { text: " " } } }, [x1, x2]))).toEqual([
-      "X · x2: Write the post or attach media.",
+      "X, x2: Write the post or attach media.",
     ]);
     const both = { x1: { text: "One" }, x2: { text: "Two" } };
     expect(texts(input({ overrides: both }, [x1, x2]))).toEqual([]);
@@ -141,7 +141,7 @@ describe("first comment", () => {
     expect(contentVariants(edited).map((item) => item.link)).toEqual([undefined, link]);
     // Only the second account publishes the link, so only its text is too long.
     expect(draftProblems(edited)).toEqual([
-      { text: "X · x2: Content for this account can be at most 280 characters.", accountId: "x2" },
+      { text: "X, x2: Content for this account can be at most 280 characters.", accountId: "x2" },
     ]);
   });
 
@@ -176,7 +176,7 @@ describe("first comment", () => {
   it("blocks a comment that is too long instead of leaving it out", () => {
     const value = input({ text: "Shared", firstComment: "a".repeat(281) }, [x1]);
     expect(buildVariants(value)[0]!.firstComment).toHaveLength(281);
-    expect(texts(value)).toEqual(["X · x1: The first comment is longer than X allows."]);
+    expect(texts(value)).toEqual(["X, x1: The first comment is longer than X allows."]);
   });
 });
 

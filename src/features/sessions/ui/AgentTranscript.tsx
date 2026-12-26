@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { TranscriptHistoryNotice } from "./TranscriptHistoryNotice";
 import { useTurnStopping } from "./useTurnStopping";
 import {
@@ -26,7 +27,7 @@ import {
   useTranscriptActiveBlocksVersion,
   useTranscriptRevealTarget,
 } from "./transcriptVirtualization";
-import { OverflowTooltip, Tooltip } from "../../../shared/ui/Tooltip";
+import { Tooltip } from "../../../shared/ui/Tooltip";
 import { DelegationNoticeRow, SessionMessageAuthor } from "./SessionMessageAuthor";
 import { SubagentMessageRow } from "./SubagentMessageRow";
 import { InlineError } from "../../../shared/ui/InlineError";
@@ -1677,7 +1678,9 @@ function LiveFoldTitle({
     return (
       <Tooltip label={background.join("\n")} asChild>
         <span className="min-w-0 truncate font-sans text-ui-body text-(--transcript-ink-chrome)">
-          {t("Finished")} · {t("{p0} running in background", { p0: background.length })}
+          <MetaLine
+            items={[t("Finished"), t("{p0} running in background", { p0: background.length })]}
+          />
         </span>
       </Tooltip>
     );
@@ -1691,7 +1694,7 @@ function LiveFoldTitle({
         ? t("Waiting for answers")
         : t("Waiting for approval")
     : background?.length
-      ? `${formatWorkingDuration(t, format, elapsedMs)} · ${t("{p0} running in background", { p0: background.length })}`
+      ? `${formatWorkingDuration(t, format, elapsedMs)}, ${t("{p0} running in background", { p0: background.length })}`
       : formatWorkingDuration(t, format, elapsedMs);
   const workLabel = (
     <WorkingIndicator className="min-w-0" text={{ size: "body" }} truncate glyph={false}>
@@ -1863,15 +1866,14 @@ function TurnDuration({
   const format = useFormat();
   const label =
     elapsedMs != null ? formatWorkingDuration(t, format, elapsedMs, modelName, true) : undefined;
-  // The receipt reads "model · how long · when"; the model lives here, not on the work line.
-  const receipt = [
+  // The receipt reads "model, how long, when"; the model lives here, not on the work line.
+  const receiptItems = [
     modelName,
     durationHidden || elapsedMs == null
       ? undefined
       : formatWorkingDuration(t, format, elapsedMs, undefined, true),
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  ];
+  const hasReceiptItems = receiptItems.some(Boolean);
   const hasOutput = hasTurnCopyText(turn);
   const getText = useCallback(() => turnCopyText(turn), [turn]);
   const branch = useContext(TranscriptBranchContext);
@@ -1972,7 +1974,7 @@ function TurnDuration({
   ) : turn.some(isTurnInterruptionNotice) ? null : (
     <Check className="icon-sm" strokeWidth={1.5} />
   );
-  const hasReceipt = !!outcome || !!receipt || completedAt != null;
+  const hasReceipt = !!outcome || hasReceiptItems || completedAt != null;
   return (
     <div
       ref={rowRef}
@@ -1983,16 +1985,9 @@ function TurnDuration({
       {hasReceipt ? (
         <span className="flex min-w-0 items-center gap-1.5">
           {outcome}
-          {receipt ? (
-            <OverflowTooltip label={receipt}>
-              <span className="min-w-0 truncate tabular-nums">{receipt}</span>
-            </OverflowTooltip>
-          ) : null}
+          <MetaLine items={receiptItems} />
           {completedAt != null ? (
-            <>
-              {receipt ? <span aria-hidden>·</span> : null}
-              <Timestamp value={completedAt} className="shrink-0 whitespace-nowrap tabular-nums" />
-            </>
+            <Timestamp value={completedAt} className="shrink-0 whitespace-nowrap tabular-nums" />
           ) : null}
         </span>
       ) : null}
@@ -2045,7 +2040,7 @@ function TurnMetricsDetail({
     outputRate != null
       ? t("Output {p0} tok/s", { p0: format.formatCompactCount(outputRate) })
       : null;
-  const headline = [cacheHit, outputSpeed].filter(Boolean).join(" · ") || t("Turn tokens");
+  const headline = [cacheHit, outputSpeed].filter(Boolean).join(", ") || t("Turn tokens");
   const detail = [
     metrics.inputTokens != null
       ? t("{p0} input", { p0: format.formatCompactCount(metrics.inputTokens) })
@@ -2058,7 +2053,7 @@ function TurnMetricsDetail({
       : null,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
   const label = [headline, detail].filter(Boolean).join(". ");
   return (
     <div
@@ -3104,10 +3099,10 @@ function WorkFoldLine({
       ) : (
         <span className="min-w-0 truncate font-sans text-ui-body">
           <span className="font-medium text-(--transcript-ink-body)">{title}</span>
-          {meta ? ` · ${meta}` : null}
+          {meta ? ` ${meta}` : null}
           {failed ? (
             <>
-              {" · "}
+              {" "}
               <span className="text-(--ui-tone-danger-fg)" data-work-failures>
                 {t("{p0} failed", { p0: failed })}
               </span>

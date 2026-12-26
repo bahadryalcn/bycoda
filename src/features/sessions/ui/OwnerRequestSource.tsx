@@ -32,7 +32,6 @@ export function OwnerRequestSource({
   return (
     <span className={`notification-request-source flex min-w-0 items-center gap-2 ${className}`}>
       {project ? <NotificationProjectLabel cwd={project} /> : null}
-      {project && label ? <span aria-hidden>·</span> : null}
       {session ? <HarnessIcon harness={session.harness} /> : null}
       {label ? (
         <Text as="span" size="inherit" tone="inherit" truncate className="min-w-0 flex-1">

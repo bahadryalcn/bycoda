@@ -266,10 +266,10 @@ it("preserves the ordinary panel when discovery fails and keeps a usable list on
   );
 });
 
-it("shows nested submodules inline in the header bar and opens each diff in its own repository", async () => {
+it("lists nested submodules as repository rows and opens each diff in its own repository", async () => {
   state.modules = { "/repo": ["/repo/core-pack", "/repo/core-pack/nested"] };
   await render();
-  expect(switchValues()).toEqual(["/repo/core-pack", "/repo/core-pack/nested"]);
+  expect(switchValues()).toEqual(["/repo", "/repo/core-pack", "/repo/core-pack/nested"]);
   const moduleButton = container.querySelector<HTMLButtonElement>(
     '[data-repository-switch="/repo/core-pack"]',
   )!;

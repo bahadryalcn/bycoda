@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { useFormat, useT } from "../../../shared/i18n";
 import type { LiveStreamStatus } from "../../../shared/model/host-contracts/live-stream";
 import { StatRow, StatTile } from "../../../shared/ui/StatTile";
@@ -42,7 +43,7 @@ export function LiveStreamOverview({
   const obsCaption =
     overview.obs.state === "configured-unknown"
       ? overview.obs.scene
-        ? t("{p0} · {p1}", { p0: overview.obs.scene, p1: t("Status unknown") })
+        ? `${overview.obs.scene}, ${t("Status unknown")}`
         : t("Status unknown")
       : overview.obs.scene;
 
@@ -140,10 +141,14 @@ export function LiveStreamOverview({
   }
 
   const sessionValue = t("{p0} comments", { p0: formatNumber(overview.session.totals.comments) });
-  const sessionCaption = t("{p0} · {p1}", {
-    p0: t("{p0} gifts", { p0: formatNumber(overview.session.totals.gifts) }),
-    p1: t("{p0} diamonds", { p0: formatNumber(overview.session.totals.diamonds) }),
-  });
+  const sessionCaption = (
+    <MetaLine
+      items={[
+        t("{p0} gifts", { p0: formatNumber(overview.session.totals.gifts) }),
+        t("{p0} diamonds", { p0: formatNumber(overview.session.totals.diamonds) }),
+      ]}
+    />
+  );
 
   return (
     <div className="col-span-full">

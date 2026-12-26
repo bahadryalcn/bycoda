@@ -37,7 +37,7 @@ it("shows a paused warning with a Sync now control for an unreachable machine", 
   expect(container.textContent).toBe("");
   await act(async () => vi.advanceTimersByTimeAsync(3_000));
   expect(container.textContent).toContain(
-    "Sync is paused because this machine did not answer. It retries automatically.",
+    "Sync is paused because this computer did not answer. It retries automatically.",
   );
   expect(container.querySelector("[data-sync-tone]")?.getAttribute("data-sync-tone")).toBe(
     "warning",

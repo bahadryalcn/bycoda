@@ -332,6 +332,31 @@ it("shares slow light lists until five seconds after success and retries failure
   }
 });
 
+it("cancels abandoned background inventory without cancelling a light reader", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "bycoda-worktree-abort-"));
+  cleanups.push(() => rmSync(cwd, { recursive: true, force: true }));
+  const release = Promise.withResolvers<void>();
+  const exec = vi.spyOn(hostGitExec, "exec").mockImplementation(async () => {
+    await release.promise;
+    return { stdout: `worktree ${cwd}\0HEAD ${"f".repeat(40)}\0\0`, stderr: "" };
+  });
+  try {
+    const reader = new AbortController();
+    const state = hostWorktreesWithState(cwd, true, false, reader.signal);
+    const light = hostWorktreesWithState(cwd, true, true);
+    reader.abort();
+    await expect(state).rejects.toBe(reader.signal.reason);
+    expect(exec.mock.calls[0][2].signal?.aborted).toBe(false);
+    release.resolve();
+    await light;
+    expect(exec).toHaveBeenCalledTimes(1);
+  } finally {
+    release.resolve();
+    exec.mockRestore();
+    invalidateHostWorktrees(cwd);
+  }
+});
+
 it("shares pending worktree state and starts the cache lifetime at completion", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "bycoda-worktree-state-flight-"));
   cleanups.push(() => rmSync(cwd, { recursive: true, force: true }));

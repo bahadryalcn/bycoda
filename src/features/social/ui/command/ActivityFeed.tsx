@@ -1,12 +1,9 @@
-import { Code } from "../../../../shared/ui/Code";
 import { Text } from "../../../../shared/ui/Text";
 import { t } from "../../../../shared/i18n";
 import { formatRelativeTime } from "../../../../shared/i18n/format";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import type { AiAction } from "../../model/autonomy";
 import { ActivityRow } from "../common/ActivityRow";
-import { EmptyHint } from "../common/EmptyHint";
-import { TechnicalDetails } from "../common/TechnicalDetails";
 import {
   activityKind,
   activityStatus,
@@ -27,11 +24,7 @@ export type ActivityFeedProps = {
  * can run it; when it cannot, the reason is written under Details.
  */
 export function ActivityFeed({ items, busy, onUndo }: ActivityFeedProps) {
-  if (!items) return null;
-  if (!items.length)
-    return (
-      <EmptyHint message={t("Nothing has happened yet. Ask AI for something above to start.")} />
-    );
+  if (!items?.length) return null;
   return (
     <section className="command-activity" aria-label={t("Activity")}>
       {groupActivityByDay(items).map((group) => (
@@ -40,32 +33,30 @@ export function ActivityFeed({ items, busy, onUndo }: ActivityFeedProps) {
             {group.label}
           </SectionLabel>
           <div className="activity-timeline">
-            {group.items.map((item, index) => {
+            {group.items.map((item) => {
               const undoReason = undoBlockedReason(item);
               return (
                 <ActivityRow
                   key={item.id}
-                  connected={index < group.items.length - 1}
                   title={activityTitle(item)}
                   kind={activityKind(item)}
                   time={formatRelativeTime(item.at)}
                   status={activityStatus(item)}
                   details={
-                    <>
-                      {item.reason ? (
-                        <Text as="p" size="caption" tone="secondary" leading="inherit">
-                          {item.reason}
-                        </Text>
-                      ) : null}
-                      {undoReason ? (
-                        <Text as="p" size="caption" tone="secondary" leading="inherit">
-                          {undoReason}
-                        </Text>
-                      ) : null}
-                      <TechnicalDetails>
-                        <Code>{item.id}</Code>
-                      </TechnicalDetails>
-                    </>
+                    item.reason || undoReason ? (
+                      <>
+                        {item.reason ? (
+                          <Text as="p" size="caption" tone="secondary" leading="inherit">
+                            {item.reason}
+                          </Text>
+                        ) : null}
+                        {undoReason ? (
+                          <Text as="p" size="caption" tone="secondary" leading="inherit">
+                            {undoReason}
+                          </Text>
+                        ) : null}
+                      </>
+                    ) : undefined
                   }
                   undo={
                     undoReason

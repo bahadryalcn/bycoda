@@ -35,6 +35,8 @@ export type HarnessEvent =
   | { type: "session.goalChanged"; providerSessionId: string; goal: SessionGoal | null }
   /** The provider accepted the turn; `providerTurnId` only where it names turns. */
   | { type: "turn.started"; providerTurnId?: string }
+  /** Native id of the model that is answering, which a chosen alias (`opus`) does not tell. */
+  | { type: "turn.model"; model: string }
   | {
       type: "session.configChanged";
       model?: string;

@@ -10,6 +10,9 @@ import {
   HostDomainRefusalError,
 } from "../domains/context";
 import { SessionReadError } from "../domains/sessions/read-errors";
+import { createProjectsService } from "../domains/projects/service";
+import { browseHostDirectories } from "../browser/browse";
+import { cloneFolders } from "../git/clone-folders";
 import { SSH_SOURCE_METHODS } from "../devices/ssh/ssh-source-rpc";
 import { ProviderBinaryUnavailableError } from "../process";
 import {
@@ -43,6 +46,63 @@ it("answers 500 only for runtime and system faults, not for client-facing errors
 });
 
 const dirs: string[] = [];
+it("routes clone jobs by authenticated identity and returns only sanitized failures", async () => {
+  const parentPath = mkdtempSync(join(tmpdir(), "bycoda-clone-rpc-"));
+  dirs.push(parentPath);
+  const projectsService = createProjectsService({
+    list: () => [],
+    directoryPorts: {
+      browse: browseHostDirectories,
+      directory: vi.fn(),
+      open: vi.fn(),
+      createDirectory: vi.fn(),
+    },
+    clonePorts: {
+      folders: cloneFolders,
+      exec: async (_file, _args, options) => {
+        options.onOutput(
+          "stderr",
+          Buffer.from("fatal: Authentication failed for https://name:secret@host/repo"),
+        );
+        throw new Error("failed");
+      },
+    },
+  });
+  const operation = { operationId: "clone" };
+  async function rpc(
+    action: string,
+    principalId: string,
+    params: Record<string, unknown> = operation,
+  ) {
+    const request = {
+      input: { method: "projects.clone." + action },
+      params,
+      domainContext: { principalId, authorized: async () => true },
+      tokenHash: principalId,
+      result: undefined,
+    };
+    await dispatchOwnerRpc({ projectsService } as never, request as never);
+    return request.result;
+  }
+  const path = join(parentPath, "repo");
+  expect(
+    await rpc("start", "phone", { ...operation, parentPath, url: "https://host/repo" }),
+  ).toEqual({ ...operation, path });
+  expect(await rpc("status", "other")).toEqual({ clone: null });
+  expect(await rpc("cancel", "other")).toEqual({ cancelled: false });
+  await vi.waitFor(async () => {
+    expect(await rpc("status", "phone")).toMatchObject({
+      clone: {
+        state: "failed",
+        path,
+        error: { code: "access", message: "fatal: Authentication failed for https://host/repo" },
+      },
+    });
+  });
+  expect(await cloneFolders.exists(path)).toBe(false);
+  expect(await rpc("cancel", "phone")).toEqual({ cancelled: false });
+});
+
 afterEach(() => {
   vi.restoreAllMocks();
   setDefaultLogSink(undefined);
@@ -464,4 +524,63 @@ it("dispatches work.compose through workService.compose over HTTP owner RPC", as
   await dispatchOwnerRpc({ workService: { compose } } as never, request as never);
   expect(compose).toHaveBeenCalledExactlyOnceWith(params, domainContext);
   expect(request.result).toEqual({ kind: "task", id: "work-composed-1" });
+});
+
+it("bounds cold git watch resolution during machine.changes and notifies when background setup finishes", async () => {
+  vi.useFakeTimers();
+  try {
+    let resolveWatch!: (value: { etag: string; watching: boolean }) => void;
+    const touch = vi.fn();
+    const notify = vi.fn();
+    const read = vi.fn(
+      () =>
+        new Promise<{ etag: string; watching: boolean }>((resolve) => {
+          resolveWatch = resolve;
+        }),
+    );
+    const { RemoteChanges } = await import("../workspaces/remoteChanges");
+    const dependencies = {
+      heldPolls: new Map(),
+      engine: {
+        store: {
+          authenticated: async () => true,
+          sessionReadMetadata: async () => undefined,
+          changes: { notify },
+        },
+      },
+      remoteChanges: new RemoteChanges(),
+      gitWatches: { touch, watching: () => false, read },
+      projectChangeSnapshot: vi.fn(),
+      taskChangeEtag: vi.fn(),
+      sessionSourceEpoch: vi.fn(),
+    };
+    const request = {
+      input: { method: "machine.changes" },
+      params: {
+        sessions: [],
+        projects: [],
+        git: [{ cwd: "/repo/busy", known: "1.0" }],
+        waitMs: 0,
+      },
+      result: undefined as unknown,
+      token: "token",
+      tokenHash: "hash",
+      closing: false,
+      pollState: { revoked: false },
+      response: { once: () => undefined, destroyed: false },
+      domainContext: { authorized: async () => true },
+    };
+    const call = dispatchOwnerRpc(dependencies as never, request as never);
+    await vi.advanceTimersByTimeAsync(600);
+    await call;
+    expect(touch).toHaveBeenCalledWith("/repo/busy");
+    // "watching: false" would make the client drop the watch and poll Git for a minute.
+    expect(request.result).not.toHaveProperty("git");
+    expect(notify).not.toHaveBeenCalled();
+    resolveWatch({ etag: "1.0", watching: true });
+    await Promise.resolve();
+    expect(notify).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
 });

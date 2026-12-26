@@ -262,7 +262,7 @@ it("shows pending state while planning and drops the result after unmount", asyn
   vi.mocked(setupCandidates).mockReturnValue([candidate]);
   let finish!: (value: { candidates: SetupCandidate[]; plan: typeof plan }) => void;
   vi.mocked(planSmartSetup).mockImplementation((_candidates, _names, options) => {
-    options.onPlanner?.("Sol · Codex · Work");
+    options.onPlanner?.("Sol, Codex, Work");
     return new Promise((resolve) => (finish = resolve));
   });
   const { edits, container, root } = await mount();

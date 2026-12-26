@@ -54,7 +54,7 @@ describe("decideNotification", () => {
     expect(decideNotification(session, "finished", detail, away)).toMatchObject({
       sessionId: "s1",
       kind: "finished",
-      title: "Finished · app",
+      title: "Finished, app",
       subtitle: "Fix the sidebar",
       body: "All tests pass.",
     });
@@ -116,14 +116,14 @@ describe("decideNotification", () => {
       },
     });
     expect(decideNotification(asking, "input", { ...detail, requestId: 5 }, away)).toMatchObject({
-      title: "Has a question · app",
+      title: "Has a question, app",
       body: "Which database?",
     });
     const limited = chat([reply("working")], {
       usageLimit: { message: "limit" } as Session["usageLimit"],
     });
     expect(decideNotification(limited, "failed", detail, away)?.title).toBe(
-      "Usage limit reached · app",
+      "Usage limit reached, app",
     );
     const errored = chat([
       {
@@ -134,7 +134,7 @@ describe("decideNotification", () => {
       },
     ]);
     expect(decideNotification(errored, "failed", detail, away)).toMatchObject({
-      title: "Failed · app",
+      title: "Failed, app",
       body: "Process crashed",
     });
   });
@@ -267,7 +267,7 @@ describe("burst coalescing", () => {
   ): NotificationPayload => ({
     sessionId,
     kind,
-    title: `${kind} · ${projectName}`,
+    title: `${kind}, ${projectName}`,
     subtitle: sessionId,
     body: "body",
     projectName,
@@ -290,7 +290,7 @@ describe("burst coalescing", () => {
       sessionId: "a",
       title: "4 sessions finished",
       subtitle: "app, site, api",
-      body: "Session a · Session b · Session c · +1 more",
+      body: "Session a, Session b, Session c, +1 more",
     });
     const mixed = coalesceNotifications([
       item("a", "finished"),
@@ -486,7 +486,7 @@ describe("notifications for a locked group", () => {
   const secret: NotificationPayload = {
     sessionId: "s1",
     kind: "finished",
-    title: "Finished · secret-project",
+    title: "Finished, secret-project",
     subtitle: "Fix the secret thing",
     body: "Shipped the secret thing",
     projectName: "secret-project",
@@ -504,7 +504,7 @@ describe("notifications for a locked group", () => {
     const open: NotificationPayload = {
       ...secret,
       sessionId: "s2",
-      title: "Finished · public",
+      title: "Finished, public",
       projectName: "public",
       sessionTitle: "Public work",
     };

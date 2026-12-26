@@ -27,4 +27,14 @@ describe("parseGitPanelSections", () => {
       graph: true,
     });
   });
+
+  it("opens the pull request and the graph, and keeps stashes closed, until the owner chooses", () => {
+    const defaults = { stashes: false, pullRequest: true, graph: true };
+    expect(parseGitPanelSections(null, defaults)).toEqual(defaults);
+    expect(parseGitPanelSections('{"stashes":true,"graph":false}', defaults)).toEqual({
+      stashes: true,
+      pullRequest: true,
+      graph: false,
+    });
+  });
 });

@@ -7,6 +7,8 @@ import type { LocalSessionReferenceNavigation } from "../../../features/sessions
 import { toast } from "../../../shared/ui/ToastRegion";
 import { t } from "../../../shared/i18n";
 import { openSettingsSection } from "../../../features/settings/public/settingsLink";
+import { CONNECT_SCHEME_PREFIX } from "../../../features/connections/model/connectScheme";
+import { requestMachineAdd } from "../../../features/connections/model/machineAdd";
 
 /** Subscribe before draining so cold and warm OS handoffs cannot miss readiness. */
 export function useSessionLinkActivation(navigation: LocalSessionReferenceNavigation) {
@@ -26,6 +28,10 @@ export function useSessionLinkActivation(navigation: LocalSessionReferenceNaviga
       if (!active) return;
       if (href === "bycoda://settings/mcp/byshoot") {
         openSettingsSection("mcp", "mcp-byshoot");
+        return;
+      }
+      if (href.startsWith(CONNECT_SCHEME_PREFIX)) {
+        requestMachineAdd(href);
         return;
       }
       const reference = parseLocalSessionLink(href);

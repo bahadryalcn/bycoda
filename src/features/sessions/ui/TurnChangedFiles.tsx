@@ -6,8 +6,8 @@ import { DiffStat } from "../../../shared/ui/DiffStat";
 
 import { ScrollArea } from "../../../shared/ui/ScrollArea";
 import { Text } from "../../../shared/ui/Text";
-import { Tooltip } from "../../../shared/ui/Tooltip";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
+import { FilePathLabel } from "../../files/public/FilePathLabel";
 import type { TurnChangedFile } from "../model/turnChangedFiles";
 
 /** Rows shown before the "Show more files" control; a longer list scrolls once expanded. */
@@ -65,22 +65,13 @@ export function TurnChangedFiles({
       >
         {visibleFiles.map(({ key, path, openPath, counts, status }) => {
           const deleted = status === "deleted";
-          const nameAt = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;
           const content = (
             <>
-              <Tooltip label={path} wide>
-                <span
-                  className={`flex min-w-0 flex-1 text-start font-mono${deleted ? " line-through opacity-70" : ""}`}
-                >
-                  {/* The folders give way first, so the file's own name stays readable. */}
-                  <Text size="inherit" tone="muted" truncate className="min-w-0 shrink-1000">
-                    {path.slice(0, nameAt)}
-                  </Text>
-                  <Text size="inherit" tone="primary" truncate className="min-w-0">
-                    {path.slice(nameAt)}
-                  </Text>
-                </span>
-              </Tooltip>
+              <span
+                className={`flex min-w-0 flex-1 text-start${deleted ? " line-through opacity-70" : ""}`}
+              >
+                <FilePathLabel displayPath={path} fullPath={path} />
+              </span>
               {status === "added" || deleted ? (
                 <Badge
                   size="xs"

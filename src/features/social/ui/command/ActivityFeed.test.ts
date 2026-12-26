@@ -40,11 +40,9 @@ function buttonWithText(scope: ParentNode, text: string): HTMLButtonElement | un
 
 const rows = () => [...element.querySelectorAll<HTMLElement>(".social-activity-row")];
 
-it("shows one sentence and no Undo button while nothing has happened", () => {
+it("omits empty activity", () => {
   render([]);
-  expect(element.textContent).toContain(
-    "Nothing has happened yet. Ask AI for something above to start.",
-  );
+  expect(element.textContent).toBe("");
   expect(rows()).toHaveLength(0);
   expect(buttonWithText(element, "Undo")).toBeUndefined();
 });
@@ -71,10 +69,10 @@ it.each<[AiAction["status"], string]>([
   expect(rows()[0]?.textContent).toContain(word);
 });
 
-it("shows a failure reason and the raw id directly", () => {
+it("shows a failure reason without the raw id", () => {
   render([action({ id: "act-77", status: "failed", reason: "Rate limited by the platform." })]);
   expect(element.textContent).toContain("Rate limited by the platform.");
-  expect(element.querySelector("code")?.textContent).toBe("act-77");
+  expect(element.textContent).not.toContain("act-77");
 });
 
 it("undoes the chosen row by its id", () => {
@@ -114,10 +112,5 @@ it("groups the timeline by day under Today and Yesterday labels", () => {
   expect(groups.map((group) => group.querySelectorAll(".social-activity-row").length)).toEqual([
     2, 1,
   ]);
-  expect(
-    groups.map((group) => group.querySelectorAll(".social-activity-connector").length),
-  ).toEqual([1, 0]);
-  expect(
-    element.querySelector(".social-activity-row:last-child .social-activity-connector"),
-  ).toBeNull();
+  expect(element.querySelector(".social-activity-connector")).toBeNull();
 });

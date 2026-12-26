@@ -144,7 +144,7 @@ export function LinkedWorkItemUpdateNotice({
       width="lg"
       durationMs={null}
       aria-label={t("New activity on {p0} {p1}", { p0: kindLabel, p1: card.number })}
-      title={`${kindLabel} #${card.number} · ${card.repo}`}
+      title={`${kindLabel} #${card.number}, ${card.repo}`}
       onDismiss={dismiss}
       icon={<KindIcon className="icon-md shrink-0" strokeWidth={1.5} aria-hidden />}
       message={
@@ -166,7 +166,7 @@ export function LinkedWorkItemUpdateNotice({
           {card.entries.length === 0 ? (
             <Text as="p" size="caption" tone="secondary" className="px-3 py-2">
               {card.status === "error"
-                ? t("Updated on GitHub · details unavailable")
+                ? t("Updated on GitHub, details unavailable")
                 : t("Metadata or status changed")}
             </Text>
           ) : null}

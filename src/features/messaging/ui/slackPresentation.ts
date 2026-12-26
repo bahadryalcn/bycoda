@@ -58,7 +58,7 @@ export function formatSlackWorkspaceLabel(
 ): string {
   const label = account.label.trim();
   const identity = account.identity.trim();
-  if (label && identity && label !== identity) return t("{p0} · {p1}", { p0: label, p1: identity });
+  if (label && identity && label !== identity) return `${label}, ${identity}`;
   return label || identity || t("Slack workspace");
 }
 

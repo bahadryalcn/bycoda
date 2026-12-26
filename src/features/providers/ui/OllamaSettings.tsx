@@ -127,7 +127,7 @@ function modelDetails(model: OllamaModel): string {
     model.tools ? "" : t("No tool support: it can chat but cannot edit files or run commands"),
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 }
 
 /**

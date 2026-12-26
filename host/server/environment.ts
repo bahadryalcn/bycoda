@@ -15,6 +15,7 @@ import {
 } from "../../src/features/connections/model/protocol";
 import { DEVICE_PROOF_CAPABILITY } from "../../src/integrations/device-proof";
 import { PROJECTLESS_SESSIONS_CAPABILITY } from "../../src/shared/model/host-contracts/projectless-sessions";
+import { PROJECTS_CLONE_JOBS_CAPABILITY } from "../../src/shared/model/host-contracts/projects";
 import { createEnvironmentService } from "../domains/environment/service";
 import { reachableAddresses } from "../mobile/mobile-lan";
 import { currentHostname, defaultRouteAddress } from "../mobile/mobile-network";
@@ -140,6 +141,8 @@ export function createEnvironmentRuntime(
       ...(dependencies.tunnels.publicHostUrl()
         ? { tunnelRoute: dependencies.tunnels.publicHostUrl() }
         : {}),
+      // Every internet address open now; connected computers keep them as backup routes.
+      publicRoutes: dependencies.tunnels.publicHostOrigins(),
       persistence: dependencies.engine.store.db.persistenceHealth(),
       gitRewindExecution: "host",
       // Only the caller's own credential: the principal id is its hash, resolved per request.
@@ -282,6 +285,10 @@ export function createEnvironmentRuntime(
         "projects.clone",
         "projects.clone.progress",
         "projects.clone.v1",
+        "projects.clone.start",
+        "projects.clone.status",
+        "projects.clone.cancel",
+        PROJECTS_CLONE_JOBS_CAPABILITY,
         "workspaces.list",
         "workspaces.delivery.review",
         "workspaces.delivery.merge",

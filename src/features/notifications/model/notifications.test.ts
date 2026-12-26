@@ -169,7 +169,7 @@ describe("notificationText", () => {
       ],
     });
     expect(notificationText(session, "finished")).toEqual({
-      title: "Finished · a",
+      title: "Finished, a",
       subtitle: "Fix the sidebar",
       body: "Details below.",
     });
@@ -201,7 +201,7 @@ describe("notificationText", () => {
       ],
     });
     expect(notificationText(session, { kind: "approval", requestId: 1 })).toEqual({
-      title: "Needs approval · a",
+      title: "Needs approval, a",
       subtitle: "Fix the sidebar",
       body: "Approve: Run npm test",
     });
@@ -223,7 +223,7 @@ describe("notificationText", () => {
       },
     });
     expect(notificationText(session, { kind: "question", requestId: 2 })).toEqual({
-      title: "Has a question · a",
+      title: "Has a question, a",
       subtitle: "Fix the sidebar",
       body: "Which database?",
     });

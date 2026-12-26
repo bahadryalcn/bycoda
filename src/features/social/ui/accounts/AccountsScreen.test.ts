@@ -307,7 +307,7 @@ it("reports a missing target only after a fresh read from the owning Host", asyn
         }),
     );
   const input = props(read);
-  const missing = "This account is not available on the owning Host.";
+  const missing = "This account is not available on the owning computer.";
   act(() => root.render(createElement(AccountsScreen, input)));
   await flush();
   await act(async () =>

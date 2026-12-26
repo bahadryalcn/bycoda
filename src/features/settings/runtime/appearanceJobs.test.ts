@@ -148,7 +148,10 @@ it("fails at once when nothing was sent or the Host does not know the method", a
   machines.list = [];
   const unsent = start();
   await vi.advanceTimersByTimeAsync(0);
-  expect(view(unsent)).toMatchObject({ phase: "failed", detail: "Local host unavailable" });
+  expect(view(unsent)).toMatchObject({
+    phase: "failed",
+    detail: "bycoda unavailable on this computer",
+  });
   expect(host.calls).toEqual([]);
 
   machines.list = [{ id: "local", environmentId: "local" }];
@@ -297,7 +300,7 @@ it("says so when the Host no longer has a running job", async () => {
   await poll();
   expect(view(id)?.phase).toBe("failed");
   // A restart is only one possible reason, so the message does not claim one.
-  expect(view(id)?.detail).toContain("no longer on bycoda Host");
+  expect(view(id)?.detail).toContain("no longer on bycoda");
   expect(count("appearance.jobs.start")).toBe(1);
 });
 

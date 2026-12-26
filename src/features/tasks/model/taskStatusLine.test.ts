@@ -75,7 +75,7 @@ describe("taskStatusLine", () => {
     expect(taskStatusLine(value)).toMatchObject({
       kind: "stalled",
       tone: "warning",
-      label: "Running · no recent output",
+      label: "Running, no recent output",
     });
     expect(value.status).toBe("running");
     expect(
@@ -135,12 +135,12 @@ describe("taskStatusLine", () => {
     expect(pick({ status: "review", ownerNotices, completedWithFindings: true })).toEqual({
       kind: "finished_with_notes",
       tone: "warning",
-      label: "Completed · 2 notes",
+      label: "Completed, 2 notes",
       detail: undefined,
       notices: 2,
     });
     expect(pick({ status: "done", ownerNotices: ownerNotices.slice(0, 1) })).toMatchObject({
-      label: "Completed · 1 note",
+      label: "Completed, 1 note",
       tone: "success",
     });
     expect(pick({ status: "review", completedWithFindings: true }).label).toBe(

@@ -42,7 +42,7 @@ export function capturedLabel(capturedAt: string, now: number): string | undefin
     minute: "2-digit",
     second: "2-digit",
   }).format(at);
-  return t("Captured {p0} · {p1}", { p0: time, p1: age });
+  return t("Captured {p0}, {p1}", { p0: time, p1: age });
 }
 
 type DeviceFrameStateProps = {
@@ -84,9 +84,9 @@ export function DeviceFrameState({
     !frame || annotating
       ? undefined
       : captureFailed || stale
-        ? t("Last frame · Not live")
+        ? t("Last frame, Not live")
         : live && !streaming && age >= LIVE_FRAME_DELAY_MS
-          ? t("Last frame · Refreshing")
+          ? t("Last frame, Refreshing")
           : undefined;
   const problem = reason ?? picture;
   if (!problem) return null;
@@ -102,7 +102,7 @@ export function DeviceFrameState({
         label={problem}
         icon={<TriangleAlert className="icon-sm" tone="warning" strokeWidth={1.5} aria-hidden />}
       >
-        {captured ? `${problem} · ${captured}` : problem}
+        {captured ? `${problem}, ${captured}` : problem}
       </InfoTooltip>
       <LiveText className="sr-only" text={problem} />
     </div>

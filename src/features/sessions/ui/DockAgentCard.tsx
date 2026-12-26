@@ -6,6 +6,7 @@ import { HARNESS_TITLE, type HarnessId } from "../model/session";
 import { useSession } from "../model/sessionsStore";
 import { delegationParentOf } from "../model/delegatedAgents";
 import { AdvisorBadge, SubagentRowContent } from "./SubagentRowContent";
+import { otherProviderLabel } from "./SubagentAnatomy";
 import { useSubagentRunIdentity } from "./useSubagentRunIdentity";
 
 /** The provider and identity beside the dock's shared status column. */
@@ -42,6 +43,7 @@ export function DockAgentCard({
     <SubagentRowContent
       layout="dock"
       harness={provider}
+      model={agent.model}
       account={account}
       name={builtInAdvisor ? (advisorModel ?? agent.name) : agent.name}
       active={false}
@@ -51,7 +53,7 @@ export function DockAgentCard({
       details={[
         agent.round && agent.round > 1 ? t("Round {p0}", { p0: agent.round }) : undefined,
         builtInAdvisor && agent.status === "done" && agent.advice ? t("Consulted") : undefined,
-        // The logo stands for the provider and account; only a run without a model spells it out.
+        // The logo stands for the model's own provider; any other one is spelled out.
         agent.model
           ? modelNameBesideIcon(agent.model)
           : advisor
@@ -60,6 +62,7 @@ export function DockAgentCard({
               ? HARNESS_TITLE[provider]
               : t("Subagent"),
         effort,
+        otherProviderLabel(provider, agent.model, account, t),
         elapsed,
         agent.nested ? t("Subagents: {p0}", { p0: agent.nested }) : undefined,
       ]}

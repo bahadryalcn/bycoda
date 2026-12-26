@@ -26,7 +26,12 @@ import { SubagentRetryButton } from "./SubagentRetryButton";
 import { AdvisorBadge, SubagentRowContent } from "./SubagentRowContent";
 import { AdvisorLine } from "./AdvisorRow";
 import { subagentRunDescription, SubagentRunStatus } from "./SubagentRunStatus";
-import { providerAccountLabel, runLabelWith, useRunProvider } from "./SubagentAnatomy";
+import {
+  otherProviderLabel,
+  providerAccountLabel,
+  runLabelWith,
+  useRunProvider,
+} from "./SubagentAnatomy";
 import { requestViewSubagent } from "./subagentFocus";
 import { TranscriptVirtualRows } from "./TranscriptVirtualRows";
 import { useSubagentRunIdentity, type SubagentRunSession } from "./useSubagentRunIdentity";
@@ -293,10 +298,18 @@ function DelegatedAdvisorRow({
   const name = subagentName(block);
   const session = delegated?.session;
   const status = blockLifecycle(block, live || (!!delegated && toolCallState(block) === "pending"));
+  const harness = session?.runningModelTarget?.harness ?? session?.harness;
+  const { account } = useSubagentRunIdentity(session, block.agentRun?.model);
+  const shownModel = [
+    model && modelNameBesideIcon(model),
+    otherProviderLabel(harness, model, account, t),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <AdvisorLine
-      harness={session?.runningModelTarget?.harness ?? session?.harness}
-      model={model ? modelNameBesideIcon(model) : undefined}
+      harness={harness}
+      model={shownModel || undefined}
       status={status}
       needsInput={!!delegated?.needsInput || needsApproval(block)}
       // The question it was asked, so a consultation never reads as an empty step.
@@ -392,11 +405,12 @@ function SubagentPanel({
   ]
     .filter(Boolean)
     .join(", ");
-  // The logo stands for the provider and account; only a run without a model spells it out.
+  // The logo stands for the model's own provider; any other one is spelled out.
   const details = [
     round && round > 1 ? t("Round {p0}", { p0: round }) : undefined,
     model ? modelNameBesideIcon(model) : provider && HARNESS_TITLE[provider],
     effort,
+    otherProviderLabel(provider, block.agentRun?.model, account, t),
   ];
   // An advisor runs as a child session like a subagent; the mark tells the two apart.
   const badge =

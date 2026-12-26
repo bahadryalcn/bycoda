@@ -78,7 +78,7 @@ export function checkoutTitle(tree: Worktree): string {
 
 /** Checkout title using the caller's reactive translator. */
 export function checkoutTitleWith(tree: Worktree, translate: (message: string) => string): string {
-  return tree.branch ?? `${translate("Detached HEAD")} · ${shortSha(tree.head)}`;
+  return tree.branch ?? `${translate("Detached HEAD")}, ${shortSha(tree.head)}`;
 }
 
 const slug = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "");

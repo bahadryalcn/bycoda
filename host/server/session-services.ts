@@ -11,7 +11,7 @@ import { browseHostDirectories, createHostDirectory } from "../browser/browse";
 import { initializeEmptyProjectRepository } from "../git/git-init";
 import { hostGitExec } from "../git/git-exec-pool";
 import { dirname } from "node:path";
-import { mkdir, rm, stat } from "node:fs/promises";
+import { cloneFolders } from "../git/clone-folders";
 import { createProjectsService } from "../domains/projects/service";
 import {
   createSessionQueueService,
@@ -54,23 +54,7 @@ export function createSessionServicesRuntime(
     list: dependencies.namedProjects,
     clonePorts: {
       exec: hostGitExec.exec.bind(hostGitExec),
-      folders: {
-        exists: (path) =>
-          stat(path).then(
-            () => true,
-            () => false,
-          ),
-        // mkdir without recursion fails when anything already exists, so a true result is a folder this call created.
-        claim: (path) =>
-          mkdir(path).then(
-            () => true,
-            (error: NodeJS.ErrnoException) => {
-              if (error.code === "EEXIST") return false;
-              throw error;
-            },
-          ),
-        remove: (path) => rm(path, { recursive: true, force: true }),
-      },
+      folders: cloneFolders,
     },
     directoryPorts: {
       directory: async (context) =>

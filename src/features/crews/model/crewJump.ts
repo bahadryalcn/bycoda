@@ -101,7 +101,7 @@ export function buildCrewJumpItems({
           ? t("{p0} member", { p0: 1 })
           : t("{p0} members", { p0: crew.agents.length });
       const meta =
-        ongoing > 0 ? `${t("{p0} ongoing", { p0: ongoing })} · ${memberText}` : memberText;
+        ongoing > 0 ? `${t("{p0} ongoing", { p0: ongoing })}, ${memberText}` : memberText;
       return {
         id: `team:${crew.id}`,
         group: "teams",
@@ -128,7 +128,7 @@ export function buildCrewJumpItems({
         id: `run:${run.id}`,
         group: "runs",
         label: title,
-        meta: `${run.definition.name} · ${status}`,
+        meta: `${run.definition.name}, ${status}`,
         keywords: [
           title,
           run.id,
@@ -146,7 +146,7 @@ export function buildCrewJumpItems({
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((agent) => {
       const role = roleDisplay(agent.role);
-      const meta = agent.handle ? `@${agent.handle} · ${role}` : role;
+      const meta = agent.handle ? `@${agent.handle}, ${role}` : role;
       return {
         id: `member:${agent.id}`,
         group: "members",

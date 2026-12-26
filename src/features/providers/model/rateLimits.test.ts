@@ -442,7 +442,7 @@ describe("rateLimitWindowTooltip", () => {
         },
         now,
       ),
-    ).toBe("42% used · Resets in 2h 33m");
+    ).toBe("42% used, Resets in 2h 33m");
   });
 
   it("shows remaining percent with a reset countdown", () => {
@@ -457,7 +457,7 @@ describe("rateLimitWindowTooltip", () => {
         now,
         true,
       ),
-    ).toBe("58% remaining · Resets in 2h");
+    ).toBe("58% remaining, Resets in 2h");
   });
 
   it.each([
@@ -468,7 +468,7 @@ describe("rateLimitWindowTooltip", () => {
   ])("clamps %s used before showing remaining usage", (usedPercent, remaining) => {
     expect(
       rateLimitWindowTooltip({ usedPercent, windowMinutes: 10_080, resetsAt: null }, 0, true),
-    ).toBe(`${remaining} remaining · wk window`);
+    ).toBe(`${remaining} remaining, wk window`);
   });
 });
 

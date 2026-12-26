@@ -2,14 +2,13 @@ import { hasActiveOverlay } from "../../../../shared/ui/overlay";
 import { shouldTriggerCrewsJumpShortcut, type CrewJumpAction } from "../../model/crewJump";
 import { computeCrewOverview, type CrewsStatusFilter } from "../../model/crewOverview";
 import { CrewsCommandDialog } from "./CrewsCommandDialog";
-import { CrewsOverview } from "./CrewsOverview";
 import { useTeamFilters, useMemberFilters } from "./useCrewsFilters";
 import { Text } from "../../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { useEffect, useState, type ReactNode } from "react";
 import { t, useLocale } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
-import { Bot, ListBullet, Plus, Search } from "../../../../shared/ui/icons";
+import { Bot, ListBullet, Plus } from "../../../../shared/ui/icons";
 import { PaneHeader, type PaneHeaderProps } from "../../../../shared/ui/PaneHeader";
 import { TabList, TabPanel, Tabs, type TabItem } from "../../../../shared/ui/Tabs";
 import { isProjectLockedIn } from "../../../group-lock/public/lockState";
@@ -29,10 +28,10 @@ import { CrewsTeams } from "./CrewsTeams";
 type CrewsTab = "teams" | "members";
 
 /** The page's tabs in order; a new tab is one entry here plus its branch in `CrewsPage`. */
-function crewsTabs(): TabItem<CrewsTab>[] {
+function crewsTabs(overview?: ReturnType<typeof computeCrewOverview>): TabItem<CrewsTab>[] {
   return [
-    { value: "teams", label: t("Teams") },
-    { value: "members", label: t("Members") },
+    { value: "teams", label: t("Teams"), count: overview?.teams || undefined },
+    { value: "members", label: t("Members"), count: overview?.members || undefined },
   ];
 }
 
@@ -173,10 +172,10 @@ export function CrewsPage({
       <Button
         variant="chip"
         shortcut={embedded ? undefined : "Mod+K"}
-        startIcon={<Search className="icon-sm" />}
+        aria-haspopup="dialog"
         onClick={() => setSearch(true)}
       >
-        {t("Search")}
+        {t("Quick jump")}
       </Button>
       <Button
         variant="secondary"
@@ -222,17 +221,6 @@ export function CrewsPage({
             {navigation}
           </PaneHeader>
         )}
-        {overview ? (
-          <CrewsOverview
-            overview={overview}
-            activeTab={tab}
-            statusFilter={teams.status}
-            onSelectTeams={() => showTeams("all")}
-            onSelectMembers={() => setPicked("members")}
-            onSelectOngoing={() => showTeams("ongoing")}
-            onSelectAttention={() => showTeams("attention")}
-          />
-        ) : null}
         <div
           {...surfaceAttributes(
             { frame: "pane", edge: "bottom" },
@@ -241,7 +229,7 @@ export function CrewsPage({
               : "px-3 py-1.5",
           )}
         >
-          <TabList label={t("Crews sections")} items={crewsTabs()} />
+          <TabList label={t("Crews sections")} items={crewsTabs(overview)} />
           {embedded ? <div className="flex items-center gap-2">{actions}</div> : null}
         </div>
         <TabPanel className="flex min-h-0 w-full max-w-336 flex-1 flex-col self-center overflow-y-auto">
@@ -251,6 +239,8 @@ export function CrewsPage({
               tab === "teams" ? (
                 <CrewsTeams
                   filters={teams}
+                  overview={overview}
+                  onStatus={(status) => showTeams(status, teams.query)}
                   cwd={cwd}
                   data={data}
                   onCreate={header.onClick}

@@ -37,7 +37,7 @@ export type FindPeopleDialogProps = {
 };
 
 function accountLabel(account: SocialAccount): string {
-  return `${SOCIAL_PLATFORM_NAMES[account.platform]} · ${account.name}`;
+  return `${SOCIAL_PLATFORM_NAMES[account.platform]}, ${account.name}`;
 }
 
 /** The one primary action of the audience screen: pick an account and a source, then collect. */

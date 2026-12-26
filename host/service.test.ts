@@ -9,8 +9,45 @@ import {
   systemdUnit,
   uninstallService,
   stopHostWithServicePolicy,
+  stopPosixHostForUninstall,
   stopWindowsHostForUninstall,
 } from "./service";
+
+it("allows an unconditional POSIX uninstall to wait out an already-stopping unreachable host", async () => {
+  class Unreachable extends Error {}
+  const unreachable = new Unreachable("Host is unreachable");
+  const other = new Error("still running work");
+  await expect(
+    stopPosixHostForUninstall(
+      async () => {
+        throw unreachable;
+      },
+      { ifIdle: false, isUnreachable: (error) => error instanceof Unreachable },
+    ),
+  ).resolves.toBe(false);
+  await expect(
+    stopPosixHostForUninstall(
+      async () => {
+        throw unreachable;
+      },
+      { ifIdle: true, isUnreachable: (error) => error instanceof Unreachable },
+    ),
+  ).rejects.toBe(unreachable);
+  await expect(
+    stopPosixHostForUninstall(
+      async () => {
+        throw other;
+      },
+      { ifIdle: false, isUnreachable: (error) => error instanceof Unreachable },
+    ),
+  ).rejects.toBe(other);
+  await expect(
+    stopPosixHostForUninstall(async () => {}, {
+      ifIdle: false,
+      isUnreachable: (error) => error instanceof Unreachable,
+    }),
+  ).resolves.toBe(true);
+});
 
 it("recovers an unavailable shutdown endpoint only for a confirmed exited host", async () => {
   const failure = new Error("fetch failed");

@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { useFormat } from "../../../shared/i18n";
 import { CollectionRow } from "../../../shared/ui/CollectionRow";
 import { StatusText } from "../../../shared/ui/StatusText";
@@ -34,15 +35,13 @@ export function RelatedTaskList({
           cost == null || cost <= 0
             ? ""
             : format.formatNumber(cost, { style: "currency", currency: "USD" }),
-        ]
-          .filter(Boolean)
-          .join(" · ");
+        ];
         return (
           <li key={`${task.machineId}:${task.id}`}>
             <CollectionRow
               leading={<HarnessIcon harness={task.harness} />}
               title={task.title}
-              secondary={secondary}
+              secondary={<MetaLine items={secondary} />}
               trailing={
                 <Tooltip label={status.detail ?? undefined}>
                   <StatusText tone={statusTextTone(status)} data-task-status={status.kind}>

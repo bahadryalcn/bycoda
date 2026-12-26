@@ -115,18 +115,17 @@ export async function approvePairRequest(
   }
 }
 
-export type PairRequestHandlerDeps = {
+/** What the handler needs of a request; the account's and the local network's both have it. */
+type AskableRequest = Pick<PendingPairRequest, "id" | "createdAt" | "expiresAt">;
+
+export type PairRequestHandlerDeps<T extends AskableRequest = PendingPairRequest> = {
   api: Pick<AccountClient, "denyPairRequest">;
   /**
    * Shows the request until `endsAt` and resolves true on Allow (after running `approve`, which may
    * reject and keep the dialog open) or false on Deny, dismissal or when the time is up.
    */
-  ask: (
-    request: PendingPairRequest,
-    approve: () => Promise<void>,
-    endsAt: number,
-  ) => Promise<boolean>;
-  approve: (request: PendingPairRequest) => Promise<void>;
+  ask: (request: T, approve: () => Promise<void>, endsAt: number) => Promise<boolean>;
+  approve: (request: T) => Promise<void>;
   onError?: (error: unknown) => void;
   now?: () => number;
 };
@@ -135,7 +134,7 @@ export type PairRequestHandlerDeps = {
  * When a request ends on this computer's clock. The account's times count while the clocks agree;
  * otherwise the request's own lifetime runs from when it was first seen here.
  */
-function pairRequestEndsAt(request: PendingPairRequest, now: number): number {
+function pairRequestEndsAt(request: AskableRequest, now: number): number {
   const created = Date.parse(request.createdAt);
   const expires = Date.parse(request.expiresAt);
   const clocksAgree = now >= created - 30_000 && now < expires;
@@ -151,12 +150,14 @@ export const PAIR_SEEN_LIMIT = 100;
  * `dispose()` ends it: queued requests are not asked, an answer that arrives later is dropped
  * (no deny, no approve), so a re-run effect or unmount leaves nothing pending.
  */
-export function createPairRequestHandler(deps: PairRequestHandlerDeps) {
+export function createPairRequestHandler<T extends AskableRequest = PendingPairRequest>(
+  deps: PairRequestHandlerDeps<T>,
+) {
   const seen = new Set<string>();
   const now = deps.now ?? Date.now;
   let chain: Promise<void> = Promise.resolve();
   let disposed = false;
-  const handle = (requests: PendingPairRequest[]): void => {
+  const handle = (requests: T[]): void => {
     if (disposed) return;
     for (const request of requests) {
       if (seen.has(request.id)) continue;

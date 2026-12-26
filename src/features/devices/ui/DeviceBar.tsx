@@ -38,8 +38,8 @@ export function DeviceBar({
   children?: ReactNode;
 }) {
   useLocale();
-  const textOwnsLoading = !devices.length && loading;
-  const refreshBusyDisabled = refreshDisabled || (refreshing && textOwnsLoading);
+  const skeletonOwnsLoading = !devices.length && loading;
+  const refreshBusyDisabled = refreshDisabled || (refreshing && skeletonOwnsLoading);
   return (
     <PaneHeader
       className="device-panel-bar"
@@ -49,7 +49,7 @@ export function DeviceBar({
             variant="ghost"
             iconOnly
             label={t("Refresh devices")}
-            loading={refreshing && !textOwnsLoading}
+            loading={refreshing && !skeletonOwnsLoading}
             disabled={refreshBusyDisabled}
             disabledReason={
               refreshBusyDisabled ? t("Wait for the current device operation to finish") : undefined
@@ -72,12 +72,12 @@ export function DeviceBar({
             onSelect={onSelect}
           />
         </div>
-      ) : (
+      ) : loading ? null : (
         <LiveText
           size="caption"
           tone="secondary"
           leading="relaxed"
-          text={loading ? t("Loading devices…") : discoveryFailed ? t("Unknown") : t("No devices")}
+          text={discoveryFailed ? t("Unknown") : t("No devices")}
         />
       )}
     </PaneHeader>

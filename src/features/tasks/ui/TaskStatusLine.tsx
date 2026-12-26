@@ -5,7 +5,7 @@ import { ClampText } from "../../../shared/ui/ClampText";
 import { Code } from "../../../shared/ui/Code";
 import { Surface } from "../../../shared/ui/Surface";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
-import { Fragment, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { StatusText, type StatusTextTone } from "../../../shared/ui/StatusText";
@@ -14,19 +14,9 @@ import { taskWorkspaceState } from "../../workspaces/public/taskWorkspaceState";
 import type { HostTask, TaskOwnerNotice } from "../model/hostTasks";
 import { finishedOwnerNotices, taskStatusLine, type TaskStatusLine } from "../model/taskStatusLine";
 
-/** The parts of a muted meta line joined by a middle dot. The caller leaves out empty parts. */
-export function MetaLine({ parts }: { parts: readonly ReactNode[] }) {
-  return parts.map((part, index) => (
-    <Fragment key={index}>
-      {index > 0 ? " · " : null}
-      {part}
-    </Fragment>
-  ));
-}
-
 /** The sentence for a suspended automatic merge. Rows, cards and the detail panel say it once,
  * through the status line; nothing else repeats it. */
-export function renewedApprovalDetail(): string {
+function renewedApprovalDetail(): string {
   return t("Automatic merge is suspended. Review changes to renew approval.");
 }
 
@@ -66,7 +56,7 @@ export function TaskStatusText({
       <StatusText tone={statusTextTone(status)}>{status.label}</StatusText>
       {status.detail ? (
         <Text tone="secondary" size="inherit">
-          {" · "}
+          {", "}
           {status.detail}
         </Text>
       ) : null}

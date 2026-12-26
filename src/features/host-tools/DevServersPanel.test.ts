@@ -243,7 +243,8 @@ it("groups ports by process and discloses uncertain project association and unav
   expect(container.querySelectorAll(".dev-server-row")).toHaveLength(1);
   expect(container.querySelector(".dev-server-ports")!.textContent).toBe(":4100 :4101");
   expect(container.textContent).toContain("http://127.0.0.1:4100/");
-  expect(container.textContent).toContain("PID 41 · node");
+  expect(container.textContent).toContain("PID 41");
+  expect(container.textContent).toContain("node");
   expect(container.textContent).toContain("Project association uncertain");
   await act(async () => (await menuItem("Process details")).click());
   await act(async () => button("Show logs").click());
@@ -432,7 +433,7 @@ it("keeps observed external argv read-only until the user defines an exact resta
 it("routes preview and external opening through the selected remote host", async () => {
   const cwd = "remote://remote-host/repo";
   await mount(cwd);
-  const host = await menuItem("Open in external browser on host");
+  const host = await menuItem("Open in external browser on that computer");
   await act(async () => host.click());
   expect(hostFeatureRequest).toHaveBeenCalledWith(cwd, "dev.servers", "devServers.openExternal", {
     id: server.id,

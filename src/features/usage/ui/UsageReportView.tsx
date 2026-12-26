@@ -32,7 +32,7 @@ function ReportChart({
   const data = rows.map((row) => {
     const label =
       row.key === "other"
-        ? `${t("Other")} · ${formatNumber(row.grouped ?? 0)}`
+        ? `${t("Other")} (${formatNumber(row.grouped ?? 0)})`
         : row.key.trim()
           ? row.label
           : t("Unknown");
@@ -84,7 +84,7 @@ const UsageReportLayout = defineComponent({
       <article className="grid min-w-0 gap-3 [overflow-wrap:anywhere]">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <Heading as="h3" size="section">
-            {`${t("Usage")} · ${periodNames[report.period]}`}
+            {t("Usage")} {periodNames[report.period]}
           </Heading>
           <div className="flex items-center gap-2">
             {report.coverage.partial ? (

@@ -115,7 +115,7 @@ it("recognises agent worktrees by branch prefix or managed folder, never the pro
 
 it("labels the changes and agent groups plainly and leaves the others unlabelled", () => {
   expect(worktreeGroupLabel("changes", 2)).toBe("Uncommitted changes");
-  expect(worktreeGroupLabel("agent", 26)).toBe("Agent worktrees · 26");
+  expect(worktreeGroupLabel("agent", 26)).toBe("Agent worktrees 26");
   expect(worktreeGroupLabel("primary", 2)).toBeUndefined();
   expect(worktreeGroupLabel("other", 2)).toBeUndefined();
 });

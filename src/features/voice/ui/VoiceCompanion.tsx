@@ -2737,7 +2737,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           setError(t("Save failed"));
         } else {
           setMessage(
-            t("{p0} · {p1}", {
+            t("{p0}: {p1}", {
               p0: t("Voice reply"),
               p1:
                 command === "silent"
@@ -5110,7 +5110,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         leadingWork.entry.title || leadingWork.entry.request,
       ]
         .filter(Boolean)
-        .join(" · ")
+        .join(", ")
     : undefined;
   function openWorkSession(entry: VoiceWorkEntry) {
     const workspace = latest.current.workspace;
@@ -5562,7 +5562,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           compact
             ? [shownError || statusText, target?.busy ? sessionStatusText : "", compactWorkSummary]
                 .filter(Boolean)
-                .join(" | ")
+                .join(". ")
             : jobReview && !detached && !jobReviewVisible
               ? t("The selected project is no longer visible.")
               : shownMessage

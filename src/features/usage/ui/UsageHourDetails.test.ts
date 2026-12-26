@@ -50,7 +50,7 @@ const sample = (model: string, hour: number, cost: number): UsageSample => ({
   group: "",
   groupLabel: "",
   machine: "local",
-  machineLabel: "This machine",
+  machineLabel: "This computer",
   priced: true,
   cost,
 });

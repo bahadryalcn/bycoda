@@ -9,7 +9,11 @@ import {
   loadProjectGroupAssignments,
   loadProjectGroups,
 } from "../../features/projects/model/projectGroups";
-import { remoteOnlyProjects } from "../../features/sync/model/syncProjects";
+import {
+  remoteOnlyProjects,
+  syncedProject,
+  type RemoteOnlyProject,
+} from "../../features/sync/model/syncProjects";
 import {
   loadTabGroupColors,
   loadTabGroupCustomColors,
@@ -24,8 +28,16 @@ import {
  */
 function readProjectRailData() {
   const projectGroups = loadProjectGroups();
+  // Synced workspaces whose root folder is not on this rail, by group id.
+  const unopenedWorkspaceRoots: Record<string, RemoteOnlyProject> = {};
+  for (const { id, workspaceFile, syncedWorkspace } of projectGroups) {
+    if (workspaceFile || !syncedWorkspace || syncedWorkspace.path) continue;
+    const root = syncedProject(syncedWorkspace.rootProjectId);
+    if (root) unopenedWorkspaceRoots[id] = root;
+  }
   return {
     remoteOnly: remoteOnlyProjects(),
+    unopenedWorkspaceRoots,
     railOrder: loadProjectRailOrder(),
     pinnedPaths: loadPinnedProjects(),
     groupLabels: loadTabGroupLabels(),

@@ -370,6 +370,7 @@ type Dependencies = Pick<
   | "mobileTailnet"
   | "desktopTls"
   | "lanDiscovery"
+  | "nearbyRequests"
   | "tunnels"
   | "tunnelIngress"
   | "workspace"
@@ -579,6 +580,9 @@ const handlers: Record<
   "projects.open": handleProjectsRpc,
   "projects.clone": handleProjectsRpc,
   "projects.clone.progress": handleProjectsRpc,
+  "projects.clone.start": handleProjectsRpc,
+  "projects.clone.status": handleProjectsRpc,
+  "projects.clone.cancel": handleProjectsRpc,
   "projects.organization.read": handleProjectsRpc,
   "projects.organization.patch": handleProjectsRpc,
   "projects.organization.status": handleProjectsRpc,
@@ -854,6 +858,8 @@ const handlers: Record<
   "mobile.access.disable": handleDevicesRpc,
   "desktop.access.status": handleDevicesRpc,
   "desktop.access.setEnabled": handleDevicesRpc,
+  "desktop.nearby.list": handleDevicesRpc,
+  "desktop.nearby.answer": handleDevicesRpc,
   "tunnels.status": handleDevicesRpc,
   "tunnels.start": handleDevicesRpc,
   "tunnels.stop": handleDevicesRpc,

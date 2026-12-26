@@ -214,7 +214,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
   test(`skill machine hairlines ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/tests/browser/skills/skill-catalog.html?theme=${theme}&machinePanel`);
-    const list = page.getByRole("list", { name: "Machines", exact: true }),
+    const list = page.getByRole("list", { name: "Computers", exact: true }),
       rows = list.getByRole("listitem");
     await expect(rows).toHaveCount(2);
     await expect(rows.first()).toHaveCSS("border-block-end-width", "1px");

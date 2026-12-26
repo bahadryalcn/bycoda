@@ -358,7 +358,7 @@ it("starts the next slow live capture shortly after completion without overlappi
   expect(api.capture).toHaveBeenCalledTimes(2);
   expect(container.querySelector("img")?.src).toContain("retained");
   const state = container.querySelector(".device-panel-frame-state")!;
-  expect(state.textContent).toContain("Last frame · Refreshing");
+  expect(state.textContent).toContain("Last frame, Refreshing");
   expect(state.textContent).not.toContain("now");
 });
 
@@ -634,14 +634,14 @@ it("reports the host state as unknown until discovery itself succeeds", async ()
   const api = makeApi();
   await act(async () => root.render(createElement(DevicePanel, { api })));
   await openSetup();
-  expect(setupSummary()).toContain("Device host running");
+  expect(setupSummary()).toContain("Device service running");
   vi.mocked(api.list).mockRejectedValueOnce(new Error("Discovery refresh failed"));
   await refreshDevices();
-  expect(setupSummary()).toContain("Device host status unknown");
+  expect(setupSummary()).toContain("Device service status unknown");
   await clickButton("Capture");
-  expect(setupSummary()).toContain("Device host status unknown");
+  expect(setupSummary()).toContain("Device service status unknown");
   await refreshDevices();
-  expect(setupSummary()).toContain("Device host running");
+  expect(setupSummary()).toContain("Device service running");
 });
 
 it("clears the last running runtime observation when a status refresh fails", async () => {
@@ -650,7 +650,7 @@ it("clears the last running runtime observation when a status refresh fails", as
   await openSetup();
   vi.mocked(api.status).mockRejectedValueOnce(new Error("Status refresh failed"));
   await clickButton("Refresh status");
-  expect(document.body.textContent).not.toContain("Device host running");
+  expect(document.body.textContent).not.toContain("Device service running");
   expect(api.start).not.toHaveBeenCalled();
 });
 
@@ -774,7 +774,7 @@ it("waits for a live capture before stopping and never installs its late frame",
   await act(async () => root.render(createElement(DevicePanel, { api })));
   expect(api.capture).toHaveBeenCalledTimes(1);
   await openSetup();
-  await act(async () => button("Stop device host").click());
+  await act(async () => button("Stop device service").click());
   expect(api.stop).not.toHaveBeenCalled();
   await act(async () => vi.advanceTimersByTime(3000));
   expect(api.capture).toHaveBeenCalledTimes(1);

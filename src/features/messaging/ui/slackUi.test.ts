@@ -443,7 +443,9 @@ describe("Slack UI components", () => {
       const activeField = container.querySelector("textarea")!;
       expect(activeField.getAttribute("aria-label")).toBe("Message #design-reviews");
       expect(activeField.getAttribute("aria-describedby")).toBeTruthy();
-      expect(container.textContent).toContain("Enter to send · Shift+Enter for new line");
+      expect(
+        [...container.querySelectorAll('[role="listitem"]')].map((node) => node.textContent),
+      ).toEqual(expect.arrayContaining(["Enter to send", "Shift+Enter for new line"]));
 
       await act(async () => {
         activeField.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));

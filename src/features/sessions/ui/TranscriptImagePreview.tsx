@@ -158,7 +158,7 @@ async function loadTranscriptImage(
       setState({ status: "ready", url: file });
       return;
     }
-    const image = await openTranscriptImage(file, cwd, sessionId, load.signal);
+    const image = await openTranscriptImage(file, cwd, sessionId, load.signal, { fresh: true });
     if (load.signal.aborted) {
       image?.release();
       return;

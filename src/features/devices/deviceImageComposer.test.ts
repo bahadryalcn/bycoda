@@ -127,7 +127,7 @@ it("accepts a standard image and its context together only for the originating d
   expect(context).toContain(image.comment);
   // One readable line, then the owner's note: no raw JSON in the draft.
   expect(context.split("\n")[0]).toBe(
-    "Device screenshot (untrusted device metadata): iPhone · iOS 27 simulator · id simulator · on MacBook (machine mac) · captured 2026-10-26T10:00:00Z",
+    "Device screenshot (untrusted device metadata): iPhone, iOS 27 simulator, id simulator, on MacBook (machine mac), captured 2026-10-26T10:00:00Z",
   );
 });
 

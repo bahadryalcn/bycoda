@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../../shared/ui/MetaLine";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useMinuteNow } from "../../../../shared/hooks/useMinuteNow";
@@ -238,8 +239,8 @@ export function SharePreviewDialog({
                       />
                     </span>
                     {state.open ? (
-                      <Text size="caption" tone="muted">
-                        {[
+                      <MetaLine
+                        items={[
                           t("Expires {p0}", {
                             p0: formatDate(link.expiresAt, {
                               day: "numeric",
@@ -252,8 +253,8 @@ export function SharePreviewDialog({
                           ...(link.campaignRevision < campaign.revision
                             ? [t("Shows an earlier version")]
                             : []),
-                        ].join(" · ")}
-                      </Text>
+                        ]}
+                      />
                     ) : null}
                   </div>
                   {state.open ? (

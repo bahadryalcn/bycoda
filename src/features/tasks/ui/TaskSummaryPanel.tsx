@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState, type Ref } from "react";
-import { StatRow, StatTile } from "../../../shared/ui/StatTile";
 import { useFormat, useT } from "../../../shared/i18n";
+import { Badge } from "../../../shared/ui/Badge";
+import { Select } from "../../../shared/ui/Select";
 import { Button } from "../../../shared/ui/Button";
 import { Popover } from "../../../shared/ui/Popover";
-import type { StatusDotProps } from "../../../shared/ui/StatusDot";
-import { WorkFilter } from "../public/WorkFilter";
-import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Gauge } from "../../../shared/ui/icons";
 import { DAILY_SUMMARY_OPEN_EVENT, takeSummaryPanelRequest } from "../model/dailySummaryClient";
@@ -15,15 +13,14 @@ import type { BoardTask } from "../model/taskClient";
 import { taskGroupLabel, type GroupableEpic } from "../model/taskGroups";
 import { epicMatchesState, matchesTaskCount, type TaskCountFilter } from "./TasksViewFilter";
 
-const countTones = {
-  needsYou: "warning",
-  blocked: "danger",
-  suggestions: "info",
-  running: "accent",
-  todo: "muted",
-  doneToday: "success",
-} satisfies Record<TaskCountFilter, StatusDotProps["tone"]>;
-const countFilters = Object.keys(countTones) as TaskCountFilter[];
+const countFilters: TaskCountFilter[] = [
+  "needsYou",
+  "blocked",
+  "running",
+  "todo",
+  "doneToday",
+  "suggestions",
+];
 
 /** Both live and pending notification requests reveal the counts. */
 export function useTaskCountsRequest(onOpen: () => void) {
@@ -52,7 +49,7 @@ export function taskFilterCounts(
   );
 }
 
-export function TaskCountChips({
+export function TaskStatusFilter({
   counts,
   selected,
   onSelect,
@@ -62,8 +59,8 @@ export function TaskCountChips({
   focusRef,
 }: {
   counts: ReadonlyMap<TaskCountFilter, number>;
-  selected: TaskCountFilter | null;
-  onSelect: (filter: TaskCountFilter) => void;
+  selected: string;
+  onSelect: (status: string, filter: TaskCountFilter | null) => void;
   incomplete: boolean;
   limits: readonly MachineLimits[];
   missingUsage: readonly string[];
@@ -71,57 +68,49 @@ export function TaskCountChips({
 }) {
   const t = useT();
   const { formatNumber } = useFormat();
-  const chip = (filter: TaskCountFilter) => {
-    const count = counts.get(filter) ?? 0;
-
+  const needsYou = counts.get("needsYou") ?? 0;
+  const options = countFilters.map((filter) => {
+    const count = counts.get(filter);
     const label =
       filter === "doneToday"
         ? t("Done today")
         : filter === "suggestions"
           ? t("New suggestions")
           : taskGroupLabel(filter);
-    if (filter !== "suggestions" && filter !== "todo")
-      return (
-        <StatTile
-          key={filter}
-          label={label}
-          value={formatNumber(count)}
-          selected={filter === selected}
-          onOpen={() => onSelect(filter)}
-        />
-      );
-    // Secondary chips stay hidden at zero unless actively selected.
-    if (!count && filter !== selected) return null;
-    return (
-      <WorkFilter
-        key={filter}
-        label={label}
-        count={count}
-        tone={countTones[filter]}
-        selected={filter === selected}
-        onSelect={() => onSelect(filter)}
-      />
-    );
-  };
+    return { value: filter, label: count ? `${label} (${formatNumber(count)})` : label };
+  });
   return (
     <section
       ref={focusRef}
       tabIndex={-1}
       aria-label={t("Task counts")}
-      {...surfaceAttributes({ frame: "pane", edge: "block-end" }, "task-count-chips")}
+      className="task-count-statuses"
     >
-      <div className="min-w-0 flex-auto">
-        <StatRow label={t("Work items")}>
-          {chip("needsYou")}
-          {chip("blocked")}
-          {chip("running")}
-          {chip("doneToday")}
-        </StatRow>
-      </div>
-      <div className="task-count-statuses">
-        {chip("suggestions")}
-        {chip("todo")}
-      </div>
+      {needsYou > 0 && selected !== "needsYou" ? (
+        <Badge tone="warning" size="sm">
+          {taskGroupLabel("needsYou")} {formatNumber(needsYou)}
+        </Badge>
+      ) : null}
+      <Select
+        hideLabel
+        controlWidth="compact"
+        label={t("Status")}
+        value={selected}
+        options={[
+          { value: "all", label: t("All statuses") },
+          ...options,
+          { value: "column:todo", label: t("To do only") },
+          { value: "queued", label: t("Queued") },
+          { value: "column:running", label: t("Running including requests for input") },
+          { value: "verifying", label: t("Verifying") },
+          { value: "review", label: t("Review") },
+          { value: "done", label: t("Done") },
+        ]}
+        onValueChange={(value) => {
+          const group = countFilters.find((filter) => filter === value);
+          onSelect(group ? "all" : value.replace(/^column:/, ""), group ?? null);
+        }}
+      />
       <TaskAgentTime limits={limits} missingUsage={missingUsage} />
       {incomplete ? (
         <Text size="caption" tone="secondary">
@@ -161,7 +150,7 @@ function TaskAgentTime({
         size="sm"
         startIcon={<Gauge className="icon-sm" />}
         trailing={amount}
-        aria-label={`${label} · ${amount}`}
+        aria-label={`${label}, ${amount}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}

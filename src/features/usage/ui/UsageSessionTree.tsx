@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { useState, type KeyboardEvent } from "react";
 import { formatNumber, t, useLocale } from "../../../shared/i18n";
 import { Text } from "../../../shared/ui/Text";
@@ -105,7 +106,7 @@ export function UsageSessionTree({
       <div role="tree" aria-label={t("Recorded sessions")} className="grid w-full min-w-0">
         {shown.map(({ row, depth }, index) => {
           const label = CLI_ID.test(row.label)
-            ? `${usageLabel(row.projectLabel)} · ${row.label.slice(-6)}`
+            ? `${usageLabel(row.projectLabel)} (${row.label.slice(-6)})`
             : row.label;
           const count = subagentCount(row);
           const open = expanded.has(row.key);
@@ -124,7 +125,7 @@ export function UsageSessionTree({
             depth > 0 || row.actorKind !== "main" ? usageLabel(row.actorKindLabel) : null;
           const account = parts.account ? usageAccountLabel(parts.account) : null;
           const kind = parts.kind ? usageLabel(parts.kind) : null;
-          const details = [role, account, kind].filter(Boolean).join(" · ");
+          const details = [role, account, kind].filter(Boolean).join(", ");
           // The row reads as one sentence: the metric cells carry no visible column names.
           const name = [
             label,
@@ -159,18 +160,7 @@ export function UsageSessionTree({
               </TreeRowIcon>
               <TreeRowLabel title={row.label}>{label}</TreeRowLabel>
               <TreeRowTrailing className="min-w-0 max-w-[75%]">
-                {details && details !== t("Default account") ? (
-                  <Text
-                    as="span"
-                    size="caption"
-                    tone="muted"
-                    leading="inherit"
-                    className="min-w-0"
-                    truncate
-                  >
-                    {details}
-                  </Text>
-                ) : null}
+                <MetaLine items={[role, account !== t("Default account") && account, kind]} />
                 {subagents ? (
                   <Text
                     as="span"

@@ -118,7 +118,7 @@ it("orders sent jobs and AI actions together by time and keeps them distinguisha
   );
   await mount(client);
   expect(order()).toEqual(["Post j1", "AI x1", "Post j2", "AI x2", "Post j3"]);
-  expect(titles()[0]).toContain("Publishing · Studio");
+  expect(titles()[0]).toContain("Publishing, Studio");
   expect(titles()[1]).not.toContain("Publishing");
 });
 

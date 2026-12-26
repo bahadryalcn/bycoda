@@ -57,7 +57,7 @@ export function LiveStreamControls({
     feedback.pending("live-start") ||
     feedback.pending("obs-start");
   const liveDestinations = destinations
-    .map((entry) => `${platformNames[entry.platform]} · ${entry.label}`)
+    .map((entry) => `${platformNames[entry.platform]}, ${entry.label}`)
     .join(", ");
   const shouldStop = Boolean(activity?.canStop || obs.streaming);
   const requiresManualCredentials =
@@ -94,7 +94,7 @@ export function LiveStreamControls({
         title: t("Start streaming"),
         message: t("OBS will broadcast {p0} to {p1}.", {
           p0: obs.scene ?? t("Scene"),
-          p1: picked.map((entry) => `${platformNames[entry.platform]} · ${entry.label}`).join(", "),
+          p1: picked.map((entry) => `${platformNames[entry.platform]}, ${entry.label}`).join(", "),
         }),
         confirmLabel: t("Start streaming"),
         danger: false,

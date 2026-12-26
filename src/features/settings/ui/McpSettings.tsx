@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { integrationServer } from "../../../shared/model/managedIntegrations";
 import { allIntegrations, enabledIntegrations } from "./integrations/IntegrationsSettings";
@@ -426,7 +427,7 @@ function McpConnections({
     if (!manage) return;
     void run("byshoot", "add", async () => {
       const command = await invoke<string | null>("mcp_byshoot_cli");
-      if (!command) throw new Error(`ByShoot · ${t("Not installed")}`);
+      if (!command) throw new Error(`ByShoot, ${t("Not installed")}`);
       await manage("user", { action: "add", name: "byshoot", config: { command, args: ["mcp"] } });
       resetSearch();
       selectServerTab("managed");
@@ -790,7 +791,7 @@ function McpConnections({
                       key={entry.name}
                       leading={entry.icon}
                       title={entry.title}
-                      secondary={entry.name + " · " + entry.detail}
+                      secondary={<MetaLine items={[entry.name, entry.detail]} />}
                       trailing={managedLabel}
                     />
                   );
@@ -811,7 +812,10 @@ function McpConnections({
                 ).toUpperCase();
                 const account = entry.hub?.profile
                   ? !globalOnly
-                    ? `${entry.hub.profile} · ${entry.hub.oauthInherited ? t("Global account") : t("Project account")}`
+                    ? [
+                        entry.hub.profile,
+                        entry.hub.oauthInherited ? t("Global account") : t("Project account"),
+                      ]
                     : entry.hub.profile
                   : entry.hub?.projectCredentialsConfigured && !globalOnly
                     ? t("Project credentials")
@@ -850,7 +854,7 @@ function McpConnections({
                     : !entry.hub && entry.configs.length === 1 && canToggle(provider)
                       ? {
                           on: provider.enabled !== false,
-                          scope: `${MCP_PROVIDER_LABELS[provider.provider]} · ${scopeLabel(provider.scope)}`,
+                          scope: `${MCP_PROVIDER_LABELS[provider.provider]}, ${scopeLabel(provider.scope)}`,
                           change: () => void actions.setEnabled(provider),
                         }
                       : undefined;
@@ -931,16 +935,18 @@ function McpConnections({
                       />
                     }
                     title={mcpEntryLabel(entry)}
-                    secondary={[
-                      transport,
-                      entry.hub?.gatewayClient ? t("Connects to bycoda") : undefined,
-                      entry.hub?.overridesGlobal ? t("Overrides global connection") : undefined,
-                      requested ? t("Sign-in requested") : undefined,
-                      repair ? t("Connection failed") : account,
-                      loadingText,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
+                    secondary={
+                      <MetaLine
+                        items={[
+                          transport,
+                          entry.hub?.gatewayClient ? t("Connects to bycoda") : undefined,
+                          entry.hub?.overridesGlobal ? t("Overrides global connection") : undefined,
+                          requested ? t("Sign-in requested") : undefined,
+                          repair ? t("Connection failed") : account,
+                          loadingText,
+                        ]}
+                      />
+                    }
                     trailing={rowWarning || rowAction || recheck ? undefined : trailingText}
                     action={
                       rowWarning || rowAction || recheck ? (
@@ -1003,7 +1009,7 @@ function McpConnections({
                     interactionOpen
                     leading={discoveredLeadingIcon(entry)}
                     title={mcpEntryLabel(entry)}
-                    secondary={[transport, foundIn].filter(Boolean).join(" · ")}
+                    secondary={<MetaLine items={[transport, foundIn]} />}
                     action={
                       <span className={styles.rowActions}>
                         {rowWarning ? renderRowWarning(rowWarning) : null}

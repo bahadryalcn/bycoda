@@ -10,12 +10,17 @@ import {
 } from "react";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { motionTokens } from "../lib/motion-tokens";
+import { Badge } from "../../Badge";
 import { Tooltip } from "../../Tooltip";
 import styles from "./segmented-control.module.css";
 
 export interface Segment {
   value: string;
   label: string;
+  /** Same as Tab. Pass null to omit a zero count. */
+  count?: number | null;
+  /** Accessible description of the count, such as "3 failing". */
+  countLabel?: string;
   /** Full label when the visible label is abbreviated. */
   tooltip?: string;
   /** Accessible name when the visible label is abbreviated; defaults to `label`. */
@@ -176,7 +181,11 @@ export default function SegmentedControl({
                 aria-pressed={selectionRole === "pressed" ? value === option.value : undefined}
                 tabIndex={index === tabStop ? 0 : -1}
                 disabled={option.disabled}
-                aria-label={option.ariaLabel ?? option.label}
+                aria-label={
+                  option.count == null
+                    ? (option.ariaLabel ?? option.label)
+                    : `${option.ariaLabel ?? option.label}, ${option.countLabel ?? option.count}`
+                }
                 onClick={() => onValueChange(option.value)}
                 onKeyDown={onKeyDown}
                 onPointerEnter={onOptionIntent ? () => onOptionIntent(option.value) : undefined}
@@ -200,6 +209,17 @@ export default function SegmentedControl({
                   {option.iconOnly && option.icon != null ? null : (
                     <span className={styles.copy}>{option.label}</span>
                   )}
+                  {option.count != null ? (
+                    <Badge
+                      variant="count"
+                      size="sm"
+                      tone="neutral"
+                      max={99}
+                      label={option.countLabel}
+                    >
+                      {option.count}
+                    </Badge>
+                  ) : null}
                   {option.accessory != null ? (
                     <span className={styles.accessory}>{option.accessory}</span>
                   ) : null}

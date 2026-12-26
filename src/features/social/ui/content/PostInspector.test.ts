@@ -391,7 +391,8 @@ describe("PostInspector", () => {
     });
     expect(aiActions).toHaveBeenCalledTimes(1);
     expect(element.textContent).toContain("by AI");
-    expect(element.textContent).toContain("campaigns.create · camp-42");
+    expect(element.textContent).toContain("Post created");
+    expect(element.textContent).not.toContain("campaigns.create");
     expect(element.textContent).not.toContain("campaigns.create · camp-other");
     expect(element.textContent).toContain("Product launch");
     expect(element.textContent).toContain("Q4");

@@ -1,6 +1,5 @@
 /* Activity row: a timeline entry with a status circle, title, meta line, status and row actions. */
 .social-activity-row {
-  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -45,11 +44,4 @@
 .social-activity-details {
   margin-inline-start: 3rem;
   padding: 0 0.5rem 0.5rem 0;
-}
-
-/* Timeline: a thin connector joins the status circles of consecutive rows. */
-.social-activity-connector {
-  position: absolute;
-  inset-block: calc(0.375rem + 1.75rem + 1px) -0.375rem;
-  inset-inline-start: calc(0.5rem + 0.875rem - 0.5px);
 }

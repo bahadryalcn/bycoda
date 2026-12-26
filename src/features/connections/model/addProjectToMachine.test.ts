@@ -1,7 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const fs = vi.hoisted(() => ({
-  cloneRepo: vi.fn(),
   gitRemotes: vi.fn(),
   homeDir: vi.fn(),
   listDir: vi.fn(),
@@ -9,19 +8,14 @@ const fs = vi.hoisted(() => ({
   writeTextFileChecked: vi.fn(),
 }));
 const pickFolderOnMachine = vi.hoisted(() => vi.fn());
-const remoteRequest = vi.hoisted(() => vi.fn());
-const loadRemoteCapabilities = vi.hoisted(() => vi.fn());
-const openRemoteProject = vi.hoisted(() => vi.fn());
 vi.mock("../../../platform/tauri/fs", () => fs);
 vi.mock("./machineFolderPick", () => ({ pickFolderOnMachine }));
-vi.mock("./connections", () => ({ remoteRequest, loadRemoteCapabilities }));
-vi.mock("./remoteProjects", () => ({ openRemoteProject }));
+vi.mock("./connections", () => ({ remoteRequest: vi.fn() }));
 
 import {
   ADD_PROJECT_TO_MACHINE_EVENT,
   addProjectToMachine,
   cloneDestination,
-  cloneProjectToMachine,
   cloneUrlChoices,
   copiedByDefault,
   copyIgnoredFiles,
@@ -34,9 +28,7 @@ const MAC = { kind: "remote", machineId: "m2" } as const;
 
 beforeEach(() => {
   vi.stubGlobal("window", new EventTarget());
-  for (const mock of [...Object.values(fs), pickFolderOnMachine, remoteRequest, openRemoteProject])
-    mock.mockReset();
-  loadRemoteCapabilities.mockReset().mockResolvedValue(["projects.clone.v1"]);
+  for (const mock of [...Object.values(fs), pickFolderOnMachine]) mock.mockReset();
 });
 
 it("offers the same repository over SSH and HTTPS", () => {
@@ -51,6 +43,10 @@ it("offers the same repository over SSH and HTTPS", () => {
     current: "https",
   });
   expect(repositoryNames("git@github.com:owner/clinic.git")).toEqual({
+    label: "owner/clinic",
+    folder: "clinic",
+  });
+  expect(repositoryNames("https://example.org/owner/clinic.git?ref=main#branch")).toEqual({
     label: "owner/clinic",
     folder: "clinic",
   });
@@ -94,42 +90,6 @@ it("lists ignored files and leaves out folders git ignores whole", async () => {
   expect(fs.listDir).toHaveBeenCalledTimes(2);
   expect(copiedByDefault("apps/.env.local")).toBe(true);
   expect(copiedByDefault("PRIVATE-NOTES.md")).toBe(false);
-});
-
-it("clones on the target machine and registers the clone as a project", async () => {
-  remoteRequest.mockResolvedValue({ path: "/Users/me/clinic" });
-  openRemoteProject.mockResolvedValue({ key: "remote://env/Users/me/clinic" });
-  await expect(
-    cloneProjectToMachine({
-      machine: { id: "m2", environmentId: "env" },
-      url: "git@github.com:owner/clinic.git",
-      parent: " /Users/me ",
-    }),
-  ).resolves.toBe("remote://env/Users/me/clinic");
-  expect(remoteRequest).toHaveBeenCalledWith(
-    "m2",
-    "projects.clone",
-    expect.objectContaining({
-      url: "git@github.com:owner/clinic.git",
-      parentPath: "/Users/me",
-      name: "clinic",
-    }),
-    false,
-    true,
-  );
-  expect(openRemoteProject).toHaveBeenCalledWith(expect.any(Function), "env", "/Users/me/clinic");
-});
-
-it("refuses a host that cannot clone and clones locally without one", async () => {
-  loadRemoteCapabilities.mockResolvedValue([]);
-  await expect(
-    cloneProjectToMachine({ machine: { id: "m2", environmentId: "env" }, url: "u", parent: "/p" }),
-  ).rejects.toThrow("cannot clone");
-  expect(remoteRequest).not.toHaveBeenCalled();
-  fs.cloneRepo.mockResolvedValue("C:/Users/me/clinic");
-  await expect(
-    cloneProjectToMachine({ machine: undefined, url: "u", parent: "C:/Users/me" }),
-  ).resolves.toBe("C:/Users/me/clinic");
 });
 
 it("copies the chosen files and reports the ones that fail", async () => {

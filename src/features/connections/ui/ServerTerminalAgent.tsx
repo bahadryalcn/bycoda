@@ -7,7 +7,7 @@ import { toast } from "../../../shared/ui/ToastRegion";
 import { Button } from "../../../shared/ui/Button";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
 import { Sash } from "../../../shared/ui/Sash";
-import { Sparkles, X } from "../../../shared/ui/icons";
+import { Bot, X } from "../../../shared/ui/icons";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { NewSessionProjectDialog } from "../../projects/public/NewSessionProjectDialog";
 import {
@@ -106,7 +106,7 @@ export function ServerTerminalAgent({
             );
         }}
       >
-        <Sparkles aria-hidden className="icon-sm" />
+        <Bot aria-hidden className="icon-sm" />
         {t("Ask AI")}
       </Button>
     ) : undefined;

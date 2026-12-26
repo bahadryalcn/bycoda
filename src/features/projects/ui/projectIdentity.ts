@@ -43,9 +43,9 @@ export function isDuplicateProjectName(duplicates: ReadonlySet<string>, name: st
 }
 
 /**
- * The full identity for a tooltip or accessible name, one line: "name · where · detail". Empty parts drop
- * out, so a local project reads "name · /path" and a remote one "name · /path on machine (state)".
+ * The full identity for a tooltip or accessible name, one line: "name, where, detail". Empty parts drop
+ * out, so a local project reads "name, /path" and a remote one "name, /path on machine (state)".
  */
 export function identityLine(parts: readonly (string | false | null | undefined)[]): string {
-  return parts.filter(Boolean).join(" · ");
+  return parts.filter(Boolean).join(", ");
 }

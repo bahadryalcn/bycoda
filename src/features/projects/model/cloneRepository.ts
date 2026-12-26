@@ -12,19 +12,27 @@ export function isCloneableGitUrl(url: string): boolean {
   return GIT_URL_PREFIX.test(trimmed) && repositoryFolderName(trimmed) !== null;
 }
 
-/** Destination directory that `clone_repo` will create inside `parent`. */
+/** Destination directory that cloning will create inside `parent`. */
 export function repositoryDestination(url: string, parent: string): string | null {
   const name = repositoryFolderName(url);
   const root = parent.trim().replace(/[\\/]+$/, "");
   if (!name || !root) return null;
-  return `${root}/${name}`;
+  const separator = root.includes("\\") && !root.includes("/") ? "\\" : "/";
+  return `${root}${separator}${name}`;
 }
 
+export type CloneRepositoryTarget = {
+  machineId?: string;
+  environmentId?: string;
+  label: string;
+};
+
 export type CloneRepositoryOutcome =
-  | { status: "opened"; path: string; name: string; existed: boolean }
+  | { status: "opened"; path: string; name: string; existed: true }
+  | { status: "started"; name: string; done: Promise<string | undefined> }
   | {
       status: "failed";
-      reason: "invalid-url" | "missing-parent" | "exists" | "git-missing" | "failed";
+      reason: "invalid-url" | "missing-parent" | "exists" | "failed";
       destination?: string;
       details?: string;
     };
@@ -32,14 +40,20 @@ export type CloneRepositoryOutcome =
 export type CloneRepositoryDeps = {
   url: string;
   parent: string;
-  clone: (url: string, parent: string) => Promise<string>;
+  target: CloneRepositoryTarget;
+  startClone: (input: {
+    target: CloneRepositoryTarget;
+    url: string;
+    parent: string;
+  }) => Promise<string | undefined>;
   isDirectory: (path: string) => Promise<boolean>;
   open: (path: string) => void;
 };
 
 /**
- * Validates the repository URL and parent directory, clones into `parent/<repo-name>` (or opens an
- * existing git checkout already at that destination), and opens the resulting project.
+ * Validates the repository URL and parent directory. On this computer, opens an existing git
+ * checkout already at the destination; otherwise starts a background clone job on `target` and
+ * opens the resulting project once the clone finishes with a path.
  */
 export async function cloneAndOpenRepository(
   deps: CloneRepositoryDeps,
@@ -54,23 +68,28 @@ export async function cloneAndOpenRepository(
   if (!dest) {
     return { status: "failed", reason: "missing-parent" };
   }
+  const isLocal = !deps.target.machineId && !deps.target.environmentId;
   try {
-    if (await deps.isDirectory(dest)) {
+    if (isLocal && (await deps.isDirectory(dest))) {
       if (!(await deps.isDirectory(`${dest}/.git`))) {
         return { status: "failed", reason: "exists", destination: dest };
       }
       deps.open(dest);
       return { status: "opened", path: dest, name, existed: true };
     }
-    const clonedPath = await deps.clone(url, parent);
-    deps.open(clonedPath);
-    return { status: "opened", path: clonedPath, name, existed: false };
+    const done = deps.startClone({ target: deps.target, url, parent }).then(
+      (path) => {
+        if (path) deps.open(path);
+        return path;
+      },
+      () => undefined,
+    );
+    return { status: "started", name, done };
   } catch (error: unknown) {
-    const details = errorText(error);
     return {
       status: "failed",
-      reason: /git is not installed/i.test(details) ? "git-missing" : "failed",
-      details,
+      reason: "failed",
+      details: errorText(error),
     };
   }
 }

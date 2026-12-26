@@ -82,7 +82,7 @@ export function BuildIdentityDetails() {
           <DescriptionItem term={t("Source")}>
             {identityLabel(buildIdentity)}{" "}
             <Text size="inherit" tone="secondary">
-              · {t("Same source")}
+              , {t("Same source")}
             </Text>
           </DescriptionItem>
         ) : (

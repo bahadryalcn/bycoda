@@ -8,7 +8,6 @@ import { PasswordField } from "../../../../shared/ui/PasswordField";
 import { Text } from "../../../../shared/ui/Text";
 import { TextField } from "../../../../shared/ui/TextField";
 import { accountDeviceInfo } from "../../../account";
-import type { AccountPairPlan } from "../../model/accountDesktopPairing";
 import { planWithUser, readAddEntry } from "../../model/addEntry";
 import { sanitizeConnectionError } from "../../model/connectionReason";
 import { connectMachine } from "../../model/connections";
@@ -17,10 +16,9 @@ import { isLocalSyncMachine } from "../../model/localSync";
 import { addWay, type DiscoveredMachine, type SshAddPlan } from "../../model/machineCandidates";
 import { pairingProblem, type AddProblem } from "../../model/pairingProblem";
 import type { RemoteMachine } from "../../model/protocol";
-import { AccountPairDialog } from "../AccountPairDialog";
+import { AccountPairDialog, type PairPlan } from "../AccountPairDialog";
 import { DiscoveredMachines, MatchingMachines } from "../DiscoveredMachines";
 import { useDiscoveredMachines } from "../useDiscoveredMachines";
-import { CopyComputerLink } from "./CopyComputerLink";
 import type { AddDeviceDraft } from "./useAddDeviceDraft";
 
 function Problem({ problem }: { problem: AddProblem | undefined }) {
@@ -167,7 +165,7 @@ export function AddComputerTab({
 }) {
   useLocale();
   const discovery = useDiscoveredMachines(machines, true);
-  const [pairing, setPairing] = useState<AccountPairPlan>();
+  const [pairing, setPairing] = useState<PairPlan>();
   const { values, patch } = draft;
   const local = machines.find(isLocalSyncMachine);
   const blocked = busy || connecting !== undefined;
@@ -179,7 +177,7 @@ export function AddComputerTab({
 
   const add = (machine: DiscoveredMachine) => {
     const next = addWay(machine);
-    if (next.way === "account") return setPairing(next.plan);
+    if (next.way === "account" || next.way === "nearby") return setPairing(next.plan);
     if (next.way === "link")
       return patch({ linkFor: machine.name, entry: "", plan: undefined, error: undefined });
     if (next.needsUser) return patch({ asking: { plan: next.plan, user: "" }, error: undefined });
@@ -230,7 +228,7 @@ export function AddComputerTab({
       {linkFor ? (
         <Text as="p" tone="primary" wrap="anywhere">
           {t(
-            "On {p0}, open Settings, Devices & sharing, Add device in bycoda and choose Copy link to add this computer elsewhere. Paste the link here.",
+            "bycoda did not answer on {p0}. Open Add device there, choose Share this computer and paste the link here.",
             { p0: linkFor },
           )}
         </Text>
@@ -300,22 +298,19 @@ export function AddComputerTab({
           {t("Back")}
         </Button>
       ) : (
-        <>
-          {local ? <CopyComputerLink machine={local} /> : null}
-          <Disclosure
-            variant="compact"
-            open={values.advancedOpen}
-            onOpenChange={(advancedOpen) => patch({ advancedOpen })}
-            summary={t("Advanced")}
-          >
-            <HostUrlForm
-              draft={draft}
-              busy={blocked}
-              connecting={connecting === "url"}
-              onConnect={connectUrl}
-            />
-          </Disclosure>
-        </>
+        <Disclosure
+          variant="compact"
+          open={values.advancedOpen}
+          onOpenChange={(advancedOpen) => patch({ advancedOpen })}
+          summary={t("Advanced")}
+        >
+          <HostUrlForm
+            draft={draft}
+            busy={blocked}
+            connecting={connecting === "url"}
+            onConnect={connectUrl}
+          />
+        </Disclosure>
       )}
 
       {pairing ? (

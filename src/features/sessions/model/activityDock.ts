@@ -340,12 +340,10 @@ function mcpExecuteDockDetail(call: McpExecuteCall): string {
       )
         parts.push(`${item.label}: ${item.value}`);
     }
-    if (parts.length) return parts.join(" · ");
+    if (parts.length) return parts.join(", ");
   }
   const items = mcpExecuteMetricItems(call, t, dockFormat).slice(0, 3);
-  return items
-    .map((item) => (item.value ? `${item.label}: ${item.value}` : item.label))
-    .join(" · ");
+  return items.map((item) => (item.value ? `${item.label}: ${item.value}` : item.label)).join(", ");
 }
 
 /** The dock row of one transcript block (native subagent or background command), if it has one. */
@@ -503,11 +501,11 @@ export function dockOutcomeFigures(dock: ReturnType<typeof dockOutcomeCounts>): 
   return figures.filter((figure) => figure.count > 0);
 }
 
-/** "2 agents running · 1 command running · 1 done · 1 failed", leaving out what is zero. */
+/** "2 agents running, 1 command running, 1 done, 1 failed", leaving out what is zero. */
 export function dockCountLabel(dock: ActivityDock): string {
   return [...dockRunningFigures(dock), ...dockOutcomeFigures(dock)]
     .map((figure) => figure.label)
-    .join(" · ");
+    .join(", ");
 }
 
 /** The state line's words, without the clock. */
@@ -524,7 +522,7 @@ export function dockStateLabel(dock: ActivityDock): string {
         p0: plural(dock.backgroundAgents, "background agent"),
       });
       return commands > 0
-        ? t("{p0} · {p1} running", { p0: agents, p1: plural(commands, "command") })
+        ? t("{p0} and {p1} running", { p0: agents, p1: plural(commands, "command") })
         : agents;
     }
     case "background":

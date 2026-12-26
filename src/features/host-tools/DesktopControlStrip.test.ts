@@ -84,7 +84,7 @@ it.each([
     status: { ...active.status!, currentAction: { app, action } },
   });
   await render();
-  expect(container.querySelector('[role="status"]')?.textContent).toContain(`${app} · ${label}`);
+  expect(container.querySelector('[role="status"]')?.textContent).toContain(`${app}, ${label}`);
   expect(container.querySelector("button")!.disabled).toBe(false);
 });
 it("can Stop while a native status read is pending and ignores a pre-Stop late response", async () => {

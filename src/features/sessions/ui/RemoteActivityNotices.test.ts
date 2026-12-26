@@ -49,7 +49,7 @@ it("shows nothing for the owner's completed actions and still reports a failed o
   ).not.toContain("MacBook Pro");
   noteRemoteActivity({ kind: "deleted", scope: { cwd: "/work" }, device: "Tablet", ok: false });
   const html = renderToStaticMarkup(createElement(RemoteActivityNotices, { cwd: "/work" }));
-  expect(html).toContain("Tablet · Delete conversations: 1 could not be completed.");
+  expect(html).toContain("Tablet, Delete conversations: 1 could not be completed.");
   expect(html).not.toContain("deleted 1 conversation");
   // The device whose deletion went through is not named in the failure.
   expect(html).not.toContain("MacBook Pro");

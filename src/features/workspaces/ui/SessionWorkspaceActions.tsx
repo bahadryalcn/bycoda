@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { Text } from "../../../shared/ui/Text";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "../../../shared/i18n";
@@ -250,10 +251,7 @@ export function SessionWorkspaceActions({
     >
       {workspace ? (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Text size="caption" tone="secondary" className="min-w-0 flex-1 break-all">
-            {workspace.branchRef.replace(/^refs\/heads\//, "")}
-            {lifecycleLabel ? ` · ${lifecycleLabel}` : ""}
-          </Text>
+          <MetaLine items={[workspace.branchRef.replace(/^refs\/heads\//, ""), lifecycleLabel]} />
           {removed ? (
             <Button
               loading={pending === "resume"}

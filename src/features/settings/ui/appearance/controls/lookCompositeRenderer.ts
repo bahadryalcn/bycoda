@@ -589,7 +589,7 @@ export function drawLookComposite(
           fileTone(chat?.fileToneCode ?? prefs.fileToneCode, light, accent, ink),
           0.78,
         );
-  text("math.ts · L14", innerX, replyY + 158, fileRefColor, 16, mono, 400, innerW);
+  text("math.ts, L14", innerX, replyY + 158, fileRefColor, 16, mono, 400, innerW);
 
   // Code card: mirrors transcript-surface.css:20-25 and :127-139
   const cardsMode = chat?.cards ?? prefs.transcriptCards;

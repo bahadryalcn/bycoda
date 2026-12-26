@@ -133,7 +133,7 @@ export function blameCommit(entry: GitBlameLine): GitHistoryCommit {
 function blameLabel(entry: GitBlameLine): string {
   // The gutter is a narrow fixed column; the age is what tells one author's commits apart.
   const age = formatRelativeTime(entry.timestamp * 1000, { locale: getLocale(), style: "narrow" });
-  return `${entry.author} · ${age}`;
+  return `${entry.author}, ${age}`;
 }
 
 // One hover card for the whole gutter: the gutter clips overflow, so it lives

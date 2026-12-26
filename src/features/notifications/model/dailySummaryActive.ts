@@ -10,5 +10,5 @@ export function withActiveYesterday(
   label: (formatted: string) => string,
 ): string {
   if (yesterdayMinutes === null || !(yesterdayMinutes > 0)) return headline;
-  return `${headline} · ${label(format(yesterdayMinutes))}`;
+  return `${headline}, ${label(format(yesterdayMinutes))}`;
 }

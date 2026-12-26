@@ -1580,7 +1580,8 @@ test("compact Git navigation keeps files above the draft and all switches reacha
   await changes.click();
   const file = sidebar.getByText("Tabs.tsx", { exact: true }).first();
   await expect(file).toBeVisible();
-  await expect(sidebar.locator("[data-repository-picker]")).toBeVisible();
+  const repositories = sidebar.locator("[data-repository-list]");
+  await expect(repositories.locator("[data-repository-switch]")).toHaveCount(4);
   await file.click();
   await expect(page.locator("output[aria-label='Selected action']")).toContainText(
     "diff /fixture/",
@@ -1607,7 +1608,7 @@ test("compact Git navigation keeps files above the draft and all switches reacha
         await expect(sidebar.getByRole("button", { name: "Switch worktree" })).toBeVisible();
         await expect(sidebar.getByRole("button", { name: /^Switch project/ })).toBeVisible();
         await expect(sidebar.getByRole("button", { name: "Branch ai-features" })).toBeVisible();
-        await expect(sidebar.locator("[data-git-panel-dock]")).toBeVisible();
+        await expect(sidebar.locator('[data-section="graph"]')).toBeAttached();
         await expect(sidebar.getByRole("button", { name: /View as (Tree|List)/ })).toHaveCount(1);
         await expect(sidebar.locator("[data-git-summary]")).toHaveCount(0);
         await expect(sidebar.getByRole("button", { name: "Filter changed files" })).toHaveCount(1);
@@ -1627,8 +1628,6 @@ test("compact Git navigation keeps files above the draft and all switches reacha
   await expect(page.getByText("Refresh source control", { exact: true })).toBeVisible();
   await expect(page.getByText("Manage worktrees…", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
-  await sidebar.locator("[data-repository-picker]").click();
-  const repositories = page.getByRole("dialog", { name: "Repositories" });
   await expect(repositories).toContainText("api/dto");
   await expect(repositories).toContainText("web/dto");
   await repositories.screenshot({

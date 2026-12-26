@@ -138,7 +138,7 @@ import { useTaskMutations } from "./TasksViewMutations";
 import { TasksViewRecovery } from "./TasksViewRecovery";
 import { ALL_EPICS, EpicItem, EpicSessionsDialog, useTaskEpics } from "./TaskEpics";
 import { StewardsSection, useTaskStewards } from "./TaskStewards";
-import { TaskCountChips, taskFilterCounts, useTaskCountsRequest } from "./TaskSummaryPanel";
+import { TaskStatusFilter, taskFilterCounts, useTaskCountsRequest } from "./TaskSummaryPanel";
 
 type Props = {
   /** Reveals the automation that started a task on the Automations tab. */
@@ -659,7 +659,7 @@ function TasksContent({
         plan?.storyPoints != null ? t("{p0} points", { p0: plan.storyPoints }) : null,
       ]
         .filter(Boolean)
-        .join(" · ");
+        .join(", ");
     },
     [
       planningTaskRef,
@@ -794,7 +794,7 @@ function TasksContent({
   }));
   const activeFilterCount =
     Number(epicFilter !== ALL_EPICS) +
-    Number(statusFilter !== "all") +
+    Number(statusFilter !== "all" || countFilter !== null) +
     Number(sprintFilter !== "") +
     Number(machineFilter !== "all") +
     Number(projectFilter !== "all") +
@@ -1023,7 +1023,7 @@ function TasksContent({
   const actionMachine = machineOptions.find((machine) => machine.id === errorMachineId);
   const actionMessage =
     actionError && actionMachine
-      ? `${isLocalSyncMachine(actionMachine) ? t("This computer") : actionMachine.name} · ${actionError}`
+      ? `${isLocalSyncMachine(actionMachine) ? t("This computer") : actionMachine.name}, ${actionError}`
       : actionError;
   const boardIssue = missingNotice || boardDataState.error;
   const diagnostic = boardIssue
@@ -1064,8 +1064,9 @@ function TasksContent({
         ? t("Connect a machine with a task board to see tasks here.")
         : null
     : null;
-  const narrowed = Boolean(searchQuery.trim()) || activeFilterCount > 0 || countFilter !== null;
+  const narrowed = Boolean(searchQuery.trim()) || activeFilterCount > 0;
   const resetPopoverFilters = () => {
+    setCountFilter(null);
     setSprintFilter("");
     setSourceFilter("all");
     setCrewFilter("all");
@@ -1077,7 +1078,6 @@ function TasksContent({
   const resetTaskFilters = () => {
     resetPopoverFilters();
     setSearchQuery("");
-    setCountFilter(null);
   };
   const hasTasks = visibleTasks.length > 0;
   const showOnboarding =
@@ -1243,6 +1243,28 @@ function TasksContent({
         />
       ) : null}
       <TaskToolbar
+        statusControl={
+          filterCounts ? (
+            <TaskStatusFilter
+              counts={filterCounts}
+              selected={
+                countFilter ??
+                (statusFilter === "todo" || statusFilter === "running"
+                  ? `column:${statusFilter}`
+                  : statusFilter)
+              }
+              onSelect={(status, filter) => {
+                setStatusFilter(status);
+                setCompactColumn("all");
+                setCountFilter(filter);
+              }}
+              incomplete={!boardIssue && scoped.some((task) => task.stale)}
+              limits={scopedLimits}
+              missingUsage={missingUsage}
+              focusRef={countsRef}
+            />
+          ) : null
+        }
         jumpRef={jump.trigger}
         onJump={() => {
           if (!bulkBusy) jump.setOpen(true);
@@ -1277,7 +1299,7 @@ function TasksContent({
               accessibleSprints.length > 0),
           values: {
             project: projectFilter,
-            status: statusFilter,
+            status: showTaskArea ? undefined : statusFilter,
             machine: machineFilter,
             epic: epicFilter,
             sprint: sprintFilter,
@@ -1364,21 +1386,6 @@ function TasksContent({
         epic={{ disabled: epicDisabled, onCreate: newEpic }}
         onCreateRepeat={newRepeat}
       />
-      {filterCounts ? (
-        <TaskCountChips
-          counts={filterCounts}
-          selected={countFilter}
-          onSelect={(filter) => {
-            setStatusFilter("all");
-            setCompactColumn("all");
-            setCountFilter((value) => (value === filter ? null : filter));
-          }}
-          incomplete={!boardIssue && scoped.some((task) => task.stale)}
-          limits={scopedLimits}
-          missingUsage={missingUsage}
-          focusRef={countsRef}
-        />
-      ) : null}
       <TasksViewRecovery
         items={planningRecovery}
         retrying={retryingPlanning}
@@ -1620,7 +1627,6 @@ function TasksContent({
             ) : listView || selectMode ? (
               tasks.length || listedEpics.length ? (
                 <TaskList
-                  filterCounts={filterCounts}
                   selectedFilter={countFilter}
                   stateKey={`${viewStateKey}:list:${projectFilter}:${sprintFilter}:${section}:${statusFilter}:${countFilter ?? ""}`}
                   tasks={tasks}

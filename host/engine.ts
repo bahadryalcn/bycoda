@@ -1996,9 +1996,20 @@ export class HostEngine {
   async openProject(path: string, explicitlyOpened = false) {
     await this.ready;
     if (!isAbsolute(path) || path.includes("\0"))
-      throw new Error("Choose an absolute directory path on the host");
+      throw new HostDomainRefusalError(
+        "COMMAND_INVALID",
+        "validation",
+        false,
+        "Choose an absolute directory path on the host",
+      );
     const cwd = await realpath(path);
-    if (!(await stat(cwd)).isDirectory()) throw new Error("Project path is not a directory");
+    if (!(await stat(cwd)).isDirectory())
+      throw new HostDomainRefusalError(
+        "COMMAND_INVALID",
+        "validation",
+        false,
+        "Project path is not a directory",
+      );
     return await this.store.addProject(cwd, basename(cwd), explicitlyOpened);
   }
 

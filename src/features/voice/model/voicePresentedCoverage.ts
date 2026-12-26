@@ -82,6 +82,8 @@ export const presentedOmitted = {
     "FieldLabel",
     "InlineError",
     "InlineMessage",
+    // Presented text already covers the individual facts of a metadata line.
+    "MetaLine",
     "NativeSelect",
     "PopoverSearchHeader",
     "SearchInputGroup",

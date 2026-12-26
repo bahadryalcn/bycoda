@@ -50,7 +50,7 @@ export function AccountSets({
       signature ? t("Signature: {p0}", { p0: signature.name }) : "",
     ]
       .filter(Boolean)
-      .join(" · ");
+      .join(", ");
   };
   const remove = (set: PostSet) =>
     void confirmation

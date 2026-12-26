@@ -270,6 +270,8 @@ describe("delegatedDockAgents", () => {
     const task = { ...brief, text: "You are a subagent.\n\nTask:\nHost child discovery\n\nDo it." };
     const legacy = child("c1", { title: "Subagent · GPT-6.1 Terra", blocks: [task] });
     expect(delegatedDockAgents([legacy], 1_000)[0]?.name).toBe("Host child discovery");
+    const advisor = child("c3", { title: "Advisor, GPT-6.1 Terra", blocks: [task] });
+    expect(delegatedDockAgents([advisor], 1_000)[0]?.name).toBe("Host child discovery");
     const titled = child("c2", { title: "Parser v2.1 fix", blocks: [task] });
     expect(delegatedDockAgents([titled], 1_000)[0]?.name).toBe("Parser v2.1 fix");
   });

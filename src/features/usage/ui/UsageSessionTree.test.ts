@@ -51,7 +51,7 @@ it("uses the project and a short identifier for raw CLI session names", () => {
     () => null,
   );
   const html = renderToStaticMarkup(createElement(UsageSessionTree, { nodes, metric: "cost" }));
-  expect(html).toContain("app · 761c2b");
+  expect(html).toContain("app (761c2b)");
   expect(html).toContain(title);
 });
 const tree = () =>

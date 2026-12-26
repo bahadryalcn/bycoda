@@ -624,7 +624,7 @@ function CrewStage({
                     {character && (
                       <span className="crew-scene__detail">
                         {roleText(label.role, t)}
-                        {showCharge ? ` · ${percent === undefined ? "—" : `${percent}%`}` : ""}
+                        {showCharge ? `, ${percent === undefined ? "—" : `${percent}%`}` : ""}
                       </span>
                     )}
                     {showCharge && (
@@ -651,9 +651,9 @@ function CrewStage({
                 key={label.id}
                 label={
                   character
-                    ? `${displayName} · ${character.name} · ${roleText(label.role, t)}${growthEnabled ? ` · ${percent === undefined ? t("Context unknown") : t("Context: {p0}%", { p0: percent })}` : ""}`
+                    ? `${displayName}, ${character.name}, ${roleText(label.role, t)}${growthEnabled ? `, ${percent === undefined ? t("Context unknown") : t("Context: {p0}%", { p0: percent })}` : ""}`
                     : showCharge
-                      ? `${displayName} · ${percent === undefined ? t("Context unknown") : t("Context: {p0}%", { p0: percent })}`
+                      ? `${displayName}, ${percent === undefined ? t("Context unknown") : t("Context: {p0}%", { p0: percent })}`
                       : displayName
                 }
               >

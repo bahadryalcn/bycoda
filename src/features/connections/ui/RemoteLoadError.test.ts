@@ -210,7 +210,7 @@ it("names a changed Host identity and offers only Review in Connections, never R
     ),
   );
   expect(container.textContent).toContain("Server’s identity changed");
-  expect(container.textContent).not.toContain("Couldn’t load from the machine");
+  expect(container.textContent).not.toContain("Couldn’t load from the computer");
   const labels = [...container.querySelectorAll("button")].map((entry) => entry.textContent);
   expect(labels).toContain("Review in Connections");
   expect(labels.some((label) => label?.includes("Reconnect"))).toBe(false);
@@ -228,7 +228,7 @@ it("says a busy machine is busy and adds no retry action the failure does not al
     ),
   );
   expect(container.textContent).toContain("Server is busy right now");
-  expect(container.textContent).not.toContain("Couldn’t load from the machine");
+  expect(container.textContent).not.toContain("Couldn’t load from the computer");
   expect(container.textContent).not.toContain("[RPC_TIMEOUT]");
   expect(
     [...container.querySelectorAll("button")].some((button) =>

@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
-import { act, createElement, type ReactNode } from "react";
+import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WorkspaceSourceControl } from "./WorkspaceSourceControl";
-import { DirtyRepositoryRail } from "./RepositoryHeaderControl";
+import { RepositoryList } from "./RepositoryList";
 import { resetRetainedState } from "../../../shared/hooks/useRetainedState";
 import type { Worktree } from "../model/worktrees";
 import { saveWorkspaceProjectNames } from "../../workspace/model/tabGroups";
@@ -31,9 +31,6 @@ vi.mock("../../../platform/tauri/fs", () => ({
 vi.mock("./GitChangesPanel", () => ({
   GitChangesPanel: (props: {
     cwd: string;
-    headerBeforeBranch?: ReactNode;
-    headerAfterBranch?: ReactNode;
-    belowHeader?: ReactNode;
     onOpenFile: (path: string, kind: string) => void;
     onOpenInEditor: (path: string, pin: boolean) => void;
     onOpenAllChanges: (kind: string) => void;
@@ -46,8 +43,6 @@ vi.mock("./GitChangesPanel", () => ({
         "data-cwd": props.cwd,
         "data-has-checkout": !!props.checkout,
       },
-      createElement("header", null, props.headerBeforeBranch, props.headerAfterBranch),
-      props.belowHeader,
       createElement("button", { onClick: () => props.onOpenFile("same.ts", "staged") }, "diff"),
       createElement("button", { onClick: () => props.onOpenInEditor("same.ts", true) }, "editor"),
       createElement("button", { onClick: () => props.onOpenAllChanges("unstaged") }, "all"),
@@ -110,17 +105,21 @@ const clickRepo = async (path: string) =>
     switchFor(path).click();
   });
 const activePanel = () => host.querySelector<HTMLElement>("section")!;
+const shownRow = () =>
+  host.querySelector<HTMLElement>('[data-repository-switch][aria-current="true"]');
+const more = () => host.querySelector<HTMLButtonElement>("[data-repository-more]")!;
 
-it("puts sibling pills inline on the single header row for 2-3 workspace repositories", async () => {
+it("lists up to four repositories as rows and marks the shown one", async () => {
   await render();
   expect(host.querySelectorAll("section")).toHaveLength(1);
   expect(activePanel().dataset.cwd).toBe("/wallet/api");
-  expect(switchPaths()).toEqual(["/wallet/mobile"]);
-  expect(host.querySelector("[data-repository-picker]")).toBeNull();
+  expect(switchPaths()).toEqual(["/wallet/api", "/wallet/mobile"]);
+  expect(more()).toBeNull();
 
   await clickRepo("/wallet/mobile");
   expect(activePanel().dataset.cwd).toBe("/wallet/mobile");
-  expect(switchPaths()).toEqual(["/wallet/api"]);
+  expect(switchPaths()).toEqual(["/wallet/api", "/wallet/mobile"]);
+  expect(shownRow()?.dataset.repositorySwitch).toBe("/wallet/mobile");
 
   for (const label of ["diff", "editor", "all", "commit"])
     await act(async () =>
@@ -133,51 +132,49 @@ it("puts sibling pills inline on the single header row for 2-3 workspace reposit
   );
 });
 
-it("switches to a searchable repository picker popover for 4+ repositories", async () => {
+it("folds five or more repositories behind one row and closes it after a choice", async () => {
   const many = ["/w/platform", "/w/mobile", "/w/billing", "/w/auth", "/w/docs"];
   await render(many);
-  const trigger = host.querySelector<HTMLButtonElement>("[data-repository-picker]")!;
-  expect(trigger).not.toBeNull();
-  expect(trigger.textContent).toContain("platform");
-  expect(trigger.textContent).not.toContain("5");
-
-  await act(async () => trigger.click());
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("5");
-  const options = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
-  expect(options).toHaveLength(5);
-  const billing = options.find((node) => node.textContent?.includes("billing"))!;
-  await act(async () => billing.click());
+  expect(switchPaths()).toEqual(["/w/platform"]);
+  await act(async () => more().click());
+  expect(switchPaths()).toEqual(many);
+  await clickRepo("/w/billing");
   expect(activePanel().dataset.cwd).toBe("/w/billing");
-  expect(host.querySelector("[data-repository-picker]")?.textContent).toContain("billing");
+  expect(switchPaths()).toEqual(["/w/billing"]);
 });
 
-it("distinguishes repositories with identical names in the picker", async () => {
+it("distinguishes repositories with identical names", async () => {
   await render(["/w/a/dto", "/w/b/dto", "/w/mobile", "/w/auth"]);
-  await act(async () => host.querySelector<HTMLButtonElement>("[data-repository-picker]")!.click());
-  const options = [...document.querySelectorAll('[role="option"]')].map((node) => node.textContent);
-  expect(options).toContainEqual(expect.stringContaining("a/dto"));
-  expect(options).toContainEqual(expect.stringContaining("b/dto"));
+  expect(switchFor("/w/a/dto").textContent).toContain("a/dto");
+  expect(switchFor("/w/b/dto").textContent).toContain("b/dto");
 });
 
-it("offers a direct route to the single changed repository when another one is selected", async () => {
-  const items = ["api", "web", "billing", "docs"].map((label) => ({
+it("counts the other repositories that wait for a commit or push and lists them first", async () => {
+  const items = ["api", "docs", "auth", "web", "billing"].map((label) => ({
     label,
     path: "/w/" + label,
+    hint: label,
     changes: label === "web" ? 3 : 0,
-    ahead: 0,
+    ahead: label === "billing" ? 1 : 0,
     behind: 0,
   }));
   const onSelect = vi.fn();
   await act(async () =>
-    root.render(createElement(DirtyRepositoryRail, { items, selectedPath: "/w/api", onSelect })),
+    root.render(createElement(RepositoryList, { items, selectedPath: "/w/api", onSelect })),
   );
-  expect(switchPaths()).toEqual(["/w/web"]);
-  await clickRepo("/w/web");
-  expect(onSelect).toHaveBeenCalledWith("/w/web");
+  expect(more().textContent).toBe("2 more to commit or push");
+  await act(async () => more().click());
+  expect(switchPaths()).toEqual(["/w/api", "/w/web", "/w/billing", "/w/docs", "/w/auth"]);
+  const search = host.querySelector<HTMLInputElement>("input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "bil");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(switchPaths()).toEqual(["/w/api", "/w/billing"]);
   await act(async () =>
-    root.render(createElement(DirtyRepositoryRail, { items, selectedPath: "/w/web", onSelect })),
+    search.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })),
   );
-  expect(switchPaths()).toEqual([]);
+  expect(onSelect).toHaveBeenCalledWith("/w/billing");
 });
 
 it("restores workspace repository choice after remount and app reload", async () => {
@@ -231,7 +228,7 @@ it("uses workspace aliases for repository controls, preserving same-name paths",
     [paths[1]]: "pf-payment-srv",
   });
   await render(paths);
-  expect(host.querySelector("[data-repository-active]")?.textContent).toBe("pf-account-srv");
+  expect(shownRow()?.textContent).toContain("pf-account-srv");
   expect(switchFor(paths[1]).textContent).toContain("pf-payment-srv");
   await clickRepo(paths[1]);
   expect(activePanel().dataset.cwd).toBe(paths[1]);
@@ -242,20 +239,19 @@ it("falls back to the first repository when the selected repo leaves the workspa
   await clickRepo("/wallet/mobile");
   await render(["/wallet/api", "/wallet/web"]);
   expect(activePanel().dataset.cwd).toBe("/wallet/api");
-  expect(switchPaths()).toEqual(["/wallet/web"]);
+  expect(switchPaths()).toEqual(["/wallet/api", "/wallet/web"]);
 });
 
 it("shows a sole repository as the full panel with no repo switcher", async () => {
   await render(["/wallet/api"]);
   expect(switchPaths()).toEqual([]);
-  expect(host.querySelector("[data-repository-picker]")).toBeNull();
   expect(activePanel().dataset.cwd).toBe("/wallet/api");
 });
 
 it("deduplicates submodules already in a workspace and preserves their own action targets", async () => {
   discovery.modules = { "/wallet/api": ["/wallet/api/core-pack"] };
   await render(["/wallet/api", "/wallet/api/core-pack"]);
-  expect(switchPaths()).toEqual(["/wallet/api/core-pack"]);
+  expect(switchPaths()).toEqual(["/wallet/api", "/wallet/api/core-pack"]);
   await clickRepo("/wallet/api/core-pack");
   await act(async () =>
     [...activePanel().querySelectorAll("button")]
@@ -274,7 +270,7 @@ it("retains known repositories on a discovery error and offers retry", async () 
   discovery.modules = { "/wallet/api": ["/wallet/api/core-pack"] };
   discovery.error = "offline";
   await render();
-  expect(switchPaths()).toEqual(["/wallet/api/core-pack", "/wallet/mobile"]);
+  expect(switchPaths()).toEqual(["/wallet/api", "/wallet/api/core-pack", "/wallet/mobile"]);
   expect(host.querySelector('[role="alert"]')?.textContent).toContain(
     "Could not refresh repositories",
   );
@@ -289,7 +285,7 @@ it("lists repositories found before a size limit and says the scan was limited, 
   discovery.modules = { "/wallet/api": ["/wallet/api/core-pack"] };
   discovery.limits = { "/wallet/api": "entries" };
   await render();
-  expect(switchPaths()).toEqual(["/wallet/api/core-pack", "/wallet/mobile"]);
+  expect(switchPaths()).toEqual(["/wallet/api", "/wallet/api/core-pack", "/wallet/mobile"]);
   expect(host.textContent).toContain("(scan limited)");
   expect(host.querySelector('[role="alert"]')).toBeNull();
 });
@@ -297,7 +293,7 @@ it("lists repositories found before a size limit and says the scan was limited, 
 it("recognizes Windows submodule paths already registered with different separators and casing", async () => {
   discovery.modules = { "G:\\repo": ["G:/repo/core-pack"] };
   await render(["G:\\repo", "g:\\repo\\CORE-PACK"]);
-  expect(switchPaths()).toHaveLength(1);
+  expect(switchPaths()).toHaveLength(2);
 });
 
 const tree = (path: string, extra: Partial<Worktree> = {}): Worktree => ({
@@ -348,17 +344,15 @@ it("shows only the active worktree as one panel with no switcher when it has no 
   expect(discover).toHaveBeenLastCalledWith(["/t/idle"], true, true);
 });
 
-it("puts a focused worktree's submodule inline on the single header row and omits the repeated root name", async () => {
+it("lists a focused worktree with its own submodule, never with the other worktrees", async () => {
   discovery.modules = { "/repo": ["/repo/mobile", "/t/work", "/t/idle"] };
   await renderCheckouts("/t/mine/src", trees, "/repo");
   expect(activePanel().dataset.cwd).toBe("/repo");
-  expect(host.querySelector("[data-repository-active]")).toBeNull();
-  expect(switchPaths()).toEqual(["/repo/mobile"]);
+  expect(switchPaths()).toEqual(["/repo", "/repo/mobile"]);
   expect(switchFor("/repo/mobile").textContent).toContain("mobile");
   await clickRepo("/repo/mobile");
   expect(activePanel().dataset.cwd).toBe("/repo/mobile");
-  expect(host.querySelector("[data-repository-active]")?.textContent).toBe("mobile");
-  expect(switchPaths()).toEqual(["/repo"]);
+  expect(shownRow()?.textContent).toContain("mobile");
 });
 
 it("targeted panel refresh only notifies the active repository without rescanning discovery", async () => {

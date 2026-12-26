@@ -124,7 +124,7 @@ export function memberModelSummary(
  */
 export function candidateDetailLabel(catalog: HostModelCatalog, candidate?: CrewCandidate) {
   if (!candidate) return "";
-  return `${candidateLabel(catalog, candidate)} · ${candidate.harness}`;
+  return `${candidateLabel(catalog, candidate)}, ${candidate.harness}`;
 }
 
 /** Names for a short inline list: the first few, then how many more. */

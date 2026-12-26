@@ -104,7 +104,7 @@ export function SshIdentityField({
                 {
                   value: key.identityFile,
                   label: identityName(key.identityFile),
-                  description: `${key.identityFile} · ${key.keyType} · ${key.fingerprint}`,
+                  description: `${key.identityFile}, ${key.keyType}, ${key.fingerprint}`,
                 },
               ]
             : [],

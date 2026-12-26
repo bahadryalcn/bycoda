@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { useRef, useState } from "react";
 import type { Session } from "../model/session";
 import { isSessionGoal, type SessionGoal } from "../model/providerGoal";
@@ -119,11 +120,7 @@ export function SessionProviderGoal({
             >
               {statusLabel}
             </Text>
-            {usage.length ? (
-              <Text as="span" size="caption" tone="secondary" className="tabular-nums">
-                {usage.join(" · ")}
-              </Text>
-            ) : null}
+            {usage.length ? <MetaLine items={usage} /> : null}
           </div>
           <Text size="secondary" tone="secondary" leading="relaxed" wrap="anywhere">
             {goal.objective}

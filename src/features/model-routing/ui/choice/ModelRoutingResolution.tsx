@@ -82,7 +82,7 @@ export function ResolvedRoutingModel({
       />
       {account && name ? (
         <Text as="span" size="caption" tone="muted" truncate className="min-w-0">
-          {" · "}
+          {" "}
           {entryAccountName(target.harness, account, source)}
         </Text>
       ) : null}

@@ -65,7 +65,7 @@ for (const width of [800, 1280]) {
       );
       const flow = editor.getByRole("list", { name: "Steps", exact: true });
       await expect(flow.getByRole("listitem")).toHaveCount(3);
-      await flow.getByRole("button", { name: /^Step 1 · Review/ }).click();
+      await flow.getByRole("button", { name: /^Step 1, Review/ }).click();
       await expect(detail).toHaveValue("Review the latest builds\nUse the attached checklist.");
       await expect(editor.getByRole("button", { name: "Remove reference.png" })).toHaveCount(2);
       await page.screenshot({
@@ -73,7 +73,7 @@ for (const width of [800, 1280]) {
       });
       const grip = flow.getByRole("button", { name: /Reorder in Step 1/ });
       await grip.press("Alt+ArrowDown");
-      await expect(flow.getByRole("button", { name: /^Step 2 · Review/ })).toHaveAttribute(
+      await expect(flow.getByRole("button", { name: /^Step 2, Review/ })).toHaveAttribute(
         "aria-pressed",
         "true",
       );
@@ -88,7 +88,7 @@ for (const width of [800, 1280]) {
       expect(await editor.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
       const source = flow.getByRole("button", { name: /Reorder in Step 2/ });
       await source.dragTo(grip);
-      await expect(flow.getByRole("button", { name: /^Step 1 · Review/ })).toHaveAttribute(
+      await expect(flow.getByRole("button", { name: /^Step 1, Review/ })).toHaveAttribute(
         "aria-pressed",
         "true",
       );
@@ -158,10 +158,10 @@ for (const { theme, width } of themeByWidth([390, 800, 1280])) {
     const briefing = page.getByRole("button", { name: "Open Daily briefing" });
     await expect(projectReview).toBeVisible();
     await expect(scan).toHaveAccessibleDescription(/Project scan/);
-    await expect(scan.getByText(/Project scan · Daily at /)).toBeVisible();
-    await expect(scan).toHaveAccessibleDescription(/Daily at .* · Next: /);
+    await expect(scan.getByText(/Daily at /)).toBeVisible();
+    await expect(scan).toHaveAccessibleDescription(/Daily at .*, Next: /);
     await expect(briefing.getByText("Pending", { exact: true })).toBeVisible();
-    await expect(briefing).toHaveAccessibleDescription(/ · Next: /);
+    await expect(briefing).toHaveAccessibleDescription(/, Next: /);
     await expect(page.getByText("New automation", { exact: true })).toBeVisible();
     const scanTitle = scan.getByText("Review code health", { exact: true });
     expect(await scanTitle.evaluate((title) => title.scrollWidth <= title.clientWidth)).toBe(true);
@@ -343,7 +343,7 @@ test("a connected computer's project chooses its workspace and only its own even
   await page.setViewportSize({ width: 800, height: 900 });
   await page.goto(`${PAGE}?empty&connected`);
   await page.getByRole("button", { name: "New automation", exact: true }).click();
-  await page.getByRole("button", { name: /^Machine/ }).click();
+  await page.getByRole("button", { name: /^Computer/ }).click();
   await page.getByRole("option", { name: "Workshop PC" }).click();
   await page.getByRole("button", { name: /^Template/ }).click();
   const search = page.getByRole("combobox", { name: "Search templates", exact: true });

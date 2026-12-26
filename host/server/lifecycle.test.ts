@@ -88,6 +88,7 @@ describe("host shutdown drains", () => {
     const runtime = await createLifecycleRuntime(
       dependenciesWith({
         sideThreads: { close: () => void order.push("sideThreads") },
+        projectsService: { closeCloneJobs: () => void order.push("projectClones") },
         websocket: { close: () => void order.push("websocket") },
         queueDrainer: { close: () => void order.push("queueDrainer") },
       }) as never,
@@ -96,7 +97,8 @@ describe("host shutdown drains", () => {
     const closing = runtime.closeResources();
     expect(order[0]).toBe("sideThreads");
     await closing;
-    expect(order).toHaveLength(3);
+    expect(order).toHaveLength(4);
+    expect(order).toContain("projectClones");
   });
 
   it("settles with no pending drains when everything closes", async () => {
@@ -179,6 +181,20 @@ describe("armShutdownDeadline", () => {
       "Host shutdown exceeded 45s; forcing exit. Pending: server resources, tunnels.",
     );
     expect(exit).toHaveBeenCalledWith(1);
+  });
+
+  it("honors a caller-supplied exit code so a lifecycle stop does not trigger supervisor restart", () => {
+    vi.useFakeTimers();
+    const exit = vi.fn();
+    const log = vi.fn();
+    armShutdownDeadline(() => ["server resources", "requests"], {
+      ms: 45_000,
+      exitCode: shutdownExitCode("lifecycle", true),
+      exit,
+      log,
+    });
+    vi.advanceTimersByTime(45_000);
+    expect(exit).toHaveBeenCalledWith(0);
   });
 
   it("does nothing once disarmed", () => {

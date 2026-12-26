@@ -1316,7 +1316,7 @@ it("keeps pending Social context and the draft when the remote Host cannot prese
   );
   expect(remoteOverrides.session).toBeDefined();
   expect(remoteOverrides.session!.retryMessage).toBeUndefined();
-  expect(document.body.textContent).toContain("Update the Host");
+  expect(document.body.textContent).toContain("Update bycoda");
 });
 const byLabel = (prefix: string) =>
   container.querySelector<HTMLButtonElement>(`button[aria-label^="${prefix}"]`);
@@ -1494,7 +1494,7 @@ it.each(["cancel", "approve", "answer"] as const)(
     if (kind === "answer") {
       expect(remoteOverrides.session?.pendingQuestion).toMatchObject({
         delivery: "failed",
-        error: expect.stringContaining("Update bycoda Host"),
+        error: expect.stringContaining("Update bycoda"),
       });
       expect(remoteOverrides.questionDraftScope).toContain("host-session");
       expect(
@@ -2494,7 +2494,7 @@ it("holds explicit worktree remote creation and drafts when the Host lacks manag
   await render({ ...shell(), workspaceMode: "worktree" });
   await type("Keep this unsent remote message");
   expect(await detailsText()).toContain(
-    "Update bycoda to create managed sessions on this remote Host.",
+    "Update bycoda to create managed sessions on this remote computer.",
   );
   expect(byLabel("Send")!.getAttribute("aria-disabled")).toBe("true");
   await act(async () => byLabel("Send")!.click());
@@ -2611,7 +2611,7 @@ it.each([
     expect(commands).toEqual([]);
     expect(remoteSessionFor("shell")).toBeUndefined();
     expect(await detailsText()).toContain(
-      "Update bycoda to create managed sessions on this remote Host.",
+      "Update bycoda to create managed sessions on this remote computer.",
     );
   } finally {
     shellSupported = false;
@@ -2686,7 +2686,7 @@ it("keeps the projectless draft when its Host does not advertise projectless ses
   expect(commands).toEqual([]);
   expect(remoteSessionFor("shell")).toBeUndefined();
   expect(document.body.textContent).toContain(
-    "This host cannot start sessions without a project. Update it and try again.",
+    "bycoda cannot start sessions without a project. Update it and try again.",
   );
 });
 
@@ -3411,7 +3411,7 @@ it("explains a dropped connection above the session and reconnects from there", 
   await render();
   expect(document.body.textContent).toContain("Can’t reach Home server");
   // The transport text stays behind Details instead of filling the bar.
-  expect(document.body.textContent).not.toContain("The machine did not answer");
+  expect(document.body.textContent).not.toContain("The computer did not answer");
   const details = [...document.body.querySelectorAll("button")].find(
     (button) => button.textContent === "Details",
   )!;
@@ -3687,7 +3687,7 @@ it("asks to connect the machine when it is not set up on this computer", async (
   );
   await render();
   // The reason sits behind the info button; the page states the title and offers Connections.
-  expect(document.body.textContent).toContain("This project’s machine isn’t available");
+  expect(document.body.textContent).toContain("This project’s computer isn’t available");
   expect(container.querySelector('[data-machine-unavailable="not-added"]')).not.toBeNull();
   expect(container.querySelector("textarea")).toBeNull();
 });
@@ -4160,7 +4160,7 @@ it.each([false, true])(
     await vi.waitFor(() => {
       expect(picker.getAttribute("aria-label")).toContain("Remote work");
       expect(picker.getAttribute("aria-label")).not.toContain("Windows account");
-      expect(picker.getAttribute("aria-label")).not.toContain("Unavailable Host account");
+      expect(picker.getAttribute("aria-label")).not.toContain("Unavailable computer account");
     });
     expect(
       container.ownerDocument.querySelector('[role="radiogroup"][aria-label="Account"]'),
@@ -4814,7 +4814,7 @@ it.each(["capability", "absent", "malformed"] as const)(
     const port = captureRemoteSessionActions("shell")!;
     expect(() =>
       port.actions.approve(requestId, "allow", failure === "capability" ? occurrenceId : undefined),
-    ).toThrow(failure === "capability" ? /Update the Host/ : /cannot be verified/);
+    ).toThrow(failure === "capability" ? /Update bycoda/ : /cannot be verified/);
     expect(commands.filter((command) => command.type === "approve")).toEqual([]);
   },
 );
@@ -5895,7 +5895,7 @@ it("releases transcript demand and stops polling when the host deletes a session
   await vi.waitFor(() =>
     expect(onToast).toHaveBeenCalledWith(
       expect.objectContaining({
-        message: "This conversation was deleted on the host.",
+        message: "This conversation was deleted on the computer.",
         tone: "info",
       }),
     ),
@@ -5939,7 +5939,7 @@ it("releases transcript demand and stops polling when the host deletes a session
 });
 
 it.each([
-  { deletedIds: ["host-session"], reason: "This conversation was deleted on the host." },
+  { deletedIds: ["host-session"], reason: "This conversation was deleted on the computer." },
   { deletedIds: [], reason: "Queued messages could not be read, so sending is held." },
 ])(
   "explains a queue the host does not know with $deletedIds confirmed deleted",
@@ -6017,7 +6017,7 @@ it("does not start a content read when a recovered control channel reports delet
   }).length;
 
   await advance(7_500);
-  expect(document.body.textContent).toContain("This conversation was deleted on the host.");
+  expect(document.body.textContent).toContain("This conversation was deleted on the computer.");
   await advance(150);
   expect(
     vi.mocked(invoke).mock.calls.filter((call) => {
@@ -6029,7 +6029,7 @@ it("does not start a content read when a recovered control channel reports delet
   // A deleted conversation refuses every message: Send says so first and keeps the draft.
   await type("Still here");
   expect(byLabel("Send")!.getAttribute("aria-disabled")).toBe("true");
-  expect(byLabel("Send")!.getAttribute("aria-description")).toContain("deleted on the host");
+  expect(byLabel("Send")!.getAttribute("aria-description")).toContain("deleted on the computer");
   const sent = commands.length;
   await act(async () => byLabel("Send")!.click());
   await act(async () => {
@@ -6127,7 +6127,7 @@ describe("a new chat from a reply", () => {
     const sent = branchHost(false);
     openExistingChat();
     await renderRemoteProbe();
-    expect(branch).toThrow("Update bycoda on the machine that owns this conversation.");
+    expect(branch).toThrow("Update bycoda on the computer that owns this conversation.");
     expect(sent).toEqual([]);
   });
 });
@@ -6184,7 +6184,7 @@ describe("a message to a subagent", () => {
     await renderRemoteProbe();
     await expect(ask()).resolves.toEqual({
       state: "refused",
-      reason: "Update bycoda on the machine that owns this conversation.",
+      reason: "Update bycoda on the computer that owns this conversation.",
     });
   });
 });
@@ -6417,7 +6417,7 @@ slow("keeps a !command in the composer when the host is too old to run it", asyn
   await send("!git status");
   expect(commands).toHaveLength(0);
   expect(container.querySelector("textarea")!.value).toBe("!git status");
-  expect(document.body.textContent).toContain("Update bycoda Host");
+  expect(document.body.textContent).toContain("Update bycoda");
   // The draft is remembered across mounts; leave the composer empty.
   await type("");
 });
@@ -7138,7 +7138,7 @@ describe("CI evidence sent with a message", () => {
       expect(remoteOverrides.onSubmit!("shell", "Fix CI", [], { ciContext })).toBe(false),
     );
     expect(commands.some((command) => command.type === "create")).toBe(false);
-    expect(document.body.textContent).toContain("Update the Host");
+    expect(document.body.textContent).toContain("Update bycoda");
   });
 });
 
@@ -7322,7 +7322,7 @@ describe("a handoff attached to a message", () => {
     expect(commands.some((command) => command.type === "send" || command.type === "create")).toBe(
       false,
     );
-    expect(document.body.textContent).toContain("Update the Host");
+    expect(document.body.textContent).toContain("Update bycoda");
   });
 
   it("returns as a copy when the composer takes its message back", async () => {
@@ -7436,7 +7436,7 @@ describe("a second opinion", () => {
       expect(remoteOverrides.onSubmit!("shell", "Review this", [], { secondOpinion })).toBe(false),
     );
     expect(commands.some((command) => command.type === "create")).toBe(false);
-    expect(document.body.textContent).toContain("Update the Host");
+    expect(document.body.textContent).toContain("Update bycoda");
   });
 
   it("is saved once, without a second notice, when its pane closes during the budget check", async () => {
@@ -7739,7 +7739,7 @@ describe("a note attached to a message", () => {
     expect(commands.some((command) => command.type === "send" || command.type === "create")).toBe(
       false,
     );
-    expect(document.body.textContent).toContain("Update the Host");
+    expect(document.body.textContent).toContain("Update bycoda");
   });
 
   it("returns to the conversation when the composer takes its message back", async () => {
@@ -9047,7 +9047,7 @@ slow("offers Continue instead of sending when the setting is off", async () => {
   await settle();
   expect(commands).toHaveLength(0);
   const notice = container.querySelector("[data-interrupted-turn]");
-  expect(notice?.textContent).toContain("The host stopped this turn before it finished");
+  expect(notice?.textContent).toContain("bycoda stopped this turn before it finished");
   await act(async () =>
     [...notice!.querySelectorAll("button")]
       .find((button) => button.textContent?.includes("Continue"))!
@@ -10758,7 +10758,7 @@ describe("a new chat about an item", () => {
   });
 
   it.each([
-    ["an older Host", [], inboxAsk, "Update the Host"],
+    ["an older Host", [], inboxAsk, "Update bycoda"],
     ["only its key known", [capability], { ...inboxAsk, fromList: true as const }, "Try again"],
   ])("refuses a discussion with %s and keeps the text", async (_case, supported, about, reason) => {
     extendHost(supported);

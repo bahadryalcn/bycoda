@@ -22,7 +22,6 @@ import {
   Mic,
   Play,
   SlidersHorizontal,
-  Sparkles,
   Volume2,
   WandSparkles,
   Zap,
@@ -80,7 +79,7 @@ type BudgetDrafts = {
   perDayError?: string;
 };
 
-const SURFACE_ICONS: Record<StudioSurfaceId, typeof Sparkles> = {
+const SURFACE_ICONS: Record<StudioSurfaceId, typeof WandSparkles> = {
   "google.gemini.web": Brain,
   "google.flow.video": Play,
   "google.flow.image": ImagePlus,
@@ -527,11 +526,6 @@ export function StudioSettingsSection({
         <div className="studio-col">
           <div className="studio-row">
             <div className="studio-row">
-              <div>
-                <Surface variant="inset" tone="accent" padding="sm" radius="well">
-                  <Sparkles className="icon-md" aria-hidden />
-                </Surface>
-              </div>
               <div className="studio-col">
                 <Text as="div" size="heading" weight="semibold">
                   {t("Google AI")}

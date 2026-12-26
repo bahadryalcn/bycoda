@@ -75,9 +75,9 @@ function displayedRecords() {
 
 it("strip counts come from the live records; empty statuses stay hidden", async () => {
   await render(program("counts, table"));
-  expect(button("All · 3").getAttribute("aria-pressed")).toBe("true");
-  expect(button("Completed · 2")).toBeDefined();
-  expect(button("Failed · 1")).toBeDefined();
+  expect(button("All (3)").getAttribute("aria-pressed")).toBe("true");
+  expect(button("Completed (2)")).toBeDefined();
+  expect(button("Failed (1)")).toBeDefined();
   expect(container.textContent).not.toContain("Working");
   expect(displayedRecords()).toEqual(["first", "next", "last"]);
   expect(recordTable().querySelector("caption")?.textContent).toContain("Results");
@@ -85,18 +85,18 @@ it("strip counts come from the live records; empty statuses stay hidden", async 
 
 it("a strip filter narrows the visible records and is pressed", async () => {
   await render(program("counts, table"));
-  await act(async () => button("Failed · 1").click());
+  await act(async () => button("Failed (1)").click());
   expect(displayedRecords()).toEqual(["next"]);
-  expect(button("Failed · 1").getAttribute("aria-pressed")).toBe("true");
-  expect(button("All · 3").getAttribute("aria-pressed")).toBe("false");
+  expect(button("Failed (1)").getAttribute("aria-pressed")).toBe("true");
+  expect(button("All (3)").getAttribute("aria-pressed")).toBe("false");
 
-  await act(async () => button("All · 3").click());
+  await act(async () => button("All (3)").click());
   expect(displayedRecords()).toEqual(["first", "next", "last"]);
 });
 
 it("the filter applies to the table through the shared root state", async () => {
   await render(program("counts, chart, table"));
-  await act(async () => button("Completed · 2").click());
+  await act(async () => button("Completed (2)").click());
   expect(displayedRecords()).toEqual(["first", "last"]);
 });
 
@@ -136,7 +136,7 @@ it("an empty record set shows an empty table and an All count of zero", async ()
   await render(program("counts, table"), []);
   expect(displayedRecords()).toEqual([]);
   expect(container.textContent).toContain("No records");
-  expect(button("All · 0")).toBeDefined();
+  expect(button("All (0)")).toBeDefined();
 });
 
 it("the presented entries are unique, observed, and reject invented props", () => {

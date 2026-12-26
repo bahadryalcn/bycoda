@@ -49,16 +49,18 @@ export function armShutdownDeadline(
   pending: () => string[],
   options: {
     ms?: number;
+    exitCode?: number;
     exit?: (code: number) => unknown;
     log?: (line: string) => void;
   } = {},
 ): () => void {
   const ms = options.ms ?? HOST_SHUTDOWN_DEADLINE_MS;
+  const exitCode = options.exitCode ?? 1;
   const timer = setTimeout(() => {
     (options.log ?? console.error)(
       `Host shutdown exceeded ${Math.round(ms / 1000)}s; forcing exit. Pending: ${pending().join(", ") || "unknown"}.`,
     );
-    (options.exit ?? process.exit)(1);
+    (options.exit ?? process.exit)(exitCode);
   }, ms);
   return () => clearTimeout(timer);
 }
@@ -197,6 +199,7 @@ export async function createLifecycleRuntime(
     | "observationCoverage"
     | "observationJournal"
     | "sideThreads"
+    | "projectsService"
   > &
     Partial<Pick<ServerBindings, "studio">>,
   publish: (runtime: Awaited<ReturnType<typeof createLifecycleRuntime>>) => void,
@@ -333,6 +336,7 @@ export async function createLifecycleRuntime(
       };
       // First, so no side question starts or gets a place while the rest shuts down.
       drain("sideThreads", () => dependencies.sideThreads.close());
+      drain("projectClones", () => dependencies.projectsService.closeCloneJobs());
       drain("nativeAuthorityBootstrap", () =>
         dependencies.controls?.nativeAuthorityBootstrap?.close(),
       );

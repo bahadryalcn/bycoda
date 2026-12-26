@@ -67,6 +67,7 @@ async function run<T extends string | Buffer>(
   args: string[],
   encoding: "utf8" | "buffer",
   maxBuffer = 4 * 1024 * 1024,
+  signal?: AbortSignal,
 ): Promise<T> {
   const { stdout } = await hostGitExec.exec(
     "git",
@@ -74,6 +75,7 @@ async function run<T extends string | Buffer>(
     {
       cwd: root,
       timeout: LIST_MS,
+      signal,
       maxBuffer,
       encoding,
       windowsHide: true,
@@ -83,22 +85,30 @@ async function run<T extends string | Buffer>(
   return stdout as T;
 }
 
-async function unmergedEntries(root: string, pathspec?: string): Promise<UnmergedEntry[]> {
+async function unmergedEntries(
+  root: string,
+  pathspec?: string,
+  signal?: AbortSignal,
+): Promise<UnmergedEntry[]> {
   const output = await run<string>(
     root,
     ["ls-files", "-u", "-z", ...(pathspec ? ["--", pathspec] : [])],
     "utf8",
+    undefined,
+    signal,
   );
   return parseUnmerged(output);
 }
 
 /** Unmerged files under `root`, relative to it; one git call. */
-export async function hostUnmerged(root: string): Promise<HostConflict[]> {
-  return conflictsFrom(await unmergedEntries(root)).map(({ relative, kind }) => ({
-    path: relative,
-    relative,
-    kind,
-  }));
+export async function hostUnmerged(root: string, signal?: AbortSignal): Promise<HostConflict[]> {
+  return conflictsFrom(await unmergedEntries(root, undefined, signal)).map(
+    ({ relative, kind }) => ({
+      path: relative,
+      relative,
+      kind,
+    }),
+  );
 }
 
 /** Why a commit or continue is refused while conflicts remain. */
@@ -121,12 +131,17 @@ const OPERATION_MARKERS = [
 
 /** The operation git stopped in the middle of, in one git call. Rebase is
  * first: a rebase that stops on a conflict also leaves CHERRY_PICK_HEAD. */
-export async function hostOperationState(root: string): Promise<GitOperation | null> {
+export async function hostOperationState(
+  root: string,
+  signal?: AbortSignal,
+): Promise<GitOperation | null> {
   const paths = (
     await run<string>(
       root,
       ["rev-parse", ...OPERATION_MARKERS.flatMap(([name]) => ["--git-path", name])],
       "utf8",
+      undefined,
+      signal,
     ).catch(() => "")
   ).trim();
   if (!paths) return null;

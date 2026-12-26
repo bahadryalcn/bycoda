@@ -72,7 +72,9 @@ it("coalesces refresh clicks, reports failure locally and allows another attempt
   expect(refresh.getAttribute("aria-busy")).toBe("true");
   expect(host.querySelectorAll("button")[1].disabled).toBe(true);
   await act(async () => reject(new Error("private transport detail")));
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("Check the host connection");
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+    "Check the connection to bycoda",
+  );
   expect(host.textContent).not.toContain("private transport detail");
   await act(async () => refresh.click());
   expect(onRefresh).toHaveBeenCalledTimes(2);

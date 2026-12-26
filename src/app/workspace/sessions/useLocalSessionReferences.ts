@@ -18,8 +18,13 @@ import {
 import { patchLocalHostSession } from "../../../features/connections/model/localHostState";
 import {
   loadRemoteBlock,
+  rememberRemoteSession,
+  remoteSessionFor,
   sessionAccessForMachine,
 } from "../../../features/connections/model/connections";
+import type { HostProject, RemoteMachine } from "../../../features/connections/model/protocol";
+import { rememberRemoteProject } from "../../../features/connections/model/remoteProjects";
+import { remoteExecutionEnvironment } from "../../../features/connections/model/sessionMachineTarget";
 import { sessionExecutionClient } from "../../../features/connections/model/sessionExecutionClient";
 import { isLocalSyncMachine } from "../../../features/connections/model/localSync";
 import { newDefaultSession, type Session } from "../../../features/sessions/model/session";
@@ -64,6 +69,39 @@ function withOpenDeadline(
       throw error;
     });
   };
+}
+
+/** The open shell of a Host session: a local one by its owner, another computer's by its binding. */
+function openShellOf(
+  machine: RemoteMachine,
+  projectId: string,
+  sessionId: string,
+): Session | undefined {
+  const local = isLocalSyncMachine(machine);
+  return getSessions().find((shell) => {
+    if (!local)
+      return (
+        remoteExecutionEnvironment(shell) === machine.environmentId &&
+        remoteSessionFor(shell.id) === sessionId
+      );
+    const binding = hostSessionBinding(shell);
+    return (
+      binding?.environmentId === machine.environmentId &&
+      binding.machineId === machine.id &&
+      binding.projectId === projectId &&
+      binding.sessionId === sessionId
+    );
+  });
+}
+
+/** Another computer's folder is addressed here by its `remote://` key, never by its bare path. */
+function remoteScope(
+  machine: RemoteMachine,
+  project: HostProject,
+): Pick<Session, "cwd" | "remoteExecutionEnvironmentId"> {
+  return project.cwd === "~"
+    ? { cwd: "~", remoteExecutionEnvironmentId: machine.environmentId }
+    : { cwd: rememberRemoteProject(machine.environmentId, project).key };
 }
 
 /** Ambient adapter shared by transcript, Notes and every document Markdown consumer. */
@@ -190,24 +228,16 @@ export function useLocalSessionReferences(deps: Deps) {
                       modelSettings: { ...shell.modelSettings, [DELEGATION_PARENT_KEY]: lineage },
                     }
                   : shell;
-              // A local session's shell carries the Host's own id.
-              const existing = getSessions().find((shell) => {
-                const binding = hostSessionBinding(shell);
-                return (
-                  binding?.environmentId === host.machine.environmentId &&
-                  binding.machineId === host.machine.id &&
-                  binding.projectId === host.project.id &&
-                  binding.sessionId === canonicalId
-                );
-              });
+              const local = isLocalSyncMachine(host.machine);
+              const existing = openShellOf(host.machine, host.project.id, canonicalId);
               if (existing) {
-                patchLocalHostSession(existing.id, { archived: resolved.archived });
+                if (local) patchLocalHostSession(existing.id, { archived: resolved.archived });
                 const healed = withLineage(existing);
                 if (existing.orchestrationLeadId !== leadId || healed !== existing) {
-                  const next = saveHostSessionBinding(
-                    { ...healed, orchestrationLeadId: leadId },
-                    hostSessionBinding(existing)!,
-                  );
+                  const relinked = { ...healed, orchestrationLeadId: leadId };
+                  const next = local
+                    ? saveHostSessionBinding(relinked, hostSessionBinding(existing)!)
+                    : relinked;
                   setSessions((sessions) =>
                     sessions.map((entry) =>
                       entry.id === existing.id
@@ -223,6 +253,27 @@ export function useLocalSessionReferences(deps: Deps) {
                 return existing.id;
               }
               assertReferenceProjectVisible(resolved.cwd);
+              if (!local) {
+                const scope = remoteScope(host.machine, host.project);
+                assertReferenceProjectVisible(scope.cwd);
+                const blank = newDefaultSession(scope.cwd);
+                // Subagent discovery adopts a child under the Host's own id. Any other tab keeps an
+                // id of its own, because two computers can hold the same session id.
+                const shell = withLineage({
+                  ...blank,
+                  ...scope,
+                  id:
+                    lineage && !getSessions().some((entry) => entry.id === canonicalId)
+                      ? canonicalId
+                      : blank.id,
+                  title: resolved.title,
+                  ...(leadId ? { orchestrationLeadId: leadId } : {}),
+                });
+                rememberRemoteSession(shell.id, canonicalId);
+                setSessions((sessions) => [...sessions, shell]);
+                return shell.id;
+              }
+              // A local session's shell carries the Host's own id.
               const shell = saveHostSessionBinding(
                 withLineage({
                   ...newDefaultSession(host.project.cwd),
@@ -257,17 +308,10 @@ export function useLocalSessionReferences(deps: Deps) {
             for (let depth = 0; depth < 2; depth++) {
               const lineage = delegationParentOf(child);
               if (!lineage) break;
-              const childBinding = hostSessionBinding(child);
-              const isHostParent = (entry: Pick<Session, "id" | "hostBinding">) => {
-                const binding = hostSessionBinding(entry);
-                return (
-                  binding?.environmentId === machine.environmentId &&
-                  binding.machineId === machine.id &&
-                  binding.sessionId === lineage.parentSessionId &&
-                  binding.projectId === snapshot.projectId
-                );
-              };
-              let parentId = getSessions().find(isHostParent)?.id;
+              const childProjectId = isLocalSyncMachine(machine)
+                ? hostSessionBinding(child)?.projectId
+                : snapshot.projectId;
+              let parentId = openShellOf(machine, snapshot.projectId, lineage.parentSessionId)?.id;
               if (
                 !parentId &&
                 isLocalSyncMachine(machine) &&
@@ -291,7 +335,7 @@ export function useLocalSessionReferences(deps: Deps) {
                   resolved.locator.sessionId !== lineage.parentSessionId ||
                   resolved.host?.machine.environmentId !== machine.environmentId ||
                   resolved.host.machine.id !== machine.id ||
-                  resolved.host?.project.id !== childBinding?.projectId
+                  resolved.host?.project.id !== childProjectId
                 )
                   throw new Error(t("This local conversation is unavailable or inaccessible."));
                 parentId = (await displayShell(resolved)) ?? undefined;

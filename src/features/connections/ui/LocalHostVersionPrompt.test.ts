@@ -87,7 +87,9 @@ it("asks to update the app when this computer's Host is newer than the bundled o
   host.status = { state: "current", installed: "0.7.10", bundled: "0.7.9" };
   const updateApp = vi.fn(async () => {});
   await render(updateApp);
-  expect(document.body.textContent).toContain("newer than the one this app includes");
+  expect(document.body.textContent).toContain(
+    "This computer runs bycoda 0.7.10. This app includes 0.7.9.",
+  );
   expect(button("Stop and update")).toBeUndefined();
   await act(async () => button("Update app")?.click());
   expect(updateApp).toHaveBeenCalledTimes(1);

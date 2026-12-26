@@ -481,7 +481,7 @@ export function SessionImportDialog({ onClose, onImported, initialContext }: Pro
                   }
                 />
                 <Text size="inherit" tone="inherit" truncate className="min-w-0 flex-1">
-                  {importCount(t, folders.length, "folder")} ·{" "}
+                  {importCount(t, folders.length, "folder")},{" "}
                   {importCount(t, visible.length, "conversation")}
                   {report.candidates.length !== visible.length
                     ? t(" (of {p0})", { p0: report.candidates.length.toLocaleString(locale) })
@@ -547,7 +547,7 @@ export function SessionImportDialog({ onClose, onImported, initialContext }: Pro
                           ? t("No groups: no folder has two or more projects to group.")
                           : groupPreview
                               .map((group) => `${group.name} (${group.count})`)
-                              .join(" · ")}
+                              .join(", ")}
                       </p>
                     </InfoPopover>
                   </>

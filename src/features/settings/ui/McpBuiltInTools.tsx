@@ -90,7 +90,7 @@ export function McpBuiltInTools({
                 <Text as="span" size="caption" tone="secondary">
                   {verifiedAt == null
                     ? status
-                    : t("{p0} · Last verified {p1}", {
+                    : t("{p0}, Last verified {p1}", {
                         p0: status,
                         p1: format.formatDate(verifiedAt, {
                           dateStyle: "medium",

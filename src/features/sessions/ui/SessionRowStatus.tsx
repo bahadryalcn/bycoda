@@ -68,6 +68,9 @@ const TONES: Record<SessionRowStatusKind, TextTone> = {
   idle: "neutral",
 };
 
+/** States that keep their live mark even when a section header names them. */
+const LIVE_KINDS: ReadonlySet<SessionRowStatusKind> = new Set(["working", "waiting", "opening"]);
+
 /** The status mark at the end of a session row; the idle row shows only its time. */
 export function SessionRowStatus({
   kind,
@@ -75,6 +78,7 @@ export function SessionRowStatus({
   wait,
   needsInputLabel,
   time,
+  named = false,
 }: {
   kind: SessionRowStatusKind;
   startedAt?: number;
@@ -83,9 +87,11 @@ export function SessionRowStatus({
   needsInputLabel: string;
   /** Relative last-activity time, supplied by the shell. */
   time: ReactNode;
+  /** The section header already names this state: show only when, not what. */
+  named?: boolean;
 }) {
   const t = useT();
-  if (kind === "idle") {
+  if (kind === "idle" || (named && !LIVE_KINDS.has(kind))) {
     return (
       <Text size="caption" tone="muted" className="shrink-0 tabular-nums">
         {time}
@@ -102,7 +108,7 @@ export function SessionRowStatus({
         data-session-waiting-badge={kind === "waiting" ? "" : undefined}
         className={layout}
       >
-        <SessionWorkingStatus startedAt={startedAt} wait={wait ?? undefined} labelled />
+        <SessionWorkingStatus startedAt={startedAt} wait={wait ?? undefined} labelled={!named} />
       </Text>
     );
   }

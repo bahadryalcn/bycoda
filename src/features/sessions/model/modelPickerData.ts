@@ -262,7 +262,7 @@ export function modelGroups(
       const title = HARNESS_TITLE.opencode;
       return {
         id: `opencode:${upstream.id}`,
-        name: searching && upstream.name !== title ? `${title} · ${upstream.name}` : upstream.name,
+        name: searching && upstream.name !== title ? `${title}, ${upstream.name}` : upstream.name,
       };
     }
     if (searching) return { id: item.harness, name: HARNESS_TITLE[item.harness] };

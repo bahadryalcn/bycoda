@@ -6,7 +6,7 @@ import {
   Link,
   MessageMultiple,
   Share,
-  Sparkles,
+  Palette,
   UsageIcon,
   Zap,
   type IconComponent,
@@ -19,7 +19,7 @@ export const SCREEN_ICONS: Record<SocialScreenId, IconComponent> = {
   inbox: Inbox,
   analytics: UsageIcon,
   audience: MessageMultiple,
-  studio: Sparkles,
+  studio: Palette,
   live: CircleDot,
   accounts: Link,
 };

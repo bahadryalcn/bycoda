@@ -485,7 +485,7 @@ describe("onboarding workflow", () => {
       { id: "m1", name: "Office", endpoint: "https://office.example", environmentId: "env" },
     ];
     await render();
-    await click("Machines");
+    await click("Computers");
     await click("Manage connections");
     expect(container.textContent).toContain("Connection editor");
     expect(mock.discover).not.toHaveBeenCalled();

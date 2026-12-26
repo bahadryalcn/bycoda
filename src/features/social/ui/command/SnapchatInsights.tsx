@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../../shared/ui/MetaLine";
 import { accountBlockedReason } from "../accounts/blockedReason";
 import { redactDiagnosticText } from "@bycoda/account-contracts";
 import { useEffect, useState, type ReactNode } from "react";
@@ -215,19 +216,17 @@ function Metrics({ client, accountId, disabled }: ReadProps) {
         renderRow={(row) => (
           <>
             <Text as="p" wrap="anywhere">
-              {row.metric} · {formatNumber(row.value)}
+              {row.metric} {formatNumber(row.value)}
             </Text>
             {assetType !== "PROFILE" || row.startTime || row.dimension ? (
-              <Text as="p" size="secondary" tone="muted" wrap="anywhere">
-                {[
+              <MetaLine
+                items={[
                   assetType !== "PROFILE" ? row.assetId : undefined,
                   row.startTime ? utcDate(row.startTime) : undefined,
                   row.dimension,
                   row.dimensionValue,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </Text>
+                ]}
+              />
             ) : null}
           </>
         )}
@@ -280,16 +279,19 @@ function Earnings({ client, accountId, disabled }: ReadProps) {
         }}
         rowKey={(row) => JSON.stringify([row.date, row.source, row.state, row.amountUsdMillis])}
         renderRow={(row) => (
-          <Text as="p">
-            {utcDate(row.date)} ·{" "}
-            {formatNumber(row.amountUsdMillis / 1000, {
-              style: "currency",
-              currency: row.currency,
-              minimumFractionDigits: 3,
-              maximumFractionDigits: 3,
-            })}{" "}
-            · {row.source} · {row.state}
-          </Text>
+          <MetaLine
+            items={[
+              utcDate(row.date),
+              formatNumber(row.amountUsdMillis / 1000, {
+                style: "currency",
+                currency: row.currency,
+                minimumFractionDigits: 3,
+                maximumFractionDigits: 3,
+              }),
+              row.source,
+              row.state,
+            ]}
+          />
         )}
       />
     </div>

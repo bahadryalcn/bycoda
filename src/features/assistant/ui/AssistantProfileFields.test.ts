@@ -367,7 +367,7 @@ it("asks only for the name in setup; address, avatar and title are settings rows
 
 it("keeps the dynamic title preview available in settings", async () => {
   await setup({ name: "Ada", showTitle: true }, "identity", true);
-  expect(container.textContent).not.toContain("Room · Ada");
+  expect(container.textContent).not.toContain("Room for Ada");
   const preview = container.querySelector<HTMLElement>('[role="img"][aria-label="Preview"]')!;
   await act(async () => {
     preview.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
@@ -375,7 +375,7 @@ it("keeps the dynamic title preview available in settings", async () => {
   });
   const tooltip = document.querySelector('[role="tooltip"]');
   expect(tooltip?.textContent).toContain("Assistant Ada");
-  expect(tooltip?.textContent).toContain("Room · Ada");
+  expect(tooltip?.textContent).toContain("Room for Ada");
   expect(observed.patches).toEqual([]);
 });
 

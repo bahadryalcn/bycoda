@@ -288,7 +288,11 @@ describe("usage RPC wiring, account styles/kinds, and ledger query", () => {
       webControl: undefined,
       mobileLan: { status: async () => undefined },
       mobileTailnet: { status: async () => undefined },
-      tunnels: { publicPhoneUrls: () => [], publicHostUrl: () => undefined },
+      tunnels: {
+        publicPhoneUrls: () => [],
+        publicHostUrl: () => undefined,
+        publicHostOrigins: () => [],
+      },
       buildIdentity: undefined,
       genericAcp: { list: async () => [] },
       managed: { exactGitRewind: { enabled: async () => false } },

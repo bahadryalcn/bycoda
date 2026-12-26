@@ -249,7 +249,7 @@ test("quick composer keeps an explicit worktree blocked on a legacy Host and pre
     .locator("[data-workspace-creation-status]")
     .getByRole("button", { name: /^Details/ })
     .click();
-  await expect(page.getByRole("dialog", { name: /^Details/ })).toContainText("Update bycoda Host");
+  await expect(page.getByRole("dialog", { name: /^Details/ })).toContainText("Update bycoda");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Start", exact: true })).toBeDisabled();
   await expect(prompt).toHaveValue("Keep this failed worktree draft");

@@ -1,9 +1,88 @@
 import { tracingChannel } from "node:diagnostics_channel";
 import { once } from "node:events";
+import { resolve } from "node:path";
 import { afterAll, expect, it, vi } from "vitest";
 import { GitExecPool } from "../git/git-exec-pool";
 import { registerHostProcessExecution } from "../git/host-process-execution";
-import { closeSpawnWorker, spawnOffMainThread, type SpawnLikeChild } from "./spawn-worker";
+import {
+  closeSpawnWorker,
+  spawnOffMainThread,
+  spawnWindowsProviderGuard,
+  type SpawnLikeChild,
+} from "./spawn-worker";
+
+const windows = it.runIf(process.platform === "win32");
+const guard = resolve("host/provider-guard.mjs");
+
+windows(
+  "cancels a guard before PID delivery and settles its launch and close",
+  async () => {
+    const child = spawnWindowsProviderGuard(
+      [guard, process.execPath, "-e", "setInterval(() => {}, 1000)"],
+      process.cwd(),
+      process.env,
+    );
+    const closed = new Promise<void>((done) => child.once("close", done));
+    expect(child.pid).toBeUndefined();
+    child.kill();
+    await Promise.all([child.processSpawned, closed, child.retirement]);
+    expect(child.launching).toBe(false);
+  },
+  15_000,
+);
+
+windows("reports a guard launch failure without publishing a PID or spawn", async () => {
+  const child = spawnWindowsProviderGuard([guard], resolve("missing-guard-cwd"), process.env);
+  const spawned = vi.fn();
+  child.once("spawn", spawned);
+  const error = new Promise<Error>((done) => child.once("error", done));
+  await child.retirement;
+  expect(await error).toMatchObject({ code: "ENOENT" });
+  expect(child.pid).toBeUndefined();
+  expect(spawned).not.toHaveBeenCalled();
+});
+
+windows(
+  "drains guard output and split UTF-8 before close after a large write",
+  async () => {
+    const child = spawnWindowsProviderGuard(
+      [
+        guard,
+        process.execPath,
+        "-e",
+        `
+      process.stdin.pipe(process.stdout, { end: false });
+      process.stdin.once("end", () => {
+        process.stdout.write(Buffer.from([0xe2]));
+        setTimeout(() => { process.stdout.write(Buffer.from([0x82,0xac])); process.exitCode = 7; }, 25);
+      });
+    `,
+      ],
+      process.cwd(),
+      process.env,
+    );
+    let output = "";
+    const payload = "ü".repeat(1024 * 1024);
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (data) => {
+      output += data;
+      child.stdout.pause();
+      setImmediate(() => child.stdout.resume());
+    });
+    child.stderr.resume();
+    const closed = once(child, "close");
+    await once(child, "spawn");
+    expect(child.pid).toBeGreaterThan(0);
+    await new Promise<void>((done, fail) =>
+      child.stdin.write(payload, (error) => (error ? fail(error) : done())),
+    );
+    child.stdin.end();
+    expect(await closed).toEqual([7, null]);
+    expect(output === payload + "€").toBe(true);
+    expect(child.stdout.readableEnded).toBe(true);
+  },
+  20_000,
+);
 
 function waitForClose(child: SpawnLikeChild) {
   return new Promise<void>((resolve, reject) => {

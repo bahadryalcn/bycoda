@@ -767,7 +767,7 @@ export function setupPlannerLabel(target: ModelRoutingTarget, candidates: SetupC
       ? (providerAccounts(harness).find(({ id }) => id === providerAccountId)?.label ??
         providerAccountId)
       : undefined;
-  return [name, HARNESS_TITLE[harness], account].filter(Boolean).join(" · ");
+  return [name, HARNESS_TITLE[harness], account].filter(Boolean).join(", ");
 }
 
 export type SmartSetupResult = {

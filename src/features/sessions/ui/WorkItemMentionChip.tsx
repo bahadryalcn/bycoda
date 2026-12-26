@@ -168,7 +168,7 @@ export function WorkItemMentionChip({ token }: { token: string }) {
         layout="text"
         motion="none"
         type="button"
-        aria-label={`${provider} · ${mention.ref}`}
+        aria-label={`${provider}, ${mention.ref}`}
         aria-expanded={openWorkItem ? undefined : Boolean(anchor)}
         onClick={(event) => {
           event.stopPropagation();
@@ -187,7 +187,7 @@ export function WorkItemMentionChip({ token }: { token: string }) {
           data-work-item-mention=""
         >
           <span className="sr-only">{alias}</span>
-          {provider} · {mention.ref}
+          {provider} {mention.ref}
         </Badge>
       </Button>
       {anchor && cwd ? (

@@ -185,7 +185,7 @@ export function TikTokReadouts({
       values.reach !== undefined && `${t("Reach")} ${format.formatNumber(values.reach)}`,
     ]
       .filter(Boolean)
-      .join(" · ");
+      .join(", ");
   const partial = (
     <InlineMessage tone="info">{t("TikTok only returned part of the activity.")}</InlineMessage>
   );

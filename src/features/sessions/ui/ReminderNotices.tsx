@@ -69,7 +69,7 @@ export function ReminderNotices({
             kind="info"
             icon={<Clock className="icon-md" aria-hidden />}
             title={sessionDisplayTitle(reminder.title, reminder.harness)}
-            detail={`${projectDisplayNameFrom(reminder.cwd, projectLabels)} · ${formatReminderTimeWith(reminder.dueAt, format.formatDate)}`}
+            detail={`${projectDisplayNameFrom(reminder.cwd, projectLabels)}, ${formatReminderTimeWith(reminder.dueAt, format.formatDate)}`}
             onDismiss={() => onDismiss([reminder.sessionId], reminder.dueAt)}
             actions={
               <>

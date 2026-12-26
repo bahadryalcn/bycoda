@@ -301,7 +301,7 @@ export function AssistantHistory({
                     className={styles.summary}
                   >
                     {entry.operation
-                      ? `${entry.operation.tool} · ${entry.operation.target}`
+                      ? `${entry.operation.tool}, ${entry.operation.target}`
                       : entry.summary}
                   </Text>
                   {/* The summary already says what happened; only problems earn a kind badge. */}

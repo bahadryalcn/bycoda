@@ -8,7 +8,7 @@ import { RefreshCw, X } from "../../../shared/ui/icons";
 import { useRemoteMachineOnline } from "../model/connections";
 import { useMachineFocus } from "../hooks/useMachineFocus";
 import type { RemoteMachine } from "../model/protocol";
-import { connectionIndicator, needsSignIn } from "../model/remoteConnection";
+import { connectionIndicator } from "../model/remoteConnection";
 import { readRemoteConnection, subscribeChanges } from "../model/remoteHealth";
 import {
   isReconnecting,
@@ -49,9 +49,11 @@ export function MachineStatus({
   const lifecycle = useRemoteLifecycle(machine.environmentId);
   const degraded = Object.values(lifecycle.features).some((feature) => feature.status !== "ready");
   const indicator = connectionIndicator(state, reconnecting);
+  const failed = state.status === "unreachable" && !!state.error;
+  const needsAction = state.status === "identity-mismatch" || state.status === "connection-blocked";
   const label = reconnecting
     ? t("Reconnecting")
-    : state.status === "host-key"
+    : state.status === "host-key" || needsAction
       ? t("Review required")
       : state.status === "needs-auth"
         ? t("Authentication required")
@@ -60,14 +62,22 @@ export function MachineStatus({
           : indicator.tone === "down"
             ? lifecycle.paused
               ? t("Automatic reconnect paused")
-              : t("Not connected")
+              : failed
+                ? t("Unreachable")
+                : t("Not connected")
             : indicator.tone === "connecting"
               ? t("Connecting")
               : degraded
                 ? t("Refresh pending")
                 : t("Connected");
   const tone =
-    needsSignIn(state.status) || state.status === "unreachable"
+    !reconnecting &&
+    (failed ||
+      needsAction ||
+      (indicator.tone === "down" && lifecycle.paused) ||
+      state.status === "outdated-host" ||
+      state.status === "needs-auth" ||
+      state.status === "host-key")
       ? "warning"
       : indicator.tone === "connected" && !degraded
         ? "success"

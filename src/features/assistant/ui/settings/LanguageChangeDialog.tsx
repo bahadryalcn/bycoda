@@ -2,7 +2,7 @@ import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { Modal, ModalActions } from "../../../../shared/ui/Modal";
 import { Text } from "../../../../shared/ui/Text";
-import { Sparkles } from "../../../../shared/ui/icons";
+import { WandSparkles } from "../../../../shared/ui/icons";
 import { languageDisplayName, type LanguageChange } from "../../model/languageBoundSettings";
 
 /**
@@ -46,7 +46,7 @@ export function LanguageChangeDialog({
           <Button
             variant="primary"
             type="button"
-            startIcon={<Sparkles className="icon-sm" />}
+            startIcon={<WandSparkles className="icon-sm" />}
             onClick={onRewrite}
           >
             {t("Create again with AI")}

@@ -23,7 +23,7 @@ export type TunnelStart = {
   provider: TunnelProvider;
   target: TunnelTarget;
   localUrl?: string;
-  /** Persist opt-in automatic Host access. Only Cloudflare + host accepts this. */
+  /** Keep this Host address open across restarts. Only Cloudflare and Tailscale + host accept it. */
   automatic?: boolean;
 };
 export type ExternalTunnel = {
@@ -37,7 +37,7 @@ export type ExternalTunnel = {
   /** With `approval-required`: the validated Tailscale admin page that enables Funnel. */
   approvalUrl?: string;
   startedAt: number;
-  /** Live host ownership, derived for status only; never restored from disk. */
+  /** The Host runs it, or keeps reopening it. Derived for status only; never restored from disk. */
   canStop?: boolean;
 };
 export type TunnelProviderStatus = {

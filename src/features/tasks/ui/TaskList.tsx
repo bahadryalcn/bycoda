@@ -4,11 +4,8 @@ import { Button } from "../../../shared/ui/Button";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import { ContinuousList } from "../../../shared/ui/ContinuousList";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
-import { Spinner } from "../../../shared/ui/Spinner";
-import { StatusDot } from "../../../shared/ui/StatusDot";
-import { Surface } from "../../../shared/ui/Surface";
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { Text, type TextTone } from "../../../shared/ui/Text";
-import { Tooltip } from "../../../shared/ui/Tooltip";
 import { projectDisplayNameFrom, useProjectLabels } from "../../projects/public/projectNames";
 import { resolveModel } from "../../sessions/public/models";
 import { taskStateText } from "../model/taskTextLabels";
@@ -25,17 +22,11 @@ import {
 import { epicKey, type BoardEpic } from "../model/epicClient";
 import { useState, type ReactNode } from "react";
 import { canTakeOverBlockedTask, taskRequiresInstructions } from "../model/taskRules";
-import {
-  QUIET_TASK_STATUS,
-  type TaskStatusKind,
-  type TaskStatusTone,
-} from "../model/taskStatusLine";
+import type { TaskStatusTone } from "../model/taskStatusLine";
 import { AssistantTaskBadge } from "./AssistantTaskBadge";
 import { TaskActions, type TaskActionHandlers } from "./TaskCardActions";
-import { MetaLine, renewedApprovalDetail, taskDisplayStatus } from "./TaskStatusLine";
+import { taskDisplayStatus } from "./TaskStatusLine";
 import "./task-board.css";
-
-const RUNNING_KINDS: ReadonlySet<TaskStatusKind> = new Set(["running", "verifying", "correcting"]);
 
 /** The ink of the state word in a row's meta line. */
 const STATE_TONE: Record<TaskStatusTone, TextTone> = {
@@ -56,7 +47,7 @@ type ListItem =
 
 /**
  * The task list: tasks and epics in sections by state (needs you, blocked, running, to do, done),
- * with a count only when the filter bar doesn't already show it. A row names its task, one muted meta line and its next
+ * with its visible count. A row names its task, one muted meta line and its next
  * action; everything else is in the row's overflow. An epic is a parent row: closed by default,
  * open by itself while it needs the owner, and open it lists its tasks as indented rows. Rows
  * keep their `machineId:id` key, so selection, the open detail and the virtual window do not
@@ -64,7 +55,6 @@ type ListItem =
  */
 export function TaskList({
   tasks,
-  filterCounts,
   selectedFilter,
   epics = [],
   epicTasks,
@@ -83,7 +73,6 @@ export function TaskList({
   stateKey = "task-list",
 }: {
   stateKey?: string;
-  filterCounts?: ReadonlyMap<string, number>;
   selectedFilter?: string | null;
   /** Epics listed as parent rows, each in the section of its own state. */
   epics?: readonly BoardEpic[];
@@ -112,8 +101,6 @@ export function TaskList({
   const projectLabels = useProjectLabels();
   // The owner's own open/closed choice per epic; until then an epic opens while it needs them.
   const [chosenOpen, setChosenOpen] = useState<ReadonlyMap<string, boolean>>(new Map());
-  // The machine name only tells rows apart when the list spans several machines.
-  const showMachine = new Set(tasks.map((task) => task.machineId)).size > 1;
   // Sections in display order: epics first, then tasks, each keeping its own order.
   const items: ListItem[] = [];
   const sectionCounts = new Map<string, { group: TaskGroup; count: number }>();
@@ -152,48 +139,29 @@ export function TaskList({
       !canTakeOverBlockedTask(task);
     // The section already names plain states; the row names the ones that add information.
     const workspace = taskWorkspaceState(task);
+    const group = taskGroup(task);
     const showState =
-      !QUIET_TASK_STATUS.has(status.kind) ||
-      task.status === "queued" ||
-      task.status === "review" ||
-      workspace.needsRenewedApproval;
-    // A failure's or warning's reason belongs on the row, not only in the hover hint.
+      depth > 0 || selectedFilter === group || status.label !== taskGroupLabel(group);
     const reason =
-      showState &&
-      (workspace.needsRenewedApproval || status.tone === "danger" || status.tone === "warning")
-        ? (status.detail ?? "")
-        : "";
-    // The hover hint carries the full error only when it adds text the row does not show.
-    const fullError = task.error ?? task.mergeError ?? "";
+      workspace.needsRenewedApproval || status.tone === "danger" || status.tone === "warning"
+        ? status.detail
+        : undefined;
     const stateText = showState ? (
       <Text as="span" size="inherit" tone={STATE_TONE[status.tone]} data-task-status={status.kind}>
         {status.label}
       </Text>
     ) : null;
-    // Delivery state is in the status line; keep it out of the planning part.
-    const planning = (planningLabel?.(task) ?? "")
-      .split(" · ")
-      .filter((part) => part && part !== status.label && part !== renewedApprovalDetail())
-      .join(" · ");
     const elapsed = now === undefined ? "" : taskTimeLabel(task, now);
     const parts = [
-      workspace.needsRenewedApproval
-        ? `${taskStateText(workspace.completion)} · ${taskStateText(workspace.delivery)}`
-        : "",
-      stateText && fullError && fullError !== reason ? (
-        <Tooltip key="state" details={[fullError]}>
-          {stateText}
-        </Tooltip>
-      ) : (
-        stateText
-      ),
+      workspace.needsRenewedApproval && taskStateText(workspace.completion),
+      workspace.needsRenewedApproval && taskStateText(workspace.delivery),
+      stateText,
       reason,
       projectDisplayNameFrom(task.cwd, projectLabels),
-      showMachine ? task.machineName : "",
+      task.machineName !== t("this computer") && task.machineName,
       task.harness ? resolveModel(task.harness, task.model).name : "",
-      elapsed,
       task.stale && !task.pendingRefresh ? t("Offline") : "",
-      planning,
+      planningLabel?.(task),
     ].filter(Boolean);
     const notice = sprintNotice?.(task);
     return (
@@ -224,21 +192,17 @@ export function TaskList({
             className="min-w-0 flex-1 items-center gap-2 text-start"
             onClick={() => onOpen(task)}
           >
-            <span aria-hidden="true" className="grid shrink-0 place-items-center">
-              {RUNNING_KINDS.has(status.kind) ? (
-                <Spinner size="xs" tone="info" />
-              ) : (
-                <StatusDot tone={status.tone} />
-              )}
-            </span>
             <span className="task-row-text">
               <Text as="span" size="secondary" tone="primary" truncate>
                 {task.title}
               </Text>
-              <Text as="span" size="caption" tone="muted" truncate>
-                <MetaLine parts={parts} />
-              </Text>
+              <MetaLine items={parts} />
             </span>
+            {elapsed ? (
+              <Text as="span" size="caption" tone="secondary" className="shrink-0">
+                {elapsed}
+              </Text>
+            ) : null}
             <AssistantTaskBadge task={task} />
           </Button>
           {handlers ? (
@@ -263,13 +227,7 @@ export function TaskList({
     );
   };
   return (
-    <Surface
-      variant="card"
-      frame="card"
-      radius="card"
-      padding="sm"
-      className="grid min-w-0 content-start"
-    >
+    <div className="grid min-w-0 content-start">
       <ContinuousList
         items={items}
         itemKey={(item) => item.key}
@@ -283,13 +241,7 @@ export function TaskList({
             <>
               {section && section.group !== selectedFilter ? (
                 <div className="task-list-heading">
-                  <SectionLabel
-                    as="h3"
-                    count={
-                      filterCounts?.get(section.group) === section.count ? undefined : section.count
-                    }
-                    data-task-group={section.group}
-                  >
+                  <SectionLabel as="h3" count={section.count} data-task-group={section.group}>
                     {taskGroupLabel(section.group)}
                   </SectionLabel>
                 </div>
@@ -310,6 +262,6 @@ export function TaskList({
           );
         }}
       />
-    </Surface>
+    </div>
   );
 }

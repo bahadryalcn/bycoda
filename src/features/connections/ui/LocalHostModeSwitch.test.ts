@@ -53,7 +53,7 @@ it("is off while the Host follows the app", async () => {
   expect(toggle()?.getAttribute("aria-checked")).toBe("false");
   expect(document.body.textContent).toContain("Keep this computer reachable when bycoda is closed");
   // The explanation hides behind the info button; there is no inline paragraph.
-  expect(document.body.textContent).not.toContain("starts and stops with bycoda");
+  expect(document.body.textContent).not.toContain("starts and stops with the app");
 });
 
 it("is on while the login service keeps the Host running, and switching off asks for app mode", async () => {
@@ -91,7 +91,7 @@ it("shows the native failure compactly and keeps the previous mode", async () =>
   native.setMode.mockRejectedValue("A Host outside this desktop still owns the data directory.");
   await render();
   await act(async () => toggle()?.click());
-  expect(document.body.textContent).toContain("Could not change how this computer runs the host.");
+  expect(document.body.textContent).toContain("Could not change how bycoda runs on this computer.");
   await act(async () => button("Details")?.click());
   expect(document.body.textContent).toContain("still owns the data directory");
   expect(toggle()?.getAttribute("aria-checked")).toBe("true");
@@ -100,7 +100,7 @@ it("shows the native failure compactly and keeps the previous mode", async () =>
 it("reports the last error and a registration mismatch with the repair text", async () => {
   native.status = { ...base, mode: "app", lastError: "Task Scheduler refused the change." };
   await render();
-  expect(document.body.textContent).toContain("Could not change how this computer runs the host.");
+  expect(document.body.textContent).toContain("Could not change how bycoda runs on this computer.");
   await act(async () => button("Details")?.click());
   expect(document.body.textContent).toContain("Task Scheduler refused the change.");
   cleanup?.();
@@ -117,9 +117,9 @@ it("disables the switch when the installed Host cannot switch", async () => {
     '[aria-label="About keeping this computer reachable"]',
   );
   await act(async () => help!.click());
-  expect(document.body.textContent).toContain("starts and stops with bycoda");
+  expect(document.body.textContent).toContain("starts and stops with the app");
   expect(
-    document.body.textContent?.match(/Update this computer's Host to change this/g),
+    document.body.textContent?.match(/Update bycoda on this computer to change this/g),
   ).toHaveLength(1);
 });
 

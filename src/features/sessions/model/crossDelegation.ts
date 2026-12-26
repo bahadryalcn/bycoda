@@ -277,7 +277,7 @@ function advisorRows(
     profiles?.find((account) => account.id === id)?.duplicateOf ?? id;
   const accounts = [...new Set(named.map((choice) => canonical(choice.ref.providerAccountId)))];
   const labelWith = (model: string, account?: string, detail?: string) =>
-    [HARNESS_TITLE.claude, model, account, detail].filter(Boolean).join(" · ");
+    [HARNESS_TITLE.claude, model, account, detail].filter(Boolean).join(", ");
   // When no single chat account is active (e.g. Defaults for all accounts/providers),
   // list only the owner's real accounts rather than synthetic "Chat's account" rows.
   if (input.chatAccountKnown === false) {
@@ -379,7 +379,7 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
         model: model.id,
         ...(model.accountId ? { providerAccountId: model.accountId } : {}),
       } satisfies DelegateModelRef,
-      label: `${HARNESS_TITLE[harness]} · ${modelChoiceBaseName(model)}${model.accountLabel ? ` · ${model.accountLabel}` : ""}${model.accountId && input.signedOutAccounts?.has(`${harness}:${model.accountId}`) ? ` · ${input.signedOutLabel ?? "Not signed in"}` : ""}`,
+      label: `${HARNESS_TITLE[harness]}, ${modelChoiceBaseName(model)}${model.accountLabel ? `, ${model.accountLabel}` : ""}${model.accountId && input.signedOutAccounts?.has(`${harness}:${model.accountId}`) ? `, ${input.signedOutLabel ?? "Not signed in"}` : ""}`,
       modelLabel: modelChoiceBaseName(model),
       accountColor: model.accountColor,
       accountNumber: model.accountNumber,
@@ -399,7 +399,7 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
     value: refValue(ref),
     unavailable: true,
     label: input.unavailable(
-      `${HARNESS_TITLE[ref.harness]} · ${modelDisplayName(ref.model, ref.harness)}`,
+      `${HARNESS_TITLE[ref.harness]}, ${modelDisplayName(ref.model, ref.harness)}`,
     ),
   });
   const legacyRef = (key: string, accountId?: string): DelegateModelRef | undefined => {
@@ -446,7 +446,7 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
         t("Chat's account");
       return {
         value: refValue(ref),
-        label: `${HARNESS_TITLE[ref.harness]} · ${modelLabel} · ${accountLabel}`,
+        label: `${HARNESS_TITLE[ref.harness]}, ${modelLabel}, ${accountLabel}`,
         modelLabel,
         accountLabel,
         followsChat: true,
@@ -461,7 +461,7 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
       const detail = t("Choose an account");
       return {
         value: refValue(ref),
-        label: `${HARNESS_TITLE[ref.harness]} · ${name} · ${detail}`,
+        label: `${HARNESS_TITLE[ref.harness]}, ${name}, ${detail}`,
         modelLabel: name,
         detail,
         accountFix: fix,
@@ -471,7 +471,7 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
     if (input.source.accountsKnown?.(ref.harness) === false)
       return {
         value: refValue(ref),
-        label: `${HARNESS_TITLE[ref.harness]} · ${modelLabel} · ${input.savedAccountLabel ?? "Saved account"}`,
+        label: `${HARNESS_TITLE[ref.harness]}, ${modelLabel}, ${input.savedAccountLabel ?? "Saved account"}`,
         ...compact,
       };
     const accountId =
@@ -499,7 +499,7 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
     if (!account && accountId === DEFAULT_PROVIDER_ACCOUNT_ID && offered && input.accountChoices) {
       return {
         value: refValue(ref),
-        label: `${HARNESS_TITLE[ref.harness]} · ${offered.name}`,
+        label: `${HARNESS_TITLE[ref.harness]}, ${offered.name}`,
         modelLabel: subagentModelLabel(ref.harness, offered.name),
       };
     }
@@ -507,7 +507,7 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
       return subagent ? { ...unavailable(ref), ...compact, ...accountIdentity } : unavailable(ref);
     return {
       value: refValue(ref),
-      label: `${HARNESS_TITLE[ref.harness]} · ${option.label}${account?.accountLabel ? ` · ${account.accountLabel}` : ""}${ref.providerAccountId && input.signedOutAccounts?.has(`claude:${ref.providerAccountId}`) ? ` · ${input.signedOutLabel ?? "Not signed in"}` : ""}`,
+      label: `${HARNESS_TITLE[ref.harness]}, ${option.label}${account?.accountLabel ? `, ${account.accountLabel}` : ""}${ref.providerAccountId && input.signedOutAccounts?.has(`claude:${ref.providerAccountId}`) ? `, ${input.signedOutLabel ?? "Not signed in"}` : ""}`,
       ...accountIdentity,
       modelLabel: option.label,
       ...compact,
@@ -801,7 +801,7 @@ export function crossDelegationSummary(
 }
 
 /**
- * An option label without its leading "<Provider> · ", for collapsed chips and fields where the
+ * An option label without its leading "<Provider>, ", for collapsed chips and fields where the
  * provider icon already names it. Pickers keep the full label so same-named models stay apart.
  */
 export function delegationShortLabel(setting: ModelSetting, value: string, label: string): string {
@@ -813,10 +813,13 @@ export function delegationShortLabel(setting: ModelSetting, value: string, label
       isSubagentSetting(setting) ? undefined : option.detail,
     ]
       .filter(Boolean)
-      .join(" · ");
+      .join(", ");
   const harness = delegationOptionHarness(setting, value);
-  const prefix = harness ? `${HARNESS_TITLE[harness]} · ` : "";
-  return prefix && label.startsWith(prefix) ? label.slice(prefix.length) : label;
+  if (!harness) return label;
+  const prefix = [", ", " · "]
+    .map((separator) => HARNESS_TITLE[harness] + separator)
+    .find((value) => label.startsWith(value));
+  return prefix ? label.slice(prefix.length) : label;
 }
 
 /** The provider of a delegation option, for its icon; undefined for Off and other settings. */

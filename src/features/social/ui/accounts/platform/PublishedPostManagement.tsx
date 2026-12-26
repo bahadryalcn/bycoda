@@ -39,7 +39,7 @@ export function PublishedPostManagement({
     const title = truncateGraphemes(item.title, 80) || item.postId;
     if (!target) return title;
     const destination = /^u_/i.test(target) ? `u/${target.slice(2)}` : `r/${target}`;
-    return `${destination} · ${title}`;
+    return `${destination}, ${title}`;
   };
 
   const load = async (offset?: number) => {

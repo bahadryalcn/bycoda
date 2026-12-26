@@ -2,10 +2,11 @@ import { Avatar } from "../../../shared/ui/identity/Avatar";
 import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
 import { Bot } from "../../../shared/ui/icons";
 import type { DockAgent } from "../model/activityDock";
+import { modelMaker } from "../model/modelDisplayName";
 import type { HarnessId } from "../model/session";
 
 /**
- * Overlapping circular provider avatars for a session's subagents.
+ * Overlapping circular avatars for a session's subagents, each with its model's logo (`SubagentMarks`).
  * Active runs render first in full color; finished/inactive runs render in silent monochrome.
  */
 export function SubagentAvatarStack({
@@ -14,7 +15,7 @@ export function SubagentAvatarStack({
   maxVisible = 3,
   extraCount = 0,
 }: {
-  agents: readonly (Pick<DockAgent, "blockId" | "harness"> & {
+  agents: readonly (Pick<DockAgent, "blockId" | "harness" | "model"> & {
     status: DockAgent["status"] | undefined;
   })[];
   fallbackHarness?: HarnessId;
@@ -43,6 +44,7 @@ export function SubagentAvatarStack({
       {visible.map((agent, index) => {
         const active = agent.status === "running";
         const provider = agent.harness ?? fallbackHarness;
+        const logo = modelMaker(agent.model) ?? provider;
         return (
           <Avatar
             key={agent.blockId}
@@ -52,8 +54,8 @@ export function SubagentAvatarStack({
             data-subagent-provider={provider}
             className={index > 0 ? "-ms-1.5" : undefined}
           >
-            {provider ? (
-              <HarnessIcon harness={provider} size="avatar" />
+            {logo ? (
+              <HarnessIcon harness={logo} size="avatar" />
             ) : (
               <Bot aria-hidden className="icon-sm" />
             )}

@@ -884,13 +884,11 @@ it("retains stash action feedback across checkout switches and recovers after fa
       }),
   );
   vi.mocked(gitDiffIndex).mockResolvedValue(index({ files: [changedFile("keep.ts")] }));
+  vi.mocked(gitStashList).mockResolvedValue([
+    { sha: "a".repeat(40), index: 0, message: "WIP", timestamp: 0 },
+  ]);
   await renderPanel("/stash-feedback");
-  const openStashes = async () => {
-    const trigger = container.querySelector<HTMLButtonElement>('[data-section="stashes"]')!;
-    if (trigger.getAttribute("aria-expanded") !== "true") await act(async () => trigger.click());
-  };
-  await openStashes();
-  // While it runs, the action is named by its loading label inside the Stashes popover.
+  // While it runs, the action is named by its loading label in the Stashes heading.
   const action = () =>
     document.querySelector<HTMLButtonElement>(
       '[aria-label="Stash all changes"], [aria-label="Stashing…"]',
@@ -902,10 +900,8 @@ it("retains stash action feedback across checkout switches and recovers after fa
   expect(gitStash).toHaveBeenCalledTimes(1);
   expect(action().getAttribute("aria-busy")).toBe("true");
   await renderPanel("/other-checkout");
-  await openStashes();
   expect(action().getAttribute("aria-busy")).toBeNull();
   await renderPanel("/stash-feedback");
-  await openStashes();
   expect(action().getAttribute("aria-busy")).toBe("true");
   await act(async () => reject(new Error("index.lock exists")));
   expect(action().getAttribute("aria-busy")).toBeNull();
@@ -1082,7 +1078,7 @@ it("shows live detached HEAD instead of a stale worktree branch label", async ()
     ),
   );
   const header = container.querySelector("header")!;
-  expect(header.textContent).toContain("Detached HEAD · 1234567");
+  expect(header.textContent).toContain("Detached HEAD, 1234567");
   expect(header.textContent).not.toContain("old-branch");
   expect(header.textContent).not.toContain("This session");
   expect(await tooltipText(header.querySelector("button")!)).toContain("/repo-detached");

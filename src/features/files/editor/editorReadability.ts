@@ -310,7 +310,7 @@ function buildDecorations(
   for (const [pos, diagnostic] of diagnostics) {
     ranges.push(
       Decoration.widget({
-        widget: new DiagnosticLabel(diagnostic.messages.join(" · "), diagnostic.severity),
+        widget: new DiagnosticLabel(diagnostic.messages.join(", "), diagnostic.severity),
         side: 1,
       }).range(pos),
     );

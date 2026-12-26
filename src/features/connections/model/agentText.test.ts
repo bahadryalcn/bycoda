@@ -60,7 +60,7 @@ it("refuses an older Host, chat commands and a busy chat", () => {
   const capabilities = [AGENT_TEXT_CAPABILITY];
   expect(agentTextRefusal("Check", { capabilities, busy: false })).toBeUndefined();
   expect(agentTextRefusal("!dir", { capabilities, busy: false })).toBeUndefined();
-  expect(agentTextRefusal("Check", { capabilities: [], busy: false })).toContain("Update the Host");
+  expect(agentTextRefusal("Check", { capabilities: [], busy: false })).toContain("Update bycoda");
   expect(agentTextRefusal(" /Compact ", { capabilities, busy: false })).toContain("Chat commands");
   expect(agentTextRefusal("/clear", { capabilities, busy: false })).toContain("Chat commands");
   expect(agentTextRefusal("Check", { capabilities, busy: true })).toContain("busy");

@@ -7,6 +7,8 @@ import type { useWorkspaceNavigation } from "../../hooks/useWorkspaceNavigation"
 import type { useMovingWindowsState } from "../windows/useWindowTransferState";
 import type { useProjectState } from "../state/useProjectState";
 import type { WorkspaceSessionPaneProps } from "./WorkspaceMainArea";
+import { useProjectMoves } from "../../../features/connections/model/projectClones";
+import { ProjectCloneStrip } from "../../../features/connections/ui/ProjectCloneRow";
 
 type P = WorkspaceSessionPaneProps;
 
@@ -153,6 +155,8 @@ export function useSessionPaneProps({
   }, [tabs, movingWindows, windowTransferPending]);
   const sessionPaneProps = {
     windowMovingSessionIds,
+    projectMovingSessionIds: useProjectMoves(),
+    ProjectCloneStrip,
     workspaceSwitchingSessionId: workspaceNavigation.pending ? active?.id : undefined,
     recents: visibleRecents,
     hideProjectPicker: true,

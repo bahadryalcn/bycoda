@@ -191,7 +191,7 @@ describe("SessionImportDialog", () => {
     expect(text()).toContain("Missing folders (1)");
     expect(text()).not.toContain("Explain the schema");
     expect(text()).not.toContain("Run the nightly job");
-    expect(text()).toContain("2 folders · 2 conversations");
+    expect(text()).toContain("2 folders, 2 conversations");
     expect(text()).toContain("1 conversation in 1 folder will be imported");
 
     await act(async () =>

@@ -33,7 +33,7 @@ import {
   Play,
   RefreshCw,
   Settings,
-  Sparkles,
+  StickyNote,
 } from "../../../shared/ui/icons";
 import { OPEN_ONBOARDING_EVENT } from "../../onboarding/model/onboarding";
 import { openUsageGuide } from "../../onboarding/model/usageGuide";
@@ -498,7 +498,7 @@ export function UpdateRow({ onOpenWhatsNew }: { onOpenWhatsNew: (version: string
         <Button
           size="sm"
           className="shrink-0"
-          startIcon={<Sparkles strokeWidth={1.5} aria-hidden />}
+          startIcon={<StickyNote strokeWidth={1.5} aria-hidden />}
           onClick={() => onOpenWhatsNew(snapshot.currentVersion)}
           disabled={!versionKnown}
           disabledReason={

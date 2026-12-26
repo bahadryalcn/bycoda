@@ -496,7 +496,7 @@ function MarkdownLink({
           : onKeyDown
       }
     >
-      {machine ? `${machine} · ` : null}
+      {machine ? `${machine} ` : null}
       {file ? (
         <MarkdownLinkLabelContext.Provider value>
           <FileReferenceBody name={fileLeaf} isDir={fileIsDir} line={file.navigation?.line}>

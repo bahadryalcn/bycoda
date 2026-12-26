@@ -120,10 +120,8 @@ it("shows computer and folder path under every project and renders keyboard foot
     ),
   );
   const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')];
-  expect(options[1]?.textContent).toContain(
-    "Current · This computer · G:\\Projects\\my_projects\\bycoda",
-  );
-  expect(options[2]?.textContent).toContain("This computer · G:\\Projects\\my_projects\\bykit");
+  expect(options[1]?.textContent).toContain("Current, G:\\Projects\\my_projects\\bycoda");
+  expect(options[2]?.textContent).toContain("G:\\Projects\\my_projects\\bykit");
   expect(document.body.textContent).toContain("Navigate");
   expect(document.body.textContent).toContain("Select");
   expect(document.body.textContent).toContain("Close");

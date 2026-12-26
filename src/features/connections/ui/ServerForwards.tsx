@@ -170,7 +170,7 @@ export function ServerForwards({
               </div>
               <Text wrap="anywhere" as="p" size="inherit" tone="muted">
                 {rule.kind === "dynamic"
-                  ? `SOCKS5 · 127.0.0.1:${rule.localPort}`
+                  ? `SOCKS5 127.0.0.1:${rule.localPort}`
                   : `127.0.0.1:${rule.localPort} → ${rule.targetHost}:${rule.targetPort}`}
               </Text>
               {status?.error ? (

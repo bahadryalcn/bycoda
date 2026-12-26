@@ -16,6 +16,7 @@ pub(crate) fn is_session_link(value: &str) -> bool {
     value.len() <= 4096
         && !value.chars().any(char::is_control)
         && (value.starts_with("bycoda://session/v1/")
+            || value.starts_with("bycoda://connect/v1/")
             || value.starts_with("https://link.bycoda.codes/session/v1/"))
 }
 
@@ -143,6 +144,7 @@ mod tests {
         assert!(is_session_link(
             "https://link.bycoda.codes/session/v1/host/env/session"
         ));
+        assert!(is_session_link("bycoda://connect/v1/eyJ2IjoxfQ"));
         for invalid in [
             "bycoda://settings/mcp/byshoot?command=anything",
             "bycoda://settings/mcp/byshoot/install",

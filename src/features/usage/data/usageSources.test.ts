@@ -72,8 +72,8 @@ describe("usage across machines", () => {
       ["claude", "office/default"],
       ["codex", "office/work"],
     ]);
-    expect(office.accounts[0].account.label).toBe("Office · Default account");
-    expect(office.accounts[1].account.label).toBe("Office · Work");
+    expect(office.accounts[0].account.label).toBe("Office, Default account");
+    expect(office.accounts[1].account.label).toBe("Office, Work");
     expect(office.accounts[0].rows).toEqual([row]);
   });
 });

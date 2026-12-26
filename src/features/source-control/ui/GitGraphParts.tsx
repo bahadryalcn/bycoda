@@ -36,10 +36,17 @@ export function refTitle(ref: GraphRefChip): string {
   return ref.current ? `${title} ${t("(current)")}` : title;
 }
 
-/** The lane drawing of one row. Neighbouring rows rely on its overflow. */
-export function GraphLane({ row }: { row: HistoryItemViewModel }) {
+/** The lane drawing of one row. Neighbouring rows rely on its overflow. `hollow` marks a commit that is not pushed. */
+export function GraphLane({
+  row,
+  hollow = false,
+}: {
+  row: HistoryItemViewModel;
+  hollow?: boolean;
+}) {
   useLocale();
   const graph = historyItemGraph(row);
+  const dot = graph.circles[0];
   return (
     <svg
       aria-hidden
@@ -58,16 +65,27 @@ export function GraphLane({ row }: { row: HistoryItemViewModel }) {
           strokeLinecap="round"
         />
       ))}
-      {graph.circles.map((circle, circleIndex) => (
+      {hollow && dot ? (
         <circle
-          key={circleIndex}
-          cx={circle.cx}
-          cy={circle.cy}
-          r={circle.r}
-          fill={circle.fill ?? "none"}
-          strokeWidth={circle.strokeWidth}
+          cx={dot.cx}
+          cy={dot.cy}
+          r={graph.kind === "HEAD" ? 5 : 4}
+          strokeWidth={2}
+          data-hollow=""
+          style={{ "--git-lane": graph.circleColor } as React.CSSProperties}
         />
-      ))}
+      ) : (
+        graph.circles.map((circle, circleIndex) => (
+          <circle
+            key={circleIndex}
+            cx={circle.cx}
+            cy={circle.cy}
+            r={circle.r}
+            fill={circle.fill ?? "none"}
+            strokeWidth={circle.strokeWidth}
+          />
+        ))
+      )}
     </svg>
   );
 }

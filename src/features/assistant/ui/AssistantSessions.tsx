@@ -92,7 +92,7 @@ export function AssistantSessions({
             <Text weight="medium" leading="inherit" truncate className={sessionStyles.groupTitle}>
               {job.title}
             </Text>
-            <Badge size="sm">{assistantJobProjectIds(job).map(projectName).join(" · ")}</Badge>
+            <Badge size="sm">{assistantJobProjectIds(job).map(projectName).join(", ")}</Badge>
           </div>
           {ids.map((id) => (
             <ManagedSessionRow
@@ -128,7 +128,7 @@ export function AssistantSessions({
 }
 
 /**
- * One job session in fixed columns: name and provider, job · project, last activity, context meter with its
+ * One job session in fixed columns: name and provider, job, project, last activity, context meter with its
  * reason, status and the open action. Unknown usage shows an empty track and its text, never "Context ready".
  */
 function ManagedSessionRow({
@@ -155,7 +155,7 @@ function ManagedSessionRow({
   const current = error ? null : record;
   const project = current
     ? projectName(current.projectId)
-    : assistantJobProjectIds(job).map(projectName).join(" · ");
+    : assistantJobProjectIds(job).map(projectName).join(", ");
   const usage = current?.session.context;
   const used = usage && Number.isFinite(usage.used) && usage.used >= 0 ? usage.used : undefined;
   const window =
@@ -297,7 +297,7 @@ function ManagedSessionRow({
               <Text size="caption" tone="secondary" className={sessionStyles.muted}>
                 {used === undefined
                   ? t("Context usage unavailable")
-                  : t("{p0} tokens · Context window unknown", { p0: formatTokens(used) })}
+                  : t("{p0} tokens. Context window unknown.", { p0: formatTokens(used) })}
               </Text>
             )}
             {percent !== null && current && (

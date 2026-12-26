@@ -16,9 +16,75 @@ export function recordHostConnection(status: string, previous?: string): void {
 
 const CODE = /^[A-Za-z0-9_.:-]{1,48}$/;
 const HOST_REFUSAL_CODE =
-  /^Host rejected request: \[(HOST_STOPPING|HOST_RPC_DEADLINE|HOST_DB_CLOSING|REQUEST_CANCELLED|RPC_WS_RETRYABLE|PROVIDER_BINARY_UNAVAILABLE|TOO_MANY_PATHS)\] /u;
+  /^Host rejected request: \[(HOST_STOPPING|HOST_RPC_DEADLINE|HOST_DB_CLOSING|REQUEST_CANCELLED|RPC_WS_RETRYABLE|PROVIDER_BINARY_UNAVAILABLE|TOO_MANY_PATHS|COMMAND_INVALID|COMMAND_BUSY|PROJECT_FOLDER_MISSING|GIT_START_TIMEOUT|CHECKPOINT_RECORDING|CHECKPOINT_FAILED|VOICE_TOOL_UNKNOWN|VOICE_TOOL_INVALID_PARAMS|DESKTOP_RELAY_TIMEOUT|DESKTOP_RELAY_BUSY|EPIC_MISSING|INTENT_REFUSED|RESULT_TOO_LARGE)\] /u;
+const HOST_ERRNO_CODE =
+  /^(ENOENT|EACCES|EPERM|ENOTDIR|EISDIR|EEXIST|EBUSY|ETIMEDOUT|ENOSPC|EMFILE|ENAMETOOLONG|ECONNREFUSED|ECONNRESET|EPIPE|EAGAIN)(?::|\b)/u;
 const LEGACY_MISSING_PROVIDER =
   /^Host rejected request: [a-z]+ is not installed on this host or is missing from its PATH\. Install its native CLI or standard npm package\.$/u;
+
+const FIXED_HOST_REFUSALS: readonly [RegExp, string][] = [
+  [/^This file no longer exists on this computer\.$/u, "FILE_GONE"],
+  [/^Attachment file is missing on this machine\.$/u, "ATTACHMENT_MISSING"],
+  [/^Invalid attachment ID$/u, "ATTACHMENT_INVALID_ID"],
+  [/^Session not found on this machine$/u, "SESSION_NOT_FOUND"],
+  [
+    /^Session (?:belongs to another|does not belong to this) project\.?$/u,
+    "SESSION_PROJECT_MISMATCH",
+  ],
+  [/^Session was deleted; start a new conversation\.$/u, "SESSION_DELETED"],
+  [/^Session read owner changed; retry$/u, "SESSION_SOURCE_CHANGED"],
+  [/^Session metadata changed; retry authentication\.$/u, "SESSION_AUTHORITY_UNAVAILABLE"],
+  [
+    /^Session grant scope changed; reconnect this session explicitly\.$/u,
+    "SESSION_AUTHORITY_STALE",
+  ],
+  [
+    /^(?:Invalid (?:session title|archive value|pin value|unread value)|No session changes supplied|Unsupported client-editable session metadata\.)$/u,
+    "SESSION_UPDATE_INVALID",
+  ],
+  [/^Transcript changed; reload history$/u, "TRANSCRIPT_CHANGED"],
+  [/^Transcript block no longer exists$/u, "TRANSCRIPT_BLOCK_MISSING"],
+  [/^Unsupported host method$/u, "UNSUPPORTED_METHOD"],
+  [/^Too many paths$/u, "TOO_MANY_PATHS"],
+  [/^Command timed out before launch\.?$/u, "GIT_START_TIMEOUT"],
+  [/^Command timed out(?::|\b)/u, "HOST_COMMAND_TIMEOUT"],
+  [/^Not a git repository$/u, "NOT_A_GIT_REPOSITORY"],
+  [
+    /^Path is outside (?:this machine[’']s projects|the workspace|the checkout)$/u,
+    "PATH_OUTSIDE_WORKSPACE",
+  ],
+  [/^Choose an absolute directory path(?: on the host)?$/u, "INVALID_PROJECT_PATH"],
+  [/^Project folder not found on this machine:/u, "PROJECT_FOLDER_MISSING"],
+  [/^Project path is not a directory$/u, "PROJECT_NOT_DIRECTORY"],
+  [/^Not a file$/u, "NOT_A_FILE"],
+  [/^File is too large to (?:preview|edit|save)\b/u, "FILE_TOO_LARGE"],
+  [/^Request cancell?ed\.?$/u, "REQUEST_CANCELLED"],
+  [/^Host read (?:could not be completed|failed)\.?$/u, "HOST_READ_FAILED"],
+  [/^The Host operation could not be confirmed\./u, "HOST_OUTCOME_UNKNOWN"],
+  [
+    /^Host (?:read capacity is busy|pending (?:read request|control queue) limit reached)\b/u,
+    "HOST_OVERLOADED",
+  ],
+  [/^Host process worker is closing$/u, "HOST_STOPPING"],
+  [/^Host is stopping\.?$/u, "HOST_STOPPING"],
+  [/^Host database is (?:closing|closed)\.?$/u, "HOST_DB_CLOSING"],
+  [/\s\[(CHECKPOINT_RECORDING|CHECKPOINT_FAILED)\]\s*$/u, "$1"],
+];
+
+function hostRefusalCode(error: string): string | undefined {
+  const bracketed = HOST_REFUSAL_CODE.exec(error)?.[1];
+  if (bracketed) return bracketed;
+  if (LEGACY_MISSING_PROVIDER.test(error)) return "PROVIDER_BINARY_UNAVAILABLE";
+  if (!error.startsWith("Host rejected request: ")) return undefined;
+  const body = error.slice("Host rejected request: ".length);
+  const errno = HOST_ERRNO_CODE.exec(body)?.[1];
+  if (errno) return errno;
+  for (const [pattern, mapped] of FIXED_HOST_REFUSALS) {
+    const match = pattern.exec(body);
+    if (match) return mapped === "$1" ? match[1] : mapped;
+  }
+  return undefined;
+}
 
 /** A short machine-readable reason: an error code, else its class name, never its message. */
 export function rpcErrorCode(error: unknown): string {
@@ -38,21 +104,12 @@ export function rpcErrorCode(error: unknown): string {
       "Machine is unreachable. bycoda Host on this computer is not answering; it may still be starting or it is stopped."
     )
       return "LOCAL_HOST_REFUSED";
-    if (error === "Host rejected request: This file no longer exists on this computer.")
-      return "FILE_GONE";
-    if (error === "Host rejected request: Attachment file is missing on this machine.")
-      return "ATTACHMENT_MISSING";
-    if (error === "Host rejected request: Invalid attachment ID") return "ATTACHMENT_INVALID_ID";
-    if (error === "Host rejected request: Session not found on this machine")
-      return "SESSION_NOT_FOUND";
-    if (error === "Host rejected request: Session belongs to another project.")
-      return "SESSION_PROJECT_MISMATCH";
-    if (error === "Host rejected request: Unsupported host method") return "UNSUPPORTED_METHOD";
-    if (error === "Host rejected request: Too many paths" || error === "Too many paths")
-      return "TOO_MANY_PATHS";
+    if (error === "Too many paths") return "TOO_MANY_PATHS";
     if (error === "Too many concurrent remote reads") return "TOO_MANY_CONCURRENT_REMOTE_READS";
     if (error === "Shared remote read timed out") return "SHARED_REMOTE_READ_TIMEOUT";
     if (error === "Shared remote read ended") return "SHARED_REMOTE_READ_ENDED";
+    if (error === "Invalid host response") return "INVALID_HOST_RESPONSE";
+    if (/^Host did not answer .+ within \d+ s\.?$/u.test(error)) return "HOST_TIMEOUT";
     if (error === "Machine connection is disabled." || error === "Machine connection is disabled")
       return "RPC_WS_DISABLED";
     // The native WebSocket route wraps the same tunnel refusal as HTTP.
@@ -76,7 +133,6 @@ export function rpcErrorCode(error: unknown): string {
     if (/^SSH connection failed\b/u.test(error)) return "SSH_FAILED";
     if (/^SSH timed out\b/u.test(error)) return "SSH_TIMEOUT";
     if (/^Host is not running on the machine\b/u.test(error)) return "HOST_NOT_RUNNING";
-    if (LEGACY_MISSING_PROVIDER.test(error)) return "PROVIDER_BINARY_UNAVAILABLE";
     const httpStatus = /^Host returned HTTP (\d{3})$/u.exec(error);
     if (httpStatus?.[1]) return `HTTP_${httpStatus[1]}`;
     const authProofCode =
@@ -96,7 +152,7 @@ export function rpcErrorCode(error: unknown): string {
       /^(RPC_WS_(?:DETACHED|DEADLINE|OVERLOAD|CANCELLED|INTERRUPTED|BLOCKED|SCHEMA|UNAVAILABLE|IDENTITY|UNSUPPORTED|DISABLED|SUBSCRIPTION|RESULT|RESOURCE_RETIRED|COMMAND_ID|ROUTE|TLS|BULK|BULK_GRANT|VALIDATION|DUPLICATE_ID|REMOTE|CONSUMER|ADMISSION)):/u.exec(
         error,
       );
-    return nativeCode?.[1] ?? HOST_REFUSAL_CODE.exec(error)?.[1] ?? "string";
+    return nativeCode?.[1] ?? hostRefusalCode(error) ?? "string";
   }
   if (typeof error === "object" && error !== null) {
     const { code, name } = error as { code?: unknown; name?: unknown };

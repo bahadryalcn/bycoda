@@ -647,7 +647,7 @@ function bykitReadinessView(
     const sourceLabel = bykitSourceLabel(status.source);
     const readyDescription =
       status.missingTools.length > 0
-        ? t("{p1} profile ({p2}) · covers missing {p3}", {
+        ? t("{p1} profile ({p2}), covers missing {p3}", {
             p1: platformLabel,
             p2: sourceLabel,
             p3: status.missingTools.join(", "),
@@ -693,7 +693,7 @@ function bykitReadinessView(
     return {
       badge: (
         <StatusBadge status="done">
-          {status.version ? t("Ready · v{p1}", { p1: status.version }) : t("Ready")}
+          {status.version ? t("Ready v{p1}", { p1: status.version }) : t("Ready")}
         </StatusBadge>
       ),
       description: readyDescription,
@@ -885,7 +885,7 @@ export function BykitSettingsPage() {
     <Group
       title={t("Agent behavior")}
       layout="full"
-      scope={t("{p0} · {p1}", {
+      scope={t("{p0}, {p1}", {
         p0: t("All projects"),
         p1: t("Changes save automatically"),
       })}

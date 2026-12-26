@@ -149,7 +149,9 @@ describe("model defaults scope inheritance", () => {
     });
     await render("work");
     await vi.waitFor(() => expect(container.textContent).toContain("RPC_AUTHORIZATION"));
-    expect(container.textContent).not.toContain("Automatic models are not available on this Host.");
+    expect(container.textContent).not.toContain(
+      "Automatic models are not available on this computer.",
+    );
     expect(container.textContent?.match(/RPC_AUTHORIZATION/g)).toHaveLength(1);
     expect(
       [...container.querySelectorAll("button")].filter((node) => node.textContent === "Retry"),
@@ -161,7 +163,9 @@ describe("model defaults scope inheritance", () => {
     vi.mocked(machineCapabilities).mockRejectedValue(new Error("synthetic probe failure"));
     await render("work");
     await vi.waitFor(() => expect(container.textContent).toContain("synthetic probe failure"));
-    expect(container.textContent).not.toContain("Automatic models are not available on this Host.");
+    expect(container.textContent).not.toContain(
+      "Automatic models are not available on this computer.",
+    );
     expect(container.querySelector('[data-testid="model-order"]')).toBeNull();
   });
 
@@ -186,9 +190,7 @@ describe("model defaults scope inheritance", () => {
     });
     await render("work");
     await vi.waitFor(() =>
-      expect(container.textContent).toContain(
-        "This computer's connection to its Host was revoked.",
-      ),
+      expect(container.textContent).toContain("This computer’s access to bycoda was revoked."),
     );
     expect(container.textContent).not.toContain("RPC_AUTHORIZATION");
     expect(invoke).not.toHaveBeenCalledWith("local_host_reconnect", expect.anything());
@@ -886,7 +888,7 @@ describe("model defaults scope inheritance", () => {
       const status = container.querySelector('[data-setting-id="models-order"] [role="status"]');
       expect(status?.getAttribute("aria-label") ?? status?.textContent).toContain("Loading");
     });
-    expect(container.textContent).not.toContain("unavailable on this Host");
+    expect(container.textContent).not.toContain("unavailable on this computer");
     await act(async () => finish(["models.routing.v1"]));
   });
 
@@ -960,7 +962,7 @@ describe("model defaults scope inheritance", () => {
       window.dispatchEvent(new Event("bycoda:remote-machines"));
     });
     await vi.waitFor(() =>
-      expect(container.textContent).toContain("This machine is no longer available."),
+      expect(container.textContent).toContain("This computer is no longer available."),
     );
     expect(container.querySelector('[data-testid="model-order"]')).toBeNull();
     await act(async () =>

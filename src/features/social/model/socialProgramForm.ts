@@ -99,7 +99,7 @@ export function summarizeProgramSuggestion(
       .join(", ");
   const mediaSummary = (media: CampaignVariant["media"]) =>
     media.length
-      ? media.map((item) => `${item.kind}: ${item.url || t("Uploaded media")}`).join(" · ")
+      ? media.map((item) => `${item.kind}: ${item.url || t("Uploaded media")}`).join(", ")
       : t("No media");
   switch (key) {
     case "name":
@@ -137,14 +137,14 @@ export function summarizeProgramSuggestion(
         .join("\n");
     case "textAgent":
       return value.textAgent
-        ? `${value.textAgent.provider} · ${value.textAgent.model || t("Use project defaults")}`
+        ? `${value.textAgent.provider}, ${value.textAgent.model || t("Use project defaults")}`
         : t("Use project defaults");
     case "image":
-      return `${value.image.mode === "none" ? t("No media") : value.image.mode === "generate" ? t("Generate image") : t("Existing media")} · ${value.image.aspectRatio}\n${value.image.mode === "generate" ? `${value.image.provider} · ${value.image.model || t("Use project defaults")}` : mediaSummary(value.image.media)}`;
+      return `${value.image.mode === "none" ? t("No media") : value.image.mode === "generate" ? t("Generate image") : t("Existing media")}, ${value.image.aspectRatio}\n${value.image.mode === "generate" ? `${value.image.provider}, ${value.image.model || t("Use project defaults")}` : mediaSummary(value.image.media)}`;
     case "schedule":
-      return `${scheduleDate(value.schedule.startsAt)} · ${value.schedule.timeZone}\n${t("Days")}: ${value.schedule.days.map((day) => dateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(Date.UTC(2024, 0, day))).join(", ")}\n${value.schedule.mode === "times" ? value.schedule.times.join(", ") : value.schedule.mode === "frequency" ? `${value.schedule.frequency} / ${value.schedule.period === "day" ? t("Day") : t("Week")}` : `${value.schedule.minIntervalMinutes}–${value.schedule.maxIntervalMinutes} ${t("Minutes")}`} · ${value.schedule.startTime}–${value.schedule.endTime}${value.schedule.endsAt ? `\n${t("End date")}: ${scheduleDate(value.schedule.endsAt)}` : ""}`;
+      return `${scheduleDate(value.schedule.startsAt)}, ${value.schedule.timeZone}\n${t("Days")}: ${value.schedule.days.map((day) => dateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(Date.UTC(2024, 0, day))).join(", ")}\n${value.schedule.mode === "times" ? value.schedule.times.join(", ") : value.schedule.mode === "frequency" ? `${value.schedule.frequency} / ${value.schedule.period === "day" ? t("Day") : t("Week")}` : `${value.schedule.minIntervalMinutes}–${value.schedule.maxIntervalMinutes} ${t("Minutes")}`}, ${value.schedule.startTime}–${value.schedule.endTime}${value.schedule.endsAt ? `\n${t("End date")}: ${scheduleDate(value.schedule.endsAt)}` : ""}`;
     case "limits":
-      return `${t("Daily posts")}: ${value.limits.dailyPosts} · ${t("Daily generations")}: ${value.limits.dailyGenerations}\n${t("Total generations")}: ${value.limits.totalGenerations} · ${t("Image generations")}: ${value.limits.maxImageGenerations}`;
+      return `${t("Daily posts")}: ${value.limits.dailyPosts}, ${t("Daily generations")}: ${value.limits.dailyGenerations}\n${t("Total generations")}: ${value.limits.totalGenerations}, ${t("Image generations")}: ${value.limits.maxImageGenerations}`;
     case "totalPosts":
       return value.totalPosts === null ? t("Unlimited") : String(value.totalPosts);
     case "strategy":
@@ -158,7 +158,7 @@ export function summarizeProgramSuggestion(
         .map((id) => snapshot.campaigns.find((campaign) => campaign.id === id)?.name ?? id)
         .join(", ");
     case "approval":
-      return `${value.approval.mode === "approved" ? t("Approved") : value.approval.mode === "semi" ? t("Semi-approved: first sample and plan") : t("Automatic")} · ${value.approval.steps.map(programStepLabel).join(", ")}`;
+      return `${value.approval.mode === "approved" ? t("Approved") : value.approval.mode === "semi" ? t("Semi-approved: first sample and plan") : t("Automatic")}, ${value.approval.steps.map(programStepLabel).join(", ")}`;
     case "mediaOverrides":
       return Object.entries(value.mediaOverrides ?? {})
         .map(([id, media]) => `${accountNames([id])}: ${mediaSummary(media)}`)

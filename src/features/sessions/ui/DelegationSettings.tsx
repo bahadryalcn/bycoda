@@ -87,12 +87,12 @@ export function delegationPickerOption(
     const account =
       option.accountLabel ||
       (accountId === DEFAULT_PROVIDER_ACCOUNT_ID ? t("Default account") : t("Account"));
-    const identity = `${option.accountNumber} · ${account}`;
+    const identity = `${option.accountNumber}, ${account}`;
     return {
       value: option.value,
-      label: `${name} · ${identity}`,
+      label: `${name}, ${identity}`,
       menuLabel: name,
-      group: `${provider} · ${identity}`,
+      group: `${provider}, ${identity}`,
       icon: providerIcon(harness),
       meta: <ModelAccountNumber account={option} />,
       description: limit ?? (option.disabled ? t("Loading accounts…") : option.detail),
@@ -166,10 +166,12 @@ function delegationSelectChoice(
       group,
     };
   }
-  const parts = option.label.split(" · ");
-  const model = ref && parts.length > 1 ? parts[1] : undefined;
-  const detail = "detail" in option ? (option as DelegationOption).detail : undefined;
-  const suffixParts = parts.slice(2).filter((part) => !detail || part !== detail);
+  const choice = option as DelegationOption;
+  const parts = choice.label.split(" · ");
+  const model = ref ? (choice.modelLabel ?? parts[1]) : undefined;
+  const suffixParts = choice.accountLabel
+    ? [choice.accountLabel]
+    : parts.slice(2).filter((part) => part !== choice.detail);
   // The same model offered by several accounts needs the account in its name, or a summary of
   // the selection ("Haiku 5.5, Fable 5.2, Haiku 5.5") cannot tell the copies apart.
   // Status details like "Not signed in" stay in the row description, never repeated in the title.
@@ -179,13 +181,12 @@ function delegationSelectChoice(
     suffixParts.length > 0 &&
     setting.options.filter(
       (item) =>
-        decodeAdvisor(item.value)?.harness === ref.harness && item.label.split(" · ")[1] === model,
+        decodeAdvisor(item.value)?.harness === ref.harness &&
+        ((item as DelegationOption).modelLabel ?? item.label.split(" · ")[1]) === model,
     ).length > 1;
   return {
-    label: model ? (shared ? [model, ...suffixParts].join(" · ") : model) : t(option.label),
-    meta: ref
-      ? [HARNESS_TITLE[ref.harness], ...(shared ? [] : suffixParts)].join(" · ")
-      : undefined,
+    label: model ? (shared ? [model, ...suffixParts].join(", ") : model) : t(option.label),
+    meta: ref ? [HARNESS_TITLE[ref.harness], ...(shared ? [] : suffixParts)].join(", ") : undefined,
     group,
   };
 }

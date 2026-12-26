@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import {
   actionContentAttributes,
   actionContentScopeAttributes,
@@ -242,16 +243,16 @@ export function AttachmentChip({
     ) : (
       <AttachmentIdentity attachment={attachment} />
     );
-  const label = token ? tokenLabel(token) : null;
+  const label = token ? tokenLabel(token).replace(/\u00a0·\u00a0/g, ",\u00a0") : null;
   const imageDetails = (label ? [label, attachment.name] : [attachment.name, size])
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 
   const typeText = presentation.typeExtension ?? attachmentTypeLabel(t, presentation.kind);
   // The app tooltip carries what a native `title` would: the full path (or name), type and size.
   const fileTooltip = {
     label: attachment.path ?? attachment.name,
-    details: [[typeText, size].filter(Boolean).join(" · ")],
+    details: [[typeText, size].filter(Boolean).join(", ")],
   };
   const fileBody = (
     <span className={styles.fileBody}>
@@ -281,7 +282,7 @@ export function AttachmentChip({
         ) : (
           <>
             {typeText}
-            {size ? ` · ${size}` : ""}
+            {size ? `, ${size}` : ""}
           </>
         )}
       </Text>
@@ -571,7 +572,7 @@ function UserAttachmentFileList({
       {...surfaceAttributes({ frame: "card", edge: "all", radius: "card" }, styles.fileList)}
     >
       <Text as="div" size="caption" tone="secondary" className="px-2 py-1">
-        {[t("{p0} files", { p0: items.length }), size].filter(Boolean).join(" · ")}
+        <MetaLine items={[t("{p0} files", { p0: items.length }), size]} />
       </Text>
       {visible.map(({ file, token }) => (
         <AttachmentChip key={file.id} attachment={file} token={token} fileRow />

@@ -43,7 +43,7 @@ export function VerificationSummary({ verification }: { verification: TaskVerifi
           <Text size="inherit" tone={review.verdict === "pass" ? "success" : "danger"}>
             {review.verdict === "pass" ? t("passed") : t("failed")}
           </Text>
-          {review.note ? ` · ${review.note}` : null}
+          {review.note ? `, ${review.note}` : null}
         </p>
       ) : null}
     </Text>

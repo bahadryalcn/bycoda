@@ -230,7 +230,7 @@ describe("publishing", () => {
     render();
     await click("Publish");
     await expectTechnicalDetails(
-      "X · Studio: The post could not be published.",
+      "X, Studio: The post could not be published.",
       "This text is too long.",
     );
     expect(actions()).toEqual(["campaigns.create", "campaigns.preview"]);
@@ -251,7 +251,7 @@ describe("publishing", () => {
     });
     render();
     await click("Publish");
-    expect(body()).toContain("X · Studio: Connection needed");
+    expect(body()).toContain("X, Studio: Connection needed");
     expect(actions()).not.toContain("campaigns.approveReviewed");
   });
 
@@ -262,10 +262,10 @@ describe("publishing", () => {
     });
     render();
     await click("Publish");
-    expect(body()).toContain("X · Studio: The post could not be published.");
+    expect(body()).toContain("X, Studio: The post could not be published.");
     handlers["campaigns.preview"] = () => okPreview;
     await click("Publish");
-    expect(body()).not.toContain("X · Studio: The post could not be published.");
+    expect(body()).not.toContain("X, Studio: The post could not be published.");
     expect(onDone).toHaveBeenCalledWith("published");
   });
 
@@ -302,7 +302,9 @@ describe("publishing", () => {
     };
     render();
     await click("Publish");
-    expect(body()).toContain("The app and this computer's Host need to be updated together.");
+    expect(body()).toContain(
+      "The app and the bycoda background service on this computer need to be updated together.",
+    );
     expect(onSaved).toHaveBeenCalledWith({ campaignId: "c1", revision: 2, projectIds: ["p1"] });
     expect(onDone).not.toHaveBeenCalled();
     expect(actions()).not.toContain("campaigns.schedule");
@@ -361,7 +363,7 @@ describe("closed gates", () => {
     });
     expect(button("Publish")?.disabled).toBe(true);
     expect(reasonOf("Publish")).toBe(
-      "X · Studio: Content for this account can be at most 3 characters.",
+      "X, Studio: Content for this account can be at most 3 characters.",
     );
   });
 

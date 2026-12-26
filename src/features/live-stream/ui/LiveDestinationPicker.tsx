@@ -34,7 +34,7 @@ export function LiveDestinationPicker({
       <Checkbox
         key={entry.accountId}
         size="body"
-        label={t("{p0} · {p1}", { p0: platformNames[entry.platform], p1: entry.label })}
+        label={`${platformNames[entry.platform]}, ${entry.label}`}
         checked={selected.includes(entry.accountId)}
         disabled={disabled || (atLimit && !selected.includes(entry.accountId))}
         aria-describedby={atLimit ? limitId : undefined}

@@ -958,8 +958,8 @@ describe("Skills on connected machines", () => {
   async function machinesTab(name: string) {
     await click(name);
     await act(async () => {});
-    await click("Machines");
-    return container.querySelector<HTMLElement>('[aria-label="Machines"]')!;
+    await click("Computers");
+    return container.querySelector<HTMLElement>('[aria-label="Computers"]')!;
   }
 
   it("merges machines into one list with presence marks while the open project is local", async () => {
@@ -1208,11 +1208,11 @@ it("filters the list with status chips and the group filter, no search needed", 
       container.querySelectorAll<HTMLElement>("[data-skill-list] [data-action-primary]"),
     ).map((item) => item.textContent);
   expect(names()).toEqual(["Project guide", "Personal guide", "Other guide"]);
-  await click("Off");
+  await click("Off, 1");
   expect(names()).toEqual(["Project guide"]);
-  await click("Enabled");
+  await click("Enabled, 2");
   expect(names()).toEqual(["Personal guide", "Other guide"]);
-  await click("All");
+  await click("All, 3");
   await chooseFromMenu("All groups", "Writing");
   expect(names()).toEqual(["Personal guide"]);
   await chooseFromMenu("Writing", "Ungrouped");

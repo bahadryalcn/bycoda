@@ -276,10 +276,10 @@ it("retries a busy machine in the toolbar instead of showing an error", async ()
       ),
     );
     expect(container.querySelector("[data-remote-data-state]")?.tagName).toBe("SPAN");
-    expect(document.body.textContent).not.toContain("The machine is busy. Retrying…");
+    expect(document.body.textContent).not.toContain("The computer is busy. Retrying…");
     expect(document.body.textContent).not.toContain("Couldn’t refresh");
     await act(async () => vi.advanceTimersByTime(2_000));
-    expect(document.body.textContent).toContain("The machine is busy. Retrying…");
+    expect(document.body.textContent).toContain("The computer is busy. Retrying…");
     expect(onRefresh).toHaveBeenCalledOnce();
   } finally {
     vi.useRealTimers();

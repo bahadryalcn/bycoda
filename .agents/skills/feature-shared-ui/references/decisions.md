@@ -17,6 +17,16 @@ Recorded decision: provider logos are drawn at four role sizes (`avatar` 14, `ro
 
 Rule text: `docs/reference/DESIGN.md`, "Give content and state distinct identities".
 
+## Subagent logo follows the model
+
+Owner decision, 2026-12-26, source: owner chat, on a run of Claude Opus through Antigravity:
+
+> bu şekilde subagent opus yazıyor gemini ikon gözüküyor nedne? bunu düzeltelim
+
+Recorded decision: a subagent's logo is its model maker's (`modelMaker`). A provider that logo does not stand for is spelled out beside the model (`otherProviderLabel`), and its account number never stands on the maker's logo. A maker without a logo of its own, such as Google, keeps the provider's.
+
+Rule text: `docs/reference/DESIGN.md`, "Give content and state distinct identities".
+
 ## Crisp typography, 1.5 icon stroke, and grayscale rendering
 
 Owner decision, 2026-12-11, source: owner chat:

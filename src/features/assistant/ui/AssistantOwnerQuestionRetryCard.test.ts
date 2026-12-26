@@ -67,7 +67,7 @@ it("reports a failed retry distinctly while keeping the unanswered presentation 
 
   expect(request).toHaveBeenCalledTimes(1);
   expect(container.textContent).toContain(
-    "Could not be confirmed after retry. Check the Host connection.",
+    "Could not be confirmed after retry. Check the connection to bycoda.",
   );
   expect(container.textContent).not.toContain("Saving this question could not be confirmed");
   expect(container.textContent).toContain("Which result?");

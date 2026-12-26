@@ -65,7 +65,8 @@ export type SessionListRow =
       key: string;
       entry:
         | Extract<SessionListEntry, { kind: "pinned" | "reminders" | "settled" }>
-        | { kind: "working"; collapsed: boolean; sessions: SessionSummary[] };
+        | { kind: "working"; collapsed: boolean; sessions: SessionSummary[] }
+        | { kind: "state"; collapsed: boolean; sessions: SessionSummary[] };
     }
   | {
       kind: "session";
@@ -84,6 +85,8 @@ export type SessionListVirtualProps = {
   "data-index"?: number;
   /** Draws the hairline above this row: it ends the Pinned block or opens the Settled shelf. */
   "data-section-break"?: "";
+  /** Collapse key of the All sessions section this row heads. */
+  "data-global-section"?: string;
   onFocusCapture?: () => void;
   onBlurCapture?: (event: FocusEvent<HTMLLIElement>) => void;
 };
@@ -279,12 +282,15 @@ export function SessionListWindow<Row extends SessionListRow | { kind: "heading"
   activeKey,
   activeRowKey,
   renderRow,
+  contiguous = false,
 }: {
   rows: readonly Row[];
   scrollRef: RefObject<HTMLDivElement | null>;
   activeKey: string | null;
   activeRowKey?: string | null;
   renderRow: (row: Row, props: SessionListVirtualProps) => ReactNode;
+  /** Rows touch, without gaps or section hairlines: they draw joined section cards. */
+  contiguous?: boolean;
 }) {
   const listRef = useRef<HTMLUListElement>(null);
   const renderedRowCache = useRef(new Map<string, RenderedRow<Row>>());
@@ -347,7 +353,7 @@ export function SessionListWindow<Row extends SessionListRow | { kind: "heading"
       // caching it would stack all rows at the top when the Sessions tab shows again.
       return measureElement(element, entry, instance) || known();
     },
-    gap: 2,
+    gap: contiguous ? 0 : 2,
     paddingStart: 6,
     paddingEnd: 40,
     scrollMargin,
@@ -377,12 +383,12 @@ export function SessionListWindow<Row extends SessionListRow | { kind: "heading"
     <ul
       ref={listRef}
       data-session-list
-      className="flex flex-col gap-0.5 p-1.5 pb-10"
+      className={`flex flex-col p-1.5 pb-10 ${contiguous ? "" : "gap-0.5"}`}
       style={enabled ? { height: virtualizer.getTotalSize(), position: "relative" } : undefined}
     >
       {renderedRows.map((item) => {
         const row = rows[item.index];
-        const sectionBreak = startsSessionSection(rows, item.index);
+        const sectionBreak = !contiguous && startsSessionSection(rows, item.index);
         const inputs = {
           row,
           renderRow,
@@ -402,7 +408,8 @@ export function SessionListWindow<Row extends SessionListRow | { kind: "heading"
           "data-index": enabled ? item.index : undefined,
           "data-section-break": sectionBreak ? "" : undefined,
           className: enabled
-            ? "absolute inset-x-0 top-0 list-none"
+            ? // A card keeps the list's own inset, as it does in a short list.
+              `absolute ${contiguous ? "inset-x-1.5" : "inset-x-0"} top-0 list-none`
             : sectionBreak
               ? "relative list-none"
               : undefined,

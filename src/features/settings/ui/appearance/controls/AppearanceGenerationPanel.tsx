@@ -1,6 +1,6 @@
 import { t, useLocale } from "../../../../../shared/i18n";
 import { Button } from "../../../../../shared/ui/Button";
-import { Sparkles, X } from "../../../../../shared/ui/icons";
+import { WandSparkles, X } from "../../../../../shared/ui/icons";
 import { StatusText, type StatusTextTone } from "../../../../../shared/ui/StatusText";
 import { openAiStudio, useAiStudio } from "../../../model/aiStudio";
 import { markAppearanceJobsSeen, useAppearanceJobStatus } from "../../../runtime/appearanceJobs";
@@ -32,7 +32,7 @@ export function AppearanceGenerationLauncher() {
         // App settings always open for the app; only the toast returns to a job's project.
         onClick={() => openAiStudio({ kind: job && !job.look ? job.kind : "themes" })}
       >
-        <Sparkles className="icon-sm" />
+        <WandSparkles className="icon-sm" />
         <span className="appearance-generation-label">{t("Generate with AI")}</span>
         {status ? <span className="appearance-generation-short-label">{t("AI")}</span> : null}
         {status ? <StatusText tone={status.tone}>{status.label}</StatusText> : null}

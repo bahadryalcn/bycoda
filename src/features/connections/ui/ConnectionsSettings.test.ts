@@ -350,6 +350,14 @@ it("opens Add device for a Servers request made before Settings mounts", async (
   expect(invoked("remote_ssh_begin")).toBe(false);
 });
 
+it("fills a link opened outside the app into Add device and leaves connecting to the owner", async () => {
+  requestMachineAdd("bycoda://connect/v1/abc");
+  await render();
+  const values = [...dialog()!.querySelectorAll("input")].map((input) => input.value);
+  expect(values).toContain("bycoda://connect/v1/abc");
+  expect(invoked("remote_pair_connect")).toBe(false);
+});
+
 it("turns access for my computers off and on with one switch", async () => {
   machines = [local];
   answer("desktop.access.status", () => ({
@@ -385,13 +393,13 @@ it("lists the add steps, marks the current one and shows Stopping after Stop", a
   expect(text).toContain("Adding");
   for (const step of [
     "Sign in over SSH",
-    "Install bycoda Host",
+    "Install bycoda",
     "Pair this desktop",
     "Open the connection",
   ])
     expect(text).toContain(step);
   // Only the step in progress explains itself.
-  expect(text).toContain("Installs bycoda Host if it is missing, then starts it.");
+  expect(text).toContain("Installs bycoda if it is missing, then starts it.");
   expect(text).not.toContain("Checks the address and your SSH login.");
   expect(button("Add device").getAttribute("aria-disabled")).toBe("true");
   await press("Stop");
@@ -523,10 +531,10 @@ it("offers an explicit host update for an SSH machine missing workspace methods"
   capabilities = undefined;
   await render();
   expect(node("Home Mac")?.textContent).toContain("Update needed");
-  await press("Update Host");
+  await press("Update bycoda");
   expect(approve).toHaveBeenCalledWith(
     expect.objectContaining({
-      title: "Update Host on Home Mac?",
+      title: "Update bycoda on Home Mac?",
       tone: "danger",
       body: expect.anything(),
     }),
@@ -542,7 +550,7 @@ it("does not restart an SSH Host when interruption approval is cancelled", async
   capabilities = undefined;
   approve.mockResolvedValue(false);
   await render();
-  await press("Update Host");
+  await press("Update bycoda");
   expect(approve).toHaveBeenCalledOnce();
   expect(invoked("remote_ssh_reconnect")).toBe(false);
 });
@@ -751,7 +759,7 @@ it("does not save an invalid Host port", async () => {
       .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })),
   );
   expect(invoked("remote_machine_update")).toBe(false);
-  expect(dialog()?.textContent).toContain("The Host port must be a number from 1 to 65535.");
+  expect(dialog()?.textContent).toContain("The bycoda port must be a number from 1 to 65535.");
 });
 
 async function openRemove() {
@@ -769,9 +777,9 @@ const confirmRemove = () =>
 it("explains removal and removes the saved connection without stopping or revoking", async () => {
   await openRemove();
   expect(invoked("remote_disconnect")).toBe(false);
-  expect(document.body.textContent).toContain("The host and its sessions keep running");
+  expect(document.body.textContent).toContain("bycoda and its sessions keep running");
   // The credential consequence is the option's own description, visible without a disclosure.
-  expect(document.body.textContent).toContain("credential valid on the host");
+  expect(document.body.textContent).toContain("credential valid on the computer");
   await confirmRemove();
   expect(invoke).toHaveBeenCalledWith("remote_disconnect", { machineId: "machine" });
   expect(requested("devices.revokeSelf")).toBe(false);

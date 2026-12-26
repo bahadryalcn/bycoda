@@ -15,6 +15,7 @@ import {
 } from "../../../src/features/source-control/model/worktreeFocus";
 import { GitChangesPanel } from "../../../src/features/source-control/ui/GitChangesPanel";
 import { PullRequestOpenContext } from "../../../src/features/source-control/ui/PullRequestOpenContext";
+import { PullRequestSessionsContext } from "../../../src/features/source-control/ui/PullRequestSessionsContext";
 import { BranchManagerDialog } from "../../../src/features/source-control/ui/BranchManagerDialog";
 import { GitConflictCompare } from "../../../src/features/source-control/ui/GitConflictCompare";
 import { AppConfirmHost } from "../../../src/app/shell/AppConfirmHost";
@@ -40,6 +41,8 @@ const footer = new URLSearchParams(location.search).has("footer");
 const commitTransition = new URLSearchParams(location.search).has("commit-transition");
 const dirtySwitch = new URLSearchParams(location.search).has("dirty-switch");
 const blameLong = new URLSearchParams(location.search).has("blame-long");
+/** `?linked`: sessions of that pull request, and an upstream two commits behind the branch. */
+const linked = new URLSearchParams(location.search).has("linked");
 /** `?action-feedback&pr=running|failing|passed`: the branch's open pull request above the graph. */
 const prFixture = (() => {
   const state = new URLSearchParams(location.search).get("pr");
@@ -140,11 +143,13 @@ const commits = Array.from({ length: commitCount }, (_, n) => ({
     n === 0
       ? [
           { name: "main", kind: "local" },
-          { name: "origin/main", kind: "remote" },
+          ...(linked ? [] : [{ name: "origin/main", kind: "remote" }]),
         ]
-      : n === 3
-        ? [{ name: "feature/graph", kind: "local" }]
-        : [],
+      : n === 2 && linked
+        ? [{ name: "origin/main", kind: "remote" }]
+        : n === 3
+          ? [{ name: "feature/graph", kind: "local" }]
+          : [],
 }));
 let branches = [
   { name: "main", current: true, remote: null },
@@ -190,6 +195,15 @@ if (new URLSearchParams(location.search).has("file-typography"))
     file("audio-service/src/routes/getAudioByCaptchaId.ts"),
     file("docker-compose.yaml"),
   ];
+if (new URLSearchParams(location.search).has("large-counts"))
+  files = [true, false].flatMap((staged) => [
+    { ...file(`ai-data/url-state-map-${staged}.json`, staged), additions: 1261, deletions: 249 },
+    {
+      ...file(`generated-dashboard-map-${staged}.ts`, staged),
+      additions: 13_739,
+      deletions: 12_844,
+    },
+  ]);
 if (diffUsability) files = [{ ...file(diffRelative), path: `${diffRepository}/${diffRelative}` }];
 if (large)
   files.push(...Array.from({ length: 597 }, (_, n) => file(`src/features/feature-${n}/index.ts`)));
@@ -642,15 +656,33 @@ const renderFixture = () =>
                 : null
             }
           >
-            <GitChangesPanel
-              cwd="/fixture"
-              enabled
-              onOpenFile={() => {}}
-              onOpenAllChanges={(kind) =>
-                calls.push({ command: "fixture.open-all", args: { kind } })
+            <PullRequestSessionsContext.Provider
+              value={
+                linked
+                  ? {
+                      linked: () => [
+                        { id: "s1", title: "Easy computer connect", status: "working" },
+                        { id: "s2", title: "TLS identity review", status: "done" },
+                      ],
+                      onOpen: (id) => calls.push({ command: "fixture.session", args: { id } }),
+                      repair: {
+                        sessions: [{ id: "s1", title: "Easy computer connect" }],
+                        onStart: async () => {},
+                      },
+                    }
+                  : null
               }
-              onOpenCommit={() => {}}
-            />
+            >
+              <GitChangesPanel
+                cwd="/fixture"
+                enabled
+                onOpenFile={() => {}}
+                onOpenAllChanges={(kind) =>
+                  calls.push({ command: "fixture.open-all", args: { kind } })
+                }
+                onOpenCommit={() => {}}
+              />
+            </PullRequestSessionsContext.Provider>
           </PullRequestOpenContext.Provider>
         ) : diffUsability ? (
           <GitGraphWorkspace

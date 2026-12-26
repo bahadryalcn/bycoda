@@ -271,6 +271,6 @@ it("shows technical action names and reasons directly", async () => {
   await mount({
     actions: [action({ status: "failed", reason: "Account paused." })],
   });
-  expect(element.textContent).toContain("lists.addMembers");
+  expect(element.textContent).toContain("Added people to a list");
   expect(element.textContent).toContain("Account paused.");
 });

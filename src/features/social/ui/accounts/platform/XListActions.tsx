@@ -87,7 +87,7 @@ export function XListActions({ account, client, disabled }: Props) {
     const done = await x.apply({
       kind: "updateList",
       title: t("Edit list"),
-      details: `${list.name} · ${next}`,
+      details: `${list.name}, ${next}`,
       fields: { listId: list.id, name: next },
     });
     if (!done) return;
@@ -110,7 +110,7 @@ export function XListActions({ account, client, disabled }: Props) {
     const done = await x.apply({
       kind: "addListMember",
       title: t("Add list member"),
-      details: `${list.name} · ${userId.trim()}`,
+      details: `${list.name}, ${userId.trim()}`,
       fields: { listId: list.id, userId: userId.trim() },
     });
     if (!done) return;
@@ -121,7 +121,7 @@ export function XListActions({ account, client, disabled }: Props) {
     const done = await x.apply({
       kind: "removeListMember",
       title: t("Remove list member"),
-      details: `${list.name} · @${member.username}`,
+      details: `${list.name}, @${member.username}`,
       fields: { listId: list.id, userId: member.id },
       danger: true,
     });

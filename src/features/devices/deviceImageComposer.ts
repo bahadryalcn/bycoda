@@ -248,7 +248,7 @@ function deviceImageMeta(context: DeviceImageContext): DeviceImageMeta {
       inline(context.computer.label),
     ]
       .filter(Boolean)
-      .join(" · "),
+      .join(", "),
     contextLine: deviceImageContextLine(context),
     comment: context.comment.trim(),
     ...(context.intent ? { intent: context.intent } : {}),
@@ -276,7 +276,7 @@ function deviceImageContextLine({ device, computer, frame }: DeviceImageContext)
           : target.kind
     })`,
     `captured ${frame.capturedAt}`,
-  ].join(" · ")}`;
+  ].join(", ")}`;
 }
 
 function validateDestination(cwd: string, sessionId: string) {

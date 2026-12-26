@@ -1,4 +1,5 @@
 import { hostGitExec } from "./git-exec-pool";
+import { GitRead } from "./git-read";
 import { withHostGitMutation } from "./git-mutations";
 import { headBranchFromFiles } from "./git-actions";
 
@@ -21,21 +22,23 @@ export type HostBranches = {
 export type RefsRevision = (cwd: string) => Promise<{ etag: string; watching: boolean }>;
 
 /** Two processes, run together: every start blocks the Host event loop on Windows. */
-async function readBranches(cwd: string): Promise<HostBranches> {
+async function readBranches(cwd: string, signal?: AbortSignal): Promise<HostBranches> {
+  const readOptions = { ...options(cwd), signal };
   const [{ stdout: refs }, { stdout: configuredRemotes }, fromFiles] = await Promise.all([
     hostGitExec.exec(
       "git",
       ["for-each-ref", "--format=%(refname)%00%(symref)", "refs/heads", "refs/remotes"],
-      options(cwd),
+      readOptions,
     ),
-    hostGitExec.exec("git", ["remote"], options(cwd)),
+    hostGitExec.exec("git", ["remote"], readOptions),
     headBranchFromFiles(cwd),
   ]);
   // Files answer a branch, "" (detached) or undefined (reftable or unreadable: ask git).
+  signal?.throwIfAborted();
   const current =
     fromFiles === undefined
       ? await hostGitExec
-          .exec("git", ["symbolic-ref", "--quiet", "HEAD"], options(cwd))
+          .exec("git", ["symbolic-ref", "--quiet", "HEAD"], readOptions)
           .then(({ stdout }) => stdout.trim().replace(/^refs\/heads\//, "") || null)
           .catch(() => null)
       : fromFiles || null;
@@ -59,6 +62,25 @@ async function readBranches(cwd: string): Promise<HostBranches> {
 
 const listed = new Map<string, { etag: string; value: Promise<HostBranches> }>();
 const MAX_LISTED = 64;
+
+// Only workspace readers share pending work. Mutation validation always reads afresh.
+const pending = new Map<string, GitRead<HostBranches>>();
+export function invalidateWorkspaceBranches() {
+  pending.clear();
+}
+
+export function workspaceBranches(cwd: string, signal?: AbortSignal) {
+  signal?.throwIfAborted();
+  const hit = pending.get(cwd);
+  if (hit && !hit.cancelled) return hit.join(signal);
+  const read = new GitRead((shared) => readBranches(cwd, shared));
+  pending.set(cwd, read);
+  const clear = () => {
+    if (pending.get(cwd) === read) pending.delete(cwd);
+  };
+  void read.promise.then(clear, clear);
+  return read.join(signal);
+}
 
 /**
  * Like an editor's branch picker: while the checkout's `.git` metadata is watched and
@@ -90,6 +112,7 @@ export async function switchHostBranch(
   try {
     return await withHostGitMutation(cwd, () => switchHostBranchSerialized(cwd, branch, remote));
   } finally {
+    invalidateWorkspaceBranches();
     listed.delete(cwd);
   }
 }
@@ -132,6 +155,7 @@ export async function createHostBranch(cwd: string, branch: unknown): Promise<Ho
   try {
     return await withHostGitMutation(cwd, () => createHostBranchSerialized(cwd, branch));
   } finally {
+    invalidateWorkspaceBranches();
     listed.delete(cwd);
   }
 }

@@ -351,7 +351,7 @@ describe("draftProblems per account", () => {
     );
     expect(problems).toEqual([
       {
-        text: "X · x account: X posts take either up to four images or one video.",
+        text: "X, x account: X posts take either up to four images or one video.",
         accountId: "x1",
       },
     ]);
@@ -363,10 +363,10 @@ describe("draftProblems per account", () => {
     const problems = draftProblems(input({ media: ["a", "b", "c", "d", "e"].map(image) }, [x, fb]));
     expect(problems).toEqual([
       {
-        text: "X · x account: X posts take either up to four images or one video.",
+        text: "X, x account: X posts take either up to four images or one video.",
         accountId: "x1",
       },
-      { text: "Facebook · facebook account: Up to four images per post.", accountId: "fb1" },
+      { text: "Facebook, facebook account: Up to four images per post.", accountId: "fb1" },
     ]);
   });
 
@@ -404,7 +404,7 @@ describe("draftProblems per account", () => {
       draftProblems(input(draft, [tt], { creator: { tt1: creator } })).map(
         (problem) => problem.text,
       ),
-    ).toEqual(["TikTok · tiktok account: This video is longer than your TikTok account allows."]);
+    ).toEqual(["TikTok, tiktok account: This video is longer than your TikTok account allows."]);
     expect(draftProblems(input(draft, [tt]))).toEqual([]);
   });
 
@@ -416,7 +416,7 @@ describe("draftProblems per account", () => {
       ),
     ).toEqual([
       {
-        text: "Reddit · reddit account: Enter a title.",
+        text: "Reddit, reddit account: Enter a title.",
         accountId: "r1",
       },
     ]);
@@ -434,7 +434,7 @@ describe("draftProblems per account", () => {
     );
     expect(problems).toHaveLength(1);
     expect(problems[0]!.accountId).toBe("x1");
-    expect(problems[0]!.text.startsWith("X · x account: ")).toBe(true);
+    expect(problems[0]!.text.startsWith("X, x account: ")).toBe(true);
   });
 });
 

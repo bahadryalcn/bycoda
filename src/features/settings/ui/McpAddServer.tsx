@@ -343,17 +343,15 @@ export function AddServerModal({
       title={editing ? editing.name : t("Add MCP server")}
       description={
         editing
-          ? [BYWIRE_LABEL, scopeLabel(editing.scope), machineName ?? t("This computer")].join(" · ")
+          ? [BYWIRE_LABEL, scopeLabel(editing.scope), remote ? machineName : null]
+              .filter(Boolean)
+              .join(", ")
           : [
-              remote
-                ? t("Save on {p0}", { p0: machineName ?? "" })
-                : machineName
-                  ? t("Save on this computer")
-                  : null,
+              remote ? t("Save on {p0}", { p0: machineName ?? "" }) : null,
               scope === "user" ? null : t("Selected project: {p0}", { p0: projectName(cwd) }),
             ]
               .filter(Boolean)
-              .join(" · ") || undefined
+              .join(", ") || undefined
       }
       onClose={() => {
         if (!adding.current) onClose();

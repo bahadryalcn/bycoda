@@ -89,7 +89,7 @@ export function CatalogRefreshButton({ harness }: { harness: HarnessId }) {
       label={t("Refresh models")}
       tooltip={
         at
-          ? `${t("Refresh models")} · ${t("Last checked: {p0}", { p0: formatDate(at, { dateStyle: "short", timeStyle: "short" }) })}`
+          ? `${t("Refresh models")}, ${t("Last checked: {p0}", { p0: formatDate(at, { dateStyle: "short", timeStyle: "short" }) })}`
           : t("Refresh models")
       }
       loading={receipt?.status === "refreshing"}

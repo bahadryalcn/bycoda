@@ -328,7 +328,7 @@ describe("usage analysis contracts", () => {
     const [local] = accounts();
     const remote: AccountUsage = {
       ...local,
-      account: { ...local.account, id: "office/work", label: "Office · Work" },
+      account: { ...local.account, id: "office/work", label: "Office, Work" },
       machine: { id: "office", label: "Office" },
     };
     const samples = usageSamples([local, remote], pricing, groupFor);
@@ -428,14 +428,14 @@ describe("usage analysis contracts", () => {
     });
     expect(remoteSamples[0]).toMatchObject({
       account: "grok:lab/work-prof",
-      accountLabel: "Lab · Work Grok",
+      accountLabel: "Lab, Work Grok",
       machine: "lab",
       machineLabel: "Lab",
     });
     expect(remoteSamples[1]).toMatchObject({
       source: "duration",
       account: "opencode:lab/default",
-      accountLabel: "Lab · Shared OpenCode",
+      accountLabel: "Lab, Shared OpenCode",
       accountKind: "shared",
       accountKindLabel: "Shared",
       actorKind: "crew",
@@ -835,7 +835,7 @@ describe("usage analysis contracts", () => {
         color: "blue",
         isDefault: true,
       },
-      machine: { id: "local", label: "This machine" },
+      machine: { id: "local", label: "This computer" },
     };
     const samples = filterUsage(
       usageSamples([localClaude, remote], pricing, groupFor),
@@ -844,7 +844,7 @@ describe("usage analysis contracts", () => {
     );
     const byAccount = usageBreakdown(samples, "account", "tokens");
     expect(byAccount.map((row) => [row.key, row.label])).toEqual([
-      ["claude:office/default", "Office · Personal"],
+      ["claude:office/default", "Office, Personal"],
       ["claude:default", "Personal"],
     ]);
 

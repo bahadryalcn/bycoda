@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { ActionHost } from "../../../shared/ui/ActionHost";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { ScrollArea } from "../../../shared/ui/ScrollArea";
@@ -472,7 +473,9 @@ export function ProjectNotificationSettings({
                         >
                           {t("Could not save notification preferences. Please try again.")}
                           <span className="block">
-                            {project.name} · {notificationCategoryLabel(t, error.category)}
+                            <MetaLine
+                              items={[project.name, notificationCategoryLabel(t, error.category)]}
+                            />
                           </span>
                         </SettingsFeedback>
                       </div>

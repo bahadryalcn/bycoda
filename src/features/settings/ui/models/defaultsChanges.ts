@@ -50,7 +50,7 @@ function scopeLabel(item: DraftChangeItem): string | undefined {
   const provider = HARNESS_TITLE[item.harness];
   if (!item.accountId || !supportsProviderAccounts(item.harness)) return provider;
   const account = providerAccounts(item.harness).find((entry) => entry.id === item.accountId);
-  return `${provider} · ${account?.label ?? item.accountId}`;
+  return `${provider}, ${account?.label ?? item.accountId}`;
 }
 
 function detail(item: DraftChangeItem): string | undefined {

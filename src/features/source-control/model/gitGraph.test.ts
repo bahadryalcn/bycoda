@@ -198,13 +198,12 @@ describe("historyItemGraph", () => {
     );
   });
 
-  it("draws HEAD as an outer disc plus cutout inner circle", () => {
+  it("draws HEAD as one larger solid dot", () => {
     const [row] = layoutGitGraph([{ sha: "c", parents: ["b"], head: true }]);
     const graph = historyItemGraph(row!);
     expect(graph.kind).toBe("HEAD");
     expect(graph.circles.map((circle) => [circle.r, circle.strokeWidth, circle.fill])).toEqual([
       [7, 2, COLOR_REGISTRY[0]],
-      [2, 4, undefined],
     ]);
   });
 });

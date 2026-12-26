@@ -19,7 +19,7 @@ export function useConnectionRequestInbox({
 }: {
   machines: RemoteMachine[];
   busy: boolean;
-  onAdd: () => void;
+  onAdd: (link?: string) => void;
   onEdit: (machine: RemoteMachine) => void;
   onReconnect: (machine: RemoteMachine) => void;
 }) {
@@ -28,7 +28,8 @@ export function useConnectionRequestInbox({
   const reconnect = useEffectEvent(onReconnect);
   useEffect(() => {
     const start = () => {
-      if (!busy && takeMachineAddRequest()) add();
+      const request = busy ? undefined : takeMachineAddRequest();
+      if (request) add(request.link);
     };
     start();
     return subscribeMachineAddRequests(start);

@@ -1,9 +1,9 @@
+import { MetaLine } from "../../../../shared/ui/MetaLine";
 import { useEffect, useState } from "react";
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { InfoPopover } from "../../../../shared/ui/InfoPopover";
 import { InlineError } from "../../../../shared/ui/InlineError";
-import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { Text } from "../../../../shared/ui/Text";
 import { usePollingRefresh } from "../../hooks/usePollingRefresh";
 import type { AccountRequestMode, SocialAccountRequest } from "../../model/accountRequests";
@@ -147,14 +147,8 @@ export function AccountRequestList({
       ) : null}
       {items.length ? (
         <ul className="account-request-list">
-          {items.map((item, index) => (
-            <li
-              key={item.id}
-              {...surfaceAttributes(
-                index ? { frame: "pane", edge: "block-start" } : {},
-                "account-request-row",
-              )}
-            >
+          {items.map((item) => (
+            <li key={item.id} className="account-request-row">
               <div className="account-request-head">
                 <PlatformMark platform={item.platform} size="md" />
                 <div className="account-request-text">
@@ -169,11 +163,12 @@ export function AccountRequestList({
                 </div>
                 {item.suggestedName || item.suggestedUsername ? (
                   <InfoPopover label={t("Suggested name")}>
-                    <Text as="p">
-                      {[item.suggestedName, item.suggestedUsername && `@${item.suggestedUsername}`]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </Text>
+                    <MetaLine
+                      items={[
+                        item.suggestedName,
+                        item.suggestedUsername && `@${item.suggestedUsername}`,
+                      ]}
+                    />
                   </InfoPopover>
                 ) : null}
               </div>

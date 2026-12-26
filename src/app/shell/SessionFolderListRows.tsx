@@ -1,10 +1,7 @@
 import { ActionHost, actionDragAttributes } from "../../shared/ui/ActionHost";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
-import {
-  folderShellFill,
-  type SessionListEntry,
-} from "../../features/sessions/model/sessionFolders";
+import { folderShellFill } from "../../features/sessions/model/sessionFolders";
 import { railBackgroundColor } from "../../features/workspace/model/tabGroups";
 import styles from "./Sidebar.module.css";
 import { useT } from "../../shared/i18n";
@@ -12,7 +9,7 @@ import { ContextMenu, type ContextMenuItem } from "../../shared/ui/ContextMenu";
 import { Archive, CheckCheck, Clock, Pin, Trash2 } from "../../shared/ui/icons";
 import { WorkingIndicator } from "../../shared/ui/WorkingIndicator";
 import { FolderRow, FolderRenameRow } from "./SessionFolderRows";
-import type { FolderEntry, SessionListVirtualProps } from "./sessionListWindow";
+import type { FolderEntry, SessionListRow, SessionListVirtualProps } from "./sessionListWindow";
 import { surfaceAttributes } from "../../shared/ui/Surface";
 
 export function SessionFolderListHeader({
@@ -131,16 +128,20 @@ export function SessionGroupListRow({
   reminderColor,
   renderName,
   label,
+  icon,
+  cardFrame,
   total,
   onToggle,
   onArchiveAll,
   onDeleteAll,
 }: {
-  entry:
-    | Extract<SessionListEntry, { kind: "pinned" | "reminders" | "settled" }>
-    | { kind: "working"; collapsed: boolean; sessions: SessionSummary[] };
+  entry: Extract<SessionListRow, { kind: "group" }>["entry"];
   /** Optional display label override (e.g. "Snoozed" in All sessions). */
   label?: string;
+  /** Leading mark of a `state` group. */
+  icon?: ReactNode;
+  /** The frame of the section card this row heads (All sessions by status). */
+  cardFrame?: ReactNode;
   /** The group's full size when only part of it is loaded. */
   total?: number;
   virtual: SessionListVirtualProps;
@@ -161,6 +162,8 @@ export function SessionGroupListRow({
   const [menu, setMenu] = useState<{ x: number; y: number } | HTMLElement | null>(null);
   const reminders = entry.kind === "reminders";
   const working = entry.kind === "working";
+  const state = entry.kind === "state";
+  const card = cardFrame != null;
   const name =
     label ??
     (reminders
@@ -215,23 +218,28 @@ export function SessionGroupListRow({
       data-working-sessions={working ? "" : undefined}
       data-reminder-sessions={reminders ? "" : undefined}
       data-settled-sessions={entry.kind === "settled" ? "" : undefined}
-      data-section-divided=""
+      data-section-divided={card ? undefined : ""}
       data-section-collapsed={expanded ? undefined : ""}
-      className={`${virtual.className ?? "relative"} ${styles.folder}`}
+      className={`${virtual.className ?? "relative"} ${card ? "" : styles.folder}`}
       style={virtual.style}
     >
+      {cardFrame}
       <div {...surfaceAttributes({ radius: "row" }, "overflow-hidden")}>
         <FolderRow
           folder={folder}
           nameNode={renderName(name)}
           sessions={sessions}
           total={total}
+          card={card}
           expanded={expanded}
-          busy={!working && sessions.some((session) => busyIds.has(session.id))}
-          done={sessions.some((session) => doneIds.has(session.id))}
-          needsApproval={sessions.some((session) => approvalIds.has(session.id))}
+          // A state group's name and icon already say what its sessions share.
+          busy={!working && !state && sessions.some((session) => busyIds.has(session.id))}
+          done={!state && sessions.some((session) => doneIds.has(session.id))}
+          needsApproval={!state && sessions.some((session) => approvalIds.has(session.id))}
           groupIcon={
-            reminders ? (
+            state ? (
+              icon
+            ) : reminders ? (
               <Clock className="icon-sm" strokeWidth={1.5} />
             ) : working ? (
               <WorkingIndicator size="sm" />

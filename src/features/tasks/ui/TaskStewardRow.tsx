@@ -1,10 +1,10 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { ActionHost, InlineMoreAction, InlineTextAction } from "../../../shared/ui/ActionHost";
 import { Heading } from "../../../shared/ui/Heading";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { Switch } from "../../../shared/ui/Switch";
-import { Text } from "../../../shared/ui/Text";
 import { t, useLocale } from "../../../shared/i18n";
 import { automationScheduleLabel, nextRunPreview } from "../../automations/public/automations";
 import { projectDisplayName } from "../../projects/public/projectNames";
@@ -45,7 +45,7 @@ export function StewardRow({
   const machine =
     steward.stale && !steward.pendingRefresh
       ? t("on {p0} (offline, last known)", { p0: steward.machineName })
-      : t("on {p0}", { p0: steward.machineName });
+      : steward.machineName !== t("this computer") && t("on {p0}", { p0: steward.machineName });
 
   return (
     <ActionHost
@@ -59,25 +59,30 @@ export function StewardRow({
         <Heading size="item" level={3} leading="inherit" className="break-words">
           {name}
         </Heading>
-        <Text size="caption" tone="muted" wrap="anywhere">
-          {name !== project ? `${project} · ` : null}
-          {automationScheduleLabel(steward)} · {machine}
-          {steward.enabled && status !== "running" ? ` · ${nextRunPreview(steward.nextRunAt)}` : ""}
-        </Text>
+        <MetaLine
+          items={[
+            name !== project && project,
+            automationScheduleLabel(steward),
+            machine,
+            steward.enabled && status !== "running" && nextRunPreview(steward.nextRunAt),
+          ]}
+        />
         {status ? (
           <div className="task-ops-run">
             <StewardRunBadge status={status} />
             {status !== "running" ? (
-              <Text size="caption" tone="muted">
-                {steward.lastRunAt
-                  ? t(" {p0} ago", { p0: formatTaskSpan(now - steward.lastRunAt) })
-                  : null}
-                {status === "succeeded" && steward.lastProposed !== undefined
-                  ? steward.lastProposed === 1
-                    ? t(" · {p0} new suggestion", { p0: steward.lastProposed })
-                    : t(" · {p0} new suggestions", { p0: steward.lastProposed })
-                  : null}
-              </Text>
+              <MetaLine
+                items={[
+                  steward.lastRunAt
+                    ? t(" {p0} ago", { p0: formatTaskSpan(now - steward.lastRunAt) })
+                    : null,
+                  status === "succeeded" && !!steward.lastProposed
+                    ? steward.lastProposed === 1
+                      ? t("{p0} new suggestion", { p0: steward.lastProposed })
+                      : t("{p0} new suggestions", { p0: steward.lastProposed })
+                    : null,
+                ]}
+              />
             ) : null}
           </div>
         ) : null}

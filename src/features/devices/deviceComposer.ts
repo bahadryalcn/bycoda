@@ -20,7 +20,7 @@ export async function attachDeviceToComposer(
     inline(computer.label),
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
   try {
     await attachLogsToComposerAcrossWindows(
       cwd,

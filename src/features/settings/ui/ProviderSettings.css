@@ -124,13 +124,27 @@
 .provider-cli-panel[hidden] {
   display: none;
 }
-/* The icon, name and meta share one row and one baseline. */
-/* The provider's name with its CLI version and actions across the same row. */
+/* The rail or compact picker names the provider. Keep any sign-in status. */
+.provider-detail-title,
+.provider-detail-icon {
+  display: none;
+}
+.provider-detail-header:not(:has(.provider-detail-sign-in)) {
+  display: none;
+}
+/* In the wide layout the rail owns selection. Collapse a header with no remaining content. */
+@container provider-page (width > 640px) {
+  .provider-detail-head:not(
+    :has(.provider-detail-sign-in, > :not([hidden]) > .provider-cli-status)
+  ) {
+    display: none;
+  }
+}
 .provider-detail-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px 12px;
   padding-inline: var(--ui-row-inset-inline);
   min-inline-size: 0;
@@ -294,15 +308,7 @@
   .provider-picker-narrow {
     display: block;
   }
-  .provider-detail-title,
-  .provider-detail-icon {
-    display: none;
-  }
-  .provider-detail-header:not(:has(.provider-detail-sign-in)) {
-    display: none;
-  }
   .provider-detail-head {
-    justify-content: flex-end;
     padding-inline: 0;
   }
 }

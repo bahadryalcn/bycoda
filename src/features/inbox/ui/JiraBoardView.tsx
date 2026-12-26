@@ -77,7 +77,7 @@ export function JiraBoardView({
   renderWorkspace?: (
     view: ReactNode,
     issues: JiraBoardIssue[],
-    metrics: { id: string; label: string; count: number; open: () => void }[],
+    actions: { id: string; label: string; open: () => void }[],
   ) => ReactNode;
 }) {
   useLocale();
@@ -811,7 +811,7 @@ export function JiraBoardView({
             {/* A kanban column is already the status; only backlog and sprint rows name it. */}
             {column ? null : (
               <>
-                {" · "}
+                {" "}
                 <StatusText
                   tone={
                     issue.stateType === "done"
@@ -1130,7 +1130,7 @@ export function JiraBoardView({
           aria-label={pick.issue.identifier}
         >
           <Text as="strong" size="inherit" tone="inherit" weight="medium">
-            {pick.issue.identifier} · {t("Choose Jira transition")}
+            {pick.issue.identifier}, {t("Choose Jira transition")}
           </Text>
           {pick.choices.length ? (
             pick.choices.map((choice) => (
@@ -1143,7 +1143,7 @@ export function JiraBoardView({
                 onClick={() => void transition(pick.issue, choice.id, pick.anchor)}
               >
                 {choice.name}
-                {choice.requiresFields ? ` · ${t("Requires fields in Jira")}` : ""}
+                {choice.requiresFields ? `, ${t("Requires fields in Jira")}` : ""}
               </Button>
             ))
           ) : (
@@ -1421,7 +1421,6 @@ export function JiraBoardView({
             ? t("Backlog")
             : configuration?.sprints.find((sprint) => "sprint:" + sprint.id === group.id)?.name ||
               t("Sprint")),
-      count: visible(group.issues).length,
       open: () => {
         setScope(group.id);
         setMode("kanban");

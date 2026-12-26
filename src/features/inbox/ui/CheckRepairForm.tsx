@@ -21,7 +21,7 @@ import {
   usePickerList,
   type PickerOption,
 } from "../../../shared/ui/picker";
-import { MessageSquare, Plus, Sparkles, X } from "../../../shared/ui/icons";
+import { MessageSquare, Plus, WandSparkles, X } from "../../../shared/ui/icons";
 import { useEffect, useRef, useState } from "react";
 import { type GithubPrCheck } from "../model/githubPrChecks";
 
@@ -190,7 +190,7 @@ export function CheckRepairForm({
       header={
         <>
           <div className="flex shrink-0 items-start gap-2.5 px-3.5 pb-3 pt-3.5">
-            <Sparkles tone="secondary" className="mt-0.5 icon-sm shrink-0" strokeWidth={1.5} />
+            <WandSparkles tone="secondary" className="mt-0.5 icon-sm shrink-0" strokeWidth={1.5} />
             <div className="min-w-0 flex-1">
               <Text as="p" size="secondary" weight="medium" tone="neutral" leading="normal">
                 {t("Fix with AI")}
@@ -209,8 +209,7 @@ export function CheckRepairForm({
                   {checks.length === 1
                     ? checks[0].name
                     : t("{p0} failed checks", { p0: checks.length })}{" "}
-                  {t("· PR #")}
-                  {repair.number}
+                  {t("PR")} #{repair.number}
                 </Text>
               </Tooltip>
             </div>

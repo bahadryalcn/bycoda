@@ -57,7 +57,7 @@ test("device controls show pending only at the initiating action and recover fro
   await expect(add).toHaveAttribute("aria-busy", "true");
   await expect(add).toBeFocused();
   await expect(page.locator("button[aria-busy=true]")).toHaveCount(1);
-  await expect(page.getByText("Working on the host…", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Working in bycoda…", { exact: true })).toHaveCount(0);
   await fixture(page, "finish", "add");
   await expect(add).not.toHaveAttribute("aria-busy", "true");
   await expect(page.getByRole("status")).toContainText("Device added to draft.");
@@ -140,10 +140,10 @@ test("device setup guidance stays visible and preserves input drafts", async ({ 
   const screen = page.getByRole("img", { name: "Current device screen" });
   await screen.click();
   // Screen gestures are sent like a remote screen: the panel never turns busy while one is held.
-  await expect(page.getByRole("progressbar", { name: "Working on the host…" })).toHaveCount(0);
+  await expect(page.getByRole("progressbar", { name: "Working in bycoda…" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Device options", exact: true })).toBeEnabled();
   await fixture(page, "finish", "press");
-  await expect(page.getByRole("progressbar", { name: "Working on the host…" })).toHaveCount(0);
+  await expect(page.getByRole("progressbar", { name: "Working in bycoda…" })).toHaveCount(0);
 });
 
 test("long translated controls fit a narrow panel at increased text scale", async ({ page }) => {

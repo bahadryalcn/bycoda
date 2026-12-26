@@ -156,18 +156,12 @@ it("undoes an activity row through ai.actions.undo", async () => {
   expect(client.ai.undo).toHaveBeenCalledWith("act-1");
 });
 
-it("shows the four clickable summary cards from ai.summary and navigates on click", async () => {
+it("leaves counts on the navigation tabs and skips the summary read", async () => {
   const client = fakeClient();
-  const onNavigate = render(client);
+  render(client);
   await settle();
-  const tiles = [...element.querySelectorAll<HTMLButtonElement>("[role=group] > button")];
-  const values = tiles.map((tile) => tile.children[1]?.textContent);
-  expect(values).toEqual(["1", "3", "2", "50%"]);
-  await click(tiles[0]);
-  await click(tiles[1]);
-  await click(tiles[2]);
-  await click(tiles[3]);
-  expect(onNavigate.mock.calls).toEqual([["content"], ["analytics"], ["audience"], ["inbox"]]);
+  expect(client.ai.summary).not.toHaveBeenCalled();
+  expect(element.querySelector('[aria-label="Summary"]')).toBeNull();
 });
 
 it("shows a Host failure on the screen instead of hiding it", async () => {
@@ -204,7 +198,7 @@ it("keeps a failed Snapchat account refresh recoverable in Command", async () =>
   expect(element.textContent).not.toContain("Could not read the accounts. Try again.");
 });
 
-it("renders the Control Room cards for accounts, upcoming posts, and unread inbox", async () => {
+it("renders the Control Room cards for accounts and upcoming posts", async () => {
   const client = fakeClient();
   const scheduledAt = Date.now() + 3_600_000;
   client.sectionSnapshot = vi.fn(async (input: { section?: string }) => {
@@ -344,15 +338,6 @@ it("renders the Control Room cards for accounts, upcoming posts, and unread inbo
   await settle();
   await settle();
 
-  const tiles = [...element.querySelectorAll<HTMLButtonElement>("[role=group] > button")];
-  expect(
-    tiles.map((tile) => [tile.children[0]?.textContent, tile.children[1]?.textContent]),
-  ).toEqual([
-    ["Scheduled", "1"],
-    ["Sent today", "3"],
-    ["Unread", "3"],
-    ["Needs attention", "1"],
-  ]);
   expect(element.textContent).toContain("Next posts");
   expect(element.textContent).toContain("Shipping Control Room today!");
   expect(element.textContent).toContain("Bycoda IG");

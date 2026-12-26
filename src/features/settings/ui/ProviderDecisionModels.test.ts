@@ -211,7 +211,7 @@ it("reports a chosen machine that was removed and keeps nothing selected", () =>
   state.missing = true;
   void render();
   expect(rendered()).toBeNull();
-  expect(element.textContent).toContain("This machine is no longer available.");
+  expect(element.textContent).toContain("This computer is no longer available.");
   expect(state.clientFor).toEqual([]);
 });
 

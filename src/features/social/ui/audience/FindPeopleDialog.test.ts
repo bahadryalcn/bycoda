@@ -128,7 +128,7 @@ describe("FindPeopleDialog", () => {
     const mock = clientMock();
     renderDialog(mock, { accounts: [ACCOUNT, second] });
     await flush();
-    pickOption("Account", "Instagram · Studio");
+    pickOption("Account", "Instagram, Studio");
     clickButton("Find people");
     await flush();
     expect(mock.audience.collect).toHaveBeenCalledWith(

@@ -36,8 +36,8 @@ test("update impact previews show active work and preserve cancel focus", async 
         } else if (kind === "loading" || kind === "error") {
           await expect(dialog).toContainText(
             kind === "error"
-              ? "Machine activity could not be checked."
-              : "Checking machine activity…",
+              ? "Computer activity could not be checked."
+              : "Checking computer activity…",
           );
           if (kind === "error")
             await expect(dialog).toContainText("Unverified activity may also be interrupted.");

@@ -30,7 +30,12 @@ import { InlineVideo } from "./InlineVideo";
 import { useNearViewport } from "./useNearViewport";
 import { localMediaFrameStyle } from "./localMediaFrame";
 import type { Attachment } from "../model/session";
-import { openTranscriptImage } from "../model/transcriptImageBytes";
+import {
+  isKnownMissingImagePath,
+  isMissingImageError,
+  openTranscriptImage,
+  rememberMissingImagePath,
+} from "../model/transcriptImageBytes";
 import { TranscriptSessionId } from "./TranscriptSessionId";
 
 export function isLocalMediaPath(path: string): boolean {
@@ -158,12 +163,20 @@ export function LocalMedia({
     const maxBytes = kind ? undefined : LOCAL_IMAGE_MAX_BYTES;
     let releaseMedia: (() => void) | undefined;
     // Kept outside the try block: the React Compiler cannot compile value blocks inside one.
-    const fail = async (resolved: string | undefined) => {
+    const fail = async (resolved: string | undefined, reason?: unknown) => {
       if (controller.signal.aborted) return;
       const retryAfterStreaming =
         streamingRef.current && !!resolved?.startsWith(REMOTE_PATH_PREFIX);
       let missing = false;
-      if (resolved && !retryAfterStreaming) missing = !!(await chatPathInfo(resolved)).missing;
+      if (resolved && !retryAfterStreaming) {
+        if (!kind && isMissingImageError(reason)) {
+          missing = true;
+          rememberMissingImagePath(resolved);
+        } else {
+          missing = !!(await chatPathInfo(resolved)).missing;
+          if (!kind && missing) rememberMissingImagePath(resolved);
+        }
+      }
       if (!controller.signal.aborted) setFailure({ path, missing, retryAfterStreaming });
     };
     void (async () => {
@@ -196,6 +209,10 @@ export function LocalMedia({
             setSource({ path, localPath: resolved, url: stream.url });
             return;
           }
+          if (!streamingRef.current && isKnownMissingImagePath(resolved)) {
+            setFailure({ path, missing: true });
+            return;
+          }
           const image = await openTranscriptImage(resolved, cwd, sessionId, controller.signal);
           if (controller.signal.aborted) {
             if (image) image.release();
@@ -219,7 +236,7 @@ export function LocalMedia({
         if (controller.signal.aborted) return;
         setSource({ path, localPath: local, url: convertFileSrc(local) });
       };
-      await load().catch(() => fail(resolved));
+      await load().catch((reason: unknown) => fail(resolved, reason));
     })();
     return () => {
       controller.abort();

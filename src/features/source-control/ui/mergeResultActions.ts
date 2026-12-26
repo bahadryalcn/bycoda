@@ -59,8 +59,8 @@ export function regionStateLabel(region: MergeRegion) {
       return t("Resolved manually");
     default:
       return region.origin === "base"
-        ? t("Unresolved · showing common ancestor")
-        : t("Unresolved · showing current");
+        ? t("Unresolved, showing common ancestor")
+        : t("Unresolved, showing current");
   }
 }
 
@@ -114,7 +114,7 @@ class RegionActions extends WidgetType {
       },
       "conflict-inline-label",
     );
-    label.textContent = `${t("Conflict {p0} of {p1}", { p0: region.id + 1, p1: this.total })} · ${regionStateLabel(region)}`;
+    label.textContent = `${t("Conflict {p0} of {p1}", { p0: region.id + 1, p1: this.total })}, ${regionStateLabel(region)}`;
     root.append(label);
     const button = (choice: MergeChoice, text: string, title: string, pressed?: boolean) => {
       const item = document.createElement("button");

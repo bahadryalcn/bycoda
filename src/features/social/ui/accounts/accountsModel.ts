@@ -90,7 +90,7 @@ export function matchesAccountQuery(account: SocialAccount, query: string): bool
   );
 }
 
-/** "Post · Reply · DM" from the operations that are available now; empty when none of them is. */
+/** "Post, Reply, DM" from the operations that are available now; empty when none of them is. */
 export function capabilitySummary(
   capabilities: readonly Pick<Capability, "operation" | "status">[],
 ): string {
@@ -101,7 +101,7 @@ export function capabilitySummary(
   if (open.has("publish")) parts.push(t("Post"));
   if (open.has("reply") || open.has("comment")) parts.push(t("Reply"));
   if (open.has("message.reply") || open.has("message.start")) parts.push(t("Messages"));
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 export function levelText(level: AutonomyLevel): string {

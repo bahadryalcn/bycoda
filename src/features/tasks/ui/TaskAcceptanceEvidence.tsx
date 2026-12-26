@@ -62,7 +62,7 @@ export function TaskAcceptanceEvidence({ task, onOpenReview, isOpeningSession }:
         summary={
           <>
             <Text weight="medium" size="inherit" tone="inherit">
-              {t("Acceptance evidence · {p0}/{p1} verified", {
+              {t("Acceptance evidence, {p0}/{p1} verified", {
                 p0: verified,
                 p1: rows.length,
               })}

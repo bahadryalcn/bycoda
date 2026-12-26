@@ -61,7 +61,7 @@ export function WorktreeRow({
   const branchLabel = tree.branch ?? head;
   const caption = [branchLabel === folderName ? undefined : branchLabel, sessions]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
   // Only exceptions need a status icon.
   const statusLabel = tree.missing
     ? t("Missing folder")

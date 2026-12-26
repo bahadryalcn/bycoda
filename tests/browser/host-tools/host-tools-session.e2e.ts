@@ -19,7 +19,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await page.goto(`/tests/browser/host-tools/host-tools.html?detached=1&theme=${theme}`);
     for (const [index, name] of [
       "Devices",
-      "Host browser",
+      "bycoda browser",
       "Development servers",
       "Logs",
       "Resource usage",
@@ -62,7 +62,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const before = await browserCalls();
     await page.waitForTimeout(1200);
     expect(await browserCalls()).toBe(before);
-    await selectTool(page, "Host browser");
+    await selectTool(page, "bycoda browser");
     await expect(page.locator("img.host-browser-frame")).toBeVisible();
     await expect(page.locator("img.host-browser-frame")).toHaveAttribute("tabindex", "0");
     await page.screenshot({
