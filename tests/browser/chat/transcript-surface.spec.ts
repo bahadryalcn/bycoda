@@ -177,13 +177,13 @@ const inlineCodeContexts = [
       await page.setViewportSize({ width, height: 800 });
       await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
       await open(page, { scene: "work-items", theme });
-      const github = page.getByRole("link", { name: /GitHub · Open issue #1463/ });
-      const jira = page.getByRole("link", { name: "Jira, DESK-211 workspace task" });
+      const github = page.getByRole("link", { name: /GitHub, Open issue #1463/ });
+      const jira = page.getByRole("link", { name: "Jira DESK-211 workspace task" });
       const editor = page.locator("[data-fixture-editor]");
       const document = (provider: string) =>
         editor.locator(`[data-chat-work-item-document="${provider}"]:visible`);
       const githubTab = editor.getByRole("tab", { name: "GitHub · #1463" });
-      const jiraTab = editor.getByRole("tab", { name: "Jira, DESK-211" });
+      const jiraTab = editor.getByRole("tab", { name: "Jira · DESK-211" });
       const capture = async (provider: string) => {
         if (info.project.name === "chromium") {
           await page.screenshot({
@@ -193,7 +193,7 @@ const inlineCodeContexts = [
         }
       };
 
-      await expect(github).toContainText("GitHub · Issue #1463");
+      await expect(github).toContainText("GitHub Issue #1463");
       await expect(jira).toBeVisible();
       await github.hover();
       const hoverCard = page.locator("[data-hover-card]");

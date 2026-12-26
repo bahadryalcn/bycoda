@@ -231,7 +231,9 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       exact: true,
     });
     await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("Turns: 1 · Commits: 2 · Files: 3");
+    for (const fact of ["Turns: 1", "Commits: 2", "Files: 3"]) {
+      await expect(dialog.getByText(fact, { exact: true })).toBeVisible();
+    }
     await expect(dialog).toContainText("Main is not rewound");
     await dialog.locator("summary").click();
     await expect(dialog).toContainText("src/features/workspaces/model/rewindClient.ts");

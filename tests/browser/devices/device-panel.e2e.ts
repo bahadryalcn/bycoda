@@ -52,11 +52,11 @@ test("selects a remote Mac from device setup without starting it", async ({ page
   const setup = page.getByRole("dialog", { name: "Setup and access", exact: true });
   await openSetup();
   await expect(setup.getByText("Xcode requires macOS")).toBeVisible();
-  await setup.getByRole("button", { name: "Tool machine: This computer" }).click();
+  await setup.getByRole("button", { name: "Tool computer: This computer" }).click();
   await page.getByRole("option", { name: "Fixture MacBook", exact: true }).click();
   await expect(setup).toBeHidden();
   await openSetup();
-  await expect(setup.getByRole("button", { name: "Tool machine: Fixture MacBook" })).toBeVisible();
+  await expect(setup.getByRole("button", { name: "Tool computer: Fixture MacBook" })).toBeVisible();
   await expect(setup.getByText("Xcode requires macOS")).toBeHidden();
   await expect(setup.getByText("SDK detected")).toBeVisible();
   await expect(setup.getByText("Device service stopped")).toBeVisible();

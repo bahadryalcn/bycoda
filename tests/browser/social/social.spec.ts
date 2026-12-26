@@ -1360,13 +1360,13 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await select(/^TikTok LIVE$/);
     await expose(
       /Yayın anahtarını kaydet|Save stream key/,
-      /Yayın anahtarı bu Host’a kaydedildi|Stream key saved on this Host/,
+      /Yayın anahtarı bu bilgisayara kaydedildi|Stream key saved on this computer/,
       "live",
     );
     await select(ACCOUNT, /^TikTok for Business$/);
     await expose(
       /Business API erişimini kontrol et|Check Business API access/,
-      /Bu Host’ta TikTok Business API erişimi yok|TikTok Business API access unavailable/,
+      /TikTok Business API erişimi bu bilgisayarda kullanılamıyor|TikTok Business API access unavailable/,
       "business",
     );
   });

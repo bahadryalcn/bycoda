@@ -186,7 +186,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     const custom = member.getByRole("radio", { name: "Custom", exact: true });
     await custom.focus();
     await custom.press("Space");
-    await member.getByRole("button", { name: /^Host tools:/ }).scrollIntoViewIfNeeded();
+    await member.getByRole("button", { name: /^bycoda tools:/ }).scrollIntoViewIfNeeded();
     // The profile's description sits behind its info button, not inline.
     await member.getByRole("button", { name: "Tool profile", exact: true }).click();
     await expect(
@@ -198,7 +198,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await capture("member-custom-tools");
     await member.getByRole("radio", { name: "Full access", exact: true }).focus();
     await member.getByRole("radio", { name: "Full access", exact: true }).press("Space");
-    await expect(member.getByRole("button", { name: /^Host tools:/ })).toHaveCount(0);
+    await expect(member.getByRole("button", { name: /^bycoda tools:/ })).toHaveCount(0);
     await page.goto(`/tests/browser/crews/crews.html?rich&multiple&theme=${theme}`);
     await openCrewWork(page);
     await capture("work");
@@ -1533,7 +1533,7 @@ for (const width of [800, 1280])
       await expect(content.getByRole("tab")).toHaveText([/^Teams\d*$/, /^Members\d*$/]);
       await content.getByRole("tab", { name: /^Teams\b/ }).click();
       const teams = content.getByRole("list", { name: "Crews", exact: true });
-      const team = teams.getByRole("listitem").first();
+      const team = teams.locator(":scope > li").first();
       await expect(team.getByRole("button", { name: "Edit crew", exact: true })).toBeVisible();
       await expect(team.getByText("Needs decision", { exact: true })).toBeVisible();
       const capture = async (layout: "teams" | "list") => {
@@ -1561,12 +1561,12 @@ for (const width of [800, 1280])
         await content.getByRole("button", { name: /^Status:/ }).click();
         await page.getByRole("option", { name: /^Needs attention/ }).click();
       }
-      await expect(teams.getByRole("listitem")).toHaveCount(1);
+      await expect(teams.locator(":scope > li")).toHaveCount(1);
       await expect(team.getByRole("heading", { name: "Website Crew", exact: true })).toBeVisible();
       await content.getByRole("textbox", { name: "Filter crews" }).fill("no such crew");
       await expect(content.getByText("No matching crews")).toBeVisible();
       await content.getByRole("button", { name: "Reset filters", exact: true }).click();
-      await expect(teams.getByRole("listitem")).toHaveCount(8);
+      await expect(teams.locator(":scope > li")).toHaveCount(8);
       await content.getByRole("radio", { name: "List", exact: true }).click();
       await expect(team.getByRole("button", { name: "Edit crew", exact: true })).toBeVisible();
       await expect(team.getByRole("button", { name: "Crew work", exact: true })).toBeVisible();
@@ -1604,7 +1604,7 @@ test("the Teams tab lists members working in another project and opens their con
 }) => {
   await page.goto("/tests/browser/crews/crews.html?rich&activeElsewhere");
   const content = await openCrewsTab(page, "Teams");
-  const rows = content.getByRole("region", { name: "Elsewhere" }).getByRole("listitem");
+  const rows = content.getByRole("region", { name: "Elsewhere" }).locator("li");
   await expect(rows).toHaveCount(3);
   await rows.filter({ hasText: "API engineer" }).getByRole("button").first().click();
   await expect(page.getByLabel("Opened session")).toHaveText("api-session");
@@ -1645,12 +1645,12 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
         animations: "disabled",
       });
     const content = await openCrewsTab(page, "Teams");
-    await expect(
-      content.getByRole("region", { name: "Elsewhere" }).getByRole("listitem"),
-    ).toHaveCount(3);
+    await expect(content.getByRole("region", { name: "Elsewhere" }).locator("li")).toHaveCount(3);
     await shot("work-elsewhere");
     await noOverflow();
-    await expect(content.getByRole("list", { name: "Crews" }).getByRole("listitem")).toHaveCount(2);
+    await expect(content.getByRole("list", { name: "Crews" }).locator(":scope > li")).toHaveCount(
+      2,
+    );
     await shot("teams-cards");
     await expect(content.getByRole("radio", { name: "List", exact: true })).toBeVisible();
     await noOverflow();
@@ -1740,7 +1740,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await customTools.focus();
     await customTools.press("Space");
     await expect(customTools).toBeChecked();
-    await expect(profile.getByRole("button", { name: /^Host tools:/ })).toBeVisible();
+    await expect(profile.getByRole("button", { name: /^bycoda tools:/ })).toBeVisible();
     await expect(profile.getByRole("button", { name: /^MCP servers:/ })).toBeVisible();
     await expect(profile.getByRole("button", { name: /^Skills:/ })).toBeVisible();
     await shot("profile-tools");
@@ -1748,7 +1748,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await fullTools.focus();
     await fullTools.press("Space");
     await expect(fullTools).toBeChecked();
-    await expect(profile.getByRole("button", { name: /^Host tools:/ })).toHaveCount(0);
+    await expect(profile.getByRole("button", { name: /^bycoda tools:/ })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(content.getByRole("tab", { name: "Models", exact: true })).toHaveCount(0);
     await noOverflow();

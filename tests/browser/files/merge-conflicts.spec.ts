@@ -8,7 +8,7 @@ test("merge editor selects individual source conflicts, preserves manual edits a
   const output = page.getByRole("textbox", { name: "Resolved output", exact: true });
   await expect(output).toContainText("price=80");
   await expect(output).not.toContainText("<<<<<<<");
-  await expect(page.getByRole("status")).toContainText("1 / 2 · 2 unresolved");
+  await expect(page.getByRole("status")).toContainText("1 / 2, 2 unresolved");
   await page
     .getByRole("group", { name: "Conflict 1 of 2", exact: true })
     .getByRole("button", { name: "Accept Current", exact: true })
@@ -16,7 +16,7 @@ test("merge editor selects individual source conflicts, preserves manual edits a
   await expect(output).toContainText("price=100");
   await expect(page.getByRole("button", { name: "Save and stage", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Next conflict", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("2 / 2 · 1 unresolved");
+  await expect(page.getByRole("status")).toContainText("2 / 2, 1 unresolved");
   await page
     .getByRole("group", { name: "Conflict 2 of 2", exact: true })
     .getByRole("button", { name: "Accept Incoming", exact: true })

@@ -105,7 +105,7 @@ for (const width of [800, 1280]) {
       await setTheme(page, theme === "light");
       await page.getByRole("button", { name: "Open Daily review", exact: true }).click();
       const history = page.getByRole("region", { name: "Recent runs" });
-      const decision = history.getByRole("button", { name: "Needs input · 1", exact: true });
+      const decision = history.getByRole("button", { name: "Needs input, 1", exact: true });
       await expect(decision).toBeVisible();
       await expect(page.getByRole("button", { name: "Run now", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: /^(Run|Edit) Daily review$/ })).toHaveCount(0);

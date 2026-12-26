@@ -12,7 +12,7 @@ for (const width of [390, 1440]) {
     const terminal = page.locator(".terminal-settings");
     await expect(
       terminal.getByRole("heading", {
-        name: "Makineye göre varsayılan kabuk",
+        name: "Bilgisayara göre varsayılan kabuk",
         exact: true,
       }),
     ).toBeVisible();
