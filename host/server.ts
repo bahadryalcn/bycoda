@@ -140,6 +140,7 @@ export async function createHostServer(
       models: () => projectsRuntime.models,
       commandService: () => commandsRuntime.commandService,
       projectSessionList: () => sessionListRuntime.current.projectSessionList,
+      projectSessionRows: () => sessionListRuntime.current.projectSessionRows,
       social: () => socialRuntime.current.social,
       tunnelsOverride: () => tunnelsOverride,
       mcpHub: () => mcpHub,

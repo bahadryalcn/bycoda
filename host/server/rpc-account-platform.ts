@@ -42,6 +42,15 @@ export async function handleSessionLifecycleRpc(
         autoSettle: await lifecycle.autoSettleSettings(),
       };
       break;
+    case "sessions.lifecycle.states": {
+      const { etag, settled, settling } =
+        await dependencies.accountPlatform.lifecycleStore.states();
+      request.result =
+        params.known === etag
+          ? { etag }
+          : { etag, states: { settled: [...settled], settling: [...settling] } };
+      break;
+    }
     case "sessions.lifecycle.settle":
       request.result = await lifecycle.settle(params.sessionId!, context);
       break;

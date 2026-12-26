@@ -46,3 +46,19 @@ it("reads answer from the saved snapshot while a batch write is in flight", asyn
   await batch;
   expect(await store.list()).toHaveLength(201);
 });
+
+it("lists ids by state under an etag that moves only with those ids", async () => {
+  const store = new SessionLifecycleStore(directory);
+  await store.updateMany(["a", "b"], settle);
+  const first = await store.states();
+  expect([...first.settled]).toEqual(["a", "b"]);
+  await store.update("a", (current) => ({ next: { ...current, settledAt: 2 }, result: undefined }));
+  expect((await store.states()).etag).toBe(first.etag);
+  await store.update("b", (current) => ({
+    next: { ...current, state: "settling" },
+    result: undefined,
+  }));
+  const next = await store.states();
+  expect(next.etag).not.toBe(first.etag);
+  expect(next.settling).toEqual(["b"]);
+});

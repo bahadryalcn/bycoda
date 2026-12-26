@@ -175,7 +175,15 @@ export async function createAccountPlatformRuntime(dependencies: Dependencies) {
   autoSettle();
   const timer = setInterval(autoSettle, AUTO_SETTLE_INTERVAL_MS);
   timer.unref?.();
-  return { activity, lifecycle, links, drafts, autoSettle, stop: () => clearInterval(timer) };
+  return {
+    activity,
+    lifecycle,
+    lifecycleStore: store,
+    links,
+    drafts,
+    autoSettle,
+    stop: () => clearInterval(timer),
+  };
 }
 
 export type AccountPlatformRuntime = Awaited<ReturnType<typeof createAccountPlatformRuntime>>;

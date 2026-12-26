@@ -207,6 +207,20 @@ Capabilities `machine.changes`, `sessions.lazyHistory`, and `commands.status` se
 new behavior. Older hosts retain list/sync queries. Authentication and authorization
 revocation are checked before and after long polling.
 
+### Active and settled rows
+
+Hosts advertising `sessions.settledRows.v1` answer the halves of a project's list apart.
+`rows: "active" | "settled"` on `machine.changes` applies to every project in the request;
+the same field on a `project` stream target selects the streamed half. `settled` holds
+settled and archived rows that are not pinned, running, waiting, asking for input or
+marked with an unsent draft; `active` holds every other row. Each half has its own etag,
+so activity never makes a client read the settled rows again, and settling a session
+moves its row through a normal delta of both halves. Omitting `rows` returns the whole
+list as before. A phone streams the active half and reads the settled one afterwards.
+
+`sessions.lifecycle.states` returns only `{ etag, states }`, the settled and settling
+session ids, and just `{ etag }` when `known` still matches.
+
 ## Waiting fields on session summaries
 
 Session summaries (`sessions.list`, `machine.changes` project upserts) may carry two
