@@ -74,9 +74,10 @@ type CommandOptions = {
 };
 /**
  * `network` is for long fetch/push/pull calls so they cannot starve short probes. `clone` is
- * apart from it: a clone may run for an hour and must never hold back a push.
+ * apart from it: a clone may run for an hour and must never hold back a push. `turn` is for the
+ * checkpoint a turn waits for before its provider starts, so screen refreshes cannot delay it.
  */
-type Lane = "default" | "network" | "clone" | "background" | "control";
+type Lane = "default" | "network" | "clone" | "background" | "control" | "turn";
 type ExecOptions = Omit<CommandOptions, "streaming"> & {
   signal?: AbortSignal;
   lane?: Lane;
@@ -368,6 +369,7 @@ export class GitExecPool {
       clone: 2,
       background: this.backgroundConcurrency,
       control: this.controlConcurrency,
+      turn: 4,
     };
     return active < capacity[lane];
   }

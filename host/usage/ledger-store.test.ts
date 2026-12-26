@@ -205,7 +205,7 @@ describe("usage ledger store", () => {
       event("host"),
       event("other-account", { accountId: "work", accountKind: "work" }),
       event("other-provider", { provider: "grok" }),
-      event("unsupported-cli", {
+      event("other-provider-cli", {
         provider: "grok",
         source: "cli_log",
         durationMs: 999,
@@ -244,7 +244,7 @@ describe("usage ledger store", () => {
         input: 100,
         durationMs: 420,
       }),
-      expect.objectContaining({ provider: "grok", input: 100, durationMs: 420 }),
+      expect.objectContaining({ provider: "grok", input: 900, durationMs: 420 }),
     ]);
     expect(
       result.sessions.find(

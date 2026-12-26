@@ -1,12 +1,15 @@
-import type { Block, SessionMessageAuthor } from "./session";
+import type { Block, QueuedMessage, SessionMessageAuthor } from "./session";
 
-/** One child's part of a Host delegation notice (see host/delegation/communication.ts). */
+/** One child's part of a Host delegation notice (host/delegation, host/sessions/session-completion-notice). */
 export type DelegationNoticeSection = {
+  /** The child's delegated run, or the session itself when `session` is set. */
   runId: string;
   title: string;
   reason: "completion" | "message";
-  /** Completion only: succeeded, failed or cancelled. */
+  /** Completion only: succeeded, failed or cancelled. Absent when a started session waits for the owner. */
   status?: string;
+  /** The report comes from a session the agent started with `sessions.start`; `runId` opens it. */
+  session?: true;
   /** The child's text without the Host's one-line header. */
   body: string;
 };
@@ -14,9 +17,17 @@ export type DelegationNoticeSection = {
 type DelegationAuthor = Extract<SessionMessageAuthor, { kind: "delegation" }>;
 
 /** The Host joins the sections of a batched notice with this separator. */
-const SECTION_SEPARATOR = "\n\n---\n\n";
-const COMPLETION = /^(?:Subagent|Advisor) completion: (.+) \(([^()\s]+)\), status (\w+)\./;
+export const NOTICE_SEPARATOR = "\n\n---\n\n";
+const COMPLETION =
+  /^(Subagent|Advisor|Conversation) completion: (.+) \(([^()\s]+)\), status (\w+)\./;
 const MESSAGE = /^Collaboration message from (.+) \(([^()\s]+)\)\./;
+
+/** The queue row id of a started session's report is this and the session's id. */
+export const SESSION_NOTICE_ID = "session_completion_";
+
+/** A started session's report. Unlike a subagent, that session keeps running when its starter stops. */
+export const isSessionNotice = (row: Pick<QueuedMessage, "id" | "author">): boolean =>
+  row.author?.kind === "delegation" && row.id.startsWith(SESSION_NOTICE_ID);
 
 /** Display-only recovery for old Host steers. Never infer authorship from owner text. */
 export function legacyPeerNotice(block: Block): DelegationAuthor | undefined {
@@ -30,21 +41,29 @@ export function delegationNoticeSections(
   text: string,
   author: DelegationAuthor,
 ): DelegationNoticeSection[] {
-  return text.split(SECTION_SEPARATOR).map((part, index) => {
+  return text.split(NOTICE_SEPARATOR).map((part, index) => {
     const completion = COMPLETION.exec(part);
     const message = completion ? null : MESSAGE.exec(part);
-    const hit = completion ?? message;
     const split = part.indexOf("\n\n");
-    const body = (hit && split >= 0 ? part.slice(split + 2) : part).trim();
-    if (hit) {
+    const body = ((completion ?? message) && split >= 0 ? part.slice(split + 2) : part).trim();
+    if (completion) {
+      const [, kind, title, runId, status] = completion;
       return {
-        runId: hit[2],
-        title: hit[1],
-        reason: completion ? "completion" : "message",
-        ...(completion ? { status: hit[3] } : {}),
+        runId,
+        title,
+        reason: "completion",
+        ...(status === "waiting" ? {} : { status }),
+        ...(kind === "Conversation" ? { session: true as const } : {}),
         body,
       } satisfies DelegationNoticeSection;
     }
+    if (message)
+      return {
+        runId: message[2],
+        title: message[1],
+        reason: "message",
+        body,
+      } satisfies DelegationNoticeSection;
     return {
       runId: index === 0 ? author.runId : "",
       title: index === 0 ? author.title : "",

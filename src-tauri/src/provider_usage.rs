@@ -1253,6 +1253,7 @@ const OPENROUTER_PRICE_PREFIXES: &[&str] = &[
     "mistralai/",
     "minimax/",
     "z-ai/",
+    "xiaomi/",
 ];
 
 /// Keeps supported provider models with a usable price. OpenRouter sends

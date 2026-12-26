@@ -46,7 +46,8 @@ import {
 } from "../conversation/conversation-session-start";
 import { modelEffortSetting } from "../../src/features/sessions/model/models";
 import { placeSessionInFolder } from "../sessions/session-folder-placement";
-import { waitForSessions } from "../sessions/session-wait";
+import { finished } from "../sessions/session-completion-notice";
+import { conversationProgress, waitForSessions } from "../sessions/session-wait";
 import { conversationVisibleProjects } from "../conversation/conversation-visible-projects";
 import { ownedByOtherWork } from "../sessions/session-owner";
 import { readDisabledModels } from "../providers/disabled-models";
@@ -121,6 +122,7 @@ export async function dispatchConversationTools(
   dependencies: Pick<
     ServerBindings,
     | "conversationAccess"
+    | "completionNotices"
     | "engine"
     | "attachmentOwnership"
     | "projectSessionList"
@@ -326,22 +328,28 @@ export async function dispatchConversationTools(
         const target = typeof args.projectId === "string" ? args.projectId : projectId;
         if (target === projectId && !(await dependencies.inHost(boundPrincipal.sessionId)))
           throw new Error("Waiting requires a Host conversation.");
-        request.result = await waitForSessions(args, {
-          projectId: target,
-          provider: (await dependencies.featureMeta(boundPrincipal.sessionId)).session.harness,
-          session: dependencies.featureSession,
-          subscribe: (wake) => dependencies.engine.store.subscribeChanges(wake),
-          visible: () => visibleProjects.require(target),
-          authorized: scopedDeviceAuthorized,
-          signal: combineAbortSignals(
-            request.signal,
-            dependencies.conversationAccess.revocationSignal?.(request.token),
-          ),
-        });
+        const { harness } = (await dependencies.featureMeta(boundPrincipal.sessionId)).session;
+        request.result = await dependencies.completionNotices.observe(
+          boundPrincipal.sessionId,
+          () =>
+            waitForSessions(args, {
+              projectId: target,
+              provider: harness,
+              session: dependencies.featureSession,
+              subscribe: (wake) => dependencies.engine.store.subscribeChanges(wake),
+              visible: () => visibleProjects.require(target),
+              authorized: scopedDeviceAuthorized,
+              signal: combineAbortSignals(
+                request.signal,
+                dependencies.conversationAccess.revocationSignal?.(request.token),
+              ),
+            }),
+        );
       } else if (action === "sessions.list" || action === "sessions.read") {
         const { projectId: requestedProject, ...sessionArgs } = args;
         const targetProjectId = typeof requestedProject === "string" ? requestedProject : projectId;
         const targetProject = (await visibleProjects.require(targetProjectId)) ?? project;
+        let seenResult: string | undefined;
         if (targetProjectId === projectId && !(await dependencies.inHost(boundPrincipal.sessionId)))
           request.result = await dependencies.conversationDesktop.call(
             action,
@@ -391,8 +399,13 @@ export async function dispatchConversationTools(
             sessionArgs,
             await dependencies.localSessionReference(target.session.id),
           );
+          // An earlier page does not show the result.
+          if (sessionArgs.before === undefined && finished(conversationProgress(target)))
+            seenResult = target.session.id;
         }
         if (!(await scopedDeviceAuthorized())) throw new Error("Session authority revoked.");
+        if (seenResult)
+          await dependencies.completionNotices.acknowledge(boundPrincipal.sessionId, [seenResult]);
       } else if (action === "skills.search")
         request.result = await searchHarnessSkills(
           sessionWorkCwd((await dependencies.featureMeta(boundPrincipal.sessionId)).session),

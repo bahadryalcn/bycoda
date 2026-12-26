@@ -11,6 +11,7 @@ import {
 } from "../../src/shared/model/host-contracts/delegation";
 import { saveProviderAccountStyles } from "../providers/provider-account-styles";
 import { HostStore } from "../store";
+import { queryUsageLedger, upsertUsageEvents } from "./ledger-store";
 import {
   backfillSessionsToLedger,
   extractSessionUsageEvents,
@@ -338,6 +339,62 @@ describe("syncSessionUsageToLedger", () => {
     expect(row).toMatchObject({ input_tokens: 7, project: directory });
   });
 
+  it("counts turns once after the chat moves to another provider", async () => {
+    const { store, project, directory } = await openStore();
+    const first = turn("t1", NOW - 3600_000, {
+      turnModel: { harness: "antigravity", id: "antigravity:gemini-4-neon", name: "Gemini" },
+      turnMetrics: { inputTokens: 10, outputTokens: 5 },
+    });
+    const running = hostSession(
+      sessionOf("live", "antigravity", [first], { providerSessionId: "agy-1" }),
+      project.id,
+    );
+    await syncSessionUsageToLedger(store, running, NOW);
+    const second = turn("t2", NOW - 60_000, {
+      turnModel: { harness: "claude", id: "claude:opus", name: "Opus" },
+    });
+    const moved = (id: string) =>
+      hostSession(
+        sessionOf(id, "claude", [first, second], {
+          providerSessionId: "claude-1",
+          providerAccountId: "work",
+        }),
+        project.id,
+      );
+    await syncSessionUsageToLedger(store, moved("live"), NOW);
+    // This chat was only ever recorded after the move.
+    await syncSessionUsageToLedger(store, moved("late"), NOW);
+    const identities = await store.db
+      .prepare(
+        "SELECT event_key, account_id, provider_session_id FROM usage_events ORDER BY event_key",
+      )
+      .all();
+    expect(identities.map((row) => Object.values(row))).toEqual([
+      ["host_turn:late:t1", "default", ""],
+      ["host_turn:late:t2", "work", "claude-1"],
+      ["host_turn:live:t1", "default", "agy-1"],
+      ["host_turn:live:t2", "work", "claude-1"],
+    ]);
+    const [turnEvent] = extractSessionUsageEvents({
+      session: running.session,
+      projectCwd: directory,
+    });
+    await upsertUsageEvents(
+      store.db,
+      [{ ...turnEvent!, eventKey: "cli:1", source: "cli_log", accountId: "other", input: 900 }],
+      NOW,
+    );
+    const { rollups } = await queryUsageLedger(
+      store.db,
+      "host",
+      { sinceMs: NOW - DAY, untilMs: NOW },
+      NOW,
+    );
+    const input = rollups.filter((row) => row.provider === "antigravity").map((row) => row.input);
+    // The late chat's turn is the provider record's; the live one ran in another account's session.
+    expect(input.sort((a, b) => a - b)).toEqual([10, 900]);
+  });
+
   it("resolves the account label and kind from the owner's styles", async () => {
     const { store, project } = await openStore();
     await saveProviderAccountStyles(store, {
@@ -478,7 +535,7 @@ describe("backfillSessionsToLedger", () => {
     expect(await eventCount(store, "session_id='ancient'")).toBe(0);
     expect(
       await store.db.prepare("SELECT value FROM usage_ledger_meta WHERE key='backfill_done'").get(),
-    ).toMatchObject({ value: "v2" });
+    ).toMatchObject({ value: "v3" });
 
     await save("late", 2);
     expect(await backfillSessionsToLedger(store, NOW)).toEqual({

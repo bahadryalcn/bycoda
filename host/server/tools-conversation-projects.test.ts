@@ -61,6 +61,7 @@ function fixture() {
       authorization: () => ({}),
       principalForToken: vi.fn(async (): Promise<typeof principal | undefined> => principal),
     },
+    completionNotices: { acknowledge: vi.fn(async () => undefined) },
     conversationDelegation: { agentRole: async () => "owner" },
     conversationDesktop: { call },
     featureSession,
@@ -200,6 +201,26 @@ it("lists and reads a reachable project and keeps own-project calls independent 
   await expect(
     f.dispatch("sessions.read", { projectId: "other", sessionId: "source" }),
   ).rejects.toThrow("another project");
+});
+
+it("counts a read of a finished conversation as its report, not an earlier page or a running one", async () => {
+  const f = fixture();
+  const { acknowledge } = f.dependencies.completionNotices;
+  const target = await f.featureSession("done");
+  target.session.blocks = [
+    { role: "user", id: "ask", text: "Go" },
+    { role: "assistant", id: "reply", text: "Done" },
+    { role: "user", id: "more", text: "And?" },
+    { role: "assistant", id: "last", text: "Finished" },
+  ];
+  f.featureSession.mockResolvedValue(target);
+  await f.dispatch("sessions.read", { sessionId: "done", before: "more" });
+  f.featureSession.mockResolvedValue({ ...target, status: "running" });
+  await f.dispatch("sessions.read", { sessionId: "done" });
+  expect(acknowledge).not.toHaveBeenCalled();
+  f.featureSession.mockResolvedValue(target);
+  await f.dispatch("sessions.read", { sessionId: "done" });
+  expect(acknowledge).toHaveBeenCalledExactlyOnceWith("source", ["done"]);
 });
 
 it.each(["missing", "locked", "remote"])(

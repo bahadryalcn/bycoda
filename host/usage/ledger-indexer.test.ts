@@ -78,6 +78,71 @@ describe("incremental CLI usage indexer", () => {
     ).toBe(1);
   });
 
+  it("reads Pi transcripts under the session id in their file name", async () => {
+    await writeFile(
+      join(root, "2026-12-10T11-59-59-000Z_pi-session.jsonl"),
+      line({ type: "session", id: "pi-session", timestamp, cwd: "/project" }) +
+        line({ type: "message", id: "u", timestamp, message: { role: "user", content: "hi" } }) +
+        line({
+          type: "message",
+          id: "a",
+          timestamp,
+          message: {
+            role: "assistant",
+            model: "claude-opus-5-6",
+            usage: { input: 5, output: 7, cacheRead: 11, cacheWrite: 13 },
+          },
+        }),
+    );
+    await indexCliLogsIncremental(db, [account("pi")], now);
+    expect((await queryUsageLedger(db, "host", window, now)).sessions).toEqual([
+      expect.objectContaining({
+        provider: "pi",
+        sessionId: "pi-session",
+        project: "/project",
+        model: "claude-opus-5-6",
+        input: 5,
+        output: 7,
+        cacheRead: 11,
+        cacheWrite5m: 13,
+      }),
+    ]);
+  });
+
+  it("counts the messages a Pi fork copied only in the transcript they came from", async () => {
+    const reply = (id: string, at: string, input: number) =>
+      line({
+        type: "message",
+        id,
+        timestamp: at,
+        message: { role: "assistant", model: "claude-opus-5-6", usage: { input, output: 1 } },
+      });
+    const later = (ms: number) => new Date(Date.parse(timestamp) + ms).toISOString();
+    const fork = join(root, "2026-12-10T12-00-01-000Z_fork.jsonl");
+    await writeFile(
+      join(root, "2026-12-10T11-59-59-000Z_original.jsonl"),
+      line({ type: "session", id: "original", timestamp, cwd: "/project" }) +
+        reply("a", timestamp, 5),
+    );
+    const copied =
+      line({
+        type: "session",
+        id: "fork",
+        timestamp: later(500),
+        cwd: "/project",
+        parentSession: "original.jsonl",
+      }) + reply("a", timestamp, 5);
+    await writeFile(fork, copied);
+    await indexCliLogsIncremental(db, [account("pi")], now);
+    await writeFile(fork, copied + reply("b", later(600), 8));
+    await indexCliLogsIncremental(db, [account("pi")], now);
+    const { sessions } = await queryUsageLedger(db, "host", window, now);
+    expect(sessions.map(({ sessionId, input }) => [sessionId, input]).sort()).toEqual([
+      ["fork", 8],
+      ["original", 5],
+    ]);
+  });
+
   it("does not fetch checkpoints for expired files", async () => {
     const path = join(root, "expired.jsonl");
     await writeFile(path, "");

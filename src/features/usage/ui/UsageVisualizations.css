@@ -10,6 +10,16 @@
   display: grid;
   gap: var(--ui-space-1);
 }
+/* Connected providers without usage: named, so a missing row is not read as a missing reading. */
+.usage-idle-providers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-1) var(--ui-space-3);
+  padding-inline: var(--ui-space-2);
+}
+.usage-idle-providers > p {
+  flex-basis: 100%;
+}
 .usage-share-row {
   display: grid;
   gap: var(--ui-space-1);

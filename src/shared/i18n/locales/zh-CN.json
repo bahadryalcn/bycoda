@@ -17727,5 +17727,9 @@
   "Copying ignored files…": "正在复制忽略的文件…",
   "Opening project…": "正在打开项目…",
   "{p0}/s": "{p0}/秒",
-  "Add computer…": "添加电脑…"
+  "Add computer…": "添加电脑…",
+  "No list price": "无标价",
+  "Not reported": "未报告",
+  "Price known for {p0} of tokens": "{p0} 的 Token 有已知价格",
+  "Could not refresh. Showing the last reading.": "无法刷新。正在显示上次的读数。"
 }

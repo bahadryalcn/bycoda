@@ -196,7 +196,7 @@ describe("voice usage tools", () => {
             machine: ["local"],
           },
           metric: "cost",
-          resolution: "day",
+          resolution: "auto",
         },
       ]);
     });

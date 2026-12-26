@@ -10,6 +10,7 @@ import {
   bucketStart,
   nextBucket,
   effectiveResolution,
+  automaticResolution,
   emptyUsageFilters,
   filterUsage,
   hasBreakdownActivity,
@@ -215,6 +216,47 @@ describe("usage analysis contracts", () => {
     expect(effectiveResolution(window, "15m")).toBe("15m");
     expect(effectiveResolution({ start, end: start + 90 * 86_400_000 }, "15m")).toBe("day");
     expect(previousUsageWindow(window)).toEqual({ start: start - 3_600_000, end: start });
+  });
+  it("draws a short interval in steps that fit it and keeps buckets inside the interval", () => {
+    expect(automaticResolution(window)).toBe("15m");
+    expect(automaticResolution({ start, end: start + 86_400_000 })).toBe("hour");
+    expect(automaticResolution({ start, end: start + 30 * 86_400_000 })).toBe("day");
+    expect(automaticResolution({ start, end: start + 365 * 86_400_000 })).toBe("week");
+    const { buckets } = usageBuckets([], window, "day", "provider", "cost");
+    expect(buckets.map((bucket) => [bucket.start, bucket.end])).toEqual([
+      [window.start, window.end],
+    ]);
+  });
+  it("joins one model and one default account that sources name differently", () => {
+    const row: UsageLedgerRollupRow = {
+      slot: start / 1000,
+      provider: "claude",
+      accountId: "default",
+      accountLabel: "Default",
+      accountKind: "personal",
+      model: "claude:opus",
+      project: "",
+      actorKind: "main",
+      input: 100,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite5m: 0,
+      cacheWrite1h: 0,
+      durationMs: 0,
+      turns: 1,
+      meteredTurns: 1,
+    };
+    const samples = ledgerRollupSamples(
+      [row, { ...row, model: "claude-opus-5-6", accountLabel: "Host default" }],
+      createUsagePricing(),
+      groupFor,
+    );
+    expect(usageBreakdown(samples, "model", "tokens")).toMatchObject([
+      { key: "claude-opus-5-6", tokens: 200, unpricedTokens: 0 },
+    ]);
+    expect(usageBreakdown(samples, "account", "tokens")).toMatchObject([
+      { label: "Default account", tokens: 200 },
+    ]);
   });
   it("keeps repeated daylight-saving hours separate and advances calendar days correctly", () => {
     const original = process.env.TZ;

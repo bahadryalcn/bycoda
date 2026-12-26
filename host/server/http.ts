@@ -194,6 +194,7 @@ export function createHttpRuntime(
     | "invalidateSessionCopies"
     | "invalidateModelCatalog"
     | "sessionQueues"
+    | "completionNotices"
     | "commandService"
     | "withinBeat"
     | "providerInbox"

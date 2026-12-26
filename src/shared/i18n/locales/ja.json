@@ -17727,5 +17727,9 @@
   "Copying ignored files…": "無視されたファイルをコピー中…",
   "Opening project…": "プロジェクトを開いています…",
   "{p0}/s": "{p0}/秒",
-  "Add computer…": "コンピュータを追加…"
+  "Add computer…": "コンピュータを追加…",
+  "No list price": "定価なし",
+  "Not reported": "報告なし",
+  "Price known for {p0} of tokens": "トークンの{p0}は価格が判明",
+  "Could not refresh. Showing the last reading.": "更新できませんでした。前回の値を表示しています。"
 }

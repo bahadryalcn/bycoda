@@ -18,6 +18,7 @@ import { ChevronLeft, ChevronRight } from "../../../shared/ui/icons";
 import { Select } from "../../../shared/ui/Select";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import {
+  automaticResolution,
   breakdownMetricAvailable,
   bucketStart,
   effectiveResolution,
@@ -51,7 +52,9 @@ import {
   formatMetric,
   formatMetricTick,
   formatUsagePercent,
+  formatUsageWindow,
   metricName,
+  missingMetricLabel,
   ContinuousUsageTable,
 } from "./UsageCharts";
 
@@ -260,7 +263,7 @@ export function UsageTrend({
   );
   const emptyChartLabel =
     unplotted.length > 0
-      ? `${metricName(metric)}: ${t("Unavailable")}`
+      ? `${metricName(metric)}: ${missingMetricLabel(unplotted[0]!, metric)}`
       : t("No usage recorded in this period.");
   const point = buckets.find((bucket) => bucket.key === active);
   const format = (value: number) =>
@@ -325,14 +328,15 @@ export function UsageTrend({
       </div>
       {dimension === "provider" && unplotted.length > 0 && (
         <Text as="p" size="caption" tone="muted" className="usage-muted">
-          {t("Unavailable")}, {unplotted.map((item) => usageProviderLabel(item.key)).join(", ")}
+          {unplotted
+            .map((item) => `${usageProviderLabel(item.key)}: ${missingMetricLabel(item, metric)}`)
+            .join(", ")}
         </Text>
       )}
       {buckets.length === 1 ? (
         <div className="usage-single-period">
           <Text as="p" size="caption" tone="muted" leading="inherit" className="usage-muted">
-            {formatBucket(buckets[0].start, resolution)} –{" "}
-            {formatBucket(buckets[0].end, resolution)}
+            {formatUsageWindow(buckets[0])}
           </Text>
           {series.map((item) => (
             <p key={item.key}>
@@ -473,6 +477,7 @@ export function UsageTrend({
 
 export function UsageShare({
   rows,
+  connected = [],
   metric,
   colors,
   onSelect,
@@ -480,6 +485,8 @@ export function UsageShare({
   onClear,
 }: {
   rows: UsageBreakdown[];
+  /** Providers set up on this computer; those without usage in the period are named under the list. */
+  connected?: readonly string[];
   metric: UsageMetric;
   colors: Colors;
   onSelect: (key: string) => void;
@@ -492,6 +499,7 @@ export function UsageShare({
   const [kind, setKind] = useUsageChartKind("share");
   const totals = usageTotals(rows);
   const shown = rows.filter(hasBreakdownActivity);
+  const idle = connected.filter((id) => !shown.some((row) => row.key === id));
   return (
     <section
       {...surfaceAttributes(
@@ -560,7 +568,7 @@ export function UsageShare({
                       leading="inherit"
                     >
                       {!available
-                        ? t("Unavailable")
+                        ? missingMetricLabel(row, metric)
                         : `${metric === "cost" && row.unpricedTokens > 0 ? "≥ " : ""}${formatMetric(row[metric], metric)}`}
                     </Text>
                     {share !== null && (
@@ -607,6 +615,18 @@ export function UsageShare({
           );
         })}
       </div>
+      {idle.length > 0 && (
+        <div className="usage-idle-providers">
+          <Text as="p" size="caption" tone="muted" leading="inherit">
+            {t("No usage recorded in this period.")}
+          </Text>
+          {idle.map((id) => (
+            <Text key={id} as="span" size="caption" tone="secondary" leading="inherit">
+              <UsageProviderIdentity provider={id} />
+            </Text>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
@@ -642,14 +662,14 @@ export function Contribution({
           tooltip={usageLabel(row.label)}
           onClick={() => onSelect(row.key)}
         >
-          {row.providers?.length === 1 && (
-            <UsageProviderIdentity provider={row.providers[0]} label="" />
-          )}
+          {row.providers?.map((provider) => (
+            <UsageProviderIdentity key={provider} provider={provider} label="" />
+          ))}
           {usageLabel(row.label)}
         </Button>
         <Text size="caption" tone={available ? "primary" : "muted"} leading="inherit">
           {!available
-            ? "—"
+            ? missingMetricLabel(row, metric)
             : `${metric === "cost" && row.unpricedTokens > 0 ? "≥ " : ""}${formatMetric(row[metric], metric)}`}{" "}
           <Text as="small" size="inherit" tone="muted">
             {share === null ? "—" : formatUsagePercent(share)}
@@ -694,7 +714,7 @@ export function Contribution({
         <Disclosure
           size="sm"
           summary={t("Show all")}
-          count={rows.length - 5}
+          count={rows.length}
           open={expanded}
           onOpenChange={setExpanded}
         >
@@ -746,6 +766,10 @@ export function nextSelectableCell(
   }
   return from;
 }
+
+const weekdayLabel = (at: number) =>
+  formatDate(at, { month: "short", day: "numeric", weekday: "short" });
+const dateRange = (from: string, to: string) => (from === to ? from : `${from} – ${to}`);
 
 type HourEntries = ReadonlyMap<string, { sample: UsageSample; value: number }>;
 
@@ -882,7 +906,10 @@ export function TimeDistribution({
     setPendingTransition({ kind: "push", previous: window, selected: next });
     onSelect(next);
   };
-  const [intervalMode, setIntervalMode] = useState<"clock" | UsageResolution>("clock");
+  const [chosenMode, setChosenMode] = useState<"clock" | UsageResolution | null>(null);
+  // Hours of the day compare days; less than one day shows its own course instead.
+  const underOneDay = window.end - window.start < 86_400_000;
+  const intervalMode = chosenMode ?? (underOneDay ? automaticResolution(window) : "clock");
   const [groupBy, setGroupBy] = useState<TimeGroup>("none");
   // The hovered or focused bar; its provider and account breakdown shows under the chart.
   const [activeBar, setActiveBar] = useState<string | null>(null);
@@ -1038,7 +1065,15 @@ export function TimeDistribution({
     if (target) target.tabIndex = 0;
   }, [defaultHour, from, dates.length, window.start, window.end]);
   const dateLabel = (at: number) => formatDate(at, { month: "short", day: "numeric" });
-  const hourlyData = intervalMode === "clock" ? hours : intervalBars;
+  // Hours the period does not reach are not zero usage and must not lower the average.
+  const hourlyData =
+    intervalMode !== "clock"
+      ? intervalBars
+      : underOneDay
+        ? hours.filter((_, hour) =>
+            [startDay, endDay].some((day) => !isHourOutside(day, hour, window)),
+          )
+        : hours;
   const grouped = groupBy !== "none" && groupSeries.length > 0;
   const groupColor = (key: string) => usageChartColor(colors ?? NO_COLORS, key);
   const groupName = (item: UsageBreakdown) => usageProviderLabel(usageLabel(item.label));
@@ -1081,7 +1116,7 @@ export function TimeDistribution({
                 hideLabel
                 label={t("Time grouping")}
                 value={intervalMode === "clock" ? "clock" : chronologicalResolution}
-                onValueChange={(value) => setIntervalMode(value as "clock" | UsageResolution)}
+                onValueChange={(value) => setChosenMode(value as "clock" | UsageResolution)}
                 options={[{ value: "clock", label: t("Hour of day") }, ...resolutionOptions]}
               />
               <Select
@@ -1162,7 +1197,11 @@ export function TimeDistribution({
           ) : (
             <BarChart
               label={hourlyChartLabel}
-              period={`${dateLabel(window.start)} – ${dateLabel(window.end - 1)}`}
+              period={
+                underOneDay
+                  ? formatUsageWindow(window)
+                  : dateRange(dateLabel(window.start), dateLabel(window.end - 1))
+              }
               data={hourlyData.map((datum) => ({
                 key: datum.key,
                 label: datum.label,
@@ -1252,10 +1291,11 @@ export function TimeDistribution({
             <Text as="p" size="caption" tone="muted" leading="inherit" className="usage-muted">
               <MetaLine
                 items={[
-                  t("Week {p0} of {p1}", {
-                    p0: formatNumber(page + 1),
-                    p1: formatNumber(weekStarts.length),
-                  }),
+                  weekStarts.length > 1 &&
+                    t("Week {p0} of {p1}", {
+                      p0: formatNumber(page + 1),
+                      p1: formatNumber(weekStarts.length),
+                    }),
                   metricName(metric),
                 ]}
               />
@@ -1284,12 +1324,7 @@ export function TimeDistribution({
                 <ChevronLeft className="icon-sm" />
               </Button>
               <Text as="span" size="caption" tone="muted" leading="inherit">
-                {formatDate(from, { month: "short", day: "numeric", weekday: "short" })} –{" "}
-                {formatDate(dates[dates.length - 1], {
-                  month: "short",
-                  day: "numeric",
-                  weekday: "short",
-                })}
+                {dateRange(weekdayLabel(from), weekdayLabel(dates[dates.length - 1]))}
               </Text>
               <Button
                 variant="ghost"

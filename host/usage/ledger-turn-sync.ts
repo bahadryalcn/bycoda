@@ -19,6 +19,7 @@ import {
 import type { HostStore } from "../store";
 import {
   createUsageProjectResolver,
+  EARLIER_PROVIDER_SESSION,
   upsertUsageEvents,
   usageAccountLabel,
   type UsageEventInput,
@@ -27,7 +28,7 @@ import {
 
 const DAY_MS = 86_400_000;
 /** Bumped when the backfill rules change so the next start scans the window again. */
-const BACKFILL_VERSION = "v2";
+const BACKFILL_VERSION = "v3";
 const BACKFILL_KEY = "backfill_done";
 const BACKFILL_BATCH = 20;
 const STYLES_TTL_MS = 30_000;
@@ -89,6 +90,8 @@ export function extractSessionUsageEvents(input: ExtractInput): UsageEventInput[
     )
       continue;
     const provider = block.turnModel?.harness ?? session.harness ?? "";
+    // The session names only its current provider's account and conversation.
+    const current = !session.harness || provider === session.harness;
     const metrics = block.turnMetrics;
     const rawInput = counter(metrics?.inputTokens);
     const rawOutput = counter(metrics?.outputTokens);
@@ -104,13 +107,13 @@ export function extractSessionUsageEvents(input: ExtractInput): UsageEventInput[
       slot: Math.floor(startedAt / 1000 / USAGE_LEDGER_SLOT_SECONDS) * USAGE_LEDGER_SLOT_SECONDS,
       timestampMs: startedAt,
       provider,
-      accountId: session.providerAccountId ?? "default",
+      accountId: (current && session.providerAccountId) || "default",
       accountLabel: input.accountLabel ?? "",
       accountKind: input.accountKind ?? "personal",
       model: block.turnModel?.id ?? session.model ?? "",
       project: projectCwd,
       sessionId: session.id,
-      providerSessionId: session.providerSessionId || null,
+      providerSessionId: current ? session.providerSessionId || null : EARLIER_PROVIDER_SESSION,
       ...actor,
       title: session.title ?? "",
       durationMs: counter(block.durationMs),
@@ -130,11 +133,10 @@ export function extractSessionUsageEvents(input: ExtractInput): UsageEventInput[
 
 type Account = { accountLabel: string; accountKind: UsageAccountKind };
 
-/** Owner-given name and kind of the session's account; unstyled accounts stay personal. */
-function accountOf(styles: ProviderAccountStyles, session: Session): Account {
-  const id = session.providerAccountId ?? "default";
+/** Owner-given name and kind of a provider account; unstyled accounts stay personal. */
+function accountOf(styles: ProviderAccountStyles, provider: string, id: string): Account {
   const byProvider = (styles as Record<string, ProviderAccountStyles[keyof ProviderAccountStyles]>)[
-    session.harness
+    provider
   ];
   const style = byProvider?.[id];
   const alias =
@@ -190,11 +192,43 @@ async function eventsOf(
 ): Promise<UsageEventInput[]> {
   const cwd = (await store.project(value.projectId).catch(() => undefined))?.cwd ?? "";
   const { styles, projects } = await cachedLookups(store, nowMs);
-  const account = accountOf(styles, value.session);
   return extractSessionUsageEvents({
     session: value.session,
     projectCwd: projects.resolve(cwd),
-    ...account,
+  }).map((event) => ({ ...event, ...accountOf(styles, event.provider, event.accountId) }));
+}
+
+/**
+ * A stored turn keeps the account and provider conversation it ran in: the chat may have moved to
+ * another provider, account or conversation since.
+ */
+async function keepTurnIdentity(
+  store: SyncStore,
+  events: UsageEventInput[],
+): Promise<UsageEventInput[]> {
+  if (!events.length) return events;
+  const rows = await store.db
+    .prepare(
+      `SELECT event_key, provider, account_id, account_label, account_kind, provider_session_id
+       FROM usage_events
+       WHERE provider_session_id IS NOT NULL AND event_key IN (SELECT value FROM json_each(?))`,
+    )
+    .all(JSON.stringify(events.map((event) => event.eventKey)));
+  const stored = new Map(rows.map((row) => [String(row.event_key), row]));
+  return events.map((event) => {
+    const row = stored.get(event.eventKey);
+    if (!row || row.provider !== event.provider) return event;
+    return {
+      ...event,
+      providerSessionId: String(row.provider_session_id),
+      ...(row.account_id === event.accountId
+        ? {}
+        : {
+            accountId: String(row.account_id),
+            accountLabel: String(row.account_label),
+            accountKind: row.account_kind as UsageAccountKind,
+          }),
+    };
   });
 }
 
@@ -209,7 +243,8 @@ export async function syncSessionUsageToLedger(
 ): Promise<number> {
   try {
     await store.ready;
-    const events = changedTurns(store.db, await eventsOf(store, value, nowMs));
+    const changed = changedTurns(store.db, await eventsOf(store, value, nowMs));
+    const events = await keepTurnIdentity(store, changed);
     if (!events.length) return 0;
     return await upsertUsageEvents(store.db, events, nowMs);
   } catch {

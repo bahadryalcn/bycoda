@@ -116,11 +116,18 @@ with a command or `$skill` trigger owner review for the destination project.
   each item has `sessionId`, `title`, `status`, `needsInput`, and optional bounded `lastReply` or
   `error`. A session waiting for the owner counts as settled with `needsInput: true`.
 - `sessions.message` returns no result to the sender. By default `sessions.start` also returns no
-  result; when `notifyOnCompletion: true` is set, the Host queues one completion notice to the
+  result; when `notifyOnCompletion: true` is set, the Host sends one completion notice to the
   starter when the started conversation's first turn ends (finished, failed or stopped). That
   notice includes the title, session ID, status and a bounded final reply marked as untrusted
-  data. Pending notices survive a Host restart and are dropped if the starter is archived,
-  deleted or owned by other work. Later turns of the started conversation send nothing, so no
+  data. It has the `delegation` author, with the session ID as `runId`, so the owner's queue
+  lists it only when its delivery needs the owner. It is queued first and then steers the
+  starter's running turn, unless that turn waits for the owner, the queue is paused or the
+  provider cannot take it. Notices that stay queued share one row. `sessions.wait`, or
+  `sessions.read` of the newest page, removes the notice of a result it returns; a notice is not
+  steered while the starter is inside `sessions.wait`. Stopping the starter keeps the notice,
+  because the started conversation is not stopped with it, and the notice waits for the owner's
+  next message. Pending notices survive a Host restart and are dropped if the starter is
+  archived, deleted or owned by other work. Later turns of the started conversation send nothing, so no
   reply loop or rate limit is needed (owner decisions 2026-12-03 and 2026-12-24).
 
 ## Conversation Tools presentation

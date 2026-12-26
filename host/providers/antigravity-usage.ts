@@ -29,17 +29,17 @@ async function conversation(root: string, id: string) {
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
-function snapshot<T>(file: string, range: AntigravityRange | { id: string; callIds: string[] }) {
+function runWorker<T>(workerData: object, timeoutMs: number) {
   return new Promise<T | undefined>((resolve) => {
     const worker = new Worker(new URL("./antigravity-usage-worker.mjs", import.meta.url), {
-      workerData: { ...range, file },
+      workerData,
       execArgv: [],
       env: {},
     });
     const timer = setTimeout(() => {
       resolve(undefined);
       void worker.terminate().catch(() => undefined);
-    }, 600);
+    }, timeoutMs);
     worker.once("message", resolve);
     worker.once("error", () => resolve(undefined));
     worker.once("exit", () => {
@@ -48,6 +48,12 @@ function snapshot<T>(file: string, range: AntigravityRange | { id: string; callI
     });
   });
 }
+
+const snapshot = <T>(file: string, range: AntigravityRange | { id: string; callIds: string[] }) =>
+  runWorker<T>({ ...range, file }, 600);
+
+/** Bulk read of a provider's SQLite store for the usage ledger, off the Host's event loop. */
+export const scanProviderStore = <T>(scan: object) => runWorker<T>({ scan }, 30_000);
 
 async function profileRoot(id: string, accountId: string) {
   if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id) || !accountId) return;

@@ -9,7 +9,8 @@
 - Use `sessions.start` with `folder` (and optional `title` or `effort`) when splitting
   work into sibling sessions that belong together in the sidebar. Pass
   `notifyOnCompletion: true` when you want one automatic notice after a started
-  session's first turn ends, so you can end your turn instead of polling. Use
+  session's first turn ends, so you can end your turn instead of polling. It can also
+  arrive while you still work; do not answer a result you already used. Use
   `sessions.wait` instead of repeated `sessions.read` when you need to wait in the
   current turn for one or more sessions to settle.
 - Owner-only UI: provider handoff, message queue edits, rewind to a checkpoint,

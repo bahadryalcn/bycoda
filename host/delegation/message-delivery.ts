@@ -8,6 +8,7 @@ import {
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import { steerRunningTurn } from "../sessions/agent-steer";
 import { isSessionNotFound } from "../sessions/session-authority";
+import { isSessionNotice } from "../../src/features/sessions/model/delegationNotice";
 import type { AgentDelivery, AgentDeliveryOutcome } from "./communication";
 import type { DelegationDependencies } from "./service";
 
@@ -113,6 +114,8 @@ export async function enqueueAgentParentMessage(
       author?.kind === "delegation" &&
       tail?.author?.kind === "delegation" &&
       tail.author.reason === author.reason &&
+      // A Stop discards subagent results but keeps the report of a session the agent started.
+      !isSessionNotice(tail) &&
       !tail.deliveryUnknown &&
       before.claim?.id !== tail.id &&
       before.editingId !== tail.id &&

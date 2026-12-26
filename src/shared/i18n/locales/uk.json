@@ -17727,5 +17727,9 @@
   "Copying ignored files…": "Копіювання ігнорованих файлів…",
   "Opening project…": "Відкриття проєкту…",
   "{p0}/s": "{p0}/с",
-  "Add computer…": "Додати комп’ютер…"
+  "Add computer…": "Додати комп’ютер…",
+  "No list price": "Немає прейскурантної ціни",
+  "Not reported": "Не повідомляється",
+  "Price known for {p0} of tokens": "Ціна відома для {p0} токенів",
+  "Could not refresh. Showing the last reading.": "Не вдалося оновити. Показано останні дані."
 }

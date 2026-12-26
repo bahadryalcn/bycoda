@@ -197,8 +197,9 @@ it("keeps known quota visible when refresh fails", () => {
   const markup = renderToStaticMarkup(createElement(UsagePage));
   expect(markup).toContain("58%");
   // The raw error sits behind the shared Details control; the row shows the translated title.
-  expect(markup).toContain("Account limits unavailable.");
-  expect(markup).toContain('aria-label="Details: Account limits unavailable."');
+  // Known quota stays, so the row says the refresh failed, not that the limits are missing.
+  expect(markup).not.toContain("Account limits unavailable.");
+  expect(markup).toContain('aria-label="Details: Could not refresh. Showing the last reading."');
   expect(markup).toMatch(/role="alert"[^>]*class="[^"]*usage-account-error/);
   expect(markup).toContain("Retry: Default account");
   limits.error = null;

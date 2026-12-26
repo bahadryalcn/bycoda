@@ -74,17 +74,24 @@
   max-inline-size: 100%;
 }
 
+/* Provider above account in every row, whatever the name lengths. */
 .usage-account h3 {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--ui-space-2);
+  display: grid;
+  justify-items: start;
+  gap: var(--ui-space-1);
   min-inline-size: 0;
 }
 
 .usage-account-observed {
   flex-shrink: 0;
   white-space: nowrap;
+}
+
+/* As wide as the small icon button of the colour menu. */
+.usage-account-menu {
+  display: flex;
+  flex: none;
+  min-inline-size: var(--ui-control-height-sm);
 }
 
 /* Recovery belongs to its account and wraps below the quota comparison. */
@@ -101,6 +108,11 @@
   gap: var(--ui-space-2) var(--ui-space-4);
 }
 
+/* The monthly column takes room only when some account has a monthly window. */
+.usage-accounts:not(:has(.usage-quota[data-kind="monthly"])) .usage-quota-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .usage-quota[data-kind="session"] {
   grid-column: 1;
 }
@@ -114,7 +126,8 @@
 }
 
 @container usage-accounts (max-width: 34rem) {
-  .usage-quota-list {
+  .usage-accounts .usage-quota-list,
+  .usage-accounts:not(:has(.usage-quota[data-kind="monthly"])) .usage-quota-list {
     grid-template-columns: minmax(0, 1fr);
   }
 

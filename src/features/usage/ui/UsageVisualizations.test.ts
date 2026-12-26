@@ -415,10 +415,10 @@ it("keeps unpriced and duration-only providers visible in By provider without re
   expect(buttons[0].textContent).toContain("Codex");
   expect(buttons[0].textContent).toContain("$20.00");
   expect(buttons[1].textContent).toContain("Antigravity");
-  expect(buttons[1].textContent).toContain("Unavailable");
+  expect(buttons[1].textContent).toContain("No list price");
   expect(buttons[1].textContent).not.toContain("$0.00");
   expect(buttons[2].textContent).toContain("OpenCode");
-  expect(buttons[2].textContent).toContain("Unavailable");
+  expect(buttons[2].textContent).toContain("Not reported");
   expect(buttons[2].textContent).not.toContain("$0.00");
   await act(async () => (buttons[1] as HTMLButtonElement).click());
   expect(onSelect).toHaveBeenCalledWith("antigravity");
@@ -470,9 +470,35 @@ it("shows unavailable cost instead of $0.00 in Contribution and trend empty stat
       ]),
     ),
   );
-  expect(chartData.emptyLabel).toBe("Estimated cost: Unavailable");
+  expect(chartData.emptyLabel).toBe("Estimated cost: No list price");
   expect(host.textContent).toContain("—");
   expect(host.textContent).not.toContain("$0.00");
+});
+
+it("names connected providers without usage under the provider shares", () => {
+  const html = renderToStaticMarkup(
+    createElement(UsageShare, {
+      rows: [
+        {
+          ...zeroUsage(),
+          cost: 5,
+          tokens: 100,
+          key: "codex",
+          label: "codex",
+          unpricedTokens: 0,
+          logSamples: 1,
+          timedSamples: 0,
+        },
+      ],
+      connected: ["codex", "cursor"],
+      metric: "cost",
+      colors: new Map(),
+      onSelect: vi.fn(),
+    }),
+  );
+  const idle = html.split("usage-idle-providers")[1]!;
+  expect(idle).toContain("Cursor");
+  expect(idle).not.toContain("Codex");
 });
 
 it("toggles off a selected heatmap cell on re-click and restores full period via Back to all days", async () => {

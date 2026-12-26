@@ -48,19 +48,17 @@ function fields(bytes, wanted, allowed = wanted) {
   return values;
 }
 
-// gen_metadata can contain entire prompts. Seek over those fields in SQLite.
-// Only retrieve wire headers, generation.usage (1.4) and packed step indices (2).
-function generation(slice, row) {
-  check(row.size > 0 && row.size <= 8 * 1024 * 1024);
-  function read(offset, size) {
-    const bytes = slice.get(offset + 1, size, row.idx)?.part;
-    check(bytes instanceof Uint8Array && bytes.length === size);
-    return bytes;
-  }
-  function find(start, end, target) {
+// gen_metadata can contain entire prompts. They stay in this worker: only the wire headers,
+// generation.usage (1.4), the model name (1.19) and the packed step indices (2) are decoded.
+// A long conversation repeats one field per earlier message, so only the blob size is bounded.
+function generation(blobs, row) {
+  check(row.size > 0 && row.size <= 64 * 1024 * 1024);
+  const blob = blobs.get(row.idx)?.data;
+  check(blob instanceof Uint8Array && blob.length === row.size);
+  const read = (offset, size) => blob.subarray(offset, offset + size);
+  function find(start, end, target, optional = false) {
     let result;
-    for (let i = 0, pos = start; pos < end; i++) {
-      check(i < 256);
+    for (let pos = start; pos < end;) {
       const reader = cursor(read(pos, Math.min(12, end - pos)));
       const tag = reader.integer();
       const value = reader.integer();
@@ -74,7 +72,7 @@ function generation(slice, row) {
       }
       pos = next;
     }
-    check(result);
+    check(result || optional);
     return result;
   }
   const [c, d] = find(0, row.size, 2);
@@ -97,7 +95,11 @@ function generation(slice, row) {
     text = data.get(10) ?? 0;
   check([data.get(1), input, output, cache, thinking, text].every(Number.isSafeInteger));
   check(data.get(1) > 0 && output > 0 && thinking + text === output);
-  return { step, input, output, cache };
+  if (!row.named) return { step, input, output, cache };
+  const name = find(start, end, 19, true);
+  const model = name ? Buffer.from(read(name[0], name[1] - name[0])).toString("utf8") : "";
+  check(/^[\w.:/-]{0,120}$/.test(model));
+  return { step, input, output, cache, model };
 }
 
 function promptTime(stamp) {
@@ -158,15 +160,15 @@ function measure(db, { startedAt, endedAt, prompts }) {
       ? previous > 0 && previousGeneration.idx === rows.at(-1).idx - 1
       : rows.at(-1).idx === 0,
   );
-  const slice = db.prepare("SELECT substr(data,?,?) AS part FROM gen_metadata WHERE idx=?");
+  const blobs = db.prepare("SELECT data FROM gen_metadata WHERE idx=?");
   if (previousGeneration)
-    check(generation(slice, { ...previousGeneration, boundary: true }).step < previous);
+    check(generation(blobs, { ...previousGeneration, boundary: true }).step < previous);
   let inputTokens = 0,
     outputTokens = 0,
     cacheReadTokens = 0;
   for (const [index, row] of rows.entries()) {
     check(Number.isSafeInteger(row.idx) && row.idx >= 0 && row.idx === rows[0].idx - index);
-    const call = generation(slice, { ...row, final: index === 0 });
+    const call = generation(blobs, { ...row, final: index === 0 });
     check(call.step === responses[index]);
     inputTokens += call.input;
     outputTokens += call.output;
@@ -213,19 +215,95 @@ function rewrites(db, ids) {
   return found;
 }
 
-let db, result;
-try {
-  db = new DatabaseSync(workerData.file, { readOnly: true, timeout: 20 });
+/** Runs one read against a provider's own store, read-only, and always closes it. */
+function withStore(file, timeout, read) {
+  const db = new DatabaseSync(file, { readOnly: true, timeout });
+  try {
+    db.exec("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; BEGIN");
+    return read(db);
+  } finally {
+    db.close();
+  }
+}
+
+/** A failed read is null, so the ledger keeps its checkpoint and tries that store again. */
+function attempt(read) {
+  try {
+    return read();
+  } catch {
+    return null;
+  }
+}
+
+/** Every metered model call of one stored conversation, for the usage ledger. */
+function conversationUsage(db) {
+  const rows = db.prepare("SELECT idx,length(data) AS size FROM gen_metadata ORDER BY idx").all();
+  const blobs = db.prepare("SELECT data FROM gen_metadata WHERE idx=?");
+  const stamps = db.prepare("SELECT substr(metadata,1,40) AS stamp FROM steps WHERE idx=?");
+  const calls = rows.flatMap((row) => {
+    // A call aborted before any output holds no counters; it must not hide the metered ones.
+    const call = attempt(() => generation(blobs, { ...row, named: true }));
+    const at = call && attempt(() => promptTime(stamps.get(call.step)?.stamp));
+    if (!at) return [];
+    const { model, input, output, cache } = call;
+    return [{ idx: row.idx, at, model, input, output, cacheRead: cache }];
+  });
+  const place = calls.length
+    ? db.prepare("SELECT data FROM trajectory_metadata_blob LIMIT 1").get()?.data
+    : undefined;
+  // The first workspace URI names the folder the conversation was started in.
+  const uri = place && /file:\/\/[^\p{Cc}"]+/u.exec(Buffer.from(place).toString("utf8"))?.[0];
+  return { calls, uri: uri || "" };
+}
+
+function scan({ conversations, summaries, opencode, sinceMs }) {
+  if (opencode)
+    return withStore(opencode, 250, (db) =>
+      db
+        .prepare(`SELECT m.id, m.session_id AS sessionId, m.time_created AS at,
+          s.directory AS project, s.title, s.parent_id AS parentId,
+          json_extract(m.data,'$.model.providerID') AS vendor,
+          json_extract(m.data,'$.model.id') AS model,
+          json_extract(m.data,'$.tokens.input') AS input,
+          json_extract(m.data,'$.tokens.output') AS output,
+          json_extract(m.data,'$.tokens.reasoning') AS reasoning,
+          json_extract(m.data,'$.tokens.cache.read') AS cacheRead,
+          json_extract(m.data,'$.tokens.cache.write') AS cacheWrite
+          FROM session_message m JOIN session_v2 s ON s.id = m.session_id
+          WHERE m.type='assistant' AND m.time_created >= ?
+            -- A fork copies earlier messages; the session they came from counts them.
+            AND m.time_created >= s.time_created
+            AND json_extract(m.data,'$.tokens') IS NOT NULL
+          ORDER BY m.time_created`)
+        .all(sinceMs),
+    );
+  const ids = JSON.stringify(conversations.map(({ id }) => id));
+  return {
+    usage: conversations.map(({ file }) => attempt(() => withStore(file, 250, conversationUsage))),
+    // Titles and parents are extra: without them a conversation is still counted.
+    summaries:
+      attempt(() =>
+        withStore(summaries, 250, (db) =>
+          db
+            .prepare(`SELECT conversation_id AS id, title, parent_conversation_id AS parentId
+              FROM conversation_summaries WHERE conversation_id IN (SELECT value FROM json_each(?))`)
+            .all(ids),
+        ),
+      ) ?? [],
+  };
+}
+
+function readTurn(db) {
   const { id } = workerData;
-  db.exec("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; BEGIN");
   const [identity, extra] = db
     .prepare("SELECT cascade_id = ? AS matches FROM trajectory_meta LIMIT 2")
     .all(id);
   check(!extra && identity?.matches === 1);
-  result = workerData.callIds ? rewrites(db, workerData.callIds) : measure(db, workerData);
-} catch {
-  // Locked, missing, incomplete or an unknown schema. No provider data in logs.
-} finally {
-  db?.close();
+  return workerData.callIds ? rewrites(db, workerData.callIds) : measure(db, workerData);
 }
-parentPort.postMessage(result);
+
+// Locked, missing, incomplete or an unknown schema gives no result. No provider data in logs.
+const result = attempt(() =>
+  workerData.scan ? scan(workerData.scan) : withStore(workerData.file, 20, readTurn),
+);
+parentPort.postMessage(result ?? undefined);

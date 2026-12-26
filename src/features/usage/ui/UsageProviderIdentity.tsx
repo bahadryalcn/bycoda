@@ -44,13 +44,13 @@ export function usageLabel(label: string): string {
     case "Automation":
       return t("Automation");
     default:
-      return label;
+      return usageAccountLabel(label);
   }
 }
 
-/** Account names are owner-chosen ("Work", "Main"); only the model's default constant is translated. */
+/** Account names are owner-chosen ("Work", "Main"); only the model's default constant is translated, also after a machine name. */
 export function usageAccountLabel(label: string): string {
-  return label === "Default account" ? t("Default account") : label;
+  return label.replace(/(^|, )Default account$/, (_, lead: string) => lead + t("Default account"));
 }
 
 /** Provider of a usage account key (`codex:default`, `claude:machine/work`); a bare provider passes through. */

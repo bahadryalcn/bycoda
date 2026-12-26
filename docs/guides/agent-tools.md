@@ -448,7 +448,11 @@ independent work. You can ask, for example: "Split this work into separate sessi
 them in one folder called Payment refactor, and tell me when all are done." The starter can
 set a title, reasoning effort and sidebar folder, pick another enabled provider and model,
 wait for up to 16 sessions with **sessions.wait**, or ask the Host for one completion notice
-when a started session finishes its first turn.
+when a started session finishes its first turn. The notice joins the starter's running turn when
+its provider can take it; otherwise waiting notices go out together in one turn. Your queue does
+not list them unless a delivery needs you. The conversation shows each as a short row, such as
+**Result from Tests**, that opens to the reply and a link to the session. A result the starter
+already read is not sent again.
 
 Omit the project ID to start in the current project. Each new session starts without this
 chat's history, never has more access than the one that started it, and shares the checkout

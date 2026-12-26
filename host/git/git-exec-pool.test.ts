@@ -324,6 +324,18 @@ it.each([
   },
 );
 
+it("starts a turn's checkpoint command while refreshes fill the default lane", async () => {
+  pool = new GitExecPool(1);
+  const marker = join(await markerDirectory(), "refresh");
+  const refresh = node(waitingChild(marker)).catch((error) => error);
+  await waitForPid(marker);
+  await expect(
+    node('process.stdout.write("checkpoint")', { timeout: 20_000, lane: "turn" }),
+  ).resolves.toMatchObject({ stdout: "checkpoint" });
+  await pool.close();
+  expect(await refresh).toMatchObject({ code: "ECANCELED" });
+});
+
 it("rate limits queue expiry warnings and logs only safe command labels", async () => {
   vi.useFakeTimers({ toFake: ["performance"] });
   pool = new GitExecPool(

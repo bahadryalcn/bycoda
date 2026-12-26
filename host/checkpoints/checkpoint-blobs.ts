@@ -59,6 +59,7 @@ async function runGit(
 ): Promise<Buffer> {
   const { stdout } = await hostGitExec.exec("git", ["--no-pager", ...args], {
     cwd,
+    lane: "turn",
     input,
     encoding: "buffer",
     windowsHide: true,
@@ -380,6 +381,7 @@ async function readRawBatchChunk(
   try {
     await hostGitExec.exec("git", ["--no-pager", "cat-file", "--batch"], {
       cwd,
+      lane: "turn",
       input: `${oids.join("\n")}\n`,
       encoding: "buffer",
       windowsHide: true,

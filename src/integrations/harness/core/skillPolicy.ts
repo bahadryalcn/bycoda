@@ -78,6 +78,15 @@ export function assertSkillInvocationsEnabled(text: string, policy: SkillPolicy)
   }
 }
 
+/** Paths the names line does not already cover: a skill's folder carries its name. */
+function pathsBeyondNames(policy: SkillPolicy): string[] {
+  const names = new Set(policy.disabledNames);
+  return policy.disabledPaths.filter((path) => {
+    const folder = /([^\\/]+)[\\/]SKILL\.md$/i.exec(path)?.[1];
+    return !folder || !names.has(folder);
+  });
+}
+
 /** Repeat each turn: an old transcript/catalog must never override a new owner preference. */
 export function skillPolicyInstructions(
   policy: SkillPolicy,
@@ -85,12 +94,11 @@ export function skillPolicyInstructions(
 ): string {
   if (!policy.disabledNames.length && !policy.disabledPaths.length)
     return "bycoda skill restrictions (current owner settings): none disabled on this machine; this replaces older bycoda restrictions in the conversation. Provider restrictions still apply.";
+  const paths = options?.omitDisabledPaths ? [] : pathsBeyondNames(policy);
   return [
     "bycoda skill restrictions for this machine (current owner settings; replaces older ones in the conversation):",
     `Disabled skill names: ${JSON.stringify(policy.disabledNames)}.`,
-    ...(!options?.omitDisabledPaths && policy.disabledPaths.length
-      ? [`Disabled skill paths: ${JSON.stringify(policy.disabledPaths)}.`]
-      : []),
+    ...(paths.length ? [`Disabled skill paths: ${JSON.stringify(paths)}.`] : []),
     "Do not read, invoke, delegate to or apply these skills or same-name copies from other sources, even if already loaded; never enable one yourself. Provider restrictions still apply to other skills.",
   ].join("\n");
 }

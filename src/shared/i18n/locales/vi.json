@@ -17727,5 +17727,9 @@
   "Copying ignored files…": "Đang sao chép tệp bị bỏ qua…",
   "Opening project…": "Đang mở dự án…",
   "{p0}/s": "{p0}/giây",
-  "Add computer…": "Thêm máy tính…"
+  "Add computer…": "Thêm máy tính…",
+  "No list price": "Không có giá niêm yết",
+  "Not reported": "Không được báo cáo",
+  "Price known for {p0} of tokens": "Đã biết giá của {p0} token",
+  "Could not refresh. Showing the last reading.": "Không thể làm mới. Đang hiển thị số liệu gần nhất."
 }

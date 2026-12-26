@@ -56,6 +56,7 @@ import { subscribeProjectPathsChanged } from "../../projects/model/recents";
 import {
   accountKindLabel,
   actorKindLabel,
+  automaticResolution,
   buildSessionTree,
   durationSamples,
   effectiveResolution,
@@ -87,6 +88,7 @@ import {
   ContinuousUsageTable,
   formatMetric,
   formatUsagePercent,
+  formatUsageWindow,
   metricName,
   UsageDataNotes,
 } from "./UsageCharts";
@@ -120,7 +122,7 @@ function presetLabel(preset: Preset): string {
     case "all":
       return t("All time");
     case "custom":
-      return t("Custom date and time");
+      return t("Custom");
   }
 }
 const metricKeys: UsageMetric[] = [
@@ -195,53 +197,6 @@ function searchTree(
 const presetWindow = (preset: Preset, now: number): UsageWindow =>
   usagePresetWindow(preset === "custom" ? "today" : preset, now);
 
-/** Compact label for a custom or drilled-down date/time window. */
-function formatCustomWindow(window: UsageWindow): string {
-  const start = new Date(window.start);
-  const end = new Date(window.end);
-  const singleDay =
-    start.getHours() === 0 &&
-    start.getMinutes() === 0 &&
-    end.getHours() === 0 &&
-    end.getMinutes() === 0 &&
-    window.end - window.start <= 86_400_000;
-  if (singleDay) {
-    return formatDate(window.start, { month: "short", day: "numeric" });
-  }
-  const sameDay =
-    start.getFullYear() === end.getFullYear() &&
-    start.getMonth() === end.getMonth() &&
-    start.getDate() === end.getDate();
-  if (sameDay) {
-    return `${formatDate(window.start, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    })} – ${formatDate(window.end, {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    })}`;
-  }
-  const hasTime =
-    start.getHours() !== 0 ||
-    start.getMinutes() !== 0 ||
-    end.getHours() !== 0 ||
-    end.getMinutes() !== 0;
-  const options = hasTime
-    ? ({
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: false,
-      } as const)
-    : ({ month: "short", day: "numeric" } as const);
-  return `${formatDate(window.start, options)} – ${formatDate(window.end, options)}`;
-}
-
 function viewForSetting(revealed: string | null, fallback: string) {
   switch (revealed) {
     case "account-limits":
@@ -308,7 +263,7 @@ export function UsageOverview({
   const [projectDimension, setProjectDimension] = useState<UsageDimension>("project");
   const dimension = view === "projects" ? projectDimension : overviewDimension;
   const setDimension = view === "projects" ? setProjectDimension : setOverviewDimension;
-  const [resolution, setResolution] = useState<UsageResolution>("day");
+  const [resolution, setResolution] = useState<UsageResolution | "auto">("auto");
   const [openFilters, setOpenFilters] = useState(false);
   // The date range has one owner: the preset Select. Its picker opens from there.
   const [openDateRange, setOpenDateRange] = useState(false);
@@ -585,21 +540,18 @@ export function UsageOverview({
     return [...localFallback, ...fromLedgers];
   }, [ledger, machineUsage.ledgerResults, sessions, window, lock, filters, pricing, groupFor]);
   const chartSamples = useMemo(() => [...filtered, ...runtime], [filtered, runtime]);
-  // Prefer the metric covering the most providers until the user chooses one.
-  const metric = useMemo<UsageMetric>(() => {
-    if (selectedMetric) return selectedMetric;
-    const priced = new Set<string>();
-    const metered = new Set<string>();
-    const timed = new Set<string>();
-    for (const sample of chartSamples) {
-      if (sample.cost > 0) priced.add(sample.provider);
-      if (sample.tokens > 0) metered.add(sample.provider);
-      if (sample.duration > 0) timed.add(sample.provider);
-    }
-    if (timed.size > Math.max(priced.size, metered.size)) return "duration";
-    return metered.size > priced.size ? "tokens" : "cost";
-  }, [selectedMetric, chartSamples]);
-  const actualResolution = effectiveResolution(window, resolution);
+  // Cost, until the user chooses: a provider without one says why. Tokens or time only when nothing has a cost.
+  const metric = useMemo<UsageMetric>(
+    () =>
+      selectedMetric ??
+      (["cost", "tokens", "duration"] as const).find((key) =>
+        chartSamples.some((sample) => sample[key] > 0),
+      ) ??
+      "cost",
+    [selectedMetric, chartSamples],
+  );
+  const actualResolution =
+    resolution === "auto" ? automaticResolution(window) : effectiveResolution(window, resolution);
   const chart = useMemo(
     () => usageBuckets(chartSamples, window, actualResolution, dimension, metric),
     [chartSamples, window, actualResolution, dimension, metric],
@@ -870,9 +822,11 @@ export function UsageOverview({
         : null;
     const subline =
       key === "cost" && (!totals.tokens || pricedTokens < totals.tokens)
-        ? `${t("Priced token coverage")}: ${
-            totals.tokens ? formatUsagePercent((pricedTokens / totals.tokens) * 100) : "—"
-          }`
+        ? totals.tokens
+          ? t("Price known for {p0} of tokens", {
+              p0: formatUsagePercent((pricedTokens / totals.tokens) * 100),
+            })
+          : null
         : change != null
           ? t("{p0} vs previous period", {
               p0: `${change >= 0 ? "+" : ""}${formatUsagePercent(change)}`,
@@ -956,8 +910,9 @@ export function UsageOverview({
           controlWidth="compact"
           label={t("Resolution")}
           value={resolution}
-          onValueChange={(v) => setResolution(v as UsageResolution)}
+          onValueChange={(v) => setResolution(v as UsageResolution | "auto")}
           options={[
+            { value: "auto", label: t("Automatic") },
             { value: "15m", label: t("15 minutes") },
             { value: "hour", label: t("Hourly") },
             { value: "day", label: t("Daily") },
@@ -1147,7 +1102,7 @@ export function UsageOverview({
               onRemove={resetDateRange}
               removeLabel={t("Remove {p0}", { p0: t("Date range") })}
             >
-              {formatCustomWindow(window)}
+              {formatUsageWindow(window)}
             </Badge>
           )}
           {activeFilters.map(({ key, value }) => {
@@ -1433,13 +1388,16 @@ export function UsageOverview({
                   </Disclosure>
                 </div>
               )}
-          {!isEmptyPeriod && view === "overview" && actualResolution !== resolution && (
-            <Text as="p" size="caption" tone="muted" leading="inherit">
-              {t(
-                "The chart uses a coarser resolution to show the entire interval. Select a shorter range for more detail.",
-              )}
-            </Text>
-          )}
+          {!isEmptyPeriod &&
+            view === "overview" &&
+            resolution !== "auto" &&
+            actualResolution !== resolution && (
+              <Text as="p" size="caption" tone="muted" leading="inherit">
+                {t(
+                  "The chart uses a coarser resolution to show the entire interval. Select a shorter range for more detail.",
+                )}
+              </Text>
+            )}
           {!isEmptyPeriod && view === "overview" && !metricUnavailable && (
             <>
               <div className="usage-overview-main">
@@ -1455,6 +1413,8 @@ export function UsageOverview({
                 />
                 <UsageShare
                   rows={providers}
+                  // A filter hides other providers on purpose; without one, name those without usage.
+                  connected={activeFilters.length ? [] : activeProviders}
                   metric={metric}
                   colors={providerColors}
                   onSelect={(value) => chooseFilter("provider", value)}

@@ -33,6 +33,19 @@ it("blocks same-name copies and normalizes Windows path aliases without folding 
   ).toBe(false);
 });
 
+it("lists only the disabled paths that the names do not already cover", () => {
+  const { text } = withSkillPolicy(
+    "antigravity",
+    { text: "go" },
+    {
+      disabledNames: ["good-css"],
+      disabledPaths: ["C:\\Skills\\good-css\\SKILL.md", "/skills/claude-only/SKILL.md"],
+    },
+  );
+  expect(text).toContain('Disabled skill names: ["good-css"].');
+  expect(text).toContain('Disabled skill paths: ["/skills/claude-only/SKILL.md"].');
+});
+
 it("blocks explicit slash, dollar and Pi invocations but allows quoted examples", () => {
   for (const text of ["/good-css fix", "$good-css fix", "/skill:good-css fix"])
     expect(() => assertSkillInvocationsEnabled(text, policy)).toThrow("disabled");

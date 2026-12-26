@@ -17727,5 +17727,9 @@
   "Copying ignored files…": "Copiando archivos ignorados…",
   "Opening project…": "Abriendo proyecto…",
   "{p0}/s": "{p0}/s",
-  "Add computer…": "Agregar computadora…"
+  "Add computer…": "Agregar computadora…",
+  "No list price": "Sin precio de lista",
+  "Not reported": "No se informa",
+  "Price known for {p0} of tokens": "Precio conocido para el {p0} de los tokens",
+  "Could not refresh. Showing the last reading.": "No se pudo actualizar. Se muestra la última lectura."
 }

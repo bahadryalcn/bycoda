@@ -67,7 +67,7 @@ it("builds a request-only intent that skips names it cannot resolve without data
     window: { start: new Date(2026, 10, 1).getTime() },
     filters: { provider: [], model: [], project: [pathKey("/work/app")], machine: ["local"] },
     metric: "tokens",
-    resolution: "day",
+    resolution: "auto",
   });
   expect(usageIntentForRequest({ period: "last-30-days", metric: "cost" }, now).skipped).toEqual(
     [],

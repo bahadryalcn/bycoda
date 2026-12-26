@@ -594,6 +594,44 @@ describe("managed tool discovery", () => {
     expect(chunked.content + rest.content).toBe(single.content);
   });
 
+  it("runs a call whose fields were not wrapped in input", () => {
+    expect(
+      hubCallArguments({
+        id: "conversation:devServers.start",
+        command: "npm run dev",
+        name: "Web",
+        expectedPort: 4173,
+      }),
+    ).toEqual({
+      id: "conversation:devServers.start",
+      input: { command: "npm run dev", name: "Web", expectedPort: 4173 },
+    });
+    expect(
+      hubCallArguments({ id: "conversation:browser.preview", requestId: "p1", url: "http://x" }),
+    ).toEqual({
+      id: "conversation:browser.preview",
+      input: { requestId: "p1", url: "http://x" },
+    });
+    // A wrapper under another name, or a mix of both shapes, stays an error with a hint.
+    expect(() => hubCallArguments({ id: "conversation:notes.list", args: {} })).toThrow(
+      "Rename args to input.",
+    );
+    expect(() => hubCallArguments({ command: "npm run dev" })).toThrow("Unexpected call field");
+    expect(() => hubCallArguments({ id: "external:orders:list", limit: 1 })).toThrow("bywire");
+  });
+
+  it("keeps the everyday coding tools callable below the top hit", () => {
+    const entries = createManagedToolCatalog("conversation", [
+      tool("devServers.start", false, { command: { type: "string" } }, "Start a dev server"),
+      tool("devServers.details", true, { id: { type: "string" } }, "Read a dev server's details"),
+      tool("headless.page", true, { url: { type: "string" } }, "Check a page headless"),
+    ]);
+    const { tools } = searchHubTools(entries, { query: "start dev server details headless page" });
+    const hit = (id: string) => tools.find((item) => item.id === id) as Record<string, unknown>;
+    for (const id of ["conversation:devServers.start", "conversation:headless.page"])
+      expect(hit(id).signature ?? hit(id).inputSchema).toBeTruthy();
+  });
+
   it("names the call field a misspelled one maps to", () => {
     expect(() =>
       hubCallArguments({ toolId: "external:orders:list_orders", arguments: {} }),

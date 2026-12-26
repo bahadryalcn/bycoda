@@ -10,7 +10,12 @@ import { SortableDataTable } from "../../../shared/ui/SortableDataTable";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { UsageProviderIdentity, usageLabel } from "./UsageProviderIdentity";
 
-import type { UsageMetric, UsageResolution } from "../model/usageAnalytics";
+import type {
+  UsageBreakdown,
+  UsageMetric,
+  UsageResolution,
+  UsageWindow,
+} from "../model/usageAnalytics";
 
 export function metricName(metric: UsageMetric): string {
   switch (metric) {
@@ -83,6 +88,28 @@ export function formatBucket(at: number, resolution: UsageResolution): string {
       : { month: "short", day: "numeric", year: "numeric" },
   );
 }
+/** Compact label for an exact date/time window. */
+export function formatUsageWindow(window: UsageWindow): string {
+  const start = new Date(window.start);
+  const end = new Date(window.end);
+  const hasTime = [start, end].some((date) => date.getHours() !== 0 || date.getMinutes() !== 0);
+  if (!hasTime && window.end - window.start <= 86_400_000)
+    return formatDate(window.start, { month: "short", day: "numeric" });
+  const time = { hour: "2-digit", minute: "2-digit", hour12: false } as const;
+  const options = {
+    month: "short",
+    day: "numeric",
+    ...(hasTime ? time : {}),
+  } as const;
+  const sameDay = start.toDateString() === end.toDateString();
+  return `${formatDate(window.start, options)} – ${formatDate(window.end, sameDay ? time : options)}`;
+}
+
+/** Why a row that was active has no value for `metric`. */
+export function missingMetricLabel(row: UsageBreakdown, metric: UsageMetric): string {
+  return metric === "cost" && row.tokens > 0 ? t("No list price") : t("Not reported");
+}
+
 export function ContinuousUsageTable({
   rows,
   caption,

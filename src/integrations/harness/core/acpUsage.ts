@@ -33,12 +33,24 @@ export function acpUsageEvents(
       ...(window != null ? { window } : {}),
     });
   }
-  const inputTokens = numberField(usage, "inputTokens") ?? numberField(usage, "input_tokens");
+  const reportedInput = numberField(usage, "inputTokens") ?? numberField(usage, "input_tokens");
   const outputTokens = numberField(usage, "outputTokens") ?? numberField(usage, "output_tokens");
   const cacheReadTokens =
-    numberField(usage, "cacheReadTokens") ?? numberField(usage, "cache_read_input_tokens");
+    numberField(usage, "cacheReadTokens") ??
+    numberField(usage, "cachedReadTokens") ??
+    numberField(usage, "cache_read_input_tokens");
   const cacheWriteTokens =
-    numberField(usage, "cacheWriteTokens") ?? numberField(usage, "cache_creation_input_tokens");
+    numberField(usage, "cacheWriteTokens") ??
+    numberField(usage, "cacheCreationTokens") ??
+    numberField(usage, "cache_creation_input_tokens");
+  // Grok counts cached input inside `inputTokens`: its total is exactly input plus output.
+  const inclusive =
+    reportedInput != null &&
+    outputTokens != null &&
+    numberField(usage, "totalTokens") === reportedInput + outputTokens;
+  const inputTokens = inclusive
+    ? Math.max(0, reportedInput - (cacheReadTokens ?? 0) - (cacheWriteTokens ?? 0))
+    : reportedInput;
   const cacheReported = cacheReadTokens != null || cacheWriteTokens != null;
   if (
     inputTokens != null ||

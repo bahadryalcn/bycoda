@@ -208,7 +208,7 @@ for (const [theme, width] of [
       animations: "disabled",
     });
     // The date range lives in the toolbar: choosing Custom opens a popover holding the exact picker.
-    await select(page, "Date range", "Custom date and time");
+    await select(page, "Date range", "Custom");
     await page.getByRole("button", { name: "Date and time range", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Date and time range", exact: true });
     await expect(dialog).toBeVisible();
@@ -289,6 +289,56 @@ for (const [theme, width] of [
     expect(errors).toEqual([]);
   });
 }
+for (const { theme, width } of [
+  { theme: "light", width: 1280 },
+  { theme: "light", width: 800 },
+  { theme: "dark", width: 1280 },
+  { theme: "dark", width: 800 },
+]) {
+  test(`shows every provider's usage and a readable single hour ${theme} ${width}`, async ({
+    page,
+  }) => {
+    const shot = (name: string) =>
+      page.screenshot({
+        path: `temp/verification/usage-providers/${name}-${theme}-${width}.png`,
+        fullPage: true,
+        animations: "disabled",
+      });
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/usage/usage-budgets.html?page=1&ledger=1&theme=${theme}`);
+    await expect(page.locator(".usage-analytics")).toHaveAttribute("aria-busy", "false");
+    const share = page.locator('[data-usage-chart="share"]');
+    for (const provider of ["Claude Code", "Codex", "Antigravity", "Grok Build"])
+      await expect(share.getByRole("button", { name: provider })).toContainText("$");
+    await expect(share.getByRole("button", { name: "Cursor" })).toContainText("Not reported");
+    await expect(page.getByRole("button", { name: "Claude Opus 5.6" })).toHaveCount(1);
+    await shot("overview");
+    await page.getByRole("tab", { name: "Projects", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Export CSV", exact: true })).toBeVisible();
+    await shot("projects");
+    // One hour picked in the grid is drawn in quarter hours, not as one bar of a whole day.
+    await page.getByRole("tab", { name: "Time analysis", exact: true }).click();
+    await page
+      .locator('.usage-hour-cell[data-usage-hour^="9:"]:not([data-level="0"])')
+      .last()
+      .click();
+    const hourly = page.locator('[data-usage-chart="hourly"]');
+    await expect(hourly.locator("table tbody tr")).toHaveCount(4);
+    await expect(hourly).toContainText("09:00 – 10:00");
+    await shot("time-hour");
+    await page.getByRole("tab", { name: "Overview", exact: true }).click();
+    await expect(page.locator('[data-usage-chart="trend"] figure table tbody tr')).toHaveCount(4);
+    await shot("overview-hour");
+    await page.getByRole("tab", { name: "Limits", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Limit history", exact: true })).toBeVisible();
+    await shot("limits");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  });
+}
+
 test("usage analytics and exact date/time controls are localized in Turkish", async ({ page }) => {
   await page.goto("/tests/browser/usage/usage-budgets.html?page=1&analytics=1&lang=tr");
   await expect(page.getByRole("tab", { name: "Genel bakış", exact: true })).toBeVisible();
@@ -299,7 +349,7 @@ test("usage analytics and exact date/time controls are localized in Turkish", as
   await expect(trend.getByText("Gösterilecek seriyi seçin", { exact: true })).toBeVisible();
   await expect(trend.getByText("Choose a series to show", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: /^Tarih aralığı:/ }).click();
-  await page.getByRole("option", { name: "Özel tarih ve saat", exact: true }).click();
+  await page.getByRole("option", { name: "Özel", exact: true }).click();
   await page.getByRole("button", { name: "Tarih ve saat aralığı", exact: true }).click();
   await expect(page.getByLabel("Başlangıç tarihi ve saati", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Bitiş tarihi ve saati", { exact: true })).toBeVisible();

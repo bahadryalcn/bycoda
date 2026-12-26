@@ -17727,5 +17727,9 @@
   "Copying ignored files…": "جارٍ نسخ الملفات المتجاهلة…",
   "Opening project…": "جارٍ فتح المشروع…",
   "{p0}/s": "{p0}/ث",
-  "Add computer…": "إضافة كمبيوتر…"
+  "Add computer…": "إضافة كمبيوتر…",
+  "No list price": "لا يوجد سعر معلن",
+  "Not reported": "غير مُبلَّغ عنه",
+  "Price known for {p0} of tokens": "السعر معروف لنسبة {p0} من الرموز",
+  "Could not refresh. Showing the last reading.": "تعذّر التحديث. يتم عرض آخر قراءة."
 }

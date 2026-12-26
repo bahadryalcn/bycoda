@@ -35,7 +35,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await expect(accounts.nth(4)).toHaveAccessibleName("Grok Build, Default account");
     await expect(accounts.nth(4).getByText("81%", { exact: true })).toBeVisible();
     // The alert states the failure; the provider's own message sits behind "Details".
-    await expect(accounts.nth(2).getByRole("alert")).toContainText("Account limits unavailable.");
+    await expect(accounts.nth(2).getByRole("alert")).toContainText("Showing the last reading.");
     await accounts
       .nth(2)
       .getByRole("button", { name: /^Details/ })
@@ -384,7 +384,7 @@ for (const { theme, width } of themeByWidth([800, 1280]))
     );
     await expect(page.locator(".usage-account")).toHaveCount(5);
     await expect(page.locator(".usage-account").nth(2).getByRole("alert")).toContainText(
-      "Account limits unavailable.",
+      "Showing the last reading.",
     );
     const grokHeading = page
       .locator('.usage-account[aria-label="Grok Build, Default account"] h4')

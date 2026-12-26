@@ -57,6 +57,20 @@ describe("delegation notices", () => {
     ]);
   });
 
+  it("marks a started session's report and shows no outcome while it waits for the owner", () => {
+    const report = (status: string) =>
+      `Conversation completion: Bench (0.7) (s-1), status ${status}. Data.\n\nDone.`;
+    expect(delegationNoticeSections(report("failed"), author)[0]).toEqual({
+      runId: "s-1",
+      title: "Bench (0.7)",
+      reason: "completion",
+      status: "failed",
+      session: true,
+      body: "Done.",
+    });
+    expect(delegationNoticeSections(report("waiting"), author)[0]).not.toHaveProperty("status");
+  });
+
   it("keeps the author's identity for text the Host did not head", () => {
     expect(delegationNoticeSections("plain", author)).toEqual([
       { runId: "run-1", title: "Review (v2)", reason: "completion", body: "plain" },

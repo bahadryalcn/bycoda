@@ -78,7 +78,13 @@ export function parseClaudeLine(line: string): KeyedRequest | null {
   ];
 }
 
-export type CodexCarry = { project: string; model: string; lastTotal: number | null };
+export type CodexCarry = {
+  project: string;
+  model: string;
+  lastTotal: number | null;
+  /** When a Pi transcript was forked from another one, in ms. */
+  forkedAt?: number;
+};
 
 export function parseCodexLine(line: string, carry: CodexCarry): KeyedRequest | null {
   if (
@@ -124,6 +130,42 @@ export function parseCodexLine(line: string, carry: CodexCarry): KeyedRequest | 
       cacheWrite5m: 0,
       cacheWrite1h: 0,
       output: count(last, "output_tokens"),
+    },
+  ];
+}
+
+/** One assistant message of a Pi or Oh My Pi transcript; its first line names the working directory. */
+export function parsePiLine(line: string, carry: CodexCarry): KeyedRequest | null {
+  if (!line.includes('"usage"') && !line.includes('"session"')) return null;
+  let entry: Record<string, unknown> | null;
+  try {
+    entry = object(JSON.parse(line));
+  } catch {
+    return null;
+  }
+  if (entry?.type === "session") {
+    carry.project = text(entry.cwd);
+    if (entry.parentSession) carry.forkedAt = Date.parse(text(entry.timestamp)) || undefined;
+    return null;
+  }
+  // A fork starts with a copy of the earlier messages; the transcript they came from counts them.
+  if (carry.forkedAt && Date.parse(text(entry?.timestamp)) < carry.forkedAt) return null;
+  const message = object(entry?.message);
+  const usage = object(message?.usage);
+  const ts = parseTimestamp(entry?.timestamp);
+  if (!entry || entry.type !== "message" || message?.role !== "assistant" || !usage || ts === null)
+    return null;
+  return [
+    text(entry.id),
+    {
+      ts,
+      model: text(message.model),
+      project: carry.project,
+      input: count(usage, "input"),
+      cacheRead: count(usage, "cacheRead"),
+      cacheWrite5m: count(usage, "cacheWrite"),
+      cacheWrite1h: 0,
+      output: count(usage, "output"),
     },
   ];
 }

@@ -17727,5 +17727,9 @@
   "Copying ignored files…": "Menyalin file yang diabaikan…",
   "Opening project…": "Membuka proyek…",
   "{p0}/s": "{p0}/dtk",
-  "Add computer…": "Tambahkan komputer…"
+  "Add computer…": "Tambahkan komputer…",
+  "No list price": "Tidak ada harga resmi",
+  "Not reported": "Tidak dilaporkan",
+  "Price known for {p0} of tokens": "Harga diketahui untuk {p0} token",
+  "Could not refresh. Showing the last reading.": "Tidak dapat menyegarkan. Menampilkan pembacaan terakhir."
 }

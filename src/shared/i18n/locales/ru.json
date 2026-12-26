@@ -17727,5 +17727,9 @@
   "Copying ignored files…": "Копирование игнорируемых файлов…",
   "Opening project…": "Открытие проекта…",
   "{p0}/s": "{p0}/с",
-  "Add computer…": "Добавить компьютер…"
+  "Add computer…": "Добавить компьютер…",
+  "No list price": "Нет прейскурантной цены",
+  "Not reported": "Не сообщается",
+  "Price known for {p0} of tokens": "Цена известна для {p0} токенов",
+  "Could not refresh. Showing the last reading.": "Не удалось обновить. Показаны последние данные."
 }

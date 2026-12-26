@@ -119,6 +119,31 @@ describe("built-in usage rates", () => {
   });
 });
 
+describe("models as recorded turns name them", () => {
+  it("prices a model the same with and without its provider prefix", () => {
+    const pricing = createUsagePricing([]);
+    for (const [recorded, model] of [
+      ["grok:grok-4.7", "grok-4.7-build"],
+      ["codex:gpt-6.3-astra", "gpt-6.3-astra"],
+      ["opencode:opencode/claude-opus-5-6", "claude-opus-5-6"],
+      ["antigravity:gemini-pro-orchestrator-neon", "gemini-4-neon"],
+      ["claude:opus", "claude-opus-5-6"],
+      ["claude:fable-5.1", "claude-fable-5-1"],
+    ]) {
+      expect(pricing(recorded!, SLOT), recorded).not.toBeNull();
+      expect(pricing(recorded!, SLOT), recorded).toEqual(pricing(model!, SLOT));
+    }
+  });
+
+  it("counts OpenCode's free models as free instead of their paid sibling's price", () => {
+    const pricing = createUsagePricing([
+      { id: "deepseek/deepseek-v4.1-flash", input: perToken(0.05), output: perToken(0.24) },
+    ]);
+    expect(pricing("opencode/deepseek-v4.1-flash")).toMatchObject({ input: 0.05 });
+    expect(pricing("opencode/deepseek-v4.1-flash-free")).toMatchObject({ input: 0, output: 0 });
+  });
+});
+
 describe("multi-provider OpenRouter pricing", () => {
   it("accepts supported provider namespaces and rejects variants or unknown namespaces", () => {
     for (const id of [

@@ -17727,5 +17727,9 @@
   "Copying ignored files…": "Genegeerde bestanden kopiëren…",
   "Opening project…": "Project openen…",
   "{p0}/s": "{p0}/s",
-  "Add computer…": "Computer toevoegen…"
+  "Add computer…": "Computer toevoegen…",
+  "No list price": "Geen catalogusprijs",
+  "Not reported": "Niet gemeld",
+  "Price known for {p0} of tokens": "Prijs bekend voor {p0} van de tokens",
+  "Could not refresh. Showing the last reading.": "Vernieuwen mislukt. De laatste meting wordt getoond."
 }

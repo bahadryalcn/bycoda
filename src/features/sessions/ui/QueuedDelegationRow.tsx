@@ -4,7 +4,7 @@ import { Bot, Trash2 } from "../../../shared/ui/icons";
 import { Button } from "../../../shared/ui/Button";
 import { Text } from "../../../shared/ui/Text";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
-import { delegationNoticeSections } from "../model/delegationNotice";
+import { delegationNoticeSections, isSessionNotice } from "../model/delegationNotice";
 import type { QueuedMessage } from "../model/session";
 
 /**
@@ -36,12 +36,16 @@ export function QueuedDelegationRow({
   if (message.author?.kind !== "delegation") return null;
   const sections = delegationNoticeSections(message.text, message.author);
   const titles = [...new Set(sections.map((section) => section.title).filter(Boolean))].join(", ");
-  const label =
-    problem === "unconfirmed"
+  // A started session is not a subagent. The queue header names the problem.
+  const session = isSessionNotice(message);
+  const label = session
+    ? t("Result from {p0}", { p0: titles })
+    : problem === "unconfirmed"
       ? t("Subagent result delivery is not confirmed")
       : problem === "rejected"
         ? t("Subagent result could not be delivered")
         : t("Subagent result");
+  const names = session ? "" : titles;
   return (
     <Text
       ref={itemRef}
@@ -52,13 +56,13 @@ export function QueuedDelegationRow({
       className="grid min-h-7 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 ps-1"
     >
       <Bot className="icon-sm shrink-0" aria-hidden />
-      <OverflowTooltip label={titles ? `${label}, ${titles}` : label}>
+      <OverflowTooltip label={names ? `${label}, ${names}` : label}>
         <Text as="div" size="inherit" tone="secondary" truncate>
           {label}
-          {titles ? (
+          {names ? (
             <Text size="inherit" tone="muted">
               {" "}
-              {titles}
+              {names}
             </Text>
           ) : null}
         </Text>

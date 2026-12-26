@@ -17,6 +17,7 @@ export {
   rowCost,
   rowTokens,
   usageRate,
+  usageModelId,
   type ModelPrice,
   type UsagePricing,
   type UsageRow,

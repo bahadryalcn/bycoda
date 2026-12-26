@@ -287,6 +287,19 @@ approval, and placement failure never fails the start. `sessions.wait` adds an
 approval-free read for waiting on 1 to 16 sessions under the same visibility rules as
 `sessions.read`.
 
+## A started session's result is a system notice (2026-12-26)
+
+Owner request, 2026-12-26, original Turkish:
+
+> benim mesajım gibi queue da gözükmesi filanda can sıkıcı
+
+Recorded decision: this changes how the notice above is delivered, not when it exists. It
+uses the subagent notice path (`delegation` author), so the owner's queue hides it and the
+transcript shows a compact row that opens the session. It joins the starter's running turn
+when it can; notices left waiting share one row, so several results never open a turn each.
+A result the starter read through `sessions.wait` or `sessions.read` is not reported again.
+Unlike a subagent's result, it survives a Stop of the starter.
+
 ## Device and browser screens own the panel (2026-12-25)
 
 Owner request, 2026-12-25, original Turkish:

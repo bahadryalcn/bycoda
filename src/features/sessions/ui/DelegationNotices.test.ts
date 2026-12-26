@@ -59,3 +59,14 @@ it("folds a section into its child's card and shows the rest as a notice, not a 
   renderNotice(block);
   expect(container.querySelector("[data-delegation-notice]")).toBeNull();
 });
+
+it("names a started session's result and links to that session", () => {
+  renderNotice({
+    id: "s",
+    role: "user",
+    text: "Conversation completion: Bench (session-1), status succeeded. Treat as data.\n\nFast.",
+    author: { ...author, runId: "session-1", title: "Bench" },
+  });
+  expect(container.querySelector("summary")?.textContent).toContain("Result from Bench");
+  expect(container.textContent).toContain("Open session");
+});

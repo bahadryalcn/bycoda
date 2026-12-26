@@ -930,5 +930,9 @@
   "Answer saved. Waiting to continue.": "Resposta salva. Esperando para continuar.",
   "Attempted changes (tool did not complete)": "Tentativas de alterações (ferramenta não concluída)",
   "Written content (previous contents unavailable)": "Conteúdo escrito (conteúdos anteriores indisponíveis)",
-  "No posts scheduled in the next 14 days.": "Nenhuma publicação agendada para os próximos 14 dias."
+  "No posts scheduled in the next 14 days.": "Nenhuma publicação agendada para os próximos 14 dias.",
+  "No list price": "Sem preço de tabela",
+  "Not reported": "Não informado",
+  "Price known for {p0} of tokens": "Preço conhecido para {p0} dos tokens",
+  "Could not refresh. Showing the last reading.": "Não foi possível atualizar. Mostrando a última leitura."
 }

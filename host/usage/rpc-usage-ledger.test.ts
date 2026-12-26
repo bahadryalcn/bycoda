@@ -116,6 +116,11 @@ async function setupProfilesFixture() {
   setEnv("BYCODA_DESKTOP_DATA_DIR", desktopData);
   setEnv("CLAUDE_CONFIG_DIR", defaultClaude);
   setEnv("CODEX_HOME", defaultCodex);
+  // The other providers' stores resolve from the home folder; never read the developer's own.
+  setEnv("HOME", root);
+  setEnv("USERPROFILE", root);
+  for (const key of ["GROK_HOME", "GEMINI_HOME", "XDG_DATA_HOME", "PI_CODING_AGENT_DIR"])
+    setEnv(key, undefined);
 
   const store = new HostStore(join(root, "host.db"));
   stores.push(store);

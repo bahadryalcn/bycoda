@@ -17727,5 +17727,9 @@
   "Copying ignored files…": "अनदेखी की गई फ़ाइलें कॉपी की जा रही हैं…",
   "Opening project…": "प्रोजेक्ट खोला जा रहा है…",
   "{p0}/s": "{p0}/से",
-  "Add computer…": "कंप्यूटर जोड़ें…"
+  "Add computer…": "कंप्यूटर जोड़ें…",
+  "No list price": "सूची मूल्य उपलब्ध नहीं",
+  "Not reported": "रिपोर्ट नहीं किया गया",
+  "Price known for {p0} of tokens": "{p0} टोकन का मूल्य ज्ञात है",
+  "Could not refresh. Showing the last reading.": "रीफ़्रेश नहीं हो सका। पिछली रीडिंग दिखाई जा रही है।"
 }

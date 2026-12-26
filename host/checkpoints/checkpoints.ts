@@ -283,6 +283,7 @@ async function git(
 ): Promise<Buffer> {
   const { stdout } = await hostGitExec.exec("git", ["--no-pager", ...args], {
     cwd,
+    lane: "turn",
     input,
     encoding: "buffer",
     windowsHide: true,

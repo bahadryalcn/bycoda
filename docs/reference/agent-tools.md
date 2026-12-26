@@ -28,6 +28,8 @@ Use it directly when sufficient, or describe the ID for all constraints.
 Keyword searches inline the leading match's small schema and keep ordinary
 alternatives compact. Larger contracts get a
 TypeScript signature and a describe ID. Use describe for the full contract.
+`devServers.start`, `headless.page` and `browser.preview` keep a signature at any
+rank, and the session guidance names their inputs, so they need no search.
 Search reads cache metadata and starts no servers.
 Describe accepts up to four tool IDs. Use `{"ids":["conversation:mcp.execute"],"format":"typescript"}`
 for a short signature with call requirements. Describe also recovers a misplaced
@@ -35,7 +37,8 @@ singular `id` for a `conversation:` tool with this compact format unless JSON is
 explicitly requested.
 With the default `ids` format, append the ordered JSON `content` chunks
 until `nextCursor` is null before parsing. Cursors bind to the catalog revision.
-Call takes `{ id, input }`. For a write through `bywire`, including a tool without
+Call takes `{ id, input }`. When `input` is absent, the other fields count as the
+input; the tool's schema still validates them. For a write through `bywire`, including a tool without
 trusted read annotations, a stable `requestId` beside `call` makes a retry safe.
 Use a new ID for each distinct operation. An ID inside `arguments` belongs to the
 server's tool and cannot identify the call. Without an ID the Host refuses the same

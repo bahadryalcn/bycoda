@@ -17727,5 +17727,9 @@
   "Copying ignored files…": "Copying ignored files…",
   "Opening project…": "Opening project…",
   "{p0}/s": "{p0}/s",
-  "Add computer…": "Add computer…"
+  "Add computer…": "Add computer…",
+  "No list price": "No list price",
+  "Not reported": "Not reported",
+  "Price known for {p0} of tokens": "Price known for {p0} of tokens",
+  "Could not refresh. Showing the last reading.": "Could not refresh. Showing the last reading."
 }

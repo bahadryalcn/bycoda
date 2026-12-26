@@ -5,9 +5,15 @@ budgets. This page sits beside Providers in the Agents group. The usage summary
 in the sidebar and existing provider-usage links open it directly.
 
 **Overview** shows active time, provider shares and model totals. A saved summary can
-appear while the Host refreshes its index. Charts start with the metric covering the
-most providers. Select **Estimated cost**, **Total tokens** or **Agent time** to change
-the comparison. Cost estimates use built-in prices until the model
+appear while the Host refreshes its index. Charts start with the estimated cost, or with
+tokens or time when nothing in the period has a price. Select **Estimated cost**,
+**Total tokens** or **Agent time** to change
+the comparison. **By provider** names each connected provider without usage in the period,
+and says **No list price** or **Not reported** where a provider has no value for the
+metric. Usage inside and outside bycoda counts once for Claude Code, Codex, Grok Build,
+Antigravity, OpenCode, Pi and Oh My Pi; Cursor and Hermes keep no token counts on the
+computer, so only their agent time in bycoda is known. Chart steps follow the period
+length until you choose one. Cost estimates use built-in prices until the model
 price list arrives. The information button explains coverage and missing prices.
 
 With other machines saved under **Connections > Computers**, Usage also reads their

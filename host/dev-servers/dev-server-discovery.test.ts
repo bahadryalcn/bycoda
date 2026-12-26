@@ -171,10 +171,32 @@ describe("bounded discovery and birth-safe signals", () => {
     });
     const result = await discovery.listeners();
     expect(windowsListeners).toHaveBeenCalledTimes(3);
+    expect(await discovery.listeningPorts()).toEqual(new Set([5173]));
     expect(result[0].process.startedAt).toBe("");
     expect(result[0].process.name).toBe("Unknown process");
     expect(command).toHaveBeenCalledTimes(1);
     expect(script(command.mock.calls[0][1])).not.toContain("Get-NetTCPConnection");
+  });
+
+  it("reads used ports from netstat in any display language without the native helper", async () => {
+    const command = vi
+      .fn<DiscoveryCommand>()
+      .mockResolvedValueOnce(
+        [
+          "  Proto  Lokale Adresse         Remoteadresse          Status",
+          "  TCP    0.0.0.0:135            0.0.0.0:0              ABHÖREN",
+          "  TCP    127.0.0.1:61000        127.0.0.1:4173         HERGESTELLT",
+          "  TCP    [::1]:5173             [::]:0                 ABHÖREN",
+          "  UDP    0.0.0.0:5353           *:*",
+        ].join("\r\n"),
+      )
+      .mockResolvedValueOnce("unreadable")
+      .mockRejectedValueOnce(new Error("timed out"));
+    const discovery = new DevServerDiscovery({ platform: "win32", command });
+    expect(await discovery.listeningPorts()).toEqual(new Set([135, 5173]));
+    expect(await discovery.listeningPorts()).toBeUndefined();
+    expect(await discovery.listeningPorts()).toBeUndefined();
+    expect(command.mock.calls[0][0]).toBe("netstat.exe");
   });
 
   it("scans Windows processes with one CIM pass and batched native births, never per-process handles", async () => {

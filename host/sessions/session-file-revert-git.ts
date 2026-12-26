@@ -326,6 +326,7 @@ export async function readGitWorkspaceSnapshot(
 
   const statusPromise = hostGitExec.exec("git", statusArgs, {
     cwd,
+    lane: "turn",
     env: { ...GIT_READ_ENV, GIT_LITERAL_PATHSPECS: magic ? "0" : "1" },
     windowsHide: true,
     encoding: "utf8",
@@ -336,6 +337,7 @@ export async function readGitWorkspaceSnapshot(
     resolvedPrefix === undefined
       ? hostGitExec.exec("git", ["rev-parse", "--show-prefix"], {
           cwd,
+          lane: "turn",
           env: GIT_READ_ENV,
           windowsHide: true,
           encoding: "utf8",
@@ -349,6 +351,7 @@ export async function readGitWorkspaceSnapshot(
     ? undefined
     : hostGitExec.exec("git", ["ls-files", "-v", "--stage", "-z", "--", "."], {
         cwd,
+        lane: "turn",
         env: { ...GIT_READ_ENV, GIT_LITERAL_PATHSPECS: "1" },
         windowsHide: true,
         encoding: "utf8",
@@ -500,6 +503,7 @@ export async function findGitFilteredPaths(
       ["check-attr", "--stdin", "-z", "filter", "ident", "working-tree-encoding"],
       {
         cwd,
+        lane: "turn",
         env: GIT_READ_ENV,
         input: `${batch.join("\0")}\0`,
         windowsHide: true,
@@ -551,6 +555,7 @@ export async function readGitBlobs(
     }
     const result = await hostGitExec.exec("git", ["cat-file", "--batch"], {
       cwd,
+      lane: "turn",
       env: GIT_READ_ENV,
       input: `${batchOids.join("\n")}\n`,
       windowsHide: true,

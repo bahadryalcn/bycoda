@@ -159,7 +159,55 @@ const fixtureMachines = [
 ];
 // The page reads recorded turns from this computer's Host, which `usage.turns.read` stands in for.
 setLocalHostMachine(fixtureMachines[0]);
+// `ledger=1`: the Host ledger answers for providers that log tokens, one without a price and one that only reports time.
+const ledgerModels = [
+  ["claude", "claude:opus", 24_000],
+  ["claude", "claude-opus-5-6", 60_000],
+  ["codex", "codex:gpt-6.3-astra", 18_000],
+  ["antigravity", "gemini-4-neon", 30_000],
+  ["antigravity", "gemini-flash-worker-agy", 9_000],
+  ["grok", "grok-4.7-build", 12_000],
+  ["cursor", "cursor:auto", 0],
+] as const;
+function ledgerAnswer({ sinceMs, untilMs = Date.now() }: { sinceMs: number; untilMs?: number }) {
+  const today = new Date().setHours(0, 0, 0, 0);
+  const rollups = Array.from({ length: 20 }, (_, day) => day).flatMap((day) =>
+    [9, 9.25, 9.5, 9.75, 15].flatMap((hour, step) =>
+      ledgerModels.map(([provider, model, scale], index) => ({
+        slot: (today - (day + 1) * 86_400_000 + hour * 3_600_000) / 1000,
+        provider,
+        accountId: "default",
+        accountLabel: "Default",
+        accountKind: "personal",
+        model,
+        project: index % 2 ? cwd : "C:/fixture/portal",
+        actorKind: "main",
+        input: scale,
+        output: scale / 4,
+        cacheRead: scale * (4 + ((day + step) % 3)),
+        cacheWrite5m: 0,
+        cacheWrite1h: 0,
+        durationMs: 240_000,
+        turns: 2,
+        meteredTurns: scale ? 2 : 0,
+      })),
+    ),
+  );
+  return {
+    environmentId: "env-local",
+    sampledAt: Date.now(),
+    sinceMs,
+    untilMs,
+    rollups: rollups.filter((row) => row.slot * 1000 >= sinceMs && row.slot * 1000 < untilMs),
+    sessions: [],
+    coverage: { truncatedRollups: false, truncatedSessions: false, refreshing: false },
+  };
+}
 mockIPC((command, args) => {
+  if (params.get("ledger") === "1" && command === "remote_request") {
+    const request = args as { method: string; params: { sinceMs: number; untilMs?: number } };
+    if (request.method === "usage.ledger.query") return ledgerAnswer(request.params);
+  }
   const turnsRead =
     command === "remote_request" && (args as { method?: string }).method === "usage.turns.read";
   if (machinesFixture && command === "remote_machines") return fixtureMachines;

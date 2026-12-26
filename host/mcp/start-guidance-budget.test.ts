@@ -37,7 +37,9 @@ const bridge = { command: "node", args: ["bycoda-host.mjs"] };
 const cases = ["minimal", "full", "child", "advisor"] as const;
 // The owner text names bycoda's domains once and carves out managed dev servers, devices, and browsers against raw shell commands.
 // Every role also carries the search contract: English queries, three query shapes, search before giving up.
-const hintCeilings = { minimal: 1130, full: 1505, child: 845, advisor: 393 };
+// Owner and child also carry the inputs of the three everyday coding tools: about 115 characters
+// once per session instead of a search reply of several thousand and an extra model round.
+const hintCeilings = { minimal: 1400, full: 1800, child: 1150, advisor: 450 };
 it("bounds direct plan discovery and retains the full JSON contract on describe", () => {
   const tools = createManagedToolCatalog("conversation", mcpCatalog("conversation")).filter(
     (t) => t.id === "conversation:mcp.execute",
@@ -72,6 +74,31 @@ it("bounds direct plan discovery and retains the full JSON contract on describe"
   expect(sizes[0]).toBeLessThan(5500);
   expect(sizes[0] + sizes[1]).toBeLessThan(34000);
   expect(sizes[2]).toBeLessThan(sizes[1] / 2);
+});
+
+it("names callable inputs of the everyday coding tools for roles that may start them", () => {
+  const groups = { conversation: true };
+  for (const text of [bycodaToolGuidance(groups), bycodaToolGuidance(groups, "child")]) {
+    expect(text).toContain("conversation_tools_call {id,input} without search");
+    expect(text).toContain("conversation:devServers.start {command,expectedPort?}");
+    expect(text).toMatch(/conversation:headless\.page \{url,[^}]*screenshot\?\}/);
+    expect(text).toContain("conversation:browser.preview {requestId,url}");
+  }
+  expect(bycodaToolGuidance(groups, "advisor")).not.toContain("devServers.start");
+  // The names in the text are the real schema: every required field, and no unknown one.
+  const schemas = new Map(
+    mcpCatalog("conversation").map((tool) => [tool.action, tool.inputSchema]),
+  );
+  const text = bycodaToolGuidance(groups);
+  for (const name of ["devServers.start", "headless.page", "browser.preview"]) {
+    const listed = new RegExp(`conversation:${name.replace(".", "\\.")} \\{([^}]+)\\}`).exec(
+      text,
+    )![1];
+    const fields = listed.split(",").map((field) => field.split(/[?:]/)[0]);
+    const schema = schemas.get(name) as { properties: object; required?: string[] };
+    expect(Object.keys(schema.properties)).toEqual(expect.arrayContaining(fields));
+    expect(fields).toEqual(expect.arrayContaining(schema.required ?? []));
+  }
 });
 
 it("tells every role how to search and only capable roles how to get credentials", () => {
@@ -167,7 +194,7 @@ it("measures the start payload by role and transport", async () => {
       const repeated = instructions.split("\n").filter((line) => line && hint.includes(line));
       expect(hint.length).toBeGreaterThan(0);
       // Bound the owner-only visual instructions independently of the existing routing budget.
-      expect(VISUAL_GUIDANCE.length).toBeLessThanOrEqual(280);
+      expect(VISUAL_GUIDANCE.length).toBeLessThanOrEqual(255);
       expect(hint.split(VISUAL_GUIDANCE)).toHaveLength(delegated ? 1 : 2);
       expect(hint.replace(` ${VISUAL_GUIDANCE}`, "").length).toBeLessThanOrEqual(
         hintCeilings[scenario],

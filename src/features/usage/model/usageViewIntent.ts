@@ -24,7 +24,7 @@ export type UsageViewIntent = {
   window: UsageWindow;
   filters: UsageFilters;
   metric: UsageMetric;
-  resolution: UsageResolution;
+  resolution: UsageResolution | "auto";
 };
 
 /**
@@ -46,8 +46,8 @@ function intentFor(
     window,
     filters,
     metric,
-    // The dashboard has no month step: months show as weeks, other periods as days.
-    resolution: period === "monthly-history" ? "week" : "day",
+    // The dashboard has no month step: months show as weeks, other periods as their length needs.
+    resolution: period === "monthly-history" ? "week" : "auto",
   };
 }
 

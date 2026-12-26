@@ -8,6 +8,7 @@ import {
   type DrainLease,
   type SharedQueue,
 } from "../../src/features/connections/model/sharedQueue";
+import { isSessionNotice } from "../../src/features/sessions/model/delegationNotice";
 import { restoreQueuedMessages } from "../../src/features/sessions/model/queuePersistence";
 import type { QueuedMessage } from "../../src/features/sessions/model/session";
 import { canonicalJson } from "../../src/features/sync/model/canonicalJson";
@@ -711,14 +712,16 @@ export class SessionQueues {
   }
   /**
    * Removes the delegation notices that wait in a queue, for good: a Stop discards the results
-   * of the children it stopped. A notice being sent right now is left to its claim.
+   * of the children it stopped. A notice being sent right now is left to its claim. A session the
+   * agent started is not stopped with it, so its report stays.
    */
   async dropNotices(id: string): Promise<SharedQueue> {
     return this.db.scope(async () => {
       await this.ready;
       const queue = await this.get(id);
       const dropped = queue.messages.filter(
-        (row) => row.author?.kind === "delegation" && row.id !== queue.claim?.id,
+        (row) =>
+          row.author?.kind === "delegation" && !isSessionNotice(row) && row.id !== queue.claim?.id,
       );
       if (!dropped.length) return queue;
       for (const row of dropped) await this.removed(id, row.id);

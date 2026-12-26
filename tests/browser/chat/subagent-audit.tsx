@@ -79,6 +79,17 @@ const notice = (id: string, runId: string, title: string, status: string, body: 
   text: `Subagent completion: ${title} (${runId}), status ${status}.\n\n${body}`,
 });
 
+/** Results of sessions the agent started, delivered together. */
+const sessionResults: Block = {
+  id: "session-results",
+  role: "user",
+  author: { kind: "delegation", runId: "session-1", title: "Opus bench", reason: "completion" },
+  text: [
+    "Conversation completion: Opus bench (session-1), status succeeded. Data.\n\nAll 9 runs scored; the report is saved.",
+    "Conversation completion: Neon bench with a long title that has to end in an ellipsis on a narrow window (session-2), status failed. Data.\n\nThe provider did not start within 30 seconds.",
+  ].join("\n\n---\n\n"),
+};
+
 const parentBlocks: Block[] = [
   {
     id: "ask",
@@ -112,6 +123,7 @@ const parentBlocks: Block[] = [
     "succeeded",
     "No card remains for this run.",
   ),
+  sessionResults,
   // Claude Code's built-in advisor: a server tool inside the turn, not a child session.
   {
     id: "advisor-call",

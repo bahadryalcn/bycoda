@@ -162,6 +162,7 @@ const CALL_FIELD_RENAMES: Readonly<Record<string, string>> = {
   toolId: "id",
   tool: "id",
   name: "id",
+  action: "id",
   arguments: "input",
   args: "input",
   params: "input",
@@ -175,11 +176,30 @@ export type HubCall = {
   timeoutSeconds?: number;
 };
 
+/** Wrappers that show the caller meant `input`, so their content is never taken as tool fields. */
+const INPUT_WRAPPERS = Object.entries(CALL_FIELD_RENAMES)
+  .filter(([, target]) => target === "input")
+  .map(([field]) => field);
+
+/**
+ * `{id, command}` instead of `{id, input: {command}}` is unambiguous when `input` is absent, so it
+ * runs as meant instead of costing another round. The tool's own schema still checks every field.
+ */
+function withFlatInput(value: Record<string, unknown>): Record<string, unknown> {
+  const { id, ...fields } = value;
+  const flat =
+    typeof id === "string" &&
+    !Object.hasOwn(value, "input") &&
+    !INPUT_WRAPPERS.some((field) => Object.hasOwn(value, field)) &&
+    Object.keys(fields).some((field) => field !== "requestId");
+  return flat ? { id, input: fields } : value;
+}
+
 /** The arguments of `conversation_tools_call`, which runs bycoda's own tools only. */
 export function hubCallArguments(value: unknown): HubCall {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Tool arguments must be an object.");
-  const { id, input, requestId, ...other } = value as Record<string, unknown>;
+  const { id, input, requestId, ...other } = withFlatInput(value as Record<string, unknown>);
   if (typeof id === "string" && id.startsWith("external:"))
     throw new Error(bywireInstead(id, "call"));
   const unexpected = Object.keys(other);
@@ -1067,8 +1087,8 @@ const CORE_ACTIONS_BY_FAMILY: Readonly<Record<string, readonly string[]>> = {
     "sprints.plan",
   ],
   devServers: [
-    "devServers.list",
     "devServers.start",
+    "devServers.list",
     "devServers.details",
     "devServers.logs",
     "devServers.stop",
@@ -1666,6 +1686,13 @@ export type ToolDiscoveryOptions = {
   includeManagedListTypes?: boolean;
 };
 
+/** Everyday coding tools that stay callable from any search page, also below the top hit. */
+const ALWAYS_SIGNED: ReadonlySet<string> = new Set([
+  "conversation:devServers.start",
+  "conversation:headless.page",
+  "conversation:browser.preview",
+]);
+
 /**
  * Exact lookups can carry complete schemas. Plan tools (`mcp.execute`,
  * `mcp.workflow`, `mcp.templates`) default to compact TS signatures across all search modes
@@ -1785,6 +1812,9 @@ export function searchHubTools(
           action: tool.action,
           summary: tool.summary,
           effects: tool.effects,
+          ...(alternative && ALWAYS_SIGNED.has(tool.id)
+            ? { signature: formatToolSignature(entry.action, entry.inputSchema, { maxChars: 400 }) }
+            : {}),
         };
       }
       const size = JSON.stringify(entry.inputSchema).length;

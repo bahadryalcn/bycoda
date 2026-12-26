@@ -223,6 +223,15 @@ it("queues a completion as a system-authored row and batches later ones into it"
   expect(getHostRpcMethod("sessions.queue.get")!.resultSchema.safeParse(queue).success).toBe(true);
 });
 
+it("keeps a subagent result apart from a started session's report, so a Stop discards only it", async () => {
+  const queues = await noticeQueues();
+  const report = "session_completion_child";
+  await enqueueAgentParentMessage(queues, "parent", report, "Report", notice("child"));
+  await enqueueAgentParentMessage(queues, "parent", "agent_message_1", "Done", notice("a"));
+  await queues.dropNotices("parent");
+  expect((await queues.get("parent")).messages).toMatchObject([{ id: report, text: "Report" }]);
+});
+
 it("does not merge notices across reasons, owner rows or a row being sent, and caps each section", async () => {
   const queues = await noticeQueues();
   await enqueueAgentParentMessage(queues, "parent", "agent_message_1", "Done", notice("a"));

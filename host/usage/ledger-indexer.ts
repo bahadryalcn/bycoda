@@ -7,7 +7,13 @@ import {
   USAGE_LEDGER_SLOT_SECONDS,
   type UsageAccountKind,
 } from "../../src/shared/model/host-contracts/usage-ledger";
-import { parseClaudeLine, parseCodexLine, sessionOf, type CodexCarry } from "./cost-scan";
+import {
+  parseClaudeLine,
+  parseCodexLine,
+  parsePiLine,
+  sessionOf,
+  type CodexCarry,
+} from "./cost-scan";
 import { withLedgerTransaction, type LedgerDb } from "./ledger-schema";
 import {
   createUsageProjectResolver,
@@ -20,7 +26,7 @@ import {
 } from "./ledger-store";
 
 export type CliAccountRoot = {
-  provider: "claude" | "codex";
+  provider: "claude" | "codex" | "pi" | "omp";
   accountId: string;
   label: string;
   kind: UsageAccountKind;
@@ -107,11 +113,19 @@ async function readEvents(
       ? sessionOf(transcript)
       : null;
   const agent = parent ? basename(transcript, ".jsonl") : null;
-  const sessionId = agent ? `${parent}/subagent/${agent}` : basename(transcript, ".jsonl");
+  const name = basename(transcript, ".jsonl");
+  const pi = account.provider === "pi" || account.provider === "omp";
+  // Pi names a transcript `<time>_<session id>`.
+  const ownId = pi ? name.slice(name.lastIndexOf("_") + 1) : name;
+  const sessionId = agent ? `${parent}/subagent/${agent}` : ownId;
   function consume(line: Buffer, position: number, state: CodexCarry) {
     const text = line.toString("utf8");
     const parsed =
-      account.provider === "claude" ? parseClaudeLine(text) : parseCodexLine(text, state);
+      account.provider === "claude"
+        ? parseClaudeLine(text)
+        : pi
+          ? parsePiLine(text, state)
+          : parseCodexLine(text, state);
     if (!parsed) return;
     const [key, { ts, model, project, input, output, cacheRead, cacheWrite5m, cacheWrite1h }] =
       parsed;

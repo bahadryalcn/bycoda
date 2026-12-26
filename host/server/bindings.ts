@@ -124,6 +124,7 @@ import type { createSessionViewsRuntime } from "./session-views";
 import type { createSessionsRuntime } from "./sessions";
 import type { createSocialRuntime } from "./social";
 import type { createStewardsRuntime } from "./stewards";
+import type { sessionCompletionNotices } from "../sessions/session-completion-notice";
 import type { createSubscriptionsRuntime } from "./subscriptions";
 import { HostPrivateControl, HostPrivateControlHandler } from "./support";
 import type { createTasksRuntime } from "./tasks";
@@ -174,6 +175,7 @@ export interface ServerBindings {
   hostRuns: Awaited<ReturnType<typeof createSessionQueueRuntime>>["hostRuns"];
   queueDrainer: QueueDrainer;
   resumeUpdatedTurns: Awaited<ReturnType<typeof createSessionQueueRuntime>>["resumeUpdatedTurns"];
+  completionNotices: Awaited<ReturnType<typeof sessionCompletionNotices>>;
   inHost: Awaited<ReturnType<typeof createSessionsRuntime>>["inHost"];
   genericAcp: GenericAcpService;
   stewards: Awaited<ReturnType<typeof createStewardsRuntime>>["stewards"];

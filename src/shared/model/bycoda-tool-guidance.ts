@@ -179,11 +179,14 @@ const QUERY = `Query in English for any user language (translate intent, keep ID
 const SECRETS = `Missing credential: conversation:secrets.request private card if offered, never chat.`;
 const SERVERS = `Other MCP servers: ${BYWIRE} (find, call, join).`;
 const DISCOVER = `Find bycoda tools with ${BYCODA_HUB_SEARCH}. ${QUERY}`;
+// Most coding turns use these three tools. Naming their inputs here saves the search and describe
+// rounds; the Host still validates every field and says what is wrong.
+const DIRECT = `${BYCODA_HUB_CALL} {id,input} without search: conversation:devServers.start {command,expectedPort?} for dev servers/watchers, not background shell (killed on timeout); conversation:headless.page {url,click?:[css],waitFor?:css,text?:css,eval?:js,screenshot?} own check; conversation:browser.preview {requestId,url}.`;
 // A model searches only for what it knows may exist, so the owner text names the domains once and
 // carves out managed dev servers, devices, and browsers against raw shell reflexes. The domain
 // list is a cue, not an index: the empty query returns the categories this session really has.
-const OWNER = `Edits, git, tests/builds need no bycoda tools. Start dev servers/watchers via conversation:devServers.start, not background shell (killed on timeout). Simulator UI: conversation:devices.open (no raw shell). Options: conversation:browser.preview, conversation:headless.page (own check), browser.chromeRead, browser.download, native web search if offered. Preserve focus/input. If clearly asked: conversation:automations.create (schedules/triggers), conversation:epics.create (workflow), conversation:tasks.create (board). Verify before retry/report. ${SERVERS} ${SECRETS} Mail/inbox/logs/etc: ${BYCODA_HUB_SEARCH}, then ${BYCODA_HUB_CALL}. ${QUERY}`;
-export const VISUAL_GUIDANCE = `Chart verified trends/comparisons with units. Diagram architecture/flows/plans/choices if clearer. UI: <body data-project-ui>. Via ${BYCODA_HUB_CALL}: conversation:visuals.preview, fix issues, then conversation:visuals.render. Brief takeaway. Text if requested/unavailable.`;
+const OWNER = `Edits, git, tests/builds need no bycoda tools. ${DIRECT} Simulator UI: conversation:devices.open (no raw shell). Also browser.chromeRead, browser.download, native web search if offered. Preserve focus/input. If clearly asked: conversation:automations.create (schedules/triggers), conversation:epics.create (workflow), conversation:tasks.create (board). Verify before retry/report. ${SERVERS} ${SECRETS} Mail/inbox/logs/etc: ${BYCODA_HUB_SEARCH}, then call. ${QUERY}`;
+export const VISUAL_GUIDANCE = `Chart verified trends/comparisons with units. Diagram architecture/flows/plans/choices if clearer. UI: <body data-project-ui>. Call conversation:visuals.preview, fix issues, then conversation:visuals.render. Brief takeaway. Text if requested/unavailable.`;
 
 /** Used by session hints and MCP initialization, including external clients. */
 export function bycodaToolGuidance(
@@ -195,7 +198,7 @@ export function bycodaToolGuidance(
   if (role === "advisor")
     return `Use ${BYCODA_HUB_SEARCH}. ${QUERY} Read-only. Ask via conversation:agents.send (runId parent).`;
   if (role === "child")
-    return `Use ${BYCODA_HUB_SEARCH}. ${QUERY} ${SECRETS} Dev servers via conversation:devServers.start (not background shell). Simulator UI: conversation:devices.open (no raw emulator/simctl/adb UI). Browser options: conversation:browser.preview, conversation:headless.page. Preserve user focus.\nUse conversation:agents.list and conversation:agents.send for parent or siblings.`;
+    return `Use ${BYCODA_HUB_SEARCH}. ${QUERY} ${SECRETS} ${DIRECT} Simulator UI: conversation:devices.open (no raw shell). Preserve user focus.\nUse conversation:agents.list and conversation:agents.send for parent or siblings.`;
   if (groups.conversation) return `${OWNER} ${VISUAL_GUIDANCE}`;
   if (!groups.externalHub) return DISCOVER;
   return groups.social || groups.runtimeLogs

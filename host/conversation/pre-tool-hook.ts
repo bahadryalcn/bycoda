@@ -804,7 +804,7 @@ export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
         return {
           action: "deny",
           rule: "dev-server",
-          reason: `Background shells are killed after a provider timeout and die when the session stops. Start this with conversation_tools_call using id "conversation:devServers.start" and input ${JSON.stringify({ command })} (check conversation:devServers.list first) so it runs without a timeout and shows logs and controls in Servers.`,
+          reason: `Background shells are killed after a provider timeout and die when the session stops. Start this with conversation_tools_call using id "conversation:devServers.start" and input ${JSON.stringify({ command })} (add expectedPort to detect a taken port) so it runs without a timeout and shows logs and controls in Servers.`,
         };
       }
       foregroundDevServer = true;
@@ -844,7 +844,7 @@ export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
       action: "warn",
       rule: "dev-server",
       context:
-        'For persistent dev servers or watchers, prefer conversation_tools_call id "conversation:devServers.start" (check conversation:devServers.list first) instead of a shell command so it runs without a provider timeout and shows logs and controls in Servers.',
+        'For persistent dev servers or watchers, prefer conversation_tools_call id "conversation:devServers.start" with input {command, expectedPort?} instead of a shell command so it runs without a provider timeout and shows logs and controls in Servers.',
     };
   }
   if (portKill) {

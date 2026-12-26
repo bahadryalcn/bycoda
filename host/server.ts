@@ -36,7 +36,7 @@ import { createRegistryRuntime } from "./server/registry";
 import { createHeartbeatBudget } from "./server/heartbeat-budget";
 import { createSessionListRuntime } from "./server/session-list";
 import { createSessionQueueRuntime } from "./server/session-queue";
-import { sessionCompletionNotices } from "./sessions/session-completion-notice";
+import { noticeSteer, sessionCompletionNotices } from "./sessions/session-completion-notice";
 import { createSessionServicesRuntime } from "./server/session-services";
 import { createSessionViewsRuntime } from "./server/session-views";
 import { createSessionsRuntime } from "./server/sessions";
@@ -132,6 +132,7 @@ export async function createHostServer(
       hostRuns: () => sessionQueueRuntime.current.hostRuns,
       queueDrainer: () => sessionQueueRuntime.current.queueDrainer,
       resumeUpdatedTurns: () => sessionQueueRuntime.current.resumeUpdatedTurns,
+      completionNotices: () => completionNotices,
       inHost: () => sessionsRuntime.current.inHost,
       genericAcp: () => devicesRuntime.genericAcp,
       stewards: () => stewardsRuntime.current.stewards,
@@ -411,13 +412,14 @@ export async function createHostServer(
   await bootPhase("runtime-session-queue", () =>
     createSessionQueueRuntime(dependencies, sessionQueueRuntime.publish),
   );
-  const deliverCompletion = await sessionCompletionNotices(
+  const completionNotices = await sessionCompletionNotices(
     engine.store,
     dependencies.sessionQueues,
+    noticeSteer(engine),
   );
   const settleQueue = engine.onSettled;
   engine.onSettled = async (id, outcome) => {
-    await deliverCompletion(id, outcome);
+    await completionNotices.deliver(id, outcome);
     await settleQueue?.(id, outcome);
   };
   const heartbeatBudget = createHeartbeatBudget();

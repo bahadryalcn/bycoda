@@ -203,7 +203,10 @@ export function UsageAccountRow({
             />
           </Text>
         ) : null}
-        {account ? <AccountColorMenu account={account} /> : null}
+        {/* The slot stays without a menu, so every row's observation time ends at the same edge. */}
+        <span className="usage-account-menu">
+          {account ? <AccountColorMenu account={account} /> : null}
+        </span>
       </div>
       {windows.length ? (
         <UsageQuotaWindows
@@ -233,7 +236,9 @@ export function UsageAccountRow({
             onRetry,
           }}
         >
-          {t("Account limits unavailable.")}
+          {windows.length
+            ? t("Could not refresh. Showing the last reading.")
+            : t("Account limits unavailable.")}
         </InlineError>
       ) : null}
       {/* Stale windows stay visible while refreshing (aria-busy on the section says so). */}
@@ -244,7 +249,7 @@ export function UsageAccountRow({
             className="usage-account-loading"
             placeholder={
               <div className="usage-quota-list">
-                {["session", "weekly", "monthly"].map((kind) => (
+                {["session", "weekly"].map((kind) => (
                   <div key={kind} className="usage-quota" data-kind={kind}>
                     <SkeletonBar width="55%" height="0.625rem" />
                     <SkeletonBar shape="pill" height="0.375rem" />

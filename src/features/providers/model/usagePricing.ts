@@ -50,6 +50,7 @@ export const OPENROUTER_PRICE_PREFIXES = [
   "mistralai/",
   "minimax/",
   "z-ai/",
+  "xiaomi/",
 ] as const;
 
 /** True when an OpenRouter model id belongs to a supported provider and is not a billing variant. */
@@ -63,10 +64,13 @@ export function isSupportedOpenRouterPriceId(id: string): boolean {
  * counted in tokens but left out of cost.
  */
 const RATES: Record<string, Rate> = {
+  "claude-fable-5-2": anthropic(8, 40, 0.2),
+  "claude-mythos-5-2": anthropic(8, 40, 0.2),
   "claude-fable-5-1": anthropic(10, 50, 0.25),
   "claude-mythos-5-1": anthropic(10, 50, 0.25),
   "claude-fable-5": anthropic(10, 50, 1),
   "claude-mythos-5": anthropic(10, 50, 1),
+  "claude-opus-5-6": anthropic(4, 20, 0.2),
   "claude-opus-5-5": anthropic(4, 20, 0.2),
   "claude-opus-5": anthropic(5, 25, 0.5),
   "claude-opus-4-8": anthropic(5, 25, 0.5),
@@ -75,14 +79,24 @@ const RATES: Record<string, Rate> = {
   "claude-opus-4-5": anthropic(5, 25, 0.5),
   "claude-opus-4-1": anthropic(15, 75, 1.5),
   "claude-opus-4": anthropic(15, 75, 1.5),
-  "claude-sonnet-5-5": anthropic(2, 10, 0.2),
+  "claude-sonnet-5-6": anthropic(2, 10, 0.1),
+  "claude-sonnet-5-5": anthropic(2, 10, 0.1),
   "claude-sonnet-5": anthropic(2, 10, 0.2),
   "claude-sonnet-4-6": anthropic(3, 15, 0.3),
   "claude-sonnet-4-5": anthropic(3, 15, 0.3),
   "claude-sonnet-4": anthropic(3, 15, 0.3),
   "claude-3-7-sonnet": anthropic(3, 15, 0.3),
+  "claude-haiku-5-5": anthropic(0.1, 0.5, 0.01),
   "claude-haiku-4-5": anthropic(1, 5, 0.1),
   "claude-3-5-haiku": anthropic(0.8, 4, 0.08),
+  "gpt-6.3-astra": standard(8, 40, 0.4),
+  "gpt-6.2-astra": standard(8, 40, 0.4),
+  "gpt-6.2-sol": standard(2, 10, 0.1),
+  "gpt-6.1-sol": standard(2, 10, 0.1),
+  "gpt-6.1-terra": standard(1, 5, 0.05),
+  "gpt-6-astra": standard(10, 50, 1),
+  "gpt-6-sol": standard(2, 10, 0.2),
+  "gpt-6-luna": standard(0.1, 0.5, 0.01),
   "gpt-5.6-sol": standard(5, 30, 0.5),
   "gpt-5.6-terra": standard(2, 12, 0.2),
   "gpt-5.6-luna": standard(0.2, 1.2, 0.02),
@@ -116,6 +130,9 @@ const RATES: Record<string, Rate> = {
   "gemini-2.5-flash-lite": standard(0.1, 0.4, 0.01),
   "gemini-2.5-flash": standard(0.3, 2.5, 0.03),
   "gemini-2.0-flash": standard(0.1, 0.4, 0.025),
+  "grok-4.7": standard(2, 6, 0.5),
+  "grok-4.6": standard(2, 6, 0.5),
+  "grok-4.5": standard(2, 6, 0.3),
   "grok-4-fast": standard(0.2, 0.5, 0.05),
   "grok-4": standard(3, 15, 0.75),
   "grok-3-mini": standard(0.3, 0.5, 0.075),
@@ -128,14 +145,42 @@ const RATES: Record<string, Rate> = {
 };
 
 const MODEL_PREFIX_RE =
-  /^(?:anthropic|openai|google|x-ai|xai|deepseek|qwen|moonshotai|mistralai|minimax|z-ai|openrouter|antigravity|models)[/.:]/;
+  /^(?:(?:anthropic|openai|google|x-ai|xai|deepseek|qwen|moonshotai|mistralai|minimax|z-ai|xiaomi|openrouter|antigravity|models|opencode|opencode-go)[/.:]|(?:claude|codex|grok|cursor|pi|omp|hermes|fx):)/;
+
+/**
+ * Claude Code's family aliases as recorded turns store them (`claude:opus`).
+ * shortcut: priced as the family's current model; date the entries when a family's price changes.
+ */
+const CLAUDE_ALIASES: Record<string, string> = {
+  opus: "claude-opus-5-6",
+  sonnet: "claude-sonnet-5-6",
+  haiku: "claude-haiku-5-5",
+  fable: "claude-fable-5-2",
+};
+
+const CLAUDE_ALIAS_RE = /^(opus|sonnet|haiku|fable)(?:-(\d[\w.-]*))?(?:\[[^\]]*\])?$/;
 
 export function normalizeModelId(model: string): string {
   let id = model.trim().toLowerCase();
   while (MODEL_PREFIX_RE.test(id)) {
     id = id.replace(MODEL_PREFIX_RE, "");
   }
-  return id;
+  const alias = CLAUDE_ALIAS_RE.exec(id);
+  if (!alias) return id;
+  return alias[2]
+    ? `claude-${alias[1]}-${alias[2].replace(/\./g, "-")}`
+    : CLAUDE_ALIASES[alias[1]!]!;
+}
+
+/**
+ * One id for a model that turns run in the app (`claude:opus`) and the provider's own records
+ * (`claude-opus-5-6`) name differently. A vendor prefix (`opencode/…`) stays: it is another channel.
+ */
+export function usageModelId(model: string): string {
+  const id = model
+    .trim()
+    .replace(/^(?:claude|codex|grok|antigravity|opencode|cursor|pi|omp|hermes|fx):/i, "");
+  return CLAUDE_ALIAS_RE.test(id.toLowerCase()) ? normalizeModelId(id) : id;
 }
 
 /** Length of `key` when it names `id` or a dated/suffixed variant of it. */
@@ -159,10 +204,12 @@ const carbonStandard = Date.UTC(2026, 11, 1) / 1000;
 const flashStandard = Date.UTC(2027, 0, 1) / 1000;
 const geminiWritePremium = Date.UTC(2027, 0, 12) / 1000;
 const geminiModel =
-  /^(?:antigravity:|google\/|models\/)?gemini-(4-(?:carbon|argon|neon|hydrogen)|3\.8-flash)(?:-(?:minimal|low|medium|high|xhigh|extra))?$/;
+  /^gemini-(?:(4-(?:carbon|argon|neon|hydrogen)|3\.8-flash)(?:-(?:minimal|low|medium|high|xhigh|extra|n|tiered|control))?|pro-orchestrator-(neon))$/;
 
 function geminiRate(id: string, slot: number): Rate | null {
-  const family = geminiModel.exec(id)?.[1];
+  // Antigravity records its agent mode as `gemini-pro-orchestrator-neon`: Gemini 4 Neon.
+  const match = geminiModel.exec(id);
+  const family = match?.[1] ?? (match?.[2] ? "4-neon" : undefined);
   if (!family) return null;
   if (family === "3.8-flash")
     return slot < flashStandard
@@ -180,9 +227,14 @@ function geminiRate(id: string, slot: number): Rate | null {
   };
 }
 
+const FREE_RATE: Rate = { input: 0, output: 0, cacheRead: 0 };
+/** OpenCode sells these under their own `-free` ids; the paid sibling's list price is not theirs. */
+const isFreeModel = (id: string) => id.endsWith("-free");
+
 /** Built-in rate for a model id such as `claude-sonnet-4-5-20250929` or `gpt-5.5-codex`. */
 export function usageRate(model: string, slot?: number): Rate | null {
   const id = normalizeModelId(model);
+  if (isFreeModel(id)) return FREE_RATE;
   // Model routing uses the timeless price table. Apply dated rates to usage only.
   return (slot === undefined ? null : geminiRate(id, slot)) ?? bestRate(id, RATES)?.rate ?? null;
 }
@@ -242,6 +294,7 @@ export function createUsagePricing(models: ModelPrice[] = []): UsagePricing {
     const cached = rates.get(model);
     if (cached !== undefined) return cached;
     const id = normalizeModelId(model);
+    if (isFreeModel(id)) return FREE_RATE;
     const dated = geminiRate(id, slot ?? Date.now() / 1000);
     if (dated) return dated;
     const fromRemote = bestRate(id, remote);

@@ -883,6 +883,34 @@ describe("host dev server management", () => {
     expect(spawnProcess).not.toHaveBeenCalled();
   });
 
+  it("starts on a free port while the full process scan hangs", async () => {
+    const { service, discovery, spawnProcess } = fixture({ startScanMs: 20 });
+    Object.assign(discovery, { listeningPorts: async () => new Set([3101]) });
+    discovery.processes.mockImplementation(() => new Promise(() => {}));
+    const started = (await service.handle(
+      "devServers.start",
+      { command: "npm run dev", projectId: "project", expectedPort: 4173 },
+      projects,
+    )) as DevServerStartResult;
+    expect(started).toMatchObject({ server: { state: "starting", process: { pid: 101 } } });
+    expect(started.conflict).toBeUndefined();
+    expect(spawnProcess).toHaveBeenCalledOnce();
+  });
+
+  it("does not start on a taken port when the scan cannot name its owner", async () => {
+    const { service, discovery, spawnProcess } = fixture();
+    Object.assign(discovery, { listeningPorts: async () => new Set([3101]) });
+    discovery.processes.mockRejectedValue(new Error("Process discovery timed out"));
+    await expect(
+      service.handle(
+        "devServers.start",
+        { command: "npm run dev", projectId: "project", expectedPort: 3101 },
+        projects,
+      ),
+    ).rejects.toThrow("Port 3101 is already in use. Process discovery timed out");
+    expect(spawnProcess).not.toHaveBeenCalled();
+  });
+
   it("surfaces a port conflict that appears between preflight discovery and spawning", async () => {
     const { service, discovery, spawnProcess } = fixture();
     discovery.listeners.mockResolvedValueOnce([]);

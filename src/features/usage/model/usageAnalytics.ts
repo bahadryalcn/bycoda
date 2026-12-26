@@ -8,6 +8,7 @@ import type {
 } from "../../../shared/model/host-contracts/usage-ledger";
 import {
   rowCost,
+  usageModelId,
   type AccountUsage,
   type UsageMachine,
   type UsagePricing,
@@ -229,7 +230,7 @@ export function usageSamples(
         accountKindLabel: accountKindLabel(kind),
         actorKind: "main" as const,
         actorKindLabel: actorKindLabel("main"),
-        model: row.model,
+        model: usageModelId(row.model),
         project: row.project ? pathKey(row.project) : "",
         projectLabel: row.project ? projectName(row.project) : "Unknown folder",
         group: group?.id ?? "",
@@ -255,7 +256,9 @@ function ledgerAccountKeyAndLabel(
   machine: UsageMachine,
 ): { account: string; accountLabel: string } {
   const isLocal = machine.id === LOCAL_USAGE_MACHINE.id;
-  const baseLabel = accountLabel || (accountId === "default" ? "Default account" : accountId);
+  // The Host names an unnamed default profile in its own words; the page has one name for it.
+  const unnamed = accountId === "default" && /^(?:Host default|Default)?$/.test(accountLabel);
+  const baseLabel = unnamed ? "Default account" : accountLabel || accountId;
   return {
     account: isLocal ? `${provider}:${accountId}` : `${provider}:${machine.id}/${accountId}`,
     accountLabel: isLocal ? baseLabel : `${machine.label}, ${baseLabel}`,
@@ -306,7 +309,7 @@ export function ledgerRollupSamples(
       accountKindLabel: accountKindLabel(accountKind),
       actorKind,
       actorKindLabel: actorKindLabel(actorKind),
-      model: row.model,
+      model: usageModelId(row.model),
       project: row.project ? pathKey(row.project) : "",
       projectLabel: row.project ? projectName(row.project) : "Unknown folder",
       group: group?.id ?? "",
@@ -503,6 +506,12 @@ export function effectiveResolution(
   );
 }
 
+/** Step that shows a shape in the interval: a short one must not collapse into a single day. */
+export function automaticResolution(window: UsageWindow): UsageResolution {
+  const hours = (window.end - window.start) / 3_600_000;
+  return hours <= 6 ? "15m" : hours <= 72 ? "hour" : hours <= 120 * 24 ? "day" : "week";
+}
+
 export function usageBuckets(
   samples: readonly UsageSample[],
   window: UsageWindow,
@@ -544,8 +553,9 @@ export function usageBuckets(
     const row = {
       ...zeroUsage(),
       key: String(start),
-      start,
-      end: nextBucket(start, resolution),
+      // The first and last buckets cover only the part the interval holds.
+      start: Math.max(start, window.start),
+      end: Math.min(nextBucket(start, resolution), window.end),
       series: {},
     };
     if (index++ % stride === 0) buckets.push(row);
@@ -574,7 +584,7 @@ export function turnDimensions(
     account: `${turn.provider}:${turn.accountId || "default"}`,
     accountKind: "personal" as UsageAccountKind,
     actorKind: "main" as UsageActorKind,
-    model: turn.model,
+    model: usageModelId(turn.model),
     project: turn.project ? pathKey(turn.project) : "",
     group: group?.id ?? "",
     // Recorded turns are this computer's own session store.
@@ -746,7 +756,7 @@ export function buildSessionTree(
       account: identity.account,
       accountKind,
       actorKind,
-      model: row.model,
+      model: usageModelId(row.model),
       project,
       group: group?.id ?? "",
       machine: machine.id,
@@ -808,7 +818,7 @@ export function buildSessionTree(
       accountKindLabel: accountKindLabel(accountKind),
       actorKind,
       actorKindLabel: actorKindLabel(actorKind),
-      model: row.model,
+      model: usageModelId(row.model),
       machine: machine.id,
       machineLabel: machine.label,
       startedAt: row.startedAt,

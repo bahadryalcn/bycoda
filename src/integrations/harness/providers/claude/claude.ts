@@ -355,8 +355,14 @@ type Resume = {
   providerAccountId?: string;
 };
 
-/** Claude answers `initialize` in 2-6 s when idle; a cold or loaded start takes longer. */
-const INIT_TIMEOUT_MS = PROVIDER_STARTUP_TIMEOUT_MS;
+/**
+ * Claude answers `initialize` in 2-6 s when idle. A cold start loads plugins, hooks and MCP servers
+ * first, and one slow server alone may use the shared 30 s limit, so Claude gets twice that. A
+ * process that exits is still reported at once.
+ */
+const INIT_TIMEOUT_MS = PROVIDER_STARTUP_TIMEOUT_MS * 2;
+/** Claude is running but did not answer `initialize`. Nothing but that request was sent to it. */
+class ClaudeInitializeTimeoutError extends Error {}
 /**
  * How long a finished background task may take to wake Claude before the turn
  * is let go anyway. The follow-up turn normally starts within a second or two.
@@ -989,7 +995,7 @@ function newLiveState(input: {
   };
 }
 
-async function ensureLive(input: HarnessSessionInput): Promise<Live> {
+async function ensureLive(input: HarnessSessionInput, initRetried = false): Promise<Live> {
   assertProviderOperation(input.operationContext);
 
   const chrome = await chromeAccess(input);
@@ -1233,7 +1239,28 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
         type: "status",
         text: savedConversationUnavailableText(),
       });
-      return ensureLive(input);
+      return ensureLive(input, initRetried);
+    }
+    // One restart is safe: the prompt goes out only after `initialize` is answered, and the
+    // silent process is gone before the next one starts.
+    if (
+      failure instanceof ClaudeInitializeTimeoutError &&
+      !initRetried &&
+      startingByThread.get(input.sessionId) === startup
+    ) {
+      const retired = stopClaudeSession(input.sessionId, handle);
+      // Stays registered so a Stop during the cleanup still finds this start and ends it.
+      startingByThread.set(input.sessionId, startup);
+      try {
+        await retired;
+      } catch {
+        return preserveProviderFailure(failure, retired);
+      }
+      assertProviderOperation(input.operationContext);
+      if (startingByThread.get(input.sessionId) !== startup)
+        throw new Error("Provider startup cancelled");
+      console.warn("[claude] initialize was not answered; starting Claude once more");
+      return ensureLive(input, true);
     }
     return preserveProviderFailure(failure, stopClaudeSession(input.sessionId, handle));
   } finally {
@@ -3032,7 +3059,11 @@ function waitForInit(live: Live, timeoutMs: number): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       live.initDone = null;
-      reject(new Error(`Claude initialize response timed out after ${timeoutMs} ms`));
+      reject(
+        new ClaudeInitializeTimeoutError(
+          `Claude initialize response timed out after ${timeoutMs} ms`,
+        ),
+      );
     }, timeoutMs);
     live.initDone = () => {
       clearTimeout(timer);

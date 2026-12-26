@@ -2,16 +2,18 @@ import { useContext } from "react";
 import { useT } from "../../../shared/i18n";
 import { ClampText } from "../../../shared/ui/ClampText";
 import { Disclosure } from "../../../shared/ui/Disclosure";
-import { Bot, Check, CircleX, Square } from "../../../shared/ui/icons";
+import { AgentMessage, Bot, Check, CircleX, Square } from "../../../shared/ui/icons";
 import { Text } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { delegationNoticeSections } from "../model/delegationNotice";
 import type { Block } from "../model/session";
 import { useDelegatedRunIds } from "../model/reactiveReads";
+import { SessionLinkChip } from "./SessionLinkChip";
 import { DelegatedRunOwner } from "./SubagentCards";
+import { TranscriptSessionId } from "./TranscriptSessionId";
 
 /**
- * A subagent completion or peer message the Host delivered to the main agent. It is not the
+ * A subagent or started-session completion or peer message the Host delivered to the main agent. It is not the
  * owner speaking: a child with a card in this transcript already shows its report there, so
  * its section folds into that card; any other section is a compact notice with its text
  * behind a disclosure.
@@ -26,6 +28,7 @@ export function DelegationNoticeRow({
 }) {
   const t = useT();
   const parentId = useContext(DelegatedRunOwner);
+  const transcriptSessionId = useContext(TranscriptSessionId);
   // The runs that have a card; a section of one of them is shown on its card.
   const carded = useDelegatedRunIds(parentId);
   if (block.author?.kind !== "delegation") return null;
@@ -48,7 +51,11 @@ export function DelegationNoticeRow({
           tone="secondary"
           summary={
             <span className="flex min-w-0 items-center gap-2">
-              <Bot className="icon-sm shrink-0" tone="muted" aria-hidden />
+              {section.session ? (
+                <AgentMessage className="icon-sm shrink-0" tone="muted" aria-hidden />
+              ) : (
+                <Bot className="icon-sm shrink-0" tone="muted" aria-hidden />
+              )}
               <Text size="inherit" tone="inherit" truncate className="min-w-0">
                 {section.reason === "completion"
                   ? t("Result from {p0}", { p0: section.title })
@@ -77,6 +84,15 @@ export function DelegationNoticeRow({
           >
             {section.body}
           </ClampText>
+          {section.session ? (
+            <SessionLinkChip
+              targetId={section.runId}
+              sessionId={transcriptSessionId}
+              label={t("Open session")}
+              icon={<AgentMessage className="icon-xs shrink-0" aria-hidden />}
+              className="ms-4 mbs-1"
+            />
+          ) : null}
         </Disclosure>
       ))}
     </div>

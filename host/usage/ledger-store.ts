@@ -71,9 +71,18 @@ const EVENT_COLUMNS = [
   ...TOKEN_COLUMNS,
   "updated_at",
 ];
+/**
+ * Provider session id of a turn whose provider the chat has since left: its account and conversation
+ * are no longer known, so any record of that provider in the same slot and project stands for it.
+ */
+export const EARLIER_PROVIDER_SESSION = "";
 const TOKEN_SOURCE = `
-  CASE WHEN events.provider NOT IN ('claude', 'codex') THEN events.source = 'host_turn'
-  WHEN events.source = 'cli_log' THEN 1
+  CASE WHEN events.source = 'cli_log' THEN 1
+  WHEN events.provider_session_id = '${EARLIER_PROVIDER_SESSION}' THEN NOT EXISTS (
+    SELECT 1 FROM usage_events cli
+    WHERE cli.slot = events.slot AND cli.provider = events.provider AND cli.source = 'cli_log'
+      AND (cli.project = events.project OR cli.project = '' OR events.project = '')
+  )
   WHEN events.provider_session_id IS NOT NULL THEN NOT EXISTS (
     SELECT 1 FROM usage_events cli
     WHERE cli.source = 'cli_log' AND cli.provider_session_id IS NOT NULL

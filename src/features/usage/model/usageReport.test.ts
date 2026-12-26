@@ -221,7 +221,7 @@ describe("usage report", () => {
       resolution: "week",
     });
     const recent = usageIntentFor(ok(build({ period: "last-30-days" })));
-    expect(recent).toMatchObject({ preset: "30d", resolution: "day", metric: "tokens" });
+    expect(recent).toMatchObject({ preset: "30d", resolution: "auto", metric: "tokens" });
   });
 
   it("opens a dashboard whose totals match the report when other machines add rows", () => {

@@ -17727,5 +17727,9 @@
   "Copying ignored files…": "Yoksayılan dosyalar kopyalanıyor…",
   "Opening project…": "Proje açılıyor…",
   "{p0}/s": "{p0}/sn",
-  "Add computer…": "Bilgisayar ekle…"
+  "Add computer…": "Bilgisayar ekle…",
+  "No list price": "Liste fiyatı yok",
+  "Not reported": "Bildirilmiyor",
+  "Price known for {p0} of tokens": "Token'ların {p0} kadarının fiyatı biliniyor",
+  "Could not refresh. Showing the last reading.": "Yenilenemedi. Son okuma gösteriliyor."
 }

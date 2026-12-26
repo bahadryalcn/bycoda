@@ -6,6 +6,7 @@ import { StringDecoder } from "node:string_decoder";
 import type { EventEmitter } from "node:events";
 import type { Readable } from "node:stream";
 import { monotonicNow } from "../../src/shared/lib/time/timestamps";
+import { withTimeout } from "../../src/shared/lib/withTimeout";
 import { prepareDevServerGuardian } from "../dev-server-guardian";
 import { spawnOffMainThread } from "../execution/spawn-worker";
 import type { NativeGuardianChild } from "../provider-guardian";
@@ -58,6 +59,8 @@ export type WorkspaceDevServerRequest = {
 export interface DevServerProcessDiscovery {
   listeners(): Promise<{ process: DevProcess; endpoints: DevServerEndpoint[] }[]>;
   processes(): Promise<DevProcess[]>;
+  /** A fast answer without owners, where the platform has one. */
+  listeningPorts?(): Promise<ReadonlySet<number> | undefined>;
   identity(pid: number): Promise<DevProcess | undefined>;
   signal(identity: DevProcessIdentity, force: boolean): Promise<void>;
   invalidate?(): void;
@@ -93,6 +96,8 @@ export type DevServersOptions = {
   pollMs?: number;
   /** How long a start keeps scanning for a late port conflict or its first endpoint. Default 750. */
   startSettleMs?: number;
+  /** How long a start waits for a scan after spawning before it answers without one. Default 4000. */
+  startScanMs?: number;
   cacheMs?: number;
   scanTimeoutMs?: number;
   maxConcurrent?: number;
@@ -1211,9 +1216,16 @@ export class DevServersService {
     ) {
       throw new Error("Expected port must be an integer between 1 and 65535.");
     }
-    if (expectedPort !== undefined) {
+    const usedPorts =
+      expectedPort === undefined ? undefined : await this.discovery.listeningPorts?.();
+    // A free port needs no process walk, which takes seconds on Windows and can time out under
+    // load. Only a taken port, or a platform without the fast answer, waits for the full scan.
+    if (expectedPort !== undefined && usedPorts?.has(expectedPort) !== false) {
       const scan = await this.list(projects, true);
-      if (scan.status === "error") throw new Error(scan.error);
+      if (scan.status === "error")
+        throw new Error(
+          usedPorts ? `Port ${expectedPort} is already in use. ${scan.error}` : scan.error,
+        );
       const conflicts = scan.servers.filter((server) =>
         server.endpoints.some((endpoint) => endpoint.port === expectedPort),
       );
@@ -1525,7 +1537,14 @@ export class DevServersService {
       // Catch bind races between the preflight scan and the command starting.
       const settleUntil = Date.now() + (this.options.startSettleMs ?? 750);
       for (;;) {
-        const scan = await this.list(projects, true);
+        // The command already runs: a slow scan must not hold back the answer. It goes on and
+        // the next list shows its endpoints. A taken port still surfaces from the command's output.
+        const scan = await withTimeout(
+          this.list(projects, true),
+          this.options.startScanMs ?? 4_000,
+          "Dev server start scan",
+        ).catch(() => undefined);
+        if (!scan) break;
         const current = scan.servers.find((server) => server.id === record.server.id);
         const conflictPort = record.failedPort ?? record.expectedPort;
         const conflicts = scan.servers.filter(

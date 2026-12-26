@@ -17727,5 +17727,9 @@
   "Copying ignored files…": "正在複製忽略的檔案…",
   "Opening project…": "正在開啟專案…",
   "{p0}/s": "{p0}/秒",
-  "Add computer…": "新增電腦…"
+  "Add computer…": "新增電腦…",
+  "No list price": "無定價",
+  "Not reported": "未回報",
+  "Price known for {p0} of tokens": "{p0} 的 Token 有已知價格",
+  "Could not refresh. Showing the last reading.": "無法重新整理。正在顯示上次的讀數。"
 }

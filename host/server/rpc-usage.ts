@@ -18,6 +18,7 @@ import {
   usageAccountLabel,
 } from "../usage/ledger-store";
 import { indexCliLogsIncremental } from "../usage/ledger-indexer";
+import { indexUsageStores, piLogRoots, usageStoreRoots } from "../usage/ledger-stores";
 import { backfillSessionsToLedger } from "../usage/ledger-turn-sync";
 import { HOST_USAGE_PLAN_SHARE_METHOD } from "../../src/shared/model/host-contracts/usage-plan-share";
 import { HOST_USAGE_ROWS_METHOD } from "../../src/shared/model/host-contracts/usage-rows";
@@ -219,16 +220,23 @@ export async function ensureUsageLedgerFresh(
       await backfillSessionsToLedger(store);
       state.backfilled = true;
     }
-    const [roots, projects] = await Promise.all([providerAccountLogRoots(store), store.projects()]);
+    const [accounts, projects, styles, dataDirs] = await Promise.all([
+      providerAccountLogRoots(store),
+      store.projects(),
+      readProviderAccountStyles(store),
+      desktopDataDirs(),
+    ]);
+    const logs = [...accounts, ...piLogRoots()];
+    const stores = await usageStoreRoots(dataDirs, styles);
     state.accountLabels = new Map(
-      roots.map((account) => [`${account.provider}:${account.accountId}`, account.label]),
+      [...logs, ...stores].map((account) => [
+        `${account.provider}:${account.accountId}`,
+        account.label,
+      ]),
     );
-    await indexCliLogsIncremental(
-      store.db,
-      roots,
-      Date.now(),
-      createUsageProjectResolver(projects.map((project) => project.cwd)),
-    );
+    const resolver = createUsageProjectResolver(projects.map((project) => project.cwd));
+    await indexCliLogsIncremental(store.db, logs, Date.now(), resolver);
+    await indexUsageStores(store.db, stores, resolver);
     state.lastRefreshedAt = monotonicNow();
   })();
   // Keep background scans from rejecting unhandled if the RPC returns after the wait budget.

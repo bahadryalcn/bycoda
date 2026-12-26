@@ -143,6 +143,14 @@ if ($mode eq 'signal') {
   print encode_json(\\@rows);
 }`;
 
+/** State names are localized, so a listener is recognized by its remote port 0. */
+function parseNetstatPorts(output: string): ReadonlySet<number> | undefined {
+  const ports = new Set<number>();
+  for (const match of output.matchAll(/^\s*TCP\s+\S+:(\d+)\s+\S+:0\s/gm))
+    ports.add(Number(match[1]));
+  // Windows itself always listens somewhere: an empty table means the output was not understood.
+  return ports.size ? ports : undefined;
+}
 function validPid(pid: number): boolean {
   return Number.isInteger(pid) && pid > 0 && pid <= 0x7fffffff;
 }
@@ -500,6 +508,16 @@ ${script}
       ...item,
       startedAt: verifiedNativeBirth(births.get(item.pid), created.get(item.pid)),
     }));
+  }
+  /** Windows ports in use now, without the process walk. Undefined when there is no fast answer. */
+  async listeningPorts(): Promise<ReadonlySet<number> | undefined> {
+    if (this.platform !== "win32") return undefined;
+    try {
+      if (this.windowsListeners) return new Set(this.windowsListeners().map((item) => item.port));
+      return parseNetstatPorts(await this.run("netstat.exe", ["-an"]));
+    } catch {
+      return undefined;
+    }
   }
   listeners(): Promise<DiscoveredDevProcess[]> {
     if (this.listenerCache && Date.now() - this.listenerCache.time < this.cacheMs)

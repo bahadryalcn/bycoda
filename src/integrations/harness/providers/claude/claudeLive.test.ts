@@ -26,6 +26,7 @@ const spawnChild = vi.fn(async (_id: string, _path: string, args: string[]) => {
 const writeChild = vi.fn(async (_id: string, line: string) => {
   sent.push(line);
 });
+const killChild = vi.fn(async (): Promise<undefined> => undefined);
 const readHarnessTaskOutput = vi.fn(async () => ({ text: "live output\n", truncated: false }));
 const invokeProviderCommand = vi.fn(
   async (): Promise<Array<{ agentId: string; metadata: string; transcript: string }>> => [],
@@ -36,7 +37,7 @@ vi.mock("../../core/child", () =>
   processConstructions.mock({
     resolveClaudeBinary: async () => ({ path: "/fake/claude" }),
     spawnChild,
-    killChild: async () => undefined,
+    killChild,
     unwatchChild: () => undefined,
     watchChild: (
       _id: string,
@@ -1512,17 +1513,112 @@ describe("claude startup failures", () => {
     });
   }
 
-  it("an unanswered Claude init is rejected and a restart stays clean", async () => {
+  const initializes = () =>
+    parse().filter(
+      (message) =>
+        (message.request as Record<string, unknown> | undefined)?.subtype === "initialize",
+    );
+  const prompts = () => parse().filter((message) => message.type === "user");
+  function answerInitialize() {
+    emit({ type: "system", subtype: "init", session_id: "sess_1" });
+    emit({
+      type: "control_response",
+      response: { subtype: "success", request_id: initializes().at(-1)!.request_id },
+    });
+  }
+
+  it("waits for a Claude start that needs longer than one slow MCP server", async () => {
+    vi.useFakeTimers();
+    try {
+      const turn = send([]);
+      await vi.advanceTimersByTimeAsync(45_000);
+      expect(prompts()).toHaveLength(0);
+      answerInitialize();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(spawned).toHaveLength(1);
+      expect(prompts()).toHaveLength(1);
+      emit({ type: "result", subtype: "success", session_id: "sess_1" });
+      await vi.advanceTimersByTimeAsync(10);
+      await turn;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("restarts a silent Claude once, resumes the same conversation and sends the prompt once", async () => {
+    bindClaudeSession("s1", "saved-session", "/repo");
+    vi.useFakeTimers();
+    try {
+      const events: HarnessEvent[] = [];
+      const turn = send(events);
+      await vi.advanceTimersByTimeAsync(60_010);
+      expect(spawned).toHaveLength(2);
+      expect(initializes()).toHaveLength(2);
+      expect(prompts()).toHaveLength(0);
+      for (const args of spawned) expect(args[args.indexOf("--resume") + 1]).toBe("saved-session");
+      answerInitialize();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(prompts()).toHaveLength(1);
+      emit({ type: "result", subtype: "success", session_id: "sess_1" });
+      await vi.advanceTimersByTimeAsync(10);
+      await turn;
+      expect(events.filter((event) => event.type === "session.started")).toHaveLength(1);
+      expect(events.some((event) => event.type === "session.ended")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not restart a silent Claude that the user stopped", async () => {
+    vi.useFakeTimers();
+    try {
+      const outcome = send([]).catch((error: Error) => error.message);
+      await vi.advanceTimersByTimeAsync(20_000);
+      await cancelClaudeTurn("s1");
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(await outcome).toContain("Provider startup cancelled");
+      expect(spawned).toHaveLength(1);
+      expect(prompts()).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a stop while the silent Claude is being ended prevents the restart", async () => {
+    let ended!: () => void;
+    killChild.mockImplementationOnce(
+      () => new Promise<undefined>((done) => (ended = () => done(undefined))),
+    );
+    vi.useFakeTimers();
+    try {
+      const outcome = send([]).catch((error: Error) => error.message);
+      await vi.advanceTimersByTimeAsync(60_010);
+      const stopped = cancelClaudeTurn("s1");
+      ended();
+      await stopped;
+      await vi.advanceTimersByTimeAsync(10);
+      expect(await outcome).toContain("Provider startup cancelled");
+      expect(spawned).toHaveLength(1);
+      expect(prompts()).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a Claude init unanswered twice is rejected and a later turn stays clean", async () => {
     vi.useFakeTimers();
     try {
       const events: HarnessEvent[] = [];
       const outcome = send(events).catch((error: Error) => error.message);
-      await vi.advanceTimersByTimeAsync(30_001);
+      await vi.advanceTimersByTimeAsync(120_010);
       expect(await outcome).toContain("initialize response timed out");
+      expect(spawned).toHaveLength(2);
       const startNotices = events.filter(
         (event) => event.type === "status" && event.key === "provider-starting",
       );
       expect(startNotices.map((event) => (event as { text: string }).text)).toEqual([
+        "Starting Claude…",
+        "",
         "Starting Claude…",
         "",
       ]);
@@ -1532,7 +1628,7 @@ describe("claude startup failures", () => {
       vi.useRealTimers();
     }
     const retry = await startTurn("s1");
-    expect(spawned).toHaveLength(2);
+    expect(spawned).toHaveLength(3);
     emit({ type: "result", subtype: "success", session_id: "sess_1" });
     await retry.turn;
   });
