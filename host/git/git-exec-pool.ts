@@ -68,10 +68,15 @@ type CommandOptions = {
   windowsHide?: boolean;
   replaceEnv?: boolean;
   nativeTimeout?: boolean;
+  /** Clones own a destination that must survive a successful exit racing with abort. */
+  preserveSuccessfulExit?: boolean;
   streaming?: boolean;
 };
-/** `network` is for long fetch/push/pull/clone calls so they cannot starve short probes. */
-type Lane = "default" | "network" | "background" | "control";
+/**
+ * `network` is for long fetch/push/pull calls so they cannot starve short probes. `clone` is
+ * apart from it: a clone may run for an hour and must never hold back a push.
+ */
+type Lane = "default" | "network" | "clone" | "background" | "control";
 type ExecOptions = Omit<CommandOptions, "streaming"> & {
   signal?: AbortSignal;
   lane?: Lane;
@@ -251,7 +256,8 @@ function run({ id, file, args, options, deadline, cancelled }) {
     active.delete(id);
     resumeOutput.delete(id);
     const { error, stdout, stderr } = outcome;
-    const failure = stopped
+    const completed = options.preserveSuccessfulExit && code === 0 && signal === null;
+    const failure = stopped && !completed
       // Windows tree kill ends the child without a signal; keep the signal contract.
       ? errorFor(stopped, true, signal ?? (stopped === "ETIMEDOUT" ? "SIGTERM" : "SIGKILL"))
       : error || (code !== 0 || signal !== null
@@ -359,6 +365,7 @@ export class GitExecPool {
     const capacity = {
       default: this.concurrency,
       network: this.networkConcurrency,
+      clone: 2,
       background: this.backgroundConcurrency,
       control: this.controlConcurrency,
     };

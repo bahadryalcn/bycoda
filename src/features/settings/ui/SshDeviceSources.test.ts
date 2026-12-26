@@ -81,7 +81,8 @@ it("shows the badge, address, state and platform icons of a connected source", a
   );
   expect(container.textContent).toContain("Build Mac");
   expect(container.querySelector(`[aria-label="SSH devices"]`)).not.toBeNull();
-  expect(container.textContent).toContain("dev@a.test · Connected");
+  expect(container.textContent).toContain("dev@a.test");
+  expect(container.textContent).toContain("Connected");
   expect(container.querySelector('[aria-label="iOS Simulator available"]')).not.toBeNull();
   expect(container.querySelector('[aria-label="Android Emulator unavailable"]')).not.toBeNull();
 });
@@ -199,7 +200,7 @@ const radios = () => [...document.querySelectorAll<HTMLInputElement>('input[type
 
 it("lists saved SSH servers not yet added, with unsupported routes disabled and explained", async () => {
   await render(dialog());
-  expect(document.body.textContent).toContain("SSH server without Bycoda Host");
+  expect(document.body.textContent).toContain("SSH server without bycoda");
   expect(radios()).toHaveLength(2);
   expect(radios().map((radio) => radio.disabled)).toEqual([false, true]);
   expect(document.body.textContent).toContain("HTTP proxy routes are not supported for devices.");

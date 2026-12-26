@@ -33,7 +33,7 @@ vi.mock("../../model/assistantClient", () => ({
   }) => ({
     name: profile?.name ?? "",
     title: profile?.name ?? "Set up",
-    room: `Room · ${profile?.name ?? ""}`,
+    room: `Room for ${profile?.name ?? ""}`,
     setupComplete: profile?.setupComplete,
     voiceSetupComplete: profile?.voiceSetupComplete,
   }),

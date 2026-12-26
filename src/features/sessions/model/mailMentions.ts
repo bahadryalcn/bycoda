@@ -128,7 +128,7 @@ export function peekMailMentionTitle(token: string, allowTitle = true): string |
 export function mailMentionChipLabel(token: string, fallback = "Mail", allowTitle = true): string {
   const title = peekMailMentionTitle(token, allowTitle);
   return title
-    ? `${fallback} · ${truncateGraphemes(title, MAX_MAIL_CHIP_TITLE_GRAPHEMES)}`
+    ? `${fallback}, ${truncateGraphemes(title, MAX_MAIL_CHIP_TITLE_GRAPHEMES)}`
     : fallback;
 }
 

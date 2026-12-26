@@ -566,7 +566,7 @@ for (const { theme, width } of accountsMatrix) {
       );
       await page.getByRole("tab", { name: "Providers", exact: true }).click();
       await expect(
-        page.locator(".provider-cli-select:visible, .provider-detail-header:visible").first(),
+        page.locator(".provider-cli-select:visible, .provider-cli-selector:visible").first(),
       ).toBeVisible();
     };
     const choose = async (provider: string) => {
@@ -589,6 +589,13 @@ for (const { theme, width } of accountsMatrix) {
     await expect(
       accounts.getByRole("button", { name: "Sign in to Previous workspace" }),
     ).toBeVisible();
+    await expect(accounts.locator('[data-setting-id="cli-path-claude"]')).toBeVisible();
+    const compactPicker = page.locator(".provider-cli-select");
+    if (await compactPicker.isVisible()) {
+      await expect(compactPicker).toContainText("Claude Code");
+    } else {
+      await expect(page.locator(".provider-detail-head")).toBeHidden();
+    }
     await capture("providers-overview");
     await accounts.getByRole("button", { name: "Actions for Engineering workspace" }).click();
     await expect(page.getByRole("menuitem", { name: "Edit account" })).toBeVisible();
@@ -599,13 +606,19 @@ for (const { theme, width } of accountsMatrix) {
     await expect(
       page.getByRole("button", { name: "Sign in to Cursor", exact: true }),
     ).toBeVisible();
+    await expect(accounts.locator('[data-setting-id="cli-path-cursor"]')).toBeVisible();
+    if (await compactPicker.isVisible()) await expect(compactPicker).toContainText("Cursor");
     await capture("provider-cli-sign-in");
+    await choose("Grok Build");
+    await expect(page.locator(".provider-detail-sign-in")).toBeVisible();
+    await expect(accounts.locator('[data-setting-id="cli-path-grok"]')).toBeVisible();
+    if (await compactPicker.isVisible()) await expect(compactPicker).toContainText("Grok Build");
     await choose("OpenCode");
     const ollama = page.getByRole("region", { name: "Local models (Ollama)", exact: true });
     await ollama.scrollIntoViewIfNeeded();
     await capture("provider-ollama");
     await choose("ACP Agent");
-    await expect(page.locator(".provider-detail-header")).toContainText("ACP Agent");
+    await expect(page.locator(".provider-cli-detail")).toHaveAccessibleName("ACP Agent");
     await expect(page.getByRole("heading", { name: "ACP agents", exact: true })).toBeVisible();
     await capture("provider-custom-acp");
 
@@ -806,7 +819,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await page.screenshot({ path: `${path}-project.png` });
     await settings.getByRole("button", { name: "Open hostinger" }).click();
     const detail = page.getByRole("dialog", { name: "hostinger", exact: true });
-    await expect(detail.getByText(/Office PC · storefront/)).toBeVisible();
+    await expect(detail.getByText(/Office PC, storefront/)).toBeVisible();
     await expect(detail.getByText("Edit provider JSON")).toHaveCount(0);
     await expect(detail.getByRole("button", { name: "Show in folder" })).toHaveCount(0);
     await page.screenshot({ path: `${path}-detail.png` });

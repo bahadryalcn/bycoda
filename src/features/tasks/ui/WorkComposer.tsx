@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { useCallback, useEffect, useEffectEvent, useId, useMemo, useState } from "react";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { t, useFormat, useLocale } from "../../../shared/i18n";
@@ -247,7 +248,7 @@ export function WorkComposer({
     format.formatDuration(limit * 60_000);
   const defaultLimit = routing.state?.defaultMaxRunMinutes;
   const defaultLimitLabel = routing.state
-    ? `${t("Host default")} · ${defaultLimit ? format.formatDuration(defaultLimit * 60_000) : t("No limit")}`
+    ? `${t("Host default")}, ${defaultLimit ? format.formatDuration(defaultLimit * 60_000) : t("No limit")}`
     : t("Host default");
   // An epic's own 0 turns its run limit off; for new work 0 is the Host default (B14).
   const zeroLabel = epicEdit ? t("No limit") : defaultLimitLabel;
@@ -273,9 +274,7 @@ export function WorkComposer({
     taskOnly && !hasCrew && draft.review && draft.reviewerConfig
       ? t("Reviewer profile")
       : undefined,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  ].filter(Boolean);
   const workspaceMode =
     draft.isolate === undefined
       ? t("Automatic workspace")
@@ -283,7 +282,7 @@ export function WorkComposer({
         ? t("Separate worktree")
         : t("Shared checkout");
   const workspaceLabel = draft.workspace?.baseBranch
-    ? `${workspaceMode} · ${draft.workspace.baseBranch}`
+    ? `${workspaceMode}, ${draft.workspace.baseBranch}`
     : workspaceMode;
   const targets = (
     <TargetChips
@@ -308,7 +307,7 @@ export function WorkComposer({
       project={{
         value: draft.cwd,
         currentLabel: looksLikeProject(draft.cwd)
-          ? (epicEdit ? [draft.cwd, ...planCwds] : [draft.cwd]).map(projectLabel).join(" · ")
+          ? (epicEdit ? [draft.cwd, ...planCwds] : [draft.cwd]).map(projectLabel).join(", ")
           : undefined,
         options: projectChoices(recents, { include: draft.cwd }).map((entry) => {
           const title = projectLabel(entry.path);
@@ -585,11 +584,7 @@ export function WorkComposer({
               summary={
                 <>
                   {t("More options")}
-                  {!optionsOpen && optionSummary ? (
-                    <Text truncate size="caption" tone="muted" className="task-form-summary-hint">
-                      · {optionSummary}
-                    </Text>
-                  ) : null}
+                  {!optionsOpen && optionSummary.length ? <MetaLine items={optionSummary} /> : null}
                 </>
               }
             >
@@ -733,7 +728,7 @@ export function WorkComposer({
                 {t(
                   "These settings will not be saved with this choice: {p0}. Switch back to keep them.",
                   {
-                    p0: dropped.join(" · "),
+                    p0: dropped.join(", "),
                   },
                 )}
               </Alert>

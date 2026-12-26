@@ -9,6 +9,7 @@ import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Surface } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import {
+  cannotAddNow,
   isComputerToAdd,
   type CandidateSource,
   type DiscoveredMachine,
@@ -26,7 +27,7 @@ const SOURCE_ORDER: CandidateSource[] = [
 ];
 
 function foundWhere(machine: DiscoveredMachine) {
-  if (machine.group === "shared") return t("Shared with you");
+  if (machine.group === "shared") return t("Tailscale, another user");
   const source = SOURCE_ORDER.find((entry) => machine.sources.includes(entry));
   return {
     account: t("Your account"),
@@ -79,7 +80,14 @@ function MachineRows({
           <Button
             size="sm"
             variant="secondary"
-            disabled={busy}
+            disabled={busy || cannotAddNow(machine)}
+            disabledReason={
+              busy
+                ? t("Working…")
+                : cannotAddNow(machine)
+                  ? t("Turn on this computer and open bycoda there first.")
+                  : undefined
+            }
             aria-label={t("Add {p0}", { p0: machine.name })}
             onClick={() => onAdd(machine)}
           >

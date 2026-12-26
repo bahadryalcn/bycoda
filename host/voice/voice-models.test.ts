@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -213,24 +213,32 @@ it("stops a download that stops receiving bytes and names the stall, not a cance
 
 it("keeps a slow download alive past the stall window while bytes keep arriving", async () => {
   const home = await mkdtemp(join(tmpdir(), "voice-models-"));
+  let elapsed = 0;
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => elapsed);
   const run = vi.fn(async (_python: string, args: string[], signal: AbortSignal) => {
     const folder = args[3];
     await mkdir(folder, { recursive: true });
     for (let step = 1; step <= 12; step += 1) {
       signal.throwIfAborted();
-      await writeFile(join(folder, "model.bin"), "x".repeat(step * 100));
-      await new Promise((resolve) => setTimeout(resolve, 25));
+      await appendFile(join(folder, "model.bin"), "x".repeat(100));
+      await vi.waitFor(() => expect(service.status().bytesDone).toBe(step * 100));
+      elapsed += 25;
     }
     await Promise.all(
       ["config.json", "tokenizer.json"].map((file) => writeFile(join(folder, file), "y")),
     );
   });
-  // 12 steps x 25 ms is far longer than the 120 ms stall window.
-  const service = new VoiceModelsService(home, run, inspectReady(), { stallMs: 120, pollMs: 10 });
+  // Advance the stall clock only after the real filesystem poll observes each chunk.
+  const service: VoiceModelsService = new VoiceModelsService(home, run, inspectReady(), {
+    stallMs: 120,
+    pollMs: 10,
+  });
   try {
     service.start("download", "small", false, {});
     await vi.waitFor(() => expect(service.status().state).toBe("ready"), { timeout: 5000 });
+    expect(elapsed).toBe(300);
   } finally {
+    clock.mockRestore();
     await rm(home, { recursive: true, force: true });
   }
 });

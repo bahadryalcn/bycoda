@@ -440,7 +440,7 @@ for (const { theme, width } of themeByWidth(widths)) {
     await expect(picker).toHaveAccessibleName("Account: All mail accounts");
     await expect(work).toBeVisible();
     await expect(personal).toBeVisible();
-    await choose("Work · work@example.com");
+    await choose("Work, work@example.com");
     await expect(work).toBeVisible();
     await expect(personal).toHaveCount(0);
     await expect(page.getByText(/Could not refresh Archive/)).toHaveCount(0);
@@ -451,7 +451,7 @@ for (const { theme, width } of themeByWidth(widths)) {
     await expect(search).toHaveValue("");
     await expect(personal).toBeVisible();
     await expect(work).toHaveCount(0);
-    await choose("Work · work@example.com");
+    await choose("Work, work@example.com");
     await expect(search).toHaveValue("roadmap");
     await expect(work).toBeVisible();
 
@@ -569,7 +569,7 @@ for (const { theme, width } of themeByWidth(widths)) {
     await page.getByRole("option", { name: /me@example\.org/ }).click();
     await dialog.getByRole("textbox", { name: "To", exact: true }).fill("person@example.com");
     await dialog.getByRole("textbox", { name: "Subject" }).fill("December update");
-    await dialog.getByRole("button", { name: "Cc · Bcc" }).click();
+    await dialog.getByRole("button", { name: "Cc, Bcc" }).click();
     await dialog.getByRole("textbox", { name: "Bcc" }).fill("private@example.net");
     const editor = dialog.getByRole("textbox", { name: "Message" });
     expect((await dialog.boundingBox())?.width).toBeGreaterThan(740);
@@ -643,7 +643,7 @@ for (const { theme, width } of themeByWidth(widths)) {
     const list = page.getByRole("list", { name: "Conversations" });
     await list.getByRole("button", { name: /Q4 roadmap review/ }).click();
     const reply = page.getByRole("textbox", { name: "Reply" });
-    await expect(page.getByText("From Work · work@example.com", { exact: true })).toBeVisible();
+    await expect(page.getByText("From Work, work@example.com", { exact: true })).toBeVisible();
     await expect(reply).toContainText("timeline works");
     await expect(
       page

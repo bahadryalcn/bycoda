@@ -10,7 +10,7 @@ function describeEmail(account: MessagingAccount) {
     typeof account.config.address === "string" && account.config.address
       ? account.config.address
       : account.identity;
-  return preset ? t("{p0} · {p1}", { p0: address, p1: emailPresetLabel(preset) }) : address;
+  return preset ? t("{p0}, {p1}", { p0: address, p1: emailPresetLabel(preset) }) : address;
 }
 
 /** Every connected mailbox; each account has its own servers and credentials. */

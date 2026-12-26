@@ -92,6 +92,7 @@ export function ServersQuickJump({
   return (
     <>
       <Button variant="ghost" label={t("Quick jump")} onClick={show}>
+        {t("Quick jump")}
         <ShortcutKeys shortcut="mod+k" className="shrink-0" />
       </Button>
       {open && visible ? (

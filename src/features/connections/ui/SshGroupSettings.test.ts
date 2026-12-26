@@ -105,7 +105,7 @@ it("loads saved inheritance read-only, previews it automatically and applies onl
   expect(native.preview).toHaveBeenLastCalledWith(server.id, binding, false);
   expect(native.apply).not.toHaveBeenCalled();
   expect(document.body.textContent).toContain("group-user@server.invalid:22");
-  expect(document.body.textContent).toContain("Production · r4");
+  expect(document.body.textContent).toContain("Production, r4");
   await act(async () => button("Apply inheritance").click());
   expect(native.apply).toHaveBeenCalledExactlyOnceWith(server.id, binding, binding, "fresh-digest");
   expect(document.body.textContent).toContain("SSH inheritance updated.");

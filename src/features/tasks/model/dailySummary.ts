@@ -130,7 +130,7 @@ export function buildDailySummary(input: DailySummaryInput): DailySummary {
   };
 }
 
-/** One short line for the notification, e.g. "3 finished · 1 blocked". */
+/** One short line for the notification, e.g. "3 finished, 1 blocked". */
 export function summaryHeadline(summary: DailySummary): string {
   const parts = [
     summary.finished.length ? t("{p0} finished", { p0: summary.finished.length }) : "",
@@ -142,5 +142,5 @@ export function summaryHeadline(summary: DailySummary): string {
         : t("{p0} new suggestions", { p0: summary.suggestions.length })
       : "",
   ].filter(Boolean);
-  return parts.length ? parts.join(" · ") : t("No background activity");
+  return parts.length ? parts.join(", ") : t("No background activity");
 }

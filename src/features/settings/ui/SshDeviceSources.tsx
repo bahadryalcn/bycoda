@@ -110,7 +110,7 @@ export function SshDeviceSourceRow({
           <Server className="icon-sm" tone="muted" aria-label={t("SSH devices")} />
         </span>
       }
-      description={[address, stateText].filter(Boolean).join(" · ")}
+      description={[address, stateText].filter(Boolean).join(", ")}
       descriptionVisible
     >
       <span className="flex items-center gap-2">
@@ -179,7 +179,7 @@ export function SshDeviceSourceDialog({
       label: server.name,
       description: mapped.ok
         ? sshServerAddress(server)
-        : `${sshServerAddress(server)} · ${sshRouteRefusalText(mapped.refusal)}`,
+        : `${sshServerAddress(server)}, ${sshRouteRefusalText(mapped.refusal)}`,
       disabled: !mapped.ok,
     };
   };

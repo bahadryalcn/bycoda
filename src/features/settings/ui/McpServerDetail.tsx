@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { t, useFormat } from "../../../shared/i18n";
 import { Badge, type BadgeTone } from "../../../shared/ui/Badge";
@@ -65,7 +66,7 @@ export function statusLabel(status: McpEntryStatus): string {
 /** Where the Host found a server, in the owner's words. */
 export function sourceLabel(source: string): string {
   if (source === "bycoda" || source === "bycoda-project")
-    return `${BYWIRE_LABEL} · ${scopeLabel(source === "bycoda" ? "user" : "project")}`;
+    return `${BYWIRE_LABEL}, ${scopeLabel(source === "bycoda" ? "user" : "project")}`;
   if (source === "claude-plugin") return t("Claude plugin");
   if (source === "claude-account") return t("Claude account");
   if (source === "codex-account") return t("Codex account");
@@ -249,7 +250,7 @@ export function McpServerDetail({
       : undefined,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
   const readProfile = useEffectEvent((name: string) => hub.accountProfile?.(name));
   // Reason: fetch the selected OAuth account only while its details are open and not already known.
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- loads the visible account and discards replies after scope changes
@@ -362,7 +363,7 @@ export function McpServerDetail({
         size="md"
         title={mcpEntryLabel(entry)}
         description={[
-          machineName,
+          remote ? machineName : undefined,
           globalOnly ? t("Global") : projectName(cwd),
           transport.toUpperCase(),
           stale
@@ -372,7 +373,7 @@ export function McpServerDetail({
               : statusLabel(status),
         ]
           .filter(Boolean)
-          .join(" · ")}
+          .join(", ")}
         onClose={() => {
           if (!changingManaged.current) leave.guard(onClose);
         }}
@@ -422,12 +423,12 @@ export function McpServerDetail({
               ) : null}
               {hubEntry.connectionScope ? (
                 <Row label={t("Scope")}>
-                  {[
-                    scopeLabel(hubEntry.connectionScope),
-                    hubEntry.overridesGlobal ? t("Overrides global connection") : undefined,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  <MetaLine
+                    items={[
+                      scopeLabel(hubEntry.connectionScope),
+                      hubEntry.overridesGlobal ? t("Overrides global connection") : undefined,
+                    ]}
+                  />
                 </Row>
               ) : null}
               {showHubSignIn ? (
@@ -714,7 +715,9 @@ export function McpServerDetail({
                     title={
                       <span className="inline-flex items-center gap-2">
                         <ProviderIcon provider={server.provider} />
-                        {`${MCP_PROVIDER_LABELS[server.provider]} · ${scopeLabel(server.scope)}`}
+                        <MetaLine
+                          items={[MCP_PROVIDER_LABELS[server.provider], scopeLabel(server.scope)]}
+                        />
                       </span>
                     }
                   >
@@ -722,7 +725,7 @@ export function McpServerDetail({
                       <Toggle
                         label={t("Enable {p0} in {p1}", {
                           p0: server.name,
-                          p1: `${MCP_PROVIDER_LABELS[server.provider]} · ${scopeLabel(server.scope)}`,
+                          p1: `${MCP_PROVIDER_LABELS[server.provider]}, ${scopeLabel(server.scope)}`,
                         })}
                         on={server.enabled !== false}
                         disabled={configLocked || !actions.canToggle(server)}

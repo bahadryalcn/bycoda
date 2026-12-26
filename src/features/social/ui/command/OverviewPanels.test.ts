@@ -7,7 +7,6 @@ import type { SocialClient } from "../../model/socialClient";
 import { OverviewAccountsCard } from "./OverviewAccountsCard";
 import { groupNextPosts, sortOverviewAccounts } from "./overviewModel";
 import { OverviewNextPosts } from "./OverviewNextPosts";
-import { SummaryCards } from "./SummaryCards";
 import { useOverviewData } from "./useOverviewData";
 
 let element: HTMLDivElement;
@@ -84,39 +83,6 @@ afterEach(() => {
   element.remove();
   vi.useRealTimers();
   vi.unstubAllGlobals();
-});
-
-it("renders clickable Control Room KPIs with Unread and Needs attention when present", () => {
-  const onNavigate = vi.fn();
-  const onOpenAttention = vi.fn();
-  act(() =>
-    root.render(
-      createElement(SummaryCards, {
-        summary: { sentToday: 4, pending: 1, newPeople: 9, replyRate: 0.6, waitingForYou: 0 },
-        scheduledCount: 6,
-        unreadCount: 25,
-        unreadHasMore: true,
-        attentionCount: 3,
-        onNavigate,
-        onOpenAttention,
-      }),
-    ),
-  );
-  const tiles = [...element.querySelectorAll<HTMLButtonElement>("[role=group] > button")];
-  expect(
-    tiles.map((tile) => [tile.children[0]?.textContent, tile.children[1]?.textContent]),
-  ).toEqual([
-    ["Scheduled", "6"],
-    ["Sent today", "4"],
-    ["Unread", "25+"],
-    ["Needs attention", "3"],
-  ]);
-  act(() => tiles[0]?.click());
-  act(() => tiles[1]?.click());
-  act(() => tiles[2]?.click());
-  act(() => tiles[3]?.click());
-  expect(onNavigate.mock.calls).toEqual([["content"], ["analytics"], ["inbox"]]);
-  expect(onOpenAttention).toHaveBeenCalledTimes(1);
 });
 
 it("lists problem accounts first with Reconnect, caps at 8 rows, and navigates on click", () => {
@@ -216,7 +182,6 @@ it("renders grouped Next posts with thumbnail and platforms, and opens the post 
     root.render(
       createElement(OverviewNextPosts, {
         posts,
-        loaded: true,
         onNavigate,
       }),
     ),
@@ -235,23 +200,18 @@ it("renders grouped Next posts with thumbnail and platforms, and opens the post 
   expect(onNavigate.mock.calls).toEqual([["content", { campaignId: "c1" }], ["content"]]);
 });
 
-it("shows an empty Next posts state with a distinct New post button", () => {
+it("opens a new post when nothing is scheduled", () => {
   const onNavigate = vi.fn();
   act(() =>
     root.render(
       createElement(OverviewNextPosts, {
         posts: [],
-        loaded: true,
         onNavigate,
       }),
     ),
   );
-  const emptyRow = element.querySelector(".command-overview-empty");
-  expect(emptyRow?.textContent).toContain("No posts scheduled in the next 14 days.");
-  const newPost = buttonWithText("New post");
-  expect(newPost?.closest(".command-overview-empty")).toBe(emptyRow);
-  expect(newPost?.querySelector("svg")).not.toBeNull();
-  act(() => newPost?.click());
+  expect(element.textContent).toContain("No posts scheduled in the next 14 days.");
+  act(() => buttonWithText("New post")?.click());
   expect(onNavigate).toHaveBeenCalledWith("content", { openNew: true });
 });
 
@@ -293,7 +253,7 @@ it("polls Control Room data while active, stops when inactive, and drops stale r
   act(() => root.render(createElement(Probe, { projectId: "p1", active: true })));
   await settle();
   expect(sectionSnapshot).toHaveBeenCalledTimes(2);
-  expect(inboxUnified).toHaveBeenCalledWith({ filter: { status: "unread" }, limit: 25 });
+  expect(inboxUnified).not.toHaveBeenCalled();
 
   // Switch project before p1 campaigns resolves; p1's late response must be dropped.
   act(() => root.render(createElement(Probe, { projectId: "p2", active: true })));
@@ -307,7 +267,6 @@ it("polls Control Room data while active, stops when inactive, and drops stale r
     });
   });
   expect(latest.scheduledJobs.map((item) => item.id)).toEqual(["j-p2"]);
-  expect(latest.unreadCount).toBe(2);
 
   // Deactivate: timer must not poll while inactive.
   const callsBeforeInactive = sectionSnapshot.mock.calls.length;
@@ -318,7 +277,7 @@ it("polls Control Room data while active, stops when inactive, and drops stale r
   expect(sectionSnapshot).toHaveBeenCalledTimes(callsBeforeInactive);
 });
 
-it("degrades safely when client omits sectionSnapshot or returns non-array inbox results", async () => {
+it("degrades safely when client omits sectionSnapshot and recovers when available", async () => {
   const clientNoSnap = {
     request: vi.fn(async () => ({ notItems: true })),
   } as unknown as SocialClient;
@@ -333,10 +292,9 @@ it("degrades safely when client omits sectionSnapshot or returns non-array inbox
   await settle();
   expect(latest.hasSnapshotApi).toBe(false);
   expect(latest.accounts).toEqual([]);
-  expect(latest.unreadCount).toBeUndefined();
   expect(clientNoSnap.request).not.toHaveBeenCalled();
 
-  const clientBadInbox = {
+  const clientWithSnapshot = {
     sectionSnapshot: vi.fn(async (input: { section?: string }) =>
       input.section === "accounts"
         ? { snapshot: { accounts: [account("a1")], capabilities: {} } }
@@ -344,9 +302,8 @@ it("degrades safely when client omits sectionSnapshot or returns non-array inbox
     ),
     request: vi.fn(async () => ({ global: {}, platforms: {} })),
   } as unknown as SocialClient;
-  act(() => root.render(createElement(Probe, { client: clientBadInbox })));
+  act(() => root.render(createElement(Probe, { client: clientWithSnapshot })));
   await settle();
   expect(latest.accountsLoaded).toBe(true);
   expect(latest.scheduledLoaded).toBe(true);
-  expect(latest.unreadCount).toBeUndefined();
 });

@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { t, useFormat, useLocale } from "../../../shared/i18n";
 import { projectKey, projectName } from "../../../shared/lib/paths";
@@ -34,7 +35,7 @@ export type AutomationCommandDialogProps = {
 type CommandItem = {
   id: string;
   label: string;
-  meta?: string;
+  meta?: string[];
   keywords: string;
   icon: ReactNode;
   selected?: boolean;
@@ -93,7 +94,7 @@ export function AutomationCommandDialog({
     const metaParts = duplicateId
       ? [machineName ?? t("This computer"), project, hint]
       : [project, machineName, hint];
-    const meta = metaParts.filter(Boolean).join(" · ");
+    const meta = metaParts.filter((part): part is string => !!part);
     const attention = automationNeedsAttention(automation);
     return {
       id: `automation:${automationKey(automation)}`,
@@ -124,7 +125,7 @@ export function AutomationCommandDialog({
     {
       id: "status:all",
       label: t("All"),
-      meta: formatNumber(counts.all),
+      meta: counts.all ? [formatNumber(counts.all)] : undefined,
       keywords: "all status filter reset",
       icon: <ListFilter className="icon-sm" aria-hidden />,
       selected: statusFilter === "all",
@@ -136,7 +137,7 @@ export function AutomationCommandDialog({
     {
       id: "status:active",
       label: t("Active"),
-      meta: formatNumber(counts.active),
+      meta: counts.active ? [formatNumber(counts.active)] : undefined,
       keywords: "active enabled running status filter",
       icon: <Play className="icon-sm" aria-hidden />,
       selected: statusFilter === "active",
@@ -148,7 +149,7 @@ export function AutomationCommandDialog({
     {
       id: "status:paused",
       label: t("Paused"),
-      meta: formatNumber(counts.paused),
+      meta: counts.paused ? [formatNumber(counts.paused)] : undefined,
       keywords: "paused disabled stopped status filter",
       icon: <Pause className="icon-sm" aria-hidden />,
       selected: statusFilter === "paused",
@@ -160,7 +161,7 @@ export function AutomationCommandDialog({
     {
       id: "status:attention",
       label: t("Needs attention"),
-      meta: formatNumber(counts.needsAttention),
+      meta: counts.needsAttention ? [formatNumber(counts.needsAttention)] : undefined,
       keywords: "needs attention failed error input status filter",
       icon: <CircleAlert className="icon-sm" aria-hidden />,
       selected: statusFilter === "attention",
@@ -189,7 +190,7 @@ export function AutomationCommandDialog({
     if (!needle) return true;
     return (
       item.label.toLocaleLowerCase().includes(needle) ||
-      (item.meta?.toLocaleLowerCase().includes(needle) ?? false) ||
+      (item.meta?.some((part) => part.toLocaleLowerCase().includes(needle)) ?? false) ||
       item.keywords.toLocaleLowerCase().includes(needle)
     );
   };
@@ -266,13 +267,7 @@ export function AutomationCommandDialog({
                       active={index === clampedIndex}
                       selected={item.selected}
                       icon={item.icon}
-                      trailing={
-                        item.meta ? (
-                          <Text size="caption" tone="secondary" truncate>
-                            {item.meta}
-                          </Text>
-                        ) : undefined
-                      }
+                      trailing={item.meta ? <MetaLine items={item.meta} /> : undefined}
                       onMouseEnter={() => setActiveIndex(index)}
                       onClick={() => item.onSelect()}
                     >

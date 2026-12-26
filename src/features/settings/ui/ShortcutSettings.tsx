@@ -386,7 +386,7 @@ export function ShortcutEditor({
               variant="ghost"
               iconOnly
               label={t("Cancel")}
-              tooltip={t("Del disables · Esc cancels")}
+              tooltip={t("Del disables. Esc cancels.")}
               onClick={() => {
                 setRecording(false);
                 setError(null);
@@ -853,7 +853,7 @@ export function KeybindingsPage() {
                   <span>
                     {keybindingCategoryLabel(group)}{" "}
                     <Text size="caption" tone="muted" leading="inherit" className="tabular-nums">
-                      · {entries.length}
+                      , {entries.length}
                     </Text>
                   </span>
                 }

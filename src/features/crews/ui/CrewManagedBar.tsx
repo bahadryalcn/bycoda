@@ -24,7 +24,7 @@ export function CrewManagedBar({
   className?: string;
 }) {
   const role = managed.memberName
-    ? `${managed.memberName} · ${roleLabel(managed.role)}`
+    ? `${managed.memberName}, ${roleLabel(managed.role)}`
     : roleLabel(managed.role);
   return (
     <Surface

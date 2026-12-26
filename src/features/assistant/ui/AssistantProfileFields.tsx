@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import type { AssistantProfilePatch } from "../../../shared/model/host-contracts/assistant";
 import { t } from "../../../shared/i18n";
 import { LANGUAGES as APP_LANGUAGES } from "../../../shared/i18n/languages";
@@ -108,8 +109,13 @@ export function AssistantProfileFields({
                 info={
                   name ? (
                     <InfoTooltip label={t("Preview")}>
-                      {showTitle ? t("Assistant {p0}", { p0: name }) : name} ·{" "}
-                      {t("Room · {p0}", { p0: name })} · {t("{p0} wrote", { p0: name })}
+                      <MetaLine
+                        items={[
+                          showTitle ? t("Assistant {p0}", { p0: name }) : name,
+                          t("Room for {p0}", { p0: name }),
+                          t("{p0} wrote", { p0: name }),
+                        ]}
+                      />
                     </InfoTooltip>
                   ) : undefined
                 }

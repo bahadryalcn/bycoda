@@ -105,7 +105,7 @@ export function SnapchatReviews({
     details(item).map(([label, value]) =>
       typeof value === "string" ? (
         <Text key={label} as="p" size="secondary" wrap="anywhere">
-          {label} · {value || t("Empty")}
+          {label}: {value || t("Empty")}
         </Text>
       ) : null,
     );

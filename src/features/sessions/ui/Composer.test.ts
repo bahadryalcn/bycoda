@@ -1592,7 +1592,7 @@ describe("Composer question focus", () => {
     expect(onSubmit).not.toHaveBeenCalled();
     expect(textarea.value).toBe("/resume");
     expect(document.body.textContent).toContain(
-      "Importing terminal conversations from another machine is not available yet",
+      "Importing terminal conversations from another computer is not available yet",
     );
   });
 
@@ -2483,7 +2483,7 @@ describe("Composer question focus", () => {
     await act(async () => root.render(createElement(Composer, props)));
     expect(container.textContent).toContain("Could not prepare the workspace.");
     expect(await rawDetails(container)).toContain(
-      "Update bycoda to create managed sessions on this remote Host.",
+      "Update bycoda to create managed sessions on this remote computer.",
     );
     expect(
       container
@@ -2530,7 +2530,7 @@ describe("Composer question focus", () => {
       root.render(createElement(Composer, { ...props, workspaceMode: undefined })),
     );
     expect(container.textContent).not.toContain(
-      "Update bycoda to create managed sessions on this remote Host.",
+      "Update bycoda to create managed sessions on this remote computer.",
     );
     expect(container.querySelector<HTMLButtonElement>('[aria-label="Send"]')?.disabled).toBe(false);
   });

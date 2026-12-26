@@ -45,7 +45,7 @@ it("keeps the last activity warning and marks it stale after an unsuccessful ref
   expect(container.textContent).toContain("3 running");
   await act(async () => vi.advanceTimersByTimeAsync(10_000));
   expect(container.textContent).toContain(
-    "Could not refresh machine activity. Showing the last known activity.",
+    "Could not refresh computer activity. Showing the last known activity.",
   );
   expect(container.textContent).toContain("3 running");
 });
@@ -53,8 +53,8 @@ it("keeps the last activity warning and marks it stale after an unsuccessful ref
 it("shows activity as unknown, not stale, when the first refresh fails", async () => {
   vi.mocked(readUpdateImpact).mockRejectedValue(new Error("unavailable"));
   await act(async () => root.render(createElement(UpdateImpact, { target: "local-host" })));
-  expect(container.textContent).toContain("Machine activity could not be checked.");
-  expect(container.textContent).not.toContain("Could not refresh machine activity");
+  expect(container.textContent).toContain("Computer activity could not be checked.");
+  expect(container.textContent).not.toContain("Could not refresh computer activity");
 });
 
 it("backs off repeated failed refreshes instead of retrying every 10 seconds", async () => {
@@ -114,7 +114,7 @@ it("keeps loading activity uncertain and releases polling when the preview close
     }),
   );
   await act(async () => root.render(createElement(UpdateImpact, { target: "local-host" })));
-  expect(container.textContent).toContain("Checking machine activity…");
+  expect(container.textContent).toContain("Checking computer activity…");
   expect(container.textContent).not.toContain("Unverified activity may also be interrupted.");
   await act(async () => root.render(null));
   resolve([]);
@@ -153,7 +153,7 @@ it("shows work on another machine without counting it as interrupted by this app
   ]);
   await act(async () => root.render(createElement(UpdateImpact, { target: "app" })));
   expect(container.textContent).toContain("Studio Mac");
-  expect(container.textContent).toContain("No update on this machine");
+  expect(container.textContent).toContain("No update on this computer");
   expect(container.textContent).not.toContain("Sessions pause");
 });
 

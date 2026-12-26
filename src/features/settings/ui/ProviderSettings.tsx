@@ -401,6 +401,29 @@ export function ProvidersPage({
           : [],
     ),
   );
+  // Each provider stays in one slot across selection and availability changes, keeping path drafts.
+  const cliControls = (inAccounts: boolean) =>
+    detailProviders
+      .filter(
+        (harness) => (supportsProviderAccounts(harness) || harness === "cursor") === inAccounts,
+      )
+      .map((harness) => (
+        <div key={harness} hidden={activeProvider !== harness}>
+          <ProviderStatusGroup
+            id={settingDomId(`cli-path-${harness}`)}
+            harness={harness}
+            available={isHarnessAvailable(harness)}
+            unknown={cliState(harness)}
+            checkedAt={checkedAt}
+            onRowCheck={(check) =>
+              setRowChecks((rows) => [
+                ...rows.filter((row) => row.check.harness !== check.harness),
+                { source: sharedChecks, check },
+              ])
+            }
+          />
+        </div>
+      ));
   const tabs: { id: ProvidersTab; label: string }[] = [
     { id: "providers", label: t("Providers") },
     { id: "defaults", label: t("Defaults") },
@@ -524,6 +547,8 @@ export function ProvidersPage({
                 onPickerVisible={onPickerVisible}
               />
               <div
+                role="region"
+                aria-label={activeProvider ? HARNESS_TITLE[activeProvider] : t("Providers")}
                 {...surfaceAttributes(
                   { frame: "pane", edge: "responsive-start" },
                   "provider-cli-detail settings-topics",
@@ -549,7 +574,7 @@ export function ProvidersPage({
                               entry.isDefault ? t("Default provider") : "",
                             ]
                               .filter(Boolean)
-                              .join(" · "),
+                              .join(", "),
                           }))}
                           onChange={(value) => {
                             const provider = orderedHarnesses.find((harness) => harness === value);
@@ -562,24 +587,7 @@ export function ProvidersPage({
                         signInCompleted={standaloneSignIn === activeProvider}
                         available={isHarnessAvailable(activeProvider)}
                       />
-                      {/* Opened providers keep their CLI state mounted so path drafts survive switching. */}
-                      {detailProviders.map((harness) => (
-                        <div key={harness} hidden={activeProvider !== harness}>
-                          <ProviderStatusGroup
-                            id={settingDomId(`cli-path-${harness}`)}
-                            harness={harness}
-                            available={isHarnessAvailable(harness)}
-                            unknown={cliState(harness)}
-                            checkedAt={checkedAt}
-                            onRowCheck={(check) =>
-                              setRowChecks((rows) => [
-                                ...rows.filter((row) => row.check.harness !== check.harness),
-                                { source: sharedChecks, check },
-                              ])
-                            }
-                          />
-                        </div>
-                      ))}
+                      {cliControls(false)}
                     </div>
                   ) : (
                     // No saved provider to open and the first checks have not ended: which
@@ -597,6 +605,7 @@ export function ProvidersPage({
                       visible={visible && tab === "providers"}
                       onBusyChange={setAccountBusy}
                       onStandaloneSignIn={setStandaloneSignIn}
+                      cliControls={cliControls(true)}
                       cliMissing={harnessAvailabilityVerdict(activeProvider) === "missing"}
                     />
                   ) : null}

@@ -137,6 +137,49 @@ for (const { theme, width } of [
 }
 
 for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`adding and sharing a computer nearby: ${theme} ${width}`, async ({ page, context }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const shot = (name: string) =>
+      page.screenshot({ path: `${evidence}/${theme}-${width}-${name}.png` });
+    const open = (dialog: string) =>
+      page.goto(
+        `/tests/browser/connections/connection-dialogs.html?dialog=${dialog}&theme=${theme}`,
+      );
+
+    await open("add-device");
+    const add = page.getByRole("dialog", { name: "Add device", exact: true });
+    await expect(add.getByText("Tailscale, another user")).toBeVisible();
+    await add.getByText("Not reachable now").click();
+    await expect(add.getByRole("button", { name: "Add Old laptop", exact: true })).toBeDisabled();
+    await shot("add-computer");
+    await add.getByRole("button", { name: "Add Studio Mac", exact: true }).click();
+    await expect(page.getByText(/choose Allow if it shows this code/)).toBeVisible();
+    await shot("nearby-code");
+
+    await open("add-device");
+    await add.getByRole("tab", { name: "Share this computer", exact: true }).click();
+    await add.getByRole("button", { name: "Copy link", exact: true }).click();
+    await expect(add.getByText(/Works once, until/)).toBeVisible();
+    await shot("share-computer");
+    await add.getByRole("button", { name: "Cancel link", exact: true }).click();
+    await expect(add.getByText(/Works once, until/)).toHaveCount(0);
+    await add.getByRole("checkbox", { name: "Cloudflare", exact: true }).check();
+    await add.getByRole("checkbox", { name: "Tailscale", exact: true }).check();
+    await add.getByRole("button", { name: "Copy link", exact: true }).click();
+    await expect(add.getByRole("button", { name: "Open approval page" })).toBeVisible();
+    await shot("share-tailscale");
+
+    await open("nearby-request");
+    const request = page.getByRole("dialog", { name: "Allow Studio Mac to connect?" });
+    await expect(request).toContainText("482913");
+
+    await shot("nearby-request");
+  });
+}
+
+for (const { theme, width } of themeByWidth([800, 1280])) {
   test(`project tunnel layout: ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });

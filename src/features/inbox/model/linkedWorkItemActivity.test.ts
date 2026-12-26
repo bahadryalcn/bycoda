@@ -80,7 +80,7 @@ describe("linked work item activity card", () => {
 
     expect(card.counts).toEqual({ comments: 0, reviews: 1, commits: 1 });
     expect(card.entries.map((entry) => entry.id)).toEqual(["review", "abcdef123456"]);
-    expect(linkedWorkItemUpdateSummary(card)).toBe("1 new commit · 1 new review");
+    expect(linkedWorkItemUpdateSummary(card)).toBe("1 new commit, 1 new review");
   });
 
   it("builds an explicit agent action from the update details", () => {

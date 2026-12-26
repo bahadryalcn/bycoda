@@ -82,11 +82,11 @@ it("includes installed OpenCode and both Pi quota sources and respects the provi
   profiles.extra = true;
   try {
     const markup = () => renderToStaticMarkup(createElement(UsagePage));
-    expect(markup()).toContain("OpenCode · Default account");
+    expect(markup()).toContain("OpenCode, Default account");
     filters.provider = ["pi"];
-    expect(markup()).toContain("Pi · Anthropic");
-    expect(markup()).toContain("Pi · OpenAI Codex");
-    expect(markup()).not.toContain("OpenCode · Default account");
+    expect(markup()).toContain("Pi, Anthropic");
+    expect(markup()).toContain("Pi, OpenAI Codex");
+    expect(markup()).not.toContain("OpenCode, Default account");
   } finally {
     profiles.extra = false;
     filters.provider = [];
@@ -107,15 +107,15 @@ it("uses the Grok row by itself when no Claude or Codex profiles exist", () => {
 it("opens the Antigravity quota row when installed or explicitly filtered", () => {
   const markup = () => renderToStaticMarkup(createElement(UsagePage));
   try {
-    expect(markup()).not.toContain('aria-label="Antigravity · Default account"');
+    expect(markup()).not.toContain('aria-label="Antigravity, Default account"');
     profiles.antigravity = true;
-    expect(markup()).toContain('aria-label="Antigravity · Default account · Weekly · left"');
+    expect(markup()).toContain('aria-label="Antigravity, Default account, Weekly, left"');
     filters.provider = ["codex"];
-    expect(markup()).not.toContain('aria-label="Antigravity · Default account"');
+    expect(markup()).not.toContain('aria-label="Antigravity, Default account"');
     profiles.antigravity = false;
     filters.provider = ["antigravity"];
     filters.account = ["antigravity:default"];
-    expect(markup()).toContain('aria-label="Antigravity · Default account"');
+    expect(markup()).toContain('aria-label="Antigravity, Default account"');
     filters.account = ["grok:default"];
     expect(markup()).toContain("No accounts match the filters.");
   } finally {
@@ -225,8 +225,8 @@ it("offers sign-in on the selected provider account when its quota reader report
 
 it("keeps every provider account in the comparison with its own quota", () => {
   const markup = renderToStaticMarkup(createElement(UsagePage, { limitsOnly: true }));
-  expect(markup).toContain('aria-label="Codex · Default account"');
-  expect(markup).toContain('aria-label="Claude Code · Default account"');
+  expect(markup).toContain('aria-label="Codex, Default account"');
+  expect(markup).toContain('aria-label="Claude Code, Default account"');
   expect(markup.match(/class="usage-account-identity"/g)).toHaveLength(2);
   expect(markup.match(/aria-valuenow="58"/g)).toHaveLength(2);
 });
@@ -278,7 +278,7 @@ it("shows a known reset as a visible countdown, with the exact time left to its 
     const markup = renderToStaticMarkup(createElement(UsagePage));
     expect(markup).toMatch(/Resets in \d+d/);
     expect(markup).not.toContain("Reset time unavailable");
-    expect(markup).toContain('aria-label="Codex · Default account · 5-hour · left"');
+    expect(markup).toContain('aria-label="Codex, Default account, 5-hour, left"');
   } finally {
     limits.session.resetsAt = null;
   }

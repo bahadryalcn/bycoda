@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { Text } from "../../../shared/ui/Text";
 import { t, useLocale } from "../../../shared/i18n";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
@@ -6,10 +7,14 @@ import type { ActivityOverview } from "../hooks/useActivityOverview";
 import { formatActiveMinutes } from "../model/activityTotals";
 
 function figures(totals: { today: number; week: number }) {
-  return t("Today {p0} · This week {p1}", {
-    p0: formatActiveMinutes(totals.today),
-    p1: formatActiveMinutes(totals.week),
-  });
+  return (
+    <MetaLine
+      items={[
+        t("Today {p0}", { p0: formatActiveMinutes(totals.today) }),
+        t("This week {p0}", { p0: formatActiveMinutes(totals.week) }),
+      ]}
+    />
+  );
 }
 
 /** The source note: which machines or devices the figures cover. */

@@ -85,9 +85,13 @@ export function NewSessionProjectDialog({
       return {
         value: path,
         title,
-        description: [isCurrent ? t("Current") : null, place.computer, folderPath]
+        description: [
+          isCurrent ? t("Current") : null,
+          parsed && !places.grouped ? place.computer : null,
+          folderPath,
+        ]
           .filter(Boolean)
-          .join(" · "),
+          .join(", "),
         icon: (
           <ProjectOptionIcon
             project={key}

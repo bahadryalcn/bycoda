@@ -35,7 +35,7 @@ export function BrowserAnnotationDetails({
       <DescriptionList size="sm">
         <DescriptionItem term={t("Page URL")}>{annotation.pageUrl}</DescriptionItem>
         <DescriptionItem term={t("Viewport")}>
-          {viewport.width} × {viewport.height} · {t("Scroll")}: {viewport.scrollX},{" "}
+          {viewport.width} × {viewport.height}, {t("Scroll")}: {viewport.scrollX},{" "}
           {viewport.scrollY}
         </DescriptionItem>
         <DescriptionItem term={t("Selector")}>
@@ -61,7 +61,7 @@ export function BrowserAnnotationDetails({
           <Code>{element.path}</Code>
         </DescriptionItem>
         <DescriptionItem term={t("Bounds")}>
-          x: {element.bounds.x}, y: {element.bounds.y} · {element.bounds.width} ×{" "}
+          x: {element.bounds.x}, y: {element.bounds.y}, {element.bounds.width} ×{" "}
           {element.bounds.height}
         </DescriptionItem>
         <DescriptionItem term={t("Visible text")}>

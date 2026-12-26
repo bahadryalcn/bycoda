@@ -57,12 +57,12 @@ it("renders nothing while nothing runs", async () => {
 
 it("names both counts and shortens them in the compact pill", async () => {
   await render([busy]);
-  expect(trigger()?.getAttribute("aria-label")).toBe("Working sessions: 1 · Active subagents: 1");
+  expect(trigger()?.getAttribute("aria-label")).toBe("Working sessions: 1, Active subagents: 1");
   expect(trigger()?.textContent).toContain("Working");
   expect(trigger()?.textContent).toContain("Subagents");
   await render([busy], true);
   expect(trigger()?.textContent).toBe("11");
-  expect(trigger()?.getAttribute("aria-label")).toBe("Working sessions: 1 · Active subagents: 1");
+  expect(trigger()?.getAttribute("aria-label")).toBe("Working sessions: 1, Active subagents: 1");
 });
 
 it("lists the session with its running subagents and opens it", async () => {

@@ -3,6 +3,10 @@ import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { t } from "../../../shared/i18n";
 import { toast } from "../../../shared/ui/ToastRegion";
 import { loadRemoteCapabilities } from "../../../features/connections/model/connections";
+import {
+  beginProjectMove,
+  projectMoveHeld,
+} from "../../../features/connections/model/projectClones";
 import { PROJECTLESS_SESSIONS_CAPABILITY } from "../../../shared/model/host-contracts/projectless-sessions";
 import { readDurableRemoteCommand } from "../../../features/connections/model/remoteOutbox";
 import { parseRemotePath } from "../../../features/connections/model/remoteProjects";
@@ -25,12 +29,16 @@ export function useSessionMachineActions({
   sessionsRef: MutableRefObject<Session[]>;
   onCwdChange: ReturnType<typeof useWorkspaceDirectoryActions>["onCwdChange"];
   /** The folder to work in on that machine, given the folder the session is in now. */
-  chooseProject?: (environmentId: string | undefined, cwd: string) => Promise<string | undefined>;
+  chooseProject?: (
+    environmentId: string | undefined,
+    cwd: string,
+    sessionId: string,
+  ) => Promise<string | undefined>;
 }) {
   const pendingChoices = useRef(new Map<string, symbol>());
   return useStableCallback((sessionId: string, environmentId: string | undefined) => {
     const source = sessionsRef.current.find((session) => session.id === sessionId);
-    if (!source || !canMoveDraft(source)) return;
+    if (!source || !canMoveDraft(source) || projectMoveHeld(sessionId)) return;
     pendingChoices.current.delete(sessionId);
     const originalEnvironment = remoteExecutionEnvironment(source);
     if (originalEnvironment === environmentId) return;
@@ -60,7 +68,8 @@ export function useSessionMachineActions({
           return;
         }
       }
-      const cwd = source.cwd === "~" ? "~" : await chooseProject?.(environmentId, source.cwd);
+      const cwd =
+        source.cwd === "~" ? "~" : await chooseProject?.(environmentId, source.cwd, sessionId);
       if (!cwd || !stillCurrent()) return;
       if (cwd !== "~" && parseRemotePath(cwd)?.environmentId !== environmentId)
         throw new Error("The folder belongs to a different machine");
@@ -91,8 +100,11 @@ export function useSessionMachineActions({
         );
       });
     };
+    // Keep the old Host closed to sends through registration and the final ownership check.
+    const release = source.cwd === "~" ? undefined : beginProjectMove(sessionId);
     void change()
       .finally(() => {
+        release?.();
         if (pendingChoices.current.get(sessionId) === choice)
           pendingChoices.current.delete(sessionId);
       })

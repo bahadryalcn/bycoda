@@ -55,7 +55,7 @@ export function NoteMiniCard({ card, onDismiss, embedded = false }: Props) {
           <span className="shrink-0">{t("Note")}</span>
           {!embedded && card.slug ? (
             <Text size="inherit" tone="inherit" wrap="anywhere" className="min-w-0">
-              · {card.slug}
+              {card.slug}
             </Text>
           ) : null}
           {!embedded && project ? (

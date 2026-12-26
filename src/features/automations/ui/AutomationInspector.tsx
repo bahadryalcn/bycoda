@@ -68,7 +68,7 @@ function scheduleSummaryFor(automation: Automation): string {
           : (findTriggerEvent(first.kind, first.event)?.label ?? triggerName(first.kind))
         : t("No trigger, never runs");
   const prefixed =
-    automation.hostTemplate?.kind === "project-scan" ? `${t("Project scan")} · ${base}` : base;
+    automation.hostTemplate?.kind === "project-scan" ? `${t("Project scan")}, ${base}` : base;
   return `${prefixed}${triggers.length > 1 ? ` +${triggers.length - 1}` : ""}`;
 }
 
@@ -218,7 +218,7 @@ export function AutomationInspector({
       id: run.id,
       at: run.scheduledFor || run.createdAt,
       title,
-      meta: metaParts.join(" · "),
+      meta: metaParts.join(", "),
       tone,
       actions: run.error ? (
         <>

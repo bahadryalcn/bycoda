@@ -63,7 +63,7 @@ function ImageSide({
         </Text>
         {image.status === "image" ? (
           <Text size="inherit" tone="muted" className="tabular-nums">
-            {size ? `${size.w} × ${size.h} · ` : ""}
+            {size ? `${size.w} × ${size.h}, ` : ""}
             {formatFileSize(image.bytes)}
           </Text>
         ) : null}

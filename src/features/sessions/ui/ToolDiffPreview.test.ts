@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { previewFromTool } from "../../../integrations/harness/providers/claude/claudeProtocol";
-import { setLanguagePreference } from "../../../shared/i18n";
+import { setLanguagePreference, t } from "../../../shared/i18n";
 import { ToolDiffPreview } from "./ToolDiffPreview";
 import { AgentTranscript } from "./AgentTranscript";
 import type { Block } from "../model/session";
@@ -333,11 +333,7 @@ describe("tool diff popovers", () => {
   it.each([
     ["accepted", "Change preview", "Değişiklik önizlemesi"],
     ["pending", "Proposed changes", "Önerilen değişiklikler"],
-    [
-      "rejected",
-      "Attempted changes · tool did not complete",
-      "Denenen değişiklikler · araç tamamlanmadı",
-    ],
+    ["rejected", "Attempted changes (tool did not complete)", null],
   ] as const)(
     "translates the %s status in the dialog name (%s)",
     async (status, english, turkish) => {
@@ -356,7 +352,9 @@ describe("tool diff popovers", () => {
           ),
         );
         act(() => container.querySelector<HTMLButtonElement>("button")!.click());
-        expect(dialog()?.getAttribute("aria-label")).toBe(`${turkish}: notes.md`);
+        expect(dialog()?.getAttribute("aria-label")).toBe(
+          `${turkish ?? t("Attempted changes (tool did not complete)")}: notes.md`,
+        );
         expect(dialog()?.getAttribute("aria-label")).not.toContain(english);
       } finally {
         await act(async () => {
@@ -383,7 +381,7 @@ describe("tool diff popovers", () => {
       );
       act(() => container.querySelector<HTMLButtonElement>("button")!.click());
       expect(dialog()?.getAttribute("aria-label")).toBe(
-        "Yazılan içerik · önceki içerik kullanılamıyor: notes.md",
+        `${t("Written content (previous contents unavailable)")}: notes.md`,
       );
       expect(dialog()?.textContent).not.toContain("previous contents unavailable");
     } finally {

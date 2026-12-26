@@ -88,7 +88,9 @@ it("keeps a completed result when a later request fails and context changes", as
       ),
     );
     expect(container.querySelectorAll("textarea")[1]?.value).toBe("summary");
-    expect(container.textContent).toContain("Today · en");
+    expect(
+      [...container.querySelectorAll('[role="listitem"]')].map((node) => node.textContent),
+    ).toEqual(expect.arrayContaining(["Summary context: Today", "en"]));
   } finally {
     await act(async () => root.unmount());
     container.remove();

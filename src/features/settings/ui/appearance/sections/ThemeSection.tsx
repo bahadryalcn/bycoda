@@ -70,7 +70,7 @@ export function ThemeSection({ appearance }: { appearance: AppearanceSettings })
         {/* One topic column: it spaces the groups, so each keeps no gap of its own. */}
         <div className="settings-topics">
           <Group
-            title={t("Theme")}
+            title={<span className="sr-only">{t("Theme")}</span>}
             modified={colorsModified || appearance.themePreference !== THEME_PREFERENCE_DEFAULT}
             resetLabel={t("Reset colors")}
             onReset={() => {

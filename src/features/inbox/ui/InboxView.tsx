@@ -1,7 +1,8 @@
+import { Portal } from "../../../shared/ui/Portal";
 import { useMinuteNow } from "../../../shared/hooks/useMinuteNow";
 import { useGroupLock } from "../../group-lock/public/useGroupLock";
 import { isProjectLockedIn } from "../../group-lock/public/lockState";
-import { InboxOverview, type InboxMetric } from "./InboxOverview";
+import { InboxQuickJump } from "./InboxQuickJump";
 import { InboxBoardInspector } from "./InboxBoardInspector";
 import { InboxTriageTabs } from "./InboxTriageTabs";
 import { useInboxTriage, type InboxTriage } from "../model/inboxTriage";
@@ -809,48 +810,22 @@ export function InboxView({
     !providerErrors[source] &&
     !messagingSource &&
     !(source === "jira" && jiraView === "board");
-  const metrics: InboxMetric[] = !listReady
-    ? []
-    : isGithubSource
+  const kindActions: JumpEntry[] =
+    listReady && isGithubSource
       ? [
           ...(githubKind
-            ? [
-                {
-                  id: "issues",
-                  label: t("Issues"),
-                  count: scopedItems.filter((item) => item.kind === "issue").length,
-                  selected: githubKind === "issue" && quick !== "unread",
-                  open: () => changeKind("issue"),
-                },
-              ]
+            ? [{ id: "issues", label: t("Issues"), open: () => changeKind("issue") }]
             : []),
           {
             id: "pulls",
             label: t("Pull requests"),
-            count: scopedItems.filter((item) => item.kind === "pr").length,
-            selected: githubKind !== "issue" && quick !== "unread",
             open: () => (githubKind ? changeKind("pr") : changeQuick("all")),
           },
           ...(unreadReady
-            ? [
-                {
-                  id: "unread",
-                  label: t("Unread"),
-                  count: groups.unread.length,
-                  selected: quick === "unread",
-                  open: () => changeQuick("unread"),
-                },
-              ]
+            ? [{ id: "unread", label: t("Unread"), open: () => changeQuick("unread") }]
             : []),
         ]
-      : [
-          {
-            id: "items",
-            label: t("Loaded items"),
-            count: scopedItems.length,
-            open: () => setDetailOpen(false),
-          },
-        ];
+      : [];
   const visibleSet = new Set(visibleItems);
   const listRecords =
     listReady && searchInput === deferredSearch
@@ -858,7 +833,7 @@ export function InboxView({
           .filter((item) => (!githubKind || item.kind === githubKind) && visibleSet.has(item))
           .map((item) => ({
             id: inboxItemKey(item),
-            label: [item.repo, item.identifier || "#" + item.number, item.title].join(" · "),
+            label: [item.repo, item.identifier || "#" + item.number, item.title].join(", "),
             open: () => selectItem(item),
           }))
       : [];
@@ -883,20 +858,28 @@ export function InboxView({
               ]
             : []),
         ];
-  const renderMessages = ({ count, unread, showAll, showUnread, records }: MessageInboxScope) => (
-    <InboxOverview
-      sources={sources}
-      records={records}
-      metrics={[
-        ...(count === undefined
-          ? []
-          : [{ id: "conversations", label: t("Conversations"), count, open: showAll }]),
-        ...(unread === undefined
-          ? []
-          : [{ id: "unread", label: t("Unread"), count: unread, open: showUnread }]),
-      ]}
-    />
-  );
+  // MessagesPanel provides jump entries and the list header in separate slots.
+  const [messageToolbar, setMessageToolbar] = useState<HTMLDivElement | null>(null);
+  const renderMessages = ({ count, unread, showAll, showUnread, records }: MessageInboxScope) =>
+    messageToolbar && (
+      <Portal target={messageToolbar}>
+        <InboxQuickJump
+          entries={[
+            ...sources,
+            ...(count === undefined
+              ? []
+              : [{ id: "conversations", label: t("Conversations"), open: showAll }]),
+            ...(unread === undefined
+              ? []
+              : [{ id: "unread", label: t("Unread"), open: showUnread }]),
+            ...records.map((record) => ({
+              ...record,
+              label: record.label.replace(/ \u00b7 /g, ", "),
+            })),
+          ]}
+        />
+      </Portal>
+    );
   const openBoardIssue = (issue: JiraBoardIssue) => {
     boardIssueOrigin.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -1004,10 +987,18 @@ export function InboxView({
         "inbox-list-panel relative flex h-full min-h-0 shrink-0 flex-col py-2",
       )}
     >
-      {/* Issues and pull requests are counted apart above; their sum would match neither list. */}
+      {/* Issues and pull requests are counted separately; their sum would match neither list. */}
       {sourceRow(listReady && !githubKind ? scopedItems.length : undefined)}
       {sourceAvailable && githubKind ? (
-        <InboxGithubKindRow kind={githubKind} onKindChange={changeKind} actions={toolbarActions} />
+        <InboxGithubKindRow
+          kind={githubKind}
+          issues={
+            listReady ? scopedItems.filter((item) => item.kind === "issue").length : undefined
+          }
+          pulls={listReady ? scopedItems.filter((item) => item.kind === "pr").length : undefined}
+          onKindChange={changeKind}
+          actions={toolbarActions}
+        />
       ) : null}
       {sourceAvailable && isGithubSource ? (
         <InboxTriageTabs
@@ -1056,6 +1047,11 @@ export function InboxView({
               ) : null}
               {filterTrigger}
             </div>
+          ) : null}
+          {!pullRequestsOnly ? (
+            <InboxQuickJump
+              entries={[...sources, ...listActions, ...kindActions, ...listRecords]}
+            />
           ) : null}
           {githubKind && sourceAvailable ? null : toolbarActions}
         </div>
@@ -1304,20 +1300,16 @@ export function InboxView({
         {toolNavigation ? <ToolNavigation /> : null}
       </PaneHeader>
       <RemoteActivityNotices inbox />
-      {!messagingSource && !(source === "jira" && jiraView === "board") ? (
-        <InboxOverview
-          sources={sources}
-          metrics={metrics}
-          records={listRecords}
-          actions={listActions}
-          jumpEnabled={!pullRequestsOnly}
-        />
-      ) : null}
       {messagingSource ? (
         <MessagesPanel
           accounts={messaging.accounts}
           provider={messagingSource}
-          sourceRow={sourceRow}
+          sourceRow={(count) => (
+            <div className="flex flex-wrap items-center">
+              <div className="min-w-0 flex-1 basis-56">{sourceRow(count)}</div>
+              <div className="flex items-center px-2" ref={setMessageToolbar} />
+            </div>
+          )}
           renderOverview={renderMessages}
         />
       ) : source === "jira" && jiraView === "board" ? (
@@ -1336,18 +1328,8 @@ export function InboxView({
               old ? (issues.find((issue) => issue.id === old.id) ?? old) : null,
             );
           }}
-          renderWorkspace={(view, boardRecords, boardMetrics) => (
+          renderWorkspace={(view, boardRecords, boardActions) => (
             <>
-              <InboxOverview
-                sources={sources}
-                metrics={boardMetrics}
-                actions={[{ id: "list", label: t("List"), open: () => setJiraView("list") }]}
-                records={boardRecords.map((issue) => ({
-                  id: issue.id,
-                  label: issue.identifier + " · " + issue.title,
-                  open: () => openBoardIssue(issue),
-                }))}
-              />
               <div
                 {...surfaceAttributes(
                   { variant: "page" },
@@ -1357,6 +1339,18 @@ export function InboxView({
                 <div className="min-w-0 max-w-sm flex-1 basis-72">
                   {sourceRow(boardRecords.length)}
                 </div>
+                <InboxQuickJump
+                  entries={[
+                    ...sources,
+                    { id: "list", label: t("List"), open: () => setJiraView("list") },
+                    ...boardActions,
+                    ...boardRecords.map((issue) => ({
+                      id: issue.id,
+                      label: [issue.identifier, issue.title].join(", "),
+                      open: () => openBoardIssue(issue),
+                    })),
+                  ]}
+                />
                 {toolbarActions}
               </div>
               <div

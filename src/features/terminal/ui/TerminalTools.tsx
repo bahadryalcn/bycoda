@@ -385,7 +385,7 @@ export function TerminalTools({
             title: t(
               "Opens a new Bash terminal with session-only suggestions. No remote shell files are changed.",
             ),
-            description: "Bash 4.4+ · ls/cd/pwd/git",
+            description: "Bash 4.4+, ls/cd/pwd/git",
             disabled: !ready,
           },
           { kind: "item", id: "zsh", label: t("Zsh suggestions"), disabled: !ready },

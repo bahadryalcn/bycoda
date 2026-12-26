@@ -293,11 +293,33 @@ export function startLocalHostIndex(
 ): () => void {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let refusedEnvironmentId: string | undefined;
+  const refused = new Set<string>();
   const syncProjects = () => {
-    for (const cwd of new Set(openFolders())) {
+    const environmentId = localHostIdentity()?.environmentId;
+    if (!environmentId) return;
+    if (refusedEnvironmentId !== environmentId) {
+      refusedEnvironmentId = environmentId;
+      refused.clear();
+    }
+    const open = new Set(openFolders());
+    const openKeys = new Set<string>();
+    for (const cwd of open) {
+      if (isLocalProjectCwd(cwd)) openKeys.add(localHostProjectKey(cwd));
+    }
+    for (const key of refused) {
+      if (!openKeys.has(key)) refused.delete(key);
+    }
+    for (const cwd of open) {
       if (!isLocalProjectCwd(cwd) || localHostProject(cwd)) continue;
+      const key = localHostProjectKey(cwd);
+      if (refused.has(key)) continue;
       // A refused folder stays unowned; the send path reports it with the Host's reason.
-      void ensureLocalHostProject(cwd).catch(() => undefined);
+      // Remember non-transient refusals so shell updates do not repeat doomed opens.
+      void ensureLocalHostProject(cwd).catch((error: unknown) => {
+        if (!stopped && !isTransientTransportError(error) && refusedEnvironmentId === environmentId)
+          refused.add(key);
+      });
     }
   };
   const connect = () => {

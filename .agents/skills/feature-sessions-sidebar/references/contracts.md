@@ -5,6 +5,7 @@ Read only the section needed for the change. Source owners remain in [the surfac
 ## Identity and lifecycle
 
 - Project identity, selected session and execution workspace are distinct. Use the existing remote navigation routing for remote records; never fabricate IDs.
+- A session link (Started by, message author, copied reference) to a paired computer opens a tab bound to that Host session under its `remote://` project (`useLocalSessionReferences.ts`). A bare Host path makes a second, unreachable row.
 
 - Archive, delete, stop, close and dismiss recovery are different operations. Recheck locks/permissions and use existing confirmation and recovery owners.
 

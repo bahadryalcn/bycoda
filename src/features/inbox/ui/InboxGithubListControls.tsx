@@ -10,10 +10,14 @@ export type InboxListLayout = "compact" | "comfortable";
 /** What the GitHub list holds (issues or pull requests), with the list's own actions at the end. */
 export function InboxGithubKindRow({
   kind,
+  issues,
+  pulls,
   onKindChange,
   actions,
 }: {
   kind: "issue" | "pr";
+  issues?: number;
+  pulls?: number;
   onKindChange: (kind: "issue" | "pr") => void;
   /** Mark as read and refresh. */
   actions: ReactNode;
@@ -31,12 +35,14 @@ export function InboxGithubKindRow({
             value: "issue",
             ariaLabel: t("GitHub: Issues"),
             label: t("Issues"),
+            count: issues || undefined,
             icon: <CircleDot className="icon-sm" />,
           },
           {
             value: "pr",
             ariaLabel: t("GitHub: Pull requests"),
             label: t("Pull requests"),
+            count: pulls || undefined,
             icon: <GitPullRequest className="icon-sm" />,
           },
         ]}

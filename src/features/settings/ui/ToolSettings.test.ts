@@ -445,11 +445,11 @@ it("keeps bykit readiness unknown without querying the Host outside Tauri", asyn
   const root = createRoot(container);
   try {
     await act(async () => root.render(createElement(BykitSettingsPage)));
-    expect(container.textContent).toContain("All projects · Changes save automatically");
+    expect(container.textContent).toContain("All projects, Changes save automatically");
     const row = container.querySelector('[data-setting-id="bykit-status"]')!;
-    expect(row.textContent).toContain("Host bykit status");
+    expect(row.textContent).toContain("bycoda bykit status");
     expect(row.textContent).toContain("Unknown");
-    expect(row.textContent).toContain("Host readiness could not be verified.");
+    expect(row.textContent).toContain("bycoda readiness could not be verified.");
     expect(row.querySelector('[data-status="queued"]')).not.toBeNull();
     expect(mockBykit.loadHostBykitStatus).not.toHaveBeenCalled();
   } finally {
@@ -486,8 +486,8 @@ it("shows checking then verified ready status, profile, source and missing tools
       });
     });
 
-    expect(row().querySelector('[data-status="done"]')?.textContent).toContain("Ready · v0.2.5");
-    expect(row().textContent).toContain("Windows profile (Bundled) · covers missing rg, jq");
+    expect(row().querySelector('[data-status="done"]')?.textContent).toContain("Ready v0.2.5");
+    expect(row().textContent).toContain("Windows profile (Bundled), covers missing rg, jq");
   } finally {
     act(() => root.unmount());
     container.remove();
@@ -541,7 +541,7 @@ it("renders ready without version, unavailable, older Host null, and error state
       "Unavailable",
     );
     expect(unavailable.row.textContent).toContain(
-      "No bundled or PATH bykit binary was found on this Host.",
+      "No bundled or PATH bykit binary was found on this computer.",
     );
   } finally {
     unavailable.dispose();
@@ -551,7 +551,7 @@ it("renders ready without version, unavailable, older Host null, and error state
   const olderHost = await renderPage();
   try {
     expect(olderHost.row.querySelector('[data-status="queued"]')?.textContent).toBe("Unknown");
-    expect(olderHost.row.textContent).toContain("Host readiness could not be verified.");
+    expect(olderHost.row.textContent).toContain("bycoda readiness could not be verified.");
   } finally {
     olderHost.dispose();
   }
@@ -560,7 +560,7 @@ it("renders ready without version, unavailable, older Host null, and error state
   const failed = await renderPage();
   try {
     expect(failed.row.querySelector('[data-status="warning"]')?.textContent).toBe("Unknown");
-    expect(failed.row.textContent).toContain("Host readiness could not be verified.");
+    expect(failed.row.textContent).toContain("bycoda readiness could not be verified.");
   } finally {
     failed.dispose();
   }
@@ -602,7 +602,7 @@ it("supports checking for updates, installing an update, and toggling auto-updat
       )!;
 
     expect(statusRow().querySelector('[data-status="done"]')?.textContent).toContain(
-      "Ready · v0.4.6",
+      "Ready v0.4.6",
     );
     expect(autoToggle().getAttribute("aria-checked")).toBe("true");
     expect(autoToggle().disabled).toBe(false);
@@ -678,7 +678,7 @@ it("supports checking for updates, installing an update, and toggling auto-updat
     });
     await act(async () => buttonByText("Try again")!.click());
     expect(mockBykit.installHostBykitUpdate).toHaveBeenCalledTimes(2);
-    expect(statusRow().querySelector('[data-status="done"]')?.textContent).toBe("Ready · v0.4.9");
+    expect(statusRow().querySelector('[data-status="done"]')?.textContent).toBe("Ready v0.4.9");
     expect(statusRow().textContent).toContain("Updated bykit to v0.4.9.");
     expect(buttonByText("Update")).toBeUndefined();
 

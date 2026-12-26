@@ -543,7 +543,7 @@ it("starts across all projects and creates in the explicitly selected project", 
     document.querySelector<HTMLButtonElement>('[aria-label^="Project:"]')!.click(),
   );
   const choice = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]')).find(
-    (option) => option.textContent?.includes("other ·"),
+    (option) => option.textContent?.includes("other,"),
   )!;
   await act(async () => choice.click());
   expect(list()?.textContent).not.toContain("Project A work");
@@ -763,7 +763,7 @@ it("lays tasks out in six columns with the actions each status allows", async ()
   expect(actions("running")).toEqual(["Needs input", "Stop"]);
   expect(actions("review")).toEqual(["Approve", "More actions"]);
   expect(actions("done")).toEqual(["Run again", "More actions"]);
-  expect(actions("blocked")).toEqual(["Failed · Not signed in", "Retry", "More actions"]);
+  expect(actions("blocked")).toEqual(["Failed, Not signed in", "Retry", "More actions"]);
   await act(async () => button(column("blocked"), "More actions")!.click());
   expect(
     Array.from(
@@ -1171,7 +1171,7 @@ it("offers to merge a reviewed branch and shows what was checked", async () => {
   await act(async () => statusLine(card).click());
   const details = document.body.querySelector('[role="dialog"]')!;
   expect(details.textContent).toContain("Check command passed");
-  expect(details.textContent).toContain("Reviewer passed · Covers the week.");
+  expect(details.textContent).toContain("Reviewer passed, Covers the week.");
   expect(details.querySelector("details")!.open).toBe(false);
   expect(details.querySelector("details pre")!.textContent).toBe("12 tests passed");
   expect(details.textContent).toContain("The project has uncommitted changes.");
@@ -1179,9 +1179,7 @@ it("offers to merge a reviewed branch and shows what was checked", async () => {
   expect(card.textContent).not.toContain("Implementation finished");
   expect(card.textContent).toContain("Delivery is blocked");
   await act(async () => button(card, "Review changes")!.click());
-  expect(card.textContent).toContain(
-    "Update bycoda Host to review and approve this task's delivery.",
-  );
+  expect(card.textContent).toContain("Update bycoda to review and approve this task's delivery.");
   expect(requests.some((request) => request.method === "tasks.move")).toBe(false);
 });
 
@@ -1314,7 +1312,7 @@ it("shows one Working branch and worktree heading and keeps the machine limit ou
   await escape();
   // Daily agent time belongs to the board notice and Models settings.
   expect(form.querySelector(".task-form-limit")).toBeNull();
-  expect(form.textContent).not.toContain("Machine task limit");
+  expect(form.textContent).not.toContain("Computer task limit");
   // The advanced options stay closed until asked for.
   expect(form.querySelector("details")?.open).toBe(false);
   expect(isDisabled(startNewTask())).toBe(true);
@@ -1377,11 +1375,11 @@ it.each(["local", "remote"])(
     await allProjects();
     await act(async () => button(container, "New work")!.click());
     const form = document.querySelector('form[aria-label="New task"]')!;
-    expect(form.querySelector('[aria-label="Machine: This computer"]')).toBeTruthy();
+    expect(form.querySelector('[aria-label="Computer: This computer"]')).toBeTruthy();
     expect(form.textContent).not.toContain("Runs on this computer");
     if (destination === "remote") {
       await act(async () =>
-        form.querySelector<HTMLButtonElement>('[aria-label="Machine: This computer"]')!.click(),
+        form.querySelector<HTMLButtonElement>('[aria-label="Computer: This computer"]')!.click(),
       );
       await act(async () =>
         Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]'))
@@ -1500,9 +1498,9 @@ it.each(["local", "remote"])(
     await allProjects();
     await pickAction(container, "New epic");
     const form = document.querySelector('form[aria-label="New plan"]')!;
-    expect(form.querySelector('[aria-label="Machine: This computer"]')).toBeTruthy();
+    expect(form.querySelector('[aria-label="Computer: This computer"]')).toBeTruthy();
     if (destination === "remote") {
-      await chooseOption(form, "Machine: This computer", "MacBook");
+      await chooseOption(form, "Computer: This computer", "MacBook");
       const project = form.querySelector<HTMLButtonElement>('button[aria-label^="Project:"]')!;
       if (!project.getAttribute("aria-label")!.includes("mac-project"))
         await chooseOption(form, "Project:", "mac-project");
@@ -1543,7 +1541,7 @@ it("refuses to silently ignore continuous execution on an older host", async () 
   });
   await act(async () => startNewTask().click());
   expect(document.body.textContent).toContain(
-    "Update bycoda Host on this computer to continue tasks until complete.",
+    "Update bycoda on this computer to continue tasks until complete.",
   );
   expect(requests.some((entry) => entry.method === "tasks.save")).toBe(false);
   expect(requests.some((entry) => entry.method === "projects.open")).toBe(false);
@@ -1566,7 +1564,7 @@ it("does not label a continuous runtime failure as an exhausted correction budge
   ]);
   await render();
   expect(statusLine(column("blocked")).textContent).toContain(
-    "Waiting for your instructions \u00b7 Provider disconnected",
+    "Waiting for your instructions, Provider disconnected",
   );
   await act(async () => statusLine(column("blocked")).click());
   expect(document.body.textContent).toContain("Provider disconnected");
@@ -1579,7 +1577,7 @@ it("says so when the project's machine cannot take a task", async () => {
   const requests = host([], []);
   await render();
   const problem = await openProblem();
-  expect(problem.textContent).toContain("Update bycoda Host on this computer to see its tasks.");
+  expect(problem.textContent).toContain("Update bycoda on this computer to see its tasks.");
   expect(button(container, "New work")).toBeUndefined();
   expect(requests.some(({ method }) => method === "tasks.save" || method === "tasks.start")).toBe(
     false,
@@ -1684,7 +1682,9 @@ it("disables epic settings on hosts without the update capability", async () => 
   await act(async () => button(card("Launch the beta"), "More actions")!.click());
   const menu = document.body.querySelector('[role="menu"]')!;
   expect(isDisabled(button(menu, "Edit")!)).toBe(true);
-  expect(menu.textContent).toContain("Update the selected host to edit epic settings.");
+  expect(menu.textContent).toContain(
+    "Update bycoda on the selected computer to edit epic settings.",
+  );
 });
 
 it("reveals an explicitly requested epic without issuing an approval", async () => {
@@ -1746,10 +1746,9 @@ it("shows a plan waiting for approval and asks the epic's machine to approve it"
     ],
   );
   await render();
-  const needsYou = button(container, "Needs you1")!;
-  await act(async () => needsYou.click());
-  expect(needsYou.getAttribute("aria-pressed")).toBe("true");
-  await act(async () => needsYou.click());
+  await chooseOption(container, "Status:", "Needs you (1)");
+  expect(button(container, "Status: Needs you (1)")).toBeTruthy();
+  await chooseOption(container, "Status:", "All statuses");
   // On the board the epic is a card in the column of its state: a plan to approve needs you.
   const card = column("review").querySelector<HTMLElement>(
     'article[aria-label="Launch the beta"]',
@@ -1936,7 +1935,7 @@ it("asks to update an older Host before planning, and creates nothing there", as
   });
   await act(async () => button(document.body, "Plan")!.click());
   expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain(
-    "Update this project's Host to create work from here.",
+    "Update bycoda on this project’s computer to create work from here.",
   );
   expect(
     requests.some((request) =>
@@ -2126,7 +2125,7 @@ it("offers to update an older host instead of adding a to-do item", async () => 
   // The reason shows once Later is chosen, beside the one action it blocks.
   expect(isDisabled(toDoButton())).toBe(true);
   expect(form.closest('[role="dialog"]')!.textContent).toContain(
-    "Update bycoda Host on this computer to add to-do items",
+    "Update bycoda on this computer to add to-do items",
   );
   expect(requests.some((request) => request.method === "tasks.save")).toBe(false);
 });
@@ -2143,6 +2142,8 @@ it("shows live automation attention and jumps to a matching board task", async (
     const search = container.querySelector<HTMLButtonElement>(
       'header.task-board-toolbar button[aria-haspopup="dialog"]',
     )!;
+    expect(search.textContent).toContain("Quick jump");
+    expect(container.querySelectorAll('input[type="search"]')).toHaveLength(1);
     await act(async () => search.click());
     const input = document.querySelector<HTMLInputElement>("[data-board-jump]")!;
     await act(async () => type(input, "Ship the report"));
@@ -2186,7 +2187,7 @@ it("opens a task's details from its card, and closes them with Escape", async ()
   expect(details.textContent).toContain("Review");
   expect(details.textContent).toContain("mc/abcd1234");
   expect(details.textContent).toContain("12 tests passed");
-  expect(details.textContent).toContain("Reviewer passed · Covers the week.");
+  expect(details.textContent).toContain("Reviewer passed, Covers the week.");
   expect(details.textContent).toContain("report.md | 1 +");
   // The board stays visible beside it.
   expect(column("review")).toBeTruthy();
@@ -2519,11 +2520,12 @@ it("lists stewards in a panel with their schedule and last run", async () => {
   // Hidden until asked for.
   expect(stewardCard()).toBeNull();
   await pickAction(container, "Automations");
-  await act(async () => button(container, "Skipped")!.click());
+  const stewards = container.querySelector('section[aria-label="Stewards"]')!;
+  await chooseOption(stewards, "Status:", "Skipped");
   expect(stewardCard()).toBeNull();
-  await act(async () => button(container, "Failed")!.click());
+  await chooseOption(stewards, "Status:", "Failed (1)");
   const card = stewardCard();
-  expect(card.textContent).toContain("on this computer");
+  expect(card.textContent).not.toContain("on this computer");
   expect(card.textContent).toContain("Daily at");
   expect(card.textContent).toMatch(/Failed\s*5m ago/);
   expect(card.textContent).toContain("The steward’s reply has no json block.");
@@ -3133,17 +3135,18 @@ it("surfaces decisions inside a running plan and a crew without duplicating thei
   const counts = container.querySelector<HTMLElement>('[aria-label="Task counts"]')!;
   expect(card("Review the endpoint")).toBeNull();
   expect(card("Choose a layout")).toBeNull();
-  expect(button(counts, "Needs you2")).toBeTruthy();
-  await act(async () => button(counts, "Needs you2")!.click());
+  expect(counts.textContent).toContain("Needs you 2");
+  await chooseOption(counts, "Status:", "Needs you (2)");
+  expect(counts.textContent).not.toContain("Needs you 2");
   expect(card("Review the endpoint")).toBeTruthy();
   expect(card("Choose a layout")).toBeTruthy();
   expect(card("Build the site")).toBeNull();
-  await act(async () => button(counts, "Needs you2")!.click());
+  await chooseOption(counts, "Status:", "All statuses");
   expect(card("Build the site")).toBeTruthy();
   expect(card("Choose a layout")).toBeNull();
 });
 
-it("counts searched work by group before applying the selected chip", async () => {
+it("counts searched work by group before applying the selected status", async () => {
   const today = new Date().setHours(0, 0, 0, 0);
   host(
     [
@@ -3180,23 +3183,29 @@ it("counts searched work by group before applying the selected chip", async () =
   );
   await render();
   const counts = container.querySelector<HTMLElement>('[aria-label="Task counts"]')!;
-  expect(button(counts, "Blocked1")).toBeTruthy();
+  await chooseOption(counts, "Status:", "Blocked (1)");
+  await chooseOption(counts, "Status:", "All statuses");
   await act(async () =>
     type(container.querySelector<HTMLInputElement>('input[type="search"]')!, "report"),
   );
-  expect(button(counts, "Blocked0")).toBeTruthy();
-  expect(button(counts, "Needs you2")).toBeTruthy();
-  expect(button(counts, "To do · 2")).toBeTruthy();
-  expect(button(counts, "New suggestions · 1")).toBeTruthy();
-  const running = button(counts, "Running1")!;
+  await act(async () => button(counts, "Status: All statuses")!.click());
+  const labels = Array.from(
+    document.querySelectorAll('[role="option"]'),
+    (item) => item.textContent,
+  );
+  expect(labels).toEqual(
+    expect.arrayContaining(["Blocked", "Needs you (2)", "To do (2)", "New suggestions (1)"]),
+  );
+  const running = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+    (item) => item.textContent === "Running (1)",
+  )!;
   await act(async () => running.click());
-  expect(running.getAttribute("aria-pressed")).toBe("true");
+  expect(button(counts, "Status: Running (1)")).toBeTruthy();
   expect(card("Build report")).toBeTruthy();
   expect(card("Report question")).toBeNull();
-  expect(button(counts, "Needs you2")).toBeTruthy();
-  await act(async () => running.click());
+  await chooseOption(counts, "Status:", "All statuses");
   expect(card("Report question")).toBeTruthy();
-  await act(async () => button(counts, "Done today1")!.click());
+  await chooseOption(counts, "Status:", "Done today (1)");
   expect(card("Final report")).toBeTruthy();
   expect(card("Old report")).toBeNull();
   const time = [...counts.querySelectorAll("button")].find((entry) =>

@@ -123,7 +123,7 @@ export function ProviderAccountMenu({
               icon: local ? <AccountColorDot account={local} /> : undefined,
               description: status
                 ? status.detail
-                  ? `${statusLabel} · ${status.detail}`
+                  ? `${statusLabel}, ${status.detail}`
                   : statusLabel
                 : undefined,
               checked: account.id === currentId,

@@ -114,9 +114,9 @@ function MemberReviews({
                   <Text size="inherit">
                     {t("Image generation")}: {imageGenerationLabel(candidate.imageGeneration)}
                     {model
-                      ? ` · ${
+                      ? `, ${
                           model.firstPassRate !== undefined
-                            ? t("{p0} reviewed · {p1} first-pass", {
+                            ? t("{p0} reviewed, {p1} first-pass", {
                                 p0: formatNumber(model.count),
                                 p1: percent(model.firstPassRate),
                               })

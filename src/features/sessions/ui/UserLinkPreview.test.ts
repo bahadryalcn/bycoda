@@ -116,7 +116,7 @@ describe("links in sent messages", () => {
 
     expect(openWorkspaceUrl).toHaveBeenCalledWith(cwd, url, undefined);
     expect(container.querySelector("a")?.textContent).toContain(
-      "Ofis PC · localhost:3000/report?view=pdf#page",
+      "Ofis PC, localhost:3000/report?view=pdf#page",
     );
     expect(openUrl).not.toHaveBeenCalled();
   });
@@ -226,7 +226,7 @@ describe("links in sent messages", () => {
         );
       }
       const surface = compact ? document.querySelector('[role="dialog"]')! : container;
-      expect(surface.querySelector(`a[href="${url}"]`)?.textContent).toBe("Ofis PC · Report");
+      expect(surface.querySelector(`a[href="${url}"]`)?.textContent).toBe("Ofis PC Report");
       await act(async () => surface.querySelector<HTMLAnchorElement>(`a[href="${url}"]`)!.click());
 
       expect(openWorkspaceUrl).toHaveBeenCalledWith(cwd, url, undefined);
@@ -322,8 +322,8 @@ describe("GitHub work item link preview", () => {
     act(() => root.render(createElement(UserLinkPreview, { link, cwd: "/workspace/widgets" })));
 
     const chip = container.querySelector<HTMLAnchorElement>('[data-github-work-item-chip="pr"]')!;
-    expect(chip.textContent).toBe("GitHub · Pull request #73");
-    expect(chip.getAttribute("aria-label")).toBe("GitHub · Open pull request #73 in acme/widgets");
+    expect(chip.textContent).toBe("GitHub Pull request #73");
+    expect(chip.getAttribute("aria-label")).toBe("GitHub, Open pull request #73 in acme/widgets");
 
     await act(async () => {
       chip.focus();
@@ -378,13 +378,13 @@ describe("GitHub work item link preview", () => {
       const issue = container.querySelector('[data-github-work-item-chip="issue"]');
       const pr = container.querySelector('[data-github-work-item-chip="pr"]');
 
-      expect(issue?.textContent).toBe("GitHub · Problem #9");
+      expect(issue?.textContent).toBe("GitHub Problem #9");
       expect(issue?.getAttribute("aria-label")).toBe(
-        "GitHub · Öffnen Sie das Problem #9 in acme/widgets",
+        "GitHub, Öffnen Sie das Problem #9 in acme/widgets",
       );
-      expect(pr?.textContent).toBe("GitHub · Pull-Anfrage #73");
+      expect(pr?.textContent).toBe("GitHub Pull-Anfrage #73");
       expect(pr?.getAttribute("aria-label")).toBe(
-        "GitHub · Öffnen Sie die Pull-Anfrage #73 in acme/widgets",
+        "GitHub, Öffnen Sie die Pull-Anfrage #73 in acme/widgets",
       );
 
       // Opening the hover card before the item loads must also translate the status badge.

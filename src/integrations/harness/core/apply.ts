@@ -60,6 +60,7 @@ import { registerBlockChanges } from "../../../features/sessions/model/blockChan
 import { taskListText } from "../../../features/sessions/model/taskList";
 import { isReviewablePlan } from "../../../features/sessions/model/plan";
 import { modelBelongsToHarness, resolveModel } from "../../../features/sessions/model/models";
+import { humanizeModelId } from "../../../shared/model/modelNameFromId";
 import {
   queuedModelTarget,
   sameQueuedModelTarget,
@@ -497,6 +498,8 @@ export function applyHarnessEvent(
       return session.usage ? { ...session, usage: resetProcessCounters(session.usage) } : session;
     case "turn.metrics":
       return mergeTurnMetrics(session, event);
+    case "turn.model":
+      return nameTurnModel(session, event.model);
     case "tasks.updated":
       return upsertTaskList(session, event);
     case "background.updated":
@@ -684,6 +687,31 @@ function mergeTurnMetrics(
   const blocks = session.blocks.slice();
   blocks[userIndex] = { ...current, turnMetrics: metrics };
   return { ...session, blocks };
+}
+
+/**
+ * Names the turn after the Claude model that answers it. The name saved at the start has no
+ * version when the model list was not loaded yet, and is wrong when another model stands in.
+ * Only the name changes: usage and retry read the id, which stays the chosen one.
+ */
+function nameTurnModel(session: Session, model: string): Session {
+  // `<synthetic>` replies and other vendors' ids keep the name from the catalog.
+  if (!/^claude-.*\d/i.test(model)) return session;
+  const withoutVendor = (name: string) => name.replace(/^Claude /, "");
+  const served = withoutVendor(humanizeModelId(model));
+  const root = session.blocks[executionUserIndex(session.blocks)];
+  if (!root) return session;
+  let changed = false;
+  const blocks = session.blocks.map((block) => {
+    const current = block.turnModel;
+    if (!current || (block.id !== root.id && block.continuationOf !== root.id)) return block;
+    const name = withoutVendor(current.name);
+    // A longer name of the same model says more: `Opus 5.6 (1M context)`.
+    if (name === served || name.startsWith(`${served} `)) return block;
+    changed = true;
+    return { ...block, turnModel: { ...current, name: served } };
+  });
+  return changed ? { ...session, blocks } : session;
 }
 
 function upsertPlan(session: Session, event: Extract<HarnessEvent, { type: "plan" }>): Session {

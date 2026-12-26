@@ -3,7 +3,7 @@ import { themeByWidth } from "../support/uiLayoutAssertions";
 
 const fixture = "/tests/browser/chat/composer-host-compatibility.html";
 const waiting =
-  "The Host update on this computer is waiting for active sessions to finish and will install automatically.";
+  "The bycoda update on this computer is waiting for active sessions to finish and will install automatically.";
 // A blocked Send keeps its name; the reason is its accessible description.
 const blockedSend = "Send";
 const capture = (name: string) => `temp/verification/c1/${test.info().project.name}/${name}.png`;
@@ -160,7 +160,7 @@ for (const theme of ["light", "dark"] as const) {
     await expectStatusDetail(
       page,
       status,
-      "Update bycoda Host on this project's machine to use managed workspaces. Your checkout is not used as a fallback.",
+      "Update bycoda on this project's computer to use managed workspaces. Your checkout is not used as a fallback.",
     );
     await expect(page.getByText(waiting)).toHaveCount(0);
     await expect(page.getByRole("button", { name: blockedSend, exact: true })).toBeDisabled();

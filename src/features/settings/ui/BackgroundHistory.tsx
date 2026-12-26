@@ -37,7 +37,7 @@ export function BackgroundHistory({
       {path ? (
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <Text size="caption" truncate>
-            {t("Current")} · {backgroundDisplayName(path, themes)}
+            {t("Current")}, {backgroundDisplayName(path, themes)}
           </Text>
           <SaveBackgroundButton path={path} disabled={disabled} look={look} />
         </div>
@@ -51,7 +51,7 @@ export function BackgroundHistory({
           ...paths.map((value, index) => {
             const name = backgroundDisplayName(value, themes),
               kind = backgroundKindLabel(value);
-            return { value, label: `${index + 1} · ${name}${name !== kind ? ` · ${kind}` : ""}` };
+            return { value, label: `${index + 1}, ${name}${name !== kind ? `, ${kind}` : ""}` };
           }),
         ]}
         onValueChange={onChoose}

@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { Text } from "../../../shared/ui/Text";
 import { InboxReviewBadge } from "./InboxReviewBadge";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
@@ -203,11 +204,7 @@ export function InboxComments({
           {thread.commits ? (
             <>
               <SectionLabel as="h2">{t("Activity")}</SectionLabel>
-              <span>
-                {label}
-                {/* A no-break space keeps the separator off the start of a wrapped line. */}
-                {commitCount > 0 ? <>&nbsp;· {commitLabel}</> : null}
-              </span>
+              <MetaLine items={[label, commitCount > 0 && commitLabel]} />
             </>
           ) : (
             <SectionLabel as="h2">{label}</SectionLabel>
@@ -453,50 +450,34 @@ function InboxComment({
     <>
       <Text
         as="header"
-        {...surfaceAttributes(
-          {
-            frame: !nested && (hasBody || hasReplies) ? "pane" : undefined,
-            edge: !nested && (hasBody || hasReplies) ? "bottom" : undefined,
-          },
-          `flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 ${
-            nested ? "" : timeline ? "min-h-9 px-3 py-1.5" : "px-3 py-2"
-          }`,
-        )}
+        className={`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 ${
+          nested ? "" : timeline ? "min-h-9 px-3 py-1.5" : "px-3 py-2"
+        }`}
       >
-        {[
-          <InboxCommentPerson
-            key="author"
-            avatar={!timeline}
-            name={authorName(comment.author)}
-            avatarUrl={inboxPersonAvatarUrl(provider, comment.author, comment.authorAvatarUrl)}
-          />,
-          ...meta.map((part, index) => (
-            <InboxReviewBadge
-              key={`meta-${part}-${index}`}
-              state={comment.state}
-              resolved={comment.resolved && part === resolvedLabel}
-            >
-              {part}
-            </InboxReviewBadge>
-          )),
-          hasInboxRelativeTime(comment.createdAt) ? (
-            <InboxCommentTime key="time" comment={comment} provider={provider} />
-          ) : null,
-        ]
-          .filter((part) => part !== null)
-          .map((part, index, parts) => (
-            // The separator trails its item, so a wrapped line never starts with one.
-            <span key={part.key} className="flex min-w-0 items-center gap-2">
-              {part}
-              {index < parts.length - 1 ? <span aria-hidden>·</span> : null}
-            </span>
-          ))}
+        <InboxCommentPerson
+          avatar={!timeline}
+          name={authorName(comment.author)}
+          avatarUrl={inboxPersonAvatarUrl(provider, comment.author, comment.authorAvatarUrl)}
+        />
+        {meta.map((part, index) => (
+          <InboxReviewBadge
+            key={`meta-${part}-${index}`}
+            state={comment.state}
+            resolved={comment.resolved && part === resolvedLabel}
+          >
+            {part}
+          </InboxReviewBadge>
+        ))}
+        {hasInboxRelativeTime(comment.createdAt) ? (
+          <span className="ms-auto">
+            <InboxCommentTime comment={comment} provider={provider} />
+          </span>
+        ) : null}
         {canReply ? (
-          // Reply is the row's action, not metadata: it sits at the end without a separator.
           <Button
             variant="ghost"
             type="button"
-            className="ms-auto"
+            className={hasInboxRelativeTime(comment.createdAt) ? undefined : "ms-auto"}
             onClick={() =>
               onReply({
                 id: comment.id,
@@ -537,18 +518,9 @@ function InboxComment({
         </SurfaceSelection>
       ) : null}
       {hasReplies ? (
-        <div {...surfaceAttributes({ frame: "pane", edge: "top" }, "px-3")}>
-          {comment.replies.map((reply, index) => (
-            <div
-              key={reply.id}
-              {...surfaceAttributes(
-                {
-                  frame: index > 0 ? "pane" : undefined,
-                  edge: index > 0 ? "top" : undefined,
-                },
-                "py-2.5",
-              )}
-            >
+        <div className="px-3">
+          {comment.replies.map((reply) => (
+            <div key={reply.id} className="py-2.5">
               <InboxComment
                 comment={reply}
                 cwd={cwd}
@@ -776,7 +748,7 @@ function InboxCommentTime({
   );
 }
 
-/** "name action · time" on a 20px row, the height every rail row shares. */
+/** "name action time" on a 20px row, the height every rail row shares. */
 function TimelineEventLine({ name, action, at }: { name: string; action: string; at: string }) {
   useLocale();
   return (
@@ -787,8 +759,7 @@ function TimelineEventLine({ name, action, at }: { name: string; action: string;
       <span className="shrink-0">{action}</span>
       {hasInboxRelativeTime(at) ? (
         <>
-          <span aria-hidden>·</span>
-          <span className="shrink-0">
+          <span className="ms-auto shrink-0">
             <InboxRelativeTime at={at} />
           </span>
         </>

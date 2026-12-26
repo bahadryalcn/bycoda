@@ -338,7 +338,7 @@ test("experimental managed rewind on an older host explains the update without c
 }) => {
   await page.goto("/tests/browser/workspace/workspace-rewind.html?olderHost");
   await page.getByRole("button", { name: "Return before the later change", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("Update bycoda Host");
+  await expect(page.getByRole("alert")).toContainText("Update bycoda");
   await expect(page.locator('[data-block="second"]')).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
@@ -501,7 +501,7 @@ test("older Host permits conversation rewind while disabling only file revert", 
   await message.getByRole("button", { name: "Edit from here", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Edit from here?", exact: true });
   await expect(dialog.getByRole("switch", { name: "Also revert file changes" })).toBeDisabled();
-  await expect(dialog).toContainText(/Update bycoda Host/);
+  await expect(dialog).toContainText(/Update bycoda/);
   await dialog.getByRole("button", { name: "Edit from here", exact: true }).click();
   await expect(message).toHaveCount(0);
   await expect(page.locator("textarea")).toHaveValue("Remove this later change.");

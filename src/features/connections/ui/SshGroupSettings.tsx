@@ -213,7 +213,7 @@ export function SshGroupSettings({
   if (draft)
     return (
       <Modal
-        title={`${t("Group defaults")} · ${server.name}`}
+        title={`${t("Group defaults")}, ${server.name}`}
         onClose={onClose}
         size="md"
         footer={
@@ -408,7 +408,7 @@ export function SshGroupSettings({
     );
   return (
     <Modal
-      title={`${t("SSH group settings")} · ${server.name}`}
+      title={`${t("SSH group settings")}, ${server.name}`}
       onClose={onClose}
       size="md"
       footer={

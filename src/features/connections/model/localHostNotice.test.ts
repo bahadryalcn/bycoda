@@ -17,18 +17,18 @@ it("says nothing when the equal-version deferred host was verified or is still b
 it("says the host could not be verified when versions match but no descriptor answered", () => {
   expect(localHostNotice(deferred("0.7.7", "0.7.7"), "unavailable")).toEqual({
     tone: "info",
-    title: "This computer's host could not be verified.",
-    details: ["It continues when the host can be restarted safely."],
+    title: "Could not verify bycoda on this computer.",
+    details: ["It continues when bycoda can be restarted safely."],
   });
 });
 
 it("reports a waiting update with both versions and the mapped reason", () => {
   expect(localHostNotice(deferred("0.5.53", "0.5.54"), "ok")).toEqual({
     tone: "info",
-    title: "A host update is waiting.",
+    title: "A bycoda update is waiting.",
     details: [
-      "This computer's host is 0.5.53; this app includes 0.5.54.",
-      "It continues when the host can be restarted safely.",
+      "This computer runs bycoda 0.5.53. This app includes 0.5.54.",
+      "It continues when bycoda can be restarted safely.",
     ],
     canUpdateNow: true,
   });
@@ -36,8 +36,8 @@ it("reports a waiting update with both versions and the mapped reason", () => {
     deferred(null, "0.5.54", "Another host update is being installed."),
     "ok",
   );
-  expect(unknown?.title).toBe("A host update is waiting.");
-  expect(unknown?.details).toEqual(["Another host update is being installed."]);
+  expect(unknown?.title).toBe("A bycoda update is waiting.");
+  expect(unknown?.details).toEqual(["Another bycoda update is being installed."]);
   // Another installer owns the Host: a second one must not be offered.
   expect(unknown?.canUpdateNow).toBe(false);
 });
@@ -47,8 +47,8 @@ it("warns when the update failed and shows versions only when they differ", () =
   expect(localHostNotice(failed, "ok")).toMatchObject({
     canUpdateNow: true,
     tone: "warning",
-    title: "The host on this computer could not be updated.",
-    details: ["This computer's host is 1; this app includes 2."],
+    title: "bycoda on this computer could not be updated.",
+    details: ["This computer runs bycoda 1. This app includes 2."],
     raw: "Disk full",
   });
   expect(localHostNotice({ ...failed, installed: "2" }, "ok")).toMatchObject({
@@ -62,7 +62,7 @@ it("keeps the mismatch warnings ahead of update state", () => {
     "does not support managed workspace",
   );
   expect(localHostNotice(null, "identity")?.details[0]).toBe(
-    "The serving Host source differs from the Host bundled with this app.",
+    "The running version of bycoda comes from a different source than the version bundled with this app.",
   );
 });
 

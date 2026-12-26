@@ -1,58 +1,40 @@
 // @vitest-environment happy-dom
-import { act, createElement, useRef } from "react";
+import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { loadAutoFetch, saveAutoFetch, subscribeAutoFetch } from "../model/autoFetch";
-import { saveGitPanelSection, type SectionRepositoryChoice } from "../model/panelSections";
+import { saveGitPanelSection, saveGitPanelSectionOpen } from "../model/panelSections";
 
-const diffIndex = vi.hoisted(() => ({
-  current: { repository: true, files: [] } as Record<string, unknown>,
-}));
-vi.mock("../hooks/useDiffIndex", () => ({
-  useDiffIndex: () => ({ index: diffIndex.current }),
-}));
+const stashes = vi.hoisted(() => ({ current: [] as unknown[] }));
 vi.mock("../hooks/useGitResource", () => ({
-  useGitResource: () => ({ data: [{ sha: "a", index: 0, message: "WIP", timestamp: 0 }] }),
+  useGitResource: () => ({ data: stashes.current, error: null }),
 }));
 vi.mock("../../connections/public/remoteCapabilities", () => ({
   GIT_ACTIONS: "git.actions",
   useRemoteSupports: () => true,
 }));
-const reloadPr = vi.hoisted(() => vi.fn());
 vi.mock("../hooks/usePrStatus", () => ({
   usePrStatus: (_cwd: string, branch: string | undefined) => ({
     pr:
-      branch && !["outdated-host", "no-pr", "pending"].includes(branch)
+      branch && !["outdated-host", "no-pr"].includes(branch)
         ? { state: "open", url: "https://github.com/o/r/pull/7", number: 7, title: "PR" }
         : null,
-    loading: branch === "pending",
-    error: null,
-    reload: reloadPr,
     unsupported: branch === "outdated-host",
   }),
 }));
 vi.mock("./GitPullRequestSection", () => ({
   GitPullRequestSection: (props: { onFocus?: () => void }) =>
-    createElement("section", {
-      "data-pr-popover-body": "",
-      "data-opens-panel": props.onFocus ? "" : undefined,
-      onClick: props.onFocus,
-    }),
+    createElement("section", { "data-section": "pullRequest", onClick: props.onFocus }),
 }));
 vi.mock("./GitStashSection", () => ({
-  GitStashSection: () => createElement("section", { "data-stash-popover-body": "" }),
+  GitStashSection: () => createElement("section", { "data-section": "stashes" }),
 }));
 vi.mock("./GitHistoryGraph", () => ({
+  loadGraphPanelHeight: () => 240,
+  saveGraphPanelHeight: () => {},
+  GraphResizeSash: () => createElement("hr"),
   GitHistoryGraph: (props: { expanded: boolean; onToggleExpanded: () => void }) =>
-    createElement(
-      "button",
-      {
-        "data-graph-popover-body": "",
-        "aria-expanded": props.expanded,
-        onClick: props.onToggleExpanded,
-      },
-      "Graph",
-    ),
+    createElement("button", { "aria-expanded": props.expanded, onClick: props.onToggleExpanded }),
 }));
 
 import { GitPanelSections, usePanelPreferencesMenu } from "./GitPanelSections";
@@ -79,20 +61,7 @@ it("shares a saved auto fetch preference with every subscribed panel", () => {
   }
 });
 
-function Panel({
-  repositories,
-  pullRequestBranch,
-  hasRemote,
-  canCreatePr,
-  onCreatePr,
-}: {
-  repositories?: SectionRepositoryChoice;
-  pullRequestBranch?: string;
-  hasRemote?: boolean;
-  canCreatePr?: boolean;
-  onCreatePr?: () => void;
-}) {
-  const pane = useRef<HTMLDivElement>(null);
+function Panel({ branch = "feat/x", remote = "origin" }: { branch?: string; remote?: string }) {
   const preferences = usePanelPreferencesMenu({
     autoFetch: false,
     canFetch: true,
@@ -100,31 +69,22 @@ function Panel({
   });
   return createElement(
     "div",
-    // oxlint-disable-next-line react-hooks-js/refs -- the test passes the pane ref object down; nothing reads .current during render
-    { ref: pane, onContextMenu: preferences.onContextMenu },
+    { onContextMenu: preferences.onContextMenu },
     preferences.menu,
     createElement("header", null, "api"),
     createElement("textarea"),
-    // oxlint-disable-next-line react-hooks-js/refs -- the test passes the pane ref object down; nothing reads .current during render
     createElement(GitPanelSections, {
       cwd: "/repo",
+      index: { branch, remote, upstream: null, ahead: 0, aheadOfDefault: 0 },
       enabled: true,
-      hasChanges: false,
+      hasChanges: true,
       onOpenCommit: vi.fn(),
-      paneRef: pane,
-      repositories,
-      pullRequestBranch,
-      hasRemote,
-      canCreatePr,
-      onCreatePr,
     }),
   );
 }
 
-const dockSections = () =>
+const sections = () =>
   [...host.querySelectorAll("[data-section]")].map((node) => node.getAttribute("data-section"));
-const dockButton = (section: string) =>
-  host.querySelector<HTMLButtonElement>(`[data-section="${section}"]`)!;
 const rightClick = async (target: Element) => {
   const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
   await act(async () => target.dispatchEvent(event));
@@ -141,11 +101,11 @@ const pick = async (label: string) => {
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
-  saveGitPanelSection("stashes", true);
-  saveGitPanelSection("graph", true);
-  saveGitPanelSection("pullRequest", true);
+  for (const section of ["stashes", "pullRequest", "graph"] as const)
+    saveGitPanelSection(section, true);
+  saveGitPanelSectionOpen("graph", true);
   toggleAutoFetch.mockClear();
-  diffIndex.current = { repository: true, files: [] };
+  stashes.current = [{ sha: "a", index: 0, message: "WIP", timestamp: 0 }];
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -157,104 +117,57 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("hides and restores dock sections from the panel context menu and remembers the choice", async () => {
+it("shows the pull request, graph and stashes in place, and hides them from the context menu", async () => {
   await act(async () => root.render(createElement(Panel)));
-  expect(dockSections()).toEqual(["stashes", "pullRequest", "graph"]);
+  expect(sections()).toEqual(["pullRequest", "graph", "stashes"]);
   await rightClick(host.querySelector("header")!);
   await pick("Graph");
-  expect(dockSections()).toEqual(["stashes", "pullRequest"]);
-  expect(document.querySelector('[role="menu"]')).toBeNull();
-  expect(JSON.parse(localStorage.getItem("bycoda.gitPanelSections")!)).toEqual({
-    stashes: true,
-    pullRequest: true,
-    graph: false,
-  });
-  await rightClick(host.querySelector("header")!);
-  await pick("Stashes");
-  expect(dockSections()).toEqual(["pullRequest"]);
+  expect(sections()).toEqual(["pullRequest", "stashes"]);
+  expect(JSON.parse(localStorage.getItem("bycoda.gitPanelSections")!).graph).toBe(false);
   await rightClick(host.querySelector("header")!);
   await pick("Pull request");
-  expect(dockSections()).toEqual([]);
+  await rightClick(host.querySelector("header")!);
+  await pick("Stashes");
+  expect(sections()).toEqual([]);
   await rightClick(host.querySelector("header")!);
   await pick("Graph");
-  expect(dockSections()).toEqual(["graph"]);
+  expect(sections()).toEqual(["graph"]);
 });
 
-it("keeps background PR loading out of the dock and shows the selected branch in the popup", async () => {
-  await act(async () =>
-    root.render(createElement(Panel, { pullRequestBranch: "pending", hasRemote: true })),
-  );
-  expect(dockButton("pullRequest").textContent).toBe("Pull request");
-  await act(async () => dockButton("pullRequest").click());
-  const body = document.querySelector("[data-git-pull-request-empty]")!;
-  expect(body.textContent).toContain("pending");
-  expect(body.textContent).not.toContain("No open pull request");
-  expect(body.textContent).not.toContain("Create PR");
+it("leaves out a section with nothing to show", async () => {
+  stashes.current = [];
+  await act(async () => root.render(createElement(Panel, { branch: "no-pr" })));
+  expect(sections()).toEqual(["graph"]);
+  await act(async () => root.render(createElement(Panel, { remote: "" })));
+  expect(sections()).toEqual(["graph"]);
 });
 
-it("opens Stashes, Pull request (empty + Create PR) and Graph inside upward popovers", async () => {
-  const onCreatePr = vi.fn();
-  await act(async () =>
-    root.render(
-      createElement(Panel, {
-        pullRequestBranch: "no-pr",
-        hasRemote: true,
-        canCreatePr: true,
-        onCreatePr,
-      }),
-    ),
-  );
-  // Stashes popover
-  await act(async () => dockButton("stashes").click());
-  expect(document.querySelector("[data-stash-popover-body]")).not.toBeNull();
-
-  // Pull request empty popover + Create PR
-  await act(async () => dockButton("pullRequest").click());
-  expect(document.querySelector("[data-stash-popover-body]")).toBeNull();
-  expect(document.querySelector("[data-git-pull-request-empty]")).not.toBeNull();
-  expect(document.body.textContent).toContain("No open pull request");
-  const refresh = document.querySelector<HTMLButtonElement>(
-    '[data-git-pull-request-empty] button[aria-label="Refresh"]',
-  )!;
-  await act(async () => refresh.click());
-  expect(reloadPr).toHaveBeenCalledOnce();
-  const createPr = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.textContent?.trim() === "Create PR",
-  )!;
-  expect(createPr).toBeDefined();
-  await act(async () => createPr.click());
-  expect(onCreatePr).toHaveBeenCalledOnce();
-
-  // Graph popover
-  await act(async () => dockButton("graph").click());
-  expect(document.querySelector("[data-graph-popover-body]")).not.toBeNull();
+it("remembers a collapsed graph after the panel is opened again", async () => {
+  const graph = () => host.querySelector<HTMLButtonElement>('[data-section="graph"] button')!;
+  await act(async () => root.render(createElement(Panel)));
+  expect(graph().getAttribute("aria-expanded")).toBe("true");
+  await act(async () => graph().click());
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  await act(async () => root.render(createElement(Panel)));
+  expect(graph().getAttribute("aria-expanded")).toBe("false");
 });
 
-it("opens an open pull request in the app panel from the PR dock popover", async () => {
+it("opens the pull request in the app panel", async () => {
   const open = vi.fn();
   await act(async () =>
     root.render(
-      createElement(
-        PullRequestOpenContext.Provider,
-        { value: open },
-        createElement(Panel, { pullRequestBranch: "feat/x", hasRemote: true }),
-      ),
+      createElement(PullRequestOpenContext.Provider, { value: open }, createElement(Panel)),
     ),
   );
-  expect(dockButton("pullRequest").textContent).toContain("PR #7");
-  await act(async () => dockButton("pullRequest").click());
-  const body = document.querySelector<HTMLElement>("[data-pr-popover-body]")!;
-  expect(body.hasAttribute("data-opens-panel")).toBe(true);
-  await act(async () => body.click());
+  await act(async () => host.querySelector<HTMLElement>('[data-section="pullRequest"]')!.click());
   expect(open).toHaveBeenCalledExactlyOnceWith("https://github.com/o/r/pull/7");
 });
 
-it("puts one update hint above the dock when the Host lacks the pull request service", async () => {
-  await act(async () =>
-    root.render(createElement(Panel, { pullRequestBranch: "outdated-host", hasRemote: true })),
-  );
+it("puts one update hint in place when the Host lacks the pull request service", async () => {
+  await act(async () => root.render(createElement(Panel, { branch: "outdated-host" })));
   expect(host.querySelectorAll("[data-git-pr-unsupported]")).toHaveLength(1);
-  expect(host.textContent).toContain("Update bycoda Host to see pull requests.");
+  expect(host.textContent).toContain("Update bycoda to see pull requests.");
 });
 
 it("offers Auto Fetch beside the section choices and leaves text fields alone", async () => {

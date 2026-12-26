@@ -204,7 +204,7 @@ export function WorkspaceDirectoryRemoval({
           <>
             {plan.head && (
               <p className="break-all">
-                {plan.branchRef} · {shortSha(plan.head)}
+                {plan.branchRef} {shortSha(plan.head)}
               </p>
             )}
             {plan.dirty && (

@@ -55,10 +55,6 @@
   min-inline-size: 0;
   max-inline-size: 100%;
 }
-.task-form-summary-hint {
-  margin-inline-start: var(--ui-space-1);
-  min-inline-size: 0;
-}
 
 .task-more-options,
 .task-resource-fields {

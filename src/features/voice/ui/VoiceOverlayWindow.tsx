@@ -485,7 +485,7 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
             compact && state?.speakerNotice,
           ]
             .filter(Boolean)
-            .join(" | ")}
+            .join(". ")}
         />
         {!compact && (
           <>

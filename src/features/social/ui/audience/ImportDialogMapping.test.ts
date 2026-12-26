@@ -124,7 +124,7 @@ describe("ImportDialog account and list", () => {
 
     expect(buttonByText("Import 1 people")?.getAttribute("aria-disabled")).toBe("true");
     expect(bodyText()).toContain("Choose the account the people belong to.");
-    pickOption("Account", "X · Studio");
+    pickOption("Account", "X, Studio");
     expect(buttonByText("Import 1 people")?.disabled).toBe(false);
     clickButton("Import 1 people");
     await flush();
@@ -167,8 +167,8 @@ describe("ImportDialog column mapping", () => {
     expect(buttonByText("Import people")?.getAttribute("aria-disabled")).toBe("true");
     expect(bodyText()).toContain("Match the Platform ID and Name columns.");
 
-    pickOption("Platform ID · Required", "handle");
-    pickOption("Name · Required", "label");
+    pickOption("Platform ID, Required", "handle");
+    pickOption("Name, Required", "label");
     expect(buttonByText("Import 1 people")?.disabled).toBe(false);
     clickButton("Import 1 people");
     await flush();

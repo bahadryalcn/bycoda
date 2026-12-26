@@ -116,12 +116,12 @@ it("shares the expanded voice core and conversation while preserving header keyb
   expect(calls.filter((call) => call.cmd === "voice_overlay_nudge")).toHaveLength(moves);
   await show({
     visualState: "connected",
-    statusText: "Connected · Microphone off",
+    statusText: "Connected with microphone off",
     muted: true,
     chatTurns: [],
   });
   expect(host.querySelector('[data-state="connected"]')).not.toBeNull();
-  expect(host.textContent).toContain("Connected · Microphone off");
+  expect(host.textContent).toContain("Connected with microphone off");
   expect(host.querySelectorAll('[role="listitem"]')).toHaveLength(0);
 });
 

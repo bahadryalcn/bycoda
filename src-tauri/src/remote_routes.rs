@@ -259,6 +259,24 @@ pub(crate) fn account_tunnel(value: &str) -> Option<String> {
         .then(|| url.origin().ascii_serialization())
 }
 
+/// A Host's lasting Tailscale internet address, as an origin.
+pub(crate) fn tailscale_origin(value: &str) -> Option<String> {
+    let origin = crate::remote::endpoint(value).ok()?;
+    let url = url::Url::parse(&origin).ok()?;
+    (url.scheme() == "https" && url.host_str()?.ends_with(".ts.net")).then_some(origin)
+}
+
+/// Called only after credential-free possession proof. A Host has one Tailscale address, so a new
+/// one replaces the last; every other route stays.
+pub(crate) fn learn_tailscale_endpoint(environment_id: &str, endpoint: String) {
+    edit_paired(environment_id, |entry| {
+        entry
+            .paired_endpoints
+            .retain(|known| tailscale_origin(known).is_none());
+        entry.paired_endpoints.push(endpoint);
+    });
+}
+
 pub(crate) fn is_tailscale_ip(ip: std::net::Ipv4Addr) -> bool {
     let [first, second, ..] = ip.octets();
     first == 100 && (64..=127).contains(&second)

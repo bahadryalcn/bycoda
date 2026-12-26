@@ -19,7 +19,7 @@ export function crewUsageText(usage: CrewUsage): string {
     );
   if (usage.costUsd !== undefined)
     parts.push(formatNumber(usage.costUsd, { style: "currency", currency: "USD" }));
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 /** A finished work at a glance: what was accepted, who did it, how long it took and what is left. */

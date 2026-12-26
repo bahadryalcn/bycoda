@@ -1,3 +1,4 @@
+import { MetaLine } from "../../shared/ui/MetaLine";
 import { errorText } from "../../shared/lib/errors";
 import { Code } from "../../shared/ui/Code";
 import { EmptyState } from "../../shared/ui/EmptyState";
@@ -606,19 +607,20 @@ function ProjectDevServersPanel({
           {[...new Set(server.endpoints.map((item) => `:${item.port}`))].join(" ") ||
             t("No listening ports")}
         </Code>
-        <Text size="caption" tone="secondary" leading="inherit" className="dev-server-meta">
-          {server.process ? `PID ${server.process.pid}` : t("Process not started")}
-          {" · "}
-          {server.managed
-            ? t("Managed")
-            : isCurrentSession(server)
-              ? server.sessionTitle
-                ? `${t("This session")} · ${server.sessionTitle}`
-                : t("This session")
-              : server.association === "session"
-                ? (server.sessionTitle ?? server.projectName ?? t("Session"))
-                : t("External")}
-        </Text>
+        <span className="dev-server-meta">
+          <MetaLine
+            items={[
+              server.process ? `PID ${server.process.pid}` : t("Process not started"),
+              server.managed
+                ? t("Managed")
+                : isCurrentSession(server)
+                  ? [t("This session"), server.sessionTitle]
+                  : server.association === "session"
+                    ? (server.sessionTitle ?? server.projectName ?? t("Session"))
+                    : t("External"),
+            ]}
+          />
+        </span>
       </Button>
     </li>
   );
@@ -647,7 +649,7 @@ function ProjectDevServersPanel({
       <DescriptionList size="sm">
         <DescriptionItem term={t("Process")}>
           {current.server.process
-            ? `${current.server.process.name} · PID ${current.server.process.pid}`
+            ? `${current.server.process.name}, PID ${current.server.process.pid}`
             : t("Process not started")}
         </DescriptionItem>
         <DescriptionItem term={t("Process identity")}>
@@ -825,23 +827,21 @@ function ProjectDevServersPanel({
         </span>
         <StateBadge state={server.state} />
       </div>
-      <Text as="p" size="caption" tone="secondary">
-        {server.process
-          ? `PID ${server.process.pid} · ${server.process.name}`
-          : t("Process not started")}
-        {" · "}
-        {server.managed
-          ? t("Managed")
-          : server.association === "session"
-            ? server.sessionTitle
-              ? `${t("Session")}: ${server.sessionTitle}`
-              : t("Session")
-            : t("External")}
-        {" · "}
-        {server.association === "uncertain"
-          ? t("Project association uncertain")
-          : (server.projectName ?? server.projectId ?? t("Current project"))}
-      </Text>
+      <MetaLine
+        items={[
+          server.process
+            ? [`PID ${server.process.pid}`, server.process.name]
+            : t("Process not started"),
+          server.managed
+            ? t("Managed")
+            : server.association === "session"
+              ? (server.sessionTitle ?? t("Session"))
+              : t("External"),
+          server.association === "uncertain"
+            ? t("Project association uncertain")
+            : (server.projectName ?? server.projectId ?? t("Current project")),
+        ]}
+      />
       {server.endpoints.length > 1 && endpoint ? (
         <Text size="caption" tone="inherit" leading="inherit" as="div" className="host-tool-field">
           <span>{t("Address")}</span>

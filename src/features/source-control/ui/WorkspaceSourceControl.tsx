@@ -1,5 +1,4 @@
 import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
-import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
@@ -23,17 +22,11 @@ import {
 } from "../../../platform/tauri/fs";
 import { notifyGitChangedWith } from "../model/gitIndexStore";
 import { GitChangesPanel } from "./GitChangesPanel";
-import { CheckoutStatus } from "./CheckoutIdentity";
-import {
-  DirtyRepositoryRail,
-  INLINE_REPOSITORY_LIMIT,
-  RepositoryPickerTrigger,
-  type RepositorySwitchItem,
-} from "./RepositoryHeaderControl";
+import { RepositoryList, type RepositoryListItem } from "./RepositoryList";
 import type { HarnessId } from "../../sessions";
 import type { RepositoryReviewRequest } from "../model/workspaceRepositories";
 import { loadTabGroupLabels, resolveTabGroupLabel } from "../../workspace/model/tabGroups";
-import { displayPath, isEqualOrInside, projectKey } from "../../../shared/lib/paths";
+import { displayPath, isEqualOrInside, projectKey, readablePath } from "../../../shared/lib/paths";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { loadRepositorySelection, saveRepositorySelection } from "../model/repositorySelection";
 import { subscribeProjectPathsChanged } from "../../projects/public/recents";
@@ -294,7 +287,7 @@ export function WorkspaceSourceControl({
 
   const multiRepo = allSections.length > 1;
   const observedStats = useObservedDiffStats(multiRepo ? allSections : []);
-  const repoItems: RepositorySwitchItem[] = multiRepo
+  const repoItems: RepositoryListItem[] = multiRepo
     ? allSections.map((path, index) => {
         const cachedIndex = peekDiffIndex(path);
         const stats = observedStats[index];
@@ -308,12 +301,14 @@ export function WorkspaceSourceControl({
         return {
           path,
           label: isPrimaryRoot ? projectLabel : name(path),
+          hint: childNames.has(projectKey(path))
+            ? t("Separate repository, {p0}", { p0: displayPath(path, projectRoot) })
+            : readablePath(path),
           branch: cachedIndex?.branch ?? undefined,
           changes,
           ahead,
           behind,
           hasPointer: hasPointerFor(path),
-          omitActiveName: isPrimaryRoot,
         };
       })
     : [];
@@ -328,64 +323,6 @@ export function WorkspaceSourceControl({
   for (const item of repoItems) {
     if (duplicates.has(item.label)) item.label = displayPath(item.path, cwd);
   }
-  const usePopoverPicker = repoItems.length > INLINE_REPOSITORY_LIMIT;
-  const activeIndex = repoItems.findIndex((item) => same(item.path, activeRepo));
-  const activeItem = activeIndex >= 0 ? repoItems[activeIndex] : undefined;
-
-  const renderSiblingPill = (item: RepositorySwitchItem) => (
-    <Button
-      key={item.path}
-      variant="ghost"
-      size="sm"
-      motion="none"
-      type="button"
-      tooltip={item.path}
-      data-repository-switch={item.path}
-      className="shrink-0 gap-1"
-      onClick={() => chooseRepo(item.path)}
-    >
-      <Text size="caption" tone="secondary" truncate className="max-w-24">
-        {item.label}
-      </Text>
-      {item.changes > 0 ? <CheckoutStatus changes={item.changes} /> : null}
-    </Button>
-  );
-
-  // Unified single-row header:
-  // - 1 repo: no extra switcher (just BranchPicker + sync + actions).
-  // - 2-3 repos: sibling pills inline beside the active repo's BranchPicker on one row.
-  // - 4+ repos: compact searchable RepositoryPickerTrigger beside BranchPicker + dirty-repo rail.
-  const headerBeforeBranch = !multiRepo ? undefined : usePopoverPicker ? (
-    <RepositoryPickerTrigger items={repoItems} selectedPath={activeRepo} onSelect={chooseRepo} />
-  ) : (
-    <>
-      {repoItems.slice(0, Math.max(0, activeIndex)).map(renderSiblingPill)}
-      {activeItem && !activeItem.omitActiveName ? (
-        <Tooltip label={activeItem.path} asChild>
-          <Text
-            as="span"
-            size="caption"
-            weight="medium"
-            tone="primary"
-            truncate
-            className="max-w-24 shrink-0"
-            data-repository-active={activeItem.path}
-          >
-            {activeItem.label}
-          </Text>
-        </Tooltip>
-      ) : null}
-    </>
-  );
-
-  const headerAfterBranch =
-    !multiRepo || usePopoverPicker
-      ? undefined
-      : repoItems.slice(activeIndex + 1).map(renderSiblingPill);
-
-  const belowHeader = usePopoverPicker ? (
-    <DirtyRepositoryRail items={repoItems} selectedPath={activeRepo} onSelect={chooseRepo} />
-  ) : undefined;
 
   return (
     <div
@@ -414,15 +351,15 @@ export function WorkspaceSourceControl({
           </Tooltip>
         </Text>
       ) : null}
+      {multiRepo ? (
+        <RepositoryList items={repoItems} selectedPath={activeRepo} onSelect={chooseRepo} />
+      ) : null}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <GitChangesPanel
           key={activeRepo}
           cwd={activeRepo}
           submodules={submodulesOf(activeRepo)}
           pointer={pointerOf(activeRepo)}
-          headerBeforeBranch={headerBeforeBranch}
-          headerAfterBranch={headerAfterBranch}
-          belowHeader={belowHeader}
           enabled={enabled}
           textHarness={textHarness}
           selectedPath={selects(activeRepo) ? selectedPath : undefined}

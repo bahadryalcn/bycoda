@@ -51,14 +51,14 @@ const liveRegion = (container: HTMLElement) =>
 it("keeps the elapsed counter visible but out of the live region", async () => {
   life.value = { ...life.value, phase: "checking", startedAt: START };
   const { container } = await render();
-  expect(liveRegion(container).textContent).toBe("Checking Host");
+  expect(liveRegion(container).textContent).toBe("Checking computer");
 
   await act(async () => void (await vi.advanceTimersByTimeAsync(3_000)));
 
   // The counter is still shown to sighted users...
   expect(container.textContent).toContain("3s elapsed");
   // ...but the live region only carries the phase, so it does not re-announce each second.
-  expect(liveRegion(container).textContent).toBe("Checking Host");
+  expect(liveRegion(container).textContent).toBe("Checking computer");
   expect(liveRegion(container).contains(container.querySelector(".tabular-nums"))).toBe(false);
 });
 
@@ -81,10 +81,10 @@ it("keeps the retry countdown visible but out of the live region", async () => {
 it("updates the live region when the phase really changes", async () => {
   life.value = { ...life.value, phase: "checking", startedAt: START };
   const { container, draw } = await render();
-  expect(liveRegion(container).textContent).toBe("Checking Host");
+  expect(liveRegion(container).textContent).toBe("Checking computer");
 
   life.value = { ...life.value, phase: "ready", startedAt: undefined };
   await draw();
 
-  expect(liveRegion(container).textContent).toBe("Host verified");
+  expect(liveRegion(container).textContent).toBe("Computer verified");
 });

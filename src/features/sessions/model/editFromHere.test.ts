@@ -87,8 +87,8 @@ it("keeps conversation-only editing available when the Host lacks file history",
   const remoteSession = { ...session, cwd: "remote://env/repo" };
   const preview = await planSessionFilesRevert(remoteSession, "message");
   expect(preview.files).toEqual([]);
-  expect(preview.unavailable).toMatch(/Update bycoda Host/);
-  await expect(revertSessionFiles(remoteSession, "message")).rejects.toThrow("Update bycoda Host");
+  expect(preview.unavailable).toMatch(/Update bycoda/);
+  await expect(revertSessionFiles(remoteSession, "message")).rejects.toThrow("Update bycoda");
   expect(remote).not.toHaveBeenCalled();
   expect(native).not.toHaveBeenCalled();
 });

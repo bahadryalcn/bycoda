@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useContext, useRef, useState } from "react";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
+import { ActionHost } from "../../../shared/ui/ActionHost";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Button } from "../../../shared/ui/Button";
@@ -11,6 +12,7 @@ import {
   Clock,
   GitPullRequest,
   Maximize2,
+  MessageSquare,
   Minus,
   X,
 } from "../../../shared/ui/icons";
@@ -23,10 +25,10 @@ import {
   useGithubPrChecks,
   type GithubPrCheck,
 } from "../../inbox/public/prChecks";
+import { CheckRepairForm } from "../../inbox/public/checkRepair";
+import { saveGitPanelSectionOpen, useGitPanelSectionsOpen } from "../model/panelSections";
+import { PullRequestSessionsContext, type PullRequestSession } from "./PullRequestSessionsContext";
 import { GitFeedback } from "./GitFeedback";
-
-// Session-wide disclosure memory, like the graph's.
-let pullRequestOpen = true;
 
 /** `owner/name` of a github.com pull request URL. */
 export function githubRepoOfPrUrl(url: string): string | null {
@@ -41,28 +43,27 @@ export function githubRepoOfPrUrl(url: string): string | null {
 }
 
 /**
- * The open pull request of the checked-out branch and its checks, above the graph.
- * Failing and running checks are listed one per row; passed ones fold into one row.
+ * The open pull request of the checked-out branch: its title, the checks that did not pass, one
+ * per row, and the sessions linked to it. Passed checks are only counted in the heading.
  */
 export function GitPullRequestSection({
   cwd,
   pr,
   onFocus,
-  popover = false,
 }: {
   cwd: string;
   pr: GitPr;
   /**
    * Opens the pull request in the app's panel, as the graph opens its full view. Without it the
-   * expand button, title and passed-checks rows open the pull request in the browser.
+   * expand button and title open the pull request in the browser.
    */
   onFocus?: () => void;
-  /** True when rendered inside the bottom dock's upward Popover (no outer top border, always open). */
-  popover?: boolean;
 }) {
   useLocale();
-  const [open, setOpen] = useState(pullRequestOpen);
-  const isOpen = popover || open;
+  const isOpen = useGitPanelSectionsOpen().pullRequest;
+  const shell = useContext(PullRequestSessionsContext);
+  const [fixing, setFixing] = useState<GithubPrCheck | null>(null);
+  const fixAnchor = useRef<HTMLButtonElement | null>(null);
   const repo = githubRepoOfPrUrl(pr.url);
   const view = useGithubPrChecks({
     provider: "github",
@@ -77,25 +78,21 @@ export function GitPullRequestSection({
   const counted = checks.length - counts.skipping;
   const listed = checks.filter((check) => check.state !== "pass" && check.state !== "skipping");
   const openPr = () => openPullRequestLink(cwd, pr.url);
+  const ref = repo ? { repo, number: pr.number } : null;
+  const sessions = ref && shell ? shell.linked(ref) : [];
+  const headOid = view.checks?.headOid;
+  const repair = ref && headOid ? shell?.repair : undefined;
   return (
     <div
-      {...(popover
-        ? { className: "flex min-h-0 flex-col" }
-        : surfaceAttributes({ frame: "pane", edge: "top" }, "shrink-0"))}
+      {...surfaceAttributes({ frame: "pane", edge: "top" }, "shrink-0")}
+      data-section="pullRequest"
       data-git-pull-request=""
     >
       <SectionLabel
         className="px-1.5"
-        collapsible={!popover}
+        collapsible
         expanded={isOpen}
-        onExpandedChange={
-          popover
-            ? undefined
-            : () => {
-                pullRequestOpen = !open;
-                setOpen(pullRequestOpen);
-              }
-        }
+        onExpandedChange={(next) => saveGitPanelSectionOpen("pullRequest", next)}
         actions={
           <>
             <PrStatus
@@ -121,7 +118,7 @@ export function GitPullRequestSection({
         {`${t("Pull request")} #${pr.number}`}
       </SectionLabel>
       {isOpen ? (
-        <div className="flex max-h-64 min-h-0 flex-col overflow-y-auto pb-1">
+        <div className="flex max-h-52 min-h-0 flex-col overflow-y-auto pb-1">
           <Button
             variant="item"
             type="button"
@@ -155,29 +152,46 @@ export function GitPullRequestSection({
             />
           ) : null}
           {listed.map((check) => (
-            <CheckRow key={`${check.workflow}:${check.name}`} cwd={cwd} check={check} />
+            <CheckRow
+              key={`${check.workflow}:${check.name}`}
+              cwd={cwd}
+              check={check}
+              fixing={fixing === check}
+              onFix={
+                repair && check.state === "fail"
+                  ? (anchor) => {
+                      fixAnchor.current = anchor;
+                      setFixing(check);
+                    }
+                  : undefined
+              }
+            />
           ))}
-          {counts.pass ? (
-            <Button
-              variant="item"
-              type="button"
-              onClick={onFocus ?? openPr}
-              className="mx-1 min-w-0 justify-start gap-2"
-            >
-              <span className="flex w-4 shrink-0 justify-center">
-                <Check className="icon-sm" tone="success" strokeWidth={1.5} />
-              </span>
-              <Text as="span" size="inherit" tone="secondary" truncate>
-                {t("{p0} checks passed", { p0: counts.pass })}
-              </Text>
-            </Button>
-          ) : null}
-          {!view.loading && !view.error && counted === 0 ? (
-            <Text size="caption" tone="muted" className="px-3 py-1">
-              {t("No checks reported")}
-            </Text>
-          ) : null}
+          {sessions.map((session) => (
+            <SessionRow
+              key={session.id}
+              session={session}
+              onOpen={() => shell?.onOpen(session.id)}
+            />
+          ))}
         </div>
+      ) : null}
+      {fixing && repair && ref && headOid ? (
+        <CheckRepairForm
+          anchor={fixAnchor}
+          checks={[fixing]}
+          headOid={headOid}
+          cwd={cwd}
+          repo={ref.repo}
+          repair={{
+            number: pr.number,
+            url: pr.url,
+            sessions: repair.sessions,
+            onStart: (request, sessionId) =>
+              repair.onStart({ ...ref, title: pr.title, url: pr.url }, request, sessionId),
+          }}
+          onClose={() => setFixing(null)}
+        />
       ) : null}
     </div>
   );
@@ -217,7 +231,51 @@ function PrStatus({
   );
 }
 
-function CheckRow({ cwd, check }: { cwd: string; check: GithubPrCheck }) {
+const SESSION_STATUS: Record<PullRequestSession["status"], () => string> = {
+  approval: () => t("Needs approval"),
+  working: () => t("Working"),
+  waiting: () => t("Waiting"),
+  done: () => t("Done"),
+};
+
+function SessionRow({ session, onOpen }: { session: PullRequestSession; onOpen: () => void }) {
+  return (
+    <Button
+      variant="item"
+      type="button"
+      onClick={onOpen}
+      className="mx-1 min-w-0 justify-start gap-2"
+      data-git-pr-session={session.id}
+    >
+      <span className="flex w-4 shrink-0 justify-center">
+        <MessageSquare className="icon-sm" tone="secondary" strokeWidth={1.5} />
+      </span>
+      <Text as="span" size="inherit" tone="neutral" truncate className="min-w-0 flex-1">
+        {session.title}
+      </Text>
+      <Text
+        as="span"
+        size="caption"
+        tone={session.status === "approval" ? "warning" : "muted"}
+        className="shrink-0"
+      >
+        {SESSION_STATUS[session.status]()}
+      </Text>
+    </Button>
+  );
+}
+
+function CheckRow({
+  cwd,
+  check,
+  fixing,
+  onFix,
+}: {
+  cwd: string;
+  check: GithubPrCheck;
+  fixing: boolean;
+  onFix?: (anchor: HTMLButtonElement) => void;
+}) {
   const duration = checkDuration(check.startedAt, check.completedAt);
   const mark =
     check.state === "fail" ? (
@@ -229,14 +287,14 @@ function CheckRow({ cwd, check }: { cwd: string; check: GithubPrCheck }) {
     ) : (
       <CircleAlert className="icon-sm shrink-0" tone="warning" strokeWidth={1.5} />
     );
-  return (
+  const row = (
     <Button
       variant="item"
       type="button"
       disabled={!check.url}
       disabledReason={t("No link available")}
       onClick={() => check.url && openPullRequestLink(cwd, check.url)}
-      className="mx-1 min-w-0 justify-start gap-2"
+      className={`min-w-0 justify-start gap-2 ${onFix ? "flex-1" : "mx-1"}`}
       data-git-pr-check={check.state}
     >
       <span className="flex w-4 shrink-0 justify-center">{mark}</span>
@@ -248,9 +306,27 @@ function CheckRow({ cwd, check }: { cwd: string; check: GithubPrCheck }) {
           {duration}
         </Text>
       ) : null}
-      {check.url ? (
+      {check.url && !onFix ? (
         <ChevronRight className="icon-sm shrink-0" tone="secondary" strokeWidth={1.5} />
       ) : null}
     </Button>
+  );
+  if (!onFix) return row;
+  return (
+    <ActionHost className="mx-1" padding={{ end: "xs" }} interactionOpen={fixing}>
+      {row}
+      <Button
+        variant="secondary"
+        size="xs"
+        motion="none"
+        type="button"
+        aria-expanded={fixing}
+        aria-haspopup="dialog"
+        className="shrink-0"
+        onClick={(event) => onFix(event.currentTarget)}
+      >
+        {t("Fix with AI")}
+      </Button>
+    </ActionHost>
   );
 }

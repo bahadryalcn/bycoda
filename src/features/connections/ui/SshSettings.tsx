@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { Sheet } from "../../../shared/ui/Sheet";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Badge } from "../../../shared/ui/Badge";
@@ -266,7 +267,7 @@ export function SshSettings({
                 </span>
                 {agent.identities.map((identity, index) => (
                   <p className="mbs-1 break-all" key={index}>
-                    {identity.keyType} · {identity.fingerprint}
+                    <MetaLine items={[identity.keyType, identity.fingerprint]} />
                   </p>
                 ))}
               </Text>

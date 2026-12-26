@@ -51,7 +51,7 @@ function render(
 it("shows a succeeded post as Sent with its account name", async () => {
   render([job({})]);
   await act(async () => undefined);
-  expect(element.textContent).toContain("Publishing · Studio");
+  expect(element.textContent).toContain("Publishing, Studio");
   expect(element.textContent).toContain("Sent");
 });
 
@@ -150,6 +150,6 @@ it("cancels a held post, and offers no Approve for a held draft reply", async ()
 it("names a job whose account was removed without a dangling separator", async () => {
   render([job({ accountId: "removed" })]);
   await act(async () => undefined);
-  expect(element.textContent).toContain("Publishing · Removed account");
-  expect(element.textContent).not.toContain("Publishing · Studio");
+  expect(element.textContent).toContain("Publishing, Removed account");
+  expect(element.textContent).not.toContain("Publishing, Studio");
 });

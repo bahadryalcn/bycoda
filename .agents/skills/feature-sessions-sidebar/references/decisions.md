@@ -183,3 +183,11 @@ Owner decision, 2026-12-08:
 > pinned en üstte olması gerekiyor ama klasörler üstte kalıyor
 
 In project session lists (`buildSessionList`), the Pinned group (pinned folders and pinned sessions) sits above unpinned custom folders, followed by ungrouped active sessions and the Settled shelf; due reminders still lead when present.
+
+## Status sections in All sessions
+
+Owner decision, 2026-12-26, from reviewed previews:
+
+> Collapsed Working and the others, except pinned, settled and idle, should keep one visible, so warnings, active work and errors stay in sight. (translated)
+
+By Status, every section is a card with an icon, a count and a trailing chevron. Collapsed sections keep their newest session as one line with "N more"; Pinned, Snoozed, Settled, Idle, Done and Draft collapse completely. Rows do not repeat the state their header names, nor a second time, the computer mark or earlier providers; the session details keep them. The sidebar's Activity summary is hidden while All sessions is open.

@@ -216,6 +216,7 @@ export interface ServerBindings {
   mobileTailnet: MobileLanAccess;
   desktopTls: ReturnType<typeof createMobileRuntime>["desktopTls"];
   lanDiscovery: ReturnType<typeof createMobileRuntime>["lanDiscovery"];
+  nearbyRequests: ReturnType<typeof createMobileRuntime>["nearbyRequests"];
   featureClaims: ReturnType<typeof createWorkspacesRuntime>["featureClaims"];
   projectsService: ReturnType<typeof createSessionServicesRuntime>["projectsService"];
   workspacePolicy: ReturnType<typeof createWorkspacesRuntime>["workspacePolicy"];

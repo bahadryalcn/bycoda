@@ -470,13 +470,13 @@ it("renders grouped rows with workflow, status, duration and an opener link", as
   const text = body.textContent ?? "";
   expect(text.indexOf("failed job")).toBeLessThan(text.indexOf("test job"));
   expect(text.indexOf("test job")).toBeLessThan(text.indexOf("skip job"));
-  expect(text).toContain("Build · Passed · 1m 05s");
+  expect(text).toContain("Build, Passed, 1m 05s");
   expect(text).toContain("Failed");
   expect(text).toContain("Skipped");
 
-  const failedRow = buttonByLabel("failed job · Failed");
+  const failedRow = buttonByLabel("failed job, Failed");
   expect(failedRow).toBeNull();
-  const linkedRow = buttonByLabel("test job · Passed, took 1m 05s, Build");
+  const linkedRow = buttonByLabel("test job, Passed, took 1m 05s, Build");
   expect(linkedRow).not.toBeNull();
   await act(async () => {
     linkedRow?.click();
@@ -737,8 +737,8 @@ describe("Checks in a GitHub pull request's Summary", () => {
       container.querySelector('button[role="tab"][aria-selected="true"]')?.textContent,
     ).toContain("Summary");
     expect(container.querySelector("[data-pr-summary-checks]")?.textContent).toContain("build");
-    expect(container.textContent).toContain("CI · Passed · 1m 00s");
-    const row = buttonByLabel("build · Passed, took 1m 00s, CI");
+    expect(container.textContent).toContain("CI, Passed, 1m 00s");
+    const row = buttonByLabel("build, Passed, took 1m 00s, CI");
     await act(async () => {
       row?.click();
     });

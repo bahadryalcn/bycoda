@@ -110,14 +110,12 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       .locator("[data-workspace-creation-status]")
       .getByText("Details", { exact: true })
       .click();
-    await expect(page.getByRole("dialog", { name: /^Details/ })).toContainText(
-      "Update bycoda Host",
-    );
+    await expect(page.getByRole("dialog", { name: /^Details/ })).toContainText("Update bycoda");
     expect((await expectNoAdmission(page)).submissions).toEqual([]);
     // The disabled Send control keeps its name and carries the reason as its description.
     const send = page.getByRole("button", { name: "Send", exact: true });
     await expect(send).toBeDisabled();
-    await expect(send).toHaveAccessibleDescription(/Update bycoda Host/);
+    await expect(send).toHaveAccessibleDescription(/Update bycoda/);
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
       /Keep the owner's draft/,
     );
@@ -126,9 +124,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       .locator("[data-workspace-creation-status]")
       .getByText("Details", { exact: true })
       .click();
-    await expect(page.getByRole("dialog", { name: /^Details/ })).toContainText(
-      "Update bycoda Host",
-    );
+    await expect(page.getByRole("dialog", { name: /^Details/ })).toContainText("Update bycoda");
     await page.screenshot({
       path: `temp/verification/d1/creation-update-${theme}-${width}.png`,
       fullPage: true,

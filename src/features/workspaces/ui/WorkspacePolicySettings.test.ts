@@ -119,7 +119,7 @@ it("keeps an unsaved policy draft through refresh and asks before adopting a new
   expect(container.textContent).toContain("The saved policy changed while you were editing");
   expect(button("Save")!.disabled).toBe(true);
 
-  await act(async () => button("Reload Host policy")!.click());
+  await act(async () => button("Reload bycoda policy")!.click());
   expect(pinBox().getAttribute("aria-checked")).toBe("false");
   expect(container.textContent).not.toContain("The saved policy changed while you were editing");
 });
@@ -128,7 +128,7 @@ it("adopts a newer Host policy silently when there is nothing unsaved", async ()
   await mount();
   hostPolicy = policyAt(2, "worktree", ["host", "project"]);
   await act(async () => button("Refresh workspace status")!.click());
-  expect(container.textContent).toContain("Reset to Host defaults");
+  expect(container.textContent).toContain("Reset to bycoda defaults");
   expect(container.textContent).not.toContain("The saved policy changed while you were editing");
 });
 
@@ -185,7 +185,11 @@ it("keeps exact branch identity distinct when a managed workspace has no session
       }),
     ),
   );
-  const rows = [...container.querySelectorAll<HTMLElement>('[role="listitem"]')];
+  const rows = [
+    ...container.querySelectorAll<HTMLElement>(
+      '[role="list"][aria-label="Worktrees"] > [role="listitem"]',
+    ),
+  ];
   expect(rows[0].textContent).toContain("Provider settings parity");
   expect(rows[1].textContent).toContain("bycoda/s/branch-b");
   const details = rows[0].querySelector("dl")!;
@@ -236,7 +240,10 @@ it("narrows the roster to Needs attention and keeps the text search", async () =
     } as ManagedWorkspace,
   ];
   await mount();
-  const rows = () => container.querySelectorAll<HTMLElement>('[role="listitem"]');
+  const rows = () =>
+    container.querySelectorAll<HTMLElement>(
+      '[role="list"][aria-label="Worktrees"] > [role="listitem"]',
+    );
   expect(rows()).toHaveLength(2);
   await chooseSelect(selectTrigger(container, "Filter worktrees"), "Needs attention");
   expect(rows()).toHaveLength(1);
@@ -269,7 +276,9 @@ it("leaves workspaces whose directory is already removed out of the roster", asy
     } as ManagedWorkspace,
   ];
   await mount();
-  const rows = container.querySelectorAll<HTMLElement>('[role="listitem"]');
+  const rows = container.querySelectorAll<HTMLElement>(
+    '[role="list"][aria-label="Worktrees"] > [role="listitem"]',
+  );
   expect(rows).toHaveLength(1);
   expect(rows[0].textContent).toContain("bycoda/s/branch-b");
   expect(container.textContent).not.toContain("Showing");
@@ -278,7 +287,7 @@ it("leaves workspaces whose directory is already removed out of the roster", asy
 it("does not let Reset to Host defaults throw away unsaved edits", async () => {
   hostPolicy = policyAt(1, "current", ["host", "project"]);
   await mount();
-  const reset = () => button("Reset to Host defaults")!;
+  const reset = () => button("Reset to bycoda defaults")!;
   const blocked = () => reset().disabled || reset().getAttribute("aria-disabled") === "true";
   expect(blocked()).toBe(false);
   await act(async () => pinBox().click());
@@ -292,7 +301,7 @@ it("asks before a reset removes the project's policy", async () => {
     vi
       .mocked(workspaceRequest)
       .mock.calls.filter(([method]) => method === "projects.workspacePolicy.update");
-  await act(async () => button("Reset to Host defaults")!.click());
+  await act(async () => button("Reset to bycoda defaults")!.click());
   const answer = (label: string) =>
     [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
       (item) => item.textContent === label,

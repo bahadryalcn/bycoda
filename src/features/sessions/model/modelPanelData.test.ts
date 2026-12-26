@@ -202,7 +202,7 @@ describe("accountUsageSummary", () => {
 describe("selectionLimitIssues", () => {
   const limitReason = (harness: string, accountId?: string) =>
     harness === "codex" && (!accountId || accountId === "default")
-      ? "Limit reached · resets in 3h"
+      ? "Limit reached. Resets in 3h."
       : undefined;
 
   it("blocks sending when main model or advisor is exhausted, and warns only for subagents", () => {

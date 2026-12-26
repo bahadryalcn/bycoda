@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { ActionHost, actionContentAttributes } from "../../../shared/ui/ActionHost";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Timestamp } from "../../../shared/ui/Timestamp";
@@ -83,9 +84,7 @@ export function WorkspaceManagedRow({
       : cleanupDueAt <= wallClockNow()
         ? t("Cleanup pending")
         : t("Cleanup {p0}", { p0: formatRelativeTime(cleanupDueAt) });
-  const caption = [projectName(workspace.path), title !== branch ? branch : undefined, cleanup]
-    .filter(Boolean)
-    .join(" · ");
+  const caption = [projectName(workspace.path), title !== branch ? branch : undefined, cleanup];
   return (
     <ActionHost
       role="listitem"
@@ -160,17 +159,7 @@ export function WorkspaceManagedRow({
                   <Pin role="img" aria-label={t("Pinned")} className="icon-xs" />
                 )}
               </span>
-              <Tooltip label={caption} when="overflow">
-                <Text
-                  size="caption"
-                  tone="muted"
-                  leading="inherit"
-                  truncate
-                  className={`${styles.caption} font-mono`}
-                >
-                  {caption}
-                </Text>
-              </Tooltip>
+              <MetaLine items={caption} />
               {pinError && (
                 <InlineError className="break-words" details={pinError}>
                   {t("Could not change the pin")}
@@ -255,7 +244,7 @@ export function WorkspaceManagedRow({
               {workspace.id}
             </DescriptionItem>
             <DescriptionItem term={t("Owner")} monospace>
-              {ownerLabel} · {workspace.owner.id}
+              {ownerLabel} {workspace.owner.id}
             </DescriptionItem>
           </DescriptionList>
         </div>

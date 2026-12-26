@@ -51,7 +51,7 @@ export function questionFormPresentation({
     : t("Sending answer…");
   const status =
     prompt.delivery === "queued"
-      ? t("Answer saved · waiting to continue")
+      ? t("Answer saved. Waiting to continue.")
       : uncertain
         ? prompt.error
           ? t(prompt.error)

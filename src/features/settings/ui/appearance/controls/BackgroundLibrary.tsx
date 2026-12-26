@@ -54,7 +54,7 @@ function LibraryCard({
   const kind = chatBackgroundKind(image.path);
   const kindLabel = backgroundKindLabel(image.path);
   const name = naming.design?.name;
-  const label = name ? `${name} · ${kindLabel}` : kindLabel;
+  const label = name ? `${name}, ${kindLabel}` : kindLabel;
   const KindIcon = kind === "html" ? AppWindow : Play;
   const blocked = t("Wait for the current operation to finish");
   return (
@@ -102,7 +102,7 @@ function LibraryCard({
               iconOnly
               size="sm"
               variant="ghost"
-              label={`${t("More actions")} · ${label}`}
+              label={`${t("More actions")}, ${label}`}
               disabled={disabled || naming.preparing}
               disabledReason={blocked}
               loading={naming.preparing}

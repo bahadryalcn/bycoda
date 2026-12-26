@@ -71,7 +71,7 @@ export function Signatures({
             description={truncateGraphemes(signature.text.replace(/\s+/g, " "), PREVIEW_LENGTH)}
             scope={[scopeName(signature), signature.autoAdd ? t("Added automatically") : ""]
               .filter(Boolean)
-              .join(" · ")}
+              .join(", ")}
           >
             <RecordActions
               name={signature.name}

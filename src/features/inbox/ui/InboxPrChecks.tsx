@@ -44,7 +44,7 @@ import {
   ExternalLink,
   Minus,
   RefreshCw,
-  Sparkles,
+  WandSparkles,
   type IconComponent,
 } from "../../../shared/ui/icons";
 import type { GithubPrChecksView } from "../hooks/useGithubPrChecks";
@@ -278,7 +278,7 @@ function PrCheckRow({
   const workflow = check.workflow.trim();
   const meta = [workflow, status, check.allowFailure ? t("Failure allowed") : null, duration]
     .filter((part) => part)
-    .join(" · ");
+    .join(", ");
   const failedStep = details?.steps
     .filter((step) => step.state === "fail")
     .map((step) => step.name)
@@ -289,7 +289,7 @@ function PrCheckRow({
     .find((line) => line.trim());
   const subtitle =
     failureMessage || (failedStep ? t("Failed at {p0}", { p0: failedStep }) : status);
-  const title = `${check.name} · ${status}${duration ? `, ${t("took {p0}", { p0: duration })}` : ""}${workflow ? `, ${workflow}` : ""}`;
+  const title = `${check.name}, ${status}${duration ? `, ${t("took {p0}", { p0: duration })}` : ""}${workflow ? `, ${workflow}` : ""}`;
   // Only a clipped name needs a hint; status, duration and the failed step are already on the row.
   const rowHint = useTooltip({
     label: [check.name, workflow].filter(Boolean).join("\n"),
@@ -393,7 +393,7 @@ function PrCheckRow({
       data-no-drag=""
       className="shrink-0"
     >
-      <Sparkles className="icon-sm" strokeWidth={1.5} />
+      <WandSparkles className="icon-sm" strokeWidth={1.5} />
     </Button>
   ) : fixColumn ? (
     <span className="size-7 shrink-0" aria-hidden="true" />
@@ -858,7 +858,7 @@ export function InboxPrChecks({
               aria-expanded={Boolean(selection && selection.anchor === allFixRef.current)}
               className="shrink-0"
             >
-              <Sparkles className="icon-sm" strokeWidth={1.5} />
+              <WandSparkles className="icon-sm" strokeWidth={1.5} />
               {failedRows.length === 1 ? t("Fix with AI") : t("Fix all failed")}
               {failedRows.length > 1 ? (
                 <Badge variant="count" size="xs" aria-hidden="true">

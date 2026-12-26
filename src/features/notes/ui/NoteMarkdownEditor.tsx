@@ -5,6 +5,8 @@ import {
 } from "../../../shared/ui/FloatingButtonGroup";
 import { indentWithTab, redo } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+import { tags } from "@lezer/highlight";
 import { openSearchPanel } from "@codemirror/search";
 import {
   Annotation,
@@ -21,7 +23,7 @@ import {
   placeholder as editorPlaceholder,
 } from "@codemirror/view";
 import { minimalSetup } from "codemirror";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { MOD } from "../../../platform/tauri/platform";
 import { useKeybindingShortcut } from "../../settings/public/useKeybindingShortcut";
 import { useColorScheme } from "../../../shared/hooks/useColorScheme";
@@ -94,7 +96,7 @@ function documentText(doc: Text): string {
 }
 
 // The owning pane scrolls, so the editor grows with its text.
-const noteEditorTheme = (minHeight: number, prose: boolean) =>
+const noteEditorTheme = (minHeight: number) =>
   EditorView.theme({
     "&.cm-editor": {
       height: "auto",
@@ -102,7 +104,6 @@ const noteEditorTheme = (minHeight: number, prose: boolean) =>
     "&.cm-editor .cm-scroller": {
       overflow: "visible",
       lineHeight: "var(--ui-leading-body)",
-      ...(prose ? { fontFamily: "var(--font-sans)", fontSize: "var(--ui-font-body)" } : {}),
     },
     "&.cm-editor .cm-content": {
       minHeight: `${minHeight}px`,
@@ -115,6 +116,19 @@ const noteEditorTheme = (minHeight: number, prose: boolean) =>
     },
   });
 
+// The global editor font targets the content directly, so scroller inheritance alone cannot override it.
+const proseFont = { fontFamily: "var(--font-sans)", fontSize: "var(--ui-font-body)" };
+const proseTheme = [
+  syntaxHighlighting(
+    HighlightStyle.define([{ tag: tags.monospace, fontFamily: "var(--font-mono)" }]),
+  ),
+  EditorView.theme({
+    "&.cm-editor .cm-scroller": proseFont,
+    "&.cm-editor .cm-content": proseFont,
+    "&.cm-editor .cm-placeholder": proseFont,
+  }),
+];
+
 export function NoteMarkdownEditor({
   value,
   onChange,
@@ -124,6 +138,7 @@ export function NoteMarkdownEditor({
   autoFocus = false,
   minHeight = 448,
   showLineNumbers = true,
+  prose = false,
   onFocus,
   label,
   placeholder,
@@ -142,6 +157,8 @@ export function NoteMarkdownEditor({
   autoFocus?: boolean;
   minHeight?: number;
   showLineNumbers?: boolean;
+  /** Body typography for comments. Source editors keep the code font, even without gutters. */
+  prose?: boolean;
   onFocus?: () => void;
   label?: string;
   placeholder?: string;
@@ -163,6 +180,10 @@ export function NoteMarkdownEditor({
   const readOnlyConfig = useRef(new Compartment());
   const localeConfig = useRef(new Compartment());
   const presentationConfig = useRef(new Compartment());
+  const presentationExtension = useMemo(() => {
+    const decorations = presentation ?? noPresentation;
+    return prose ? [proseTheme, decorations] : decorations;
+  }, [prose, presentation]);
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
   const initial = useRef({
@@ -170,6 +191,7 @@ export function NoteMarkdownEditor({
     autoFocus,
     minHeight,
     showLineNumbers,
+    presentationExtension,
     placeholderText,
     editorLabel,
   });
@@ -209,7 +231,7 @@ export function NoteMarkdownEditor({
         ...(initial.current.showLineNumbers ? [lineNumbers()] : []),
         EditorView.lineWrapping,
         markdown(),
-        presentationConfig.current.of(noPresentation),
+        presentationConfig.current.of(initial.current.presentationExtension),
         localeConfig.current.of([
           editorPlaceholder(initial.current.placeholderText),
           EditorView.contentAttributes.of({
@@ -218,7 +240,7 @@ export function NoteMarkdownEditor({
           }),
         ]),
         schemeConfig.current.of(schemeExtensions(initial.current.scheme)),
-        noteEditorTheme(initial.current.minHeight, !initial.current.showLineNumbers),
+        noteEditorTheme(initial.current.minHeight),
         editorSearch,
         // Keep a match clear of the find panel pinned to the top of the page.
         EditorView.scrollMargins.of((view) => ({
@@ -391,13 +413,12 @@ export function NoteMarkdownEditor({
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
-    const extension = presentation ?? noPresentation;
-    if (presentationConfig.current.get(view.state) === extension) return;
+    if (presentationConfig.current.get(view.state) === presentationExtension) return;
     const apply = () =>
-      view.dispatch({ effects: presentationConfig.current.reconfigure(extension) });
+      view.dispatch({ effects: presentationConfig.current.reconfigure(presentationExtension) });
     if (inputRef.current) inputRef.current.external(apply);
     else apply();
-  }, [presentation, viewRef, inputObserver]);
+  }, [presentationExtension, viewRef, inputObserver]);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Synchronizes save ownership with the mounted editor without losing selection or undo history.
   useLayoutEffect(() => {
@@ -634,7 +655,7 @@ export function NoteMarkdownToolbar({
             id: "image",
             label: t("Insert image"),
             icon: <ImagePlus className="icon-sm" />,
-            tooltip: t("Insert image · or paste ({p0}V) / drop one", { p0: MOD }),
+            tooltip: t("Insert an image, paste ({p0}V) or drop one", { p0: MOD }),
             loading: imageBusy,
             onSelect: onInsertImage,
           },

@@ -111,7 +111,7 @@ export function taskStatusLine(task: HostTask): TaskStatusLine {
     return line(
       "stalled",
       "warning",
-      t("Running · no recent output"),
+      t("Running, no recent output"),
       t("No output observed for at least 15 minutes. The task is still running."),
     );
   switch (task.status) {
@@ -138,7 +138,7 @@ export function taskStatusLine(task: HostTask): TaskStatusLine {
         "verifying",
         "accent",
         (task.repairAttempts ?? 0) > 0
-          ? t("Verifying · correction {p0}", { p0: task.repairAttempts })
+          ? t("Verifying, correction {p0}", { p0: task.repairAttempts })
           : t("Verifying"),
       );
     case "review":
@@ -157,8 +157,8 @@ export function taskStatusLine(task: HostTask): TaskStatusLine {
           task.completedWithFindings ? "warning" : "success",
           notices > 0
             ? notices === 1
-              ? t("Completed · {p0} note", { p0: notices })
-              : t("Completed · {p0} notes", { p0: notices })
+              ? t("Completed, {p0} note", { p0: notices })
+              : t("Completed, {p0} notes", { p0: notices })
             : t("Completed with open findings"),
           undefined,
           notices,

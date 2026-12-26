@@ -150,14 +150,14 @@ function Fixture() {
           return {
             title: "W21: On-host backup target",
             project: "G:/Projects/example-project",
-            origin: "Local Host",
+            origin: "Local bycoda",
             status: "Running",
             agentRole: "Subagent",
           };
         return {
           title: "Current renamed title — investigation and recovery",
           project: "G:/Projects/example-project",
-          origin: reference.locator.kind === "host" ? "Local Host" : "Local Native profile",
+          origin: reference.locator.kind === "host" ? "Local bycoda" : "Local Native profile",
           status: "idle",
           archived: reference.locator.kind === "native",
         };

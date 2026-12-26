@@ -4,7 +4,7 @@ import { isImeComposition } from "../../../../shared/lib/keyboard";
 import { Button } from "../../../../shared/ui/Button";
 import { InlineError } from "../../../../shared/ui/InlineError";
 import { TextField } from "../../../../shared/ui/TextField";
-import { Sparkles } from "../../../../shared/ui/icons";
+import { WandSparkles } from "../../../../shared/ui/icons";
 import {
   assistantBuilderFailureDetail,
   requestAssistantAvatar,
@@ -81,7 +81,7 @@ export function AvatarGenerator({
           variant="primary"
           tone="accent"
           size="sm"
-          startIcon={<Sparkles />}
+          startIcon={<WandSparkles />}
           loading={busy}
           loadingLabel={t("Drawing…")}
           disabled={!trimmed}

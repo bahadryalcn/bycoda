@@ -1155,8 +1155,8 @@ function currentCallTitle(call: Block, t: Translate): string {
 }
 
 /**
- * What a run of work adds up to, one clause per kind: "Read 3 files · Edited 2
- * files · Ran a command". A live run is folded, so its line names the call in
+ * What a run of work adds up to, one clause per kind: "Read 3 files, Edited 2
+ * files, Ran a command". A live run is folded, so its line names the call in
  * flight instead ("Running git status") and settles to the totals.
  * Interjections the turn absorbed ride along as a trailing "N notes" clause; a
  * group holding nothing but notes is just that clause.
@@ -1189,7 +1189,7 @@ function summarizeWork(steps: Block[], live: boolean, t: Translate): string {
   return [
     ...tally.order.map((kind) => workSummary(kind, tally, false, t)),
     ...(notes ? [notes] : []),
-  ].join(" · ");
+  ].join(", ");
 }
 
 /** The icon a run of work answers to: whatever it did most of. */

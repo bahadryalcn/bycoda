@@ -108,6 +108,31 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
 });
+it("keeps machine exceptions behind Details and retries discovery in place", async () => {
+  const reason = "Cannot read properties of undefined (reading 'machines')";
+  vi.mocked(listHostToolMachines).mockRejectedValueOnce(new Error(reason));
+  await toolAct(() =>
+    root.render(
+      createElement(SessionHostTools, { cwd: "/tools", sessionId: "session", title: "Tools" }),
+    ),
+  );
+  expect(container.textContent).toContain("Could not load computers.");
+  expect(container.textContent).not.toContain(reason);
+  const details = container.querySelector<HTMLButtonElement>(
+    'button[aria-label^="Details: Could not load computers."]',
+  )!;
+  await toolAct(() => details.click());
+  expect(document.body.textContent).toContain(reason);
+  await toolAct(() => details.click());
+  await toolAct(() =>
+    [...container.querySelectorAll("button")]
+      .find((button) => button.textContent === "Retry")!
+      .click(),
+  );
+  expect(listHostToolMachines).toHaveBeenCalledTimes(2);
+  expect(container.textContent).not.toContain("Could not load computers.");
+});
+
 it("keeps common chrome compact and selects another tool without starting resource sampling", async () => {
   await toolAct(async () =>
     root.render(
@@ -166,7 +191,13 @@ it("shares one named chooser and header row across all five panels", async () =>
       }),
     ),
   );
-  for (const name of ["Devices", "Host browser", "Development servers", "Logs", "Resource usage"]) {
+  for (const name of [
+    "Devices",
+    "bycoda browser",
+    "Development servers",
+    "Logs",
+    "Resource usage",
+  ]) {
     await chooseTool(name);
     const header = container.querySelector(".host-tools-topbar")!;
     expect(container.querySelectorAll(".host-tools-topbar")).toHaveLength(1);
@@ -211,7 +242,7 @@ it("retains visited tools and moves between visible tool tabs with the keyboard"
     toolChooser().focus();
     toolChooser().dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "ArrowRight" }));
   });
-  expect(toolChooser().getAttribute("aria-label")).toBe("Host browser");
+  expect(toolChooser().getAttribute("aria-label")).toBe("bycoda browser");
   expect(document.activeElement).toBe(toolChooser());
   expect(container.querySelectorAll('[role="tabpanel"]')).toHaveLength(1);
   expect(hostFeatureRequest).toHaveBeenCalledWith(
@@ -285,7 +316,7 @@ it("keeps every tool on the remote project and uses the host conversation identi
     ),
   );
   await chooseTool("Devices");
-  await chooseTool("Host browser");
+  await chooseTool("bycoda browser");
   await chooseTool("Resource usage");
   await toolAct(async () =>
     [...container.querySelectorAll("button")]
@@ -383,7 +414,7 @@ const chooseMachine = async (value: string) => {
     [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')]
       .find((option) =>
         value === "project"
-          ? option.textContent?.includes("Project host")
+          ? option.textContent?.includes("Project computer")
           : option.textContent === label,
       )!
       .click(),
@@ -408,7 +439,7 @@ it.each(["project", "local", "machine:local"])(
     );
     await openMachineOptions();
     const options = [
-      ...document.querySelectorAll('[role="listbox"][aria-label="Tool machine"] [role="option"]'),
+      ...document.querySelectorAll('[role="listbox"][aria-label="Tool computer"] [role="option"]'),
     ];
     const localOptions = options.filter((option) => option.textContent?.includes("This computer"));
     expect(localOptions).toHaveLength(1);
@@ -432,7 +463,7 @@ it("shows one selected computer when a remote project resolves to this desktop's
   );
   await openMachineOptions();
   const options = [
-    ...document.querySelectorAll('[role="listbox"][aria-label="Tool machine"] [role="option"]'),
+    ...document.querySelectorAll('[role="listbox"][aria-label="Tool computer"] [role="option"]'),
   ];
   expect(options).toHaveLength(3);
   expect(
@@ -468,7 +499,7 @@ it("switches Devices from a local project to the paired Mac from Setup and acces
   await toolAct(() =>
     setup()
       .querySelector<HTMLButtonElement>(
-        'button[aria-haspopup="dialog"][aria-label*="Tool machine"]',
+        'button[aria-haspopup="dialog"][aria-label*="Tool computer"]',
       )!
       .click(),
   );
@@ -505,10 +536,10 @@ it("keeps a restored explicit project machine selected on the single owner row",
   );
   await openMachineOptions();
   const ownerOptions = [
-    ...document.querySelectorAll('[role="listbox"][aria-label="Tool machine"] [role="option"]'),
+    ...document.querySelectorAll('[role="listbox"][aria-label="Tool computer"] [role="option"]'),
   ].filter((option) => option.textContent?.includes("MacBook"));
   expect(ownerOptions).toHaveLength(1);
-  expect(ownerOptions[0]?.textContent).toContain("Project host");
+  expect(ownerOptions[0]?.textContent).toContain("Project computer");
   expect(ownerOptions[0]?.getAttribute("aria-selected")).toBe("true");
   expect(hostToolRequest).toHaveBeenCalledWith(
     cwd,
@@ -534,16 +565,16 @@ it("offers local and saved machines only for host tools while keeping conversati
   await clickToolTab("Devices");
   await openMachineOptions();
   const ownerOptions = [
-    ...document.querySelectorAll('[role="listbox"][aria-label="Tool machine"] [role="option"]'),
+    ...document.querySelectorAll('[role="listbox"][aria-label="Tool computer"] [role="option"]'),
   ].filter((option) => option.textContent?.includes("MacBook"));
   expect(ownerOptions).toHaveLength(1);
-  expect(ownerOptions[0]?.textContent).toContain("Project host");
+  expect(ownerOptions[0]?.textContent).toContain("Project computer");
   expect(ownerOptions[0]?.getAttribute("aria-selected")).toBe("true");
   expect(
-    document.querySelector('[role="listbox"][aria-label="Tool machine"]')?.textContent,
+    document.querySelector('[role="listbox"][aria-label="Tool computer"]')?.textContent,
   ).toContain("This computer");
   expect(
-    document.querySelector('[role="listbox"][aria-label="Tool machine"]')?.textContent,
+    document.querySelector('[role="listbox"][aria-label="Tool computer"]')?.textContent,
   ).toContain("Linux server");
   await chooseMachine("local");
   expect(hostToolRequest).toHaveBeenCalledWith(
@@ -576,7 +607,7 @@ it("offers local and saved machines only for host tools while keeping conversati
     "This computer",
   );
   expect(document.querySelector(".device-panel-setup-summary")?.textContent).toContain(
-    "Device host stopped",
+    "Device service stopped",
   );
   await clickToolTab("Resource usage");
   await toolAct(async () =>
@@ -592,7 +623,7 @@ it("offers local and saved machines only for host tools while keeping conversati
     { kind: "local" },
   );
   await chooseMachine("machine:linux");
-  await clickToolTab("Host browser");
+  await clickToolTab("bycoda browser");
   // The browser panel loads on first open and asks for status from its effect; a slow runner
   // reaches this line before that request.
   await vi.waitFor(
@@ -641,13 +672,13 @@ it("clears machine selection on a conversation switch and retains a removed expl
   await openMachineOptions();
   await toolAct(async () =>
     [...document.querySelectorAll<HTMLButtonElement>("button")]
-      .find((button) => button.textContent === "Refresh machines")!
+      .find((button) => button.textContent === "Refresh computers")!
       .click(),
   );
   expect(machineTrigger().getAttribute("aria-label")).toContain(
-    "Selected machine unavailable · linux",
+    "Selected computer unavailable, linux",
   );
-  expect(container.textContent).toContain("Selected machine unavailable");
+  expect(container.textContent).toContain("Selected computer unavailable");
   await render("second");
   await clickToolTab("Devices");
   expect(machineTrigger().getAttribute("aria-label")).toContain("macbook");
@@ -825,7 +856,7 @@ it("follows Settings: Use devices removes the Devices tab and removed sources le
       ),
     );
     expect(toolTabs().map((tab) => tab.getAttribute("aria-label"))).not.toContain("Devices");
-    expect(toolChooser().textContent).toContain("Host browser");
+    expect(toolChooser().textContent).toContain("bycoda browser");
     expect(
       [...vi.mocked(hostFeatureRequest).mock.calls, ...vi.mocked(hostToolRequest).mock.calls].some(
         (call) => String(call[2]).startsWith("devices."),
@@ -835,7 +866,7 @@ it("follows Settings: Use devices removes the Devices tab and removed sources le
     await toolAct(() => toolPreferences.devicesEnabled.save(true));
     await clickToolTab("Devices");
     await openMachineOptions();
-    const options = document.querySelector('[role="listbox"][aria-label="Tool machine"]');
+    const options = document.querySelector('[role="listbox"][aria-label="Tool computer"]');
     expect(options?.textContent).toContain("Linux server");
     expect(options?.textContent).not.toContain("MacBook");
   } finally {
@@ -851,9 +882,9 @@ const sshSource = {
   platforms: { ios: true, android: false },
 };
 const machineOptionTexts = () =>
-  [...document.querySelectorAll('[role="listbox"][aria-label="Tool machine"] [role="option"]')].map(
-    (option) => option.textContent,
-  );
+  [
+    ...document.querySelectorAll('[role="listbox"][aria-label="Tool computer"] [role="option"]'),
+  ].map((option) => option.textContent);
 
 it("offers saved SSH device sources in the Devices machine selector with their badge", async () => {
   vi.mocked(supplySshDeviceSources).mockResolvedValue({

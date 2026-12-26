@@ -29,6 +29,8 @@ let stopping = false;
 let exitCode = 1;
 let escalation;
 let finished = false;
+let exited = false;
+const RETIRE_DEADLINE_MS = 10_000;
 function finish() {
   if (finished) return;
   finished = true;
@@ -54,6 +56,13 @@ function stopTree() {
     );
     killer.on("error", () => child.kill());
     killer.on("close", finish);
+    // Nobody outside kills this guard. A stuck taskkill, or output its Host stopped reading,
+    // must not keep it alive. A provider that ended by itself still gets its last bytes out.
+    if (!exited)
+      setTimeout(() => {
+        child.kill();
+        process.exit(exitCode);
+      }, RETIRE_DEADLINE_MS);
   } else {
     // The provider leads its own process group, so the guard survives long
     // enough to escalate if one of its descendants ignores SIGTERM.
@@ -75,6 +84,14 @@ function stopTree() {
 }
 parent.on("end", stopTree);
 parent.on("error", stopTree);
+if (process.platform === "win32") {
+  // A disappearing worker can break any pipe before the watchdog read sees EOF.
+  // Never let an unhandled pipe error kill the guard before it retires the tree.
+  process.stdin.on("error", stopTree);
+  process.stdout.on("error", stopTree);
+  process.stderr.on("error", stopTree);
+  process.on("disconnect", stopTree);
+}
 process.on("SIGTERM", stopTree);
 process.on("SIGINT", stopTree);
 child.on("error", (error) => {
@@ -82,6 +99,7 @@ child.on("error", (error) => {
   stopTree();
 });
 child.on("close", (code) => {
+  exited = true;
   exitCode = code ?? 1;
   // The Host closes its watchdog after this notification. On Windows the
   // pending fd-3 filesystem read otherwise keeps the guard waiting for EOF.

@@ -3,7 +3,7 @@ import { useT } from "../i18n";
 import { effortHeat, effortStepAt } from "../model/effortHeat";
 import { isEffortMode } from "../model/host-contracts/delegation";
 import { effortDescription } from "./effortDescription";
-import { Brain, CodeBlock, GitBranch, InfinityLoop, Sparkles } from "./icons";
+import { Brain, CodeBlock, GitBranch, InfinityLoop } from "./icons";
 import { RadioGroup } from "./RadioGroup";
 import { Switch } from "./Switch";
 import { Text } from "./Text";
@@ -27,7 +27,7 @@ export interface EffortScaleAutomatic {
 /** Pointer travel, in CSS pixels, that turns a press into a drag. */
 const DRAG_START = 4;
 
-const MODE_ICONS: Record<string, typeof Sparkles> = {
+const MODE_ICONS: Record<string, typeof Brain> = {
   ultra: GitBranch,
   persistent: InfinityLoop,
   ultracode: CodeBlock,
@@ -108,7 +108,7 @@ export function EffortScale({
   const about = (level: string) =>
     [effortDescription(t, level), level === defaultValue ? t("Default") : undefined]
       .filter(Boolean)
-      .join(" · ");
+      .join(", ");
 
   const placeOf = (clientX: number) => {
     const node = track.current;
@@ -253,7 +253,7 @@ export function EffortScale({
           options={ordered.map((option, index) => {
             const special = index >= levels.length;
             const text = about(option.value);
-            const Icon = MODE_ICONS[option.value.toLowerCase()] ?? Sparkles;
+            const Icon = MODE_ICONS[option.value.toLowerCase()] ?? Brain;
             return {
               value: option.value,
               ariaLabel: option.label,

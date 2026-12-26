@@ -18,15 +18,16 @@ async function setup(funnelPort = 8443) {
     return { stop: vi.fn(async () => emit({ type: "exit" })) };
   });
   const funnel = vi.fn(async (_program: string) => funnelPort);
-  const service = new ExternalTunnels(directory, "host-a", () => "http://127.0.0.1:3776", {
+  const dependencies = {
     credentials: { get: vi.fn(async () => undefined), set: vi.fn(), delete: vi.fn() },
     executable: vi.fn(async () => "/test/provider"),
     probe: vi.fn(async () => true),
     install: vi.fn(async () => "/x"),
     funnelPort: funnel,
     launch,
-  });
-  return { service, directory, launch, callbacks, funnel };
+  };
+  const service = new ExternalTunnels(directory, "host-a", origin, dependencies);
+  return { service, dependencies, directory, launch, callbacks, funnel };
 }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 const origin = () => "http://127.0.0.1:3776";
@@ -114,6 +115,41 @@ describe("Tailscale Funnel tunnel", () => {
       issue: "connection-failed",
     });
     expect(full.launch).not.toHaveBeenCalled();
+  });
+
+  it("reopens a kept address after a Host restart, and stops coming back once stopped", async () => {
+    const s = await setup(443);
+    const boot = () => {
+      const service = new ExternalTunnels(s.directory, "host-a", origin, s.dependencies);
+      return service.boot().then(() => service);
+    };
+    const input = { provider: "tailscale", target: "host" } as const;
+    await s.service.start(input);
+    s.callbacks[0]({ type: "ready", publicUrl: "https://bab.tail.ts.net" });
+    await settle();
+    // Asked for once it works: the running tunnel is joined, not started twice.
+    await s.service.start({ ...input, automatic: true });
+    expect(s.launch).toHaveBeenCalledOnce();
+    // A computer reaches the Host here even while phones may not.
+    expect(s.service.publicHostOrigins()).toEqual(["https://bab.tail.ts.net"]);
+    // Cloudflare's own switch is a separate choice.
+    expect((await s.service.status()).automaticHostAccess).toBe(false);
+    await s.service.close();
+
+    const restarted = await boot();
+    await vi.waitFor(() => expect(s.launch).toHaveBeenCalledTimes(2));
+    s.callbacks[1]({ type: "error", issue: "connection-failed" });
+    await settle();
+    const down = (await restarted.status()).tunnels.at(-1)!;
+    expect(down).toMatchObject({ state: "error", canStop: true });
+    expect(await restarted.stop({ id: down.id })).toMatchObject({ state: "stopped" });
+    expect((await restarted.status()).tunnels.some((tunnel) => tunnel.canStop)).toBe(false);
+    await restarted.close();
+
+    const again = await boot();
+    await settle();
+    expect(s.launch).toHaveBeenCalledTimes(2);
+    await again.close();
   });
 
   it("keeps a validated approval URL with the approval-required issue", async () => {

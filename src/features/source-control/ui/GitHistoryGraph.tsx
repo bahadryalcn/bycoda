@@ -5,8 +5,6 @@ import { EmptyState } from "../../../shared/ui/EmptyState";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Sash } from "../../../shared/ui/Sash";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
-import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
-import type { SectionRepositoryChoice } from "../model/panelSections";
 import graphLayout from "./GitGraphLayout.module.css";
 import { errorText } from "../../../shared/lib/errors";
 import { t, useLocale } from "../../../shared/i18n/git";
@@ -14,7 +12,7 @@ import { pathKey } from "../../../shared/lib/paths";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { useDeferredValue, useMemo, useRef, useState, lazy, Suspense } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { GitBranch, GitGraph, Maximize2, Search } from "../../../shared/ui/icons";
+import { GitBranch, Maximize2, Search } from "../../../shared/ui/icons";
 import {
   gitCheckoutCommit,
   gitCherryPick,
@@ -32,6 +30,7 @@ import { GIT_ACTIONS, useRemoteSupports } from "../../connections/public/remoteC
 import { RemoteLoadError } from "../../connections/public/RemoteLoadError";
 import { commitMenuItems, filterHistory, githubCommitUrl } from "../model/commitActions";
 import { layoutGitGraph } from "../model/gitGraph";
+import { unpushedCommits } from "../model/unpushedCommits";
 import { GitGraphDialog } from "./GitGraphDialog";
 import { GitGraphList, type GraphListItem } from "./GitGraphList";
 import { GraphSearchInput } from "./GitGraphParts";
@@ -53,14 +52,11 @@ type Props = {
   enabled: boolean;
   expanded: boolean;
   selectedSha?: string;
-  /** In a multi-repository overview, switches the header and full graph repository in place. */
-  repositories?: SectionRepositoryChoice;
+  /** The branch's upstream and Git's count of commits it lacks, drawn as hollow dots. */
+  upstream?: string | null;
+  ahead?: number;
   onToggleExpanded: () => void;
   onOpenCommit: (commit: GitHistoryCommit, pin?: boolean) => void;
-  /** True when rendered inside the bottom dock's upward Popover (non-collapsible header). */
-  popover?: boolean;
-  /** Notifies the dock popover when the full-screen Commit graph dialog opens or closes. */
-  onFullOpenChange?: (open: boolean) => void;
 };
 
 import { EMPTY_HISTORY_FILTERS, matchesHistoryFilters } from "../model/gitHistoryFilters";
@@ -70,11 +66,10 @@ export function GitHistoryGraph({
   enabled,
   expanded,
   selectedSha,
-  repositories,
+  upstream,
+  ahead = 0,
   onToggleExpanded,
   onOpenCommit,
-  popover = false,
-  onFullOpenChange,
 }: Props) {
   useLocale();
   const { copyAsync } = useCopyFeedback({ resetKeys: [cwd], successMs: 1200 });
@@ -91,10 +86,6 @@ export function GitHistoryGraph({
     EMPTY_HISTORY_FILTERS,
   );
   const [fullOpen, setFullOpen] = useState(false);
-  const setFullGraphOpen = (next: boolean) => {
-    setFullOpen(next);
-    onFullOpenChange?.(next);
-  };
   const columnsActive = fullOpen && Object.values(columnFilters).some((value) => value.trim());
   const [fullCommit, setFullCommit] = useState<GitHistoryCommit | null>(null);
   const [commitMode, setCommitMode] = useState<"changes" | "blame">("changes");
@@ -111,6 +102,10 @@ export function GitHistoryGraph({
     () => new Map(commits.map((commit, index) => [commit.sha, rows[index]])),
     [commits, rows],
   );
+  const unpushed = useMemo(
+    () => unpushedCommits(commits, upstream, ahead),
+    [commits, upstream, ahead],
+  );
   // The full-graph dialog has its own search field bound to the same query.
   const searching = (searchOpen || fullOpen) && deferredQuery.trim() !== "";
   const items = useMemo(() => {
@@ -119,9 +114,9 @@ export function GitHistoryGraph({
       .filter((commit) => !columnsActive || matchesHistoryFilters(commit, columnFilters))
       .flatMap((commit): GraphListItem[] => {
         const row = rowBySha.get(commit.sha);
-        return row ? [{ commit, row }] : [];
+        return row ? [{ commit, row, unpushed: unpushed.has(commit.sha) }] : [];
       });
-  }, [commits, deferredQuery, searching, rowBySha, columnsActive, columnFilters]);
+  }, [commits, deferredQuery, searching, rowBySha, unpushed, columnsActive, columnFilters]);
 
   const [menu, setMenu] = useState<{
     x: number;
@@ -173,7 +168,7 @@ export function GitHistoryGraph({
         if (!(await discardResolution())) return;
         setFullCommit(commit);
         setCommitMode(id === "blame" ? "blame" : "changes");
-        setFullGraphOpen(true);
+        setFullOpen(true);
         return;
       case "github": {
         const url = githubCommitUrl(await gitRemotes(cwd), sha);
@@ -278,12 +273,8 @@ export function GitHistoryGraph({
 
   const closeFull = async () => {
     if (!(await discardResolution())) return;
-    setFullGraphOpen(false);
+    setFullOpen(false);
     if (!searchOpen) setQuery("");
-  };
-
-  const switchRepository = async (value: string) => {
-    if (await discardResolution()) repositories?.onChange(value);
   };
 
   const selectFullCommit = async (commit: GitHistoryCommit | null) => {
@@ -391,27 +382,11 @@ export function GitHistoryGraph({
     <div aria-busy={loading} className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
       <SectionLabel
         className={expanded ? "px-1.5" : "h-full px-1.5"}
-        collapsible={!popover}
+        collapsible
         expanded={expanded}
-        onExpandedChange={popover ? undefined : onToggleExpanded}
+        onExpandedChange={onToggleExpanded}
         actions={
           <>
-            {repositories ? (
-              <SearchableSelect
-                hideLabel
-                label={t("Repository")}
-                value={repositories.value}
-                onChange={(value) => void switchRepository(value)}
-                variant="row"
-                side="top"
-                options={repositories.options}
-                renderTrigger={({ props, open, selectedLabel }) => (
-                  <Button {...props} variant="ghost" size="sm" expanded={open}>
-                    {selectedLabel}
-                  </Button>
-                )}
-              />
-            ) : null}
             {expanded ? (
               <>
                 {showAllButton}
@@ -438,7 +413,7 @@ export function GitHistoryGraph({
                     variant="ghost"
                     motion="none"
                     type="button"
-                    onClick={() => setFullGraphOpen(true)}
+                    onClick={() => setFullOpen(true)}
                   >
                     <Maximize2 className="icon-sm" strokeWidth={1.5} />
                   </Button>
@@ -448,10 +423,7 @@ export function GitHistoryGraph({
           </>
         }
       >
-        <span className="inline-flex min-w-0 items-center gap-1.5">
-          <GitGraph className="icon-sm shrink-0" strokeWidth={1.5} />
-          <span>{t("Graph")}</span>
-        </span>
+        {t("Graph")}
       </SectionLabel>
       {expanded && searchOpen ? (
         <div className="shrink-0 px-2 pb-1.5">
@@ -474,18 +446,6 @@ export function GitHistoryGraph({
           onClose={() => void closeFull()}
           toolbar={
             <>
-              {repositories ? (
-                <div className={graphLayout.repository}>
-                  <SearchableSelect
-                    hideLabel
-                    label={t("Repository")}
-                    value={repositories.value}
-                    onChange={(value) => void switchRepository(value)}
-                    variant="row"
-                    options={repositories.options}
-                  />
-                </div>
-              ) : null}
               <div className={graphLayout.search}>
                 <GraphSearchInput value={query} onChange={setQuery} />
               </div>

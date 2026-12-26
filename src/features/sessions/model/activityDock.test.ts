@@ -118,7 +118,7 @@ describe("stopped by the user", () => {
       failed: 1,
       stopped: 1,
     });
-    expect(dockCountLabel(dock)).toBe("1 subagent running · 1 done · 1 failed · 1 stopped");
+    expect(dockCountLabel(dock)).toBe("1 subagent running, 1 done, 1 failed, 1 stopped");
   });
 
   it("words a stopped command and a stopped subagent the same way", () => {
@@ -255,7 +255,7 @@ describe("deriveActivityDock", () => {
       backgroundAgents: 2,
     });
     expect(mixed.state).toBe("waiting");
-    expect(dockStateLabel(mixed)).toBe("Waiting on 2 background agents · 1 command running");
+    expect(dockStateLabel(mixed)).toBe("Waiting on 2 background agents and 1 command running");
     // The provider reports work before its rows exist; the figures still split it by kind.
     expect(dockRunningFigures(mixed).map(({ key, count }) => [key, count])).toEqual([
       ["agents", 2],
@@ -270,7 +270,7 @@ describe("deriveActivityDock", () => {
           blocks: [user, agent("a1", "in_progress")],
         }),
       ),
-    ).toBe("1 subagent running · 1 background task running");
+    ).toBe("1 subagent running, 1 background task running");
     expect(
       dockStateLabel(derive({ busy: true, backgroundTasks: ["reviewer"], backgroundAgents: 1 })),
     ).toBe("Waiting on 1 background agent");
@@ -344,7 +344,7 @@ describe("deriveActivityDock", () => {
       ["b1", "running"],
     ]);
     expect([dock.running, dock.finished, dock.failed]).toEqual([2, 1, 1]);
-    expect(dockCountLabel(dock)).toBe("1 subagent running · 1 command running · 1 done · 1 failed");
+    expect(dockCountLabel(dock)).toBe("1 subagent running, 1 command running, 1 done, 1 failed");
     expect(dock.agents[0]).toMatchObject({
       kind: "agent",
       name: "Review a1",
@@ -422,7 +422,7 @@ describe("deriveActivityDock", () => {
       ["b1", "running"],
     ]);
     expect(dock.startedAt).toBe(user.startedAt);
-    expect(dockCountLabel(dock)).toBe("1 subagent running · 1 command running");
+    expect(dockCountLabel(dock)).toBe("1 subagent running, 1 command running");
 
     session = applyHarnessEvent(session, {
       type: "tool.updated",
@@ -586,7 +586,7 @@ describe("delegated child sessions in the dock", () => {
         childRow({ blockId: "delegated:c3", sessionId: "c3" }),
       ],
     });
-    expect(dockCountLabel(mixed)).toBe("2 subagents running · 1 waiting for you");
+    expect(dockCountLabel(mixed)).toBe("2 subagents running, 1 waiting for you");
     // While the parent turn is open the provider reports only its own tasks: a delegated child
     // counts on top of them, and its row is not mistaken for one of theirs.
     const open = derive({
@@ -596,9 +596,7 @@ describe("delegated child sessions in the dock", () => {
       backgroundAgents: 2,
       delegatedAgents: [childRow({ needsInput: true })],
     });
-    expect(dockCountLabel(open)).toBe(
-      "2 subagents running · 1 command running · 1 waiting for you",
-    );
+    expect(dockCountLabel(open)).toBe("2 subagents running, 1 command running, 1 waiting for you");
   });
 
   it("does not report needs-input for a child that is no longer running", () => {

@@ -61,7 +61,7 @@ describe("duplicateProjectNames", () => {
 describe("identityLine", () => {
   it("drops empty parts and keeps the order", () => {
     expect(identityLine(["app", "/work/app", false, null, undefined, "Working"])).toBe(
-      "app · /work/app · Working",
+      "app, /work/app, Working",
     );
   });
 });

@@ -124,7 +124,7 @@ function UpdateImpactFixture() {
           kind === "ssh"
             ? "Update Host on Studio Mac?"
             : kind === "host"
-              ? "Update this computer's host now?"
+              ? "Update bycoda on this computer now?"
               : "Update available",
         message: withNotes
           ? "bycoda 0.8.0 is available (you have 0.7.50)."

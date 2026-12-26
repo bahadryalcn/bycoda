@@ -32,8 +32,8 @@ export function ConfigImportChoices({
     <div {...surfaceAttributes({ frame: "pane", edge: "top" }, "flex min-w-0 flex-col gap-2 py-2")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Text tone="inherit" className="min-w-0 break-words">
-          {host.alias} · {host.endpoint.user ? `${host.endpoint.user}@` : ""}
-          {host.endpoint.host}:{host.endpoint.port}
+          {host.alias} ({host.endpoint.user ? `${host.endpoint.user}@` : ""}
+          {host.endpoint.host}:{host.endpoint.port})
         </Text>
         <div className="flex gap-2">
           <Button variant="ghost" disabled={busy} onClick={onSkip}>

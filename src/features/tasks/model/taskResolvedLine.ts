@@ -16,5 +16,5 @@ export function taskResolvedLine(resolved: WorkResolved | undefined): TaskResolv
   if (!resolved) return undefined;
   const executor = resolved.executor.kind === "crew" ? t("Crew") : t("Single agent");
   const why = [resolved.reason, resolved.helpers.limited].filter(Boolean).join(" ");
-  return { text: `${executor} · ${helpersText(resolved.helpers)}`, why: why || undefined };
+  return { text: `${executor}, ${helpersText(resolved.helpers)}`, why: why || undefined };
 }

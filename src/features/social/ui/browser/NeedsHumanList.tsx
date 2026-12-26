@@ -1,4 +1,3 @@
-import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { FailureState } from "../../../../shared/ui/FailureState";
 import { Skeleton } from "../../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../../shared/ui/SkeletonList";
@@ -128,14 +127,8 @@ export function NeedsHumanList({
         </InlineError>
       ) : null}
       <ul className="needs-human-list">
-        {items.map((item, index) => (
-          <li
-            key={item.id}
-            {...surfaceAttributes(
-              index ? { frame: "pane", edge: "block-start" } : {},
-              "needs-human-row",
-            )}
-          >
+        {items.map((item) => (
+          <li key={item.id} className="needs-human-row">
             <PlatformMark platform={item.platform} size="md" />
             <div className="needs-human-text">
               <Text size="body" tone="primary" leading="inherit" weight="medium">

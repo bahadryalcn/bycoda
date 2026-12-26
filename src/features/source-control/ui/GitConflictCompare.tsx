@@ -91,7 +91,7 @@ export function GitConflictCompare({ cwd, relative, onClose }: Props) {
       {
         id: `${relative}:${selected.id}`,
         path: stages.path,
-        label: `${relative} · ${selected.label}`,
+        label: `${relative}, ${selected.label}`,
         binary: stages.binary,
         tooLarge: stages.tooLarge,
         emptyMessage: selected.unavailable
@@ -108,7 +108,7 @@ export function GitConflictCompare({ cwd, relative, onClose }: Props) {
 
   const notes = load.status === "ready" ? missingSideNotes(load.stages) : [];
   const title = `${t("Compare {p0}", { p0: relative })}${
-    load.status === "ready" ? ` · ${conflictKindInfo(load.stages.kind).label}` : ""
+    load.status === "ready" ? `, ${conflictKindInfo(load.stages.kind).label}` : ""
   }`;
 
   return (

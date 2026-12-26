@@ -177,10 +177,17 @@ export class EnvironmentRuntime {
   private readonly closingIds = new Set<string>();
   private readonly pending = new Map<
     string,
-    { cancel(): void; cancelQueued(reason: string, code?: string): void; cost: "read" | "control" }
+    {
+      cancel(): void;
+      cancelQueued(reason: string, code?: string): void;
+      cancelOnGenerationChange(reason: string): void;
+      cost: "read" | "control" | "subscription";
+    }
   >();
   private readonly controlQueue: ControlWaiter[] = [];
   private activeControls = 0;
+  private readonly subscriptionQueue: ControlWaiter[] = [];
+  private activeSubscriptionControls = 0;
   private readonly id = `runtime-${++runtimeSequence}`;
   private sequence = 0;
   private stateValue: ConnectionState;
@@ -289,6 +296,63 @@ export class EnvironmentRuntime {
       this.controlQueue.shift()!.grant();
   }
 
+  private acquireSubscriptionControl(priorityClose: boolean): {
+    promise: Promise<() => void>;
+    cancel(error: Error): void;
+  } {
+    let waiter!: ControlWaiter;
+    let waiting = true;
+    const promise = new Promise<() => void>((resolve, reject) => {
+      waiter = {
+        grant: () => {
+          if (!waiting) return;
+          waiting = false;
+          this.activeSubscriptionControls++;
+          let released = false;
+          resolve(() => {
+            if (released) return;
+            released = true;
+            this.activeSubscriptionControls--;
+            this.drainSubscriptionQueue();
+          });
+        },
+        reject: (error) => {
+          if (!waiting) return;
+          waiting = false;
+          const index = this.subscriptionQueue.indexOf(waiter);
+          if (index >= 0) this.subscriptionQueue.splice(index, 1);
+          reject(error);
+        },
+      };
+      if (
+        !this.subscriptionQueue.length &&
+        this.activeSubscriptionControls < WS_LIMITS.maxSubscriptionControlsPerSocket
+      )
+        waiter.grant();
+      else if (
+        !priorityClose &&
+        this.subscriptionQueue.length >= WS_LIMITS.maxQueuedSubscriptionControlsPerSocket
+      )
+        waiter.reject(
+          Object.assign(new Error("Host pending subscription control queue limit reached"), {
+            code: "RPC_WS_OVERLOAD",
+            uncertain: false,
+          }),
+        );
+      else if (priorityClose) this.subscriptionQueue.unshift(waiter);
+      else this.subscriptionQueue.push(waiter);
+    });
+    return { promise, cancel: (error) => waiter.reject(error) };
+  }
+
+  private drainSubscriptionQueue(): void {
+    while (
+      this.subscriptionQueue.length &&
+      this.activeSubscriptionControls < WS_LIMITS.maxSubscriptionControlsPerSocket
+    )
+      this.subscriptionQueue.shift()!.grant();
+  }
+
   start(): Promise<void> {
     if (this.disposed) return Promise.reject(new Error("Host runtime is closed"));
     return (this.startPromise ??= (async () => {
@@ -387,7 +451,9 @@ export class EnvironmentRuntime {
     const timeout = options.responseTimeoutMs ?? definition.responseTimeoutMs;
     if (!Number.isFinite(timeout) || timeout <= 0) throw new Error("Invalid Host request timeout");
     const deadline = this.clock.now() + timeout;
-    const cost = hostRpcCost(method, parsed);
+    const rawCost = hostRpcCost(method, parsed);
+    const cost: "read" | "control" | "subscription" =
+      definition.kind === "subscription" ? "subscription" : rawCost;
     if (
       cost === "read" &&
       [...this.pending.values()].filter((value) => value.cost === "read").length >=
@@ -400,6 +466,18 @@ export class EnvironmentRuntime {
         WS_LIMITS.maxControlJobsPerDevice + WS_LIMITS.maxPendingRpc
     )
       throw Object.assign(new Error("Host pending control queue limit reached"), {
+        code: "RPC_WS_OVERLOAD",
+        uncertain: false,
+        commandId,
+      });
+    if (
+      cost === "subscription" &&
+      method !== "subscriptions.close" &&
+      [...this.pending.values()].filter((value) => value.cost === "subscription").length >=
+        WS_LIMITS.maxSubscriptionControlsPerSocket +
+          WS_LIMITS.maxQueuedSubscriptionControlsPerSocket
+    )
+      throw Object.assign(new Error("Host pending subscription control queue limit reached"), {
         code: "RPC_WS_OVERLOAD",
         uncertain: false,
         commandId,
@@ -423,7 +501,7 @@ export class EnvironmentRuntime {
     const cancelWith = (code: string, message: string) => {
       if (cancelledLocally) return;
       cancelledLocally = true;
-      if (submitted && definition.cancellation === "query")
+      if (submitted && (definition.cancellation === "query" || method === "subscriptions.open"))
         void this.port.cancel(requestId).catch(() => {});
       cancelError = Object.assign(new Error(message), {
         code,
@@ -439,6 +517,10 @@ export class EnvironmentRuntime {
       cancelQueued: (reason, code = "RPC_WS_UNAVAILABLE") => {
         if (!submitted && admissionGeneration !== undefined) cancelWith(code, reason);
       },
+      cancelOnGenerationChange: (reason) => {
+        if (cost === "subscription" && admissionGeneration !== undefined)
+          cancelWith("RPC_WS_UNAVAILABLE", reason);
+      },
     });
     try {
       releaseDeadline = this.clock.schedule(timeout, () =>
@@ -453,6 +535,11 @@ export class EnvironmentRuntime {
       admissionGeneration = this.stateValue.generation;
       if (cost === "control") {
         const ticket = this.acquireControl();
+        cancelWait = ticket.cancel;
+        releaseControl = await ticket.promise;
+        cancelWait = undefined;
+      } else if (cost === "subscription") {
+        const ticket = this.acquireSubscriptionControl(method === "subscriptions.close");
         cancelWait = ticket.cancel;
         releaseControl = await ticket.promise;
         cancelWait = undefined;
@@ -483,6 +570,25 @@ export class EnvironmentRuntime {
       const releasePhysical = releaseControl;
       releaseControl = undefined;
       if (releasePhysical) void physical.then(releasePhysical, releasePhysical);
+      if (method === "subscriptions.open") {
+        const openedId = typeof parsed.subscriptionId === "string" ? parsed.subscriptionId : "";
+        void physical.then(
+          (late) => {
+            // A local deadline or generation change can win `Promise.race` while native
+            // still completes `subscriptions.open` on the current generation. Close that
+            // orphan so native never leaks its DemandUnion slot.
+            if (
+              cancelledLocally &&
+              openedId &&
+              !this.disposed &&
+              this.stateValue.transport === "ready" &&
+              late.generation === this.stateValue.generation
+            )
+              void this.closeSubscription(openedId);
+          },
+          () => undefined,
+        );
+      }
       const reply = await Promise.race([physical, cancelled]);
       replySeen = true;
       requireSafeCounter(reply.generation, "reply generation");
@@ -604,13 +710,40 @@ export class EnvironmentRuntime {
   }
 
   private closeSubscription(subscriptionId: string): Promise<void> {
+    const generation = this.stateValue.generation;
     this.closingIds.add(subscriptionId);
-    return this.request("subscriptions.close", { subscriptionId })
-      .then(() => undefined)
-      .catch(() => {})
-      .finally(() => {
-        if (this.closingIds.delete(subscriptionId)) this.notifySlotFreed();
-      });
+    const attempt = (retriesLeft: number, delayMs: number): Promise<void> =>
+      this.request("subscriptions.close", { subscriptionId })
+        .then(() => undefined)
+        .catch((error) => {
+          const code =
+            typeof error === "object" && error !== null && "code" in error ? error.code : "";
+          const retryable = code === "RPC_WS_OVERLOAD" || code === "RPC_WS_DEADLINE";
+          if (
+            !retryable ||
+            retriesLeft <= 0 ||
+            this.disposed ||
+            this.stateValue.transport !== "ready" ||
+            this.stateValue.generation !== generation
+          )
+            return;
+          return new Promise<void>((resolve) => {
+            this.clock.schedule(delayMs, () => {
+              resolve();
+            });
+          }).then(() => {
+            if (
+              this.disposed ||
+              this.stateValue.transport !== "ready" ||
+              this.stateValue.generation !== generation
+            )
+              return;
+            return attempt(retriesLeft - 1, delayMs * 3);
+          });
+        });
+    return attempt(2, 200).finally(() => {
+      if (this.closingIds.delete(subscriptionId)) this.notifySlotFreed();
+    });
   }
 
   /**
@@ -654,8 +787,10 @@ export class EnvironmentRuntime {
       return;
     if (event.kind === "state") {
       if (event.generation > this.stateValue.generation) {
-        for (const pending of this.pending.values())
+        for (const pending of this.pending.values()) {
           pending.cancelQueued("Host connection generation changed before request admission");
+          pending.cancelOnGenerationChange("Host connection generation changed");
+        }
         this.stateValue = reduceConnectionState(this.stateValue, {
           type: "attempt",
           generation: event.generation,
@@ -666,6 +801,10 @@ export class EnvironmentRuntime {
           this.notifySlotFreed();
         }
         for (const [key, entry] of Array.from(this.entries)) {
+          const hasCursor = [...entry.consumers].some(
+            (consumer) => this.registry.appliedCursor(consumer.lease) !== undefined,
+          );
+          if (!hasCursor) entry.id = `${this.id}-subscription-${++this.sequence}`;
           entry.generation = undefined;
           entry.streamId = undefined;
           if (!this.interruptQueue(entry, false)) {

@@ -20,9 +20,11 @@ pub(crate) mod browser_frames;
 mod credential_store;
 pub(crate) mod device_proof;
 mod direct_routes;
+pub(crate) mod nearby;
 pub(crate) mod network_watch;
 pub(crate) mod own_networks;
 mod proof_binding;
+mod public_routes;
 pub(crate) use proof_binding::PairingKey;
 pub(crate) mod host_proof;
 pub(crate) mod pinned_tls;
@@ -2585,6 +2587,7 @@ fn remote_request_blocking(
     if method == "environment.describe" {
         proof_binding::upgrade(app, state, &machine, &result);
         direct_routes::learn(app, &machine, &result);
+        public_routes::learn(app, &machine, &result);
     }
     Ok(result)
 }

@@ -42,7 +42,7 @@ export function useOwnerNotifications(): OwnerRequestRow[] {
       key: `owner:${request.id}`,
       kind: "approval" as const,
       title: request.inbox
-        ? `${ownerRequestTitle(request, t)} · ${request.inbox.target}`
+        ? `${ownerRequestTitle(request, t)}, ${request.inbox.target}`
         : ownerRequestTitle(request, t),
       deadline: request.deadline,
       sessionId: request.sessionId,

@@ -1,10 +1,10 @@
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { ClampText } from "../../../../shared/ui/ClampText";
-import { Heading } from "../../../../shared/ui/Heading";
 import { Plus } from "../../../../shared/ui/icons";
-import { Surface, surfaceAttributes } from "../../../../shared/ui/Surface";
 import { Text } from "../../../../shared/ui/Text";
+import { Heading } from "../../../../shared/ui/Heading";
+import { Surface, surfaceAttributes } from "../../../../shared/ui/Surface";
 import { Timestamp } from "../../../../shared/ui/Timestamp";
 import { PlatformMarks } from "../common/PlatformIcon";
 import { ContentStateDot } from "../content/ContentStatus";
@@ -15,7 +15,6 @@ const MAX_NEXT_POSTS = 6;
 
 export type OverviewNextPostsProps = {
   posts: readonly OverviewNextPost[];
-  loaded: boolean;
   onNavigate: SocialScreenProps["onNavigate"];
 };
 
@@ -23,7 +22,7 @@ export type OverviewNextPostsProps = {
  * Upcoming multi-platform scheduled posts for the next 14 days, grouped into one row per post so
  * the owner can scan what goes out next and jump directly into the Post Inspector.
  */
-export function OverviewNextPosts({ posts, loaded, onNavigate }: OverviewNextPostsProps) {
+export function OverviewNextPosts({ posts, onNavigate }: OverviewNextPostsProps) {
   const visible = posts.slice(0, MAX_NEXT_POSTS);
 
   return (
@@ -41,14 +40,9 @@ export function OverviewNextPosts({ posts, loaded, onNavigate }: OverviewNextPos
           {t("All posts")}
         </Button>
       </header>
-      <div
-        {...surfaceAttributes(
-          { frame: "pane", edge: "block-start" },
-          "command-frame-body command-overview-body",
-        )}
-      >
-        {loaded && visible.length === 0 ? (
-          <div className="command-overview-empty flex flex-wrap items-center justify-between gap-(--ui-space-2) py-(--ui-space-1)">
+      <div className="command-frame-body command-overview-body">
+        {!visible.length ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <Text size="secondary" tone="muted">
               {t("No posts scheduled in the next 14 days.")}
             </Text>
@@ -61,17 +55,10 @@ export function OverviewNextPosts({ posts, loaded, onNavigate }: OverviewNextPos
               {t("New post")}
             </Button>
           </div>
-        ) : null}
-        {visible.length > 0 ? (
+        ) : (
           <ul className="command-overview-list">
-            {visible.map((post, index) => (
-              <li
-                key={post.key}
-                {...surfaceAttributes(
-                  index ? { frame: "pane", edge: "block-start" } : {},
-                  "command-overview-item",
-                )}
-              >
+            {visible.map((post) => (
+              <li key={post.key} className="command-overview-item">
                 <Button
                   variant="item"
                   layout="stacked"
@@ -126,7 +113,7 @@ export function OverviewNextPosts({ posts, loaded, onNavigate }: OverviewNextPos
               </li>
             ))}
           </ul>
-        ) : null}
+        )}
       </div>
     </Surface>
   );

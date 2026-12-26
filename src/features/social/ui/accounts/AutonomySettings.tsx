@@ -232,7 +232,7 @@ export function AutonomySettings({ client, account, disabled, onChanged }: Auton
             }
           />
           <NumberField
-            label={`${autonomyLabel(action)} · ${t("Per day")}`}
+            label={`${autonomyLabel(action)}, ${t("Per day")}`}
             hideLabel
             min={0}
             max={1000000}

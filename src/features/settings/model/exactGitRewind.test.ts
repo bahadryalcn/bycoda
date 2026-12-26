@@ -42,7 +42,7 @@ it.each([null, { enabled: "true" }, {}])(
 
 it("keeps Host failures visible in Settings while ordinary sends remain available", async () => {
   mock.invoke.mockResolvedValue(null);
-  await expect(loadExactGitRewind()).rejects.toThrow("local Host is unavailable");
+  await expect(loadExactGitRewind()).rejects.toThrow("bycoda is unavailable on this computer");
   expect(await getExactGitRewindEnabled()).toBe(false);
   expect(mock.remote).not.toHaveBeenCalled();
   mock.invoke.mockResolvedValue({ id: "local-fixture" });

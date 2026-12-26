@@ -62,6 +62,23 @@ export function modelDisplayName(id: string, harness?: string): string {
   return /^(Opus|Sonnet|Haiku|Fable) /.test(found.name) ? `Claude ${found.name}` : found.name;
 }
 
+/** Vendors whose harness logo is also the logo of their models; Antigravity's is not Gemini's. */
+const MAKER_HARNESSES: ReadonlySet<HarnessId> = new Set(["claude", "codex", "grok"]);
+
+/**
+ * Whose logo stands for a model, from its id or display name, whichever provider runs it:
+ * `antigravity:claude-opus-5-5` is Claude's. Undefined when the maker is unknown or has no logo.
+ */
+export function modelMaker(model: string | undefined): HarnessId | undefined {
+  const name = model
+    ?.trim()
+    .replace(/^[^:]*:/, "")
+    .replace(/\s+/g, "-");
+  if (!name) return undefined;
+  const vendor = VENDOR_HARNESS.find(([pattern]) => pattern.test(name))?.[1];
+  return vendor && MAKER_HARNESSES.has(vendor) ? vendor : undefined;
+}
+
 /** A display name beside its own provider icon, which already says `Claude`. */
 export function modelNameBesideIcon(name: string): string {
   return name.replace(/^Claude (?=(?:Opus|Sonnet|Haiku|Fable) )/, "");

@@ -68,7 +68,7 @@ it("shows each subagent's latest context across turns without counting commands 
     "Research0 tokens",
     "Pending measurementUnavailable",
   ]);
-  expect(dialog()!.textContent).toContain("Subagents · 3");
+  expect(dialog()!.textContent).toContain("Subagents, 3");
   expect(dialog()!.querySelector('[role="meter"]')!.getAttribute("aria-valuenow")).toBe("23");
   await act(async () =>
     root.render(

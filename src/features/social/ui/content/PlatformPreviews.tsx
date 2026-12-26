@@ -274,14 +274,14 @@ function ChannelPreview({
       ))}
       {linkedinFormat?.kind === "poll" ? (
         <Text as="p" size="secondary" leading="inherit" tone="inherit">
-          {[linkedinFormat.question, ...linkedinFormat.options].filter(Boolean).join(" · ")}
+          {[linkedinFormat.question, ...linkedinFormat.options].filter(Boolean).join(", ")}
         </Text>
       ) : null}
       {linkedinFormat?.kind === "article" ? (
         <Text as="p" size="secondary" leading="inherit" tone="inherit">
           {[linkedinFormat.title, linkedinFormat.source, linkedinFormat.description]
             .filter(Boolean)
-            .join(" · ")}
+            .join(", ")}
         </Text>
       ) : null}
       {link ? (

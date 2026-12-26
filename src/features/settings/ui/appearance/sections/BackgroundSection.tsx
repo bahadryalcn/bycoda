@@ -5,7 +5,7 @@ import { BackgroundName } from "../../BackgroundName";
 import { ErrorDetails } from "../../../../../shared/ui/ErrorDetails";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
-import { ImagePlus, Sparkles } from "../../../../../shared/ui/icons";
+import { ImagePlus, Play } from "../../../../../shared/ui/icons";
 import { Button } from "../../../../../shared/ui/Button";
 import { Skeleton, SkeletonBar } from "../../../../../shared/ui/Skeleton";
 import { IS_LINUX } from "../../../../../platform/tauri/platform";
@@ -196,8 +196,8 @@ export function BackgroundSection({ appearance }: { appearance: AppearanceSettin
             enabled: effect !== "none",
             onToggle: () => saveLiveBackground(effect === "none" ? lastScene : "none"),
             strength:
-              effect === "none" ? undefined : `${liveBackgroundLabel(effect)} · ${livePercent}%`,
-            thumbnail: <Sparkles aria-hidden />,
+              effect === "none" ? undefined : `${liveBackgroundLabel(effect)}, ${livePercent}%`,
+            thumbnail: <Play aria-hidden />,
             settingIds: ["live-background"],
             content: (
               <Group

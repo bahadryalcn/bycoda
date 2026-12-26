@@ -35,7 +35,7 @@ function activityMeta(item: AssistantActivity): string | undefined {
   if (/fail|error/i.test(item.kind)) return t("This step failed.");
   if (/problem|unknown|refused/i.test(item.kind)) return assistantActivityLabel(item.kind);
   if (item.operation?.tool && item.operation?.target)
-    return `${item.operation.tool} · ${item.operation.target}`;
+    return `${item.operation.tool}, ${item.operation.target}`;
   return undefined;
 }
 

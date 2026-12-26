@@ -1,6 +1,7 @@
 import { useAutomationAttentionCount } from "../../automations";
-import { ShortcutKeys } from "../../../shared/ui/ShortcutKbd";
+import type { ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
+import { ShortcutKeys } from "../../../shared/ui/ShortcutKbd";
 import { Button } from "../../../shared/ui/Button";
 import { Heading } from "../../../shared/ui/Heading";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
@@ -17,7 +18,7 @@ import {
   LayoutGrid,
   ListBullet,
   Plus,
-  Sparkles,
+  FolderTree,
 } from "../../../shared/ui/icons";
 import { projectDisplayName } from "../../projects/public/projectNames";
 import { sprintProjectKey } from "../model/hostSprints";
@@ -68,14 +69,14 @@ export function projectScopeOptions({
       )
       .map((project) => ({
         value: project.key,
-        label: `${project.name} · ${project.machineName}`,
+        label: `${project.name}, ${project.machineName}`,
         description: project.cwd,
       })),
     ...(selectedProject && pathScope
       ? [
           {
             value: projectFilter,
-            label: `${selectedProject.name} · ${selectedProject.machineName}`,
+            label: `${selectedProject.name}, ${selectedProject.machineName}`,
           },
         ]
       : []),
@@ -83,6 +84,7 @@ export function projectScopeOptions({
 }
 
 type TaskToolbarProps = {
+  statusControl: ReactNode;
   jumpRef: React.Ref<HTMLButtonElement>;
   onJump: () => void;
   section: TaskSection;
@@ -123,7 +125,7 @@ export function TaskCreationSplit({
           id: "epic",
           label: t("New epic"),
           disabled: epic.disabled,
-          icon: <Sparkles className="icon-sm" />,
+          icon: <FolderTree className="icon-sm" />,
           popup: "dialog",
           onSelect: epic.onCreate,
         },
@@ -145,6 +147,7 @@ export function TaskCreationSplit({
 }
 
 export function TaskToolbar({
+  statusControl,
   jumpRef,
   onJump,
   section,
@@ -233,9 +236,10 @@ export function TaskToolbar({
               size="sm"
               aria-haspopup="dialog"
               onClick={onJump}
-              trailing={<ShortcutKeys shortcut="Mod+K" size="xs" />}
+              label={t("Quick jump")}
             >
-              {t("Search")}
+              {t("Quick jump")}
+              <ShortcutKeys shortcut="Mod+K" size="xs" className="shrink-0" />
             </Button>
             {select.visible ? (
               <Button
@@ -269,7 +273,7 @@ export function TaskToolbar({
           </div>
         ) : null}
       </div>
-      {problem || search.visible || filters.visible || view.visible ? (
+      {problem || statusControl || search.visible || filters.visible || view.visible ? (
         <div className="task-board-actions">
           {problem ? <TaskBoardProblem {...problem} /> : null}
           {search.visible ? (
@@ -283,6 +287,7 @@ export function TaskToolbar({
               onChange={(event) => search.onChange(event.currentTarget.value)}
             />
           ) : null}
+          {statusControl}
           {filters.visible ? <TaskToolbarFilters {...filters} /> : null}
           {view.visible ? (
             <SegmentedControl

@@ -20,7 +20,7 @@ export function AssistantTaskBadge({ task }: { task: HostTask }) {
   return counts.unconfirmed ? (
     <Tooltip label={t("Some assistant follow-up outcomes are unconfirmed.")}>
       <Badge tone="warning" size="xs">
-        {label} · {t("Unconfirmed")}
+        {label}, {t("Unconfirmed")}
       </Badge>
     </Tooltip>
   ) : (

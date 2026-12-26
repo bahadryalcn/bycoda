@@ -161,7 +161,7 @@ export function CrewRailSection({
             runs.length > 1 ? t("{p0} ongoing", { p0: runs.length }) : "",
           ]
             .filter(Boolean)
-            .join(" · ");
+            .join(", ");
           const openMenuAt = (event: MouseEvent<HTMLElement>) => {
             event.preventDefault();
             event.stopPropagation();

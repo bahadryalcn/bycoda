@@ -91,12 +91,59 @@ it("omits the operation-state probe only for stats-initiated index reads", async
   expect(operationProbes()).toHaveLength(2);
 });
 
-it("does not use a pending lightweight response to satisfy a full refresh", async () => {
+it("shares scans without using a lightweight response as a full refresh", async () => {
   const files = hostGitIndex("/repo", false);
   const full = hostGitIndex("/repo");
   expect(full).not.toBe(files);
   expect(await files).toMatchObject({ remote: null });
   expect(await full).toMatchObject({ remote: "origin" });
+  for (const arg of ["status", "--numstat"]) {
+    expect(processApi.exec.mock.calls.filter(([, args]) => args.includes(arg))).toHaveLength(1);
+  }
+});
+
+it("uses the fallback comparison for both ahead counts", async () => {
+  const execute = processApi.exec.getMockImplementation()!;
+  processApi.exec.mockImplementation(async (file, args, options) => {
+    if (args.includes("status")) return { stdout: "## feature\0", stderr: "" };
+    return execute(file, args, options);
+  });
+  await expect(hostGitIndex("/repo")).resolves.toMatchObject({ ahead: 1, aheadOfDefault: 1 });
+  expect(processApi.exec.mock.calls.filter(([, args]) => args.includes("rev-list"))).toHaveLength(
+    1,
+  );
+});
+
+it("cancels a shared index probe only after the last reader leaves and starts fresh", async () => {
+  const started = Promise.withResolvers<AbortSignal>();
+  processApi.exec.mockImplementationOnce((_file, _args, { signal }) => {
+    started.resolve(signal);
+    return new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+  });
+  const a = new AbortController();
+  const b = new AbortController();
+  const full = hostGitIndex("/repo", true, true, a.signal);
+  const files = hostGitIndex("/repo", false, true, b.signal);
+  const probe = await started.promise;
+  a.abort();
+  await expect(full).rejects.toBe(a.signal.reason);
+  expect(probe.aborted).toBe(false);
+  b.abort();
+  expect(probe.aborted).toBe(true);
+  await expect(files).rejects.toBe(b.signal.reason);
+  await expect(hostGitIndex("/repo")).resolves.toMatchObject({ additions: 2 });
+});
+
+it("does not replace a failed HEAD diff with staged-only counts", async () => {
+  const execute = processApi.exec.getMockImplementation()!;
+  processApi.exec.mockImplementation(async (file, args, options) => {
+    if (args.includes("--numstat") && args.includes("HEAD")) throw new Error("diff failed");
+    return execute(file, args, options);
+  });
+  await expect(hostGitIndex("/repo", false)).rejects.toThrow("diff failed");
+  expect(processApi.exec.mock.calls.some(([, args]) => args.includes("--cached"))).toBe(false);
 });
 
 it("does not reuse a pre-mutation refresh after invalidation", async () => {

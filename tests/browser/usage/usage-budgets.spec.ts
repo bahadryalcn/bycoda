@@ -9,7 +9,7 @@ for (const { theme, width } of [{ theme: "light", width: 1280 }])
     await page.goto(
       `/tests/browser/usage/usage-budgets.html?page=1&limits=1&signed-out&theme=${theme}`,
     );
-    const account = page.getByRole("region", { name: "Claude Code · Work", exact: true });
+    const account = page.getByRole("region", { name: "Claude Code, Work", exact: true });
     await expect(account.getByText("Signed out", { exact: true })).toHaveCount(0);
     await expect(account.getByRole("button", { name: "Sign in to Claude Code" })).toBeVisible();
     await expect(account.getByRole("button", { name: /Retry/ })).toHaveCount(0);
@@ -32,7 +32,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     );
     const accounts = page.locator(".usage-account");
     await expect(accounts).toHaveCount(5);
-    await expect(accounts.nth(4)).toHaveAccessibleName("Grok Build · Default account");
+    await expect(accounts.nth(4)).toHaveAccessibleName("Grok Build, Default account");
     await expect(accounts.nth(4).getByText("81%", { exact: true })).toBeVisible();
     // The alert states the failure; the provider's own message sits behind "Details".
     await expect(accounts.nth(2).getByRole("alert")).toContainText("Account limits unavailable.");
@@ -233,20 +233,20 @@ test("supports session and workspace scopes and 5-hour account thresholds", asyn
   await page.goto("/tests/browser/usage/usage-budgets.html");
   await page.getByRole("button", { name: "Add budget", exact: true }).click();
   await select(page, "Scope", "Session");
-  await select(page, "Budget target", "Fixture session · C:/fixture/app");
+  await select(page, "Budget target", "Fixture session, C:/fixture/app");
   await page.getByRole("button", { name: "Save budget", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Fixture session · C:/fixture/app" }),
+    page.getByRole("heading", { name: "Fixture session, C:/fixture/app" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Add budget", exact: true }).click();
   await select(page, "Scope", "Workspace");
   await select(page, "Budget target", "Fixture workspace");
   await select(page, "Measurement", "Provider account threshold (%)");
   await select(page, "Period", "5 hours");
-  await select(page, "Provider account", "Codex · Fixture account");
+  await select(page, "Provider account", "Codex, Fixture account");
   await page.getByLabel("Account usage threshold (%)", { exact: true }).fill("30");
   await page.getByRole("button", { name: "Save budget", exact: true }).click();
-  await expect(page.getByText("Codex · Fixture account", { exact: true })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: /^Fixture account$/ })).toBeVisible();
   await expect(page.getByText("32.0% / 30.0%", { exact: false })).toBeVisible();
   await page.screenshot({
     path: "temp/test-results/usage-budgets/meters-dark.png",
@@ -387,7 +387,7 @@ for (const { theme, width } of themeByWidth([800, 1280]))
       "Account limits unavailable.",
     );
     const grokHeading = page
-      .locator('.usage-account[aria-label="Grok Build · Default account"] h4')
+      .locator('.usage-account[aria-label="Grok Build, Default account"] h4')
       .first();
     const separation = await grokHeading.evaluate((heading) => {
       const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);

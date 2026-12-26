@@ -7,10 +7,15 @@ import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { Text } from "../../../shared/ui/Text";
-import type { AccountPairPlan } from "../model/accountDesktopPairing";
 import { pairingProblem, type AddProblem } from "../model/pairingProblem";
 import type { RemoteMachine } from "../model/protocol";
-import { useAccountDesktopPair, type AccountPairView } from "./useAccountDesktopPair";
+import {
+  useAccountDesktopPair,
+  type AccountPairView,
+  type PairPlan,
+} from "./useAccountDesktopPair";
+
+export type { PairPlan } from "./useAccountDesktopPair";
 
 function failure(
   view: Exclude<AccountPairView, { step: "starting" | "waiting" | "connected" }>,
@@ -62,15 +67,15 @@ function Body({ view, name }: { view: AccountPairView; name: string }) {
 }
 
 /**
- * One-click add for a computer that only the account knows: asks it, shows the comparison
- * code and saves the machine once its owner allows. `onPaired` receives the saved machine.
+ * One-click add for a computer the account knows or that answers on this network: asks it, shows
+ * the comparison code and saves the machine once its owner allows. `onPaired` receives the machine.
  */
 export function AccountPairDialog({
   plan,
   onClose,
   onPaired,
 }: {
-  plan: AccountPairPlan;
+  plan: PairPlan;
   onClose: () => void;
   onPaired: (machine: RemoteMachine) => void;
 }) {

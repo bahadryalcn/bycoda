@@ -56,7 +56,7 @@ export function WorkStatusCounts({
             pressed={value === filter}
             onClick={() => onFilter(value)}
           >
-            {`${workFilterLabel(value)} · ${formatNumber(total(value))}`}
+            {workFilterLabel(value)} ({formatNumber(total(value))})
           </Button>
         ))}
     </div>

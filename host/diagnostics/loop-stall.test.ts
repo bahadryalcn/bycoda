@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { channel, tracingChannel } from "node:diagnostics_channel";
 import { tmpdir } from "node:os";
+import { performance } from "node:perf_hooks";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
@@ -10,6 +11,7 @@ import { deviceCommand } from "../devices/device-process";
 import { closeSpawnWorker } from "../execution/spawn-worker";
 import { GitExecPool } from "../git/git-exec-pool";
 import { registerHostProcessExecution } from "../git/host-process-execution";
+import { runShellCommand } from "../secrets/secret-run";
 import { inspectVoiceRuntime } from "../voice/voice-runtime";
 import {
   inflightRpcSummary,
@@ -20,12 +22,18 @@ import {
 
 const dirs: string[] = [];
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
 function fixture(profileDir?: string, profilesEnabled: (() => boolean) | null = () => true) {
   vi.useFakeTimers();
+  const loop = vi.spyOn(performance, "eventLoopUtilization").mockReturnValue({
+    active: 0,
+    idle: 200,
+    utilization: 0,
+  });
   let clock = 0;
   let wallClock = 1_000_000;
   const log = {
@@ -61,7 +69,7 @@ function fixture(profileDir?: string, profilesEnabled: (() => boolean) | null = 
     clock += ms;
     wallClock += ms;
   };
-  return { log, profiler, watch, tick, sleepTick, advance, now: () => clock };
+  return { log, profiler, watch, tick, sleepTick, advance, loop, now: () => clock };
 }
 
 it("warns about a stall when it happens, rate-limited, and reports the max", async () => {
@@ -255,6 +263,43 @@ it("never starts the profiler during a wave, only once the loop has been quiet",
   watch.stop();
 });
 
+it("drops a profile when background work keeps the loop busy without RPCs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bycoda-stall-"));
+  dirs.push(dir);
+  const { profiler, watch, tick, loop } = fixture(dir);
+  loop.mockReturnValue({ active: 160, idle: 40, utilization: 0.8 });
+  for (let i = 0; i < 3; i++) await tick(700);
+  for (let i = 0; i < 60; i++) await tick();
+  expect(profiler).not.toHaveBeenCalled();
+  watch.stop();
+});
+
+it("waits for actual RPC inactivity before profiling, even when ticks are on time", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "bycoda-stall-"));
+  dirs.push(dir);
+  const { log, profiler, watch, tick, now } = fixture(dir);
+  const active = trackRpc("assistant.request", now);
+  const poll = trackRpc("machine.changes", now, true);
+  try {
+    for (let i = 0; i < 3; i++) await tick(700);
+    for (let i = 0; i < 55; i++) await tick();
+    expect(profiler).not.toHaveBeenCalled();
+    active();
+    for (let i = 0; i < 40; i++) await tick();
+    trackRpc("projects.list", now)();
+    for (let i = 0; i < 40; i++) await tick();
+    expect(profiler).not.toHaveBeenCalled();
+    for (let i = 0; i < 15; i++) await tick();
+    await vi.waitFor(() =>
+      expect(log.warn).toHaveBeenCalledWith("stall profile saved", expect.anything()),
+    );
+  } finally {
+    active();
+    poll();
+    watch.stop();
+  }
+});
+
 it("leaves held long polls out of the in-flight list and names a finished slow call", async () => {
   const { log, watch, tick, now } = fixture();
   await tick();
@@ -343,6 +388,16 @@ it("records zero main-thread spawn events for worker-offloaded launches while di
       lane: "background",
     });
     expect(offloaded.stdout).toBe("ok");
+    if (process.platform === "win32") {
+      const result = await runShellCommand({
+        command: "Write-Output $env:TEST_OUTPUT; exit 7",
+        env: { TEST_OUTPUT: "worker-output" },
+        cwd: process.cwd(),
+        timeoutMs: 10_000,
+      });
+      expect(result.stdout.trim()).toBe("worker-output");
+      expect(result.exitCode).toBe(7);
+    }
     expect(mainThreadSpawns).toBe(0);
 
     await new Promise<void>((resolve, reject) => {

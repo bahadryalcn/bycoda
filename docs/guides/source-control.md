@@ -70,11 +70,11 @@ checkout); worktrees are never duplicated inside the Changes panel. On the prima
 the header shows the project name with a compact `{p0} wt` count when additional worktrees exist
 (avoiding repeating the default branch name above the Changes header); secondary worktrees show
 their branch name. When the active worktree has initialized submodules or nested repositories
-(such as `mobile`), the Changes header adapts automatically: 2–3 repositories show inline
-sibling switcher pills beside the active branch picker on one row, and 4 or more repositories
-switch to a compact searchable repository picker beside the branch picker plus a one-line rail
-when another repository has uncommitted changes. The picker shows the repository count and
-distinguishes folders with the same name by path. Type to see matching and total counts.
+(such as `mobile`), Changes lists them as rows at the top, each with its name, branch, changed
+files and commits to push or pull. Click a row to show that repository's files, commit box, pull
+request and graph. Hover a row to see where the repository is. With five or more repositories
+only the shown one stays, above a row such as **3 more to commit or push**; open it to search all
+of them, with waiting ones first. Folders with the same name are told apart by path.
 Every repository keeps
 its own commit draft, Stashes, Pull request and Graph scoped to the selected repository. Clean
 branches awaiting Publish, Push or Create PR show their primary action directly with a
@@ -99,8 +99,7 @@ Change totals update when the changed-file, added-line or deleted-line count cha
 Each machine loads a few summaries at a time, giving the selected checkout priority
 over background summaries.
 
-With one worktree selected, the Changes header is a single row: the branch picker (and inline
-sibling pills or searchable repository picker when nested repositories are present) leads, with
+With one worktree selected, the Changes header is a single row: the branch picker leads, with
 refresh, worktree management and the Git menu at the end. Upstream sync counts stay on the
 Sync/Push action instead of repeating in the header. The panel has no Worktrees or Branches
 tabs. A branch checked out in another worktree appears under **In a worktree** with a worktree
@@ -117,14 +116,18 @@ default branch.
 
 Each panel's staging, unstaging, commit and sync actions apply only to that exact
 repository. A file with the same relative name in another checkout is a separate
-target. Below the changed-files list sits a single compact utility dock for **Stashes**,
-**Pull request** and **Graph** scoped to the active repository. Clicking a dock item opens an
-upward popover above the dock without shrinking or shifting the changed-files list; **Graph**
-and **Pull request** keep their full-window views reachable in one click. When **Pull request**
-is enabled in the panel's context menu, its dock button always stays visible—showing `#N` when
-an open PR exists. Open the popover to see lookup progress, retry a failed check, refresh
-an empty result for the current branch or choose **Create PR** when eligible. **View PR**
-and the popover's expand action open the same in-app review when available.
+target. Below the commit box the active repository's **Pull request**, **Graph** and **Stashes**
+are open in place. Click a heading to collapse it and give its space back to the changed files;
+the choice is remembered. Drag the graph's top edge to resize it.
+
+- **Pull request** appears when the branch has an open one. It lists the checks that failed or
+  still run, and the sessions linked to the pull request with their state; click a session to
+  open it. **Fix with AI** beside a failed check starts the fix in a new or existing chat. The
+  expand button opens the in-app review. **Create PR** stays beside the commit box.
+- **Graph** draws commits that are not pushed as hollow dots. Its expand button opens the full
+  commit graph.
+- **Stashes** appears when there is one and starts collapsed. The Git menu can always stash.
+
 Right-click an empty part of the Git panel to show or hide Stashes, Pull request and Graph in
 every panel, or to switch Auto Fetch. The Changes tab totals cover the repositories in an
 explicit workspace or the active worktree and its nested repositories in a single project.

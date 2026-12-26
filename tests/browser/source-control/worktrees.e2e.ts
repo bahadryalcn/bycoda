@@ -23,7 +23,7 @@ for (const { theme, width } of themeByWidth([800, 1280]))
     await page.getByRole("button", { name: /^Switch project/ }).click();
     const picker = page.getByRole("dialog", { name: "Project picker", exact: true });
     await expect(picker.getByRole("group")).toHaveCount(4);
-    for (const name of ["Current project", "This computer", "Fixture Host", "Laptop · Unavailable"])
+    for (const name of ["Current project", "This computer", "Fixture Host", "Laptop, Unavailable"])
       await expect(picker.getByRole("group", { name, exact: true })).toBeVisible();
     await expect(picker).not.toContainText("remote://");
     await expect(picker.getByRole("option", { name: /archive/ })).toBeDisabled();
@@ -501,9 +501,12 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
 test("older Host explains update; failed policy save keeps the draft", async ({ page }) => {
   await page.goto("/tests/browser/source-control/worktrees.html?theme=light");
   await expect(
-    page.getByText("Update the execution Host to configure worktree defaults and retention.", {
-      exact: true,
-    }),
+    page.getByText(
+      "Update bycoda on the computer running the work to configure worktree defaults and retention.",
+      {
+        exact: true,
+      },
+    ),
   ).toBeVisible();
   await page.goto("/tests/browser/source-control/worktrees.html?managed&saveError&theme=light");
   const surface = page.getByTestId("workspace-policy-settings");
@@ -618,9 +621,12 @@ test("individual pinning persists and older pinning capability is explicit", asy
   });
   await page.goto("/tests/browser/source-control/worktrees.html?managed&noPinning&theme=light");
   await expect(
-    page.getByText("Update the execution Host to pin or unpin individual workspaces.", {
-      exact: true,
-    }),
+    page.getByText(
+      "Update bycoda on the computer running the work to pin or unpin individual workspaces.",
+      {
+        exact: true,
+      },
+    ),
   ).toBeVisible();
   await expect(
     page

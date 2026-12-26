@@ -585,7 +585,7 @@ export default function HostToolsWindow(props: HostToolsWindowProps) {
           {current && options.length === 1 && sessionTooltip ? (
             <Tooltip {...sessionTooltip} asChild>
               <Text as="div" tabIndex={0} size="body" truncate>
-                {toolsProjectName(current)} · {current.title}
+                {toolsProjectName(current)}, {current.title}
               </Text>
             </Tooltip>
           ) : (
@@ -600,7 +600,7 @@ export default function HostToolsWindow(props: HostToolsWindowProps) {
               align="end"
               options={options.map((session) => ({
                 value: toolsSessionKey(session),
-                label: `${toolsProjectName(session)} · ${session.title}`,
+                label: `${toolsProjectName(session)}, ${session.title}`,
                 description: session.cwd,
                 disabled:
                   !!session.composerWindow &&
@@ -684,7 +684,7 @@ export default function HostToolsWindow(props: HostToolsWindowProps) {
                 ? t("Conversation tools owner unavailable")
                 : t("No tools in this conversation")
             }
-            description={current ? `${toolsProjectName(current)} · ${current.title}` : undefined}
+            description={current ? `${toolsProjectName(current)}, ${current.title}` : undefined}
             showDescription
             action={ownerUnavailable ? { label: t("Check again"), onClick: checkAgain } : undefined}
           />

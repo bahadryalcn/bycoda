@@ -83,6 +83,32 @@ describe("buildGlobalSessionSections", () => {
     expect(shown(true)).toHaveLength(sessions.length);
   });
 
+  it("keeps the newest session in view only for collapsed sections that need attention", () => {
+    const view = { groupBy: "state", sort: "oldest" } as const;
+    const states: Record<string, string> = {
+      a: "failed",
+      b: "failed",
+      c: "stopped",
+      d: "idle",
+      e: "done",
+    };
+    const rows = [
+      row("a", "G:/a", 10),
+      row("b", "G:/a", 20),
+      row("c", "G:/a", 30),
+      row("d", "G:/a", 40),
+      row("e", "G:/a", 50),
+    ];
+    const sections = buildGlobalSessionSections(rows, view, (session) => states[session.id]);
+    const shown = (isCollapsed: (key: string) => boolean) =>
+      visibleGlobalSections(sections, view, isCollapsed, false).map((entry) =>
+        entry.shown.map((session) => session.id),
+      );
+    // Oldest-first order still keeps the newest failure in view.
+    expect(shown(() => true)).toEqual([["b"], [], ["c"], []]);
+    expect(shown((key) => key === "state:failed")).toEqual([["b"], ["e"], ["c"], ["d"]]);
+  });
+
   it("splits Working and Snoozed shelves in Inbox mode and keeps Working inside projects when project-grouped", () => {
     const mixed = [
       row("pin", "G:/a", 10, { pinned: true }),

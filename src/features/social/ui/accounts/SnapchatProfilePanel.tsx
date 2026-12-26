@@ -119,13 +119,13 @@ export function SnapchatProfilePanel({
         .filter((field) => patch[field] !== undefined && (hasProfile || field === "name"))
         .map((field) => (
           <Text key={field} as="p" size="secondary" wrap="anywhere">
-            {labels[field]()} · {patch[field] || t("Empty")}
+            {labels[field]()}: {patch[field] || t("Empty")}
           </Text>
         )),
       ...(hasProfile && avatar
         ? [
             <Text key="avatar" as="p" size="secondary">
-              {t("Profile picture")} · {avatar.file.name}
+              {t("Profile picture")}: {avatar.file.name}
             </Text>,
           ]
         : []),
@@ -201,11 +201,11 @@ export function SnapchatProfilePanel({
           {status ? (
             <Surface variant="inset" padding="sm" className="social-sc-group">
               <Text as="p">
-                {t("Snapchat monetization status")} · {monetizationText(status.status)}
+                {t("Snapchat monetization status")}: {monetizationText(status.status)}
               </Text>
               {status.dailyRewardsEligible !== undefined ? (
                 <Text as="p">
-                  {t("Daily rewards")} ·{" "}
+                  {t("Daily rewards")}:{" "}
                   {monetizationText(status.dailyRewardsEligible ? "eligible" : "ineligible")}
                 </Text>
               ) : null}

@@ -48,7 +48,9 @@ it("uses only Host IDs and labels when an explicit Host account catalog is suppl
     { ...model, name: "Model Build Host", accountLabel: "Build Host", accountId: "host-work" },
   ]);
   expect(modelAccountLabel(model, "host-work", catalog)).toBe("Model Build Host");
-  expect(modelAccountLabel(model, "native-secret", catalog)).toContain("Unavailable Host account");
+  expect(modelAccountLabel(model, "native-secret", catalog)).toContain(
+    "Unavailable computer account",
+  );
   expect(providerAccounts).not.toHaveBeenCalled();
 });
 
@@ -96,13 +98,13 @@ it("keeps same-labelled accounts distinguishable without touching the stored lab
   };
   const choices = accountModelChoices([model], true, catalog);
   expect(choices.map((choice) => choice.accountLabel)).toEqual([
-    "Work · work-a",
-    "work · work-b",
+    "Work, work-a",
+    "work, work-b",
     "Personal",
   ]);
-  expect(choices[0].name).toBe("Model Work · work-a");
+  expect(choices[0].name).toBe("Model Work, work-a");
   expect(modelChoiceBaseName(choices[0])).toBe("Model");
-  expect(modelAccountLabel(model, "work-b", catalog)).toBe("Model work · work-b");
+  expect(modelAccountLabel(model, "work-b", catalog)).toBe("Model work, work-b");
   expect(modelAccountLabel(model, "personal", catalog)).toBe("Model Personal");
 });
 

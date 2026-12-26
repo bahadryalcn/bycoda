@@ -14,6 +14,7 @@ vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
 vi.mock("../../../platform/tauri/listenWindow", () => ({ listenWindowAsync: mocks.listen }));
 vi.mock("../../../shared/ui/ToastRegion", () => ({ toast: { show: mocks.toast } }));
 vi.mock("../../../shared/i18n", () => ({ t: (value: string) => value }));
+import { takeMachineAddRequest } from "../../../features/connections/model/machineAdd";
 import { useSessionLinkActivation } from "./useSessionLinkActivation";
 
 let root: Root;
@@ -62,6 +63,14 @@ describe("OS session link activation", () => {
     } finally {
       window.removeEventListener("bycoda:open-settings", settings);
     }
+  });
+
+  it("opens Add device with a computer's connect link", async () => {
+    const link = "bycoda://connect/v1/eyJ2IjoxfQ";
+    mocks.invoke.mockResolvedValueOnce([link]);
+    await act(async () => root.render(createElement(Harness)));
+    expect(takeMachineAddRequest()).toEqual({ link });
+    expect(open).not.toHaveBeenCalled();
   });
 
   it("subscribes before draining cold links and routes later warm handoffs", async () => {

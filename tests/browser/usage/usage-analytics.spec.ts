@@ -41,7 +41,7 @@ test("usage surfaces stay compact in both themes and show hour context on hover"
         });
         if (view === "Limits") {
           await page
-            .locator('.usage-account[aria-label="Grok Build · Default account"]')
+            .locator('.usage-account[aria-label="Grok Build, Default account"]')
             .screenshot({
               path: `temp/verification/usage-polish-20261110/Grok-row-${theme}-${width}.png`,
               animations: "disabled",

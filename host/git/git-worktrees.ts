@@ -1,4 +1,5 @@
 import { hostGitExec } from "./git-exec-pool";
+import { GitRead } from "./git-read";
 import { StringDecoder } from "node:string_decoder";
 import { hostGitRepositoryKey, withHostGitMutation } from "./git-mutations";
 import { existsSync, statSync } from "node:fs";
@@ -266,7 +267,7 @@ type CachedList = {
   lane: "default" | "background";
   completedAt?: number;
   generation: number;
-  promise: Promise<HostWorktrees>;
+  read: GitRead<HostWorktrees>;
 };
 const listCache = new Map<string, CachedList>();
 let listGeneration = 0;
@@ -325,28 +326,37 @@ function listCached(
   cwd: string,
   force = false,
   lane: CachedList["lane"] = "default",
+  signal?: AbortSignal,
 ): Promise<HostWorktrees> {
+  signal?.throwIfAborted();
   const hit = force ? undefined : fresh(cwd);
   // Interactive callers can reuse completed inventory without waiting behind its lane.
-  if (hit && (hit.completedAt !== undefined || hit.lane === "default" || lane === "background"))
-    return hit.promise;
+  if (
+    hit &&
+    !hit.read.cancelled &&
+    (hit.completedAt !== undefined || hit.lane === "default" || lane === "background")
+  )
+    return hit.read.join(signal);
   const entry: CachedList = {
     lane,
     generation: listGeneration,
-    promise: hostGitExec
-      .exec("git", LIST_ARGS, { ...bufferedOptions(cwd), lane })
-      .then(async ({ stdout }) => {
-        const value = await build(stdout);
-        entry.completedAt = Date.now();
-        return value;
-      }),
+    read: new GitRead(async (shared) => {
+      const { stdout } = await hostGitExec.exec("git", LIST_ARGS, {
+        ...bufferedOptions(cwd),
+        lane,
+        signal: shared,
+      });
+      const value = await build(stdout);
+      entry.completedAt = Date.now();
+      return value;
+    }),
   };
   remember(cwd, entry);
   // Failures are not cached.
-  entry.promise.catch(() => {
+  entry.read.promise.catch(() => {
     if (listCache.get(cwd) === entry) listCache.delete(cwd);
   });
-  return entry.promise;
+  return entry.read.join(signal);
 }
 
 /** The real path of a requested working copy, or null for the project itself. */
@@ -422,20 +432,18 @@ export async function resolveHostWorktreeAsync(
 
 const STATE_PARALLELISM = 4;
 const STATE_TTL_MS = 2_000;
-type CachedState = {
-  lane: CachedList["lane"];
-  completedAt?: number;
-  generation: number;
-  promise: Promise<HostWorktrees>;
-};
-const stateCache = new Map<string, CachedState>();
+const stateCache = new Map<string, CachedList>();
 
 /** Same read-only probe as the desktop listing: a failed Git read stays unknown, never clean. */
-async function probeWorktree(tree: HostWorktree, lane: CachedList["lane"]): Promise<HostWorktree> {
+async function probeWorktree(
+  tree: HostWorktree,
+  lane: CachedList["lane"],
+  signal: AbortSignal,
+): Promise<HostWorktree> {
   if (tree.missing) return { ...tree, dirty: null, unpushed: null };
   const git = (args: string[]) =>
     hostGitExec
-      .exec("git", args, { ...bufferedOptions(tree.path), lane })
+      .exec("git", args, { ...bufferedOptions(tree.path), lane, signal })
       .then(({ stdout }) => stdout)
       .catch(() => undefined);
   const [status, count] = await Promise.all([
@@ -450,14 +458,19 @@ async function probeWorktree(tree: HostWorktree, lane: CachedList["lane"]): Prom
   };
 }
 
-async function withState(list: HostWorktrees, lane: CachedList["lane"]): Promise<HostWorktrees> {
+async function withState(
+  list: HostWorktrees,
+  lane: CachedList["lane"],
+  signal: AbortSignal,
+): Promise<HostWorktrees> {
   const worktrees = list.worktrees.slice();
   let next = 0;
   await Promise.all(
     Array.from({ length: Math.min(STATE_PARALLELISM, worktrees.length) }, async () => {
       while (next < worktrees.length) {
         const index = next++;
-        worktrees[index] = await probeWorktree(list.worktrees[index], lane);
+        signal.throwIfAborted();
+        worktrees[index] = await probeWorktree(list.worktrees[index], lane, signal);
       }
     }),
   );
@@ -473,38 +486,40 @@ export function hostWorktreesWithState(
   cwd: string,
   background = false,
   light = false,
+  signal?: AbortSignal,
 ): Promise<HostWorktrees> {
+  signal?.throwIfAborted();
   const lane = background ? "background" : "default";
   // Light callers need path/branch/head/missing only: the cheap list has them, without probes.
-  if (light) return listCached(cwd, false, lane);
+  if (light) return listCached(cwd, false, lane, signal);
   const hit = stateCache.get(cwd);
-  if (hit?.generation === listGeneration) {
+  if (hit?.generation === listGeneration && !hit.read.cancelled) {
     const reusable =
       hit.completedAt === undefined
         ? hit.lane === "default" || lane === "background"
         : Date.now() - hit.completedAt < STATE_TTL_MS;
-    if (reusable) return hit.promise;
+    if (reusable) return hit.read.join(signal);
   }
   // Share pending probes with compatible callers, even if they spend longer
   // in the queue than a completed snapshot stays fresh.
-  const entry: CachedState = {
+  const entry: CachedList = {
     lane,
     generation: listGeneration,
-    promise: listCached(cwd, false, lane)
-      .then((list) => withState(list, lane))
-      .then((state) => {
-        entry.completedAt = Date.now();
-        return state;
-      }),
+    read: new GitRead(async (shared) => {
+      const list = await listCached(cwd, false, lane, shared);
+      const state = await withState(list, lane, shared);
+      entry.completedAt = Date.now();
+      return state;
+    }),
   };
   stateCache.set(cwd, entry);
   while (stateCache.size > LIST_CACHE_LIMIT)
     stateCache.delete(stateCache.keys().next().value as string);
   // Failures are not cached.
-  entry.promise.catch(() => {
+  entry.read.promise.catch(() => {
     if (stateCache.get(cwd) === entry) stateCache.delete(cwd);
   });
-  return entry.promise;
+  return entry.read.join(signal);
 }
 
 type RemovalUsage = Pick<WorktreeRemovalReview, "sessionIds" | "hasTerminals" | "hasAgents">;

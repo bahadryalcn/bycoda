@@ -47,7 +47,12 @@ import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import { sharedHostGitSubmodules } from "../git/git-submodules";
 import { GhRuntime } from "../git/gh-runtime";
-import { createHostBranch, hostBranches, switchHostBranch } from "../git/git-branches";
+import {
+  createHostBranch,
+  invalidateWorkspaceBranches,
+  switchHostBranch,
+  workspaceBranches,
+} from "../git/git-branches";
 import {
   GIT_ACTION_COMMANDS,
   GIT_ACTIONS_NEEDING_IDLE,
@@ -429,6 +434,7 @@ export class WorkspaceCommands {
                 return await this.runCommand(command as WorkspaceCommand, input, owner);
               } finally {
                 invalidateHostGitIndex(root);
+                invalidateWorkspaceBranches();
               }
             },
             undefined,
@@ -628,11 +634,11 @@ export class WorkspaceCommands {
       case "move_path":
         return await this.move(input.from, input.destParent, input.expectedHash, authorized);
       case "git_diff_index":
-        return await this.gitIndex(input.cwd);
+        return await this.gitIndex(input.cwd, true, authority?.signal);
       case "git_diff_files":
-        return await this.gitIndex(input.cwd, false);
+        return await this.gitIndex(input.cwd, false, authority?.signal);
       case "git_diff_stats":
-        return hostGitIndex(await this.gitRoot(input.cwd), false, false).then((index) => ({
+        return this.gitIndex(input.cwd, false, authority?.signal, false).then((index) => ({
           files: index.files.length + (index.conflicts?.length ?? 0),
           additions: index.additions,
           deletions: index.deletions,
@@ -732,13 +738,18 @@ export class WorkspaceCommands {
       case "git_range_context":
         return await this.gitRangeContext(input.cwd);
       case "git_branches":
-        return await this.gitBranches(input.cwd);
+        return await this.gitBranches(input.cwd, authority?.signal);
       case "git_checkout":
         return await this.gitCheckout(input.cwd, input.name, input.remote);
       case "git_create_branch":
         return await this.gitCreateBranch(input.cwd, input.name);
       case "git_worktrees":
-        return await this.gitWorktrees(input.cwd, input.background === true, input.light === true);
+        return await this.gitWorktrees(
+          input.cwd,
+          input.background === true,
+          input.light === true,
+          authority?.signal,
+        );
       case "git_submodules": {
         const found = await sharedHostGitSubmodules(
           await this.gitRoot(input.cwd),
@@ -1818,8 +1829,10 @@ export class WorkspaceCommands {
     }
   }
 
-  private async gitIndex(input: unknown, full = true) {
-    return await hostGitIndex(await this.gitRoot(input), full);
+  private async gitIndex(input: unknown, full = true, signal?: AbortSignal, operation = true) {
+    const root = await this.gitRoot(input);
+    if (signal) return hostGitIndex(root, full, operation, signal);
+    return operation ? hostGitIndex(root, full) : hostGitIndex(root, full, false);
   }
 
   private async gitFileDiff(cwd: unknown, relative: unknown, staged: unknown) {
@@ -2159,8 +2172,8 @@ export class WorkspaceCommands {
     return { base: index.defaultBranch, head, commitSummary, diffSummary, diffPatch };
   }
 
-  private async gitBranches(cwd: unknown) {
-    const state = await hostBranches(await this.gitRoot(cwd));
+  private async gitBranches(cwd: unknown, signal?: AbortSignal) {
+    const state = await workspaceBranches(await this.gitRoot(cwd), signal);
     return {
       current: state.current,
       detached: state.current === null,
@@ -2217,9 +2230,14 @@ export class WorkspaceCommands {
       : await run();
   }
 
-  private async gitWorktrees(cwd: unknown, background: boolean, light: boolean) {
+  private async gitWorktrees(
+    cwd: unknown,
+    background: boolean,
+    light: boolean,
+    signal?: AbortSignal,
+  ) {
     // Probed state stays unknown (`null`) when Git could not say; clients never read it as clean.
-    const listed = await hostWorktreesWithState(await this.gitRoot(cwd), background, light);
+    const listed = await hostWorktreesWithState(await this.gitRoot(cwd), background, light, signal);
     return {
       defaultRoot: listed.defaultRoot,
       worktrees: listed.worktrees.map((tree) => ({

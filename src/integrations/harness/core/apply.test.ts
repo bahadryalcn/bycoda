@@ -78,6 +78,52 @@ it("retains cumulative provider metrics on the root turn without changing a clar
   expect(next.blocks[1].author).toEqual(reply.author);
 });
 
+describe("the model that answered a turn", () => {
+  const turn = (id: string, name: string): Session => ({
+    ...newSession("claude", "/repo"),
+    blocks: [
+      { id: "older", role: "user", text: "Before", turnModel: { harness: "claude", id, name } },
+      { id: "root", role: "user", text: "Go", turnModel: { harness: "claude", id, name } },
+      {
+        id: "steer",
+        role: "user",
+        text: "Also this",
+        continuationOf: "root",
+        turnModel: { harness: "claude", id, name },
+      },
+    ],
+  });
+  const names = (session: Session) => session.blocks.map((block) => block.turnModel?.name);
+
+  it("adds the version to a turn that started before the model list loaded", () => {
+    const next = applyHarnessEvent(turn("claude:opus", "Claude Opus"), {
+      type: "turn.model",
+      model: "claude-opus-5-6-20261201",
+    });
+    expect(names(next)).toEqual(["Claude Opus", "Opus 5.6", "Opus 5.6"]);
+    // Usage and retry read the id: it stays what the owner chose.
+    expect(next.blocks[1].turnModel?.id).toBe("claude:opus");
+  });
+
+  it("names the model that stood in for the chosen one", () => {
+    const next = applyHarnessEvent(turn("claude:opus-5-5", "Claude Opus 5.5"), {
+      type: "turn.model",
+      model: "claude-sonnet-5-6",
+    });
+    expect(names(next).at(-1)).toBe("Sonnet 5.6");
+  });
+
+  it.each([
+    ["Claude Opus 5.6", "claude-opus-5-6"],
+    ["Opus 5.6 (1M context)", "claude-opus-5-6"],
+    ["Claude Opus", "<synthetic>"],
+    ["My proxy model", "vendor/other-1"],
+  ])("keeps %s when the reply comes from %s", (name, model) => {
+    const before = turn("claude:opus", name);
+    expect(applyHarnessEvent(before, { type: "turn.model", model })).toBe(before);
+  });
+});
+
 it("accepts native goals only for the selected provider conversation and clears on native receipt", () => {
   const session = { ...newSession("codex", "/repo"), providerSessionId: "thread" };
   const goal = {

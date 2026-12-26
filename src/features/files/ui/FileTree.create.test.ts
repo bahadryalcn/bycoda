@@ -408,7 +408,7 @@ describe("Explorer create availability", () => {
     for (const action of ["new-file", "new-folder"]) {
       expect(header(action).getAttribute("aria-disabled")).toBe("true");
       expect(header(action).getAttribute("aria-description")).toContain(
-        "This machine is unreachable",
+        "This computer is unreachable",
       );
     }
 
@@ -478,7 +478,7 @@ describe("Explorer create availability", () => {
       reportRemoteLoad(remoteCwd(), "files", new Error("Unsupported host method"));
     });
     expect(header("new-folder").getAttribute("aria-description")).toContain(
-      "Update the host to change files",
+      "Update bycoda to change files",
     );
   });
 

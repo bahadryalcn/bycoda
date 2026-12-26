@@ -2,12 +2,42 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
-import { createHostBranch, hostBranches, switchHostBranch } from "./git-branches";
+import { afterEach, expect, it, vi } from "vitest";
+import {
+  createHostBranch,
+  hostBranches,
+  switchHostBranch,
+  workspaceBranches,
+} from "./git-branches";
+import { hostGitExec } from "./git-exec-pool";
 
 const dirs: string[] = [];
 afterEach(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+it("shares workspace branch reads until the last caller leaves", async () => {
+  const release = Promise.withResolvers<void>();
+  const exec = vi.spyOn(hostGitExec, "exec").mockImplementation(async () => {
+    await release.promise;
+    return { stdout: "", stderr: "" };
+  });
+  try {
+    const a = new AbortController();
+    const b = new AbortController();
+    const first = workspaceBranches("/repo", a.signal);
+    const second = workspaceBranches("/repo", b.signal);
+    expect(exec).toHaveBeenCalledTimes(2);
+    a.abort();
+    await expect(first).rejects.toBe(a.signal.reason);
+    expect(exec.mock.calls[0][2].signal?.aborted).toBe(false);
+    b.abort();
+    await expect(second).rejects.toBe(b.signal.reason);
+    expect(exec.mock.calls[0][2].signal?.aborted).toBe(true);
+  } finally {
+    release.resolve();
+    exec.mockRestore();
+  }
 });
 
 it("lists and switches only clean existing local branches", async () => {

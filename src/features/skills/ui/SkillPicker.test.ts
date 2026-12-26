@@ -48,7 +48,7 @@ describe("native command picker", () => {
     expect(html).toContain("/workflow");
     expect(html).toContain("Choose planners and reviewers");
     expect(html).toContain("&lt;reviewer&gt; [path]");
-    expect(html).toContain("omp · custom");
+    expect(html).toContain("omp, custom");
     expect(html).toContain("list --all");
   });
 });

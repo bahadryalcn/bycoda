@@ -37,7 +37,11 @@ import {
   readProviderAccountStyles,
   saveProviderAccountStyles,
 } from "../providers/provider-account-styles";
+import { monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { pruneRemovedAccountsFromSessions } from "./rpc-model-routing";
+
+/** Bound how long one `machine.changes` call waits on cold Git watch resolution (`git rev-parse`). */
+export const MACHINE_CHANGES_GIT_WATCH_BUDGET_MS = 500;
 
 async function readSettings(
   { tasks, engine, bykitUpdater }: Pick<ServerBindings, "tasks" | "engine" | "bykitUpdater">,
@@ -54,6 +58,16 @@ async function readSettings(
   return { ...settings, providerAccountStyles, stallProfiles, agentDevices, bykitStatus };
 }
 
+async function requireDeviceManagement(
+  { engine }: Pick<ServerBindings, "engine">,
+  { tokenHash }: Pick<OwnerRpcRequest, "tokenHash">,
+): Promise<void> {
+  const allowed = await engine.store.db
+    .prepare("SELECT id FROM devices WHERE hash=? AND management>0")
+    .get(tokenHash);
+  if (!allowed) throw new Error("Device management permission required.");
+}
+
 export async function handleDevicesRpc(
   dependencies: Pick<
     ServerBindings,
@@ -66,6 +80,7 @@ export async function handleDevicesRpc(
     | "mobileTailnet"
     | "desktopTls"
     | "lanDiscovery"
+    | "nearbyRequests"
     | "tunnels"
     | "tunnelIngress"
     | "workspace"
@@ -364,16 +379,21 @@ export async function handleDevicesRpc(
         typeof request.params.enabled !== "boolean"
       )
         throw new Error("Invalid desktop access setting.");
-      const allowed = await dependencies.engine.store.db
-        .prepare("SELECT id FROM devices WHERE hash=? AND management>0")
-        .get(request.tokenHash);
-      if (!allowed) throw new Error("Device management permission required.");
+      await requireDeviceManagement(dependencies, request);
       const status = await dependencies.desktopTls.setEnabled(request.params.enabled);
       // Discovery answers only while desktop access is on.
       await dependencies.lanDiscovery.setEnabled(status.enabled);
       request.result = status;
       break;
     }
+    case "desktop.nearby.list":
+      await requireDeviceManagement(dependencies, request);
+      request.result = { requests: dependencies.nearbyRequests.list() };
+      break;
+    case "desktop.nearby.answer":
+      await requireDeviceManagement(dependencies, request);
+      request.result = dependencies.nearbyRequests.answer(request.params);
+      break;
     case "tunnels.status":
       request.result = await dependencies.tunnels.status();
       break;
@@ -444,6 +464,16 @@ export async function handleDevicesRpc(
           ))
       )
         throw new Error("Invalid inline session selection");
+      const gitInput = Array.isArray(request.params.git)
+        ? (request.params.git as { cwd: string; known?: string }[])
+        : undefined;
+      if (gitInput) {
+        for (const entry of gitInput) {
+          if (entry && typeof entry.cwd === "string" && entry.cwd)
+            dependencies.gitWatches.touch?.(entry.cwd);
+        }
+      }
+      const gitWatchDeadline = monotonicNow() + MACHINE_CHANGES_GIT_WATCH_BUDGET_MS;
       request.result = await dependencies.remoteChanges.read(
         {
           inlineSync: request.params.inlineSync === true,
@@ -461,9 +491,7 @@ export async function handleDevicesRpc(
             : [],
           tasksKnown:
             typeof request.params.tasksKnown === "string" ? request.params.tasksKnown : undefined,
-          git: Array.isArray(request.params.git)
-            ? (request.params.git as { cwd: string; known?: string }[])
-            : undefined,
+          git: gitInput,
           waitMs: Number(request.params.waitMs),
           demandChanged: request.params.demandChanged === true,
         },
@@ -479,7 +507,27 @@ export async function handleDevicesRpc(
         dependencies.projectChangeSnapshot,
         () => request.closing || request.response.destroyed || request.pollState.revoked,
         dependencies.taskChangeEtag,
-        async (cwd) => await dependencies.gitWatches.read(cwd),
+        async (cwd) => {
+          if (dependencies.gitWatches.watching?.(cwd)) return dependencies.gitWatches.read(cwd);
+          const pending = dependencies.gitWatches.read(cwd);
+          const remainingMs = Math.max(0, gitWatchDeadline - monotonicNow());
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const settled = await Promise.race([
+            pending.then((value) => ({ done: true as const, value })),
+            new Promise<{ done: false }>((resolve) => {
+              timer = setTimeout(() => resolve({ done: false }), remainingMs);
+              timer.unref?.();
+            }),
+          ]);
+          clearTimeout(timer);
+          if (settled.done) return settled.value;
+          void pending.then(
+            () => dependencies.engine.store.changes?.notify(),
+            () => undefined,
+          );
+          // Not "unwatchable": that answer makes clients drop the watch and poll Git again.
+          return { etag: "", watching: false, pending: true };
+        },
         request.tokenHash,
         () => dependencies.engine.store.authenticated(request.token),
       );

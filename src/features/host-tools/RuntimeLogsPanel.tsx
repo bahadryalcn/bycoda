@@ -630,7 +630,7 @@ function ScopedRuntimeLogsPanel({
         : loaded
           ? buffer.entries.length
             ? t("Live")
-            : `${t("Live")} · ${t("Waiting for logs")}`
+            : `${t("Live")}, ${t("Waiting for logs")}`
           : t("Connecting…");
 
   return (
@@ -653,7 +653,7 @@ function ScopedRuntimeLogsPanel({
                 value: entry.id,
                 label: entry.available
                   ? (entry.url ?? entry.label)
-                  : t("{p0} · {p1}", { p0: entry.url ?? entry.label, p1: t("Unavailable") }),
+                  : t("{p0}, {p1}", { p0: entry.url ?? entry.label, p1: t("Unavailable") }),
                 keywords: [entry.label, entry.url, entry.reason].filter(Boolean).join(" "),
               }))}
             searchPlaceholder={t("Search sources by name or URL")}

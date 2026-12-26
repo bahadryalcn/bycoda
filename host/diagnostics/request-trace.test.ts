@@ -28,6 +28,9 @@ it("uses the Host's capped wait instead of the requested long-poll wait", () => 
   expect(heldPollWaitMs("sessions.sync", { waitMs: 30_000 })).toBe(10_000);
   expect(heldPollWaitMs("machine.changes", { waitMs: 4_000 })).toBe(4_000);
   expect(heldPollWaitMs("machine.changes", { waitMs: "soon" })).toBe(0);
+  expect(heldPollWaitMs("native.services.desktop.status.wait", { timeoutMs: 25_000 })).toBe(25_000);
+  expect(heldPollWaitMs("native.services.desktop.status.wait", { timeoutMs: 400 })).toBe(400);
+  expect(heldPollWaitMs("native.services.desktop.status.wait", { waitMs: 400 })).toBe(0);
   expect(heldPollWaitMs("native.services.conversation.desktop.take", { waitMs: 12_000 })).toBe(
     12_000,
   );

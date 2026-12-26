@@ -1244,7 +1244,7 @@ it("names the selected remote Host in uninstall confirmation without uninstallin
 
   await settleDecisionUi();
 
-  expect(bodyText()).toContain("Send personal data only to models on Host Remote A");
+  expect(bodyText()).toContain("Send personal data only to models on computer Remote A");
 
   clickIconButton("More actions");
 
@@ -1254,7 +1254,7 @@ it("names the selected remote Host in uninstall confirmation without uninstallin
 
   await settleDecisionUi();
 
-  expect(bodyText()).toContain("removed from Host Remote A");
+  expect(bodyText()).toContain("removed from computer Remote A");
 
   expect(client.local.uninstall).not.toHaveBeenCalled();
 });
@@ -1430,7 +1430,7 @@ it("names the remote Host while its scan is running", async () => {
 
   await settleDecisionUi();
 
-  expect(bodyText()).toContain("Scanning Host Remote A");
+  expect(bodyText()).toContain("Scanning computer Remote A");
   expect(bodyText()).not.toContain("Scanning this computer");
 
   act(() => finish({ found: [] }));

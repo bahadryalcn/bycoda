@@ -118,7 +118,7 @@ it("lists every computer's projects in groups, this computer first, with readabl
     "Current project",
     "This computer",
     "studio",
-    "laptop · Offline",
+    "laptop, Offline",
   ]);
   expect(groups()[1]![1]).toContain("C:/work");
   expect(listbox.textContent).not.toContain("remote://");

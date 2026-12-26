@@ -19,6 +19,11 @@ import {
 import { refreshRemoteMachines, remoteRequest } from "./connections";
 import { readDesktopAccessStatus } from "./desktopAccess";
 import { externalTunnelApi, readTunnelOverview } from "./externalTunnelController";
+import {
+  closeInternetAddresses,
+  openInternetAddresses,
+  type InternetProvider,
+} from "./hostInternetAddress";
 import { PairingProblem } from "./pairingProblem";
 import { readPhonePairingCreated } from "./phonePairingContract";
 import type { HostDescriptor, RemoteMachine } from "./protocol";
@@ -62,7 +67,7 @@ async function tunnelRoutes(machine: RemoteMachine): Promise<ConnectSchemeRoute[
  */
 async function createDesktopPairing(
   machine: RemoteMachine,
-  options: { readAllFiles?: boolean } = {},
+  options: { readAllFiles?: boolean; share?: boolean } = {},
 ): Promise<{ payload: ConnectSchemePayload; pairingId: string }> {
   // An older Host lacks one or the other; either is enough to connect.
   const [direct, tunnels, host] = await Promise.all([
@@ -96,6 +101,7 @@ async function createDesktopPairing(
         kind: "desktop",
         name,
         ...(options.readAllFiles !== undefined ? { readAllFiles: options.readAllFiles } : {}),
+        ...(options.share ? { share: true } : {}),
       },
       false,
       true,
@@ -127,13 +133,45 @@ const releasePairing = (machine: RemoteMachine, pairingId: string) =>
     () => undefined,
   );
 
-/** A one-time `bycoda://connect` link to this computer. `endsAt` is on this computer's clock. */
-export async function createLocalConnectScheme(machine: RemoteMachine) {
-  const { payload, pairingId } = await createDesktopPairing(machine);
+/** Whether the other computer already used a link; unknown counts as used. */
+const linkIsUnused = (machine: RemoteMachine, pairingId: string) =>
+  remoteRequest<{ state?: unknown }>(
+    machine.id,
+    "mobile.pairing.status",
+    { pairingId },
+    true,
+    true,
+    machine.environmentId,
+  ).then(
+    (status) => status?.state === "pending",
+    () => false,
+  );
+
+export type ShareLink = { url: string; endsAt: number; cancel: () => Promise<void> };
+
+/**
+ * A one-time `bycoda://connect` link to this computer for another computer or person. `endsAt` is
+ * the Host's own answer: it is this computer's clock, and an older Host keeps its shorter time.
+ * It always works on the same network; every address in `internet` is one more way in.
+ */
+export async function createShareLink(
+  machine: RemoteMachine,
+  internet: readonly InternetProvider[] = [],
+): Promise<ShareLink> {
+  const opened = await openInternetAddresses(machine, internet);
+  const { payload, pairingId } = await createDesktopPairing(machine, {
+    readAllFiles: false,
+    share: true,
+  });
   return {
     url: encodeConnectScheme(payload),
-    pairingId,
-    endsAt: Date.now() + MOBILE_PAIRING_TTL_MS,
+    endsAt: Date.parse(payload.expiresAt ?? "") || Date.now() + MOBILE_PAIRING_TTL_MS,
+    cancel: async () => {
+      // An address opened only for this link closes with it, unless a computer now uses it.
+      const unused = opened.length > 0 && (await linkIsUnused(machine, pairingId));
+      await releasePairing(machine, pairingId);
+      if (unused) await closeInternetAddresses(machine, opened);
+    },
   };
 }
 

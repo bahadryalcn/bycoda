@@ -145,7 +145,7 @@ describe("AudienceScreen people table", () => {
     );
     await act(async () => new Promise((resolve) => setTimeout(resolve, 270)));
     const notice = document.querySelector('[role="alert"]');
-    expect(notice?.textContent).toContain("Update the Host to search within this segment.");
+    expect(notice?.textContent).toContain("Update bycoda to search within this segment.");
     expect(buttonByText("Grace")).toBeUndefined();
     expect(list).toHaveBeenLastCalledWith({ listId: segment.id, search: "Grace", limit: 100 });
 

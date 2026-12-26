@@ -377,7 +377,7 @@ fn settle(request: Request, generation: u64, sent: bool, code: &str, message: &s
     deliver(request, Err(error));
 }
 
-fn deliver(mut request: Request, mut response: Result<WsReply, WsFailure>) {
+fn deliver(mut request: Request, mut response: Result<WsReply, WsFailure>) -> bool {
     if let Ok(output) = &mut response {
         output.disclosure = Some(Arc::new(super::ReplyDisclosure {
             resource: request.resource_scope.clone(),
@@ -395,7 +395,7 @@ fn deliver(mut request: Request, mut response: Result<WsReply, WsFailure>) {
     // Release the ID and both byte/slot credits before waking a native caller.
     // Otherwise an immediate next attempt can race the previous Request's Drop.
     drop(request);
-    let _ = reply.send(response);
+    reply.send(response).is_ok()
 }
 
 pub(super) fn prune_reconnect_queue(
@@ -807,14 +807,27 @@ impl SubscriptionWork {
                                     self.bindings.remove(&member);
                                     batches.push_back(effects);
                                 }
-                            } else {
-                                deliver(
-                                    request,
-                                    Ok(WsReply::new(
-                                        generation,
-                                        json!({"subscriptionId":member.logical_id,"streamId":stream}),
-                                    )),
-                                );
+                            } else if !deliver(
+                                request,
+                                Ok(WsReply::new(
+                                    generation,
+                                    json!({"subscriptionId":member.logical_id,"streamId":stream}),
+                                )),
+                            ) {
+                                // The caller stopped waiting before `Opened` arrived (timeout or
+                                // cancellation dropped `rx`); close the member instead of leaking
+                                // its slot in `DemandUnion`.
+                                shared.remove_resume(&member);
+                                if let Some(binding) = self.bindings.remove(&member) {
+                                    shared.permits.revoke_attempt(
+                                        &member.owner,
+                                        &member.logical_id,
+                                        &binding.token,
+                                    );
+                                }
+                                if let Ok(effects) = self.union.close(&member) {
+                                    batches.push_back(effects);
+                                }
                             }
                         }
                     }
@@ -1971,5 +1984,84 @@ mod maintenance_deadline_tests {
                 )
             );
         }
+    }
+
+    #[test]
+    fn dropped_open_waiter_closes_member_instead_of_leaking_union_slot() {
+        let contracts = Contracts::get().unwrap();
+        let shared = test_shared();
+        let mut work = SubscriptionWork::new(&contracts);
+        let target = json!({"kind": "session", "sessionId": "session-1"});
+        let params = json!({"subscriptionId": "sub-1", "target": target});
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let now = Instant::now();
+        let request = crate::host_ws::Request {
+            id: "req-1".into(),
+            wire_id: "wire-1".into(),
+            consumer: "window.a".into(),
+            consumer_epoch: 1,
+            issuer: None,
+            method: "subscriptions.open".into(),
+            params: params.clone(),
+            command_id: None,
+            mutating: false,
+            deadline: now + Duration::from_secs(10),
+            admission_deadline: now + Duration::from_secs(5),
+            timeout: Duration::from_secs(10),
+            reply: tx,
+            download_cancel: None,
+            download_extension: None,
+            download_grant: None,
+            subscription_epoch: Some("tok-1".into()),
+            resource_scope: shared.permits.scope("window.a", "req-1", &params).unwrap(),
+            _slot: crate::host_ws::Slot {
+                pending: shared.subscription_pending.clone(),
+                bytes: shared.subscription_bytes.clone(),
+                count: 0,
+                ids: shared.ids.clone(),
+                cancelled: shared.cancelled.clone(),
+                id: "req-1".into(),
+            },
+        };
+        shared
+            .permits
+            .begin_open("window.a", "sub-1", "tok-1", &params["target"])
+            .unwrap();
+        assert!(work
+            .request(&shared, &contracts, 1, request)
+            .unwrap()
+            .is_none());
+        assert_eq!(work.union.counts(), (1, 1));
+        assert_eq!(work.bindings.len(), 1);
+        let open_op = work.queued.pop_front().expect("open operation queued");
+        work.union.sent(&open_op);
+        let wire_id = open_op.params["subscriptionId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        // Caller gives up and drops its reply receiver before the Host's Open reply arrives.
+        drop(rx);
+        let opened_effects = work
+            .union
+            .complete(
+                &open_op,
+                &json!({"subscriptionId": wire_id, "streamId": "stream-1"}),
+            )
+            .unwrap();
+        work.effects(&shared, &contracts, 1, opened_effects)
+            .unwrap();
+        assert_eq!(
+            work.union.counts().1,
+            0,
+            "dropped waiter must not leave member in union"
+        );
+        assert!(
+            work.bindings.is_empty(),
+            "dropped waiter must clear binding"
+        );
+        assert!(
+            work.queued.iter().any(|op| op.kind == OperationKind::Close),
+            "closing the orphaned member must enqueue a wire close"
+        );
     }
 }

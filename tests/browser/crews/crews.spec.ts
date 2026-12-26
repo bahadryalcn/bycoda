@@ -190,7 +190,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     // The profile's description sits behind its info button, not inline.
     await member.getByRole("button", { name: "Tool profile", exact: true }).click();
     await expect(
-      page.getByText("Choose the Host tools, MCP servers and skills yourself.", {
+      page.getByText("Choose bycoda tools, MCP servers and skills yourself.", {
         exact: true,
       }),
     ).toBeVisible();
@@ -215,9 +215,7 @@ async function openCrewsTab(page: Page, tab: CrewsTab) {
   // the tab it already shows is not a choice. Pick another first so the tab is pinned (see the
   // expected-failure test about the landing tab).
   if ((await target.getAttribute("aria-selected")) === "true")
-    await content
-      .getByRole("tab", { name: tab === "Teams" ? "Members" : "Teams", exact: true })
-      .click();
+    await content.getByRole("tab", { name: tab === "Teams" ? /^Members\b/ : /^Teams\b/ }).click();
   await target.click();
   await expect(content.getByRole("tabpanel")).toBeVisible();
   return content;
@@ -447,7 +445,7 @@ test("the page lands on Teams and stays there after the work that needed a decis
   await page.goto("/tests/browser/crews/crews.html?multiple");
   await page.getByRole("button", { name: "Crews page", exact: true }).click();
   const content = page.locator("[data-app-crews]");
-  await expect(content.getByRole("tab", { name: "Teams", exact: true })).toHaveAttribute(
+  await expect(content.getByRole("tab", { name: /^Teams\b/ })).toHaveAttribute(
     "aria-selected",
     "true",
   );
@@ -461,7 +459,7 @@ test("the page lands on Teams and stays there after the work that needed a decis
       .first()
       .getByRole("button", { name: /^Website Crew, Needs decision/ }),
   ).toHaveCount(0, { timeout: 12000 });
-  await expect(content.getByRole("tab", { name: "Teams", exact: true })).toHaveAttribute(
+  await expect(content.getByRole("tab", { name: /^Teams\b/ })).toHaveAttribute(
     "aria-selected",
     "true",
   );
@@ -571,7 +569,9 @@ test("an externally deleted crew cannot start new work", async ({ page }) => {
     .filter({ hasText: /^More options/ })
     .click();
   await expect(
-    start.getByText("Connect an updated host and choose an available crew."),
+    start.getByText(
+      "Connect a computer running an updated version of bycoda and choose an available crew.",
+    ),
   ).toBeVisible();
   await expect(start.getByRole("button", { name: "Start", exact: true })).toBeDisabled();
   await start.getByRole("button", { name: "Close", exact: true }).click();
@@ -743,7 +743,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.goto(`/tests/browser/crews/crews.html?defaults&theme=${theme}`);
     const content = await openCrewsTab(page, "Members");
     await expect(content.getByRole("button", { name: /^Edit / })).toHaveCount(17);
-    await content.getByRole("tab", { name: "Teams", exact: true }).click();
+    await content.getByRole("tab", { name: /^Teams\b/ }).click();
     await openCrewEditorFromTeam(page, "bycoda Product Team");
     const team = crewEditor(page);
     await expect(team.locator("[data-member-row]")).toHaveCount(17);
@@ -788,13 +788,13 @@ for (const theme of ["light", "dark"] as const) {
     await page.keyboard.press("Escape");
     await expect(team).not.toBeVisible();
     // Team edits leave the reusable library profile independent.
-    await content.getByRole("tab", { name: "Members", exact: true }).click();
+    await content.getByRole("tab", { name: /^Members\b/ }).click();
     const mobile = content.getByText("Mobile Engineer", { exact: true });
     await expect(mobile).toBeVisible();
     await page.screenshot({
       path: `${shots}/defaults-${theme}-${testInfo.project.name}.png`,
     });
-    await content.getByRole("tab", { name: "Teams", exact: true }).click();
+    await content.getByRole("tab", { name: /^Teams\b/ }).click();
     await openCrewEditorFromTeam(page, "bycoda Product Team");
     const saved = crewEditor(page);
     await expect(saved.getByRole("region", { name: "Specialists", exact: true })).toContainText(
@@ -1133,7 +1133,10 @@ test("editing is one page: roster first, more options one disclosure away, and f
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   // The library keeps the saved profile with its group.
-  await page.locator("[data-app-crews]").getByRole("tab", { name: "Members", exact: true }).click();
+  await page
+    .locator("[data-app-crews]")
+    .getByRole("tab", { name: /^Members\b/ })
+    .click();
   await expect(page.getByText("Frontend").first()).toBeVisible();
 });
 test("conflicting edits can be preserved as a new crew or replaced by the latest", async ({
@@ -1498,7 +1501,7 @@ for (const width of [800, 1280])
         path: `temp/verification/workflow-desk/new-crew-${theme}-${width}.png`,
       });
       await page.keyboard.press("Escape");
-      await page.getByRole("tab", { name: "Members", exact: true }).click();
+      await page.getByRole("tab", { name: /^Members\b/ }).click();
       const newMember = page.locator('[data-work-start="member"]');
       await expect(newMember).toBeVisible();
       await page.screenshot({
@@ -1527,8 +1530,8 @@ for (const width of [800, 1280])
       await page.getByRole("button", { name: "Crews page", exact: true }).click();
       const content = page.locator("[data-app-crews]");
       await expect(content.getByRole("heading", { name: "Crews", exact: true })).toBeVisible();
-      await expect(content.getByRole("tab")).toHaveText(["Teams", "Members"]);
-      await content.getByRole("tab", { name: "Teams", exact: true }).click();
+      await expect(content.getByRole("tab")).toHaveText([/^Teams\d*$/, /^Members\d*$/]);
+      await content.getByRole("tab", { name: /^Teams\b/ }).click();
       const teams = content.getByRole("list", { name: "Crews", exact: true });
       const team = teams.getByRole("listitem").first();
       await expect(team.getByRole("button", { name: "Edit crew", exact: true })).toBeVisible();
@@ -1552,7 +1555,12 @@ for (const width of [800, 1280])
       await page.keyboard.press("Escape");
       await team.getByRole("button", { name: "Crew work", exact: true }).click();
       await expect(page.getByLabel("Work board")).toHaveText("crew:crew");
-      await content.getByRole("radio", { name: "Needs attention", exact: true }).click();
+      const attention = content.getByRole("radio", { name: /^Needs attention/ });
+      if (await attention.isVisible()) await attention.click();
+      else {
+        await content.getByRole("button", { name: /^Status:/ }).click();
+        await page.getByRole("option", { name: /^Needs attention/ }).click();
+      }
       await expect(teams.getByRole("listitem")).toHaveCount(1);
       await expect(team.getByRole("heading", { name: "Website Crew", exact: true })).toBeVisible();
       await content.getByRole("textbox", { name: "Filter crews" }).fill("no such crew");
@@ -1563,7 +1571,7 @@ for (const width of [800, 1280])
       await expect(team.getByRole("button", { name: "Edit crew", exact: true })).toBeVisible();
       await expect(team.getByRole("button", { name: "Crew work", exact: true })).toBeVisible();
       await capture("list");
-      await content.getByRole("tab", { name: "Members", exact: true }).click();
+      await content.getByRole("tab", { name: /^Members\b/ }).click();
       await expect(content.getByRole("region", { name: "Member library" })).toBeVisible();
       // The crews' work is on the Work board, one click from the header.
       await content.getByRole("button", { name: "View team work", exact: true }).click();
@@ -1577,7 +1585,7 @@ test("crews are managed on the Crews page; settings no longer hold a sidebar tog
   await page.goto("/tests/browser/crews/crews.html");
   await page.getByRole("button", { name: "Crews page", exact: true }).click();
   const content = page.locator("[data-app-crews]");
-  await expect(content.getByRole("tab")).toHaveText(["Teams", "Members"]);
+  await expect(content.getByRole("tab")).toHaveText([/^Teams\d*$/, /^Members\d*$/]);
   await expect(page.getByRole("switch", { name: "Show crews", exact: true })).toHaveCount(0);
 });
 
@@ -1646,7 +1654,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await shot("teams-cards");
     await expect(content.getByRole("radio", { name: "List", exact: true })).toBeVisible();
     await noOverflow();
-    await content.getByRole("tab", { name: "Members", exact: true }).click();
+    await content.getByRole("tab", { name: /^Members\b/ }).click();
     await expect(content.getByText("Researcher", { exact: true })).toBeVisible();
     await shot("members");
     await content.getByRole("button", { name: "Teams of UI designer", exact: true }).click();
@@ -1664,7 +1672,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await shot("work-finished");
     await noOverflow();
     await page.keyboard.press("Escape");
-    await content.getByRole("tab", { name: "Teams", exact: true }).click();
+    await content.getByRole("tab", { name: /^Teams\b/ }).click();
     await openCrewEditorFromTeam(page, "Website Crew");
     const dialog = crewEditor(page);
     // A member that no longer follows its library profile shows a quiet icon, not a badge.

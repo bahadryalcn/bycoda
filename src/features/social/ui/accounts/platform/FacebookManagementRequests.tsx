@@ -73,7 +73,7 @@ export function FacebookManagementRequests({
     return Object.entries(patch && typeof patch === "object" ? patch : item.details).map(
       ([field, value]) => (
         <Text key={field} as="p" className="social-card-description">
-          {fields[field] ?? field} ·{" "}
+          {fields[field] ?? field}:{" "}
           {field === "action"
             ? actions[String(value)]
             : typeof value === "string"
@@ -123,7 +123,7 @@ export function FacebookManagementRequests({
     if (
       !(await confirm.confirm({
         title: titles[item.operation],
-        message: `Facebook · ${item.pageId}`,
+        message: `Facebook, ${item.pageId}`,
         details: details(item),
         confirmLabel,
         danger: item.operation === "facebook.post.delete" || item.details.action === "delete",

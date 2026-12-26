@@ -98,7 +98,7 @@ it("groups Jira notification preferences by site and stable project ID", () => {
   expect(project).toEqual({
     id: "jira:acme.atlassian.net:project:10000",
     name: "Engineering",
-    detail: "Jira · acme.atlassian.net",
+    detail: "Jira, acme.atlassian.net",
     kind: "jira",
     paths: [],
   });

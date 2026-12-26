@@ -29,6 +29,7 @@ Use for project rail/pickers, groups, add/rename/remove/archive, remote project 
 - A working project row (`data-project-working`) shows a translucent active tint with a light sweep (`projectRailRow.css`, `--ui-working-row-*` in `src/styles/index.css`) above custom grounds and state fills, below content. Reduced motion and `data-performance-no-shimmer` keep the static tint; the spinner, tooltip and accessible name still say "Working".
 - Project identity icon precedence: chosen logo, then the logo the local project ships (detected natively and copied into the app logo directory), then the unique automatic WCAG-readable monogram derived from the project or group name (`projectMonogram.ts`). Legacy code-art sigils remain only for Crews and session folders; the project and group menus edit only the chosen logo and color.
 - Project background overrides, global fallback and separate removal/cancellation/native asset validation retain their owners. A preview is not saved-state proof.
+- Project clones run as Host background jobs (`projects.clone.jobs.v1`) that outlive the request and connection; cancelling stops the job, cleans up only the claimed folder and releases any held draft.
 
 ## Workflow
 

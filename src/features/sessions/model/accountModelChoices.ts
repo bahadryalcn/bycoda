@@ -70,7 +70,7 @@ export function accountDisplayLabel(
   const shared = accounts.some(
     (other) => other.id !== account.id && other.label.trim().toLocaleLowerCase() === key,
   );
-  return shared ? `${account.label} · ${account.id}` : account.label;
+  return shared ? `${account.label}, ${account.id}` : account.label;
 }
 
 /** Older Host catalogs expose generated display labels alongside owner names. */

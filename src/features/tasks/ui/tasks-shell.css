@@ -118,21 +118,6 @@
   overflow-wrap: anywhere;
 }
 
-.task-count-chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--ui-space-1) var(--ui-space-3);
-  flex: none;
-  padding-block: var(--ui-space-2);
-  padding-inline: var(--ui-list-gutter);
-}
-/* With nothing to count the band stays focusable for the summary request but draws no strip. */
-.task-count-chips:not(:has(button, p)) {
-  --surface-frame-visible: 0;
-  padding-block: 0;
-}
 .task-count-statuses {
   display: flex;
   flex-wrap: wrap;

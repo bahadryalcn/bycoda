@@ -513,11 +513,11 @@ it("switches GitHub lists by kind and retains the chosen row layout when Inbox r
   const kind = () => container.querySelector('[aria-label="GitHub"] button[aria-pressed="true"]')!;
 
   await show();
-  expect(kind().textContent).toBe("Issues");
+  expect(kind().textContent).toBe("Issues2");
   expect(inboxRow(container, pr.title)).toBeNull();
   await act(async () =>
     container
-      .querySelector<HTMLButtonElement>('button[aria-label="GitHub: Pull requests"]')!
+      .querySelector<HTMLButtonElement>('button[aria-label="GitHub: Pull requests, 1"]')!
       .click(),
   );
   expect(inboxRow(container, issues[0].title)).toBeNull();
@@ -538,7 +538,7 @@ it("switches GitHub lists by kind and retains the chosen row layout when Inbox r
   await act(async () => root.unmount());
   root = createRoot(container);
   await show();
-  expect(kind().textContent).toBe("Pull requests");
+  expect(kind().textContent).toBe("Pull requests1");
   expect(inboxRow(container, pr.title)?.parentElement?.textContent).toContain("design");
 });
 
@@ -604,7 +604,8 @@ it("keeps GitHub quick counts independent of the selected shortcut", async () =>
   await act(async () => tab("Assigned").click());
   expect(inboxRow(container, rows[0].title)).not.toBeNull();
   expect(inboxRow(container, rows[1].title)).toBeNull();
-  expect(tab("All").textContent).toContain("2");
+  expect(tab("All").textContent).toBe("All");
+  expect(container.querySelector('[aria-label="GitHub: Issues, 2"]')).not.toBeNull();
   await act(async () => tab("All").click());
   expect(inboxRow(container, rows[1].title)).not.toBeNull();
 });

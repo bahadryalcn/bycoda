@@ -30,7 +30,7 @@ describe("AheadBehindCount", () => {
   it("names both counts with one localized accessible label and hides the decorative arrows", () => {
     render({ ahead: 2, behind: 1 });
     expect(host.querySelector(".sr-only")?.textContent).toBe(
-      t("Outgoing commits: {p0} · Incoming commits: {p1}", { p0: "2", p1: "1" }),
+      t("Outgoing commits: {p0}, Incoming commits: {p1}", { p0: "2", p1: "1" }),
     );
     expect(
       [...host.querySelectorAll('[aria-hidden="true"]')].map((node) => node.textContent),
@@ -41,7 +41,7 @@ describe("AheadBehindCount", () => {
   it("builds the label from one interpolated key", () => {
     render({ ahead: 2, behind: 1 });
     expect(host.querySelector(".sr-only")?.textContent).toBe(
-      "Outgoing commits: 2 · Incoming commits: 1",
+      "Outgoing commits: 2, Incoming commits: 1",
     );
   });
 
@@ -51,7 +51,7 @@ describe("AheadBehindCount", () => {
       [...host.querySelectorAll('[aria-hidden="true"]')].map((node) => node.textContent),
     ).toEqual(["↑3"]);
     expect(host.querySelector(".sr-only")?.textContent).toBe(
-      t("Outgoing commits: {p0} · Incoming commits: {p1}", { p0: "3", p1: "0" }),
+      t("Outgoing commits: {p0}, Incoming commits: {p1}", { p0: "3", p1: "0" }),
     );
   });
 

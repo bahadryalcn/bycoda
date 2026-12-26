@@ -19,6 +19,7 @@ export function serverOverview(
   const running = new Set(forwards?.map((item) => item.connectionId));
   return {
     counts: {
+      all: servers.length,
       ssh: ssh.size,
       online: online.size,
       unreachable: unreachable.size,

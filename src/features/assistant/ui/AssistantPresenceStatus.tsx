@@ -68,7 +68,7 @@ export function AssistantPresenceStatus({
       </span>
       {details && (
         <InfoTooltip label={t("About computer presence")}>
-          {t("Computer presence: {p0}", { p0: label(state.detected) })} ·{" "}
+          {t("Computer presence: {p0}", { p0: label(state.detected) })}.{" "}
           {t(
             "Automatic activity comes from this computer. Your Away or Do not disturb choice takes priority.",
           )}

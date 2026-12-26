@@ -191,7 +191,7 @@ export function globalSessionQuerySince(time: SessionTimeFilter, now: number): n
   return Math.floor((now - days * DAY_MS) / HOUR_MS) * HOUR_MS;
 }
 
-/** Collapse key of a section; the state and ungrouped views have no collapsible groups. */
+/** Collapse key of a section; only the ungrouped Inbox rows cannot collapse. */
 export function globalSectionCollapseKey(
   section: GlobalSessionSection,
   view: GlobalSessionListView,
@@ -203,10 +203,27 @@ export function globalSectionCollapseKey(
     section.kind === "settled"
   )
     return section.kind;
-  return view.groupBy === "project" ? `project:${section.key}` : null;
+  return view.groupBy === "none" ? null : `${view.groupBy}:${section.key}`;
 }
 
-/** The sessions a section shows; collapsed sections show none unless search expands them. */
+/** States that need no attention: their groups collapse completely. */
+const QUIET_STATES: ReadonlySet<string> = new Set(["idle", "done", "draft"]);
+
+/** Active, warning and failed groups keep their newest session in view while collapsed. */
+function keepsNewestInView(section: GlobalSessionSection, view: GlobalSessionListView): boolean {
+  if (section.kind === "group") return view.groupBy === "state" && !QUIET_STATES.has(section.key);
+  return section.kind === "working";
+}
+
+const newestSession = (sessions: readonly SessionSummary[]) =>
+  sessions.reduce((newest, session) =>
+    activityAt(session) > activityAt(newest) ? session : newest,
+  );
+
+/**
+ * The sessions a section shows. A collapsed section shows none, or its newest one when it needs
+ * attention; search expands every section.
+ */
 export function visibleGlobalSections(
   sections: readonly GlobalSessionSection[],
   view: GlobalSessionListView,
@@ -216,7 +233,9 @@ export function visibleGlobalSections(
   return sections.map((section) => {
     const key = globalSectionCollapseKey(section, view);
     const collapsed = !expandCollapsed && key !== null && isCollapsed(key);
-    return { section, collapsed, shown: collapsed ? [] : section.sessions };
+    if (!collapsed) return { section, collapsed, shown: section.sessions };
+    const peeks = section.sessions.length > 0 && keepsNewestInView(section, view);
+    return { section, collapsed, shown: peeks ? [newestSession(section.sessions)] : [] };
   });
 }
 

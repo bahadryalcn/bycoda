@@ -1364,7 +1364,7 @@ function ProjectBrowserPanel({
     >
       <Heading size="item" className="sr-only">
         {t("Shared host browser")}
-        {hostLabel ? ` · ${hostLabel}` : ""}
+        {hostLabel && hostLabel !== t("This computer") ? `, ${hostLabel}` : ""}
       </Heading>
       <div
         {...surfaceAttributes(
@@ -1643,7 +1643,7 @@ function ProjectBrowserPanel({
       </div>
       <LiveText
         className="sr-only"
-        text={[statusLabel, notice, selecting ? selectionHint : ""].filter(Boolean).join(" · ")}
+        text={[statusLabel, notice, selecting ? selectionHint : ""].filter(Boolean).join(", ")}
       />
       {setupRequired && !localPage ? (
         <Text
@@ -2122,12 +2122,12 @@ function ProjectBrowserPanel({
                               data-align={element.bounds.x > frame.width / 2 ? "end" : "start"}
                             >
                               {element.tag}
-                              {element.text ? ` · ${element.text}` : ""} ·{" "}
+                              {element.text ? `, ${element.text}` : ""},{" "}
                               {Math.round(element.bounds.width)} ×{" "}
                               {Math.round(element.bounds.height)}
                               {element.layout?.display === "flex" ||
                               element.layout?.display === "grid"
-                                ? ` · ${element.layout.display}`
+                                ? `, ${element.layout.display}`
                                 : ""}
                             </Text>
                           ) : null}
@@ -2193,13 +2193,13 @@ function ProjectBrowserPanel({
             {selection ? (
               <>
                 <OverflowTooltip
-                  label={`${selection.element.tag}${selection.element.text ? ` · ${selection.element.text}` : ""}`}
+                  label={`${selection.element.tag}${selection.element.text ? `, ${selection.element.text}` : ""}`}
                 >
                   <Text as="p" leading="inherit" className="host-browser-target">
                     {selection.element.tag}
-                    {selection.element.text ? ` · ${selection.element.text}` : ""}
-                    {` · ${Math.round(selection.element.bounds.width)} × ${Math.round(selection.element.bounds.height)}`}
-                    {selection.element.role ? ` · ${selection.element.role}` : ""}
+                    {selection.element.text ? `, ${selection.element.text}` : ""}
+                    {`, ${Math.round(selection.element.bounds.width)} × ${Math.round(selection.element.bounds.height)}`}
+                    {selection.element.role ? `, ${selection.element.role}` : ""}
                   </Text>
                 </OverflowTooltip>
                 <TextareaField

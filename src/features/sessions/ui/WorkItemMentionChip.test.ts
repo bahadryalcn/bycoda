@@ -79,8 +79,8 @@ it("shows the tracker name and copies the full original token with the message",
     ),
   );
   const chip = host.querySelector("[data-work-item-mention]")!;
-  expect(chip.textContent).toBe("@jira:Jira · PFDEV-834");
-  expect(chip.closest("button")?.getAttribute("aria-label")).toBe("Jira · PFDEV-834");
+  expect(chip.textContent).toBe("@jira:Jira PFDEV-834");
+  expect(chip.closest("button")?.getAttribute("aria-label")).toBe("Jira, PFDEV-834");
   const copy = host.querySelector<HTMLButtonElement>('button[aria-label="Copy message"]')!;
   await act(async () => copy.click());
   expect(await navigator.clipboard.readText()).toBe(text);
@@ -98,7 +98,7 @@ it("opens the item's details and hands it to the Inbox or the browser", async ()
   render("@jr:PFDEV-834");
   await act(async () => host.querySelector("button")!.click());
   expect(document.body.textContent).toContain("Checkout fails on retry");
-  expect(document.body.textContent).toContain("Ada · In Progress");
+  expect(document.body.textContent).toContain("Ada, In Progress");
 
   await act(async () => button("Open in browser").click());
   expect(openUrl).toHaveBeenCalledWith(issue.url);

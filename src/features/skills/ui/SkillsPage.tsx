@@ -1,4 +1,3 @@
-import { SkillsOverview } from "./SkillsOverview";
 import { SkillQuickJump } from "./SkillQuickJump";
 import { copyOff, skillOverview } from "../model/skillOverview";
 import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
@@ -583,15 +582,15 @@ export function SkillsPage({
   ];
   const isOff = (copy: SkillCopy) => copyOff(copy, policies, disabledPaths, policyErrors);
   const entries = mergeSkillLibrary(lists);
-  const overview = skillOverview(entries, isOff, skillGroups.length, machines.length);
+  const overview = skillOverview(entries, isOff);
   const [selectedSource, setSource] = useState("");
   const source = overview.sources.includes(selectedSource) ? selectedSource : "";
   const [jump, setJump] = useState<"all" | "machines" | null>(null);
   const [machineFilter, setMachineFilter] = useState("");
   const filteredMachine = machines.find((machine) => machine.environmentId === machineFilter);
-  const showAll = (status: SkillListFilter = "all") => {
+  const showAll = () => {
     groupView.setView("all");
-    setListFilter(status);
+    setListFilter("all");
     setGroupFilter("all");
     setQuery("");
     setSource("");
@@ -972,45 +971,36 @@ export function SkillsPage({
           <div className={styles.headingRow}>
             {/* Embedded in Settings the frame header already names the page: no second title row. */}
             {header ? header : <Heading size="page">{t("Skills")}</Heading>}
-            {header ? <div className={styles.filter}>{filterField}</div> : null}
+            <SkillQuickJump
+              mode={jump}
+              setMode={setJump}
+              entries={entries}
+              groups={skillGroups}
+              machines={machines}
+              onGroup={groupView.selectGroup}
+              onMachine={(machine) => {
+                showAll();
+                setMachineFilter(machine.environmentId);
+                if (!savePending.current) setPreviewSkill(null);
+              }}
+              onSkill={(entry) => {
+                showAll();
+                setDetailTab("document");
+                onPreview(entry.primary.skill, entry.primary.machine);
+              }}
+            />
           </div>
-          {header ? null : filterField}
-          <SkillsOverview
-            overview={overview}
-            pending={skills === null}
-            selected={
-              groupView.view === "groups" ? "groups" : filteredMachine ? "machines" : listFilter
-            }
-            onOpen={(key) => {
-              if (key === "groups") groupView.setView("groups");
-              else if (key === "machines") setJump("machines");
-              else showAll(key);
-            }}
-          />
+          {filterField}
           <SkillsLibraryToolbar
+            counts={
+              skills === null
+                ? null
+                : { all: entries.length, enabled: overview.enabled, off: overview.off }
+            }
+            onMachines={() => setJump("machines")}
             source={source}
             sources={overview.sources}
             onSource={setSource}
-            jump={
-              <SkillQuickJump
-                mode={jump}
-                setMode={setJump}
-                entries={entries}
-                groups={skillGroups}
-                machines={machines}
-                onGroup={groupView.selectGroup}
-                onMachine={(machine) => {
-                  showAll();
-                  setMachineFilter(machine.environmentId);
-                  if (!savePending.current) setPreviewSkill(null);
-                }}
-                onSkill={(entry) => {
-                  showAll();
-                  setDetailTab("document");
-                  onPreview(entry.primary.skill, entry.primary.machine);
-                }}
-              />
-            }
             view={groupView.view}
             onView={groupView.setView}
             filter={listFilter}
@@ -1027,7 +1017,7 @@ export function SkillsPage({
           />
           {filteredMachine && groupView.view === "all" ? (
             <Button variant="ghost" size="sm" onClick={() => setMachineFilter("")}>
-              {filteredMachine.name} · {t("Clear filter")}
+              {filteredMachine.name}, {t("Clear filter")}
             </Button>
           ) : null}
         </header>
@@ -1130,7 +1120,7 @@ export function SkillsPage({
           <EmptyState
             title={t("Select a group")}
             description={t("Pick a group to edit its skills.")}
-            illustration="chat-empty"
+            illustration="select-item"
           />
         ) : previewSkill && shownCopy ? (
           <SkillInspector
@@ -1230,7 +1220,7 @@ export function SkillsPage({
           <EmptyState
             title={t("Select a skill")}
             description={t("Pick a skill from the list to preview it.")}
-            illustration="chat-empty"
+            illustration="select-item"
           />
         )}
         {actionFeedback}

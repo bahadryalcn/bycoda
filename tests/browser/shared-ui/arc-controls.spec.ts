@@ -2153,7 +2153,7 @@ test.describe("shared control state matrix", () => {
 
     const failing = triggerOf(page, "Branch with error");
     await failing.click();
-    const alert = page.getByRole("alert").filter({ hasText: "Could not reach the host" });
+    const alert = page.getByRole("alert").filter({ hasText: "Could not reach bycoda" });
     await expect(alert).toBeVisible();
     const retry = page.getByRole("dialog").getByRole("button", { name: "Retry", exact: true });
     await expect(retry).toBeVisible();

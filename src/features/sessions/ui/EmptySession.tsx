@@ -45,7 +45,7 @@ export function EmptySession({
     ? machines.find((entry) => entry.environmentId === remote.environmentId)
     : undefined;
   const projectLocation = remote
-    ? `${machine ? machineLabel(machines, machine) : t("Remote computer")} · ${remote.hostPath}`
+    ? `${machine ? machineLabel(machines, machine) : t("Remote computer")}, ${remote.hostPath}`
     : cwd;
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const crewEnabled = useSyncExternalStore(

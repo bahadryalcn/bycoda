@@ -81,7 +81,7 @@ export function WorkspaceCreationStatus({
             </Text>
             {preview.excludedPaths > 0 ? (
               <span className="tabular-nums">
-                {" · "}
+                {" "}
                 {t("{p0} uncommitted changes not included", { p0: preview.excludedPaths })}
               </span>
             ) : null}

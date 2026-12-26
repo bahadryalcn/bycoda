@@ -83,7 +83,7 @@ it.each([false, true])(
         comment: image.comment,
         tool: { kind: "device", label: "iPhone" },
       });
-      expect(citations[0].text).toContain("iPhone · iOS 27 simulator");
+      expect(citations[0].text).toContain("iPhone, iOS 27 simulator");
       expect(citations[0].text).toContain("on MacBook (machine mac)");
       expect(getComposerAttachments("device-image-session")).toEqual([
         expect.objectContaining({

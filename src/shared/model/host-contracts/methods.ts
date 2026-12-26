@@ -864,6 +864,29 @@ export const HOST_RPC_METHODS = Object.freeze({
     projectsDto.ProjectsCloneProgressParamsSchema,
     projectsDto.ProjectsCloneProgressResultSchema,
   ),
+  "projects.clone.start": {
+    ...projectOperation(
+      projectsDto.ProjectsCloneStartParamsSchema,
+      projectsDto.ProjectsCloneStartResultSchema,
+      true,
+    ),
+    requiredCapability: projectsDto.PROJECTS_CLONE_JOBS_CAPABILITY,
+  },
+  "projects.clone.status": {
+    ...projectOperation(
+      projectsDto.ProjectsCloneProgressParamsSchema,
+      projectsDto.ProjectsCloneStatusResultSchema,
+    ),
+    requiredCapability: projectsDto.PROJECTS_CLONE_JOBS_CAPABILITY,
+  },
+  "projects.clone.cancel": {
+    ...projectOperation(
+      projectsDto.ProjectsCloneProgressParamsSchema,
+      projectsDto.ProjectsCloneCancelResultSchema,
+      true,
+    ),
+    requiredCapability: projectsDto.PROJECTS_CLONE_JOBS_CAPABILITY,
+  },
   "environment.persistence.status": {
     ...read(HostPersistenceParamsSchema, HostPersistenceStatusSchema),
     cost: "control",

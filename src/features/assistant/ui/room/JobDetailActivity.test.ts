@@ -118,7 +118,7 @@ it("renders timeline tones for failure, problem, unknown and completed events wi
   expect(rows[2].textContent).toContain("Dispatch status unknown");
   expect(rows[2].querySelector('[data-tone="danger"]')).not.toBeNull();
   expect(rows[3].textContent).toContain("Verification passed");
-  expect(rows[3].textContent).toContain("vitest · room");
+  expect(rows[3].textContent).toContain("vitest, room");
   expect(rows[3].querySelector('[data-tone="success"]')).not.toBeNull();
 
   const openSessionBtn = [...container.querySelectorAll<HTMLButtonElement>("button")].find(

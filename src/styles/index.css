@@ -4182,10 +4182,9 @@ header[data-tauri-drag-region] [data-tab-draggable="true"] [data-no-drag] * {
 .whats-new-md.agent-markdown [data-streamdown="heading-3"] {
   margin-top: 1.15rem;
   margin-bottom: 0.35rem;
-  font-size: 11px;
+  font-size: var(--ui-font-caption);
+  line-height: var(--ui-leading-caption);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--ui-text-secondary);
 }
 
@@ -5911,7 +5910,12 @@ html[data-performance-no-blur] .modal-backdrop {
 .git-history-item svg circle {
   stroke: var(--color-background-base);
 }
-.git-history-item:hover svg circle:first-of-type {
+/* A commit that is not pushed: an empty dot in its lane's colour. */
+.git-history-item svg circle[data-hollow] {
+  fill: var(--color-background-base);
+  stroke: var(--git-lane);
+}
+.git-history-item:hover svg circle:first-of-type:not([data-hollow]) {
   stroke: transparent;
 }
 .git-history-item:hover svg circle:nth-of-type(2) {
@@ -5919,15 +5923,6 @@ html[data-performance-no-blur] .modal-backdrop {
 }
 .git-history-item.is-selected svg circle:nth-of-type(2) {
   stroke: color-mix(in srgb, var(--color-content) 10%, var(--color-background-base));
-}
-.git-history-item.is-head svg circle:last-child {
-  fill: var(--color-background-base);
-}
-.git-history-item.is-head:hover svg circle:last-child {
-  fill: color-mix(in srgb, var(--color-content) 5%, var(--color-background-base));
-}
-.git-history-item.is-head.is-selected svg circle:last-child {
-  fill: color-mix(in srgb, var(--color-content) 10%, var(--color-background-base));
 }
 
 /* Sidebar graph rows: the row is the container, so the author avatar and the

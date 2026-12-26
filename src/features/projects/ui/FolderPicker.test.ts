@@ -187,9 +187,9 @@ describe("project folder browser", () => {
     const descriptionId = list.getAttribute("aria-describedby");
     expect(descriptionId).toBeTruthy();
     const description = document.getElementById(descriptionId!);
-    expect(description?.textContent).toBe(
-      "↑ ↓ Navigate · Enter Open folder · Backspace Parent folder · Esc Close",
-    );
+    expect(
+      [...description!.querySelectorAll('[role="listitem"]')].map((node) => node.textContent),
+    ).toEqual(["↑ ↓ Navigate", "Enter Open folder", "Backspace Parent folder", "Esc Close"]);
     expect(description?.classList.contains("sr-only")).toBe(true);
     expect(list.hasAttribute("aria-description")).toBe(false);
   });

@@ -37,7 +37,7 @@ describe("a machine turned off on this computer", () => {
 
   it("shows a turned-off sentence even for passive loads, never the native English", () => {
     expect(presentRemoteError(code)).toBe(
-      "This machine is turned off. Turn it on in Machines settings.",
+      "This computer is turned off. Turn it on in Connections settings.",
     );
     expect(presentRemoteError(code, { explicit: true })).not.toMatch(/disabled/i);
   });
@@ -106,7 +106,9 @@ describe("classifyRemoteError", () => {
     const error = `RPC_WS_REMOTE: ${sentence}`;
     expect(classifyRemoteError(error).kind).toBe("other");
     expect(isTransientTransportError(error)).toBe(false);
-    expect(presentRemoteError(error, { explicit: true })).toBe(sentence);
+    expect(presentRemoteError(error, { explicit: true })).toBe(
+      "This folder is no longer a registered workspace on this computer. Reopen its project or worktree, then start again.",
+    );
     expect(isWorkspaceNotRegisteredRefusal(error)).toBe(true);
     expect(isWorkspaceNotRegisteredRefusal(new Error(sentence))).toBe(true);
     expect(
@@ -118,9 +120,9 @@ describe("classifyRemoteError", () => {
   it("presents a clean summary for RPC_WS_REMOTE Host read failed while keeping raw details", () => {
     const raw =
       "RPC_WS_REMOTE: Host read failed. The operation outcome is unknown; reconcile its command receipt before retrying.";
-    expect(presentRemoteError(raw, { explicit: true })).toBe("Couldn’t load from the machine");
+    expect(presentRemoteError(raw, { explicit: true })).toBe("Couldn’t load from the computer");
     expect(describeRemoteError(raw)).toEqual({
-      message: "Couldn’t load from the machine",
+      message: "Couldn’t load from the computer",
       details: raw,
     });
     expect(presentRemoteError("RPC_WS_REMOTE: Custom refusal", { explicit: true })).toBe(
@@ -274,7 +276,7 @@ describe("presentRemoteError", () => {
       }),
     ).toBe("The request was cancelled before it finished. Try again.");
     expect(presentRemoteError("HOST_STOPPING: Host is stopping.", { explicit: true })).toBe(
-      "The host on this computer is restarting. Try again in a moment.",
+      "bycoda on this computer is restarting. Try again in a moment.",
     );
     expect(presentRemoteError("Permission denied", { explicit: true })).toBe("Permission denied");
   });
@@ -313,10 +315,10 @@ describe("the Host on this computer while this app updates it", () => {
   it("stays quiet on background reads and names the update for explicit actions", () => {
     expect(presentRemoteError(UPDATING)).toBeUndefined();
     expect(presentRemoteError(UPDATING, { explicit: true })).toBe(
-      "The host on this computer is being updated. Try again when it finishes.",
+      "bycoda on this computer is being updated. Try again when it finishes.",
     );
     expect(describeRemoteError(UPDATING)).toEqual({
-      message: "The host on this computer is being updated. Try again when it finishes.",
+      message: "bycoda on this computer is being updated. Try again when it finishes.",
       details: UPDATING,
     });
   });
@@ -444,10 +446,10 @@ describe("explicit actions on an unreachable machine (#923)", () => {
 
   it("names a mistyped address or a broken proxy instead of asking to wait", () => {
     expect(explicit(new Error(dns))).toBe(
-      "The machine address could not be resolved. Check the saved connection address.",
+      "The computer address could not be resolved. Check the saved connection address.",
     );
     expect(explicit(new Error(proxy))).toBe(
-      "The network proxy could not connect. Check the proxy and machine connection.",
+      "The network proxy could not connect. Check the proxy and computer connection.",
     );
   });
 
@@ -456,11 +458,9 @@ describe("explicit actions on an unreachable machine (#923)", () => {
       explicit(
         new Error("Host is not running on the machine. Start bycoda Host there, then reconnect."),
       ),
-    ).toBe(
-      "The machine is reachable, but bycoda Host is not running there. Start it, then reconnect.",
-    );
+    ).toBe("The computer is reachable, but bycoda is not running there. Start it, then reconnect.");
     expect(explicit(new Error("Machine is no longer connected"))).toBe(
-      "This machine is not connected on this computer.",
+      "This computer is not connected to that computer.",
     );
   });
 
@@ -471,7 +471,7 @@ describe("explicit actions on an unreachable machine (#923)", () => {
       ),
     );
     expect(auth).toBe(
-      "SSH could not sign in to this machine. Sign in or check the SSH key, then reconnect.",
+      "SSH could not sign in to this computer. Sign in or check the SSH key, then reconnect.",
     );
     expect(auth).not.toContain("10.0.0.4");
     expect(
@@ -480,7 +480,9 @@ describe("explicit actions on an unreachable machine (#923)", () => {
           "SSH connection failed (exit 255): Host key verification failed. Open Settings → Connections and reconnect.",
         ),
       ),
-    ).toBe("SSH does not trust this machine’s host key. Review it in Connections, then reconnect.");
+    ).toBe(
+      "SSH does not trust this computer’s host key. Review it in Connections, then reconnect.",
+    );
   });
 
   it("keeps the wait advice for a plain outage", () => {
@@ -535,7 +537,7 @@ describe("a local action's failure text", () => {
       code: "RPC_WS_DISABLED",
     });
     expect(describeLocalError(off, summary)).toBe(
-      "This machine is turned off. Turn it on in Machines settings.",
+      "This computer is turned off. Turn it on in Connections settings.",
     );
   });
 
@@ -567,12 +569,12 @@ describe("a result the app refused (RPC_WS_RESULT)", () => {
 
   it("shows a fixed sentence and keeps the raw text for Details", () => {
     expect(presentRemoteError(refused, { explicit: true })).toBe(
-      "This machine’s Host sent a reply this app can’t read, so this request failed. The connection is fine. Update the Host on that machine.",
+      "bycoda on that computer sent a reply this app can’t read, so this request failed. The connection is fine. Update bycoda on that computer.",
     );
     expect(describeRemoteError(refused).details).toContain("RPC_WS_RESULT");
   });
 
-  it("still treats a local request refusal as no answer from the machine", () => {
+  it("still treats a local request refusal as no answer from the computer", () => {
     const local = Object.assign(new Error("RPC_WS_VALIDATION: Host request does not match"), {
       code: "RPC_WS_VALIDATION",
     });

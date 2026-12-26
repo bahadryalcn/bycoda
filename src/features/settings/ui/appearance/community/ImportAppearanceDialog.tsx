@@ -342,7 +342,7 @@ export function ImportAppearanceDialog({
       : null,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 
   return (
     <Modal
@@ -476,7 +476,7 @@ export function ImportAppearanceDialog({
               ) : null}
               <Text as="span" size="caption" tone="muted">
                 {loaded.showAuthor && loaded.author?.displayName
-                  ? t("By {p0} · {p1} saves", {
+                  ? t("By {p0}, {p1} saves", {
                       p0: loaded.author.displayName,
                       p1: loaded.saveCount,
                     })

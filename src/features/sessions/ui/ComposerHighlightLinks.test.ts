@@ -68,7 +68,7 @@ it("paints @mail: and @email: mentions with a compact readable face while keepin
     ),
   );
   const faces = [...host.querySelectorAll('[data-scoped-mention="mail"] [data-draft-token-label]')];
-  expect(faces.map((node) => node.textContent)).toEqual(["Mail · Q4 Invoice", "Mail · Q4 Invoice"]);
+  expect(faces.map((node) => node.textContent)).toEqual(["Mail, Q4 Invoice", "Mail, Q4 Invoice"]);
   const source = host.cloneNode(true) as HTMLElement;
   source.querySelectorAll("[data-draft-token-label]").forEach((face) => face.remove());
   expect(source.textContent).toBe(text);

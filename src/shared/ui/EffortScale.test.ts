@@ -49,7 +49,7 @@ it("names and describes every level, keeps modes last, and supports keyboard sel
       "false",
     ]);
     // Every level says what it is for before it is chosen; the model's own level is marked.
-    const about = ["For quick answers", "For hard problems · Default", "Splits work across agents"];
+    const about = ["For quick answers", "For hard problems, Default", "Splits work across agents"];
     expect(
       radios.map(
         (radio) => document.getElementById(radio.getAttribute("aria-describedby")!)?.textContent,

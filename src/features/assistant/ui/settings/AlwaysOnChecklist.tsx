@@ -106,7 +106,7 @@ export function AlwaysOnChecklist({
       description={
         item.state !== "done"
           ? item.target && !onOpen
-            ? `${item.detail} ${t("Settings · {p0}", { p0: whereLabel(item.target) })}`
+            ? `${item.detail} ${t("Settings for {p0}", { p0: whereLabel(item.target) })}`
             : item.detail
           : undefined
       }

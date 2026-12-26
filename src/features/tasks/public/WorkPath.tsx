@@ -7,7 +7,7 @@ import {
   CheckList,
   Clock,
   GitBranch,
-  Sparkles,
+  WandSparkles,
   UsersRound,
 } from "../../../shared/ui/icons";
 
@@ -34,7 +34,7 @@ export function WorkPath({
     task: [CheckList, t("Task")],
     tasks: [CheckList, t("Tasks")],
     agent: [Bot, t("Agent")],
-    auto: [Sparkles, t("Auto")],
+    auto: [WandSparkles, t("Auto")],
     automation: [Clock, t("Automation")],
     crew: [UsersRound, t("Crew")],
     plan: [GitBranch, t("Plan")],

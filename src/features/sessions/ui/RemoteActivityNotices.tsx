@@ -86,7 +86,7 @@ function RemoteActivityText({
   return (
     <>
       {separated ? " " : ""}
-      {`${device} · ${actions[notice.kind]}: ${failure}`}
+      {`${device}, ${actions[notice.kind]}: ${failure}`}
     </>
   );
 }

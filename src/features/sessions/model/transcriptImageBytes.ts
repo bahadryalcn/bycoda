@@ -14,7 +14,53 @@ import { errorText } from "../../../shared/lib/errors";
 import { sniffDocumentImageMime } from "../../../shared/lib/imageMime";
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+const MISSING_IMAGE_TTL_MS = 5 * 60_000;
+const MISSING_IMAGE_LIMIT = 500;
 type ImageChunk = { data: string; offset: number; size: number };
+
+const missingImagePaths = new Map<string, number>();
+
+/** True when an error proves the requested file does not exist (as opposed to a transport outage). */
+export function isMissingImageError(reason: unknown): boolean {
+  const text = errorText(reason);
+  return (
+    /\bENOENT\b|\bno such file or directory\b|\(os error [23]\)\s*$/i.test(text) ||
+    /This file no longer exists on this computer\.?|Attachment file is missing on this machine\.?/i.test(
+      text,
+    )
+  );
+}
+
+/** True when a prior read recently confirmed this image path does not exist. */
+export function isKnownMissingImagePath(path: string | undefined): boolean {
+  if (!path) return false;
+  const until = missingImagePaths.get(path);
+  if (until === undefined) return false;
+  if (until <= Date.now()) {
+    missingImagePaths.delete(path);
+    return false;
+  }
+  return true;
+}
+
+/** Remembers a confirmed missing image path so scrolling or remounts do not re-read it. */
+export function rememberMissingImagePath(path: string | undefined): void {
+  if (!path) return;
+  missingImagePaths.delete(path);
+  missingImagePaths.set(path, Date.now() + MISSING_IMAGE_TTL_MS);
+  if (missingImagePaths.size > MISSING_IMAGE_LIMIT)
+    missingImagePaths.delete(missingImagePaths.keys().next().value!);
+}
+
+/** Drops a cached missing-path entry before an explicit user retry or open. */
+export function forgetMissingImagePath(path: string | undefined): void {
+  if (path) missingImagePaths.delete(path);
+}
+
+/** Clears cached missing image paths between isolated unit tests. */
+export function resetMissingImagePathsForTests(): void {
+  missingImagePaths.clear();
+}
 
 /** A project-external image must be named in the transcript on its owning Host. */
 async function readTranscriptImageBytes(
@@ -86,7 +132,9 @@ export async function openTranscriptImage(
   cwd: string | undefined,
   tabId: string | undefined,
   signal: AbortSignal,
+  options?: { fresh?: boolean },
 ): Promise<{ url: string; release: () => void } | undefined> {
+  if (options?.fresh) forgetMissingImagePath(file);
   const remote = parseRemotePath(file);
   const sessionId = tabId && remoteSessionFor(tabId);
   signal.throwIfAborted();
@@ -97,7 +145,14 @@ export async function openTranscriptImage(
     cwd &&
     parseRemotePath(cwd)?.environmentId === remote.environmentId
   ) {
-    const stream = await remoteTranscriptImageStreamUrl(file, sessionId).catch(() => undefined);
+    let streamMissing: unknown;
+    const stream = await remoteTranscriptImageStreamUrl(file, sessionId).catch(
+      (reason: unknown) => {
+        if (isMissingImageError(reason)) streamMissing = reason;
+        return undefined;
+      },
+    );
+    if (streamMissing !== undefined) throw streamMissing;
     if (stream) {
       const release = () => {
         void releaseRemoteMediaLease(stream.lease).catch(() => {});

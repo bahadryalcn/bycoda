@@ -588,7 +588,7 @@ export function GitGraphWorkspace({
               <Text size="inherit" tone="secondary">
                 {fileCountLabel(index.data?.files.length ?? 0, format)}
                 {index.data?.conflicts?.length
-                  ? ` · ${t("{p0} conflicts", { p0: format.formatNumber(index.data.conflicts.length) })}`
+                  ? `, ${t("{p0} conflicts", { p0: format.formatNumber(index.data.conflicts.length) })}`
                   : ""}
               </Text>
             </Button>

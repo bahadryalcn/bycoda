@@ -117,7 +117,7 @@ it("requests a switch without publishing the destination and permits a newer sel
   expect(worktreeFocus("/picker")).toBeUndefined();
   await render(true);
   expect(trigger().getAttribute("aria-busy")).toBe("true");
-  expect(copyName()).toBe("3 wt");
+  expect(copyName()).toBe("3 worktrees");
   await act(async () => trigger().click());
   await act(async () => option("feature-b").click());
   expect(select).toHaveBeenLastCalledWith({
@@ -134,7 +134,7 @@ it("shows a switch failure in the reopened picker", async () => {
   expect(document.querySelector('[role="alert"]')?.textContent).toContain(
     "Couldn’t switch worktree",
   );
-  expect(copyName()).toBe("3 wt");
+  expect(copyName()).toBe("3 worktrees");
 });
 
 it("names the project and the focused working copy in the trigger", async () => {
@@ -386,7 +386,7 @@ it("hides missing and prunable worktrees and lists dirty ones before clean ones"
 
 it("defaults to the primary worktree showing a compact count without repeating the branch", async () => {
   await render();
-  expect(copyName()).toBe("3 wt");
+  expect(copyName()).toBe("3 worktrees");
   expect(trigger().querySelector("svg.lucide-git-branch")).toBeNull();
   await act(async () => trigger().click());
   expect(option("All repositories")).toBeUndefined();
@@ -396,7 +396,7 @@ it("defaults to the primary worktree showing a compact count without repeating t
 it("treats the project folder as a real focus and keeps the compact worktree count", async () => {
   setWorktreeFocus("/picker", { path: "/picker", branch: "main" });
   await render();
-  expect(trigger().textContent).toBe("picker3 wt");
+  expect(trigger().textContent).toBe("picker3 worktrees");
   expect(select).not.toHaveBeenCalled();
 });
 
@@ -420,7 +420,7 @@ it("uses only the branch icon between the project and branch names", async () =>
 
 it("omits the repeated primary branch when on main and shows a count for multiple worktrees", async () => {
   await render();
-  expect(copyName()).toBe("3 wt");
+  expect(copyName()).toBe("3 worktrees");
   expect(trigger().querySelector("svg.lucide-git-branch")).toBeNull();
   expect(trigger().querySelector("svg.lucide-chevron-right")).toBeNull();
 
@@ -452,14 +452,14 @@ it("lists changes, project folder, other worktrees, and collapses clean agent wo
   expect(options[0]).toContain("feat/dirty-one");
   expect(options[1]).toContain("main");
   expect(options[2]).toContain("feat/ahead-one");
-  expect(options[3]).toContain("Agent worktrees · 1");
+  expect(options[3]).toContain("Agent worktrees 1");
   // Expanding reveals the clean agent worktree under its group heading.
-  await act(async () => option("Agent worktrees · 1").click());
+  await act(async () => option("Agent worktrees 1").click());
   expect(option("by/clean-one")).toBeDefined();
   const headings = [...document.querySelectorAll('[role="group"] > [role="presentation"]')].map(
     (node) => node.textContent,
   );
-  expect(headings).toEqual(["Uncommitted changes", "Worktrees", "Agent worktrees · 1"]);
+  expect(headings).toEqual(["Uncommitted changes", "Worktrees", "Agent worktrees 1"]);
 });
 
 it("shows each picker row once with no text marker; agent worktrees get the agent icon and no folder", async () => {
@@ -481,7 +481,7 @@ it("shows each picker row once with no text marker; agent worktrees get the agen
   expect(option("main").textContent).not.toContain("Project folder");
   expect(option("main").textContent).not.toContain("This session");
   // Expand collapsed agent worktrees: robot icon, no hash-like folder name.
-  await act(async () => option("Agent worktrees · 1").click());
+  await act(async () => option("Agent worktrees 1").click());
   const agent = option("by/clean-one");
   expect(agent.querySelector('[aria-label="Changes"]')).toBeNull();
   expect(agent.querySelector("svg.lucide-bot")).not.toBeNull();
@@ -506,7 +506,7 @@ it("collapses clean agent worktrees behind one row and expands them on click", a
   const names = () =>
     [...document.querySelectorAll('[role="option"]')].map((node) => node.textContent);
   expect(names().filter((name) => name?.includes("by/a"))).toHaveLength(0);
-  const toggle = option("Agent worktrees · 8");
+  const toggle = option("Agent worktrees 8");
   expect(toggle).toBeDefined();
   await act(async () => toggle.click());
   expect(select).not.toHaveBeenCalled();
@@ -514,7 +514,7 @@ it("collapses clean agent worktrees behind one row and expands them on click", a
   const headings = [...document.querySelectorAll('[role="group"] > [role="presentation"]')].map(
     (node) => node.textContent,
   );
-  expect(headings).toEqual(["Agent worktrees · 8"]);
+  expect(headings).toEqual(["Agent worktrees 8"]);
 });
 
 it("shows per-worktree counts of uncommitted files, with no chip for an unknown state", async () => {

@@ -87,7 +87,8 @@ describe("InboxComments timeline", () => {
     );
     const text = container.textContent ?? "";
     expect(text).toContain("Activity");
-    expect(text).toContain("1 comment · 2 commits");
+    expect(text).toContain("1 comment");
+    expect(text).toContain("2 commits");
     expect(text.indexOf("concurrent retries")).toBeLessThan(text.indexOf("added 2 commits"));
     expect(text.indexOf("abc1234")).toBeLessThan(text.indexOf("priya"));
     expect(text).toContain("priyaapproved");
@@ -125,7 +126,7 @@ describe("InboxComments timeline", () => {
     act(() => root.unmount());
   });
 
-  it("trails each header separator after its item so a wrapped line never starts with one", () => {
+  it("shows the review location without separator glyphs", () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     const container = document.createElement("div");
     const root = createRoot(container);
@@ -153,13 +154,9 @@ describe("InboxComments timeline", () => {
         }),
       ),
     );
-    const items = [...container.querySelectorAll("header > span")];
-    expect(items.length).toBeGreaterThan(2);
-    for (const item of items) {
-      expect(item.firstElementChild?.getAttribute("aria-hidden")).toBeNull();
-    }
-    expect(items.at(-1)?.lastElementChild?.getAttribute("aria-hidden")).toBeNull();
-    expect(items[0]?.lastElementChild?.textContent).toBe("·");
+    const header = container.querySelector("header");
+    expect(header?.textContent).toContain("src/a.ts");
+    expect(header?.textContent).not.toContain("·");
     act(() => root.unmount());
   });
 });

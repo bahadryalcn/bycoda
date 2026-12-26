@@ -249,11 +249,15 @@ export function useProjectOpen({
    * or undefined when cancelled so the caller keeps its current view and draft.
    */
   const pickProjectOnMachine = useCallback(
-    async (target: MachineFolderTarget, sourceCwd?: string): Promise<string | undefined> => {
+    async (
+      target: MachineFolderTarget,
+      sourceCwd?: string,
+      sessionId?: string,
+    ): Promise<string | undefined> => {
       const knownBefore = loadRecents().map((item) => item.path);
       // A project being added to another machine can be cloned there or located.
       const path = sourceCwd
-        ? await addProjectToMachine(target, sourceCwd)
+        ? await addProjectToMachine(target, sourceCwd, sessionId)
         : await pickFolderOnMachine(target);
       if (!path) return undefined;
       setRecents(await rememberProject(path));

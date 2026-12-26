@@ -39,7 +39,7 @@ it("attributes project/model color to its leading configured account", () => {
     group: "",
     groupLabel: "",
     machine: "local",
-    machineLabel: "This machine",
+    machineLabel: "This computer",
     priced: true,
     tokens: 100,
   };

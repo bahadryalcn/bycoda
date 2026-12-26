@@ -211,9 +211,9 @@ export function usageSamples(
         ? `${account.provider}:${account.id}`
         : `${account.provider}:${machine.id}/${account.id}`;
     const accountLabel =
-      isLocal || account.label.startsWith(`${machine.label} · `)
+      isLocal || account.label.startsWith(`${machine.label}, `)
         ? account.label
-        : `${machine.label} · ${account.label}`;
+        : `${machine.label}, ${account.label}`;
     const kind: UsageAccountKind = account.kind ?? "personal";
     return rows.map((row) => {
       const group = groupFor(row.project);
@@ -258,7 +258,7 @@ function ledgerAccountKeyAndLabel(
   const baseLabel = accountLabel || (accountId === "default" ? "Default account" : accountId);
   return {
     account: isLocal ? `${provider}:${accountId}` : `${provider}:${machine.id}/${accountId}`,
-    accountLabel: isLocal ? baseLabel : `${machine.label} · ${baseLabel}`,
+    accountLabel: isLocal ? baseLabel : `${machine.label}, ${baseLabel}`,
   };
 }
 
@@ -425,9 +425,9 @@ export function usageBreakdown(
       if (
         (machinesByLabel.get(row.label)?.size ?? 0) > 1 &&
         meta?.machineLabel &&
-        !row.label.startsWith(`${meta.machineLabel} · `)
+        !row.label.startsWith(`${meta.machineLabel}, `)
       ) {
-        row.label = `${meta.machineLabel} · ${row.label}`;
+        row.label = `${meta.machineLabel}, ${row.label}`;
       }
     }
     const countsByLabel = new Map<string, number>();

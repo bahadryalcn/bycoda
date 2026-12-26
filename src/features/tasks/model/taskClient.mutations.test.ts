@@ -347,7 +347,7 @@ it("refuses to queue a to-do item on an older selected host", async () => {
     continueUntilDone: false,
   };
   await expect(saveTask([remote, local], draft, "todo")).rejects.toThrow(
-    "Update bycoda Host on this computer to add to-do items",
+    "Update bycoda on this computer to add to-do items",
   );
   expect(remoteRequest).not.toHaveBeenCalled();
   expect(machineProjects).not.toHaveBeenCalled();

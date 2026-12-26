@@ -12,6 +12,7 @@ import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import type { ProjectCrews, CrewRunView } from "../../model/crewClient";
 import {
   runNeedsAttention,
+  type CrewOverview,
   type CrewsStatusFilter,
   type CrewsTeamsLayout,
 } from "../../model/crewOverview";
@@ -26,6 +27,8 @@ export function CrewsTeams({
   cwd,
   data,
   filters,
+  overview,
+  onStatus,
   onCreate,
   setDialog,
   onOpenRun,
@@ -34,6 +37,8 @@ export function CrewsTeams({
   cwd: string;
   data: ProjectCrews;
   filters: ReturnType<typeof useTeamFilters>;
+  overview?: CrewOverview;
+  onStatus: (value: CrewsStatusFilter) => void;
   onCreate: () => void;
   setDialog: Dispatch<SetStateAction<CrewDialog | null>>;
   onOpenRun: (run: CrewRunView) => void;
@@ -65,15 +70,15 @@ export function CrewsTeams({
       onOpenSession({ cwd, machineId: data.machine.id, projectId: data.project.id, sessionId }),
     ).catch((reason: unknown) => setError(presentRemoteError(reason, { explicit: true })));
   };
-  if (!data.definitions.length)
-    return (
-      <WorkStart
-        kind="crew"
-        label={t("New crew")}
-        description={t("A crew is a team of members that works on a task together.")}
-        onClick={onCreate}
-      />
-    );
+  const start = !data.definitions.length ? (
+    <WorkStart
+      kind="crew"
+      label={t("New crew")}
+      description={t("A crew is a team of members that works on a task together.")}
+      onClick={onCreate}
+    />
+  ) : null;
+  if (start && !overview?.ongoingCount) return start;
   return (
     <div className="flex min-h-0 flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -91,11 +96,15 @@ export function CrewsTeams({
             label={t("Status")}
             size="sm"
             value={status}
-            onValueChange={(value) => setStatus(value as CrewsStatusFilter)}
+            onValueChange={(value) => onStatus(value as CrewsStatusFilter)}
             options={[
               { value: "all", label: t("All") },
-              { value: "attention", label: t("Needs attention") },
-              { value: "ongoing", label: t("Ongoing") },
+              {
+                value: "attention",
+                label: t("Needs attention"),
+                count: overview?.attentionCount || undefined,
+              },
+              { value: "ongoing", label: t("Ongoing"), count: overview?.ongoingCount || undefined },
               { value: "idle", label: t("Idle") },
             ]}
           />
@@ -111,52 +120,55 @@ export function CrewsTeams({
         </div>
       </div>
       {error ? <InlineError details={error} /> : null}
-      {crews.length === 0 ? (
-        <EmptyState
-          context="panel"
-          kind="filtered"
-          title={t("No matching crews")}
-          onReset={() => {
-            setQuery("");
-            setStatus("all");
-          }}
-        />
-      ) : (
-        <ul
-          aria-label={t("Crews")}
-          {...(layout === "cards"
-            ? { className: "grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3" }
-            : surfaceAttributes(
-                { frame: "card", radius: "card", dividers: "card" },
-                "flex flex-col",
-              ))}
-        >
-          {crews.map(({ crew, runs }) => (
-            <CrewTeamItem
-              key={crew.id}
-              crew={crew}
-              runs={runs}
-              layout={layout}
-              deleteSupported={data.deleteSupported}
-              canOpenCoordinator={!!onOpenSession}
-              startDisabledReason={
-                data.taskExecutionSupported
-                  ? undefined
-                  : t("This host does not support crew work yet.")
-              }
-              onStart={() => setDialog({ kind: "start", definitionId: crew.id })}
-              onOpenRun={onOpenRun}
-              onPick={(id, single) => {
-                if (id === "open" && single) openCoordinator(single);
-                else {
-                  const next = crewMenuDialog(id, crew);
-                  if (next) setDialog(next);
+      {start ??
+        (crews.length === 0 ? (
+          <EmptyState
+            context="panel"
+            kind="filtered"
+            title={t("No matching crews")}
+            onReset={() => {
+              setQuery("");
+              setStatus("all");
+            }}
+          />
+        ) : (
+          <ul
+            aria-label={t("Crews")}
+            {...(layout === "cards"
+              ? {
+                  className: "grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3",
                 }
-              }}
-            />
-          ))}
-        </ul>
-      )}
+              : surfaceAttributes(
+                  { frame: "card", radius: "card", dividers: "card" },
+                  "flex flex-col",
+                ))}
+          >
+            {crews.map(({ crew, runs }) => (
+              <CrewTeamItem
+                key={crew.id}
+                crew={crew}
+                runs={runs}
+                layout={layout}
+                deleteSupported={data.deleteSupported}
+                canOpenCoordinator={!!onOpenSession}
+                startDisabledReason={
+                  data.taskExecutionSupported
+                    ? undefined
+                    : t("This host does not support crew work yet.")
+                }
+                onStart={() => setDialog({ kind: "start", definitionId: crew.id })}
+                onOpenRun={onOpenRun}
+                onPick={(id, single) => {
+                  if (id === "open" && single) openCoordinator(single);
+                  else {
+                    const next = crewMenuDialog(id, crew);
+                    if (next) setDialog(next);
+                  }
+                }}
+              />
+            ))}
+          </ul>
+        ))}
     </div>
   );
 }

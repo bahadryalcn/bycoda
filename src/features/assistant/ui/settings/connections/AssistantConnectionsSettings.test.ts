@@ -125,7 +125,7 @@ it("says a missing connection needs a Host update while the others keep working"
     throw new Error("Update bycoda Host on the selected computer to use this feature.");
   };
   await render();
-  expect(text()).toContain("Update bycoda Host on this computer to use this feature.");
+  expect(text()).toContain("Update bycoda on this computer to use this feature.");
   expect(buttons("Add account")).toHaveLength(0);
   expect(buttons("Connect")).toHaveLength(1);
   expect(text()).toContain("OpenAI answers.");
@@ -473,7 +473,7 @@ it("shows an Outlook calendar as writable and offers only removal for an unreada
 it("says one sentence instead of raw data when a reply cannot be read", async () => {
   handlers["smartHome.status"] = () => ({ unexpected: true });
   await render();
-  expect(text()).toContain("The Host returned a reply this app cannot read.");
+  expect(text()).toContain("bycoda returned a reply this app cannot read.");
   expect(text()).not.toContain("invalid_type");
 });
 
@@ -617,7 +617,7 @@ it("explains why no provider can search the web and links to the sign-ins", asyn
     issues: { openai: "sign_in_expired" },
   });
   await render();
-  expect(text()).toContain("OpenAI: Sign-in expired · xAI: Not signed in");
+  expect(text()).toContain("OpenAI: Sign-in expired, xAI: Not signed in");
   await click("Open settings");
   expect(openProviders).toHaveBeenCalledOnce();
 });

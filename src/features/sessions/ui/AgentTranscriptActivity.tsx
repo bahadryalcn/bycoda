@@ -1397,6 +1397,7 @@ function WaitProviders({ runIds, bare }: { runIds: string[]; bare: boolean }) {
         return {
           blockId,
           harness: child?.runningModelTarget?.harness ?? child?.harness,
+          model: child?.runningModelTarget?.model || child?.model,
           status: child ? delegatedStatus(child) : undefined,
         };
       });
@@ -1407,6 +1408,7 @@ function WaitProviders({ runIds, bare }: { runIds: string[]; bare: boolean }) {
         (agent, i) =>
           agent.blockId === b[i].blockId &&
           agent.harness === b[i].harness &&
+          agent.model === b[i].model &&
           agent.status === b[i].status,
       ),
   );

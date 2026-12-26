@@ -1358,7 +1358,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
         .locator("dt", { hasText: /^Lead project$/ })
         .locator("+ dd"),
     ).toHaveText("Backend");
-    await expect(page.getByRole("dialog")).toContainText("Backend · Upstream");
+    await expect(page.getByRole("dialog")).toContainText("Backend, Upstream");
     await page.screenshot({
       animations: "disabled",
       path: join(output, `multi-job-detail-${theme}-${width}.png`),
@@ -1662,7 +1662,7 @@ for (const { theme, width } of themeByWidth([1280]))
     await expect(
       strip.getByRole("button", { name: "Stop computer use", exact: true }),
     ).toBeEnabled();
-    await expect(strip).toContainText("Notepad · Set value");
+    await expect(strip).toContainText("Notepad, Set value");
     await page.screenshot({
       animations: "disabled",
       path: join(output, `desktop-strip-${theme}-${width}.png`),

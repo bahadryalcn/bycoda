@@ -91,7 +91,7 @@ function formatSaves(count: number): string {
 function cardSubtitle(item: SharedAppearanceSummary): string {
   const saves = formatSaves(item.saveCount);
   return item.showAuthor && item.author?.displayName
-    ? `${item.author.displayName} · ${saves}`
+    ? `${item.author.displayName}, ${saves}`
     : saves;
 }
 

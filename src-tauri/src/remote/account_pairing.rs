@@ -332,7 +332,8 @@ struct LearnedRoutes {
 
 /// What a pairing teaches beside the saved address. An SSH machine's saved address is its SSH
 /// one, so the route the pairing used is learned too. A private address that did not answer is
-/// kept unproven: it is the Host's home address while this computer is away, or the reverse.
+/// kept unproven: it is the Host's home address while this computer is away, or the reverse. So
+/// is a Tailscale name: it is the Host's lasting address, and a new one takes minutes to resolve.
 fn learned_routes(
     origins: &[PairedEndpoint],
     answered: &[bool],
@@ -356,7 +357,10 @@ fn learned_routes(
             if *answered && learned.tunnel.is_none() {
                 learned.tunnel = Some(route.endpoint.clone());
             }
-        } else if *answered || route.ca_pin.is_some() {
+        } else if *answered
+            || route.ca_pin.is_some()
+            || remote_routes::tailscale_origin(&route.endpoint).is_some()
+        {
             learned.endpoints.push(remote_routes::FoundEndpoint {
                 endpoint: route.endpoint.clone(),
                 proven: *answered,
@@ -458,6 +462,29 @@ mod tests {
             [("https://192.168.1.10:3778".to_owned(), false)]
         );
         assert_eq!(direct.in_use, None);
+    }
+
+    #[test]
+    fn a_tailscale_name_that_does_not_resolve_yet_is_kept_unproven() {
+        let pin = "sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+        let origins = direct_origins(
+            &[
+                "https://192.168.1.10:3778".to_owned(),
+                "https://box.tail.ts.net:8443".to_owned(),
+                "https://fakets.net".to_owned(),
+            ],
+            Some(pin),
+        )
+        .unwrap();
+        // Paired at home, moments after the other computer opened its Tailscale address.
+        let learned = learned_routes(&origins, &[true, false, false], 0, false);
+        assert_eq!(
+            learned.endpoints,
+            [remote_routes::FoundEndpoint {
+                endpoint: "https://box.tail.ts.net:8443".to_owned(),
+                proven: false,
+            }]
+        );
     }
 
     #[test]

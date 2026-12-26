@@ -33,7 +33,7 @@ it("shows Grok weekly remaining/used values and known reset without account cont
   expect(remaining).toContain("Resets in");
   // The reset time is the countdown's tooltip, not a second line of text.
   expect(remaining).not.toContain("<br");
-  expect(remaining).toContain('aria-label="Grok Build · Default account · Weekly · left"');
+  expect(remaining).toContain('aria-label="Grok Build, Default account, Weekly, left"');
   expect(remaining).not.toContain("Account color");
   state.remaining = false;
   expect(renderToStaticMarkup(createElement(GrokLimits, { refresh: 0 }))).toContain("19%");
@@ -100,7 +100,7 @@ it("localizes the window and quantity direction together", async () => {
       state.remaining = remaining;
       const markup = renderToStaticMarkup(createElement(GrokLimits, { refresh: 0 }));
       expect(markup).toContain(
-        `aria-label="Grok Build · ${t("Default account")} · ${t("Weekly")} · ${t(remaining ? "left" : "used")}"`,
+        `aria-label="Grok Build, ${t("Default account")}, ${t("Weekly")}, ${t(remaining ? "left" : "used")}"`,
       );
       expect(markup).toContain(t("Reset time unavailable"));
       expect(markup).toContain(`aria-valuenow="${remaining ? 81 : 19}"`);

@@ -9,18 +9,25 @@ import {
 } from "react";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
-import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
+import {
+  DropdownMenu,
+  type DropdownMenuAction,
+  type DropdownMenuItem,
+} from "../../../shared/ui/DropdownMenu";
 import { Laptop, Plus, Server } from "../../../shared/ui/icons";
 import { Text } from "../../../shared/ui/Text";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
 import { useRemoteMachines } from "../model/connections";
 import { isLocalSyncMachine, remoteProjectMachines } from "../model/localSync";
+import { requestMachineAdd } from "../model/machineAdd";
 import { isMachineEnabled, subscribeDisabledMachines } from "../model/machineEnabled";
 import { machineLabel } from "../model/machineIdentity";
 import { blocksSending, type RemoteConnectionStatus } from "../model/remoteConnection";
 import { readRemoteConnection, subscribeChanges } from "../model/remoteHealth";
 
 type MachineChoice = { value: string; label: string; icon: ReactNode; disabled?: boolean };
+
+const ADD_COMPUTER_ITEM_ID = "__bycoda_add_computer__";
 
 type MachineStatus = RemoteConnectionStatus | "disabled" | "missing";
 
@@ -108,16 +115,15 @@ export function SessionMachinePicker({
     ),
   );
   const all = [local, ...remoteChoices];
-  const options = (() => {
-    if (!projectMachines) return all;
-    const holds = (choice: MachineChoice) => projectMachines.includes(choice.value);
-    const add = (choice: MachineChoice): MachineChoice => ({
-      ...choice,
-      label: t("Add to {p0}", { p0: choice.value ? choice.label : t("this computer") }),
-      icon: <Plus className="icon-sm" strokeWidth={1.5} aria-hidden="true" />,
-    });
-    return [...all.filter(holds), ...all.filter((choice) => !holds(choice)).map(add)];
-  })();
+  const holds = (choice: MachineChoice) =>
+    !projectMachines || projectMachines.includes(choice.value);
+  const add = (choice: MachineChoice): MachineChoice => ({
+    ...choice,
+    label: t("Add to {p0}", { p0: choice.value ? choice.label : t("this computer") }),
+    icon: <Plus className="icon-sm shrink-0" strokeWidth={1.5} aria-hidden="true" />,
+  });
+  const primary = all.filter(holds);
+  const toAdd = projectMachines ? all.filter((choice) => !holds(choice)).map(add) : [];
   const value = selectedEnvironmentId ?? local.value;
   let selected = all.find((option) => option.value === value);
   if (!selected) {
@@ -125,8 +131,34 @@ export function SessionMachinePicker({
       ...remoteChoice(value, t("Remote computer"), loaded ? "missing" : "connecting"),
       disabled: true,
     };
-    options.push(selected);
+    primary.push(selected);
   }
+  const toRadioItem = (option: MachineChoice): DropdownMenuAction => ({
+    kind: "item",
+    id: option.value,
+    label: option.label,
+    icon: option.icon,
+    disabled: option.disabled,
+    checked: option.value === value,
+    selectionRole: "radio",
+  });
+  const addComputerItem: DropdownMenuAction = {
+    kind: "item",
+    id: ADD_COMPUTER_ITEM_ID,
+    label: t("Add computer…"),
+    icon: <Plus className="icon-sm shrink-0" strokeWidth={1.5} aria-hidden="true" />,
+  };
+  const menuItems: DropdownMenuItem[] = primary.map(toRadioItem);
+  if (toAdd.length > 0) {
+    if (primary.length > 0) menuItems.push({ kind: "sep" });
+    menuItems.push({
+      kind: "group",
+      id: "add-project",
+      label: t("Add project"),
+      items: toAdd.map(toRadioItem),
+    });
+  }
+  menuItems.push({ kind: "sep" }, addComputerItem);
 
   if (disabled || !onSelect) {
     return (
@@ -183,16 +215,14 @@ export function SessionMachinePicker({
           gap={4}
           maxHeight={320}
           returnFocusRef={returnFocusRef}
-          items={options.map((option) => ({
-            kind: "item" as const,
-            id: option.value,
-            label: option.label,
-            icon: option.icon,
-            disabled: option.disabled,
-            checked: option.value === value,
-            selectionRole: "radio" as const,
-          }))}
-          onPick={(next) => onSelect(next || undefined)}
+          items={menuItems}
+          onPick={(next) => {
+            if (next === ADD_COMPUTER_ITEM_ID) {
+              requestMachineAdd();
+              return;
+            }
+            onSelect(next || undefined);
+          }}
           onClose={() => setOpen(false)}
         />
       ) : null}

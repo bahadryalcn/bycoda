@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
@@ -155,7 +156,7 @@ function addContributor(target: Map<string, UsageContributor>, sample: UsageSamp
     });
 }
 
-/** Compact "provider · account value" list of the leading contributors, with the remainder counted. */
+/** Compact "provider, account value" list of the leading contributors, with the remainder counted. */
 export function ContributorBreakdown({
   contributors,
   metric,
@@ -169,7 +170,7 @@ export function ContributorBreakdown({
   if (!positive.length) return null;
   // Disambiguate colliding account labels across machines, then merge identical same-machine labels.
   const baseDisplay = (entry: UsageContributor) =>
-    `${usageProviderLabel(entry.provider)} · ${usageLabel(entry.label)}`;
+    `${usageProviderLabel(entry.provider)}, ${usageLabel(entry.label)}`;
   const machinesByDisplay = new Map<string, Set<string>>();
   for (const entry of positive) {
     const name = baseDisplay(entry);
@@ -184,10 +185,8 @@ export function ContributorBreakdown({
     const translatedLabel = usageLabel(entry.label);
     const translatedMachine = entry.machineLabel ? usageLabel(entry.machineLabel) : "";
     const displayLabel =
-      distinctMachines &&
-      translatedMachine &&
-      !translatedLabel.startsWith(`${translatedMachine} · `)
-        ? `${usageProviderLabel(entry.provider)} · ${translatedMachine} · ${translatedLabel}`
+      distinctMachines && translatedMachine && !translatedLabel.startsWith(`${translatedMachine}, `)
+        ? `${usageProviderLabel(entry.provider)}, ${translatedMachine}, ${translatedLabel}`
         : name;
     const existing = merged.get(displayLabel);
     if (existing) existing.value += entry.value;
@@ -301,7 +300,7 @@ export function UsageTrend({
     };
   });
   const subtitle =
-    kind === "cumulative" ? `${metricName(metric)} · ${t("Cumulative")}` : metricName(metric);
+    kind === "cumulative" ? `${metricName(metric)}, ${t("Cumulative")}` : metricName(metric);
   return (
     <section
       {...surfaceAttributes(
@@ -326,7 +325,7 @@ export function UsageTrend({
       </div>
       {dimension === "provider" && unplotted.length > 0 && (
         <Text as="p" size="caption" tone="muted" className="usage-muted">
-          {t("Unavailable")} · {unplotted.map((item) => usageProviderLabel(item.key)).join(", ")}
+          {t("Unavailable")}, {unplotted.map((item) => usageProviderLabel(item.key)).join(", ")}
         </Text>
       )}
       {buckets.length === 1 ? (
@@ -401,7 +400,7 @@ export function UsageTrend({
           >
             {stacked ? (
               <BarChart
-                label={`${t("Usage over time")} · ${metricName(metric)}`}
+                label={`${t("Usage over time")}, ${metricName(metric)}`}
                 period={`${formatBucket(buckets[0].start, resolution)} – ${formatBucket(buckets[buckets.length - 1].end, resolution)}`}
                 data={series.length ? barData : []}
                 stacked
@@ -421,7 +420,7 @@ export function UsageTrend({
               <LineChart
                 label={
                   kind === "cumulative"
-                    ? `${t("Usage over time")} · ${t("Cumulative")}`
+                    ? `${t("Usage over time")}, ${t("Cumulative")}`
                     : t("Usage over time")
                 }
                 data={series.length ? data : []}
@@ -780,7 +779,7 @@ export function HourDetails({
           className="usage-hour-detail"
         >
           <ModelLabel model={sample.model} harness={sample.provider} />
-          <span>· {usageLabel(sample.projectLabel)}</span>
+          <span>{usageLabel(sample.projectLabel)}</span>
           <strong>
             {metric === "cost" && !sample.priced ? t("Unavailable") : formatMetric(value, metric)}
           </strong>
@@ -1049,7 +1048,7 @@ export function TimeDistribution({
     : 0;
   const hourlyAverageLabel =
     intervalMode === "clock" ? t("Average per hour of day") : t("Average per interval");
-  const hourlyChartLabel = `${intervalMode === "clock" ? t("Hour of day") : t("Usage over time")} · ${metricName(metric)}`;
+  const hourlyChartLabel = `${intervalMode === "clock" ? t("Hour of day") : t("Usage over time")}, ${metricName(metric)}`;
   const calendarDays = [];
   for (let date = Math.max(startDay, addDays(endDay, -89)); date <= endDay; date = addDays(date, 1))
     calendarDays.push({ date: dayKey(date), count: daily.get(dayKey(date)) ?? 0 });
@@ -1251,12 +1250,15 @@ export function TimeDistribution({
               {t("Day and hour activity")}
             </Heading>
             <Text as="p" size="caption" tone="muted" leading="inherit" className="usage-muted">
-              {t("Week {p0} of {p1}", {
-                p0: formatNumber(page + 1),
-                p1: formatNumber(weekStarts.length),
-              })}
-              {" · "}
-              {metricName(metric)}
+              <MetaLine
+                items={[
+                  t("Week {p0} of {p1}", {
+                    p0: formatNumber(page + 1),
+                    p1: formatNumber(weekStarts.length),
+                  }),
+                  metricName(metric),
+                ]}
+              />
             </Text>
           </div>
           <div className="usage-controls">

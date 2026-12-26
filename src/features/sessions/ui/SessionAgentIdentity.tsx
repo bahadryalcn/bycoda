@@ -24,7 +24,7 @@ export function SessionAgentIdentity({
   const accounts = useProviderAccounts(supportsProviderAccounts(harness) ? harness : null);
   const source = useModelSource();
   const resolved = source.resolve(harness, model);
-  const label = `${HARNESS_TITLE[harness]} · ${showAccount ? modelAccountLabelWith(resolved, accountId, accounts, t) : resolved.name}`;
+  const label = `${HARNESS_TITLE[harness]}, ${showAccount ? modelAccountLabelWith(resolved, accountId, accounts, t) : resolved.name}`;
   return (
     <Text
       as="span"

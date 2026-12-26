@@ -4,7 +4,7 @@ import { t, useLocale } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { Popover } from "../../../../shared/ui/Popover";
 import { SearchableSelect } from "../../../../shared/ui/SearchableSelect";
-import { ChevronDown, Sparkles } from "../../../../shared/ui/icons";
+import { ChevronDown } from "../../../../shared/ui/icons";
 import { LoadingText } from "../../../../shared/ui/LoadingText";
 import { Select } from "../../../../shared/ui/Select";
 import { Text } from "../../../../shared/ui/Text";
@@ -102,8 +102,7 @@ function RoutingChip({
   ) : null;
   const label = automatic ? (
     <>
-      {t("Auto")}
-      {resolvedLabel ? <> · {resolvedLabel}</> : null}
+      {t("Auto")} {resolvedLabel}
     </>
   ) : choice.kind === "fixed" ? (
     fixedLabel
@@ -124,7 +123,6 @@ function RoutingChip({
         expanded={!disabled && open}
         disabled={disabled}
         disabledReason={t("Models cannot change right now.")}
-        startIcon={<Sparkles className="icon-xs" aria-hidden />}
         endIcon={<ChevronDown className="icon-xs" aria-hidden />}
         onClick={() => setOpen(!open)}
         className="min-w-0 max-w-full"

@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../../shared/ui/MetaLine";
 import { useRef, useState } from "react";
 import { projectDisplayNameFrom, useProjectLabels } from "../../../projects/public/projectNames";
 import type { Session } from "../../../sessions/public/session";
@@ -104,7 +105,7 @@ function LiveAgentsControl({
         touchTarget="control"
         data-voice-live-agents=""
         className="justify-self-center"
-        aria-label={figures.map((figure) => figure.name).join(" · ")}
+        aria-label={figures.map((figure) => figure.name).join(", ")}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
@@ -159,7 +160,7 @@ function LiveAgentsControl({
                             leading={<Bot className="icon-xs" tone="secondary" />}
                             title={agent.name}
                             titleWeight="regular"
-                            secondary={[agent.model, agent.detail].filter(Boolean).join(" · ")}
+                            secondary={<MetaLine items={[agent.model, agent.detail]} />}
                             trailing={
                               <>
                                 <StatusText tone={agent.needsInput ? "needs-you" : "running"}>

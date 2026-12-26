@@ -64,7 +64,7 @@ it("uses spacing in wrapping account details without leaving a separator on its 
   );
   const compact = renderToStaticMarkup(createElement(ProviderAccountSubtitle, { identity }));
   expect(wrapped).not.toContain("·");
-  expect(compact).toContain("·");
+  expect(compact).not.toContain("·");
 });
 
 it("translates account readiness in Turkish", async () => {

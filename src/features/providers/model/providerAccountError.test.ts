@@ -104,7 +104,7 @@ it("maps each login code and keeps only redacted provider text as detail", () =>
       "save",
     ),
   ).toEqual({
-    summary: "Could not create the account folder on the host computer.",
+    summary: "Could not create the account folder on that computer.",
     detail: "EACCES",
   });
 });

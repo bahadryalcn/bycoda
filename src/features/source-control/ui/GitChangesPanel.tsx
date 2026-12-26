@@ -215,14 +215,6 @@ type Props = {
   checkout?: { onRefresh: () => void; onMissing?: () => Promise<boolean> };
   /** Submodule pointer action in the parent repository when reviewing a nested submodule. */
   pointer?: ReactNode;
-  /** Compact repository control rendered before the branch picker on the single header row. */
-  headerBeforeBranch?: ReactNode;
-  /** Compact sibling repository pills rendered after the branch picker on the single header row. */
-  headerAfterBranch?: ReactNode;
-  /** Optional compact strip rendered directly below the single header row (e.g. dirty-repo jump bar). */
-  belowHeader?: ReactNode;
-  /** Hides Stashes and Graph when the parent Master-Detail view renders them once below. */
-  hideSections?: boolean;
 };
 
 export function GitChangesPanel({
@@ -243,10 +235,6 @@ export function GitChangesPanel({
   worktreesInTarget = false,
   checkout,
   pointer,
-  headerBeforeBranch,
-  headerAfterBranch,
-  belowHeader,
-  hideSections = false,
 }: Props) {
   "use memo";
   const t = useT();
@@ -504,13 +492,13 @@ export function GitChangesPanel({
       ) : null}
     </>
   );
-  // One row format: a worktree reads "branch · folder · This session"; a repository reads
-  // "name · branch". The branch picker beside an open header already shows the branch.
+  // One row format: a worktree reads "branch, folder, This session"; a repository reads
+  // "name, branch". The branch picker beside an open header already shows the branch.
   const liveBranch = checkoutBranch({ index, checkout: repository?.checkout });
   const branchLabel =
     liveBranch ??
     ((index ? index.head : repository?.checkout?.head)
-      ? `${t("Detached HEAD")} · ${shortSha((index ? index.head : repository?.checkout?.head) ?? "")}`
+      ? `${t("Detached HEAD")}, ${shortSha((index ? index.head : repository?.checkout?.head) ?? "")}`
       : undefined);
   // One row format, no text markers: icon, bold name (project, branch or repository folder) and
   // a muted branch. Where the row lives (session, separate repository) is only the tooltip.
@@ -574,14 +562,13 @@ export function GitChangesPanel({
               chevron="start"
               onClick={() => repository.onToggle(!detailsOpen)}
               // The row shows names; the hint adds where the folder is.
-              tooltip={repository.nested ? t("Separate repository · {p0}", { p0: cwd }) : cwd}
+              tooltip={repository.nested ? t("Separate repository, {p0}", { p0: cwd }) : cwd}
               className={styles.disclosure}
             >
               {identity}
             </Button>
           ) : (
             <>
-              {headerBeforeBranch}
               {branchControl ?? (
                 <Text
                   as="span"
@@ -592,10 +579,9 @@ export function GitChangesPanel({
                 >
                   {index?.repository === false || !index
                     ? t("Changes")
-                    : `${t("Detached HEAD")} · ${shortSha(index.head ?? "")}`}
+                    : `${t("Detached HEAD")}, ${shortSha(index.head ?? "")}`}
                 </Text>
               )}
-              {headerAfterBranch}
             </>
           )}
           {repository?.pointer ?? pointer}
@@ -686,7 +672,6 @@ export function GitChangesPanel({
           </div>
         </Text>
       </header>
-      {belowHeader}
       {repository && operation && !detailsOpen ? (
         <InlineMessage tone="warning" live="off" inset="row">
           {operation}
@@ -797,29 +782,14 @@ export function GitChangesPanel({
           />
         </div>
       )}
-      {/* An overview row leaves Stashes and Graph to the one shared set below the rows. */}
-      {!embedded && !repository && !hideSections && index && !notRepository ? (
+      {!embedded && !repository && index && !notRepository ? (
         <GitPanelSections
           cwd={cwd}
+          index={index}
           enabled={enabled}
           hasChanges={files.length > 0 || conflicts.length > 0}
           selectedSha={selectedSha}
           onOpenCommit={onOpenCommit}
-          paneRef={paneRef}
-          pullRequestBranch={index.branch ?? undefined}
-          hasRemote={Boolean(index.remote)}
-          canCreatePr={Boolean(
-            index.remote &&
-            index.branch &&
-            index.defaultBranch &&
-            index.branch !== index.defaultBranch &&
-            files.length === 0 &&
-            conflicts.length === 0 &&
-            (index.aheadOfDefault ?? 0) > 0 &&
-            (index.behind ?? 0) === 0 &&
-            !busy,
-          )}
-          onCreatePr={() => void changesRef.current?.createPr?.()}
         />
       ) : null}
     </div>
@@ -1338,7 +1308,6 @@ function ChangedFiles({
   useLayoutEffect(() => {
     actionsRef.current = {
       refreshPr: reloadPr,
-      createPr,
       commit: (options) => commit(false, false, options),
       runAll,
     };
@@ -1721,8 +1690,10 @@ function ChangedFiles({
       {notices}
     </div>
   ) : null;
+  // With nothing to commit the list is one line, so the sections below take the free height.
+  const idle = fill && !!index && files.length === 0 && conflicts.length === 0;
   return (
-    <aside className={`flex min-h-0 min-w-0 flex-col ${fill ? "flex-1" : "shrink-0"}`}>
+    <aside className={`flex min-w-0 flex-col ${fill && !idle ? "flex-1" : "shrink-0"}`}>
       {!fill ? commitBar : null}
       {prLoading ? null : prError ? (
         <GitFeedback title={t("Couldn’t check pull request")} detail={prError} onRetry={reloadPr} />
@@ -1782,7 +1753,8 @@ function ChangedFiles({
         // to the overview list at either end.
         ref={fill ? lockOverscroll : undefined}
         data-git-file-list=""
-        className={`min-h-0 py-1 ${fill ? "flex-1 overflow-y-auto overscroll-none" : `shrink-0 ${styles.sectionFiles}`} ${failure ? "opacity-60" : ""}`}
+        // A fixed basis keeps a few rows readable when the sections below want more height.
+        className={`min-h-0 py-1 ${!fill ? `shrink-0 ${styles.sectionFiles}` : idle ? "shrink-0" : "shrink grow basis-28 overflow-y-auto overscroll-none"} ${failure ? "opacity-60" : ""}`}
       >
         {generationResult ? (
           <GitCommitGenerationNotice

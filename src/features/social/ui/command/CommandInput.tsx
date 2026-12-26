@@ -1,6 +1,6 @@
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
-import { Sparkles } from "../../../../shared/ui/icons";
+import { WandSparkles } from "../../../../shared/ui/icons";
 import { PromptField } from "../../../../shared/ui/PromptField";
 
 export type CommandInputProps = {
@@ -36,7 +36,7 @@ export function CommandInput({ text, busy, disabled, onChange, onSubmit }: Comma
             type="submit"
             variant="primary"
             size="sm"
-            startIcon={<Sparkles className="icon-sm" strokeWidth={1.5} aria-hidden />}
+            startIcon={<WandSparkles className="icon-sm" strokeWidth={1.5} aria-hidden />}
             loading={busy}
             disabled={empty || disabled}
             disabledReason={disabled ? t("Wait for the current action to finish.") : undefined}

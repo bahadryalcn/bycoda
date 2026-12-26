@@ -38,7 +38,7 @@ it("switches to a Select before clipping and restores segments with resize hyste
   document.body.append(node);
   const root = createRoot(node);
   const options = [
-    { value: "one", label: "One" },
+    { value: "one", label: "One", count: 3, countLabel: "3 running" },
     { value: "two", label: "Two", disabled: true, tooltip: "Unavailable in this view" },
     { value: "three", label: "Three" },
   ];
@@ -68,12 +68,13 @@ it("switches to a Select before clipping and restores segments with resize hyste
   try {
     await render();
     expect(trigger()).toBeNull();
+    expect(node.querySelector('[aria-label="One, 3 running"]')?.textContent).toContain("3");
     node.querySelector<HTMLButtonElement>('[data-value="one"]')?.focus();
     available = 179;
     await notify();
     expect(trigger()?.id).toBe("view");
     expect(trigger()?.dataset.fieldSize).toBe("sm");
-    expect(trigger()?.getAttribute("aria-label")).toBe("View: One");
+    expect(trigger()?.getAttribute("aria-label")).toBe("View: One (3 running)");
     expect(document.activeElement).toBe(trigger());
     await act(async () => trigger()?.click());
     const choices = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];

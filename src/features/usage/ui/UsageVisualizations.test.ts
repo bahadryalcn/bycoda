@@ -153,7 +153,7 @@ it("exposes actual provider model and project on hour hover", async () => {
       group: "",
       groupLabel: "",
       machine: "local",
-      machineLabel: "This machine",
+      machineLabel: "This computer",
       priced: true,
       cost: 12,
     },
@@ -233,7 +233,7 @@ it("keeps unpriced usage visible without reporting a zero cost", async () => {
     group: "",
     groupLabel: "",
     machine: "local",
-    machineLabel: "This machine",
+    machineLabel: "This computer",
     priced: false,
     tokens: 100,
   };
@@ -499,7 +499,7 @@ it("toggles off a selected heatmap cell on re-click and restores full period via
     group: "",
     groupLabel: "",
     machine: "local",
-    machineLabel: "This machine",
+    machineLabel: "This computer",
     priced: true,
     cost: 42,
   };
@@ -562,7 +562,7 @@ it("keeps >= out of tight heatmap cells while retaining partial provenance in ar
     group: "",
     groupLabel: "",
     machine: "local",
-    machineLabel: "This machine",
+    machineLabel: "This computer",
     priced: false,
     tokens: 500,
   };
@@ -588,7 +588,7 @@ it("merges duplicate same-machine Whole period legend items and disambiguates ac
     group: "",
     groupLabel: "",
     machine: "local",
-    machineLabel: "This machine",
+    machineLabel: "This computer",
     priced: true,
     cost: 60,
   };
@@ -596,7 +596,7 @@ it("merges duplicate same-machine Whole period legend items and disambiguates ac
     base,
     { ...base, account: "claude:personal", accountLabel: "Personal", cost: 40 },
   ]);
-  const wholePeriodMatches = host.textContent?.match(/Claude Code · Personal/g) ?? [];
+  const wholePeriodMatches = host.textContent?.match(/Claude Code, Personal/g) ?? [];
   expect(wholePeriodMatches).toHaveLength(1);
   expect(host.textContent).toContain("$100.00");
 
@@ -610,7 +610,7 @@ it("merges duplicate same-machine Whole period legend items and disambiguates ac
           label: "Personal",
           value: 60,
           machine: "local",
-          machineLabel: "This machine",
+          machineLabel: "This computer",
         },
         {
           key: "claude:office",
@@ -623,6 +623,6 @@ it("merges duplicate same-machine Whole period legend items and disambiguates ac
       ],
     }),
   );
-  expect(crossMachineMarkup).toContain("Claude Code · This machine · Personal");
-  expect(crossMachineMarkup).toContain("Claude Code · Office · Personal");
+  expect(crossMachineMarkup).toContain("Claude Code, This computer, Personal");
+  expect(crossMachineMarkup).toContain("Claude Code, Office, Personal");
 });

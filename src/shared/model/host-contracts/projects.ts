@@ -130,6 +130,43 @@ export const ProjectsCloneProgressResultSchema = z.strictObject({
     })
     .nullable(),
 });
+export const PROJECTS_CLONE_JOBS_CAPABILITY = "projects.clone.jobs.v1";
+export const ProjectsCloneStartParamsSchema = ProjectsCloneParamsSchema.extend(
+  ProjectsCloneProgressParamsSchema.shape,
+);
+export const ProjectsCloneStartResultSchema = ProjectsCloneResultSchema.extend(
+  ProjectsCloneProgressParamsSchema.shape,
+);
+export const ProjectsCloneStatusResultSchema = z.strictObject({
+  clone: z
+    .strictObject({
+      state: z.enum(["running", "done", "failed", "cancelled"]),
+      phase: z.string(),
+      percent: z.number().nullable(),
+      receivedBytes: z.number().nullable(),
+      bytesPerSecond: z.number().nullable(),
+      path: z.string(),
+      error: z
+        .strictObject({
+          code: z.enum([
+            "git-missing",
+            "access",
+            "host-key",
+            "not-found",
+            "network",
+            "timeout",
+            "failed",
+          ]),
+          message: z.string(),
+        })
+        .nullable(),
+    })
+    .nullable(),
+});
+export const ProjectsCloneCancelResultSchema = z.strictObject({ cancelled: z.boolean() });
+export type ProjectCloneStatus = NonNullable<
+  z.infer<typeof ProjectsCloneStatusResultSchema>["clone"]
+>;
 export type HostProject = z.infer<typeof HostProjectSchema>;
 export type HostDirectory = z.infer<typeof HostDirectorySchema>;
 export type HostProjectDirectory = z.infer<typeof ProjectDirectorySchema>;

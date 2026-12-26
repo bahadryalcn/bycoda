@@ -20,7 +20,9 @@ export function ModelProfileBadge({ harness, model }: { harness: string; model: 
         appearance="subtle"
         className="whitespace-nowrap"
       >
-        <span aria-hidden>{`${profile.intelligence}/5 · ${"$".repeat(profile.cost)}`}</span>
+        <span aria-hidden>
+          {profile.intelligence}/5 {"$".repeat(profile.cost)}
+        </span>
         <span className="sr-only">{[label, ...details].join(", ")}</span>
       </Badge>
     </Tooltip>

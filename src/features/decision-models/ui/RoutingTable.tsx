@@ -345,12 +345,10 @@ export function RoutingTable({
                     </div>
                     <div className="flex items-center justify-end gap-2">
                       <Text size="caption">
-                        {t("{p0} · {p1}", {
-                          p0: t("Minimum confidence"),
-                          p1: formatNumber(route?.threshold ?? DEFAULT_ROUTE_THRESHOLD, {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2,
-                          }),
+                        {t("Minimum confidence")}{" "}
+                        {formatNumber(route?.threshold ?? DEFAULT_ROUTE_THRESHOLD, {
+                          minimumFractionDigits: 2,
+                          maximumFractionDigits: 2,
                         })}
                       </Text>
                     </div>

@@ -106,7 +106,7 @@ it("follows one job from running to done, and a card click opens its screen", as
 
 it("says that it waits for the Host and why, instead of claiming the job runs", async () => {
   await show(job({ confirmed: false, waiting: true, startError: "Connection lost." }));
-  expect(card()?.textContent).toContain("Waiting for bycoda Host");
+  expect(card()?.textContent).toContain("Waiting for bycoda");
   expect(card()?.textContent).toContain("Connection lost.");
   expect(launcher().getAttribute("aria-description")).toBe("Waiting");
 });

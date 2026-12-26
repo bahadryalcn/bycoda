@@ -136,7 +136,11 @@ it("lists the three Models tabs and mounts a provider's setup rows only once it 
     "Automatic models",
   ]);
   // Only the selected provider's detail is mounted; the others wait until they are opened.
-  expect(container.querySelector('[data-setting-id="cli-path-claude"]')).not.toBeNull();
+  expect(
+    container.querySelector(
+      '[data-setting-id="provider-accounts"] [data-setting-id="cli-path-claude"]',
+    ),
+  ).not.toBeNull();
   expect(container.querySelector('[data-setting-id="cli-path-codex"]')).toBeNull();
   expect(container.querySelectorAll('[data-setting-id^="cli-path-"]')).toHaveLength(1);
   await act(async () => tabs.find((node) => node.textContent === "Providers")!.click());

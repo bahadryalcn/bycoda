@@ -43,7 +43,7 @@ describe("projectGitChange", () => {
   it("names files and lines separately and never mixes them", () => {
     const change = projectGitChange({ files: 1, additions: 120149, deletions: 1344 })!;
     expect(change.detail).toBe("+120,149 -1,344");
-    expect(projectGitChangeSummary(change, t)).toBe("1 file · +120,149 -1,344");
+    expect(projectGitChangeSummary(change, t)).toBe("1 file, +120,149 -1,344");
     expect(projectGitChangeSpoken(change, t)).toBe(
       "1 changed file, 120,149 lines added, 1,344 lines removed",
     );
@@ -107,7 +107,7 @@ it("uses the supplied locale consistently for visible detail, summaries and spok
     new Intl.NumberFormat("tr", options).format(value);
   const change = readProjectGitChange({ files: 1234, additions: 120149, deletions: 1344 }, format)!;
   expect(change.detail).toBe("+120.149 -1.344");
-  expect(readProjectGitChangeSummary(change, t, format)).toBe("1.234 files · +120.149 -1.344");
+  expect(readProjectGitChangeSummary(change, t, format)).toBe("1.234 files, +120.149 -1.344");
   expect(readProjectGitChangeSpoken(change, t, format)).toBe(
     "1.234 changed files, 120.149 lines added, 1.344 lines removed",
   );

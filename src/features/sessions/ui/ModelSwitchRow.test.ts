@@ -45,7 +45,7 @@ describe("ModelSwitchRow", () => {
       ],
     });
     expect(note().getAttribute("aria-label")).toBe(
-      "Switched from Claude Code · work · Opus 5.5 to Codex · GPT-5.5. Summary goes with next message",
+      "Switched from Claude Code, work, Opus 5.5 to Codex, GPT-5.5. Summary goes with next message",
     );
     expect(container.querySelector("[data-orientation=horizontal]")).toBeNull();
     expect(container.querySelector("button, summary")).toBeNull();
@@ -65,7 +65,7 @@ describe("ModelSwitchRow", () => {
     // The label is not visible next to the chip, so the sentence and tooltip carry it.
     expect(note().textContent).not.toContain("Team");
     expect(note().getAttribute("aria-label")).toBe(
-      "Switched from Claude Code · Personal 2 · Opus 5.5 to Claude Code · Team · Opus 5.5",
+      "Switched from Claude Code, Personal 2, Opus 5.5 to Claude Code, Team, Opus 5.5",
     );
   });
 
@@ -81,7 +81,7 @@ describe("ModelSwitchRow", () => {
     expect(note().textContent).toContain("6.2 Astra");
     expect(note().textContent).toContain("6.2 Sol");
     expect(note().getAttribute("aria-label")).toBe(
-      "Switched from Claude Code · 6.2 Astra, Codex · 6.2 Sol to Claude Code · Opus 5.5",
+      "Switched from Claude Code, 6.2 Astra, Codex, 6.2 Sol to Claude Code, Opus 5.5",
     );
   });
 

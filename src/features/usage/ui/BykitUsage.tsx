@@ -31,7 +31,7 @@ export function BykitUsage() {
       setLoading(false);
     }
   }
-  const label = ["Bykit", t("This computer"), t("24 hours")].join(" · ");
+  const label = `Bykit, ${t("24 hours")}`;
   const mcp = report?.mcp;
   const scope = mcp ? "MCP" : "bykit_batch";
   const matched = mcp ? mcp.matched : (report?.matched ?? 0);
@@ -57,7 +57,7 @@ export function BykitUsage() {
         <>
           <StatRow label={label}>
             <StatTile
-              label={`${scope} · Codex ${t("Verified")} / ${t("Total")}`}
+              label={`${scope}, Codex ${t("Verified")} / ${t("Total")}`}
               value={`${formatNumber(matched)} / ${formatNumber(total)}`}
             />
             <StatTile label={t("Recorded turns")} value={formatNumber(report.turns)} />
@@ -83,12 +83,12 @@ export function BykitUsage() {
                     ]
                       .map((n) => formatNumber(n))
                       .join(" / "),
-                  ].join(" · ")
+                  ].join(", ")
                 : null,
               formatDate(report.sampledAt, { hour: "2-digit", minute: "2-digit" }),
               report.partial ? t("Partial") : null,
               report.raw > 0
-                ? `${t("Raw")} − ${t("Output")} · ${formatUsagePercent(((report.raw - report.printed) / report.raw) * 100)}`
+                ? `${t("Raw")} − ${t("Output")}, ${formatUsagePercent(((report.raw - report.printed) / report.raw) * 100)}`
                 : null,
               report.measured
                 ? t("{p0}: {p1}", { p0: t("Raw"), p1: formatNumber(report.raw) + " B" })
@@ -98,7 +98,7 @@ export function BykitUsage() {
                 : null,
             ]
               .filter(Boolean)
-              .join(" · ")}
+              .join(", ")}
           />
           {report.activity && (
             <>
@@ -106,10 +106,10 @@ export function BykitUsage() {
                 {t(
                   "Tokens cover entire recorded turns with visible Bykit calls. Repeats count the same recorded CLI command within a turn. The last column counts repeats after a failure.",
                 )}
-                {report.activity.partial && <> · {t("Partial")}</>}
+                {report.activity.partial && <> {t("Partial")}</>}
               </Text>
               <SortableDataTable
-                caption={["Bykit", t("Recorded turns")].join(" · ")}
+                caption={["Bykit", t("Recorded turns")].join(", ")}
                 rows={report.activity.rows}
                 rowKey={(row) => JSON.stringify([row.sessionId, row.provider, row.model])}
                 columns={[
@@ -131,7 +131,7 @@ export function BykitUsage() {
                     render: (_, row) =>
                       Object.entries(row.calls)
                         .map(([name, n]) => name + " × " + formatNumber(n))
-                        .join(" · "),
+                        .join(", "),
                   },
                   {
                     key: "turns",

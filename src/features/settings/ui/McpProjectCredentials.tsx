@@ -110,7 +110,7 @@ export function McpProjectCredentials({
             ? t("Manage credentials")
             : t("Set credentials")
       }
-      description={t("{p0} · {p1} · {p2}", {
+      description={t("{p0}, {p1}, {p2}", {
         p0: displayName,
         p1: projectName ?? t("Global"),
         p2: machineName,

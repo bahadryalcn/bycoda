@@ -57,10 +57,10 @@ export function DeviceInspector({
         <Text as="p" size="caption" tone="secondary">
           {platform === "android"
             ? t(
-                "Native accessibility snapshot · Point at the preview to inspect. Select a node, then press it explicitly.",
+                "Native accessibility snapshot. Point at the preview to inspect. Select a node, then press it explicitly.",
               )
             : t(
-                "Native accessibility snapshot · Preview bounds unavailable for this coordinate space.",
+                "Native accessibility snapshot. Preview bounds unavailable for this coordinate space.",
               )}
         </Text>
       </InfoPopover>

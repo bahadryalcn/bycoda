@@ -403,6 +403,8 @@ the account number, beside a `row` logo and on the lower corner of a `header` on
 that share a column with logos use `icon-md`. Beside a model name the logo replaces the
 provider name: keep the name for screen readers or the tooltip. Spell it out where the
 provider is the subject (settings, provider lists, usage, sign-in) or no model is known.
+A subagent run wears its model maker's logo (`modelMaker`); when another provider runs that
+model, spell the provider out beside it, such as "Opus 5.5 · Antigravity".
 
 Keep expanded, selected, focused, hovered and drop-target states distinguishable.
 Name what a count measures. Distinguish an action from an informational meter,

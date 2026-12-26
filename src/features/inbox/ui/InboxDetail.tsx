@@ -841,7 +841,6 @@ export function InboxDetail({
                     ) : null}
                     {hasInboxRelativeTime(item.updatedAt) ? (
                       <>
-                        {githubWorkspace ? null : <span aria-hidden>·</span>}
                         <span>
                           {t("Updated ")}
                           <InboxRelativeTime at={item.updatedAt} />
@@ -850,7 +849,6 @@ export function InboxDetail({
                     ) : null}
                     {baseRef && headRef ? (
                       <>
-                        {githubWorkspace ? null : <span aria-hidden>·</span>}
                         <span className="inline-flex min-w-0 items-center gap-1">
                           <GitCompare className="icon-xs shrink-0" strokeWidth={1.5} />
                           <span className="min-w-0 wrap-anywhere">

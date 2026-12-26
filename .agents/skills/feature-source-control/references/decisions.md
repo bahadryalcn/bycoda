@@ -39,3 +39,15 @@ The retained decision, superseding the multi-worktree strip, `"All repositories"
 - The sidebar header always selects one active worktree (defaulting to the primary checkout, never `"All repositories"`). On the primary checkout it displays the project name with a compact `{p0} wt` worktree count (when >1 worktrees exist) without repeating the default branch name; secondary worktrees display their branch name. Clean agent worktrees stay collapsed behind a single disclosure row until expanded or searched, and open tab counts carry a window icon.
 - The Changes header is a single adaptive row combining repository and branch switching without repeating `origin/branch` labels: 1 repository shows the branch picker and actions directly; 2–3 repositories show inline sibling switcher pills beside the active branch picker; 4 or more repositories switch to a compact searchable repository picker beside the branch picker plus a 1-line rail for dirty repositories when 2+ have uncommitted changes.
 - Below the changed-files list, Stashes, Pull request, and Graph live in a single compact utility dock that opens upward popovers without shrinking the changed-files list, keeping **Pull request** always reachable when enabled and preserving the existing full-screen Graph dialog and PR panel. Sessions stay completely untouched.
+
+## Repository rows and sections open in place
+
+Owner quotes, 2026-12-26: "commit pr vs de gözükmeli . oturumlar ile pr lar eşleşmeli", "bu gösterim anlaşılması çok zor ve çok kötü", "çok fazla proje var sa nasıl görcez?", "commit atma yeri yada graph yok onlar nerde", "bunu alışık olunan bir yapı değil" (about a preview with check boxes and a timeline) and "evet bu düzeni gerçek panele uygula".
+
+The retained decision, superseding the inline sibling pills, the repository picker with its dirty rail, and the bottom popover dock above:
+
+- Repositories are full rows above the shown repository's header: up to four are all listed; with five or more only the shown one stays, above one row that counts the others waiting for a commit or push and opens a searched list. Tooltips name the place in words, never a `remote://` address.
+- The familiar order stays: files, commit box, Pull request, Graph, Stashes. The commit box and the graph are always visible by default; no check boxes and no timeline.
+- Pull request, Graph and Stashes open in place, remember their collapsed state and disappear when they have nothing to show. The files keep a minimum height; the sections scroll below it.
+- The pull request lists its linked sessions. A failed check reuses the Inbox **Fix with AI** form.
+- Unpushed commits are hollow dots; HEAD is a solid larger dot. Push stays one control beside Commit.

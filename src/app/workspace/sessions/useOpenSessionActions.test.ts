@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 vi.mock("../../model/sessionWindowOwnership", () => ({
+  remoteSessionOwnershipKey: (project: string, id: string) => `remote:${project}:${id}`,
   reserveSessionWindow: vi.fn(async () => async () => {}),
 }));
 import { rememberRemoteSession } from "../../../features/connections/model/connections";

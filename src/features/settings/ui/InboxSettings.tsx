@@ -133,7 +133,7 @@ export function GithubSettings() {
         label={t("Connection")}
         description={description}
         descriptionVisible={Boolean(error || (!checking && status && !status.connected))}
-        scope={t("This computer · GitHub CLI account")}
+        scope={t("GitHub CLI account")}
       >
         {checking && !status && !error ? null : (
           <Badge

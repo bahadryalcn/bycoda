@@ -18,7 +18,7 @@ describe("task resolved line", () => {
 
   it("names the executor and helpers and keeps the reason apart", () => {
     expect(taskResolvedLine(resolved())).toEqual({
-      text: "Single agent · Helpers: automatic",
+      text: "Single agent, Helpers: automatic",
       why: undefined,
     });
     expect(
@@ -29,6 +29,6 @@ describe("task resolved line", () => {
           helpers: { mode: "off", subagents: "off", source: "task", limited: "Settings won." },
         }),
       ),
-    ).toEqual({ text: "Crew · No helpers", why: "A crew fits. Settings won." });
+    ).toEqual({ text: "Crew, No helpers", why: "A crew fits. Settings won." });
   });
 });

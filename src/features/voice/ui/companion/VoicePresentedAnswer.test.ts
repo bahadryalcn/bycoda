@@ -336,7 +336,7 @@ it("composes the work results with their shared filter and row selection", async
   );
   expect(host.querySelector("table")).not.toBeNull();
   expect(host.textContent).toContain("Test run");
-  await act(async () => button("Failed · 1")!.click());
+  await act(async () => button("Failed (1)")!.click());
   expect(host.textContent).not.toContain("Test run");
   expect(host.textContent).toContain("Voice actions");
 });

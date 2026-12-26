@@ -285,7 +285,7 @@ describe("TypographySection and TypographySpecimenDock", () => {
 
     const contrastBadge = dock!.querySelector("[data-typography-contrast]")!;
     expect(contrastBadge).not.toBeNull();
-    expect(contrastBadge.textContent).toMatch(/^\d+\.\d:1 · AA{1,2}$/);
+    expect(contrastBadge.textContent).toMatch(/^\d+\.\d:1, AA{1,2}$/);
     expect(dock!.textContent).toContain("Georgia");
     expect(dock!.textContent).toContain("15px");
   });
@@ -294,6 +294,6 @@ describe("TypographySection and TypographySpecimenDock", () => {
     const { appearance } = makeAppearance({ themePreference: "light" }, { textColor: "theme" });
     act(() => root.render(createElement(TypographySpecimenDock, { appearance })));
     const contrastBadge = container.querySelector("[data-typography-contrast]")!;
-    expect(contrastBadge.textContent).toMatch(/^\d+\.\d:1 · AA{1,2}$/);
+    expect(contrastBadge.textContent).toMatch(/^\d+\.\d:1, AA{1,2}$/);
   });
 });

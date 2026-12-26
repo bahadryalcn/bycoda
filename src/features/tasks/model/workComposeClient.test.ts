@@ -65,7 +65,9 @@ it("uploads an epic's image to the executing Host and sends only its reference",
     ...planDraft(),
     attachments: [{ ...image, data: "YWJj", path: "G:/private/shot.png" }],
   };
-  await expect(composeWork([local], draft)).rejects.toThrow(/Host/);
+  await expect(composeWork([local], draft)).rejects.toThrow(
+    /Update bycoda on this project’s computer/,
+  );
   expect(remoteRequest).not.toHaveBeenCalled();
   vi.mocked(machineCapabilities).mockResolvedValue([
     WORK_COMPOSE_CAPABILITY,

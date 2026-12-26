@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { Button } from "../../../../../shared/ui/Button";
 import { DropdownMenu } from "../../../../../shared/ui/DropdownMenu";
-import { ImagePlus, Sparkles } from "../../../../../shared/ui/icons";
+import { ImagePlus } from "../../../../../shared/ui/icons";
 import { HarnessIcon } from "../../../../../shared/ui/identity/HarnessIcon";
 
 export type ImageProviderChoice = "none" | "codex" | "gemini";
@@ -21,7 +21,7 @@ export function ImageProviderButton({
   const choices = [
     { id: "none", label: t("None"), icon: <ImagePlus /> },
     { id: "codex", label: "Codex", icon: <HarnessIcon harness="codex" /> },
-    { id: "gemini", label: "Gemini", icon: <Sparkles /> },
+    { id: "gemini", label: "Gemini", icon: undefined },
   ] as const;
   const selected = choices.find((choice) => choice.id === value)!;
   return (

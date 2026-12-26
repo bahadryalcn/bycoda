@@ -879,7 +879,7 @@ export function formatPostMetricsSummary(
   if (metrics.shares !== undefined && parts.length < 2) {
     parts.push(t("{p0} shares", { p0: formatCompact(metrics.shares) }));
   }
-  return parts.join(" · ");
+  return parts.join(", ");
 }
 
 export type AnalyticsPostRow = {

@@ -74,9 +74,9 @@ export function ToolDiffPreview({
     status === "pending"
       ? t("Proposed changes")
       : status === "rejected"
-        ? t("Attempted changes · tool did not complete")
+        ? t("Attempted changes (tool did not complete)")
         : preview.contentOnly
-          ? t("Written content · previous contents unavailable")
+          ? t("Written content (previous contents unavailable)")
           : t("Change preview");
 
   return (

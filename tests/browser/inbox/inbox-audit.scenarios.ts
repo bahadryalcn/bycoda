@@ -111,6 +111,14 @@ test.describe("Inbox audit", () => {
       );
       await expect(page.getByText("All clear", { exact: true })).toBeVisible();
       await expect(page.getByRole("textbox", { name: "Filter loaded items" })).toBeVisible();
+      const jump = page
+        .locator(".inbox-collection-toolbar")
+        .getByRole("button", { name: "Quick jump" });
+      await expect(jump).toContainText("Quick jump");
+      await expect(page.getByText("Loaded items", { exact: true })).toHaveCount(0);
+      await jump.click();
+      await expect(page.getByRole("dialog", { name: "Quick jump" })).toBeVisible();
+      await page.keyboard.press("Escape");
       const filterTriggers = page.getByRole("button", { name: "Filter inbox", exact: true });
       await expect(filterTriggers).toHaveCount(2);
       await filterTriggers.first().click();
@@ -408,10 +416,11 @@ test.describe("Inbox audit", () => {
         });
         const form = page.locator("form");
         const source = form.getByRole("textbox", { name: "Comment", exact: true });
+        await expect(source).toHaveCSS("font-family", /sans-serif/);
+        await expect(source.locator(".cm-placeholder")).toHaveCSS("font-family", /sans-serif/);
         if (provider === "github") {
           const mode = form.getByRole("button", { name: "Markdown", exact: true });
           await expect(mode).toHaveAttribute("aria-pressed", "false");
-          await expect(source).toHaveCSS("font-family", /sans-serif/);
           await source.fill("Preserve this draft");
           await source.press("ControlOrMeta+a");
           await form.getByRole("button", { name: "Bold", exact: true }).click();
@@ -424,6 +433,10 @@ test.describe("Inbox audit", () => {
           await expect(source).toContainText("• A list item");
           await expect(source.locator('[data-draft-markdown="link"]')).toHaveText("A link");
           await expect(source.locator('[data-draft-markdown="code"]')).toHaveText("code");
+          await expect(source.locator('[data-draft-markdown="code"]')).toHaveCSS(
+            "font-family",
+            /monospace/,
+          );
           await form.scrollIntoViewIfNeeded();
           await form.screenshot({
             path: `temp/verification/inbox-github-comment/formatted-${theme}-${width}.png`,
@@ -440,6 +453,7 @@ test.describe("Inbox audit", () => {
           await expect(source).toBeFocused();
           await expect(source).toContainText("Preserve this draft");
           await expect(source).not.toContainText("**");
+          await expect(source).toHaveCSS("font-family", /sans-serif/);
           await source.press("ControlOrMeta+z");
           await expect(source).toHaveText("Preserve this draft");
           await expect(source.locator('[data-draft-markdown="strong"]')).toBeVisible();

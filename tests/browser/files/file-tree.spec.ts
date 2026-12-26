@@ -276,7 +276,7 @@ for (const theme of ["light"] as const) {
     await page.goto(`/tests/browser/files/file-tree.html?theme=${theme}&remote=down`);
     const notice = page.locator("[data-machine-unavailable]");
     await expect(notice).toBeVisible();
-    await expect(notice).toContainText("This project’s machine isn’t available");
+    await expect(notice).toContainText("This project’s computer isn’t available");
     await expect(page.locator("[data-explorer-root]")).toHaveCount(0);
     await expect(page.locator('[data-explorer-action="new-file"]')).toHaveCount(0);
     await expect(page.locator('[data-explorer-action="new-folder"]')).toHaveCount(0);

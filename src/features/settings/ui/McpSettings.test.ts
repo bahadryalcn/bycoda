@@ -152,6 +152,12 @@ async function refreshStatus() {
 
 const rowButton = (name: string) =>
   container.querySelector<HTMLButtonElement>(`button[aria-label="Open ${name}"]`);
+function expectMetadata(...items: string[]) {
+  const lists = [...container.querySelectorAll('[role="list"]')].map((list) =>
+    [...list.querySelectorAll('[role="listitem"]')].map((item) => item.textContent),
+  );
+  expect(lists).toContainEqual(items);
+}
 const rowOf = (name: string) => rowButton(name)!.closest<HTMLElement>("[data-collection-row]")!;
 const quickSignIn = (name: string) =>
   [...rowOf(name).querySelectorAll<HTMLButtonElement>("button")].find(
@@ -519,7 +525,7 @@ it.each(["new", "existing", "missing"] as const)(
         expect(invoke).not.toHaveBeenCalledWith("mcp_byshoot_cli");
         expect(document.querySelector('[role="dialog"]')?.textContent).toContain("ByShoot");
       } else {
-        expect(container.textContent).toContain("ByShoot · Not installed");
+        expect(container.textContent).toContain("ByShoot, Not installed");
       }
     }
   },
@@ -859,7 +865,7 @@ it("locks the startup select while the Host policy file is corrupt", async () =>
   await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   expect(container.textContent).toContain("The MCP loading file is unreadable");
   expect(container.textContent).toContain("Applies to new sessions on this computer.");
-  expect(container.textContent).not.toContain("The Host starts servers when requested.");
+  expect(container.textContent).not.toContain("bycoda starts servers when requested.");
   expect(
     container.querySelector<HTMLButtonElement>('[aria-label="Start MCP servers: When needed"]')!
       .disabled,
@@ -1420,8 +1426,8 @@ it("discovers remote Host managed integrations without local fallback or account
 
   await act(async () => root.render(createElement(McpSettings, { cwd })));
   expect(invoke).not.toHaveBeenCalled();
-  expect(container.textContent).toContain("bycoda:linear · list");
-  expect(container.textContent).toContain("bycoda:slack · status");
+  expectMetadata("bycoda:linear", "list");
+  expectMetadata("bycoda:slack", "status");
   expect(container.textContent).toContain("Managed by Bycoda");
   expect(container.textContent).not.toContain("bycoda:github");
   expect(container.textContent).not.toContain("bycoda:jira");
@@ -1432,13 +1438,13 @@ it("discovers remote Host managed integrations without local fallback or account
   await search("secret-linear");
   expect(container.textContent).toContain("No MCP servers match your search.");
   await search("bycoda:slack");
-  expect(container.textContent).toContain("bycoda:slack · status");
+  expectMetadata("bycoda:slack", "status");
   await search("");
 
   // Refresh updates connected services and drops disconnected ones.
   remoteProviders = [{ provider: "linear", connected: true }];
   await refreshStatus();
-  expect(container.textContent).toContain("bycoda:linear · list");
+  expectMetadata("bycoda:linear", "list");
   expect(container.textContent).not.toContain("bycoda:slack");
 
   // When the remote desktop bridge becomes unavailable, stale integrations are cleared without local fallback.
@@ -1487,7 +1493,7 @@ it("isolates remote managed integrations across hosts and drops stale in-flight 
 
   await chooseComputer("Host A");
   await chooseComputer("Host B");
-  expect(container.textContent).toContain("bycoda:gitlab · list");
+  expectMetadata("bycoda:gitlab", "list");
   expect(container.textContent).not.toContain("bycoda:jira");
 
   // Resolve Host A's slower in-flight discovery after switching to Host B: it must be dropped.
@@ -1499,6 +1505,6 @@ it("isolates remote managed integrations across hosts and drops stale in-flight 
     });
     await Promise.resolve();
   });
-  expect(container.textContent).toContain("bycoda:gitlab · list");
+  expectMetadata("bycoda:gitlab", "list");
   expect(container.textContent).not.toContain("bycoda:jira");
 });

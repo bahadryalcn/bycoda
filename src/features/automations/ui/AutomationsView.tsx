@@ -9,7 +9,7 @@ import { EmptyState } from "../../../shared/ui/EmptyState";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { FailureState } from "../../../shared/ui/FailureState";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
-import { ArrowLeft, Search, Sparkles, Plus } from "../../../shared/ui/icons";
+import { ArrowLeft, Search, WandSparkles, Plus } from "../../../shared/ui/icons";
 import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { Text } from "../../../shared/ui/Text";
@@ -361,7 +361,7 @@ function AutomationsContent({
       variant="ghost"
       aria-label={t("AI assistant")}
       aria-haspopup="dialog"
-      startIcon={<Sparkles className="icon-sm" strokeWidth={1.5} />}
+      startIcon={<WandSparkles className="icon-sm" strokeWidth={1.5} />}
       onClick={() => setAssistantOpen(true)}
     >
       <span className="automation-wide-only">{t("AI assistant")}</span>

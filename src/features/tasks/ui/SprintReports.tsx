@@ -301,7 +301,7 @@ export function SprintReports({
         capacity:
           (budget ?? t("Not set")) +
           (budget !== undefined && (total?.points ?? 0) > budget
-            ? ` · ${t("Capacity exceeded")}`
+            ? `, ${t("Capacity exceeded")}`
             : ""),
       };
     });

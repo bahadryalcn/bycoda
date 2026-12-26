@@ -40,7 +40,7 @@ vi.mock("../model/assistantClient", () => ({
   assistantIdentity: (profile: any) => ({
     name: profile?.name ?? "",
     title: profile?.name ?? "Set up",
-    room: `Room · ${profile?.name ?? ""}`,
+    room: `Room for ${profile?.name ?? ""}`,
     setupComplete: profile?.setupComplete,
     voiceSetupComplete: profile?.voiceSetupComplete,
   }),
@@ -331,7 +331,7 @@ it("shows the Host's working-hours hold without changing the saved job or autono
 it("keeps one compact identity and reveals health metadata only on owner request", async () => {
   await render();
   expect(container.querySelectorAll("header h2")).toHaveLength(1);
-  expect(container.querySelector("header")?.textContent).not.toContain("Room ·");
+  expect(container.querySelector("header")?.textContent).not.toContain("Room for");
   expect(container.textContent).not.toContain("Last checked:");
   expect(container.textContent).not.toContain("Work tracking continues while voice is off.");
   await click("Assistant status");

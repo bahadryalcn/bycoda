@@ -26,7 +26,13 @@ it("counts only verified Host states and maps multiple running tunnels to one se
     (state) => ({ state, connectionId: "7" }) as ForwardStatus,
   );
   const overview = serverOverview(servers, states, rows);
-  expect(overview.counts).toEqual({ online: 1, unreachable: 1, ssh: 1, running: 2 });
+  expect(overview.counts).toEqual({
+    all: servers.length,
+    online: 1,
+    unreachable: 1,
+    ssh: 1,
+    running: 2,
+  });
   expect(servers.filter((server) => overview.matches(server, "running"))).toEqual([servers[7]]);
   expect(serverOverview(servers, states).counts.running).toBeUndefined();
   expect(serverOverview(servers, states, []).counts.running).toBe(0);

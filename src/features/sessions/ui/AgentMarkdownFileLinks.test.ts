@@ -112,10 +112,10 @@ describe("markdown file navigation", () => {
     await render(`\`${command}\``);
     const links = Array.from(container.querySelectorAll<HTMLElement>('code[role="link"]'));
     expect(links.map((link) => link.textContent)).toEqual([
-      "G:/My Projects/ayşe/özet.md· L12:3",
-      "./other.md· L4",
+      "G:/My Projects/ayşe/özet.mdL12:3",
+      "./other.mdL4",
     ]);
-    expect(container.textContent).toBe('diff "G:/My Projects/ayşe/özet.md· L12:3" ./other.md· L4');
+    expect(container.textContent).toBe('diff "G:/My Projects/ayşe/özet.mdL12:3" ./other.mdL4');
     await act(async () => links[0].click());
     await act(async () => links[1].click());
     expect(onOpenFile).toHaveBeenNthCalledWith(1, "G:/My Projects/ayşe/özet.md", {
@@ -491,9 +491,9 @@ describe("markdown file navigation", () => {
     const links = [...container.querySelectorAll<HTMLAnchorElement>("a.file-ref")];
     expect(links).toHaveLength(2);
     expect(links[0].querySelector(".file-ref-label")?.textContent).toBe("LocalMedia.tsx");
-    expect(links[0].querySelector(".file-ref-location")?.textContent).toBe("· L31");
+    expect(links[0].querySelector(".file-ref-location")?.textContent).toBe("L31");
     expect(links[1].querySelector(".file-ref-label")?.textContent).toBe("LocalMedia.tsx");
-    expect(links[1].querySelector(".file-ref-location")?.textContent).toBe("· L42");
+    expect(links[1].querySelector(".file-ref-location")?.textContent).toBe("L42");
   });
 
   it("opens and offers context-menu actions for inline .udf filenames with spaces and Unicode", async () => {

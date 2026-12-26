@@ -117,9 +117,7 @@ it("disables the agent page scripts switch with a reason on a Host without the s
     ),
   );
   await act(async () => root.render(createElement(BrowserProfileSettings)));
-  expect(container.textContent).toContain(
-    "Update bycoda Host on this computer to use page scripts.",
-  );
+  expect(container.textContent).toContain("Update bycoda on this computer to use page scripts.");
   expect(
     scriptsSwitch().hasAttribute("disabled") ||
       scriptsSwitch().getAttribute("aria-disabled") === "true",

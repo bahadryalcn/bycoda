@@ -81,11 +81,8 @@ import {
 } from "./providers/provider-lines";
 import { ProviderProcessLifecycle } from "./provider-process-lifecycle";
 import type { ProviderChild } from "./providers/provider-child";
-import {
-  NativeGuardianChild,
-  ProviderGuardianError,
-  releaseGuardWatchdogOnExit,
-} from "./provider-guardian";
+import { NativeGuardianChild, ProviderGuardianError } from "./provider-guardian";
+import { spawnWindowsProviderGuard } from "./execution/spawn-worker";
 import { prepareProviderGuardian } from "./provider-guardian-deployment";
 import { ProviderConstructions } from "./providers/provider-constructions";
 import { antigravityLaunch } from "./providers/antigravity-transport";
@@ -1102,25 +1099,25 @@ export class HostChildBackend implements ChildBackend {
         if (Object.keys(scoped).length) target.set(id, scoped);
       }
       const guardian = await prepareProviderGuardian(this.guardianDirectory);
+      let workerGuard: ReturnType<typeof spawnWindowsProviderGuard> | undefined;
       const plainSpawn = () => {
-        const windows = process.platform === "win32";
-        const guard = spawn(
-          process.execPath,
-          [
-            fileURLToPath(new URL("./provider-guard.mjs", import.meta.url)),
-            launch.command,
-            ...launch.args,
-          ],
-          {
-            cwd,
-            stdio: ["pipe", "pipe", "pipe", "pipe", windows ? "ipc" : "ignore"],
-            detached: !windows,
-            windowsHide: true,
-            env: { ...env, BYCODA_HOST: "1" },
-          },
-        ) as ChildProcessWithoutNullStreams;
-        if (windows) releaseGuardWatchdogOnExit(guard);
-        return guard;
+        const args = [
+          fileURLToPath(new URL("./provider-guard.mjs", import.meta.url)),
+          launch.command,
+          ...launch.args,
+        ];
+        const guardEnv = { ...env, BYCODA_HOST: "1" };
+        if (process.platform === "win32") {
+          workerGuard = spawnWindowsProviderGuard(args, cwd!, guardEnv);
+          return workerGuard;
+        }
+        return spawn(process.execPath, args, {
+          cwd,
+          stdio: ["pipe", "pipe", "pipe", "pipe", "ignore"],
+          detached: true,
+          windowsHide: true,
+          env: guardEnv,
+        }) as ChildProcessWithoutNullStreams;
       };
       let child: ProviderChild;
       try {
@@ -1156,7 +1153,7 @@ export class HostChildBackend implements ChildBackend {
       this.processLifecycles.register(
         id,
         child,
-        child instanceof NativeGuardianChild ? child.retirement : undefined,
+        child instanceof NativeGuardianChild ? child.retirement : workerGuard?.retirement,
       );
       if (runWriters && runPreparation)
         runWriters.observePreparedProcess(runPreparation, this.processLifecycles.completion(child));
@@ -1254,6 +1251,10 @@ export class HostChildBackend implements ChildBackend {
           : new Promise<void>((resolve, reject) => {
               child.once("spawn", resolve);
               child.once("error", reject);
+              if (workerGuard)
+                child.once("close", () =>
+                  reject(new ProviderStartupCancelled("Provider startup cancelled")),
+                );
             });
       await guardianCleanup;
       await started;
@@ -1755,20 +1756,9 @@ export class HostChildBackend implements ChildBackend {
       return;
     }
     if (process.platform === "win32") {
-      // Kill descendants while the leader still exists. Closing stdin first
-      // can let the leader exit, making its remaining children untraceable.
-      if (child.pid && child.exitCode === null && child.signalCode === null) {
-        try {
-          await exec(
-            join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"),
-            ["/PID", String(child.pid), "/T", "/F"],
-            { lane: "control", windowsHide: true, timeout: 10_000 },
-          );
-        } catch {
-          child.kill();
-        }
-      }
-      child.stdin.destroy();
+      // Cancel a queued launch or close the original guard's watchdog. Keep its stdin
+      // alive until the guard has stopped the provider and its descendants.
+      child.kill();
       return;
     }
     child.stdin.destroy();

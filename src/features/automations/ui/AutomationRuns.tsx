@@ -283,7 +283,7 @@ function RunRow({
       </Button>
       {detail ? (
         <ErrorDetails
-          title={`${runStatusLabel(run.status)} · ${when}`}
+          title={`${runStatusLabel(run.status)}, ${when}`}
           detail={detail}
           className="me-2"
         />

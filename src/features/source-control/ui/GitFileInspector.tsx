@@ -275,7 +275,7 @@ function BlameDialog({ request, onClose, onOpenCommit }: DialogProps) {
                     {first
                       ? uncommitted
                         ? t("Not committed yet")
-                        : `${entry.shortSha} · ${shortDate(entry.timestamp)}`
+                        : `${entry.shortSha}, ${shortDate(entry.timestamp)}`
                       : ""}
                   </Text>
                 </Button>

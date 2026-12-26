@@ -3,6 +3,7 @@ import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LOCAL_IMAGE_MAX_BYTES, LocalMedia } from "./LocalMedia";
+import { resetMissingImagePathsForTests } from "../model/transcriptImageBytes";
 import { TranscriptSessionId } from "./TranscriptSessionId";
 
 const foreignImage = "/Users/kraba/projects/app/shot.png";
@@ -84,6 +85,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("IntersectionObserver", FakeObserver);
   watches.length = 0;
+  resetMissingImagePathsForTests();
   fs.prepareLocalFile.mockReset();
   fs.readBinaryFile.mockReset();
   fs.remoteTranscriptImageStreamUrl.mockReset();
@@ -246,4 +248,53 @@ it("does not carry one path's failure into the next path", async () => {
   await mount("/work/good.png");
   await act(async () => {});
   expect(container.querySelector("img")?.getAttribute("src")).toBe("asset:/work/good.png");
+});
+
+it("remembers ENOENT remote images across remounts without re-reading them", async () => {
+  const missingRemote = "remote://mac-env/Users/kraba/projects/app/gone.png";
+  fs.readBinaryFile.mockRejectedValue(
+    "Host rejected request: ENOENT: no such file or directory, open '/Users/kraba/projects/app/gone.png'",
+  );
+  await mount(missingRemote, { cwd: "G:/Projects/app" });
+  await act(async () => report("400px", true));
+
+  expect(fs.readBinaryFile).toHaveBeenCalledTimes(1);
+  expect(container.querySelector("[data-file-reference-missing]")).not.toBeNull();
+
+  // Remounting (e.g. virtualized turn scroll or tab switch) reuses the missing outcome.
+  await act(async () => root.render(null));
+  await mount(missingRemote, { cwd: "G:/Projects/app" });
+  await act(async () => report("400px", true));
+
+  expect(fs.readBinaryFile).toHaveBeenCalledTimes(1);
+  expect(container.querySelector("[data-file-reference-missing]")).not.toBeNull();
+});
+
+it("does not fall back to read_binary_file when the remote stream already reports ENOENT", async () => {
+  const missingRemote = "remote://mac-env/Users/kraba/projects/app/gone-stream.png";
+  fs.remoteTranscriptImageStreamUrl.mockRejectedValue(
+    "Host rejected request: This file no longer exists on this computer.",
+  );
+  await mount(missingRemote, { cwd: "remote://mac-env/Users/kraba/projects/app" });
+  await act(async () => report("400px", true));
+
+  expect(fs.remoteTranscriptImageStreamUrl).toHaveBeenCalledTimes(1);
+  expect(fs.readBinaryFile).not.toHaveBeenCalled();
+  expect(container.querySelector("[data-file-reference-missing]")).not.toBeNull();
+});
+
+it("still retries a remote image on remount after a transient read error", async () => {
+  const flakyRemote = "remote://mac-env/Users/kraba/projects/app/flaky.png";
+  fs.readBinaryFile
+    .mockRejectedValueOnce("The host request did not complete [RPC_TIMEOUT] (workspace.run).")
+    .mockResolvedValueOnce(Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a));
+  await mount(flakyRemote, { cwd: "G:/Projects/app" });
+  await act(async () => report("400px", true));
+  expect(fs.readBinaryFile).toHaveBeenCalledTimes(1);
+
+  await act(async () => root.render(null));
+  await mount(flakyRemote, { cwd: "G:/Projects/app" });
+  await act(async () => report("400px", true));
+  expect(fs.readBinaryFile).toHaveBeenCalledTimes(2);
+  expect(container.querySelector("img")?.getAttribute("src")).toMatch(/^blob:/);
 });

@@ -23,7 +23,7 @@ it("maps the quiet states", () => {
   expect(summarizeSync({ state: "idle", pendingOps: 0 }, now).text).toBe("Sync has not run yet");
   expect(summarizeSync({ state: "unsupported", pendingOps: 0 }, now)).toEqual({
     tone: "warning",
-    text: "Sync is unavailable. Update the host on this machine.",
+    text: "Sync is unavailable. Update bycoda on this computer.",
   });
   // Capabilities not read yet (a cold start, a Host still starting) is no problem to report.
   expect(summarizeSync({ state: "unlinked", pendingOps: 0 }, now)).toEqual({
@@ -35,7 +35,7 @@ it("maps the quiet states", () => {
 it("treats an unreachable or temporary machine as a paused retry, not a failure", () => {
   const paused = {
     tone: "warning",
-    text: "Sync is paused because this machine did not answer. It retries automatically.",
+    text: "Sync is paused because this computer did not answer. It retries automatically.",
   };
   expect(summarizeSync({ state: "error", lastError: UNREACHABLE, pendingOps: 0 }, now)).toEqual(
     paused,

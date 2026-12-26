@@ -79,7 +79,7 @@ it("marks an account the Host no longer lists as unavailable there", async () =>
     accounts: { claude: [{ id: "other", label: "Work" }] },
     accountsKnown: () => true,
   });
-  expect(label).toContain("Unavailable Host account");
+  expect(label).toContain("Unavailable computer account");
 });
 
 it("keeps the removed-account label for a local row whose account is gone", async () => {

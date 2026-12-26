@@ -1,3 +1,4 @@
+import { MetaLine } from "../../shared/ui/MetaLine";
 import { surfaceAttributes } from "../../shared/ui/Surface";
 import { Button } from "../../shared/ui/Button";
 import { Badge, type BadgeTone } from "../../shared/ui/Badge";
@@ -119,7 +120,7 @@ export function DesktopControlStripView({
     ready: t("Ready"),
     off: t("Off"),
   }[state];
-  const label = `${name ? `${name} · ` : ""}${t("Computer use")} · ${stateLabel}${action ? ` · ${app} · ${operation}` : ""}`;
+  const label = `${name ? `${name}, ` : ""}${t("Computer use")}, ${stateLabel}${action ? `, ${app}, ${operation}` : ""}`;
   const inactive = !!status && !status.enabled && !status.active && !unknown && !stopping;
   return (
     <Text
@@ -142,8 +143,12 @@ export function DesktopControlStripView({
         className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5"
         data-tauri-drag-region={floating ? "" : undefined}
       >
+        {name ? (
+          <Text size="inherit" truncate>
+            {name}
+          </Text>
+        ) : null}
         <Text as="span" size="inherit" tone="primary" weight="medium" truncate>
-          {name ? `${name} · ` : ""}
           {t("Computer use")}
         </Text>
         {stopping ? null : (
@@ -151,11 +156,7 @@ export function DesktopControlStripView({
             {stateLabel}
           </Badge>
         )}
-        {action ? (
-          <Text as="span" size="inherit" tone="muted" truncate>
-            {app} · {operation}
-          </Text>
-        ) : null}
+        {action ? <MetaLine items={[app, operation]} /> : null}
       </span>
       <LiveText className="sr-only" text={label} />
       {notice && <InlineError className={styles.notice}>{notice}</InlineError>}

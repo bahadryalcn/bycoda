@@ -176,7 +176,7 @@ describe("background automations", () => {
     const once = { ...stored, scheduleKind: "once" as const, runAt };
     const automation = automationFromHost(mac, "remote://env-mac/Users/me/app", once);
     expect(automation.hostRunAt).toBe(runAt);
-    expect(automationScheduleLabel(automation)).toMatch(/^Once · /);
+    expect(automationScheduleLabel(automation)).toMatch(/^Once, /);
     const saved = hostAutomationFromDraft(draftFromAutomation(automation), "nightly", "project-1");
     expect(saved).toMatchObject({ scheduleKind: "once", runAt });
   });

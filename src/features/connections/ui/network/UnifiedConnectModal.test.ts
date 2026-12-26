@@ -179,12 +179,12 @@ it("tells apart a broken link, a phone code, a Host URL and an unusable address"
   await connect("my computer");
   expect(text()).toContain("Enter a connect link or an address");
   await connect("https://studio.example.com");
-  expect(field("Host URL").value).toBe("https://studio.example.com");
+  expect(field("bycoda URL").value).toBe("https://studio.example.com");
   expect(onAddSsh).not.toHaveBeenCalled();
 
   vi.mocked(connectMachine).mockRejectedValueOnce(new Error("401"));
   await type("Device token", "secret-token");
-  await act(async () => field("Host URL").form!.requestSubmit());
+  await act(async () => field("bycoda URL").form!.requestSubmit());
   expect(connectMachine).toHaveBeenCalledWith("", "https://studio.example.com", "secret-token");
   expect(text()).toContain("Could not connect. Check the URL and the token, then try again.");
   expect(field("Device token").value).toBe("secret-token");
@@ -241,7 +241,7 @@ it("asks the user name for a Tailscale computer nothing here knows over SSH", as
   });
 });
 
-it("asks for a link copied on a computer it cannot reach on its own", async () => {
+it("asks a computer that answers on this network directly, without an account", async () => {
   candidates = [
     {
       key: "env-1",
@@ -254,9 +254,40 @@ it("asks for a link copied on a computer it cannot reach on its own", async () =
       alreadyAdded: false,
     },
   ];
+  const value = "A".repeat(43);
+  const native = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command !== "remote_nearby_call") return native(command, args);
+    const { action } = args as { action: string };
+    const started = { id: value, nonce: value, environmentId: "env-1", caPin: `sha256/${value}=` };
+    return {
+      status: 200,
+      body: { result: action === "start" ? started : { state: "pending" } },
+    };
+  });
   await show(true);
   await press("Add");
-  expect(text()).toContain("On Studio, open Settings, Devices & sharing, Add device");
+  await vi.waitFor(() =>
+    expect(text()).toMatch(/On Studio, choose Allow if it shows this code:\d{6}/),
+  );
+  expect(text()).not.toContain("Sign in to add this computer.");
+});
+
+it("asks for a link copied on a computer it cannot reach on its own", async () => {
+  candidates = [
+    {
+      key: "ts:studio",
+      name: "Studio",
+      sources: ["tailscale"],
+      routes: [{ address: "100.64.0.5", kind: "tailscale" }],
+      sshReachable: false,
+      online: true,
+      alreadyAdded: false,
+    },
+  ];
+  await show(true);
+  await press("Add");
+  expect(text()).toContain("bycoda did not answer on Studio.");
   expect(document.activeElement).toBe(field(ENTRY));
   expect(button("Add")).toBeUndefined();
   await press("Back");
@@ -273,7 +304,11 @@ it("copies this computer's link, and names the switch when others cannot reach i
     return answers[method];
   });
   await show(true);
-  await press("Copy link to add this computer elsewhere");
+  const tab = [...document.body.querySelectorAll<HTMLElement>('[role="tab"]')].find(
+    (entry) => entry.textContent === "Share this computer",
+  )!;
+  await act(async () => tab.click());
+  await press("Copy link");
   await vi.waitFor(() => expect(text()).toContain("turn on Allow my computers to connect"));
   expect(copyText).not.toHaveBeenCalled();
 
@@ -289,11 +324,16 @@ it("copies this computer's link, and names the switch when others cannot reach i
     ticket: "t".repeat(43),
     expiresAt: new Date(Date.now() + 120_000).toISOString(),
   };
-  await press("Copy link to add this computer elsewhere");
+  await press("Copy link");
   await vi.waitFor(() =>
     expect(copyText).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/^bycoda:\/\/connect\/v1\//),
     ),
   );
-  expect(text()).toContain("Paste it in Add device on the other computer within 2 minutes.");
+  expect(text()).toContain("Works once, until");
+  await press("Cancel link");
+  expect(remoteRequest).toHaveBeenLastCalledWith("local", "mobile.pairing.cancel", {
+    pairingId: "p1",
+  });
+  expect(text()).not.toContain("Works once");
 });

@@ -178,7 +178,7 @@ export function UsageAccountRow({
     limits[kind] ? [{ kind, window: limits[kind]! }] : [],
   );
   return (
-    <section className="usage-account" aria-label={`${providerName} · ${name}`} aria-busy={loading}>
+    <section className="usage-account" aria-label={`${providerName}, ${name}`} aria-busy={loading}>
       <div className="usage-account-heading">
         <div className="usage-account-identity">
           <Heading size="item" level={3}>
@@ -207,7 +207,7 @@ export function UsageAccountRow({
       </div>
       {windows.length ? (
         <UsageQuotaWindows
-          name={`${providerName} · ${name}`}
+          name={`${providerName}, ${name}`}
           windows={windows}
           showRemaining={showRemaining}
           color={color}

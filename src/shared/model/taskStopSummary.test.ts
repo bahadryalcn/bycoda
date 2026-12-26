@@ -155,7 +155,7 @@ describe("taskStopSummary", () => {
       "Needs an external check",
     );
     expect(title({ code: "repair_exhausted", repair: "no_progress", message: "x" })).toBe(
-      "Correction stopped · findings unchanged",
+      "Correction stopped, findings unchanged",
     );
     expect(title({ code: "run_failed", nextAction: "takeover", message: "x" })).toBe(
       "AI takeover pending",

@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
+  DESKTOP_SHARE_TTL_MS,
   MOBILE_PAIRING_MAX_BYTES,
   MOBILE_PAIRING_TTL_MS,
   MOBILE_PAIRING_VERSION,
@@ -65,6 +66,8 @@ type Pairing = {
   state: "pending" | "paired" | "cancelled";
   suggestedName: string;
   kind: "phone" | "desktop";
+  /** A longer-lived link the owner sends; pairing something else meanwhile leaves it valid. */
+  shared: boolean;
   readAllFiles?: boolean;
   claimHash?: string;
   /** Thumbprint of the key the issued credential is bound to; a retry must present the same one. */
@@ -103,7 +106,7 @@ function deviceName(value: unknown, fallback?: string): string {
   return value.trim();
 }
 
-/** Tickets and retry credentials exist only in this host process for 120 seconds. */
+/** Tickets and retry credentials exist only in this host process: 120 seconds, a shared link an hour. */
 export class MobilePairing {
   private readonly pairings = new Map<string, Pairing>();
   private readonly tickets = new Map<string, string>();
@@ -132,9 +135,15 @@ export class MobilePairing {
     const name = deviceName(input.name, "My phone");
     this.creationRate(issuerHash);
     const kind = input.kind === "desktop" ? "desktop" : "phone";
-    // One pending code per kind: a connect link must not kill the phone QR on screen.
+    const shared = kind === "desktop" && input.share === true;
+    // One pending code per use: a connect link must not kill the phone QR on screen.
     for (const entry of this.pairings.values()) {
-      if (entry.issuerHash === issuerHash && entry.kind === kind && entry.state === "pending")
+      if (
+        entry.issuerHash === issuerHash &&
+        entry.kind === kind &&
+        entry.shared === shared &&
+        entry.state === "pending"
+      )
         this.cancelEntry(entry);
     }
     for (const entry of this.pairings.values()) {
@@ -150,10 +159,11 @@ export class MobilePairing {
     const id = randomUUID();
     const ticket = randomBytes(32).toString("base64url");
     const ticketHash = hash(ticket);
-    const expiresAt = this.now() + MOBILE_PAIRING_TTL_MS;
+    const lifetime = shared ? DESKTOP_SHARE_TTL_MS : MOBILE_PAIRING_TTL_MS;
+    const expiresAt = this.now() + lifetime;
     const expiresAtIso = isoTimestamp(expiresAt);
     if (!expiresAtIso) throw new MobilePairingError(INVALID_TICKET);
-    const expiryTimer = setTimeout(() => this.remove(id), MOBILE_PAIRING_TTL_MS);
+    const expiryTimer = setTimeout(() => this.remove(id), lifetime);
     expiryTimer.unref();
     if (input.readAllFiles !== undefined && typeof input.readAllFiles !== "boolean") {
       throw new MobilePairingError("Invalid file access permission.");
@@ -166,6 +176,7 @@ export class MobilePairing {
       state: "pending",
       suggestedName: name,
       kind,
+      shared,
       ...(input.readAllFiles !== undefined ? { readAllFiles: input.readAllFiles } : {}),
       expiryTimer,
     };

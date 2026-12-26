@@ -245,7 +245,7 @@ function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: Setti
                       : t("Expires {p0}", { p0: formatArchiveDate(secret.expiresAt) }),
                   ]
                     .filter(Boolean)
-                    .join(" · ");
+                    .join(", ");
                   const saved = t("Saved {p0}", { p0: formatArchiveDate(secret.createdAt) });
                   return (
                     <Row

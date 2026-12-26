@@ -2,7 +2,7 @@ import { LiveText } from "../../../shared/ui/LiveText";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { type BoardTask } from "../model/taskClient";
 import { TASK_COLUMNS, type TaskColumn } from "../model/hostTasks";
-import { t, useLocale } from "../../../shared/i18n";
+import { formatNumber, t, useLocale } from "../../../shared/i18n";
 import { type ComponentProps, type ReactNode, useMemo, useState } from "react";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import type { TaskCard } from "./TaskBoardCard";
@@ -107,15 +107,20 @@ export function TaskBoardColumns({
         <div className="task-board-column-picker">
           <SearchableSelect
             hideLabel
-            label={t("Status")}
+            label={t("Column")}
             searchable={false}
             value={compactColumn}
             options={[
               { value: "all", label: t("All") },
-              ...TASK_COLUMNS.map((status) => ({
-                value: status,
-                label: `${columnLabel(status)} · ${columns.get(status)!.length + (renderEpic ? epicColumns.get(status)!.length : 0)}`,
-              })),
+              ...TASK_COLUMNS.map((status) => {
+                const count =
+                  columns.get(status)!.length + (renderEpic ? epicColumns.get(status)!.length : 0);
+                const label = columnLabel(status);
+                return {
+                  value: status,
+                  label: count ? `${label} (${formatNumber(count)})` : label,
+                };
+              }),
             ]}
             onChange={(value) => onCompactColumnChange(value as TaskColumn | "all")}
           />

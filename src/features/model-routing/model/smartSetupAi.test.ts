@@ -164,8 +164,8 @@ it("plans through the routing-setup binding and names the planner", async () => 
   const candidates = [make("known", false), make("mystery", true)];
   const onPlanner = vi.fn();
   const result = await planSmartSetup(candidates, names, { onPlanner });
-  expect(onPlanner).toHaveBeenCalledWith("helper · Codex · Work");
-  expect(result.plannedBy).toBe("helper · Codex · Work");
+  expect(onPlanner).toHaveBeenCalledWith("helper, Codex, Work");
+  expect(result.plannedBy).toBe("helper, Codex, Work");
   expect(result.plan.pools[0]!.name).toBe("Heavy");
   expect(provider.resolve).toHaveBeenCalledWith("text.routingSetup");
   expect(provider.run).toHaveBeenCalledWith(
@@ -207,7 +207,7 @@ it("falls back to the cheapest strong catalog model when no binding exists", asy
   const strong = make("strong", false, undefined, 4);
   const result = await planSmartSetup([make("weak", false), strong], names, {});
   expect(provider.run.mock.calls[0]![0].model).toBe("strong");
-  expect(result.plannedBy).toBe("strong · Codex · Personal");
+  expect(result.plannedBy).toBe("strong, Codex, Personal");
 });
 
 it("runs the chosen model and account with its explicit effort and speed", async () => {
@@ -222,14 +222,14 @@ it("runs the chosen model and account with its explicit effort and speed", async
   const result = await planSmartSetup(candidates, names, { planner });
   expect(provider.run).toHaveBeenCalledWith(expect.objectContaining(planner));
   expect(provider.resolve).not.toHaveBeenCalled();
-  expect(result.plannedBy).toBe("chosen · Codex · Work");
+  expect(result.plannedBy).toBe("chosen, Codex, Work");
 
   provider.run.mockClear();
   const failed = await planSmartSetup(candidates, names, {
     planner: { ...planner, providerAccountId: "removed" },
   });
   expect(provider.run).not.toHaveBeenCalled();
-  expect(failed.failure?.planner).toBe("chosen · Codex · removed");
+  expect(failed.failure?.planner).toBe("chosen, Codex, removed");
 });
 
 it("never rejects: no model, garbage, failure and hang use the researched rules", async () => {
@@ -240,19 +240,19 @@ it("never rejects: no model, garbage, failure and hang use the researched rules"
   provider.run.mockResolvedValueOnce("garbage");
   expect(await planSmartSetup(candidates, names, {})).toEqual({
     ...rules,
-    failure: { planner: "helper · Codex · Personal", reason: "unreadable" },
+    failure: { planner: "helper, Codex, Personal", reason: "unreadable" },
   });
   provider.run.mockResolvedValueOnce(
     JSON.stringify({ models: [{ key: 0, intelligence: 5, cost: 4 }] }),
   );
   expect(await planSmartSetup(candidates, names, {})).toEqual({
     ...rules,
-    failure: { planner: "helper · Codex · Personal", reason: "unreadable" },
+    failure: { planner: "helper, Codex, Personal", reason: "unreadable" },
   });
   provider.run.mockRejectedValueOnce(new Error("offline"));
   expect(await planSmartSetup(candidates, names, {})).toEqual({
     ...rules,
-    failure: { planner: "helper · Codex · Personal", reason: "error", detail: "offline" },
+    failure: { planner: "helper, Codex, Personal", reason: "error", detail: "offline" },
   });
   vi.useFakeTimers();
   provider.run.mockReturnValueOnce(new Promise(() => {}));
@@ -260,7 +260,7 @@ it("never rejects: no model, garbage, failure and hang use the researched rules"
   await vi.advanceTimersByTimeAsync(250_000);
   expect(await pending).toEqual({
     ...rules,
-    failure: { planner: "helper · Codex · Personal", reason: "timeout" },
+    failure: { planner: "helper, Codex, Personal", reason: "timeout" },
   });
   expect(provider.run.mock.calls.at(-1)?.[0].signal.aborted).toBe(true);
 });
@@ -343,10 +343,10 @@ it("skips unavailable bound or title planners and falls back across ranked plann
   });
   expect(provider.run).toHaveBeenCalledTimes(3);
   expect(seen).toEqual([
-    "bound-model · Codex · Personal",
-    "fallback-2 · Codex · Personal",
-    "fallback-1 · Codex · Personal",
+    "bound-model, Codex, Personal",
+    "fallback-2, Codex, Personal",
+    "fallback-1, Codex, Personal",
   ]);
-  expect(result.plannedBy).toBe("fallback-1 · Codex · Personal");
+  expect(result.plannedBy).toBe("fallback-1, Codex, Personal");
   expect(result.failure).toBeUndefined();
 });

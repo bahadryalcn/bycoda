@@ -4,20 +4,15 @@ import { useSyncExternalStore } from "react";
 export type GitPanelSection = "stashes" | "pullRequest" | "graph";
 export type GitPanelSections = Readonly<Record<GitPanelSection, boolean>>;
 
-/** Which repository the one Stashes and Graph of a multi-repository overview show. */
-export type SectionRepositoryChoice = {
-  /** A listed repository path, or "" to follow the repository last used in the overview. */
-  value: string;
-  options: readonly { value: string; label: string; description?: string }[];
-  onChange: (value: string) => void;
-};
+const ALL_SHOWN: GitPanelSections = { stashes: true, pullRequest: true, graph: true };
+/** The pull request and the graph are read at a glance; stashes only when needed. */
+const DEFAULT_OPEN: GitPanelSections = { stashes: false, pullRequest: true, graph: true };
 
-const KEY = "bycoda.gitPanelSections";
-const listeners = new Set<() => void>();
-let cached: GitPanelSections | null = null;
-
-/** Missing, malformed or unknown values keep every section visible. */
-export function parseGitPanelSections(raw: string | null): GitPanelSections {
+/** Missing, malformed or unknown values keep a section's default. */
+export function parseGitPanelSections(
+  raw: string | null,
+  defaults: GitPanelSections = ALL_SHOWN,
+): GitPanelSections {
   let value: unknown = null;
   try {
     value = raw ? JSON.parse(raw) : null;
@@ -25,41 +20,56 @@ export function parseGitPanelSections(raw: string | null): GitPanelSections {
     value = null;
   }
   const saved = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
-  return {
-    stashes: saved.stashes !== false,
-    pullRequest: saved.pullRequest !== false,
-    graph: saved.graph !== false,
+  const read = (section: GitPanelSection) => {
+    const choice = saved[section];
+    return typeof choice === "boolean" ? choice : defaults[section];
   };
+  return { stashes: read("stashes"), pullRequest: read("pullRequest"), graph: read("graph") };
 }
 
-export function loadGitPanelSections(): GitPanelSections {
-  if (cached) return cached;
-  let raw: string | null = null;
-  try {
-    raw = localStorage.getItem(KEY);
-  } catch {
-    /* storage unavailable: defaults apply */
-  }
-  cached = parseGitPanelSections(raw);
-  return cached;
+/** One saved yes/no per section, shared by every open Source Control panel. */
+function sectionChoices(key: string, defaults: GitPanelSections) {
+  const listeners = new Set<() => void>();
+  let cached: GitPanelSections | null = null;
+  const load = (): GitPanelSections => {
+    if (cached) return cached;
+    let raw: string | null = null;
+    try {
+      raw = localStorage.getItem(key);
+    } catch {
+      /* storage unavailable: defaults apply */
+    }
+    cached = parseGitPanelSections(raw, defaults);
+    return cached;
+  };
+  const save = (section: GitPanelSection, value: boolean) => {
+    cached = { ...load(), [section]: value };
+    try {
+      localStorage.setItem(key, JSON.stringify(cached));
+    } catch {
+      /* storage unavailable: the choice lasts for this window only */
+    }
+    for (const listener of listeners) listener();
+  };
+  const subscribe = (listener: () => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+  return { load, save, subscribe };
 }
 
-export function saveGitPanelSection(section: GitPanelSection, shown: boolean): void {
-  cached = { ...loadGitPanelSections(), [section]: shown };
-  try {
-    localStorage.setItem(KEY, JSON.stringify(cached));
-  } catch {
-    /* storage unavailable: the choice lasts for this window only */
-  }
-  for (const listener of listeners) listener();
-}
+const shown = sectionChoices("bycoda.gitPanelSections", ALL_SHOWN);
+const open = sectionChoices("bycoda.gitPanelSectionsOpen", DEFAULT_OPEN);
 
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
+export const saveGitPanelSection = shown.save;
+export const saveGitPanelSectionOpen = open.save;
 
-/** Every open Source Control panel follows the same visibility choice. */
+/** Which sections the panel lists at all. */
 export function useGitPanelSections(): GitPanelSections {
-  return useSyncExternalStore(subscribe, loadGitPanelSections, loadGitPanelSections);
+  return useSyncExternalStore(shown.subscribe, shown.load, shown.load);
+}
+
+/** Which listed sections are expanded. */
+export function useGitPanelSectionsOpen(): GitPanelSections {
+  return useSyncExternalStore(open.subscribe, open.load, open.load);
 }

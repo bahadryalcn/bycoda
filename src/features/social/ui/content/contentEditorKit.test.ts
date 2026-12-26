@@ -239,7 +239,7 @@ describe("AI adaptation", () => {
       accountIds: ["x1", "x2"],
       text: "Shared",
     });
-    expect(body()).toContain("X · Studio x2: AI could not adapt the text.");
+    expect(body()).toContain("X, Studio x2: AI could not adapt the text.");
     expect(draft.overrides).toEqual({});
     await click(button("Use this text"));
     expect(draft).toMatchObject({ text: "Shared", overrides: { x1: { text: "Short for x1" } } });
@@ -267,7 +267,7 @@ describe("first comment", () => {
     const [paid, free] = [...element.querySelectorAll("article.content-preview")];
     expect(paid!.textContent).toContain("Link in bio");
     expect(free!.textContent).not.toContain("Link in bio");
-    expect(body()).toContain("Not added on X · Studio x3: Enable a paid X API product");
+    expect(body()).toContain("Not added on X, Studio x3: Enable a paid X API product");
   });
 });
 

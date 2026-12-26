@@ -31,7 +31,12 @@
 
 .libraryHeader {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
+}
+.libraryHeader > .headingRow {
+  justify-content: space-between;
+  flex-wrap: wrap;
 }
 .headingRow,
 .toolbar {
@@ -46,7 +51,7 @@
   min-inline-size: 0;
 }
 .filter {
-  flex: 1;
+  flex: 1 1 10rem;
   min-inline-size: 0;
 }
 .listPane {

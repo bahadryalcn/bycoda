@@ -51,7 +51,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await device("Lab Mac").click();
     await expect(details("Lab Mac")).toContainText("0.7.8");
     await expect(
-      details("Lab Mac").getByRole("button", { name: "Update Host", exact: true }),
+      details("Lab Mac").getByRole("button", { name: "Update bycoda", exact: true }),
     ).toBeVisible();
 
     await device("Studio Mac").click();

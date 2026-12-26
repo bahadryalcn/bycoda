@@ -45,7 +45,18 @@ for (const theme of ["light", "dark"])
       await page.goto(`/tests/browser/chat/subagent-relay.html?state-line&theme=${theme}`);
       const running = page.locator('[data-state-line-specimen="running"]');
       await expect(running.locator("[data-subagent-model]")).toHaveText("Sonnet 5.6 Medium");
-      for (const id of ["running", "back", "stop-failed", "interrupted", "failed", "no-model"]) {
+      await expect(
+        page.locator('[data-state-line-specimen="other-provider"] [data-subagent-model]'),
+      ).toHaveText("Sonnet 5.6 Medium · Antigravity (Personal)");
+      for (const id of [
+        "running",
+        "back",
+        "stop-failed",
+        "interrupted",
+        "failed",
+        "no-model",
+        "other-provider",
+      ]) {
         const geometry = await page
           .locator(`[data-state-line-specimen="${id}"]`)
           .evaluate((node) => {

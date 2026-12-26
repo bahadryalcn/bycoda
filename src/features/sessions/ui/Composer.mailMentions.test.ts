@@ -77,8 +77,8 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   mocks.mailOptions.mockReset();
   mocks.mailOptions.mockResolvedValue([
-    { token: `@mail:${REF_A}`, title: "Q4 Invoice", subtitle: "billing@acme.com · me@acme.com" },
-    { token: `@mail:${REF_B}`, title: "Release Notes", subtitle: "ops@acme.com · me@acme.com" },
+    { token: `@mail:${REF_A}`, title: "Q4 Invoice", subtitle: "billing@acme.com, me@acme.com" },
+    { token: `@mail:${REF_B}`, title: "Release Notes", subtitle: "ops@acme.com, me@acme.com" },
   ]);
   chat += 1;
   container = document.createElement("div");
@@ -164,7 +164,7 @@ it("shows Mail alongside GitHub, loads only after @mail: scope, and inserts a re
   await press(field, "Enter");
   expect(field.value).toBe(`@mail:${REF_B} `);
   const chip = container.querySelector('[data-scoped-mention="mail"] [data-draft-token-label]');
-  expect(chip?.textContent).toBe("Mail · Release Notes");
+  expect(chip?.textContent).toBe("Mail, Release Notes");
 
   // Locking desktop drops the remembered subject back to plain Mail.
   await act(async () => {

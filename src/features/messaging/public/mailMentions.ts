@@ -100,7 +100,7 @@ export async function mailMentionOptions(query: string, signal: AbortSignal) {
         if (row.provider !== "email" || row.accountId !== account.id || !row.id.startsWith("e:"))
           return [];
         const token = "@mail:" + account.id + "_" + account.updatedAt + "_" + row.id.slice(2);
-        const subtitle = [...row.participants, account.identity].join(" · ");
+        const subtitle = [...row.participants, account.identity].join(", ");
         const haystack = [row.title, subtitle, row.preview].join(" ").toLowerCase();
         if (!parseMailRef(token) || !words.every((word) => haystack.includes(word))) return [];
         return [

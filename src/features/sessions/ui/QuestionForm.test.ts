@@ -378,7 +378,7 @@ describe("question delivery and ownership", () => {
   });
 
   it.each([
-    ["queued", { delivery: "queued" as const }, "status", "Answer saved · waiting to continue"],
+    ["queued", { delivery: "queued" as const }, "status", "Answer saved. Waiting to continue."],
     ["sending", { delivery: "sending" as const }, "status", "Sending answer…"],
     [
       "failed",
@@ -524,7 +524,7 @@ describe("question delivery and ownership", () => {
       );
       expect(onReply).not.toHaveBeenCalled();
       expect(container.textContent).toContain(
-        delivery === "unknown" ? "could not be confirmed" : "waiting to continue",
+        delivery === "unknown" ? "could not be confirmed" : "Waiting to continue",
       );
       expect(container.querySelector('[aria-busy="true"]')).toBeNull();
       expect(container.querySelector('button[type="submit"]')?.textContent).toBe(

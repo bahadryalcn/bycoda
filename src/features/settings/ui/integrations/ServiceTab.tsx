@@ -25,7 +25,7 @@ export function ServiceTab({
   icon: ReactNode;
   summary: ServiceSummary;
 }) {
-  const detail = [summary.label, summary.account].filter(Boolean).join(" · ");
+  const detail = [summary.label, summary.account].filter(Boolean).join(", ");
   return (
     <Tab value={id} data-service={id} icon={icon} tooltip={detail} aria-description={detail}>
       {name}

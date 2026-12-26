@@ -64,8 +64,8 @@ it("lists every project after All projects", () => {
   });
   expect(options.map((option) => option.label)).toEqual([
     "All projects",
-    "alpha · Laptop",
-    "beta · Laptop",
+    "alpha, Laptop",
+    "beta, Laptop",
   ]);
 });
 

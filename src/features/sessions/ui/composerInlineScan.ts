@@ -200,7 +200,7 @@ function scanLines(
       end: from + end,
       kind: "url",
       value: link.url,
-      label: last && last !== link.host ? `${link.host} · ${last}` : link.host,
+      label: last && last !== link.host ? `${link.host}, ${last}` : link.host,
     });
   }
   let start = from;

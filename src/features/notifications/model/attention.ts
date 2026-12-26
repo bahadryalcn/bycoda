@@ -194,7 +194,7 @@ export function attentionText(
 ): Pick<NotificationPayload, "title" | "subtitle" | "body"> {
   const harness = HARNESS_TITLE[session.harness];
   const subtitle = sessionDisplayTitle(session.title, session.harness);
-  const where = (label: string) => `${label} · ${detail.projectName}`;
+  const where = (label: string) => `${label}, ${detail.projectName}`;
   const turn = latestTurn(session.blocks);
   if (kind === "finished") {
     return {
@@ -357,7 +357,7 @@ export function coalesceNotifications(items: NotificationPayload[]): Notificatio
     title,
     subtitle:
       projects.slice(0, 3).join(", ") + (projects.length > 3 ? `, +${projects.length - 3}` : ""),
-    body: shown.join(" · ") + (more > 0 ? ` · ${t("+{p0} more", { p0: more })}` : ""),
+    body: shown.join(", ") + (more > 0 ? `, ${t("+{p0} more", { p0: more })}` : ""),
     projectName: urgent.projectName,
     sessionTitle: urgent.sessionTitle,
   };

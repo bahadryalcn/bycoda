@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { Timestamp } from "../../../shared/ui/Timestamp";
 import { createContext, createElement, use, useRef, useState, type ComponentType } from "react";
@@ -134,7 +135,7 @@ export function HistoryItem({
   const tone = historyTone(entry);
   const count = entry.count ?? 1;
   const arrivals = [entry.occurredAt, ...(entry.earlier ?? [])];
-  // A conversation row reads as its event, with "project · session" beneath; any other row is its own title.
+  // A conversation row reads as its event, with "project, session" beneath; any other row is its own title.
   const isSession = Boolean(entry.sessionId);
   const title = isSession
     ? entry.label || historyTitle(entry) || t("Untitled")
@@ -146,9 +147,7 @@ export function HistoryItem({
   const context = [
     isSession ? project : featureLabel(entry.target, t),
     isSession && entry.label ? historyTitle(entry) : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  ];
   return (
     <ActionHost
       as="article"
@@ -210,17 +209,11 @@ export function HistoryItem({
               {detail}
             </Text>
           ) : null}
-          {context ? (
-            <Text
-              className="notification-history-meta"
-              size="caption"
-              tone="muted"
-              weight="regular"
-              truncate
-            >
-              {context}
-            </Text>
-          ) : null}
+          {context.some(Boolean) && (
+            <span className="notification-history-meta">
+              <MetaLine items={context} />
+            </span>
+          )}
         </span>
         {!(expanded && count > 1) ? (
           <Text

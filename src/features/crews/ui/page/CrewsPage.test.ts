@@ -88,10 +88,10 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it("shows Teams and Members tabs with overview KPI counts", () => {
+it("shows Teams and Members tabs with counts and no overview strip", () => {
   const page = mount();
-  expect(tabs()).toEqual(["Teams", "Members"]);
-  expect(page.querySelector('[role="group"][aria-label="Crews overview"]')).not.toBeNull();
+  expect(tabs()).toEqual(["Teams1", "Members1"]);
+  expect(page.querySelector('[role="group"][aria-label="Crews overview"]')).toBeNull();
 });
 
 it("lands on Teams even when a run needs the owner", () => {
@@ -202,7 +202,7 @@ it("shows work in other projects on the Teams tab", () => {
 });
 
 it.each([false, true])(
-  "reserves Mod+K for standalone Crews and keeps Search available (embedded %s)",
+  "reserves Mod+K for standalone Crews and keeps Quick jump available (embedded %s)",
   (embedded) => {
     crews.definitions = [];
     crews.agents = [];
@@ -217,7 +217,7 @@ it.each([false, true])(
       page.dispatchEvent(shortcut);
     });
     expect(shortcut.defaultPrevented).toBe(!embedded);
-    if (embedded) act(() => button(page, "Search")!.click());
+    if (embedded) act(() => button(page, "Quick jump")!.click());
     expect(document.querySelectorAll("[data-crews-command-dialog]")).toHaveLength(1);
   },
 );

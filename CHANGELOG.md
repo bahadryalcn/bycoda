@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.95]
+
+### Added
+
+- **Add device** connects to a computer that runs bycoda on the same network or tailnet without an account, SSH or a link. Choose **Add**, compare the six-digit code and choose **Allow** on the other computer.
+- **Add device > Share this computer** makes a link that adds this computer elsewhere. It works once, within an hour. For a computer on another network, add Tailscale, Cloudflare or both as backup connections. A connected computer learns backup addresses you open later by itself. Opening the link on the other computer fills it in for you.
+- **Clone Git repository…** lets you pick which connected computer clones and opens the repository, and the composer's **Run on** picker includes **Add computer…** to connect another computer or VPS.
+
+### Changed
+
+- Connection screens and settings use consistent computer names. Session lists and activity indicators show related details together with fewer repeated labels.
+- **All sessions** grouped by **Status** shows each status as a card with an icon and a count that you can collapse. Collapsed groups that are active, need you or failed keep their newest session in view. The **Activity** summary no longer repeats below this list.
+- A shared Tailscale Funnel address now connects other computers even when phones may not use public tunnels.
+- **Add device** no longer lists this computer's own earlier Tailscale name, marks computers shared by another Tailscale user, and says why a computer that is off cannot be added.
+- Picking a computer that does not have the project yet clones it in the background instead of waiting in a dialog. A row under the composer shows progress and **Cancel** while you keep typing, sending waits until the draft moves to the new copy, a lost connection does not stop the clone, and failures offer **Retry**. On the phone, cloning shows progress with size and speed, **Cancel**, and readable errors when the Host supports background clones.
+
+### Fixed
+
+- The changed files under a reply on another computer show the path as that computer does instead of an internal `remote://` address, and a long path no longer cuts off the end of the file name.
+- The model under a Claude reply always shows its version, also right after a restart, and names the model that answered when another one stood in.
+- **Started by** and other session links open a session on another computer in its own project. Before, they showed that the computer isn't available and listed the session twice in **All sessions**.
+- On Windows, starting an agent, a dev server or a command with secrets no longer freezes the Host for up to a few seconds. The optional stall profiler no longer starts while the Host is busy.
+- Git views stop their Git commands when nobody waits for the answer, and views that ask for the same thing share one read. A turn that starts with many changed files records its checkpoint without scanning the whole folder again.
+- Live views no longer stop updating after a long time because old subscriptions stayed open, and a large session loads again right after a Host restart.
+- A Host update on macOS waits for a Host that is slow to stop instead of failing the first attempt.
+- A folder that the Host refused and an image that no longer exists are not requested again and again.
+
 ## [0.7.94]
 
 ### Added

@@ -10,7 +10,7 @@ import {
   Plus,
   SkillGroupIcon,
   SkillIcon,
-  Sparkles,
+  Search,
   Ungroup,
 } from "../../../shared/ui/icons";
 import type { SkillListFilter } from "../model/skillLibrary";
@@ -22,15 +22,16 @@ import { skillSourceLabel } from "./skillSourceLabel";
 export type SkillGroupFilter = string;
 
 /**
- * The skills library's control rows: view (All skills / Groups) with a trailing "New" menu, then
+ * The skills library's control rows: view (All skills / Groups / Remote machines) with a trailing "New" menu, then
  * in the All view the status filter as visible chips and, once groups exist, a group filter, so
  * narrowing the list never needs the search box.
  */
 export function SkillsLibraryToolbar({
+  counts,
+  onMachines,
   sources,
   source,
   onSource,
-  jump,
   view,
   onView,
   filter,
@@ -45,10 +46,11 @@ export function SkillsLibraryToolbar({
   onNewGroup,
   onFolders,
 }: {
+  counts: Record<"all" | "enabled" | "off", number> | null;
+  onMachines: () => void;
   sources: string[];
   source: string;
   onSource: (value: string) => void;
-  jump: React.ReactNode;
   view: string;
   onView: (view: string) => void;
   filter: SkillListFilter;
@@ -67,9 +69,9 @@ export function SkillsLibraryToolbar({
   const sourceTrigger = useRef<HTMLButtonElement>(null);
   const groupTrigger = useRef<HTMLButtonElement>(null);
   const newTrigger = useRef<HTMLButtonElement>(null);
-  const all = { value: "all", label: t("All") };
-  const enabled = { value: "enabled", label: t("Enabled") };
-  const off = { value: "off", label: t("Off") };
+  const all = { value: "all", label: t("All"), count: counts?.all || null };
+  const enabled = { value: "enabled", label: t("Enabled"), count: counts?.enabled || null };
+  const off = { value: "off", label: t("Off"), count: counts?.off || null };
   const filters = showMissing
     ? [all, enabled, off, { value: "missing", label: t("Missing") }]
     : [all, enabled, off];
@@ -82,20 +84,21 @@ export function SkillsLibraryToolbar({
   const close = () => setOpen(null);
   return (
     <>
-      <div className="flex items-center gap-1">
+      <div className="flex min-w-0 items-center gap-1">
         <SegmentedControl
           label={t("Skill view")}
           size="sm"
           value={view}
-          onValueChange={onView}
+          onValueChange={(value) => (value === "machines" ? onMachines() : onView(value))}
           options={[
             { value: "all", label: t("All skills") },
             { value: "groups", label: t("Groups") },
+            { value: "machines", label: t("Remote machines") },
           ]}
         />
         <span className="ms-auto" />
-        {jump}
         <Button
+          className="shrink-0"
           ref={newTrigger}
           size="sm"
           startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
@@ -222,7 +225,7 @@ export function SkillsLibraryToolbar({
               kind: "item",
               id: "discover",
               label: t("Discover skills"),
-              icon: <Sparkles className="icon-sm" strokeWidth={1.5} />,
+              icon: <Search className="icon-sm" strokeWidth={1.5} />,
             },
             { kind: "sep" },
             {

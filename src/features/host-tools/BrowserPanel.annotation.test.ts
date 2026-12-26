@@ -362,7 +362,7 @@ it("keeps the selection through a transient status failure and clears the connec
   });
   expect(button("Cancel selection")).toBeDefined();
   expect(cancelCalls()).toBe(0);
-  expect(document.body.textContent).toContain("Connection to the Host is unstable");
+  expect(document.body.textContent).toContain("Connection to bycoda is unstable");
   expect(document.body.textContent).not.toContain("Selection expired");
   down.value = false;
   await act(async () => {
@@ -370,7 +370,7 @@ it("keeps the selection through a transient status failure and clears the connec
   });
   expect(button("Cancel selection")).toBeDefined();
   expect(cancelCalls()).toBe(0);
-  expect(document.body.textContent).not.toContain("Connection to the Host is unstable");
+  expect(document.body.textContent).not.toContain("Connection to bycoda is unstable");
 });
 it("gives the selection up with a connection message after repeated status failures", async () => {
   await render();
@@ -381,7 +381,7 @@ it("gives the selection up with a connection message after repeated status failu
   });
   expect(button("Cancel selection")).toBeUndefined();
   expect(cancelCalls()).toBe(1);
-  expect(document.body.textContent).toContain("Connection to the Host was lost");
+  expect(document.body.textContent).toContain("Connection to bycoda was lost");
 });
 it("still ends the selection when the Host reports it is no longer selecting", async () => {
   await render();
@@ -392,7 +392,7 @@ it("still ends the selection when the Host reports it is no longer selecting", a
   });
   expect(button("Cancel selection")).toBeUndefined();
   expect(document.body.textContent).toContain("Selection expired");
-  expect(document.body.textContent).not.toContain("Connection to the Host");
+  expect(document.body.textContent).not.toContain("Connection to bycoda");
 });
 it("preserves the element and comment when its compact editor closes", async () => {
   await render();

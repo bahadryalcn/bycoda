@@ -156,11 +156,9 @@ export function buildModelAssistDraft<T extends AgentModel & { accountId?: strin
       item.provider?.name,
       item.free ? "free" : undefined,
       item.contextWindow ? `${Math.round(item.contextWindow / 1000)}k ctx` : undefined,
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    choices[id] = `${label} (${details})`;
-    choiceMeta[id] = { label, detail: details };
+    ].filter(Boolean);
+    choices[id] = `${label} (${details.join(" · ")})`;
+    choiceMeta[id] = { label, detail: details.join(", ") };
     targets[id] = item;
   }
 
@@ -605,7 +603,7 @@ export function buildMcpAssistDraft<T extends AssistMcpCandidate>({
     const name = server.provider === "hub" ? (server.label ?? server.name) : server.name;
     const id = toAsciiChoiceId("mcp", `${server.provider}_${name}`, index, used);
     choices[id] = `Include MCP server ${name} (${server.provider}, ${server.scope})`;
-    choiceMeta[id] = { label: name, detail: `${server.provider} · ${server.scope}` };
+    choiceMeta[id] = { label: name, detail: `${server.provider}, ${server.scope}` };
     serverMap[id] = server;
   }
   choices.none_needed = "No MCP server is needed for this request";

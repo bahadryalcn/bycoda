@@ -259,7 +259,7 @@ async function fixture(
   });
   await page.goto(`/tests/browser/host-tools/browser-annotation.html?lang=${language}`);
   // Wide panes show the tool tabs; narrow panes replace them with one tool menu.
-  const toolName = language === "tr" ? "Tarayıcı" : "Host browser";
+  const toolName = language === "tr" ? "bycoda tarayıcısı" : "bycoda browser";
   const toolTab = page.getByRole("tab", { name: toolName, exact: true });
   const toolMenu = page.getByRole("button", {
     name: language === "tr" ? "Konuşma aracı seçimi" : "Conversation tool selection",
@@ -521,7 +521,7 @@ test("cancel, navigation, DOM replacement, project/session switch and lease expi
     await page.getByRole("button", { name: "Cancel selection", exact: true }).click();
     await mark(page, f.target);
     await page.getByRole("button", { name: "Switch project and session", exact: true }).click();
-    await page.getByRole("tab", { name: "Host browser", exact: true }).click();
+    await page.getByRole("tab", { name: "bycoda browser", exact: true }).click();
     await expect(page.locator(".host-browser-selection")).toHaveCount(0);
     await mark(page, f.target);
     expect(f.capture()?.sessionId).toBe("host-b");

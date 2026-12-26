@@ -113,7 +113,9 @@ it("shows actual remote scope and prefix, selects explicitly and accepts without
 it("labels PowerShell native events and preserves insert-only acceptance", async () => {
   const context = await setup(false, false, "powershell");
   try {
-    expect(context.host.textContent).toContain("remote-alice@server-a · PowerShell");
+    expect(
+      [...context.host.querySelectorAll('[role="listitem"]')].map((node) => node.textContent),
+    ).toEqual(expect.arrayContaining(["remote-alice@server-a", "PowerShell"]));
     expect(context.shell.accept).not.toHaveBeenCalled();
     await context.key("Enter");
     expect(context.shell.accept).toHaveBeenCalledExactlyOnceWith("git status");

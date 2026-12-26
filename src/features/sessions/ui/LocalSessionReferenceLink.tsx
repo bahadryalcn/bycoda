@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 import { Text } from "../../../shared/ui/Text";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -248,16 +249,14 @@ export function LocalSessionReferenceLink({
                       {metadata.project}
                     </Text>
                   ) : null}
-                  <Text size="caption" tone="secondary">
-                    {[
-                      metadata.origin ?? t("Local"),
+                  <MetaLine
+                    items={[
+                      metadata.origin,
                       metadata.agentRole,
                       metadata.status,
                       metadata.archived ? t("Archived") : undefined,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </Text>
+                    ]}
+                  />
                 </div>
               ) : null}
             </div>

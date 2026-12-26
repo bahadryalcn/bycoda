@@ -90,7 +90,7 @@ describe("McpExecuteCallRow and stats inspection", () => {
     );
     const row = container.querySelector<HTMLElement>('[data-mcp-execute-call="running"]');
     expect(row).not.toBeNull();
-    expect(row?.textContent).toContain(`${BYWIRE_LABEL} · github/list_issues`);
+    expect(row?.textContent).toContain(`${BYWIRE_LABEL}, github/list_issues`);
     expect(row?.querySelector('[role="progressbar"]')).toBeNull();
     expect(row?.querySelector("[data-mcp-execute-stats]")).toBeNull();
 
@@ -330,16 +330,16 @@ describe("McpExecuteCallRow and stats inspection", () => {
     if (toggle && toggle.getAttribute("aria-expanded") === "false") {
       act(() => toggle.click());
     }
-    expect(container.textContent).toContain(`${BYWIRE_LABEL} · jira/search`);
-    expect(container.textContent).toContain("Page 2 · 2 of 6");
+    expect(container.textContent).toContain(`${BYWIRE_LABEL}, jira/search`);
+    expect(container.textContent).toContain("Page 2, 2 of 6");
 
     const stopButton = container.querySelector<HTMLButtonElement>(
-      `button[aria-label="Stop ${BYWIRE_LABEL} · jira/search"]`,
+      `button[aria-label="Stop ${BYWIRE_LABEL}, jira/search"]`,
     );
     expect(stopButton).not.toBeNull();
     act(() => stopButton!.click());
     expect(onStopAgent).toHaveBeenCalledWith(
-      expect.objectContaining({ callId: "mcp-plan-call-1", name: `${BYWIRE_LABEL} · jira/search` }),
+      expect.objectContaining({ callId: "mcp-plan-call-1", name: `${BYWIRE_LABEL}, jira/search` }),
     );
   });
 });

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { remoteMachineFor, remoteRequest } from "../../connections/public/connections";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
+import { remoteProjectKey } from "../../connections/public/remoteProjects";
 import type { HostProject, HostSession, RemoteMachine } from "../../connections";
 import { hostSessionBinding } from "../../connections/public/sessionExecutionBinding";
 import { classifyFailureLifetime } from "../../connections/public/transientFailure";
@@ -61,7 +62,12 @@ async function resolveOnHost(
     getGroupLockView() !== privacy
   )
     throw unavailable();
-  assertReferenceProjectVisible(project.cwd);
+  // A lock names another computer's project by its `remote://` key.
+  assertReferenceProjectVisible(
+    isLocalSyncMachine(machine) || project.cwd === "~"
+      ? project.cwd
+      : remoteProjectKey(machine.environmentId, project.cwd),
+  );
   return {
     locator: { kind: "host", environmentId: machine.environmentId, sessionId: snapshot.session.id },
     title: snapshot.session.title,

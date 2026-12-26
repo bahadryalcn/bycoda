@@ -541,7 +541,7 @@ it("keeps rail add actions visible at rest and adapts project-add controls acros
 
     await act(async () => more.click());
     const remoteItem = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
-      (item) => item.textContent?.includes("Open folder on a machine"),
+      (item) => item.textContent?.includes("Open folder on a computer"),
     )!;
     await act(async () => remoteItem.click());
     expect(onRemote).toHaveBeenCalledTimes(1);

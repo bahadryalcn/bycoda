@@ -90,10 +90,10 @@ for (const width of [800, 1280]) {
 
 for (const theme of ["dark", "light"]) {
   for (const width of [800, 1280]) {
-    test(`Git dock and account footer align during PR review ${theme} ${width}`, async ({
+    test(`pull request, graph and repositories stay in the panel ${theme} ${width}`, async ({
       page,
     }) => {
-      await page.setViewportSize({ width, height: 720 });
+      await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       const open = async (query: string) => {
         await page.goto(`/tests/browser/source-control/git-workspace.html?${query}`);
@@ -102,31 +102,35 @@ for (const theme of ["dark", "light"]) {
           theme === "light",
         );
       };
-      await open("action-feedback&footer&pr=running");
+      await open("action-feedback&footer&pr=failing&linked");
       const pr = page.locator('[data-section="pullRequest"]');
-      const settings = page.locator('[data-sidebar-account-footer] button[aria-label="Settings"]');
-      await expect(pr).toContainText("PR #");
-      await expect(settings).toBeVisible();
-      const center = async (locator: typeof pr) =>
-        locator.evaluate((el) => {
-          const box = el.getBoundingClientRect();
-          return box.top + box.height / 2;
-        });
-      for (const scale of ["14px", "18px", ""]) {
-        await page.evaluate((value) => {
-          document.documentElement.style.fontSize = value;
-        }, scale);
-        expect(Math.abs((await center(pr)) - (await center(settings)))).toBeLessThanOrEqual(1);
-      }
-      await pr.click();
-      const dialog = page.getByRole("dialog", { name: "Pull request", exact: true });
-      await expect(dialog.locator("[data-git-pr-status]")).toBeVisible();
+      const graph = page.locator('[data-section="graph"]');
+      const files = page.locator("[data-git-file-list]");
+      await expect(pr).toContainText("#1886");
+      await expect(pr).toContainText("Easy computer connect");
+      await expect(graph.locator(".git-history-item").first()).toBeVisible();
+      // Two commits are not pushed; the rest are.
+      await expect(graph.getByText("Not pushed", { exact: true })).toHaveCount(2);
+      const commit = page.locator("[data-git-commit-bar]");
+      const top = async (locator: typeof pr) => (await locator.boundingBox())!.y;
+      expect(await top(files)).toBeLessThan(await top(commit));
+      expect(await top(commit)).toBeLessThan(await top(pr));
+      expect(await top(pr)).toBeLessThan(await top(graph));
       await page.screenshot({
         path: `temp/verification/git-panel/pr-${theme}-${width}.png`,
-        clip: { x: 0, y: 0, width: 760, height: 720 },
+        clip: { x: 0, y: 0, width: 760, height: 900 },
       });
-      await dialog.getByRole("button", { name: "Open pull request", exact: true }).click();
-      await expect(dialog).toBeHidden();
+      await pr.getByRole("button", { name: "Fix with AI", exact: true }).first().click();
+      await expect(page.getByRole("dialog", { name: "Fix checks with AI" })).toBeVisible();
+      await page.screenshot({ path: `temp/verification/git-panel/fix-${theme}-${width}.png` });
+      await page.keyboard.press("Escape");
+      await pr.locator('[data-git-pr-session="s2"]').click();
+      // Collapsing a section gives its height back to the files.
+      const before = (await files.boundingBox())!.height;
+      await graph.getByRole("button", { name: "Graph", exact: true }).click();
+      expect((await files.boundingBox())!.height).toBeGreaterThan(before + 60);
+      await graph.getByRole("button", { name: "Graph", exact: true }).click();
+      await pr.getByRole("button", { name: "Open pull request", exact: true }).click();
       const reviews = await page.evaluate(() =>
         (
           window as unknown as { gitFixtureCalls: { command: string; args: { url?: string } }[] }
@@ -136,22 +140,20 @@ for (const theme of ["dark", "light"]) {
       );
       expect(reviews).toEqual(["https://github.com/bycoda/bycoda/pull/1886"]);
       await open("repositories&many&footer");
-      await page.locator("[data-repository-picker]").click();
-      const repositories = page.getByRole("dialog", { name: "Repositories" });
+      const repositories = page.locator("[data-repository-list]");
+      await expect(repositories.locator("[data-repository-switch]")).toHaveCount(1);
+      await repositories.locator("[data-repository-more]").click();
       await expect(repositories).toContainText("api/dto");
       await expect(repositories).toContainText("web/dto");
       await page.screenshot({
         path: `temp/verification/git-panel/repos-${theme}-${width}.png`,
         clip: { x: 230, y: 0, width: 530, height: 440 },
       });
-      const pickerWidth = (await repositories.boundingBox())!.width;
       await repositories.locator("input").fill("dto");
-      await expect(repositories).toContainText("2/5");
+      await expect(repositories.locator("[data-repository-switch]")).toHaveCount(3);
       await page.keyboard.press("Escape");
-      await pr.click();
-      await expect(dialog).toContainText("No open pull request");
-      await dialog.getByRole("button", { name: "Refresh", exact: true }).click();
-      await expect(dialog).toContainText("No open pull request");
+      await expect(repositories.locator("input")).toHaveCount(0);
+      await expect(pr).toHaveCount(0);
       await open("checkouts&idle");
       await worktreeSwitch(page).click();
       const trees = page.getByRole("dialog", { name: "Worktrees", exact: true });
@@ -169,7 +171,7 @@ for (const theme of ["dark", "light"]) {
       await expect(branches).toContainText("develop");
       const box = (await branches.boundingBox())!;
       // The shared minimum leaves room for search. Longer branch names can grow up to the viewport.
-      expect(box.width).toBeGreaterThanOrEqual(pickerWidth - 1);
+      expect(box.width).toBeGreaterThanOrEqual(280);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
       await page.screenshot({
         path: `temp/verification/git-panel/branches-${theme}-${width}.png`,
@@ -306,6 +308,47 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     });
   });
 
+for (const theme of ["light", "dark"])
+  test(`large line counts never cover the file name ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(
+      "/tests/browser/source-control/git-workspace.html?action-feedback&large-counts",
+    );
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    const rows = page.locator("[data-git-row]:has([data-git-file])");
+    await expect(rows).toHaveCount(4);
+    const panel = page.locator('[class*="@container/changes"]').first();
+    const evidence = "temp/verification/changes-large-counts";
+    mkdirSync(evidence, { recursive: true });
+    for (const width of [320, 240]) {
+      await panel.evaluate((element, size) => {
+        element.style.width = `${size}px`;
+      }, width);
+      const gaps = await rows.evaluateAll((elements) =>
+        elements.map((row) => {
+          const name = row.querySelector("[data-git-file]")!.getBoundingClientRect();
+          const counts = row.querySelector('[data-side="added"]')!.getBoundingClientRect();
+          return counts.left - name.right;
+        }),
+      );
+      for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(0);
+      await panel.screenshot({
+        path: `${evidence}/${theme}-${width}.png`,
+        animations: "disabled",
+      });
+    }
+    // The hover actions fit inside the counts they replace, so they never cover the name either.
+    for (const row of await rows.all()) {
+      await row.hover();
+      const name = (await row.locator("[data-git-file]").boundingBox())!;
+      const actions = (await row.locator("[data-action-slot]").boundingBox())!;
+      expect(actions.x).toBeGreaterThanOrEqual(name.x + name.width - 1);
+    }
+  });
+
 for (const { theme, width } of themeByWidth([1280, 800]))
   test(`Changes header shows bulk actions as icons ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -379,9 +422,7 @@ for (const theme of ["light", "dark"])
   });
 
 for (const { theme, width } of themeByWidth([1280, 800]))
-  test(`Graph opens in a dock popover for the active repository ${theme} ${width}`, async ({
-    page,
-  }) => {
+  test(`Graph follows the active repository in place ${theme} ${width}`, async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("bycoda.language.git", "en"));
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -390,28 +431,27 @@ for (const { theme, width } of themeByWidth([1280, 800]))
       (light) => document.documentElement.classList.toggle("theme-light", light),
       theme === "light",
     );
-    const graphButton = page.locator('[data-section="graph"]');
-    await expect(page.locator("[data-git-panel-dock]")).toBeVisible();
-    await expect(page.locator('[data-section="pullRequest"]')).toBeVisible();
+    const graph = page.locator('[data-section="graph"]');
+    await expect(graph.locator(".git-history-item").first()).toBeVisible();
     await page.locator('[data-repository-switch="/fixture/core-pack"]').click();
     await expect(page.locator("[data-workspace-source-control]")).toHaveAttribute(
       "data-active-repository",
       "/fixture/core-pack",
     );
-    await graphButton.click();
-    const popover = page.getByRole("dialog", { name: "Graph", exact: true });
-    await expect(popover).toBeVisible();
-    const dockBox = (await page.locator("[data-git-panel-dock]").boundingBox())!;
-    const popoverBox = (await popover.boundingBox())!;
-    expect(popoverBox.width).toBeGreaterThanOrEqual(dockBox.width - 20);
-    expect(popoverBox.width).toBeLessThanOrEqual(dockBox.width);
-    expect(popoverBox.x).toBeGreaterThanOrEqual(dockBox.x);
-    expect(popoverBox.x + popoverBox.width).toBeLessThanOrEqual(dockBox.x + dockBox.width + 1);
-    const evidence = "temp/verification/source-control-dock-width";
+    await expect(graph.locator(".git-history-item").first()).toBeVisible();
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            Reflect.get(window, "gitFixtureCalls")
+              .filter((call: { command: string }) => call.command === "git_history")
+              .at(-1)?.args.cwd,
+        ),
+      )
+      .toBe("/fixture/core-pack");
+    const evidence = "temp/verification/git-panel";
     mkdirSync(evidence, { recursive: true });
-    await page.screenshot({ path: `${evidence}/dock-graph-narrow-${theme}-${width}.png` });
-    await page.keyboard.press("Escape");
-    await expect(popover).toHaveCount(0);
+    await page.screenshot({ path: `${evidence}/submodules-${theme}-${width}.png` });
   });
 
 for (const { theme, width } of themeByWidth([800, 1280]))
@@ -574,7 +614,6 @@ test("Git actions show progress in place without losing focus or repeating mutat
   await page.evaluate(() =>
     (window as unknown as { gitFixtureRemount: () => Promise<void> }).gitFixtureRemount(),
   );
-  await page.getByRole("button", { name: /^Stashes/ }).click();
   await expect(stashMenu).toHaveAttribute("aria-busy", "true");
   await page.evaluate(() =>
     (
@@ -673,9 +712,9 @@ test("repository overview collapses with keyboard and preserves selection and dr
   const switchFor = (cwd: string) => page.locator(`[data-repository-switch="${cwd}"]`);
   const moduleBtn = switchFor("/fixture/core-pack");
   await expect(moduleBtn).toBeVisible();
-  // Sibling pill sits inline on the single header row; tooltip adds the full path.
+  // The row's tooltip says where the repository is, inside its parent.
   await moduleBtn.hover();
-  await expect(page.getByRole("tooltip")).toHaveText("/fixture/core-pack");
+  await expect(page.getByRole("tooltip")).toHaveText(/^Separate repository.+core-pack$/);
   await page.mouse.move(0, 0);
   await expect(page.getByRole("tooltip")).toHaveCount(0);
   for (const width of [280, 390]) {
@@ -760,9 +799,11 @@ test("a submodule pointer change shows once, on the submodule header", async ({
   const moduleBtn = page.locator('[data-repository-switch="/fixture/core-pack"]');
   await expect(workspace.getByText("README.md")).toBeVisible();
   await expect(workspace.getByText("Submodule pointer changes: 1", { exact: false })).toBeVisible();
-  await expect(workspace.locator("li").filter({ hasText: /^core-pack/ })).toHaveCount(0);
+  await expect(workspace.locator("[data-git-file-list]")).not.toContainText("core-pack");
   await moduleBtn.click();
-  await expect(workspace.getByRole("button", { name: "Pointer changed" })).toBeVisible();
+  await expect(
+    workspace.getByRole("button", { name: "Pointer changed", exact: true }),
+  ).toBeVisible();
   await workspace.getByRole("button", { name: "Stage the pointer in fixture" }).click();
   await expect(workspace.getByRole("button", { name: "Pointer staged" })).toBeVisible();
   for (const width of [320, 520]) {
@@ -921,8 +962,7 @@ test("commit forms retain their height and drafts across repository switches and
     "Preserve the worktree commit draft while its panel is reopened\n\nA longer body that wraps differently as the sidebar width changes.";
   await message.fill(draft);
   const initialRepo = await workspace.getAttribute("data-active-repository");
-  const secondSwitch = page.locator("[data-repository-switch]").first();
-  await secondSwitch.click();
+  await page.locator('[data-repository-switch]:not([aria-current="true"])').first().click();
   const returnSwitch = page.locator(`[data-repository-switch="${initialRepo}"]`);
   await returnSwitch.focus();
   await page.keyboard.press("Enter");
@@ -957,7 +997,7 @@ test("commit forms retain their height and drafts across repository switches and
       });
     }
   }
-  await page.locator("[data-repository-switch]").first().click();
+  await page.locator('[data-repository-switch]:not([aria-current="true"])').first().click();
   await page.locator(`[data-repository-switch="${initialRepo}"]`).click();
   await expect(message).toHaveValue(draft);
   await expect(message).toBeVisible();
@@ -1113,10 +1153,10 @@ test("Master-Detail repository strip and focused file list scroll independently"
   await page.setViewportSize({ width: 390, height: 560 });
   await page.goto("/tests/browser/source-control/git-workspace.html?repositories");
   const switches = page.locator("[data-repository-switch]");
-  await expect(switches).toHaveCount(2);
+  await expect(switches).toHaveCount(3);
   await expect(page.getByText("workspace.tsx", { exact: true })).toBeVisible();
-  const second = await switches.first().getAttribute("data-repository-switch");
-  await switches.first().click();
+  const second = await switches.nth(1).getAttribute("data-repository-switch");
+  await switches.nth(1).click();
   await expect(page.locator("[data-workspace-source-control]")).toHaveAttribute(
     "data-active-repository",
     second!,
@@ -1138,34 +1178,11 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       "/tests/browser/source-control/git-workspace.html?checkouts&idle&fallback-counts",
     );
     await applyTheme();
-    await expect(worktreeSwitch(page)).toContainText("4 wt");
-    await expect(page.locator("[data-git-panel-dock]")).toBeVisible();
-    await expect(page.locator("[data-git-pull-request]")).toBeVisible();
+    await expect(worktreeSwitch(page)).toContainText("4 worktrees");
+    await expect(page.locator('[data-section="graph"]')).toBeVisible();
     const evidence = "temp/verification/source-control-plan-a";
     mkdirSync(evidence, { recursive: true });
     await page.screenshot({ path: `${evidence}/plan-a-single-${theme}-${width}.png` });
-
-    // Open PR popover to verify full-panel-width upward popover over the file list.
-    const dockBox = (await page.locator("[data-git-panel-dock]").boundingBox())!;
-    await page.locator('[data-section="pullRequest"]').click();
-    const prPopover = page.getByRole("dialog", { name: "Pull request", exact: true });
-    await expect(prPopover).toBeVisible();
-    const prBox = (await prPopover.boundingBox())!;
-    expect(prBox.width).toBeGreaterThanOrEqual(dockBox.width - 20);
-    expect(prBox.width).toBeLessThanOrEqual(dockBox.width);
-    await page.screenshot({ path: `${evidence}/plan-a-pr-popover-${theme}-${width}.png` });
-
-    // Switch directly to Graph popover and verify exact panel width & taller height.
-    await page.locator('[data-section="graph"]').click();
-    const graphPopover = page.getByRole("dialog", { name: "Graph", exact: true });
-    await expect(graphPopover).toBeVisible();
-    const graphBox = (await graphPopover.boundingBox())!;
-    expect(graphBox.width).toBeGreaterThanOrEqual(dockBox.width - 20);
-    expect(graphBox.width).toBeLessThanOrEqual(dockBox.width);
-    const dockEvidence = "temp/verification/source-control-dock-width";
-    mkdirSync(dockEvidence, { recursive: true });
-    await page.screenshot({ path: `${dockEvidence}/dock-graph-panel-${theme}-${width}.png` });
-    await page.keyboard.press("Escape");
 
     // Switch to clean unpublished worktree from the header picker.
     await pickWorktree(page, "clean-one");
@@ -1193,9 +1210,8 @@ test("header switcher picks one worktree without duplicating worktrees inside Ch
 }, testInfo) => {
   await page.addInitScript(() => localStorage.setItem("bycoda.language.git", "en"));
   await page.goto("/tests/browser/source-control/git-workspace.html?checkouts&idle");
-  await expect(worktreeSwitch(page)).toContainText("4 wt");
+  await expect(worktreeSwitch(page)).toContainText("4 worktrees");
   await expect(page.locator("[data-repository-switch]")).toHaveCount(0);
-  await expect(page.locator("[data-git-pull-request]")).toBeVisible();
   const audit = "/trees/audit/very-long-worktree-folder-name";
   const diffReads = (cwd: string) =>
     page.evaluate(
@@ -1257,11 +1273,11 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const mainSwitch = page.locator('[data-repository-switch="/fixture"]');
     const message = page.getByRole("textbox", { name: "Commit message", exact: true });
 
-    // Only the active worktree's submodule appears inline on the single header row.
+    // Only the active worktree's submodule is listed beside it.
     await expect(mobileSwitch).toBeVisible();
     await expect(page.getByText("workspace.tsx", { exact: true })).toBeVisible();
     await expect(page.getByText("theme.css", { exact: true })).toBeVisible();
-    await expect(page.locator("[data-git-panel-dock]")).toBeVisible();
+    await expect(page.locator('[data-section="graph"]')).toBeVisible();
     await message.fill("Main checkout draft stays here");
 
     const evidence = "temp/verification/source-control-plan-a";

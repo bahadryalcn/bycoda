@@ -1,4 +1,5 @@
 import { hostGitExec } from "../git/git-exec-pool";
+import { GitRead } from "../git/git-read";
 import { forEachConcurrent } from "../../src/shared/lib/concurrent";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -143,6 +144,7 @@ async function git(
   timeout = 10_000,
   literalPaths = args.includes("--") && args[0] !== "check-ignore" && args[0] !== "grep",
   onWarning?: (warning: string) => void,
+  signal?: AbortSignal,
 ) {
   try {
     const { stdout, stderr } = await hostGitExec.exec(
@@ -150,6 +152,7 @@ async function git(
       [...(literalPaths ? ["--literal-pathspecs"] : []), "-c", "core.pager=cat", ...args],
       {
         cwd: root,
+        signal,
         timeout: ["add", "restore", "rm", "commit"].includes(args[0])
           ? Math.max(timeout, 120_000)
           : timeout,
@@ -1064,10 +1067,20 @@ function statusName(code: string): string {
   return "modified";
 }
 
-type HostGitIndexFlight = { generation: number; repository?: string; value: Promise<GitDiffIndex> };
+type IndexScan = {
+  status?: GitRead<ReturnType<typeof parseHostBranchStatus>>;
+  counts?: GitRead<string>;
+  head?: string;
+};
+type HostGitIndexFlight = {
+  generation: number;
+  repository?: string;
+  read: GitRead<GitDiffIndex>;
+  scan: IndexScan;
+};
 const gitIndexInflight = new Map<string, HostGitIndexFlight>();
 let gitIndexGeneration = 0;
-const hostNumstats = new Map<string, { key: string; at: number; value: Promise<string> }>();
+const hostNumstats = new Map<string, { key: string; at: number; read: GitRead<string> }>();
 const untrackedLineCounts = new Map<string, { stamp: string; count: number }>();
 
 /** A caller that starts after this must not join a refresh begun before it. */
@@ -1098,31 +1111,39 @@ export function hostGitIndex(
   root: string,
   full = true,
   includeOperation = true,
+  signal?: AbortSignal,
 ): Promise<GitDiffIndex> {
-  const fullRead = gitIndexInflight.get(root);
-  if (fullRead?.generation === gitIndexGeneration) return fullRead.value;
-  if (!full && !includeOperation) {
-    const fileRead = gitIndexInflight.get(`${root}\0files`);
-    if (fileRead?.generation === gitIndexGeneration) return fileRead.value;
-  }
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  const current = (key: string) => {
+    const hit = gitIndexInflight.get(key);
+    return hit?.generation === gitIndexGeneration && !hit.read.cancelled ? hit : undefined;
+  };
+  const fullRead = current(root);
+  if (fullRead) return fullRead.read.join(signal);
+  const files = current(`${root}\0files`);
+  if (!full && files) return files.read.join(signal);
+  const stats = current(`${root}\0stats`);
+  if (!full && !includeOperation && stats) return stats.read.join(signal);
   const key = full ? root : `${root}\0${includeOperation ? "files" : "stats"}`;
-  const running = gitIndexInflight.get(key);
-  if (running?.generation === gitIndexGeneration) return running.value;
+  // A broader refresh still needs its own metadata, but can share the costly
+  // status and diff even when the lightweight request arrived first.
+  const scan = files?.scan ?? stats?.scan ?? {};
   const entry: HostGitIndexFlight = {
     generation: gitIndexGeneration,
-    value: hostGitRepositoryKey(root)
-      .catch(() => undefined)
-      .then((repository) => {
-        entry.repository = repository;
-        return readHostGitIndex(root, full, full || includeOperation);
-      }),
+    scan,
+    read: new GitRead(async (shared) => {
+      const repository = await hostGitRepositoryKey(root).catch(() => undefined);
+      entry.repository = repository;
+      shared.throwIfAborted();
+      return readHostGitIndex(root, full, full || includeOperation, scan, shared);
+    }),
   };
   gitIndexInflight.set(key, entry);
   const done = () => {
     if (gitIndexInflight.get(key) === entry) gitIndexInflight.delete(key);
   };
-  entry.value.then(done, done);
-  return entry.value;
+  entry.read.promise.then(done, done);
+  return entry.read.join(signal);
 }
 
 /** Status entries only: no line counts or branch data. Optionally limited to paths. */
@@ -1188,12 +1209,16 @@ async function readHostGitIndex(
   root: string,
   full: boolean,
   includeOperation: boolean,
+  scan: IndexScan,
+  signal: AbortSignal,
 ): Promise<GitDiffIndex> {
+  const run = (args: string[], owner = signal) =>
+    git(root, args, undefined, undefined, undefined, undefined, owner);
   // An ordinary folder has an empty Changes view, just as it does locally.
   // Git emits the worktree flag first and the verified HEAD last. Preserve the
   // intervening prefix verbatim, including spaces and embedded newlines.
   const worktreeProbe = /^true(\r?\n)((?:[\s\S]*\/)?)\1(?:([a-f0-9]{40}|[a-f0-9]{64})\1)?$/;
-  const probe = await git(root, [
+  const probe = await run([
     "rev-parse",
     "--is-inside-work-tree",
     "--show-prefix",
@@ -1232,13 +1257,17 @@ async function readHostGitIndex(
   const worktree = worktreeProbe.exec(probe);
   if (!worktree) throw new Error("Could not read Git worktree prefix or HEAD.");
   const [, , prefix, headText = ""] = worktree;
-  const branchStatusRead = git(root, [
-    "status",
-    "--porcelain=v1",
-    "--branch",
-    "-z",
-    "--untracked-files=all",
-  ]).then(parseHostBranchStatus);
+  signal.throwIfAborted();
+  if (scan.head !== undefined && scan.head !== probe) scan = {};
+  scan.head = probe;
+  if (!scan.status || scan.status.cancelled) {
+    scan.status = new GitRead((owner) =>
+      run(["status", "--porcelain=v1", "--branch", "-z", "--untracked-files=all"], owner).then(
+        parseHostBranchStatus,
+      ),
+    );
+  }
+  const branchStatusRead = scan.status.join(signal);
   const statusRead = branchStatusRead.then((value) => value.status);
   const [
     branchText,
@@ -1254,32 +1283,36 @@ async function readHostGitIndex(
   ] = await Promise.all([
     branchStatusRead.then((value) => value.branch),
     statusRead,
-    statusRead.then((status) => cachedHostNumstat(root, headText, status, prefix)),
-    full ? git(root, ["remote", "get-url", "origin"]).catch(() => "") : "",
+    statusRead.then((status) => {
+      signal.throwIfAborted();
+      if (!scan.counts || scan.counts.cancelled) {
+        scan.counts = new GitRead((owner) =>
+          cachedHostNumstat(root, headText, status, prefix, owner),
+        );
+      }
+      return scan.counts.join(signal);
+    }),
+    full ? run(["remote", "get-url", "origin"]).catch(() => "") : "",
     full ? branchStatusRead.then((value) => value.upstream) : "",
     full ? branchStatusRead.then((value) => `${value.behind} ${value.ahead}`) : "",
     full
-      ? git(root, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]).catch(
-          () => "",
-        )
+      ? run(["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]).catch(() => "")
       : "",
     statusRead.then((status) =>
       status.split("\0").some((row) => UNMERGED_CODES.has(row.slice(0, 2)))
-        ? hostUnmerged(root)
+        ? hostUnmerged(root, signal)
         : [],
     ),
-    includeOperation ? hostOperationState(root) : null,
+    includeOperation ? hostOperationState(root, signal) : null,
     full
-      ? git(root, ["for-each-ref", "--count=1", "--contains", "HEAD", "refs/remotes"]).catch(
-          () => "",
-        )
+      ? run(["for-each-ref", "--count=1", "--contains", "HEAD", "refs/remotes"]).catch(() => "")
       : "",
   ]);
   let [behind, ahead] = countsText.trim().split(/\s+/).map(Number);
   let defaultBranch = defaultText.trim().replace(/^origin\//, "");
   if (!defaultBranch && remoteText.trim()) {
     for (const name of ["main", "master"]) {
-      const exists = await git(root, ["rev-parse", "--verify", `refs/remotes/origin/${name}`]).then(
+      const exists = await run(["rev-parse", "--verify", `refs/remotes/origin/${name}`]).then(
         () => true,
         () => false,
       );
@@ -1290,7 +1323,7 @@ async function readHostGitIndex(
     }
   }
   if (!upstreamText.trim() && defaultBranch) {
-    const fallback = await git(root, [
+    const fallback = await run([
       "rev-list",
       "--left-right",
       "--count",
@@ -1299,13 +1332,17 @@ async function readHostGitIndex(
     [behind, ahead] = fallback.trim().split(/\s+/).map(Number);
   }
   const headPushed = Boolean(pushedText.trim());
-  const aheadOfDefault = defaultBranch
-    ? Number(
-        (
-          await git(root, ["rev-list", "--count", `origin/${defaultBranch}..HEAD`]).catch(() => "0")
-        ).trim(),
-      ) || 0
-    : 0;
+  // The right side of the fallback walk already counts default..HEAD.
+  const aheadOfDefault = !defaultBranch
+    ? 0
+    : !upstreamText.trim() && Number.isFinite(ahead)
+      ? ahead
+      : Number(
+          (
+            await run(["rev-list", "--count", `origin/${defaultBranch}..HEAD`]).catch(() => "0")
+          ).trim(),
+        ) || 0;
+  signal.throwIfAborted();
   const counts = new Map<string, { additions: number; deletions: number }>();
   const statParts = numstat.split("\0");
   for (let index = 0; index < statParts.length; index++) {
@@ -1355,6 +1392,7 @@ async function readHostGitIndex(
   await Promise.all(
     Array.from({ length: Math.min(UNTRACKED_COUNT_CONCURRENCY, untracked.length) }, async () => {
       while (next < untracked.length) {
+        signal.throwIfAborted();
         const file = untracked[next++];
         try {
           const full = resolve(root, file.path);
@@ -1423,7 +1461,8 @@ async function cachedHostNumstat(
   root: string,
   head: string,
   status: string,
-  prefix = "",
+  prefix: string,
+  signal: AbortSignal,
 ): Promise<string> {
   const parts = status.split("\0");
   const paths: string[] = [];
@@ -1467,12 +1506,13 @@ async function cachedHostNumstat(
   // Clean trees, untracked-only, conflict-only, and outside-prefix changes have no numstat here.
   if (!hasInPrefix) return "";
   const narrowed = pathspecsComplete && pathspecs.length > 0 ? pathspecs : [];
-  const read = () => {
+  const read = (owner = signal) => {
     const base = ["diff", "--relative", "--no-ext-diff", "--no-textconv", "--numstat", "-z"];
     const tail = narrowed.length ? ["--", ...narrowed] : ["--"];
-    return git(root, [...base, "HEAD", ...tail]).catch(() =>
-      git(root, ["diff", "--cached", ...base.slice(1), ...tail]),
-    );
+    const args = head
+      ? [...base, "HEAD", ...tail]
+      : ["diff", "--cached", ...base.slice(1), ...tail];
+    return git(root, args, undefined, undefined, undefined, undefined, owner);
   };
   try {
     let gitDir = resolve(root, ".git");
@@ -1490,6 +1530,7 @@ async function cachedHostNumstat(
     await Promise.all(
       Array.from({ length: Math.min(8, paths.length) }, async () => {
         while (next < paths.length) {
+          signal.throwIfAborted();
           const i = next++;
           const info = await lstat(resolve(root, paths[i])).catch(() => null);
           stamps[i] = info ? `${info.size}:${info.mtimeMs}:${info.ctimeMs}:${info.ino}` : "deleted";
@@ -1506,24 +1547,27 @@ async function cachedHostNumstat(
       stamps,
     ]);
     const hit = hostNumstats.get(root);
-    if (hit?.key === key && Date.now() - hit.at < NUMSTAT_CACHE_TTL_MS) return hit.value;
-    const entry = { key, at: Date.now(), value: read() };
+    signal.throwIfAborted();
+    if (hit?.key === key && !hit.read.cancelled && Date.now() - hit.at < NUMSTAT_CACHE_TTL_MS)
+      return hit.read.join(signal);
+    const entry = { key, at: Date.now(), read: new GitRead(read) };
     if (key.length <= 1024 * 1024) {
       hostNumstats.delete(root);
       hostNumstats.set(root, entry);
       while (hostNumstats.size > 16) hostNumstats.delete(hostNumstats.keys().next().value!);
-      entry.value.catch(() => {
+      entry.read.promise.catch(() => {
         if (hostNumstats.get(root) === entry) hostNumstats.delete(root);
       });
-      entry.value.then(
+      entry.read.promise.then(
         () => {
           entry.at = Date.now();
         },
         () => {},
       );
     }
-    return entry.value;
+    return entry.read.join(signal);
   } catch {
+    signal.throwIfAborted();
     return read();
   }
 }

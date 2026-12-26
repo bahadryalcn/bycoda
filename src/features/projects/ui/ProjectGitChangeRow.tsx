@@ -7,7 +7,7 @@ import type { ProjectGitChange } from "./projectGitChange";
 
 /**
  * One informational line for a menu: the Changes icon, the changed-file count and the line churn with the
- * same added/removed colors the project row uses. Reads as "3 files · +12 -4".
+ * same added/removed colors the project row uses. Reads as "3 files, +12 -4".
  */
 export function ProjectGitChangeRow({
   change,
@@ -37,7 +37,7 @@ export function ProjectGitChangeRow({
       <FileDiff className="icon-sm shrink-0" strokeWidth={1.5} aria-hidden="true" />
       <Text size="inherit" tone="inherit" truncate className="min-w-0 tabular-nums">
         {files}
-        {files && change.hasLines ? " · " : ""}
+        {files && change.hasLines ? " " : ""}
         <DiffStat additions={change.additions} deletions={change.deletions} />
       </Text>
     </Text>

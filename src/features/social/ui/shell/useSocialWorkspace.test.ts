@@ -204,7 +204,7 @@ it("explains that no Host is connected and exposes no client", async () => {
   await mount();
   expect(latest.machineId).toBe("");
   expect(latest.client).toBeNull();
-  expect(latest.problem).toContain("Connect a bycoda Host for Social Media.");
+  expect(latest.problem).toContain("Connect a computer running bycoda for Social Media.");
   expect(mocks.sectionSnapshot).not.toHaveBeenCalled();
 });
 
@@ -214,7 +214,7 @@ it("reports a discovery failure and recovers after an explicit retry", async () 
     return undefined;
   });
   await mount();
-  expect(latest.problem).toBe("Could not connect to the bycoda Host.");
+  expect(latest.problem).toBe("Could not connect to bycoda.");
   expect(latest.client).toBeNull();
   mocks.invoke.mockImplementation(async (command: string) =>
     command === "remote_machines" ? machines : {},

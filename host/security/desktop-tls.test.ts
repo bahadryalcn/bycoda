@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createHash, X509Certificate } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { createServer, type AddressInfo, type Server } from "node:net";
+import { createConnection, createServer, type AddressInfo, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { connect, type PeerCertificate } from "node:tls";
@@ -105,6 +105,33 @@ it("relays a pinned TLS session to the tunnel ingress and serves the CA in its c
   );
 });
 
+it("names the private peer behind a relayed request, and nobody behind a direct connection", async () => {
+  let ask: (port: number | undefined) => string = () => "";
+  const server = createServer((socket) => {
+    socket.on("error", () => socket.destroy());
+    socket.once("data", () => socket.end(ask(socket.remotePort)));
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  cleanups.push(() => new Promise((done) => server.close(done)));
+  const upstream = (server.address() as AddressInfo).port;
+  const { instance, port, material } = await relay({ upstream });
+  let seen: number | undefined;
+  ask = (from) => {
+    seen = from;
+    return instance.peerOf(from!) ?? "unknown";
+  };
+  expect((await exchange(port, material, "ping")).received).toBe("127.0.0.1");
+  await vi.waitFor(() => expect(instance.peerOf(seen!)).toBeUndefined());
+  // What a public tunnel looks like: a loopback connection this relay did not open.
+  const direct = await new Promise<string>((done) => {
+    const socket = createConnection({ host: "127.0.0.1", port: upstream }, () =>
+      socket.write("ping"),
+    );
+    socket.once("data", (chunk) => done(String(chunk)));
+  });
+  expect(direct).toBe("unknown");
+});
+
 it("drops a session that names another host and answers 503 while the Host is not listening", async () => {
   const upstream = await echoUpstream();
   const named = await relay({ upstream });
@@ -172,6 +199,7 @@ function fakeAccess(
         bound = { address: options.address, family: "IPv4", port: port || ++ephemeral };
       },
       address: () => bound,
+      peerOf: () => undefined,
       setSecureContext: vi.fn(),
       async close() {
         fake.closed = true;

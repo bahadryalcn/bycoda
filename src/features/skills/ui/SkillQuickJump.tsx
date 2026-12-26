@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../../../shared/i18n";
 import { isImeComposition } from "../../../shared/lib/keyboard";
@@ -93,20 +94,20 @@ export function SkillQuickJump({
                     : entry.scope === "project"
                       ? t("Project")
                       : t("Managed skill"),
-                ].join(" · "),
+                ],
                 open: () => onSkill(entry),
               })),
               ...groups.map((group) => ({
                 key: "g" + group.id,
                 name: group.name,
-                detail: t("Group"),
+                detail: [t("Group")],
                 open: () => onGroup(group.id),
               })),
             ]),
         ...machines.map((machine) => ({
           key: "m" + machine.environmentId,
           name: machine.name,
-          detail: t("Machine"),
+          detail: [t("Machine")],
           open: () => onMachine(machine),
         })),
       ].filter((item) => item.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
@@ -125,6 +126,7 @@ export function SkillQuickJump({
         label={t("Quick jump")}
         onClick={() => setMode("all")}
       >
+        {t("Quick jump")}
         <ShortcutKeys shortcut="Mod+K" className="shrink-0" size="xs" />
       </Button>
       {mode ? (
@@ -175,9 +177,7 @@ export function SkillQuickJump({
                   onClick={() => pick(item)}
                 >
                   <Text truncate>{item.name}</Text>
-                  <Text size="caption" tone="secondary" truncate>
-                    {item.detail}
-                  </Text>
+                  <MetaLine items={item.detail} />
                 </Button>
               ))
             ) : (

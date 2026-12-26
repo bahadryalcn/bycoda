@@ -30,7 +30,7 @@ import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
 import { InlineError } from "../../../shared/ui/InlineError";
 import {
   RefreshCw,
-  Sparkles,
+  WandSparkles,
   Shield,
   Lock,
   SlidersHorizontal,
@@ -595,7 +595,7 @@ export function AssistantSettings({
                       <Button
                         type="button"
                         size="sm"
-                        startIcon={<Sparkles className="icon-sm" />}
+                        startIcon={<WandSparkles className="icon-sm" />}
                         onClick={() => {
                           setBuilderRequest("");
                           setBuilderOpen(true);

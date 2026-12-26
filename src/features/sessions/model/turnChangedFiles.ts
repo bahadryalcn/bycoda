@@ -1,4 +1,9 @@
-import { displayPath, pathKey, resolveWorkspacePath } from "../../../shared/lib/paths";
+import {
+  displayPath,
+  pathKey,
+  readablePath,
+  resolveWorkspacePath,
+} from "../../../shared/lib/paths";
 import type { Block, ToolFileChange } from "./session";
 import { resolveToolCallDisplay, toolCallLabel } from "./transcriptActivity";
 
@@ -42,6 +47,13 @@ function legacyFileChange(block: Block, cwd?: string): ToolFileChange[] {
   ];
 }
 
+/** Project files are named from the project; any other file as its own computer shows it. */
+function shownPath(path: string, cwd?: string): string {
+  const shown = displayPath(path, cwd);
+  // A project-relative path stays as it is: `home/me/a.ts` in a project is not a home folder.
+  return /^(?:remote:\/\/|\/|[A-Za-z]:\/)/.test(shown) ? readablePath(shown) : shown;
+}
+
 /** Add recorded edit counts within a single transcript turn, in first-edit order. */
 export function turnChangedFiles(turn: readonly Block[], cwd?: string): TurnChangedFile[] {
   const files = new Map<string, TurnChangedFile>();
@@ -62,7 +74,7 @@ export function turnChangedFiles(turn: readonly Block[], cwd?: string): TurnChan
         files.set(key, {
           ...change,
           key,
-          path: displayPath(openPath ?? change.path, cwd),
+          path: shownPath(openPath ?? change.path, cwd),
           openPath,
         });
       } else {

@@ -84,7 +84,7 @@ export function RepeatField({
                   minute: "2-digit",
                 }),
               )
-              .join(" · "),
+              .join(", "),
           })}
         </Text>
       ) : null}

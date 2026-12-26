@@ -8,7 +8,14 @@ import { t, useLocale } from "../../../shared/i18n";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { MoreHorizontal, Plus, Star } from "../../../shared/ui/icons";
 import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 
 import { loginHarness } from "../../../integrations/harness/core/auth";
 
@@ -96,12 +103,14 @@ export function ProviderAccountsSettings({
   visible = true,
   onBusyChange,
   onStandaloneSignIn,
+  cliControls,
   cliMissing = false,
 }: {
   harness?: HarnessId;
   visible?: boolean;
   onBusyChange?: (busy: boolean) => void;
   onStandaloneSignIn?: (provider: HarnessId | null) => void;
+  cliControls?: ReactNode;
   /** The CLI check answered that the shown provider's CLI is not installed; unchecked is not missing. */
   cliMissing?: boolean;
 }) {
@@ -420,44 +429,47 @@ export function ProviderAccountsSettings({
           layout="full"
           title={harness === "cursor" ? t("Sign in") : t("Accounts")}
           action={
-            accountProvider ? (
-              <div
-                className="provider-accounts-actions"
-                aria-busy={Boolean(working) || usage.refreshing}
-              >
-                <Button
-                  size="sm"
-                  disabled={Boolean(working)}
-                  disabledReason={t("Wait for the current operation to finish")}
-                  onClick={(event) => startAdd(accountProvider, event.currentTarget)}
-                >
-                  <Plus className="icon-sm" strokeWidth={1.5} aria-hidden />
-                  {t("Add account")}
-                </Button>
-                {/* The refresh icon wraps with its neighbour, never alone onto its own line. */}
-                <span className="flex items-center gap-2">
-                  {accountProvider !== "antigravity" && (
-                    <TerminalProfileDiscovery
-                      key={accountProvider}
-                      provider={accountProvider}
-                      disabled={Boolean(working)}
-                      onAdd={startAddExisting}
-                    />
-                  )}
-                  {/* Only a usage read spins it; a sign-in or removal shows its own progress. */}
-                  <AccountUsageRefresh
+            <div
+              className="provider-accounts-actions"
+              aria-busy={Boolean(working) || usage.refreshing}
+            >
+              {cliControls}
+              {accountProvider ? (
+                <>
+                  <Button
+                    size="sm"
                     disabled={Boolean(working)}
-                    usage={{
-                      ...usage,
-                      refresh: () => {
-                        setVersion((value) => value + 1);
-                        usage.refresh();
-                      },
-                    }}
-                  />
-                </span>
-              </div>
-            ) : undefined
+                    disabledReason={t("Wait for the current operation to finish")}
+                    onClick={(event) => startAdd(accountProvider, event.currentTarget)}
+                  >
+                    <Plus className="icon-sm" strokeWidth={1.5} aria-hidden />
+                    {t("Add account")}
+                  </Button>
+                  {/* The refresh icon wraps with its neighbour, never alone onto its own line. */}
+                  <span className="flex items-center gap-2">
+                    {accountProvider !== "antigravity" && (
+                      <TerminalProfileDiscovery
+                        key={accountProvider}
+                        provider={accountProvider}
+                        disabled={Boolean(working)}
+                        onAdd={startAddExisting}
+                      />
+                    )}
+                    {/* Only a usage read spins it; a sign-in or removal shows its own progress. */}
+                    <AccountUsageRefresh
+                      disabled={Boolean(working)}
+                      usage={{
+                        ...usage,
+                        refresh: () => {
+                          setVersion((value) => value + 1);
+                          usage.refresh();
+                        },
+                      }}
+                    />
+                  </span>
+                </>
+              ) : null}
+            </div>
           }
           feedback={
             error && !editor ? (

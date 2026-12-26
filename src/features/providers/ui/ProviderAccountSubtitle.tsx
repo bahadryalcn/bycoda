@@ -50,7 +50,6 @@ export function ProviderAccountSubtitle({
           {identity.plan}
         </span>
       ) : null}
-      {!wrap && identity.plan && identity.email ? <span aria-hidden>·</span> : null}
       {identity.email ? (
         <PrivateEmail key={identity.email} email={identity.email} wrap={wrap} />
       ) : null}

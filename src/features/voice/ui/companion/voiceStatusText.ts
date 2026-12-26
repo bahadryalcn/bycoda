@@ -20,7 +20,7 @@ export function voiceStatusText(state: {
         : t("Waiting for your approval");
     if (voiceReplyPending(phase, playback)) return t("Working…");
     if (playback) return t("Assistant speaking");
-    if (muted) return t("Connected · Microphone off");
+    if (muted) return t("Connected with microphone off");
     if (phase === "speaking") return t("Receiving speech…");
     return hearingInput ? t("Microphone is receiving sound") : t("Listening");
   }

@@ -591,7 +591,7 @@ function SettingRow({
           shape="pill"
           type="button"
           disabled={disabled}
-          aria-label={advisor ? `${addLabel} · ${label}` : undefined}
+          aria-label={advisor ? `${addLabel}, ${label}` : undefined}
           aria-describedby={describedBy}
           aria-haspopup={advisor ? "dialog" : undefined}
           data-model-setting-field={advisor || undefined}

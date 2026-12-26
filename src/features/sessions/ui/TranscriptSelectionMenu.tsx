@@ -10,7 +10,7 @@ import {
   FilePlusCorner,
   Languages,
   MessageSquarePlus,
-  Sparkles,
+  WandSparkles,
   X,
 } from "../../../shared/ui/icons";
 import { Button } from "../../../shared/ui/Button";
@@ -334,7 +334,7 @@ export function TranscriptSelectionMenu({
     items.push(action("translate", t("Translate"), <Languages />, handleTranslate));
     if (allowReprompt)
       items.push(
-        action("reprompt", t("Reprompt"), <Sparkles />, () => {
+        action("reprompt", t("Reprompt"), <WandSparkles />, () => {
           const captured = resolveTranscriptSelection(selection) ?? selection;
           onTranslate("reprompt", captured);
         }),

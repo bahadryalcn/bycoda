@@ -298,6 +298,7 @@ it("waits for active children to stop during close", async () => {
 
 it.each([
   { lane: "network" as const, capacity: 2, backgroundCapacity: undefined },
+  { lane: "clone" as const, capacity: 2, backgroundCapacity: undefined },
   { lane: "background" as const, capacity: 1, backgroundCapacity: 1 },
   { lane: "background" as const, capacity: 2, backgroundCapacity: 2 },
 ])(

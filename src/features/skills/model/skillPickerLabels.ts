@@ -48,7 +48,7 @@ function originLabel(origin: string): string {
 /** The badge shown beside a picker row. Provider names (`claude`, `codex`) stay as they are. */
 export function skillScopeLabel(skill: Skill): string {
   if (skill.kind === "native") {
-    return skill.origin ? `${skill.source} · ${originLabel(skill.origin)}` : skill.source;
+    return skill.origin ? `${skill.source}, ${originLabel(skill.origin)}` : skill.source;
   }
   if (skill.kind === "builtin") return PRODUCT_IDENTITY.displayName;
   if (skill.kind === "template") return t("Templates");

@@ -224,7 +224,7 @@ describe("task board", () => {
     expect(taskMachineFor([mac, local], "G:/app", local.id)).toBe(local);
     expect(taskMachineFor([local, mac], "remote://env-mac/app", mac.id)).toBe(mac);
     expect(() => taskMachineFor([mac, local], "remote://env-mac/app", local.id)).toThrow(
-      "Choose a project on the selected machine.",
+      "Choose a project on the selected computer.",
     );
     expect(() => taskMachineFor([mac], "G:/app", local.id)).toThrow("isn’t connected");
     expect(draftFromTask(boardTaskFromHost(mac, "remote://env-mac/app", stored)).machineId).toBe(
@@ -236,10 +236,10 @@ describe("task board", () => {
     const machines = [mac, local];
     expect(todoUnsupportedMessage(machines, [local], "G:/app")).toBeUndefined();
     expect(todoUnsupportedMessage(machines, [], "G:/app")).toBe(
-      "Update bycoda Host on this computer to add to-do items",
+      "Update bycoda on this computer to add to-do items",
     );
     expect(todoUnsupportedMessage(machines, [local], "remote://env-mac/Users/me/app")).toBe(
-      "Update bycoda Host on MacBook to add to-do items",
+      "Update bycoda on MacBook to add to-do items",
     );
     // No machine at all has its own message.
     expect(todoUnsupportedMessage([], [], "G:/app")).toBeUndefined();
@@ -433,7 +433,7 @@ describe("missing machines notice", () => {
         unreachable: ["MacBook", "Mini"],
       }),
     ).toBe(
-      "MacBook, Mini aren’t reachable right now, so their tasks aren’t shown. Update bycoda Host on this computer to see its tasks.",
+      "MacBook, Mini aren’t reachable right now, so their tasks aren’t shown. Update bycoda on this computer to see its tasks.",
     );
   });
 });

@@ -1,6 +1,6 @@
 import type { t as Translate } from "../../../shared/i18n";
 import type { PickerOption } from "../../../shared/ui/picker";
-import { Lock, Pencil, Shield, Sparkles } from "../../../shared/ui/icons";
+import { Lock, Pencil, Shield, ShieldCheck } from "../../../shared/ui/icons";
 import { runtimeModeCopy } from "./runtimeModeCopy";
 import {
   RUNTIME_MODE_HINT,
@@ -13,7 +13,7 @@ import {
 export const RUNTIME_MODE_ICONS: Record<RuntimeMode, typeof Lock> = {
   supervised: Lock,
   "auto-accept-edits": Pencil,
-  auto: Sparkles,
+  auto: ShieldCheck,
   "full-access": Shield,
 };
 

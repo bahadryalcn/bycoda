@@ -112,7 +112,7 @@ it("opens a local project directly and can open the same address on the shared H
     "local_browser_preview_reload",
     expect.objectContaining({ id: expect.any(String) }),
   );
-  await act(async () => button("Shared host browser").click());
+  await act(async () => button("Shared bycoda browser").click());
   expect(hostFeatureRequest).toHaveBeenCalledWith(
     "/project",
     "browser.shared",
@@ -1667,7 +1667,7 @@ it("shows missing runtime setup before opening and never downloads or claims on 
   });
   await act(async () => root.render(createElement(BrowserPanel, { cwd: "/project" })));
   expect(button("Open website").matches(":disabled, [aria-disabled=true]")).toBe(true);
-  expect(button("Set up host browser").closest("details")).toBeNull();
+  expect(button("Set up bycoda browser").closest("details")).toBeNull();
   expect(vi.mocked(hostFeatureRequest).mock.calls.map((call) => call[2])).toEqual([
     "browser.status",
   ]);
@@ -1828,14 +1828,14 @@ it("sets up the browser only on an explicit request on the owning host", async (
   await act(async () => root.render(createElement(BrowserPanel, { cwd: "remote://mac/repo" })));
   expect(hostFeatureRequest).toHaveBeenCalledTimes(1);
   expect(container.textContent).toContain("Browser setup required");
-  await act(async () => button("Set up host browser").click());
+  await act(async () => button("Set up bycoda browser").click());
   expect(hostFeatureRequest).toHaveBeenCalledWith(
     "remote://mac/repo",
     "browser.shared.setup",
     "browser.setup",
     { leaseId: undefined },
   );
-  expect(button("Set up host browser")).toBeUndefined();
+  expect(button("Set up bycoda browser")).toBeUndefined();
 });
 
 it("refreshes live view by default and pauses while disabled, hidden or unmounted", async () => {
@@ -1887,14 +1887,15 @@ it("uses the explicitly selected local browser and blocks conversation annotatio
       }),
     ),
   );
-  expect(container.textContent).toContain("Shared host browser · This computer");
+  expect(container.textContent).toContain("Shared bycoda browser");
+  expect(container.textContent).not.toContain("Shared host browser, This computer");
   expect(
     button("Select element and add to composer").matches(":disabled, [aria-disabled=true]"),
   ).toBe(true);
   await act(async () => button("Select element and add to composer").click());
   // The setup action renders after the blocked annotation attempt settles.
-  await vi.waitFor(() => expect(button("Set up host browser")).toBeDefined());
-  await act(async () => button("Set up host browser").click());
+  await vi.waitFor(() => expect(button("Set up bycoda browser")).toBeDefined());
+  await act(async () => button("Set up bycoda browser").click());
   expect(hostToolRequest).toHaveBeenCalledWith(
     "remote://macbook/repo",
     "browser.shared.setup",

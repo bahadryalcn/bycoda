@@ -98,7 +98,7 @@ describe("runningTerminalChipLabel", () => {
         { id: "a", process: "vite", cwd: "/a", label: "a" },
         { id: "b", process: "jest", cwd: "/b", label: "b" },
       ]),
-    ).toBe("vite · jest");
+    ).toBe("vite, jest");
     expect(
       runningTerminalChipLabel([
         { id: "a", process: "vite", cwd: "/a", label: "a" },

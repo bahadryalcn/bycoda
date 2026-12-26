@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { LiveText } from "../../../shared/ui/LiveText";
+import { useCloneAnnouncement } from "../model/projectClones";
 import {
   ADD_PROJECT_TO_MACHINE_EVENT,
   type AddProjectToMachineRequest,
@@ -24,10 +26,17 @@ export function AddProjectToMachineHost() {
   }, []);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- answers a superseded or unmounted request as cancelled so its caller is released
   useEffect(() => () => shown?.request.settle(undefined), [shown]);
-  if (!shown) return null;
-  const close = (path?: string) => {
-    shown.request.settle(path);
+  const announcement = useCloneAnnouncement();
+  const close: AddProjectToMachineRequest["settle"] = (path) => {
+    shown?.request.settle(path);
     setShown(undefined);
   };
-  return <AddProjectToMachineDialog key={shown.key} request={shown.request} onDone={close} />;
+  return (
+    <>
+      <LiveText className="sr-only" text={announcement} />
+      {shown ? (
+        <AddProjectToMachineDialog key={shown.key} request={shown.request} onDone={close} />
+      ) : null}
+    </>
+  );
 }

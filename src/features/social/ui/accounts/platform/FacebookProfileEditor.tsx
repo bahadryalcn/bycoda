@@ -189,7 +189,7 @@ export function FacebookProfileEditor({
                 <Text as="p" size="secondary" tone="muted">
                   {[profile.username && `@${profile.username}`, profile.category]
                     .filter(Boolean)
-                    .join(" · ")}
+                    .join(", ")}
                 </Text>
               </div>
               <StatRow label={t("Profile")}>

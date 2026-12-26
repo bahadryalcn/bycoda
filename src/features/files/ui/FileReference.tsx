@@ -65,7 +65,7 @@ export function FileReferenceStatus({
 
 /**
  * The inside of a file reference: the file-type icon (a folder icon for a directory), the
- * label, and a trailing line location (`:711`, `#L13`) shown quieter as " · L711". Both the link
+ * label, and a trailing line location (`:711`, `#L13`) shown quieter as ", L711". Both the link
  * and the inline code form render it, so a reference looks the same either way.
  */
 export function FileReferenceBody({
@@ -97,12 +97,7 @@ export function FileReferenceBody({
         <FileTypeIcon name={name} isDir={isDir} size="sm" />
       </span>
       <span className="file-ref-label">{label}</span>
-      {location ? (
-        <span className="file-ref-location">
-          <span aria-hidden="true">{"· "}</span>
-          {location}
-        </span>
-      ) : null}
+      {location ? <span className="file-ref-location">{location}</span> : null}
     </>
   );
 }

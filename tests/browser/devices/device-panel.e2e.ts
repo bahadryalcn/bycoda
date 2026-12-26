@@ -9,7 +9,7 @@ const recoveryCaptures = "temp/verification/device-failure-grace";
 test("opening discovery silently recovers from one failed read", async ({ page }) => {
   await page.goto(`${fixture}?detached=1&devicesReady=1&deviceListFailures=1`);
   const panel = page.getByRole("region", { name: "Devices", exact: true });
-  await expect(panel.getByText("Loading devices…", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("status", { name: "Loading devices…", exact: true })).toBeVisible();
   await expect(panel.getByRole("img", { name: "Current device screen" })).toBeVisible();
   await expect(panel.getByRole("alert")).toHaveCount(0);
   await expect(
@@ -28,7 +28,9 @@ for (const detached of [0, 1])
       const panel = page.getByRole("region", { name: "Devices", exact: true });
       const error = panel.getByRole("alert");
       const path = `${recoveryCaptures}/${detached ? "detached" : "docked"}-${theme}`;
-      await expect(panel.getByText("Loading devices…", { exact: true })).toBeVisible();
+      await expect(
+        panel.getByRole("status", { name: "Loading devices…", exact: true }),
+      ).toBeVisible();
       await expect(error).toHaveCount(0);
       await page.screenshot({ path: `${path}-retrying.png` });
       await expect(error).toContainText("Could not load devices");
@@ -57,7 +59,7 @@ test("selects a remote Mac from device setup without starting it", async ({ page
   await expect(setup.getByRole("button", { name: "Tool machine: Fixture MacBook" })).toBeVisible();
   await expect(setup.getByText("Xcode requires macOS")).toBeHidden();
   await expect(setup.getByText("SDK detected")).toBeVisible();
-  await expect(setup.getByText("Device host stopped")).toBeVisible();
+  await expect(setup.getByText("Device service stopped")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("mac-setup.png"), animations: "disabled" });
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Connect devices", exact: true }).click();

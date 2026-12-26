@@ -361,7 +361,7 @@ it("selects canonical machines and delegates add, edit and reconnect to existing
   expect(details.textContent).toContain("2222");
   expect(details.textContent).toContain("3774");
   await click("Server actions");
-  await act(async () => menuItem("Edit machine")!.click());
+  await act(async () => menuItem("Edit computer")!.click());
   expect(requestMachineEdit).toHaveBeenCalledWith("mac");
   await click("Reconnect");
   expect(remoteRequest).toHaveBeenCalledWith("mac", "environment.describe", {}, true);
@@ -494,7 +494,7 @@ it("updates the machine's status from shared host health without losing inventor
       at: 2,
     }),
   );
-  expect(document.body.querySelector("li")?.textContent).toContain("Not connected");
+  expect(document.body.querySelector("li")?.textContent).toContain("Unreachable");
   expect(document.body.querySelector("li")?.textContent).toContain("Home Mac");
   expect(document.body.querySelector("li")?.textContent).not.toContain(
     "The machine did not answer",
@@ -528,7 +528,7 @@ it("lists SSH-only endpoints without calling host health or offering host instal
   const details = document.body.querySelector('[aria-label="Server details"]')!;
   expect(details.textContent).toContain("alice@remote.example");
   expect(details.textContent).toContain("2200");
-  expect(details.textContent).not.toContain("Host service port");
+  expect(details.textContent).not.toContain("bycoda service port");
   expect(details.textContent).not.toContain("Reconnect");
   expect(requestMachineReconnect).not.toHaveBeenCalled();
 });
@@ -791,7 +791,7 @@ it("offers Connect only for servers that can open a terminal and reaches the men
   );
   expect(menuItem("Show details")).toBeTruthy();
   expect(menuItem("Connect")).toBeUndefined();
-  expect(menuItem("Edit machine")).toBeTruthy();
+  expect(menuItem("Edit computer")).toBeTruthy();
 });
 
 it("keeps one-click SSH connect in place and suppresses duplicate starts while opening", async () => {
@@ -821,8 +821,8 @@ it("opens the same menu from the details overflow and edits a host machine throu
   await render();
   await click("Home Mac");
   await click("Server actions");
-  expect(menuItem("Edit machine")).toBeTruthy();
-  await act(async () => menuItem("Edit machine")!.click());
+  expect(menuItem("Edit computer")).toBeTruthy();
+  await act(async () => menuItem("Edit computer")!.click());
   expect(requestMachineEdit).toHaveBeenCalledWith("mac");
 });
 

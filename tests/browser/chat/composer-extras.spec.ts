@@ -52,7 +52,7 @@ for (const { theme, width } of [
     await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
     for (const [state, message] of [
       ["writer-wait", "Waiting for the previous run to finish."],
-      ["writer-blocked", "Check the conversation on its Host before resuming."],
+      ["writer-blocked", "Check the conversation on its original computer before resuming."],
     ] as const) {
       await page.goto(
         `/tests/browser/chat/composer-extras.html?chat-layout&delivery-progress&queue-state=${state}&theme=${theme}`,
@@ -1786,7 +1786,7 @@ test("model picker names and selects accounts and session shows its active agent
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
   await expect(page.locator("[data-session-agent]")).toContainText(
-    "Claude Code · Claude Opus 5.5 work",
+    "Claude Code, Claude Opus 5.5 work",
   );
   await page.getByRole("button", { name: "Toggle busy", exact: true }).click();
   await expect(page.locator("[data-session-agent]")).toHaveAttribute(
@@ -2373,7 +2373,7 @@ for (const status of ["ready", "signed-out", "draft"]) {
         ? "Host default"
         : status === "draft"
           ? "Mac work"
-          : "Unavailable Host account";
+          : "Unavailable computer account";
     await expect(trigger).toHaveAccessibleName(new RegExp(`Account: ${label}`));
     await expect(menu).toHaveAccessibleName(`Account: ${label}`);
     await menu.click();
@@ -2436,8 +2436,8 @@ test("saved subagent rows show only model and account names", async ({ page }) =
       const panel = page.getByRole("dialog", { name: "Model and settings", exact: true });
       await panel.getByRole("tab", { name: "Agents", exact: true }).click();
       const selected = panel.getByRole("group", { name: "Subagents", exact: true });
-      await expect(selected.getByText("Opus 5.5 · personal", { exact: true })).toBeVisible();
-      await expect(selected.getByText("Sonnet 5.5 · work", { exact: true })).toBeVisible();
+      await expect(selected.getByText("Opus 5.5, personal", { exact: true })).toBeVisible();
+      await expect(selected.getByText("Sonnet 5.5, work", { exact: true })).toBeVisible();
       await expect(selected.getByText("Beam Free", { exact: true })).toBeVisible();
       await expect(selected).not.toContainText(/Unavailable|Claude|OpenCode/);
       await panel.screenshot({
@@ -2449,7 +2449,7 @@ test("saved subagent rows show only model and account names", async ({ page }) =
         .click();
       const editor = panel.locator("[data-model-subagent-editor]");
       const retired = editor.getByRole("option", { name: /^Sonnet 5\.5,.*work/ });
-      await expect(retired).toHaveText(/Sonnet 5\.5 · work/);
+      await expect(retired).toHaveText(/Sonnet 5\.5, work/);
       await expect(retired).not.toContainText(/Unavailable|Claude/);
       await retired.scrollIntoViewIfNeeded();
       await panel.screenshot({
@@ -2457,7 +2457,7 @@ test("saved subagent rows show only model and account names", async ({ page }) =
       });
       await retired.click();
       await editor.getByRole("button", { name: "Apply", exact: true }).click();
-      await expect(selected.getByText("Sonnet 5.5 · work", { exact: true })).toHaveCount(0);
+      await expect(selected.getByText("Sonnet 5.5, work", { exact: true })).toHaveCount(0);
     }
   }
 });
@@ -2483,7 +2483,7 @@ test("subagent picker shows only named Host accounts", async ({ page }) => {
       path: `temp/verification/subagent-account-names/picker-${theme}.png`,
     });
     await expect(editor).not.toContainText("Host default");
-    await expect(editor.getByText("Opus 5.5 · Mac work", { exact: true })).toBeVisible();
+    await expect(editor.getByText("Opus 5.5, Mac work", { exact: true })).toBeVisible();
     const filter = editor.getByRole("button", { name: /^Accounts:/ });
     await filter.click();
     const accounts = page.getByRole("listbox", { name: "Accounts", exact: true });
@@ -2545,7 +2545,7 @@ test("model picker shows account identity and applies subagent picks as a batch"
       await expect(imageHeading).toHaveText("Image models");
       expect((await advisorHeading.boundingBox())?.x).toBe((await imageHeading.boundingBox())?.x);
       await expect(advisor.getByText("Off", { exact: true })).toBeVisible();
-      const addAdvisor = advisor.getByRole("button", { name: "Add · Advisor", exact: true });
+      const addAdvisor = advisor.getByRole("button", { name: "Add, Advisor", exact: true });
       await expect(addAdvisor).not.toContainText("Advisor");
       await panel.screenshot({
         path: `temp/verification/advisor-row/off-${width}-${theme}.png`,
@@ -2593,10 +2593,10 @@ test("model picker shows account identity and applies subagent picks as a batch"
       await expect(accounts).toHaveCount(0);
       await expect(panel).toBeVisible();
       await filter.click();
-      await accounts.getByRole("option", { name: "Claude Code · personal" }).click();
+      await accounts.getByRole("option", { name: "Claude Code, personal" }).click();
       await pickerOptions.first().click();
       await filter.click();
-      await accounts.getByRole("option", { name: "Claude Code · work" }).click();
+      await accounts.getByRole("option", { name: "Claude Code, work" }).click();
       const selectShown = editor.getByRole("button", { name: "Select all shown", exact: true });
       await expect(selectShown).toHaveText("");
       await expect(selectShown.locator("svg")).toBeVisible();
@@ -2604,9 +2604,9 @@ test("model picker shows account identity and applies subagent picks as a batch"
       const actionBounds = (await selectShown.boundingBox())!;
       expect(actionBounds.y).toBeLessThan(filterBounds.y + filterBounds.height);
       expect(actionBounds.x).toBeGreaterThanOrEqual(filterBounds.x + filterBounds.width);
-      await expect(pickerOptions.first()).not.toContainText(" · work");
+      await expect(pickerOptions.first()).not.toContainText(", work");
       await expect(pickerOptions.first().locator("[data-model-account-number]")).toHaveCount(0);
-      await expect(editor.getByText("Claude Code · work", { exact: true })).toHaveCount(1);
+      await expect(editor.getByText("Claude Code, work", { exact: true })).toHaveCount(1);
       await panel.screenshot({
         path: `temp/verification/subagent-toolbar/filtered-${width}-${theme}.png`,
       });
@@ -2817,7 +2817,7 @@ for (const [theme, width] of [
 
     await sheet.getByRole("tab", { name: /Is sorting tested/ }).click();
     await expect(
-      sheet.getByText("The Host stopped before it could finish this answer. Try again."),
+      sheet.getByText("bycoda stopped before it could finish this answer. Try again."),
     ).toBeVisible();
     await sheet.getByRole("button", { name: "Retry" }).click();
     await expect(sheet.getByRole("button", { name: "Retry" })).toHaveCount(0);

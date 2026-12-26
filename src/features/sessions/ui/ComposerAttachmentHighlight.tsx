@@ -113,8 +113,8 @@ export function ComposerAttachmentHighlight({
           fullLabel
             ? [part.attachment.name, formatAttachmentSize(part.attachment.size)]
                 .filter(Boolean)
-                .join(" · ")
-            : part.label
+                .join(", ")
+            : part.label.replace(/\u00a0·\u00a0/g, ",\u00a0")
         }
         className={styles.token}
         data-composer-attachment-kind={presentation.kind}

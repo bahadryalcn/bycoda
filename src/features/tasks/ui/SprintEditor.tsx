@@ -226,7 +226,7 @@ export function SprintEditor({
             <>
               {t("Capacity")}{" "}
               <Text as="span" size="caption" tone="muted">
-                · {t("optional")}
+                {t("optional")}
               </Text>
             </>
           }

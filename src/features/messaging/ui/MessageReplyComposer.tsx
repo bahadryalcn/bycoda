@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { Text } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
@@ -150,7 +151,7 @@ export function MessageReplyComposer({
               truncate
               className="min-w-0 flex-1"
             >
-              {t("Enter to send · Shift+Enter for new line")}
+              <MetaLine items={[t("Enter to send"), t("Shift+Enter for new line")]} />
             </Text>
           ) : null
         }

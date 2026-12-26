@@ -136,11 +136,11 @@ it.each([false, true])(
     await draw({ hideTopBar, workspaceMode: "worktree" });
     expect(container.textContent).toContain("Could not prepare the workspace.");
     expect(await rawDetails(container)).toContain(
-      "The Host update on this computer is waiting for active sessions to finish and will install automatically.",
+      "The bycoda update on this computer is waiting for active sessions to finish and will install automatically.",
     );
     expect(button("Send")?.getAttribute("aria-disabled")).toBe("true");
     expect(button("Send")?.getAttribute("aria-description")).toBe(
-      "The Host update on this computer is waiting for active sessions to finish and will install automatically.",
+      "The bycoda update on this computer is waiting for active sessions to finish and will install automatically.",
     );
     await act(async () => button("Use current checkout")!.click());
     expect(container.querySelector("textarea")?.value).toBe("Preserve this draft");
@@ -192,7 +192,7 @@ it("keeps update recovery available when the owner changes language while the er
   };
   await draw();
   await act(async () => setLanguagePreference("tr"));
-  expect(await rawDetails(container)).toContain("etkin oturumların bitmesini bekliyor");
+  expect(await rawDetails(container)).toContain("aktif oturumların bitmesini bekliyor");
   const useCurrent = button("Geçerli çalışma dizinini kullan");
   expect(useCurrent).toBeDefined();
   await act(async () => useCurrent!.click());

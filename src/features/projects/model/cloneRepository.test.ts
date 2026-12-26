@@ -21,40 +21,99 @@ describe("cloneRepository", () => {
     expect(repositoryDestination("git@github.com:bycoda/app.git", "G:/Projects")).toBe(
       "G:/Projects/app",
     );
+    expect(repositoryDestination("https://github.com/bycoda/app.git", "C:\\Users\\me\\")).toBe(
+      "C:\\Users\\me\\app",
+    );
     expect(repositoryDestination("https://github.com/bycoda/app.git", "")).toBeNull();
   });
 
-  it("clones a repository and opens the returned folder", async () => {
-    const clone = vi.fn(async () => "G:/Projects/app");
+  it("starts a background clone on this computer and opens the project when it resolves", async () => {
+    let finishClone!: (path: string | undefined) => void;
+    const startClone = vi.fn(
+      () => new Promise<string | undefined>((resolve) => (finishClone = resolve)),
+    );
     const open = vi.fn();
+    const target = { label: "This computer" };
     const result = await cloneAndOpenRepository({
       url: "https://github.com/bycoda/app.git",
       parent: "G:/Projects",
-      clone,
+      target,
+      startClone,
       isDirectory: async () => false,
       open,
     });
-    expect(clone).toHaveBeenCalledWith("https://github.com/bycoda/app.git", "G:/Projects");
-    expect(open).toHaveBeenCalledWith("G:/Projects/app");
-    expect(result).toEqual({
-      status: "opened",
-      path: "G:/Projects/app",
-      name: "app",
-      existed: false,
+    expect(startClone).toHaveBeenCalledWith({
+      target,
+      url: "https://github.com/bycoda/app.git",
+      parent: "G:/Projects",
     });
+    expect(result.status).toBe("started");
+    expect(open).not.toHaveBeenCalled();
+    finishClone("G:/Projects/app");
+    if (result.status === "started") {
+      expect(await result.done).toBe("G:/Projects/app");
+    }
+    expect(open).toHaveBeenCalledWith("G:/Projects/app");
   });
 
-  it("opens an existing git checkout without cloning again", async () => {
-    const clone = vi.fn();
+  it("clones onto another computer without checking local directories and opens the remote path", async () => {
+    let finishClone!: (path: string | undefined) => void;
+    const startClone = vi.fn(
+      () => new Promise<string | undefined>((resolve) => (finishClone = resolve)),
+    );
+    const isDirectory = vi.fn(async () => true);
+    const open = vi.fn();
+    const target = { machineId: "vps-1", environmentId: "env-vps", label: "Build VPS" };
+    const result = await cloneAndOpenRepository({
+      url: "https://github.com/bycoda/app.git",
+      parent: "/home/dev",
+      target,
+      startClone,
+      isDirectory,
+      open,
+    });
+    expect(isDirectory).not.toHaveBeenCalled();
+    expect(startClone).toHaveBeenCalledWith({
+      target,
+      url: "https://github.com/bycoda/app.git",
+      parent: "/home/dev",
+    });
+    expect(result.status).toBe("started");
+    finishClone("remote://env-vps/home/dev/app");
+    if (result.status === "started") {
+      expect(await result.done).toBe("remote://env-vps/home/dev/app");
+    }
+    expect(open).toHaveBeenCalledWith("remote://env-vps/home/dev/app");
+  });
+
+  it("does not open anything when a background clone is cancelled or dismissed", async () => {
+    const startClone = vi.fn(async () => undefined);
+    const open = vi.fn();
+    const result = await cloneAndOpenRepository({
+      url: "https://github.com/bycoda/app.git",
+      parent: "/home/dev",
+      target: { machineId: "vps-1", environmentId: "env-vps", label: "Build VPS" },
+      startClone,
+      isDirectory: async () => false,
+      open,
+    });
+    expect(result.status).toBe("started");
+    if (result.status === "started") expect(await result.done).toBeUndefined();
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it("opens an existing local git checkout without starting a clone", async () => {
+    const startClone = vi.fn();
     const open = vi.fn();
     const result = await cloneAndOpenRepository({
       url: "https://github.com/bycoda/app.git",
       parent: "G:/Projects",
-      clone,
+      target: { label: "This computer" },
+      startClone,
       isDirectory: async (path) => path === "G:/Projects/app" || path === "G:/Projects/app/.git",
       open,
     });
-    expect(clone).not.toHaveBeenCalled();
+    expect(startClone).not.toHaveBeenCalled();
     expect(open).toHaveBeenCalledWith("G:/Projects/app");
     expect(result).toEqual({
       status: "opened",
@@ -64,17 +123,18 @@ describe("cloneRepository", () => {
     });
   });
 
-  it("refuses to touch an existing non-git folder at the destination", async () => {
-    const clone = vi.fn();
+  it("refuses to touch an existing non-git folder at the destination on this computer", async () => {
+    const startClone = vi.fn();
     const open = vi.fn();
     const result = await cloneAndOpenRepository({
       url: "https://github.com/bycoda/app.git",
       parent: "G:/Projects",
-      clone,
+      target: { label: "This computer" },
+      startClone,
       isDirectory: async (path) => path === "G:/Projects/app",
       open,
     });
-    expect(clone).not.toHaveBeenCalled();
+    expect(startClone).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
     expect(result).toEqual({
       status: "failed",
@@ -83,26 +143,17 @@ describe("cloneRepository", () => {
     });
   });
 
-  it("classifies missing git binary separately from other clone errors", async () => {
-    const missingGit = await cloneAndOpenRepository({
-      url: "https://github.com/bycoda/app.git",
-      parent: "G:/Projects",
-      clone: async () => {
-        throw new Error("git is not installed");
-      },
-      isDirectory: async () => false,
-      open: vi.fn(),
-    });
-    expect(missingGit.status).toBe("failed");
-    if (missingGit.status === "failed") expect(missingGit.reason).toBe("git-missing");
-
+  it("rejects invalid repository URLs before starting a clone", async () => {
+    const startClone = vi.fn();
     const invalid = await cloneAndOpenRepository({
       url: "ftp://example.com/repo",
       parent: "G:/Projects",
-      clone: vi.fn(),
+      target: { label: "This computer" },
+      startClone,
       isDirectory: async () => false,
       open: vi.fn(),
     });
+    expect(startClone).not.toHaveBeenCalled();
     expect(invalid).toEqual({ status: "failed", reason: "invalid-url" });
   });
 });

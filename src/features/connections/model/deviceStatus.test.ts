@@ -323,7 +323,7 @@ describe("page sentence", () => {
     [
       "the local host is down",
       [computer("BAB", down, { isLocal: true }), computer("Mac", down)],
-      "The host on this computer is not running.",
+      "bycoda on this computer is not running.",
     ],
     ["one needs the owner", [here, computer("Mac", { status: "needs-auth" })], "Mac asks for"],
     [

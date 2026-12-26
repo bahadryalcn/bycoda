@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../../../shared/ui/MetaLine";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { t } from "../../../../../shared/i18n";
@@ -38,11 +39,7 @@ function YouTubeRows({
             <Text as="span" weight="medium" truncate>
               {title}
             </Text>
-            {meta.length ? (
-              <Text as="span" size="caption" tone="secondary" truncate>
-                {meta.join(" · ")}
-              </Text>
-            ) : null}
+            <MetaLine items={meta} />
           </span>
         );
         return (

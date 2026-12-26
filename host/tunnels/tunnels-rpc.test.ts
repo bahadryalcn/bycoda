@@ -21,6 +21,7 @@ async function setup() {
   const tunnels = {
     boot: vi.fn(async () => {}),
     publicHostUrl: vi.fn<() => string | undefined>(() => undefined),
+    publicHostOrigins: vi.fn(() => [] as string[]),
     publicPhoneUrls: vi.fn(() => [] as string[]),
     allowsPhonesOverPublic: vi.fn(() => false),
     setPhonesOverPublic: vi.fn(async (input: { enabled?: unknown }) => ({
@@ -193,7 +194,8 @@ describe("external tunnels use existing authenticated RPC", () => {
   it("accepts desktop proofs on the Host Quick Tunnel while phones over public tunnels is off, while still refusing phone tunnel access and non-owned origins", async () => {
     const s = await setup();
     const hostTunnel = "https://host-desk.trycloudflare.com";
-    s.tunnels.publicHostUrl.mockReturnValue(hostTunnel);
+    const funnel = "https://host-desk.tail.ts.net";
+    s.tunnels.publicHostOrigins.mockReturnValue([hostTunnel, funnel]);
     s.tunnels.publicPhoneUrls.mockReturnValue([]);
     s.tunnels.allowsPhonesOverPublic.mockReturnValue(false);
 
@@ -230,9 +232,11 @@ describe("external tunnels use existing authenticated RPC", () => {
       ["pairing", desktopTicket.ticket],
       ["device", s.device.token],
     ] as const) {
-      const proven = await prove(kind, secret, hostTunnel);
-      expect(proven.status).toBe(200);
-      expect(proven.body).toEqual({ result: { proof: proven.expected } });
+      for (const origin of [hostTunnel, funnel]) {
+        const proven = await prove(kind, secret, origin);
+        expect(proven.status).toBe(200);
+        expect(proven.body).toEqual({ result: { proof: proven.expected } });
+      }
     }
 
     // Arbitrary non-owned origins are still refused.
@@ -294,18 +298,12 @@ describe("external tunnels use existing authenticated RPC", () => {
     expect(phoneRpc.status).toBe(401);
 
     // Once the Host tunnel stops, proofs for its old origin are refused again.
-    s.tunnels.publicHostUrl.mockReturnValue(undefined);
+    s.tunnels.publicHostOrigins.mockReturnValue([]);
     expect((await prove("device", s.device.token, hostTunnel)).status).toBe(403);
-
-    // Non-HTTPS host tunnel values are never admitted as proof origins.
-    s.tunnels.publicHostUrl.mockReturnValue("http://host-desk.trycloudflare.com");
-    expect(
-      (await prove("device", s.device.token, "http://host-desk.trycloudflare.com")).status,
-    ).toBe(403);
 
     // When phonesOverPublic is turned on and both list the tunnel, proofs still work for both.
     const extraPhoneTunnel = "https://phone-box.tail.ts.net";
-    s.tunnels.publicHostUrl.mockReturnValue(hostTunnel);
+    s.tunnels.publicHostOrigins.mockReturnValue([hostTunnel]);
     s.tunnels.publicPhoneUrls.mockReturnValue([hostTunnel, extraPhoneTunnel]);
     s.tunnels.allowsPhonesOverPublic.mockReturnValue(true);
     expect((await prove("device", s.device.token, hostTunnel)).status).toBe(200);

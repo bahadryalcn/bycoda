@@ -120,7 +120,7 @@ export function VoiceToolActivityList({
       <ul className={styles.list}>
         {rows.map(({ entry, count }) => {
           // Technical ids stay out of the row; the stop button's name keeps them so each action stays unique.
-          const details = [entry.name, entry.target, entry.requestId].filter(Boolean).join(" · ");
+          const details = [entry.name, entry.target, entry.requestId].filter(Boolean).join(", ");
           return (
             <li className={styles.row} data-state={entry.state} key={entry.id}>
               <div className={styles.marker}>

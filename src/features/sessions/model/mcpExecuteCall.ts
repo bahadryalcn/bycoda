@@ -469,11 +469,11 @@ export function mcpExecuteCall(block: Block, requireIdentity = false): McpExecut
 /** Readable title for an `mcp.execute` row, naming actual sources when recorded. */
 export function mcpExecuteLabel(call: McpExecuteCall): string {
   const base = BYWIRE_LABEL;
-  if (call.workflow) return `${base} · mcp.workflow`;
-  if (call.template) return `${base} · mcp.templates · ${call.template}`;
-  if (!call.sources.length) return `${base} · mcp.execute`;
+  if (call.workflow) return `${base}, mcp.workflow`;
+  if (call.template) return `${base}, mcp.templates, ${call.template}`;
+  if (!call.sources.length) return `${base}, mcp.execute`;
   const names = call.sources.map((source) => `${source.server}/${source.tool}`).join(", ");
-  return `${base} · ${names}`;
+  return `${base}, ${names}`;
 }
 
 /** Formats an actual duration in milliseconds through `src/shared/i18n`, preserving sub-second precision. */

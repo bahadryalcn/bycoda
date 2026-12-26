@@ -77,7 +77,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await capture("sprint-form");
     await sprint
       .locator("summary")
-      .filter({ hasText: /^Capacity · optional$/ })
+      .filter({ hasText: /^Capacity optional$/ })
       .click();
     await sprint.getByLabel("Sprint capacity (points)", { exact: true }).fill("13");
     await capture("sprint-capacity");
@@ -348,14 +348,14 @@ for (const width of [800, 1280]) {
       ).toBeLessThanOrEqual(2);
       await visit("sprintSeed&compose");
       await expect(page.getByRole("region", { name: "Task counts" })).toBeVisible();
-      await expect(page.locator('[data-task-group="running"]')).toHaveText("Running");
+      await expect(page.locator('[data-task-group="running"]')).toHaveText(/^Running\s*[1-9]\d*$/);
       await capture("board");
       await page.getByRole("button", { name: "More creation options", exact: true }).click();
       await page.getByRole("menuitem", { name: "New automation", exact: true }).click();
       await expect(page.locator('[data-work-destination="automation"]')).toBeVisible();
       await page.getByRole("button", { name: "Cancel", exact: true }).click();
       await page.getByRole("tab", { name: "Sprints", exact: true }).click();
-      const active = page.getByRole("button", { name: /^Active ·/ });
+      const active = page.getByRole("button", { name: /^Active,/ });
       await expect(active).toBeVisible();
       await capture("sprints");
       await active.click();
@@ -404,7 +404,12 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     ).toBeVisible();
     await capture("tasks-all-servers");
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: /^Running\s+1$/ })).toBeVisible();
+    await page
+      .getByRole("region", { name: "Task counts" })
+      .getByRole("button", { name: /^Status:/ })
+      .click();
+    await expect(page.getByRole("option", { name: "Running (1)", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.getByRole("tab", { name: "Sprints", exact: true }).click();
     await expect(page.getByRole("button", { name: /^Desktop sprint\b/ })).toBeVisible();
     await expect(page.getByRole("button", { name: /^Mac sprint\b/ })).toBeVisible();
@@ -444,7 +449,12 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       ),
     ).toBe(true);
     await capture("remote-sprint");
-    await expect(page.getByRole("button", { name: /^Running\s+0$/ })).toBeVisible();
+    await page
+      .getByRole("region", { name: "Task counts" })
+      .getByRole("button", { name: /^Status:/ })
+      .click();
+    await expect(page.getByRole("option", { name: "Running", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
     const sprints = page.getByRole("region", { name: "Sprints", exact: true });
     await sprints.getByRole("button", { name: "New sprint", exact: true }).click();
     const form = page.getByRole("dialog", { name: "New sprint", exact: true });
@@ -462,7 +472,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await page.keyboard.press("Escape");
     await form
       .locator("summary")
-      .filter({ hasText: /^Capacity · optional$/ })
+      .filter({ hasText: /^Capacity optional$/ })
       .click();
     await expect(form).toContainText("Points are not hours and do not limit running tasks.");
     await capture("sprint-estimates");
@@ -620,12 +630,12 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     );
     await mkdir("temp/verification/assistant-assistant-stalls", { recursive: true });
     const card = page.getByRole("article", { name: "Inspect delayed worker", exact: true });
-    await expect(card.getByText("Running · no recent output", { exact: true })).toBeVisible();
+    await expect(card.getByText("Running, no recent output", { exact: true })).toBeVisible();
     await page.screenshot({
       path: `temp/verification/assistant-assistant-stalls/${theme}-${width}-board.png`,
     });
     await page.getByRole("radio", { name: "List view", exact: true }).click();
-    await expect(page.getByText("Running · no recent output", { exact: true })).toBeVisible();
+    await expect(page.getByText("Running, no recent output", { exact: true })).toBeVisible();
     await page.screenshot({
       path: `temp/verification/assistant-assistant-stalls/${theme}-${width}-list.png`,
     });
@@ -634,7 +644,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect(details.locator("[data-task-status-line=stalled]")).toContainText(
       "The task is still running.",
     );
-    await expect(details.getByText("Running · no recent output", { exact: true })).toBeVisible();
+    await expect(details.getByText("Running, no recent output", { exact: true })).toBeVisible();
     await page.screenshot({
       path: `temp/verification/assistant-assistant-stalls/${theme}-${width}-detail.png`,
     });
@@ -643,7 +653,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       (light) => document.documentElement.classList.toggle("theme-light", light),
       theme === "light",
     );
-    await expect(page.getByText("Running · no recent output", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Running, no recent output", { exact: true })).toHaveCount(0);
     await page.screenshot({
       path: `temp/verification/assistant-assistant-stalls/${theme}-${width}-cleared.png`,
     });
@@ -709,7 +719,8 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       theme === "light",
     );
     const list = page.getByRole("list", { name: "Tasks", exact: true });
-    await expect(list).toContainText("Implementation finished · Not delivered");
+    await expect(list).toContainText("Implementation finished");
+    await expect(list).toContainText("Not delivered");
     await expect(list).toContainText("renew approval");
     await mkdir("temp/verification/s5", { recursive: true });
     await page.screenshot({
@@ -793,7 +804,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await page.getByRole("tab", { name: "Work items", exact: true }).click();
     const counts = page.getByRole("region", { name: "Task counts", exact: true });
     await expect(counts).toBeVisible();
-    await counts.getByRole("button", { name: /^Agent time today ·/ }).click();
+    await counts.getByRole("button", { name: /^Agent time today,/ }).click();
     const breakdown = page.getByRole("dialog", { name: "Agent time today", exact: true });
     await expect(breakdown).toBeVisible();
     await page.screenshot({
@@ -1646,7 +1657,7 @@ async function openOptions(form: Locator) {
 }
 
 const workspaceChip = (form: Locator) =>
-  form.getByRole("button", { name: /^Workspace(?:[:· ]|$)/ });
+  form.getByRole("button", { name: /^Workspace(?:[:, ]|$)/ });
 
 async function openWorkspace(page: Page, form: Locator) {
   await workspaceChip(form).click();

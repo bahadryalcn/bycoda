@@ -84,9 +84,7 @@ it("tells the owner this computer's link was revoked and pairs again only on Rec
   await render();
   await refuse("env-local");
   await openNotifications();
-  expect(document.body.textContent).toContain(
-    "This computer's connection to its Host was revoked.",
-  );
+  expect(document.body.textContent).toContain("This computer’s access to bycoda was revoked.");
   expect(host.reconnect).not.toHaveBeenCalled();
 
   await act(async () => reconnectButton()!.click());
@@ -102,7 +100,7 @@ it("keeps the notice and shows the reason when Reconnect fails", async () => {
   await openNotifications();
   await act(async () => reconnectButton()!.click());
   expect(document.body.textContent).toContain("was revoked");
-  expect(document.body.textContent).toContain("Could not reconnect to this computer's Host.");
+  expect(document.body.textContent).toContain("Could not reconnect to bycoda on this computer.");
   await act(async () =>
     [...document.body.querySelectorAll("button")]
       .find((entry) => entry.textContent === "Details")!

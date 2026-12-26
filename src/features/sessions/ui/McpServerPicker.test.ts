@@ -50,8 +50,8 @@ it("shows localized scope labels and keeps only attention states on picker rows"
   });
 
   const text = container.textContent ?? "";
-  expect(text).toContain("Claude Code · Global");
-  expect(text).toContain("Claude Code · Project");
+  expect(text).toContain("Claude Code, Global");
+  expect(text).toContain("Claude Code, Project");
   expect(text).not.toContain("· user");
   expect(text).not.toContain("· project");
   expect(text).toContain("Needs authentication");

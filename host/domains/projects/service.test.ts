@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { browseHostDirectories, createHostDirectory } from "../../browser/browse";
 import { HostDomainRefusalError } from "../context";
+import { cloneFolders } from "../../git/clone-folders";
 import { createProjectsService } from "./service";
 
 const roots: string[] = [];
@@ -114,4 +115,78 @@ it("keeps strict WS params and tolerant HTTP extension fields without retries", 
   expect(f.directoryPorts.open).not.toHaveBeenCalled();
   await f.service.open({ cwd: f.root, extension: true }, f.context, { legacy: true });
   expect(f.directoryPorts.open).toHaveBeenCalledTimes(1);
+});
+
+it("releases a claimed folder when start loses authority and allows the same ID to retry", async () => {
+  const f = await fixture();
+  const context = { ...f.context, principalId: "phone" };
+  const exec = vi.fn(async () => {});
+  const claim = vi.fn(cloneFolders.claim);
+  const service = createProjectsService({
+    list: () => [],
+    directoryPorts: f.directoryPorts,
+    clonePorts: { exec, folders: { ...cloneFolders, claim } },
+  });
+  const operation = { operationId: "start" };
+  const params = { ...operation, parentPath: f.root, url: "https://example.invalid/project" };
+  await expect(service.cloneStart({ ...params, parentPath: "relative" }, context)).rejects.toThrow(
+    "absolute",
+  );
+  expect(claim).not.toHaveBeenCalled();
+  claim.mockImplementationOnce(async (path) => {
+    const cleanup = await cloneFolders.claim(path);
+    context.authorized.mockResolvedValue(false);
+    return cleanup;
+  });
+  await expect(service.cloneStart(params, context)).rejects.toThrow("revoked");
+  expect(exec).not.toHaveBeenCalled();
+  const path = join(f.root, "project");
+  await expect(stat(path)).rejects.toMatchObject({ code: "ENOENT" });
+  await expect(service.cloneStatus(operation, context)).rejects.toThrow("revoked");
+  await expect(service.cloneCancel(operation, context)).rejects.toThrow("revoked");
+  context.authorized.mockResolvedValue(true);
+  expect(await service.cloneStatus(operation, context)).toEqual({ clone: null });
+  expect(await service.cloneStart(params, context)).toEqual({ ...operation, path });
+  await service.closeCloneJobs();
+});
+
+it("bounds running jobs across devices and expires settled results after ten minutes", async () => {
+  const f = await fixture();
+  const context = { ...f.context, principalId: "first" };
+  const service = createProjectsService({
+    list: () => [],
+    directoryPorts: f.directoryPorts,
+    clonePorts: {
+      folders: cloneFolders,
+      exec: (_file, _args, { signal }) =>
+        new Promise((_resolve, reject) => {
+          signal!.addEventListener("abort", () => reject(new Error("aborted")), { once: true });
+        }),
+    },
+  });
+  const start = (name: string, operationId = name, principalId = "first") =>
+    service.cloneStart(
+      { url: "https://example.invalid/repo", name, parentPath: f.root, operationId },
+      { ...context, principalId },
+    );
+  const operation = { operationId: "one" };
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  try {
+    await Promise.all([start("one"), start("two", "one", "second"), start("three"), start("four")]);
+    await expect(start("five")).rejects.toThrow("Too many");
+    expect(await cloneFolders.exists(join(f.root, "five"))).toBe(false);
+    expect(await service.cloneCancel(operation, context)).toEqual({ cancelled: true });
+    expect(
+      (await service.cloneStatus(operation, { ...context, principalId: "second" })).clone?.state,
+    ).toBe("running");
+    await start("five");
+    vi.advanceTimersByTime(600_000 - 1);
+    expect((await service.cloneStatus(operation, context)).clone?.state).toBe("cancelled");
+    vi.advanceTimersByTime(1);
+    expect(await service.cloneStatus(operation, context)).toEqual({ clone: null });
+  } finally {
+    vi.useRealTimers();
+    await service.closeCloneJobs();
+  }
+  await expect(start("six")).rejects.toThrow("closing");
 });

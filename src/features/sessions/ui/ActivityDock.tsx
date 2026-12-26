@@ -432,7 +432,7 @@ function DockBody({
   const nonAgentRunning = stackAgents.length
     ? running.filter((figure) => figure.key !== "agents")
     : running;
-  const counts = [...running, ...outcomes].map((figure) => figure.label).join(" · ");
+  const counts = [...running, ...outcomes].map((figure) => figure.label).join(", ");
   // The running figures already say what a waiting or background dock would spell out.
   const wordless = (dock.state === "waiting" || dock.state === "background") && running.length > 0;
   const clock = (dock.state === "working" || dock.state === "waiting") && !clockInTranscript;
@@ -700,7 +700,7 @@ function renderDockAgentGroups(
       {phases.map(({ id, phase, agents }) => (
         <div key={id}>
           <Text size="caption" tone="muted" className="px-2 py-1">
-            {phase ? `${workflowLabel} · ${phase}` : workflowLabel}
+            {phase ? `${workflowLabel}, ${phase}` : workflowLabel}
           </Text>
           {agents.map(row)}
         </div>

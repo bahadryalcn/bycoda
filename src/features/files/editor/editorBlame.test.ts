@@ -67,9 +67,9 @@ describe("editorBlame", () => {
     await load(view, view.state.doc, blame);
     const text = labels(view);
     // Compact, so the age still fits the narrow gutter after an ordinary author name.
-    expect(text[0]).toBe("Ann · 3d ago");
+    expect(text[0]).toBe("Ann, 3d ago");
     expect(text[1]).toBe("");
-    expect(text[2]).toBe("Bob · 3d ago");
+    expect(text[2]).toBe("Bob, 3d ago");
     expect(text[3]).toBe("Not committed yet");
   });
 

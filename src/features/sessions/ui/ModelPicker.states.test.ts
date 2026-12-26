@@ -289,9 +289,9 @@ describe("model picker with a remote Host catalog", () => {
       "host-gone",
     );
     expect(trigger().querySelector("[data-model-account]")?.textContent).toBe(
-      "Unavailable Host account",
+      "Unavailable computer account",
     );
-    expect(trigger().getAttribute("aria-label")).toContain("Unavailable Host account");
+    expect(trigger().getAttribute("aria-label")).toContain("Unavailable computer account");
   });
 
   it("offers no account rows for an empty Host account list instead of local ones", async () => {

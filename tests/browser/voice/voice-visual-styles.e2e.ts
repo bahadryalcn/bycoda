@@ -76,7 +76,7 @@ for (const { theme, width } of [...workViewports, ...themeByWidth([1280, 800], "
     await expect(panel).toHaveAttribute("data-compact", "true");
     const work = panel.getByRole("button", { name: "Work 1", exact: true });
     await expect(work).toBeVisible();
-    await expect(panel.getByText("Running · 1/4 · Release checks", { exact: true })).toBeVisible();
+    await expect(panel.getByText("Running, 1/4, Release checks", { exact: true })).toBeVisible();
     await expect(panel.getByRole("button", { name: "Mute microphone", exact: true })).toBeVisible();
     await panel.screenshot({ path: join(directory, `${theme}-${width}-compact.png`) });
     await work.click();
@@ -326,7 +326,7 @@ for (const { theme, width } of workViewports) {
         (window as Window & { fixtureVoice?: FixtureVoice }).fixtureVoice!.speech(text);
       }, line);
     await speech("Show this month's usage.");
-    await expect(drawer.getByRole("heading", { name: "Usage · This month" })).toBeVisible();
+    await expect(drawer.getByRole("heading", { name: "Usage This month" })).toBeVisible();
     await expect(drawer.getByText("$10.00", { exact: true })).toBeVisible();
     await expect(drawer.getByText("800", { exact: true })).toBeVisible();
     for (const [name, rows] of [
@@ -367,7 +367,7 @@ for (const { theme, width } of workViewports) {
     if (width === 800)
       await panel.screenshot({ path: join(directory, `${theme}-${width}-models.png`) });
     await speech("Show the last 30 days of usage.");
-    await expect(drawer.getByRole("heading", { name: "Usage · Last 30 days" })).toBeVisible();
+    await expect(drawer.getByRole("heading", { name: "Usage Last 30 days" })).toBeVisible();
     await expect(drawer.getByText("No records", { exact: true })).toBeVisible();
     await expect(drawer.locator("figure")).toHaveCount(0);
     await panel.screenshot({ path: join(directory, `${theme}-${width}-empty.png`) });
@@ -663,7 +663,7 @@ for (const { theme, width } of workViewports)
     await page.evaluate(() => (window as any).fixtureVoice.callbacks.state("listening"));
     await expect(panel).not.toHaveAttribute("data-voice-state", "assistant");
     await panel.getByRole("button", { name: "Mute microphone", exact: true }).click();
-    await expect(panel.getByText("Connected · Microphone off", { exact: true })).toBeVisible();
+    await expect(panel.getByText("Connected with microphone off", { exact: true })).toBeVisible();
     // With the microphone off the wave comes to rest and stops painting.
     await check("connected", false);
     await page.evaluate(() => (window as any).fixtureVoice.callbacks.playback(true));

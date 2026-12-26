@@ -40,7 +40,7 @@ function jobTitle(t: ReturnType<typeof useT>, job: PlanShareJob): string {
 function fallbackAccountLabel(t: ReturnType<typeof useT>, key: string): string {
   const [provider = "", id = ""] = key.split(/:(.*)/s);
   const title = HARNESS_TITLE[provider as keyof typeof HARNESS_TITLE] ?? provider;
-  return `${title} · ${id === "default" ? t("Default account") : t("Unavailable account")}`;
+  return `${title}, ${id === "default" ? t("Default account") : t("Unavailable account")}`;
 }
 
 function AccountShare({

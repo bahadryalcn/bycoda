@@ -168,7 +168,7 @@ export function ModelExtrasPanel({
   disabled?: boolean;
   /** Translated reason shown on the Reset button while the extras are locked. */
   disabledReason?: string;
-  /** Replaces the "<harness> · Extras" heading. */
+  /** Replaces the "<harness>, Extras" heading. */
   title?: string;
   /** Rendered before the heading, e.g. a back button. */
   leading?: ReactNode;
@@ -358,7 +358,7 @@ export function ModelExtrasPanel({
               truncate
               className="min-w-0 flex-1"
             >
-              {title ?? `${HARNESS_TITLE[harness]} · ${t("Extras")}`}
+              {title ?? `${HARNESS_TITLE[harness]}, ${t("Extras")}`}
             </Text>
             {changed > 0 ? (
               <Button
@@ -455,7 +455,7 @@ export function ModelExtras({
           showSummary && changed > 0
             ? active
                 .map((setting) => catalogText(t, settingValueLabel(setting, effective)))
-                .join(" · ")
+                .join(", ")
             : undefined
         }
         aria-haspopup="dialog"

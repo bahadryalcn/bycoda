@@ -80,14 +80,14 @@ export function JiraDefaultProjectSettings({
     ...projects.map((project) => ({
       scope: "projects" as const,
       id: project.id,
-      label: `${t("Projects")} · ${project.name} (${project.key})`,
+      label: `${t("Projects")}, ${project.name} (${project.key})`,
       value: defaults.projects[project.id] ?? "",
       inherit: t("Inherit default bycoda project"),
     })),
     ...boards.map((board) => ({
       scope: "boards" as const,
       id: String(board.id),
-      label: `${t("Boards")} · ${board.name}`,
+      label: `${t("Boards")}, ${board.name}`,
       value: defaults.boards[String(board.id)] ?? "",
       inherit: t("Inherit default bycoda project"),
     })),

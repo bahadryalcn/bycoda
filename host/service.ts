@@ -184,6 +184,26 @@ export async function stopWindowsHostForUninstall(
   }
 }
 
+/**
+ * On macOS/Linux an upgrade's idle stop can already have closed the Host's HTTP listener
+ * while the old process is still draining (leaving `running.json` on disk). When an
+ * unconditional uninstall sees an unreachable lifecycle endpoint, fall through to waiting
+ * for the PID/state release instead of aborting the upgrade immediately. `--if-idle` keeps
+ * failing closed because an unreachable Host cannot confirm it is idle.
+ */
+export async function stopPosixHostForUninstall(
+  stop: () => Promise<void>,
+  options: { ifIdle: boolean; isUnreachable: (error: unknown) => boolean },
+): Promise<boolean> {
+  try {
+    await stop();
+    return true;
+  } catch (error) {
+    if (!options.ifIdle && options.isUnreachable(error)) return false;
+    throw error;
+  }
+}
+
 const commandOutput = (result: unknown): string =>
   typeof result === "object" && result !== null && "stdout" in result ? String(result.stdout) : "";
 

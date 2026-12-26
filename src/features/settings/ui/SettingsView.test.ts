@@ -1127,7 +1127,7 @@ describe("settings pages", () => {
     });
     expect(
       container
-        .querySelector('[role="meter"][aria-label="Claude Code · Default account · 5-hour · left"]')
+        .querySelector('[role="meter"][aria-label="Claude Code, Default account, 5-hour, left"]')
         ?.getAttribute("aria-valuenow"),
     ).toBe("77");
     await act(async () =>
@@ -1135,7 +1135,7 @@ describe("settings pages", () => {
     );
     expect(
       container
-        .querySelector('[role="meter"][aria-label="Claude Code · Default account · 5-hour · used"]')
+        .querySelector('[role="meter"][aria-label="Claude Code, Default account, 5-hour, used"]')
         ?.getAttribute("aria-valuenow"),
     ).toBe("23");
     await act(async () =>
@@ -1189,7 +1189,7 @@ describe("settings pages", () => {
       ["Work", "Pink"],
     ]) {
       const section = [...container.querySelectorAll<HTMLElement>("section.usage-account")].find(
-        (node) => node.getAttribute("aria-label") === `Claude Code · ${label}`,
+        (node) => node.getAttribute("aria-label") === `Claude Code, ${label}`,
       )!;
       await act(async () =>
         section.querySelector<HTMLButtonElement>('[aria-label="Account color"]')!.click(),

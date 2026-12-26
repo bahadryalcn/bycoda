@@ -339,9 +339,17 @@ ${next.error}`
     machines,
     busy,
     // Other views send "add a machine" here; the add dialog opens on the found computers.
-    onAdd: () => {
+    onAdd: (link) => {
       selectTab("devices");
       startAdd();
+      if (link)
+        addDraft.patch({
+          entry: link,
+          plan: undefined,
+          asking: undefined,
+          linkFor: undefined,
+          error: undefined,
+        });
     },
     onEdit: (machine) => {
       selectTab("devices");

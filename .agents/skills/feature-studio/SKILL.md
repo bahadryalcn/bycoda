@@ -5,7 +5,7 @@ description: Use when changing Google AI Ultra surfaces, Gemini media APIs, FFmp
 
 # Google AI Ultra & Media Studio
 
-Own Studio media generation, Gemini Web research/canvas automation, direct Gemini v1beta TTS/media APIs, local FFmpeg composition, Studio credit budgets, job lifecycle and controlled browser downloads across `src/features/studio/`, `host/studio/`, `host/conversation/conversation-studio-tools.ts`, `host/server/rpc-studio.ts`, `src/shared/model/host-contracts/studio.ts` and `mobile/src/features/tools/studio-status.ts`. Social publishing and account autonomy remain owned by `feature-social-media`; shared browser sessions and profile storage remain owned by `feature-conversation-tools`.
+Own Studio media generation, Gemini Web research/canvas automation, direct Gemini v1beta TTS/media APIs, local FFmpeg composition, Studio credit budgets, job lifecycle and controlled browser downloads across `src/features/studio/`, `host/studio/`, `host/conversation/conversation-studio-tools.ts`, `host/server/rpc-studio.ts`, `src/shared/model/host-contracts/studio.ts` and `mobile/src/remote/request-policy.ts`. Social publishing and account autonomy remain owned by `feature-social-media`; shared browser sessions and profile storage remain owned by `feature-conversation-tools`.
 
 ## Source starts
 
@@ -13,14 +13,14 @@ Own Studio media generation, Gemini Web research/canvas automation, direct Gemin
 - Host service and RPCs: `host/studio/service.ts`, `host/server/rpc-studio.ts`, and `host/conversation/conversation-studio-tools.ts`.
 - Host engines and storage: `host/studio/` (`catalog/`, `browser/`, `google-ultra/`, `api/`, `compose/`, `store/`) and controlled downloads in `host/browser/browser-downloads.ts`.
 - Desktop UI: `src/features/studio/` (`model/` and `ui/`), mounted in Social via `src/features/social/ui/studio/StudioScreen.tsx`.
-- Mobile parity: `mobile/src/features/tools/studio-status.ts`, `mobile/src/remote/request-policy.ts`, and pure-contract allowlist in `mobile/scripts/check-runtime.mjs`.
+- Mobile access rules: `mobile/src/remote/request-policy.ts` and the pure-contract allowlist in `mobile/scripts/check-runtime.mjs`.
 
 ## Workflow
 
 1. Check `src/shared/model/host-contracts/studio.ts` first when changing settings, capabilities, job fields, or RPC params so Host, Desktop, and Mobile stay aligned.
 2. Trace the change through `host/studio/` (`service.ts`), `host/server/rpc-studio.ts`, and `host/conversation/conversation-studio-tools.ts`, keeping surface drivers deterministic and bounded by explicit timeouts.
 3. Verify browser download policy in `host/browser/browser-downloads.ts` and `host/server/rpc-browser.ts` whenever capture paths, extensions, or persistent sign-in gates change.
-4. Update Desktop (`src/features/studio/`) and Mobile (`mobile/src/features/tools/studio-status.ts`, `mobile/src/remote/request-policy.ts`) together while preserving graceful degradation on older Hosts.
+4. Update Desktop (`src/features/studio/`) and Mobile (`mobile/src/remote/request-policy.ts`) together while preserving graceful degradation on older Hosts.
 5. Update `docs/guides/studio.md` for user-visible behavior changes, then run focused Host, Desktop, Mobile, and skill checks.
 
 ## Preserve
@@ -41,7 +41,7 @@ A listed command is not a passing result.
 
 - Host unit suites: `pnpm exec vp test run --config host/vitest.config.ts host/studio host/browser/browser-downloads.test.ts`
 - Desktop Studio suites: `pnpm exec vp test run src/features/studio`
-- Mobile parity (inside `mobile/`): `pnpm typecheck:fast` and `pnpm exec vitest run --config vitest.config.ts src/remote/request-policy.test.ts src/features/tools/studio-status.test.ts`
+- Mobile parity (inside `mobile/`): `pnpm typecheck:fast` and `pnpm exec vitest run --config vitest.config.ts src/remote/request-policy.test.ts`
 - Skill pointers: `node scripts/checks/check-feature-skills.mjs`
 
 ## References

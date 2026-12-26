@@ -463,6 +463,30 @@ describe("checkpoint begin() git discovery and dirty baseline capture", () => {
     expect(parseGitStatusPorcelainV1(nestedRaw, "pkg/", true)).toEqual(["a.txt", "c.txt"]);
   });
 
+  it("feeds large verified dirty lists to the private index as literal NUL-separated paths", async () => {
+    const f = await createRepo();
+    try {
+      await writeBatch(join(f.cwd, "many"), "new", 201, "new\n");
+      await writeFile(join(f.cwd, "[wild] name.txt"), "literal\n");
+      await writeFile(join(f.cwd, "a.txt"), "edited\n");
+      await rm(join(f.cwd, "b.txt"));
+      const spy = vi.spyOn(hostGitExec, "exec");
+      await f.checkpoints.begin("many", f.cwd, "one");
+      const adds = spy.mock.calls.filter(([, args]) => args.includes("add"));
+      expect(adds).toHaveLength(1);
+      expect(adds[0][1]).toContain("--pathspec-file-nul");
+      expect(adds[0][2].input).toContain("[wild] name.txt\0");
+      const tree = (await f.readManifest("many")).active!.tree;
+      expect(await f.git("show", tree + ":[wild] name.txt")).toBe("literal\n");
+      expect(await f.git("show", tree + ":a.txt")).toBe("edited\n");
+      const names = await f.git("ls-tree", "-r", "-z", "--name-only", tree);
+      expect(names.split("\0").filter(Boolean)).toHaveLength(203);
+      expect(await f.git("diff", "--cached", "--name-only")).toBe("");
+    } finally {
+      f.checkpoints.close();
+    }
+  });
+
   it("uses clean-repo fast path and skips read-tree after git reset while preserving exact trees and fallback safety", async () => {
     const f = await createRepo();
     const headTree = (await f.git("rev-parse", "HEAD^{tree}")).trim();

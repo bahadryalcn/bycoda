@@ -326,7 +326,7 @@ export function assistantIdentity(
     room: name
       ? locale.startsWith("tr") && /[aeıioöuü]/.test(name.toLocaleLowerCase("tr"))
         ? t("{p0} room", { p0: possessiveName(name) })
-        : t("Room · {p0}", { p0: name })
+        : t("Room for {p0}", { p0: name })
       : t("Set up"),
     setupComplete: profile?.setupComplete === true,
     voiceSetupComplete: profile?.voiceSetupComplete === true,

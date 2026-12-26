@@ -18,6 +18,20 @@ it("retains client message identity through strict wire validation and snapshot 
   expect(() => exportHostContractManifest()).not.toThrow();
 });
 
+it("gates clone jobs and requires an operation ID only for background starts", () => {
+  const input = { url: "https://host/repo", parentPath: "/work" };
+  expect(parseHostRpcParams("projects.clone", input)).toEqual(input);
+  expect(() => parseHostRpcParams("projects.clone.start", input)).toThrow();
+  for (const method of ["projects.clone.start", "projects.clone.status", "projects.clone.cancel"]) {
+    const params = { ...(method === "projects.clone.start" ? input : {}), operationId: "sync" };
+    expect(parseHostRpcParams(method, params)).toEqual(params);
+    expect(getHostRpcMethod(method)).toMatchObject({
+      requiredCapability: "projects.clone.jobs.v1",
+      retry: method === "projects.clone.status" ? "safe-query" : "never",
+    });
+  }
+});
+
 it("never replays clone or side questions and gives both their operation deadlines", () => {
   expect(getHostRpcMethod("projects.clone")).toMatchObject({
     retry: "never",

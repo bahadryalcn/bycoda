@@ -575,14 +575,14 @@ it("shows pressed keys without an error and Escape cancels recording", async () 
   )!;
   await act(async () => input.click());
   expect(input.querySelector("[data-shortcut-display]")!.textContent).toBe("Record shortcut");
-  // The Cancel button is the one owner of the "Del disables · Esc cancels" hint while recording.
+  // The Cancel button is the one owner of the "Del disables. Esc cancels." hint while recording.
   const hint = container.querySelector('[aria-label="Cancel"]')!.closest("[data-tooltip-owner]")!;
   await act(async () => {
     hint.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
     await new Promise((resolve) => setTimeout(resolve, 500));
   });
   expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
-    "Del disables · Esc cancels",
+    "Del disables. Esc cancels.",
   );
   await act(async () =>
     document.body.dispatchEvent(

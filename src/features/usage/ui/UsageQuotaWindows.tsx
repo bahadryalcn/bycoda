@@ -85,7 +85,7 @@ export function UsageQuotaWindows({
               </Text>
             </Text>
             <UsageMeter
-              label={`${name} · ${label} · ${direction}`}
+              label={`${name}, ${label}, ${direction}`}
               segments={[{ id: "used", label: t("used"), value: used }]}
               limit={100}
               unit="%"

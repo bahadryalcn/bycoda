@@ -1,12 +1,22 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
-import { cloneRepo, isLocalDirectory, pickFolders } from "../../../platform/tauri/fs";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { isLocalDirectory, pickFolders } from "../../../platform/tauri/fs";
 import { useT } from "../../../shared/i18n";
+import { errorText } from "../../../shared/lib/errors";
 import { Button } from "../../../shared/ui/Button";
+import { Laptop, Server } from "../../../shared/ui/icons";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
+import { Select, type SelectChoice } from "../../../shared/ui/Select";
 import { Text } from "../../../shared/ui/Text";
 import { TextField } from "../../../shared/ui/TextField";
 import { toast } from "../../../shared/ui/ToastRegion";
+import { machineLabel, useRemoteMachines } from "../../connections/public/connections";
+import { isLocalSyncMachine } from "../../connections/public/localSync";
+import {
+  useMachineReasons,
+  type MachineUnavailableReason,
+} from "../../connections/public/machineAvailability";
+import { defaultCloneParent, startProjectClone } from "../../connections/public/projectClones";
 import {
   CLONE_REPOSITORY_EVENT,
   cloneAndOpenRepository,
@@ -36,27 +46,135 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
   const t = useT();
   const formId = useId();
   const [url, setUrl] = useState("");
+  const [targetId, setTargetId] = useState("");
   const [parent, setParent] = useState("");
-  const [cloning, setCloning] = useState(false);
+  const [loadingParent, setLoadingParent] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<CloneError | null>(null);
+  const parentEditedRef = useRef(false);
+
+  const { machines } = useRemoteMachines();
+  const remoteMachines = machines.filter((machine) => !isLocalSyncMachine(machine));
+  const reasons = useMachineReasons(remoteMachines.map((machine) => machine.environmentId));
+
+  const unavailableText = (reason: MachineUnavailableReason, name: string) => {
+    switch (reason) {
+      case "not-added":
+        return t("This computer is no longer available in Connections.");
+      case "pairing-refused":
+        return t("The machine no longer accepts this computer. Pair them again in Connections.");
+      case "needs-sign-in":
+        return t("The machine needs you to sign in again. Open Connections to reconnect.");
+      case "turned-off":
+        return t("The machine is turned off on this computer. Turn it on in Connections.");
+      case "offline":
+        return t("{p0} is offline.", { p0: name });
+    }
+  };
+
+  const remoteEntries = remoteMachines.map((machine, index) => {
+    const label = machineLabel(remoteMachines, machine);
+    const reason = reasons[index] || "";
+    return { machine, label, reason };
+  });
+  const availableEntries = remoteEntries.filter((entry) => !entry.reason);
+  const unavailableEntries = remoteEntries.filter((entry) => entry.reason);
+  const computerOptions: SelectChoice[] = [
+    {
+      value: "",
+      label: t("This computer"),
+      icon: <Laptop className="icon-sm shrink-0" strokeWidth={1.5} aria-hidden="true" />,
+    },
+    ...availableEntries.map((entry) => ({
+      value: entry.machine.id,
+      label: entry.label,
+      icon: <Server className="icon-sm shrink-0" strokeWidth={1.5} aria-hidden="true" />,
+    })),
+    ...unavailableEntries.map((entry) => ({
+      value: entry.machine.id,
+      label: entry.label,
+      icon: <Server className="icon-sm shrink-0" strokeWidth={1.5} aria-hidden="true" />,
+      disabled: true,
+      disabledReason: unavailableText(entry.reason as MachineUnavailableReason, entry.label),
+    })),
+  ];
+
+  const selectedEntry = targetId
+    ? remoteEntries.find((entry) => entry.machine.id === targetId)
+    : undefined;
+  const selectedMachineId = selectedEntry?.machine.id;
+  const selectedEnvironmentId = selectedEntry?.machine.environmentId;
+  const isLocal = !targetId;
+  const selectedUnavailable = targetId
+    ? selectedEntry
+      ? selectedEntry.reason
+        ? unavailableText(selectedEntry.reason as MachineUnavailableReason, selectedEntry.label)
+        : undefined
+      : t("This computer is no longer available in Connections.")
+    : undefined;
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- loads the chosen computer's default home folder whenever the target computer changes.
+  useEffect(() => {
+    let active = true;
+    const targetMachine =
+      selectedMachineId && selectedEnvironmentId
+        ? { id: selectedMachineId, environmentId: selectedEnvironmentId }
+        : undefined;
+    if (targetId && !targetMachine) {
+      setLoadingParent(false);
+      return;
+    }
+    setLoadingParent(true);
+    defaultCloneParent(targetMachine)
+      .then((home) => {
+        if (active && !parentEditedRef.current && home) setParent(home);
+      })
+      .catch((reason: unknown) => {
+        if (active && targetMachine) {
+          setError({
+            text: t("Could not read your home folder. Retry or choose a folder."),
+            details: errorText(reason),
+          });
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingParent(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [targetId, selectedMachineId, selectedEnvironmentId, t]);
 
   const destination = repositoryDestination(url, parent);
-  const busyReason = cloning ? t("Wait for the current action to finish.") : undefined;
-  const submitDisabledReason = cloning
+  const busyReason = submitting ? t("Wait for the current action to finish.") : undefined;
+  const submitDisabledReason = submitting
     ? busyReason
-    : !isCloneableGitUrl(url)
-      ? t("Enter an https, ssh, or git repository URL.")
-      : !parent.trim()
-        ? t("Choose a destination folder.")
-        : undefined;
+    : selectedUnavailable
+      ? selectedUnavailable
+      : !isCloneableGitUrl(url)
+        ? t("Enter an https, ssh, or git repository URL.")
+        : !parent.trim()
+          ? t("Choose a destination folder.")
+          : undefined;
   const canSubmit = !submitDisabledReason;
 
+  const handleComputerChange = (next: string) => {
+    if (next === targetId) return;
+    parentEditedRef.current = false;
+    setTargetId(next);
+    setParent("");
+    setError(null);
+  };
+
   const handleBrowse = () => {
-    if (cloning) return;
+    if (submitting || !isLocal) return;
     setError(null);
     void pickFolders(t("Choose where to clone"), false)
       .then((picked) => {
-        if (picked[0]) setParent(picked[0]);
+        if (picked[0]) {
+          parentEditedRef.current = true;
+          setParent(picked[0]);
+        }
       })
       .catch(() => {
         setError({ text: t("Could not open the folder picker.") });
@@ -65,18 +183,30 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (cloning) return;
+    if (submitting || selectedUnavailable) return;
     setError(null);
-    setCloning(true);
+    setSubmitting(true);
+    const target = selectedEntry
+      ? {
+          machineId: selectedEntry.machine.id,
+          environmentId: selectedEntry.machine.environmentId,
+          label: selectedEntry.label,
+        }
+      : { label: t("This computer") };
     void cloneAndOpenRepository({
       url,
       parent,
-      clone: cloneRepo,
+      target,
+      startClone: startProjectClone,
       isDirectory: isLocalDirectory,
       open: (path) =>
         window.dispatchEvent(new CustomEvent(OPEN_PROJECT_PATH_EVENT, { detail: { path } })),
     })
       .then((result) => {
+        if (result.status === "started") {
+          onClose();
+          return;
+        }
         if (result.status === "opened") {
           toast.show({
             tone: "success",
@@ -85,7 +215,7 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
           onClose();
           return;
         }
-        setCloning(false);
+        setSubmitting(false);
         if (result.reason === "invalid-url") {
           setError({ text: t("Enter an https, ssh, or git repository URL.") });
         } else if (result.reason === "missing-parent") {
@@ -96,8 +226,6 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
               p0: result.destination ?? "",
             }),
           });
-        } else if (result.reason === "git-missing") {
-          setError({ text: t("Git is not installed. Install Git and try again.") });
         } else {
           setError({
             text: t("Could not clone repository. Check the URL and access permissions."),
@@ -106,7 +234,7 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
         }
       })
       .catch(() => {
-        setCloning(false);
+        setSubmitting(false);
         setError({
           text: t("Could not clone repository. Check the URL and access permissions."),
         });
@@ -117,14 +245,14 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
     <Modal
       title={t("Clone Git repository")}
       size="md"
-      onClose={cloning ? () => {} : onClose}
+      onClose={submitting ? () => {} : onClose}
       footer={
         <ModalActions>
           <Button
             variant="ghost"
             type="button"
             onClick={onClose}
-            disabled={cloning}
+            disabled={submitting}
             disabledReason={busyReason}
           >
             {t("Cancel")}
@@ -133,7 +261,7 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
             variant="primary"
             type="submit"
             form={formId}
-            loading={cloning}
+            loading={submitting}
             loadingLabel={t("Cloning…")}
             disabled={!canSubmit}
             disabledReason={submitDisabledReason}
@@ -144,6 +272,14 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
       }
     >
       <form id={formId} onSubmit={handleSubmit} className="flex flex-col gap-3">
+        <Select
+          label={t("Computer")}
+          value={targetId}
+          options={computerOptions}
+          onValueChange={handleComputerChange}
+          controlWidth="fill"
+          disabled={submitting}
+        />
         <TextField
           label={t("Repository URL")}
           placeholder="https://github.com/org/repo.git"
@@ -153,30 +289,33 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
             if (error) setError(null);
           }}
           autoFocus
-          disabled={cloning}
+          disabled={submitting}
         />
         <div className="flex items-end gap-2">
           <div className="min-w-0 flex-1">
             <TextField
               label={t("Destination folder")}
-              placeholder={t("Choose a parent folder")}
+              placeholder={loadingParent ? t("Loading…") : t("Choose a parent folder")}
               value={parent}
               onChange={(event) => {
+                parentEditedRef.current = true;
                 setParent(event.target.value);
                 if (error) setError(null);
               }}
-              disabled={cloning}
+              disabled={submitting}
             />
           </div>
-          <Button
-            variant="secondary"
-            type="button"
-            onClick={handleBrowse}
-            disabled={cloning}
-            disabledReason={busyReason}
-          >
-            {t("Choose folder…")}
-          </Button>
+          {isLocal ? (
+            <Button
+              variant="secondary"
+              type="button"
+              onClick={handleBrowse}
+              disabled={submitting}
+              disabledReason={busyReason}
+            >
+              {t("Choose folder…")}
+            </Button>
+          ) : null}
         </div>
         {destination ? (
           <Text size="caption" tone="secondary" truncate>

@@ -115,8 +115,8 @@ const SIGNATURE_TOKEN_CACHE_LIMIT = 128;
 const SLOW_CHECKPOINT_READ_MS = 500;
 const SLOW_CHECKPOINT_WRITE_MS = 2_000;
 const SLOW_CHECKPOINT_QUEUE_MS = 200;
-const TARGETED_ADD_MAX_PATHS = 200;
-const TARGETED_ADD_MAX_CHARS = 6_000;
+const ADD_ARGV_MAX_PATHS = 200;
+const ADD_ARGV_MAX_CHARS = 6_000;
 const RETIRE_PATHSPEC_MAX_PATHS = 100;
 const RETIRE_PATHSPEC_MAX_CHARS = 6_000;
 const RETIRE_SCOPED_MAX_BATCHES = 2;
@@ -1788,12 +1788,26 @@ export class HostCheckpoints {
           !status!.hasStagedChanges &&
           !status!.hasTrailingSlashEntry &&
           status!.paths.length > 0 &&
-          status!.paths.length <= TARGETED_ADD_MAX_PATHS &&
-          status!.paths.reduce((sum, p) => sum + p.length + 1, 0) <= TARGETED_ADD_MAX_CHARS;
+          status!.paths.length <= MAX_FILES;
         let added = false;
         if (canTargetAdd) {
           try {
-            await git(cwd, ["add", "-A", "--", ...status!.paths], index, undefined, false);
+            const paths = status!.paths;
+            if (
+              paths.length <= ADD_ARGV_MAX_PATHS &&
+              paths.reduce((sum, p) => sum + p.length + 1, 0) <= ADD_ARGV_MAX_CHARS
+            ) {
+              await git(cwd, ["add", "-A", "--", ...paths], index);
+            } else {
+              // Keep the verified status scope without another full directory walk
+              // when literal paths would exceed the command-line budget.
+              await git(
+                cwd,
+                ["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"],
+                index,
+                paths.join("\0") + "\0",
+              );
+            }
             added = true;
           } catch {
             // Fall back to full scan if a reported untracked path vanished or changed before add.

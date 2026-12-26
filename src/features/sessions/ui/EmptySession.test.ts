@@ -99,7 +99,7 @@ describe("empty session heading", () => {
       }),
     );
 
-    expect(markup).toContain("Office Mac · /Users/user/projects/demo");
+    expect(markup).toContain("Office Mac, /Users/user/projects/demo");
     expect(markup).not.toContain("remote://host-id");
   });
 
@@ -111,7 +111,7 @@ describe("empty session heading", () => {
       }),
     );
 
-    expect(markup).toContain("Remote computer · C:/projects/demo");
+    expect(markup).toContain("Remote computer, C:/projects/demo");
     expect(markup).not.toContain("remote://host-id");
   });
 

@@ -28,6 +28,7 @@ import {
   isDelegatedChildOf,
 } from "../model/delegatedAgents";
 import { requestAddToChat } from "../model/quoteDraft";
+import { modelMaker } from "../model/modelDisplayName";
 import {
   useAdvisorModelName,
   useDelegatedDockAgents,
@@ -78,6 +79,17 @@ type SubagentTabViewProps = {
 
 /** Live tab-strip icon for a subagent tab: pulsing working dots while running, else harness/bot icon. */
 export function SubagentTabIcon({ subagent }: { subagent: SubagentTabTarget }) {
+  const maker = useSessionsSelector((sessions) => {
+    if (subagent.childSessionId) {
+      const child = sessions.find((entry) => entry.id === subagent.childSessionId);
+      return modelMaker(child?.runningModelTarget?.model || child?.model);
+    }
+    const parent = sessions.find((entry) => entry.id === subagent.parentSessionId);
+    return modelMaker(
+      parent?.blocks.find((entry) => entry.id === subagent.blockId)?.agentRun?.model,
+    );
+  });
+  const logo = maker ?? subagent.harness;
   const status = useSessionsSelector((sessions) => {
     if (subagent.childSessionId) {
       const child = sessions.find((entry) => entry.id === subagent.childSessionId);
@@ -92,7 +104,7 @@ export function SubagentTabIcon({ subagent }: { subagent: SubagentTabTarget }) {
       : ("done" as const);
   });
   if (status === "running") return <WorkingIndicator size="xs" />;
-  if (subagent.harness) return <HarnessIcon harness={subagent.harness} />;
+  if (logo) return <HarnessIcon harness={logo} />;
   return <Bot className="icon-md shrink-0" aria-hidden />;
 }
 

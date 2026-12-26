@@ -135,6 +135,7 @@ import { TerminalSpinner } from "../../features/sessions/ui/TerminalSpinner";
 import { ProjectLogoIcon } from "../../features/projects/ui/ProjectLogoIcon";
 import { ProjectMascot } from "../../features/projects/ui/ProjectMascot";
 import { SidebarToolRow, useSidebarTools } from "./SidebarTools";
+import { ProjectCloneRail } from "../../features/connections/ui/ProjectCloneRow";
 import {
   dismissRemoteProjects,
   type RemoteOnlyProject,
@@ -1107,6 +1108,7 @@ export function ProjectRail({
   const renderedSectionIds = rail.order.filter((id) => sectionNodes[id] != null);
   const liveStatus = showLiveAgents ? (
     <>
+      <ProjectCloneRail />
       {/* The status block is inset 7px (bycoda.css), the same column as the tools above. */}
       <div className="shrink-0 @max-[140px]/rail:hidden">
         <LiveAgentsPreview

@@ -67,10 +67,7 @@ export function TodaySessionsCard({
       {sessions.length > 0 ? (
         <ul className={styles.sessionList}>
           {sessions.map(({ job, sessionId }) => {
-            const project = assistantJobProjectIds(job)
-              .map(projectName)
-              .filter(Boolean)
-              .join(" · ");
+            const project = assistantJobProjectIds(job).map(projectName).filter(Boolean).join(", ");
             const isWorking = job.status === "running" || job.status === "planning";
             return (
               <li key={sessionId} className={styles.sessionRow}>

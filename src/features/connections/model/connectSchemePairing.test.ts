@@ -5,7 +5,8 @@ import {
   encodeConnectScheme,
   type ConnectSchemePayload,
 } from "./connectScheme";
-import { createLocalConnectScheme, redeemConnectScheme } from "./connectSchemePairing";
+import { createShareLink, redeemConnectScheme } from "./connectSchemePairing";
+import type { InternetProvider } from "./hostInternetAddress";
 import type { RemoteMachine } from "./protocol";
 
 const { invoke, remoteRequest, refreshRemoteMachines, notifyRemoteRecovered } = vi.hoisted(() => ({
@@ -72,8 +73,11 @@ function hostAnswers(answers: Record<string, unknown>) {
   });
 }
 
+const share = (...internet: InternetProvider[]) => createShareLink(local, internet);
+
 beforeEach(() => {
   vi.clearAllMocks();
+
   hostAnswers({});
   invoke.mockResolvedValue(local);
 });
@@ -81,8 +85,12 @@ beforeEach(() => {
 describe("computer connect links", () => {
   it("creates a LAN and Tailscale connect link with caPin without any public tunnel", async () => {
     hostAnswers({ "desktop.access.status": direct, "tunnels.status": overview([]) });
-    const result = await createLocalConnectScheme(local);
-    expect(result.pairingId).toBe("pairing");
+    const result = await share();
+    expect(result.endsAt).toBe(Date.parse(expiresAt));
+    await result.cancel();
+    expect(remoteRequest).toHaveBeenLastCalledWith("local", "mobile.pairing.cancel", {
+      pairingId: "pairing",
+    });
     // The Host's own name: the saved entry only says "This computer".
     expect(decodeConnectScheme(result.url)).toEqual({
       ok: true,
@@ -116,11 +124,11 @@ describe("computer connect links", () => {
       { ...ready, id: "ngrok", provider: "ngrok", publicUrl: "https://studio.ngrok.app" },
     ]);
     hostAnswers({ "tunnels.status": list });
-    const result = await createLocalConnectScheme(local);
+    const result = await share();
     expect(remoteRequest).toHaveBeenCalledWith(
       "local",
       "mobile.pairing.create",
-      { kind: "desktop", name: "Studio" },
+      { kind: "desktop", name: "Studio", readAllFiles: false, share: true },
       false,
       true,
       "studio",
@@ -142,6 +150,177 @@ describe("computer connect links", () => {
     });
   });
 
+  it("opens a lasting Tailscale address, and closes it only with a link nobody used", async () => {
+    vi.useFakeTimers();
+    try {
+      const url = "https://studio.tail.ts.net";
+      const funnel: ExternalTunnel = { ...ready, provider: "tailscale", publicUrl: url };
+      let tunnels: ExternalTunnel[] = [];
+      let used = false;
+      const calls: { method: string; params: unknown }[] = [];
+      remoteRequest.mockImplementation(async (_id: string, method: string, params: any) => {
+        calls.push({ method, params });
+        switch (method) {
+          case "desktop.access.status":
+            return direct;
+          case "tunnels.status":
+            return overview(tunnels);
+          case "tunnels.start":
+            if (!params.automatic) tunnels = [funnel];
+            return funnel;
+          case "tunnels.stop":
+            tunnels = [];
+            return { ...funnel, state: "stopped" };
+          case "environment.describe":
+            return { name: "Studio" };
+          case "mobile.pairing.status":
+            return { state: used ? "paired" : "pending" };
+          case "mobile.pairing.create":
+            return { pairingId: "pairing", environmentId: "studio", ticket, expiresAt };
+          default:
+            return {};
+        }
+      });
+      const make = async () => {
+        const link = share("tailscale");
+        await vi.advanceTimersByTimeAsync(2_000);
+        return link;
+      };
+      const params = (method: string) =>
+        calls.filter((entry) => entry.method === method).map((entry) => entry.params);
+      const first = await make();
+      const decoded = decodeConnectScheme(first.url);
+      expect(decoded.ok && decoded.payload.routes.map((route) => route.url)).toContain(url);
+      const input = { provider: "tailscale", target: "host" };
+      expect(params("tunnels.start")).toEqual([input, { ...input, automatic: true }]);
+      await first.cancel();
+      expect(params("tunnels.stop")).toEqual([{ id: overview([funnel]).tunnels[0]!.id }]);
+
+      // The computer that used the link needs the address; one that was open already is not ours.
+      const second = await make();
+      used = true;
+      await second.cancel();
+      used = false;
+      await (await make()).cancel();
+      expect(params("tunnels.stop")).toHaveLength(1);
+
+      // Tailscale asks its owner once, on its own page.
+      tunnels = [];
+      const approvalUrl = "https://login.tailscale.com/f/funnel?node=n1";
+      const refused = { ...funnel, state: "error" as const, publicUrl: undefined };
+      const answer = remoteRequest.getMockImplementation()!;
+      let issue: Partial<ExternalTunnel> = { issue: "approval-required", approvalUrl };
+      remoteRequest.mockImplementation(async (...args: any[]) => {
+        if (args[1] === "tunnels.start") return (tunnels = [{ ...refused, ...issue }])[0];
+        return answer(...args);
+      });
+      const asked = expect(share("tailscale")).rejects.toMatchObject({ approvalUrl });
+      await vi.advanceTimersByTimeAsync(2_000);
+      await asked;
+      issue = { issue: "connection-failed" };
+      const failed = expect(share("tailscale")).rejects.toThrow("Tailscale could not open");
+      await vi.advanceTimersByTimeAsync(2_000);
+      await failed;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("puts every chosen address in one link, and leaves none open when one fails", async () => {
+    vi.useFakeTimers();
+    try {
+      const url = "https://studio.tail.ts.net";
+      const open: Record<string, ExternalTunnel> = {
+        tailscale: { ...ready, provider: "tailscale", publicUrl: url },
+        cloudflare: ready,
+      };
+      let tunnels: ExternalTunnel[] = [];
+      const stopped: unknown[] = [];
+      remoteRequest.mockImplementation(async (_id: string, method: string, params: any) => {
+        if (method === "desktop.access.status") return direct;
+        if (method === "tunnels.status") return overview(tunnels);
+        if (method === "tunnels.start") {
+          if (!params.automatic) tunnels = [...tunnels, open[params.provider]!];
+          return open[params.provider];
+        }
+        if (method === "tunnels.stop") return stopped.push(params.id);
+        if (method === "mobile.pairing.status") return { state: "pending" };
+        if (method === "mobile.pairing.create")
+          return { pairingId: "pairing", environmentId: "studio", ticket, expiresAt };
+        return { name: "Studio" };
+      });
+      const both = share("tailscale", "cloudflare");
+      await vi.advanceTimersByTimeAsync(2_000);
+      const link = await both;
+      const decoded = decodeConnectScheme(link.url);
+      expect(decoded.ok && decoded.payload.routes.map((route) => route.url)).toEqual([
+        direct.lan.endpoint,
+        direct.tailscale.endpoint,
+        url,
+        ready.publicUrl,
+      ]);
+      await link.cancel();
+      expect(stopped).toHaveLength(2);
+
+      tunnels = [];
+      open.cloudflare = { ...ready, state: "error", publicUrl: undefined, issue: "process-error" };
+      const failed = expect(share("tailscale", "cloudflare")).rejects.toThrow(
+        "could not get an internet address",
+      );
+      await vi.advanceTimersByTimeAsync(2_000);
+      await failed;
+      expect(stopped).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits for a Cloudflare address that is still starting", async () => {
+    vi.useFakeTimers();
+    try {
+      let tunnels: ExternalTunnel[] = [];
+      const answers: Record<string, () => unknown> = {
+        "desktop.access.status": () => direct,
+        "tunnels.status": () => overview(tunnels),
+        "tunnels.start": () => {
+          if (tunnels.length) return tunnels[0];
+          tunnels = [{ ...ready, state: "starting", publicUrl: undefined }];
+          setTimeout(() => (tunnels = [ready]), 3_000);
+          return tunnels[0];
+        },
+        "environment.describe": () => ({ name: "Studio" }),
+        "mobile.pairing.create": () => ({
+          pairingId: "pairing",
+          environmentId: "studio",
+          ticket,
+          expiresAt,
+        }),
+      };
+      remoteRequest.mockImplementation(async (_id: string, method: string) => answers[method]!());
+      const link = share("cloudflare");
+      await vi.advanceTimersByTimeAsync(5_000);
+      const decoded = decodeConnectScheme((await link).url);
+      expect(decoded.ok && decoded.payload.routes.map((route) => route.kind)).toEqual([
+        "lan",
+        "tailscale",
+        "tunnel",
+      ]);
+
+      tunnels = [];
+      answers["tunnels.start"] = () => {
+        tunnels = [{ ...ready, state: "error", publicUrl: undefined, issue: "connection-failed" }];
+        return tunnels[0];
+      };
+      const failed = expect(share("cloudflare")).rejects.toThrow(
+        "could not get an internet address",
+      );
+      await vi.advanceTimersByTimeAsync(5_000);
+      await failed;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("requires a direct route or public share before creating a ticket", async () => {
     for (const tunnels of [
       { ...overview([ready]), environmentId: "other" },
@@ -151,9 +330,7 @@ describe("computer connect links", () => {
         "desktop.access.status": { enabled: false, state: "disabled" },
         "tunnels.status": tunnels,
       });
-      await expect(createLocalConnectScheme(local)).rejects.toThrow(
-        "turn on Allow my computers to connect",
-      );
+      await expect(share()).rejects.toThrow("turn on Allow my computers to connect");
     }
     expect(remoteRequest).not.toHaveBeenCalledWith(
       "local",

@@ -63,7 +63,7 @@ it("ticks the captured age inside the label without re-rendering its parent", as
   expect(container.querySelector(".device-panel-frame-state")).toBeNull();
   await act(async () => vi.advanceTimersByTimeAsync(1000));
   const state = container.querySelector(".device-panel-frame-state")!;
-  expect(state.textContent).toContain("Last frame · Refreshing");
+  expect(state.textContent).toContain("Last frame, Refreshing");
   await act(async () => vi.advanceTimersByTimeAsync(5000));
   expect(await hint()).toContain("15 sec");
   expect(parentRenders).toBe(rendersAfterMount);
@@ -77,7 +77,7 @@ it("reports a retained picture only once a reconnect takes longer than a moment"
   expect(container.querySelector(".device-panel-frame-state")).toBeNull();
   await act(async () => vi.advanceTimersByTimeAsync(1000));
   expect(container.querySelector(".device-panel-frame-state")?.textContent).toContain(
-    "Last frame · Not live",
+    "Last frame, Not live",
   );
 });
 
@@ -124,7 +124,7 @@ it("stops the timer while the document is hidden and refreshes when it returns",
   expect(container.querySelector(".device-panel-frame-state")).toBeNull();
   await act(async () => setHidden(false));
   expect(container.querySelector(".device-panel-frame-state")?.textContent).toContain(
-    "Last frame · Refreshing",
+    "Last frame, Refreshing",
   );
 });
 

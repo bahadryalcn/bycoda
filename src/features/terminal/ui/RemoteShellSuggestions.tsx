@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { PickerList, usePickerList } from "../../../shared/ui/picker";
 import { Code } from "../../../shared/ui/Code";
 import { Text } from "../../../shared/ui/Text";
@@ -202,13 +203,19 @@ export function RemoteShellSuggestions({
       >
         {snapshot && selectionMode ? (
           <Text as="p" size="caption" tone="muted" className={styles.hint}>
-            {snapshot.user}@{snapshot.host} ·{" "}
-            {snapshot.shell === "zsh"
-              ? "Zsh"
-              : snapshot.shell === "powershell"
-                ? "PowerShell"
-                : "Bash"}{" "}
-            · {t("Prefix")}: <Code>{snapshot.prefix || "∅"}</Code>
+            <MetaLine
+              items={[
+                `${snapshot.user}@${snapshot.host}`,
+                snapshot.shell === "zsh"
+                  ? "Zsh"
+                  : snapshot.shell === "powershell"
+                    ? "PowerShell"
+                    : "Bash",
+                <span key="prefix">
+                  {t("Prefix")}: <Code>{snapshot.prefix || "∅"}</Code>
+                </span>,
+              ]}
+            />
           </Text>
         ) : null}
         {/* Passive previews stay a fixed list; status text would resize them per pause. */}
@@ -242,7 +249,7 @@ export function RemoteShellSuggestions({
         {selectionMode ? (
           <Text as="p" size="caption" tone="muted" className={styles.hint}>
             {t(
-              "↑/↓ select · Tab/Enter insert only · Esc returns to the shell. Press Enter in the terminal to run.",
+              "↑/↓ select. Tab/Enter insert only. Esc returns to the shell. Press Enter in the terminal to run.",
             )}
           </Text>
         ) : null}

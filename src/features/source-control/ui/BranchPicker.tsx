@@ -371,7 +371,7 @@ export function BranchPicker({
       ? t("This machine is unreachable")
       : missingGit
         ? t("No git repository")
-        : `${label} · ${t("Switch branch in this worktree…")}`;
+        : `${label}, ${t("Switch branch in this worktree…")}`;
   const interactive = enabled && !checkoutBusy && !awaitingBranch && !missingGit && !stale;
 
   return (

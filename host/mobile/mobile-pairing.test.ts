@@ -119,6 +119,25 @@ it.each(["desktop", "phone", "invalid", undefined])(
   },
 );
 
+it("keeps a shared link for an hour, for one use, beside other pairings", async () => {
+  const { manager, owner, redeem, advance } = setup();
+  const replaced = await manager.create(owner, { kind: "desktop", share: true });
+  const shared = await manager.create(owner, { kind: "desktop", share: true });
+  await expect(manager.redeem(redeem(replaced))).rejects.toThrow("invalid or expired");
+  const short = await manager.create(owner, { kind: "desktop" });
+  // Only a computer's link can be shared; a phone code keeps its two minutes.
+  const phone = await manager.create(owner, { kind: "phone", share: true });
+  advance(MOBILE_PAIRING_TTL_MS);
+  await expect(manager.redeem(redeem(short))).rejects.toThrow("invalid or expired");
+  await expect(manager.redeem(redeem(phone))).rejects.toThrow("invalid or expired");
+  advance(50 * 60_000);
+  await manager.redeem(redeem(shared));
+  await expect(manager.redeem(redeem(shared))).rejects.toThrow("invalid or expired");
+  const late = await manager.create(owner, { kind: "desktop", share: true });
+  advance(60 * 60_000);
+  await expect(manager.redeem(redeem(late))).rejects.toThrow("invalid or expired");
+});
+
 it("retires the earlier credential only for a client that proves it holds the earlier key", async () => {
   const owner = secret();
   // The store only records the key to retire; nothing is revoked at redemption.

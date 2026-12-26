@@ -7,10 +7,11 @@ import type { SshAddPlan } from "../../model/machineCandidates";
 import type { RemoteMachine } from "../../model/protocol";
 import { AddComputerTab } from "./AddComputerTab";
 import { AddPhoneTab } from "./AddPhoneTab";
+import { ShareComputerTab } from "./ShareComputerTab";
 import type { AddDeviceDraft } from "./useAddDeviceDraft";
 import "./connect-modal.css";
 
-export type UnifiedConnectTab = "computer" | "phone";
+export type UnifiedConnectTab = "computer" | "phone" | "share";
 
 export type UnifiedConnectModalProps = {
   machines: RemoteMachine[];
@@ -28,7 +29,7 @@ export type UnifiedConnectModalProps = {
   onPhonePaired?: () => void;
 };
 
-/** Add device: the one place to add a computer or a phone. */
+/** Add device: the one place to add a computer or a phone, or to add this computer elsewhere. */
 export function UnifiedConnectModal({
   machines,
   draft,
@@ -59,6 +60,7 @@ export function UnifiedConnectModal({
         <TabList label={t("What to connect")}>
           <Tab value="computer">{t("Computer")}</Tab>
           <Tab value="phone">{t("Phone")}</Tab>
+          <Tab value="share">{t("Share this computer")}</Tab>
         </TabList>
         <TabPanel value="computer" tabIndex={-1}>
           <div className="connect-modal pt-4 pb-2">
@@ -81,6 +83,11 @@ export function UnifiedConnectModal({
               onClose={onClose}
               onPaired={onPhonePaired}
             />
+          </div>
+        </TabPanel>
+        <TabPanel value="share" tabIndex={-1}>
+          <div className="connect-modal pt-4 pb-2">
+            <ShareComputerTab machine={machines.find(isLocalSyncMachine)} />
           </div>
         </TabPanel>
       </Tabs>

@@ -262,7 +262,7 @@ it("requires publication support for publish reviews and never retries an uncert
       },
       { cwd: "/repo" },
     ),
-  ).rejects.toThrow("Update bycoda Host");
+  ).rejects.toThrow("Update bycoda");
   expect(remoteRequest).not.toHaveBeenCalled();
   vi.mocked(remoteRequest).mockRejectedValue(new Error("connection lost"));
   await expect(

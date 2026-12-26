@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { useRef, useState } from "react";
@@ -246,11 +247,7 @@ export function ComposerCitations({
                 {editingCitation.file.path}
               </Text>
             ) : editingCitation.tool ? (
-              <Text size="caption" tone="secondary" wrap="anywhere">
-                {[editingCitation.tool.label, editingCitation.tool.detail]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </Text>
+              <MetaLine items={[editingCitation.tool.label, editingCitation.tool.detail]} />
             ) : null}
             <blockquote className={styles.quote}>
               <Text size="caption" leading="relaxed">

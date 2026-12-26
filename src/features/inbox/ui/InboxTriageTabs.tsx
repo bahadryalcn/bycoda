@@ -21,14 +21,14 @@ export function InboxTriageTabs({
       scroll="auto"
       className="mx-2"
       items={[
-        { value: "all", label: t("All"), count: groups.all.length },
+        { value: "all", label: t("All") },
         {
           value: "unread",
           label: t("Unread"),
-          count: unreadReady ? groups.unread.length : undefined,
+          count: unreadReady ? groups.unread.length || undefined : undefined,
         },
-        { value: "assigned", label: t("Assigned"), count: groups.assigned.length },
-        { value: "open", label: t("Open"), count: groups.open.length },
+        { value: "assigned", label: t("Assigned"), count: groups.assigned.length || undefined },
+        { value: "open", label: t("Open"), count: groups.open.length || undefined },
       ]}
     />
   );

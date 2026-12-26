@@ -33,7 +33,7 @@ import {
 /** Label of the "follow the scope above" choice, naming the value it inherits. */
 export function inheritedChoiceLabel(inherited: string | undefined, valid: boolean): string {
   return inherited
-    ? `${t("Bycoda defaults")} (${inherited}${valid ? "" : ` · ${t("Unavailable")}`})`
+    ? `${t("Bycoda defaults")} (${inherited}${valid ? "" : `, ${t("Unavailable")}`})`
     : t("Automatic");
 }
 

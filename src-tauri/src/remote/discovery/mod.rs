@@ -265,6 +265,16 @@ fn parse_tailscale(text: &str) -> Vec<MachineCandidate> {
     };
     let owner = value.pointer("/Self/UserID").and_then(Value::as_i64);
     let self_id = value.pointer("/Self/ID").and_then(Value::as_str);
+    let self_facts = |peer: &Value| {
+        let text = |key: &str| {
+            peer.get(key)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned()
+        };
+        (text("HostName").to_lowercase(), text("OS").to_lowercase())
+    };
+    let own = value.get("Self").map(self_facts);
     let Some(peers) = value.get("Peer").and_then(Value::as_object) else {
         return vec![];
     };
@@ -273,6 +283,16 @@ fn parse_tailscale(text: &str) -> Vec<MachineCandidate> {
         .filter_map(|p| {
             let id = p.get("ID")?.as_str()?;
             if Some(id) == self_id {
+                return None;
+            }
+            // Switching the Tailscale account leaves this computer in the tailnet a second time
+            // under its earlier identity. An offline peer cannot be added anyway, and a real
+            // namesake is listed once it is on.
+            if p.get("Online").and_then(Value::as_bool) == Some(false)
+                && own
+                    .as_ref()
+                    .is_some_and(|own| !own.0.is_empty() && *own == self_facts(p))
+            {
                 return None;
             }
             let name = p
@@ -1172,6 +1192,18 @@ mod tests {
         // A machine saved under the short name marks its peer, which has no such route.
         assert!(find("n").already_added);
         assert_eq!(find("n").routes.len(), 2);
+    }
+    #[test]
+    fn this_computers_earlier_tailscale_identity_is_not_another_computer() {
+        let peers = parse_tailscale(
+            r#"{"Self":{"ID":"s","HostName":"desk","OS":"windows","UserID":1},"Peer":{
+            "old":{"ID":"old","HostName":"Desk","OS":"windows","UserID":2,"Online":false,"TailscaleIPs":["100.64.0.1"]},
+            "mac":{"ID":"mac","HostName":"desk","OS":"macOS","UserID":2,"Online":false,"TailscaleIPs":["100.64.0.2"]},
+            "twin":{"ID":"twin","HostName":"desk","OS":"windows","UserID":2,"Online":true,"TailscaleIPs":["100.64.0.3"]}}}"#,
+        );
+        let mut keys: Vec<_> = peers.iter().map(|peer| peer.key.as_str()).collect();
+        keys.sort_unstable();
+        assert_eq!(keys, ["mac", "twin"]);
     }
     #[test]
     fn a_tailscale_display_name_is_never_an_ssh_route() {

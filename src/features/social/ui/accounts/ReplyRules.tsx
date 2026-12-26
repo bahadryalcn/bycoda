@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../../shared/ui/MetaLine";
 import { Button } from "../../../../shared/ui/Button";
 import { InlineError } from "../../../../shared/ui/InlineError";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
@@ -154,9 +155,7 @@ export function ReplyRules({ client, account, projects, disabled }: ReplyRulesPr
             disabled={disabled || is(`rule:${rule.id}`)}
             onCheckedChange={(enabled) => setEnabled(rule, enabled)}
           />
-          <Text as="span" tone="muted" leading="snug" className="social-muted">
-            {triggerText(rule.trigger)} · {modeText(rule.mode)}
-          </Text>
+          <MetaLine items={[triggerText(rule.trigger), modeText(rule.mode)]} />
           {rule.pausedReason && !rule.enabled ? (
             <Text as="span" tone="muted" leading="snug" className="social-muted">
               {t("Paused")}

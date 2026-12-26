@@ -122,7 +122,7 @@ it("lists each computer's devices and offers revoke only for the others", async 
   expect(container.textContent).toContain("Pixel 9");
   expect(container.textContent).toContain("Active");
   expect(buttons().filter((entry) => entry.textContent?.trim() === "Revoke")).toHaveLength(1);
-  expect(container.textContent).toContain("Update the host on Home Mac to see its devices.");
+  expect(container.textContent).toContain("Update bycoda on Home Mac to see its devices.");
 });
 
 it("omits built-in desktop credentials and keeps access between computers visible", async () => {

@@ -12,7 +12,7 @@ import {
 } from "../../notes/public/NoteMarkdownEditor";
 import { Button } from "../../../shared/ui/Button";
 import { ButtonGroup } from "../../../shared/ui/ButtonGroup";
-import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
+import { Surface } from "../../../shared/ui/Surface";
 import { errorText } from "../../../shared/lib/errors";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { InboxCommentPreview } from "./InboxCommentPreview";
@@ -290,6 +290,7 @@ export function JiraCommentEditor({
         viewRef={viewRef}
         minHeight={64}
         showLineNumbers={false}
+        prose={!formatted || !source}
         label={t("Comment")}
         autoFocus={autoFocus}
         placeholder={placeholder}
@@ -327,12 +328,7 @@ export function JiraCommentEditor({
     >
       {formatted ? (
         <Surface variant="card" padding="none" className="flex flex-col overflow-hidden">
-          <div
-            {...surfaceAttributes(
-              { frame: "pane", edge: "bottom" },
-              "flex min-w-0 items-center justify-between gap-2 px-2 py-1",
-            )}
-          >
+          <div className="flex min-w-0 items-center justify-between gap-2 px-2 py-1">
             {toolbar()}
             <Button
               type="button"

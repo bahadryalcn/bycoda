@@ -240,7 +240,7 @@ describe("cross-provider delegation rows", () => {
       expect(account.textContent).toContain("Limit reached");
       expect(account.disabled).toBe(true);
       expect(model.getAttribute("aria-disabled")).toBe("true");
-      expect(model.getAttribute("aria-label")).toContain("Limit reached · resets in 4h 9m");
+      expect(model.getAttribute("aria-label")).toContain("Limit reached. Resets in 4h 9m.");
       expect(container.querySelector("[data-model-trigger-limit-alert='warning']")).not.toBeNull();
       await act(async () => model.click());
       expect(onChange).not.toHaveBeenCalled();
@@ -326,14 +326,12 @@ describe("cross-provider delegation rows", () => {
         crossSubagents: encodeSubagents([ref])!,
       });
       const subagents = await choices(await showAgents(), "Subagents");
-      const saved = subagents.find((option) =>
-        option.textContent?.includes("Opus 5.5 · Personal"),
-      )!;
+      const saved = subagents.find((option) => option.textContent?.includes("Opus 5.5, Personal"))!;
       expect(saved.getAttribute("aria-selected")).toBe("true");
       expect(saved.getAttribute("aria-disabled")).toBe("true");
       expect(saved.textContent).toContain("Limit reached");
       const alternative = subagents.find((option) =>
-        option.textContent?.includes("Opus 5.5 · Work"),
+        option.textContent?.includes("Opus 5.5, Work"),
       )!;
       expect(alternative.getAttribute("aria-disabled")).toBeNull();
       await act(async () => saved.click());
@@ -413,9 +411,9 @@ describe("cross-provider delegation rows", () => {
       await act(async () => writeUsage(80, Date.now() + 60_000));
       const subagents = await choices(await showAgents(), "Subagents");
       const personal = subagents.find((option) =>
-        option.textContent?.includes("Opus 5.5 · Personal"),
+        option.textContent?.includes("Opus 5.5, Personal"),
       )!;
-      const work = subagents.find((option) => option.textContent?.includes("Opus 5.5 · Work"))!;
+      const work = subagents.find((option) => option.textContent?.includes("Opus 5.5, Work"))!;
       const apply = [
         ...container.querySelectorAll<HTMLButtonElement>("[data-model-subagent-editor] button"),
       ].find((button) => button.textContent === "Apply")!;

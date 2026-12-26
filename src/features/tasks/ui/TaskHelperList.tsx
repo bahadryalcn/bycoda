@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { t } from "../../../shared/i18n";
 import { StatusText, type StatusTextTone } from "../../../shared/ui/StatusText";
 import { Text } from "../../../shared/ui/Text";
@@ -38,12 +39,12 @@ export function TaskHelperList({ helpers }: { helpers: readonly TaskHelper[] }) 
           <Text as="span" size="secondary" truncate className="min-w-0 shrink">
             {helper.title}
           </Text>
-          <Text as="span" size="caption" tone="muted" truncate className="min-w-0 flex-1">
-            {[
+          <MetaLine
+            items={[
               helper.kind === "advisor" ? t("Advisor") : t("Subagent"),
               resolveModel(helper.harness as HarnessId, helper.model).name,
-            ].join(" · ")}
-          </Text>
+            ]}
+          />
           {/* oxlint-disable-next-line bycoda/no-raw-error-text -- the Host's one-line helper failure summary; the helper has no error details surface of its own */}
           <Tooltip label={helper.error}>
             <StatusText tone={TONE[helper.status]}>{LABEL[helper.status]()}</StatusText>

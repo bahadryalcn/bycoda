@@ -65,7 +65,7 @@ const connected = (account: string | null): ServiceSummary => ({
 });
 
 export function summarizeGithub(status: GithubStatus): ServiceSummary {
-  const account = t("This computer · GitHub CLI account");
+  const account = t("GitHub CLI account");
   if (status.connected) return connected(account);
   if (status.installing) return { state: "attention", label: t("Installing"), account };
   if (status.installError) return { state: "attention", label: t("Setup failed"), account };

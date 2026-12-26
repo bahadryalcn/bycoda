@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { InlineAction } from "../../../shared/ui/ActionHost";
 import { providerLabel } from "../../../shared/lib/providerLabel";
 import { t, useLocale } from "../../../shared/i18n";
@@ -29,7 +30,7 @@ export function InboxMiniCard({ card, onDismiss, embedded = false }: Props) {
       <CollectionRow
         leading={<InboxProviderMark provider={card.provider} className="icon-sm" />}
         title={card.title}
-        secondary={[`${kindLabel} · ${card.identifier}`, card.source].filter(Boolean).join(" · ")}
+        secondary={<MetaLine items={[kindLabel, card.identifier, card.source]} />}
         action={
           onDismiss ? (
             <InlineAction

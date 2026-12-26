@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { projectKey } from "../../../shared/lib/paths";
 import { isImeComposition } from "../../../shared/lib/keyboard";
 import { useState } from "react";
@@ -279,14 +280,12 @@ export function DictationDictionarySettings({
                     {entry.term}
                   </Text>
                   {entry.projectId || entry.aliases.length ? (
-                    <Text as="div" size="caption" tone="secondary" wrap="anywhere">
-                      {[
+                    <MetaLine
+                      items={[
                         entry.projectId ? projectDisplayNameFrom(entry.projectId, labels) : "",
                         entry.aliases.join(", "),
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </Text>
+                      ]}
+                    />
                   ) : null}
                 </div>
                 <Button

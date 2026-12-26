@@ -47,7 +47,7 @@ describe("assistant note display", () => {
 
   it("builds a one-line plain preview without markdown marks or event markers", () => {
     expect(notePreview("## Plan\n\n- **Ship** the [guide](https://x.test)\n- `run` checks")).toBe(
-      "Plan · Ship the guide · run checks",
+      "Plan, Ship the guide, run checks",
     );
     expect(notePreview("- 13:52 UTC · Done. <!-- assistant-event:a-1 -->")).toBe("Done.");
     expect(notePreview("")).toBe("");

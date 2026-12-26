@@ -102,7 +102,7 @@ it("uses host time and timezone for unsaved schedules and rejects a stale machin
     invoke.mockRejectedValue(new Error("Old host"));
     await render("outdated");
     expect(host.textContent).not.toContain("Loading…");
-    expect(host.textContent).toContain("Host schedule preview unavailable");
+    expect(host.textContent).toContain("bycoda schedule preview unavailable");
     expect(host.textContent).not.toContain("Next run");
   } finally {
     await act(async () => root.unmount());

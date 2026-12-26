@@ -872,7 +872,7 @@ export function ServersView({
                 size="inherit"
                 text={`${t("{p0} selected", { p0: checkedServers.length })}${
                   checkedServers.length > visibleChecked
-                    ? ` · ${t("{p0} hidden", { p0: checkedServers.length - visibleChecked })}`
+                    ? `, ${t("{p0} hidden", { p0: checkedServers.length - visibleChecked })}`
                     : ""
                 }`}
               />
@@ -921,9 +921,7 @@ export function ServersView({
               aria-label={t("Servers")}
               data-servers-layout={layout}
               {...surfaceAttributes(
-                layout === "cards"
-                  ? { variant: "page" }
-                  : { variant: "card", frame: "card", radius: "card", dividers: "card" },
+                layout === "cards" ? { variant: "page" } : { variant: "page", dividers: "card" },
                 layout === "cards"
                   ? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] content-start gap-2"
                   : "flex flex-col px-2 py-1",

@@ -721,7 +721,7 @@ export function TerminalView({
             tone={exitCode === 0 ? "info" : "warning"}
             title={
               exitCode != null
-                ? `${t("Terminal closed")} · ${t("Exit code")}: ${exitCode}`
+                ? `${t("Terminal closed")}, ${t("Exit code")}: ${exitCode}`
                 : t("Terminal closed")
             }
             action={closedAction}

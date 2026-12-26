@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { ModelLabel } from "../../sessions/public/ModelLabel";
 import { Text } from "../../../shared/ui/Text";
@@ -195,11 +196,11 @@ export function TaskMetricsComparison({ tasks }: { tasks: HostTask[] }) {
                 </Text>
               ) : null}
               {Object.keys(group.modelSettings).length ? (
-                <Text as="p" size="caption" tone="secondary" className="break-words">
-                  {Object.entries(group.modelSettings)
-                    .map(([key, value]) => `${key}: ${value}`)
-                    .join(" · ")}
-                </Text>
+                <MetaLine
+                  items={Object.entries(group.modelSettings).map(
+                    ([key, value]) => `${key}: ${value}`,
+                  )}
+                />
               ) : null}
               <DescriptionList columns="auto" size="sm">
                 <DescriptionItem term={t("Accepted results")}>

@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { describeRemoteError, type RemoteErrorView } from "../../connections/public/remoteFailure";
 import { useVoiceSettings } from "../../voice/public/settings";
 import { Text } from "../../../shared/ui/Text";
@@ -346,10 +347,12 @@ export function AssistantBriefingCard({
                     : `session:${target.sessionId}:${target.blockId}`
                 }
               >
-                <Text as="span" size="inherit" tone="inherit" leading="normal">
-                  {target.title} ·{" "}
-                  {target.kind === "goal" ? t("Plan approval") : t("Command approval")}
-                </Text>
+                <MetaLine
+                  items={[
+                    target.title,
+                    target.kind === "goal" ? t("Plan approval") : t("Command approval"),
+                  ]}
+                />
                 <Button
                   disabled={!!busy || (target.kind === "goal" ? !onOpenEpic : !onOpenSession)}
                   disabledReason={

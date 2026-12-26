@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { tracingChannel } from "node:diagnostics_channel";
 import { mkdtempSync, writeFileSync, rmSync, mkdirSync, renameSync } from "node:fs";
 import { readFileSync, existsSync } from "node:fs";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -1816,16 +1817,22 @@ it("reports a successful guarded provider exit while the Host stays open", async
       exits.push(payload.code);
     },
   );
+  const starts = tracingChannel("child_process.spawn").start;
+  const direct = vi.fn();
+  starts.subscribe(direct);
   try {
-    await backend.invoke("harness_spawn", {
+    const receipt = await backend.invoke<HarnessProcessReceipt>("harness_spawn", {
       sessionId: "bycoda-provider-login-test",
       command: process.execPath,
-      args: ["-e", "console.log('Login complete')"],
+      args: ["-e", "process.stdout.write('Login complete')"],
       cwd: directory,
     });
+    expect(receipt.pid).toBeGreaterThan(0);
+    if (process.platform === "win32") expect(direct).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(output).toEqual(["Login complete"]), { timeout: 5_000 });
     await vi.waitFor(() => expect(exits).toEqual([0]), { timeout: 3_000 });
   } finally {
+    starts.unsubscribe(direct);
     unlistenExit();
     unlistenOutput();
     await backend.close();

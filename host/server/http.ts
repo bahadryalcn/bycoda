@@ -84,6 +84,7 @@ export function createHttpRuntime(
     | "attachmentUploadHandler"
     | "attachmentUploadGrants"
     | "mobilePairing"
+    | "nearbyRequests"
     | "mobileIngressSecret"
     | "social"
     | "runtimeLogAccess"
@@ -320,6 +321,7 @@ export function createHttpRuntime(
         if (await dependencies.transcriptImageHandler(request, response)) return;
         if (await dependencies.attachmentUploadHandler(request, response, disarmReceive)) return;
         if (await dependencies.mobilePairing.handle(request, response)) return;
+        if (await dependencies.nearbyRequests.handle(request, response)) return;
         // Desktop native HTTP supplies credentials. This endpoint intentionally
         // accepts no browser origin and provides no permissive CORS escape hatch.
         if (

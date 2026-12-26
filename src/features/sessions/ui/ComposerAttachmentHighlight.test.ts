@@ -57,7 +57,7 @@ describe("ComposerAttachmentHighlight", () => {
       [...container.querySelectorAll("[data-draft-token-face] > [aria-hidden]")].map(
         (face) => face.textContent,
       ),
-    ).toEqual(["shot.png · 100 B", "notes.pdf · 200 B", "plan.md · 300 B"]);
+    ).toEqual(["shot.png, 100 B", "notes.pdf, 200 B", "plan.md, 300 B"]);
     expect(
       [...container.querySelectorAll("[data-composer-attachment-kind]")].map((element) =>
         element.getAttribute("data-composer-attachment-kind"),

@@ -11,7 +11,7 @@ import { Check, ChevronRight } from "../../../shared/ui/icons";
 import { Text } from "../../../shared/ui/Text";
 import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
 import { advisorPhase, type DockAgentStatus } from "../model/activityDock";
-import { modelNameBesideIcon } from "../model/modelDisplayName";
+import { modelMaker, modelNameBesideIcon } from "../model/modelDisplayName";
 import { useAdvisorModelName } from "../model/reactiveReads";
 import type { Block, HarnessId } from "../model/session";
 import { requestViewSubagent } from "./subagentFocus";
@@ -103,6 +103,7 @@ export function AdvisorLine({
 }) {
   const t = useT();
   const running = status === "running";
+  const logo = modelMaker(model) ?? harness;
   // Only an answered consultation says "Consulted"; a failed or cut-off one names the model (the
   // Advisor badge sits right beside it, so repeating "Advisor:" would duplicate the word).
   const label = running
@@ -133,7 +134,7 @@ export function AdvisorLine({
       : t("Show advice from {p0}", { p0: model ?? t("Advisor") });
   const summary = (
     <span className="flex min-w-0 flex-1 items-center gap-1.5">
-      {harness ? <HarnessIcon harness={harness} /> : null}
+      {logo ? <HarnessIcon harness={logo} /> : null}
       {running && !needsInput ? (
         <WorkingIndicator size="sm" text={{ size: "secondary" }}>
           {label}

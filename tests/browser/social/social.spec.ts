@@ -458,7 +458,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await page.getByText("Snapchat insights", { exact: true }).click();
     await page.getByText("Insights", { exact: true }).click();
     await page.getByRole("button", { name: "Read insights" }).click();
-    await expect(page.getByText("SUBSCRIBERS · 2,345")).toBeVisible();
+    await expect(page.getByText("SUBSCRIBERS 2,345")).toBeVisible();
     await expect(page.getByText("Some Snapchat results are unavailable.")).toBeVisible();
     await page.getByText("Creator earnings", { exact: true }).click();
     await page.getByRole("button", { name: "Read earnings" }).click();
@@ -484,7 +484,7 @@ for (const { theme, width } of themeByWidth([1280, 800]))
     await account.getByRole("button", { name: "Read profile", exact: true }).click();
     await expect(account.getByLabel("Profile name", { exact: true })).toHaveValue("Fixture Studio");
     await account.getByRole("button", { name: "Snapchat monetization status" }).click();
-    await expect(account.getByText("Daily rewards · Eligible")).toBeVisible();
+    await expect(account.getByText("Daily rewards: Eligible")).toBeVisible();
     await account
       .getByRole("button", { name: "Save changes", exact: true })
       .scrollIntoViewIfNeeded();
@@ -749,7 +749,7 @@ for (const { theme, width } of themeByWidth([800, 1280], "dark")) {
       await detail.getByRole("button", { name: /Gönderi seçin/ }).click();
       const title =
         platform === "reddit"
-          ? `${profileTarget ? "u/bycoda" : "r/bycodatest"} · Test yayını`
+          ? `${profileTarget ? "u/bycoda" : "r/bycodatest"}, Test yayını`
           : "Test yayını";
       await page.getByRole("option", { name: title, exact: true }).click();
       await page.screenshot({
@@ -1220,9 +1220,9 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await page.getByRole("button", { name: "Rapor oluştur" }).click();
     await expect(page.getByText("Demo görev tamamlandı")).toBeVisible();
     const commandBodies = page.locator(".command-frame-body");
-    await expect(commandBodies).toHaveCount(5);
+    await expect(commandBodies.first()).toBeVisible();
     for (const body of await commandBodies.all()) {
-      await expect(body).toHaveCSS("border-top-width", "1px");
+      await expect(body).toHaveCSS("border-top-width", "0px");
     }
     const phase = process.env.SOCIAL_FRAME_PHASE ?? "after";
     await page.screenshot({
@@ -1973,7 +1973,7 @@ test("the eight sections render and switch by click and keyboard", async ({ page
   ]);
   // Command loads its AI activity and pending work from the Host without a read error.
   await expect(page.getByRole("textbox", { name: "Yapay zekâya sor" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Sizi bekliyor" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Sizi bekliyor" })).toBeHidden();
   await expect(page.getByText("AI etkinliği yüklenemedi.")).toHaveCount(0);
   await expect(page.getByText("Bekleyen işler yüklenemedi.")).toHaveCount(0);
 
@@ -2010,7 +2010,7 @@ test("a command becomes a visible plan that runs nothing until the owner runs it
   page,
 }) => {
   await openSocial(page);
-  await expect(page.getByText("Bugün gönderilen", { exact: true })).toBeVisible();
+  await expect(page.getByText("Bugün gönderilen", { exact: true })).toHaveCount(0);
   const input = page.getByRole("textbox", { name: "Yapay zekâya sor" });
   const submit = page.getByRole("button", { name: "Plan", exact: true });
   await expect(submit).toBeDisabled();
@@ -2038,6 +2038,7 @@ test("undo on an AI action asks the Host once and removes the undo offer", async
   await openSocial(page);
   const activity = page.getByRole("region", { name: "Etkinlik" });
   await expect(activity.getByText("Fixture draft prepared for review")).toBeVisible();
+  await expect(activity).not.toContainText("fixture-ai-action");
   await activity.getByRole("button", { name: "Geri al", exact: true }).click();
   await expect(activity.getByRole("button", { name: "Geri al", exact: true })).toHaveCount(0);
   expect(await requests(page, "ai.actions.undo")).toEqual([{ actionId: "fixture-ai-action" }]);

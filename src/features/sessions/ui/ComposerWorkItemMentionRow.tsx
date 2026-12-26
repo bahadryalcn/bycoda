@@ -31,5 +31,5 @@ export function workItemMentionMeta(
       .join(", ") || unassigned;
   return [assignee, item.state, item.repo || item.teamName || item.projectName]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 }

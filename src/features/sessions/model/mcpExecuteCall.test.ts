@@ -125,7 +125,7 @@ describe("mcpExecuteCall", () => {
   it("labels a running ByWire template by name", () => {
     const input = { operation: "run", name: "daily" };
     const call = mcpExecuteCall(hubExecuteBlock(input, undefined, "running", "mcp.templates"));
-    expect(mcpExecuteLabel(call!)).toBe(`${BYWIRE_LABEL} · mcp.templates · daily`);
+    expect(mcpExecuteLabel(call!)).toBe(`${BYWIRE_LABEL}, mcp.templates, daily`);
   });
   it("recognizes workflow read and write steps without showing their arguments", () => {
     const input = {
@@ -138,7 +138,7 @@ describe("mcpExecuteCall", () => {
       ],
     };
     const call = mcpExecuteCall(hubExecuteBlock(input, undefined, "running", "mcp.workflow"));
-    expect(mcpExecuteLabel(call!)).toBe(`${BYWIRE_LABEL} · mcp.workflow`);
+    expect(mcpExecuteLabel(call!)).toBe(`${BYWIRE_LABEL}, mcp.workflow`);
     expect(call).toMatchObject({
       workflow: true,
       sources: [
@@ -196,7 +196,7 @@ describe("mcpExecuteCall", () => {
         outputBytes: 1024,
       },
     });
-    expect(mcpExecuteLabel(parsed!)).toBe(`${BYWIRE_LABEL} · github/list_issues`);
+    expect(mcpExecuteLabel(parsed!)).toBe(`${BYWIRE_LABEL}, github/list_issues`);
 
     const metrics = mcpExecuteMetricItems(parsed!, t, format);
     expect(metrics.map((item) => [item.key, item.value])).toEqual([

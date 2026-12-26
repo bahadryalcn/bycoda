@@ -26,7 +26,7 @@ export function NoteDeleteDescription({
         {[
           ...targets.slice(0, 5).map((note) => note.title || t("Untitled")),
           ...(targets.length > 5 ? [t("And {p0} more", { p0: targets.length - 5 })] : []),
-        ].join(" · ")}
+        ].join(", ")}
       </span>
       {hidden.length ? (
         <span className="block">

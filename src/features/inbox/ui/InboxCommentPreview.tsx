@@ -3,7 +3,6 @@ import { useRetainedState } from "../../../shared/hooks/useRetainedState";
 import { t } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Eye } from "../../../shared/ui/icons";
-import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { AgentMarkdown } from "../../sessions/public/AgentMarkdown";
 
 /** Keep the source mounted while previewing so editor history survives. */
@@ -26,12 +25,7 @@ export function InboxCommentPreview({
   return (
     <div className="flex min-w-0 flex-col">
       {bar || canPreview ? (
-        <div
-          {...surfaceAttributes(
-            { frame: "pane", edge: "bottom" },
-            "flex min-w-0 items-center justify-between gap-2 px-2 py-1",
-          )}
-        >
+        <div className="flex min-w-0 items-center justify-between gap-2 px-2 py-1">
           {bar ?? <span />}
           {canPreview ? (
             <Button

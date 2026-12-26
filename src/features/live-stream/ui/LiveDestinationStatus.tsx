@@ -39,10 +39,7 @@ export function LiveDestinationStatus({
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
                 <Text size="body" tone="primary" truncate>
-                  {t("{p0} · {p1}", {
-                    p0: platformNames[destination.platform],
-                    p1: destination.label,
-                  })}
+                  {platformNames[destination.platform]} {destination.label}
                 </Text>
                 <Badge size="xs" tone="neutral">
                   {destination.orientation === "vertical" ? t("Vertical") : t("Horizontal")}

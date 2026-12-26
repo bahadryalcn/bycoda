@@ -230,7 +230,7 @@ describe("Merge conflicts section", () => {
     await renderPanel();
 
     expect(sectionTitles()).toEqual(["Merge conflicts", "Staged", "Unstaged"]);
-    expect(container.textContent).toContain("Merge in progress · 2 conflicts");
+    expect(container.textContent).toContain("Merge in progress, 2 conflicts");
     expect(row("a.ts").textContent).toContain("UU");
     expect(row("sub/gone.ts").textContent).toContain("DU");
     for (const [path, detail] of [
@@ -357,7 +357,7 @@ describe("operation banner", () => {
       index({ conflicts: [conflict("a.ts")], operation: "rebase" }),
     );
     await renderPanel();
-    expect(container.textContent).toContain("Rebase in progress · 1 conflict");
+    expect(container.textContent).toContain("Rebase in progress, 1 conflict");
     // Continue explains itself (disabledReason), so it stays focusable with aria-disabled.
     expect(button("Continue")!.getAttribute("aria-disabled")).toBe("true");
     expect(button("Abort")!.disabled).toBe(false);
@@ -369,7 +369,7 @@ describe("operation banner", () => {
     // fresh index just as the real git-changed subscription does.
     invalidateGitIndex();
     await renderPanel();
-    expect(container.textContent).toContain("Rebase in progress · no conflicts left");
+    expect(container.textContent).toContain("Rebase in progress, no conflicts left");
     expect(button("Continue")!.getAttribute("aria-disabled")).toBeNull();
     await click(button("Continue"));
     expect(gitOperationContinue).toHaveBeenCalledWith("/repo");
@@ -418,7 +418,7 @@ describe("a host that predates conflict info", () => {
 
     expect(sectionTitles()).toEqual(["Merge conflicts", "Unstaged"]);
     expect(row("a.ts").textContent).toContain("U");
-    expect(container.textContent).toContain("Merge in progress · 1 conflict");
+    expect(container.textContent).toContain("Merge in progress, 1 conflict");
     expect(container.querySelectorAll('[data-git-file][aria-label="a.ts"]')).toHaveLength(0);
     // The kind is unknown, so only choices that work for any kind are offered.
     await openMenu("a.ts");

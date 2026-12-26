@@ -74,11 +74,6 @@ export function sortOverviewAccounts(input: {
   return rows.sort((a, b) => accountSortRank(a) - accountSortRank(b));
 }
 
-/** Accounts with a connection error or warning that require owner attention. */
-export function unhealthyAccountCount(rows: readonly OverviewAccountRow[]): number {
-  return rows.filter((row) => row.health.status !== "ok").length;
-}
-
 export type OverviewNextPost = {
   key: string;
   campaignId: string;

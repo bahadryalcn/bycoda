@@ -4,6 +4,9 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { AddRemoteProjectDialog } from "../../../src/features/connections/ui/AddRemoteProjectDialog";
 import { ProjectTunnelDialog } from "../../../src/features/connections/ui/ProjectTunnelDialog";
 import { AccountPairDialog } from "../../../src/features/connections/ui/AccountPairDialog";
+import { NearbyConnectRequests } from "../../../src/features/connections/ui/NearbyConnectRequests";
+import { UnifiedConnectModal } from "../../../src/features/connections/ui/network/UnifiedConnectModal";
+import { useAddDeviceDraft } from "../../../src/features/connections/ui/network/useAddDeviceDraft";
 import { accountController } from "../../../src/features/account/model/accountService";
 import { isSignedIn } from "../../../src/features/account/model/accountState";
 import { useAccountState } from "../../../src/features/account";
@@ -47,7 +50,9 @@ const machines =
     ? []
     : dialog === "add-remote-two"
       ? [studio, buildServer]
-      : [studio];
+      : dialog === "nearby-request"
+        ? [local, studio]
+        : [studio];
 
 const tunnelId = (n: number) => `00000000-0000-0000-0000-00000000000${n}`;
 const tunnelRows = [
@@ -104,15 +109,85 @@ const dirFor = (path: string) => {
   };
 };
 
+let asked: Record<string, unknown>[] = [];
+const value = "A".repeat(43);
+/** What discovery finds: a computer that answers here, one shared by somebody else, one that is off. */
+const candidates = [
+  {
+    name: "Studio Mac",
+    sources: ["tailscale"],
+    routes: [{ address: "100.64.0.12", kind: "tailscale" }],
+    directRoutes: [{ url: "https://100.64.0.12:3778", kind: "tailscale" }],
+    online: true,
+  },
+  {
+    name: "Reception PC",
+    sources: ["tailscale"],
+    group: "shared",
+    routes: [{ address: "100.64.0.20", kind: "tailscale" }],
+    directRoutes: [{ url: "https://100.64.0.20:3778", kind: "tailscale" }],
+    online: true,
+  },
+  {
+    name: "Old laptop",
+    sources: ["tailscale"],
+    routes: [{ address: "100.64.0.31", kind: "tailscale" }],
+    online: false,
+  },
+].map((entry) => ({ key: entry.name, sshReachable: false, alreadyAdded: false, ...entry }));
+const inTwoMinutes = () => new Date(Date.now() + 120_000).toISOString();
+
 mockIPC(
   (command, args) => {
     const call = args as { machineId?: string; method?: string; params?: { path?: string } };
     if (command === "remote_machines") return dialog.startsWith("tunnel-offline") ? [] : machines;
     if (command === "local_host_connect") return dialog === "tunnel-offline" ? null : local;
+    if (command === "discover_machine_candidates") return candidates;
+    if (command === "account_device_info") return { name: "Laptop", platform: "windows" };
+    if (command === "remote_nearby_call")
+      return {
+        status: 200,
+        body: {
+          result:
+            (args as { action: string }).action === "start"
+              ? { id: value, nonce: value, environmentId: "studio", caPin: `sha256/${value}=` }
+              : { state: "pending" },
+        },
+      };
     if (command !== "remote_request") return null;
     switch (call.method) {
+      case "desktop.nearby.list":
+        return {
+          requests: [
+            {
+              id: value,
+              name: "Studio Mac",
+              platform: "macos",
+              address: "100.64.0.12",
+              code: "482913",
+              publicKey: value,
+              createdAt: new Date().toISOString(),
+              expiresAt: inTwoMinutes(),
+            },
+          ],
+        };
+      case "desktop.access.status":
+        return {
+          enabled: true,
+          state: "ready",
+          caPin: `sha256/${value}=`,
+          lan: { address: "192.168.1.10", port: 3778, endpoint: "https://192.168.1.10:3778" },
+        };
+      case "mobile.pairing.create":
+        return {
+          pairingId: "fixture-pairing",
+          environmentId: local.environmentId,
+          ticket: value,
+          expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        };
       case "environment.describe":
         return {
+          name: call.machineId === local.id ? "Laptop" : studio.name,
           environmentId: call.machineId === local.id ? local.environmentId : studio.environmentId,
           providers: ["codex", "claude"],
           capabilities:
@@ -134,8 +209,24 @@ mockIPC(
             { provider: "ngrok", installed: true, credential: "missing" },
             { provider: "tailscale", installed: true, credential: "not-required" },
           ],
-          tunnels: dialog === "tunnel-rows" ? tunnelRows : [],
+          tunnels: dialog === "tunnel-rows" ? tunnelRows : asked,
         };
+      case "tunnels.start":
+        // A tailnet whose owner has not allowed Funnel yet.
+        asked = [
+          {
+            id: tunnelId(4),
+            provider: "tailscale",
+            target: "host",
+            state: "error",
+            localUrl: "http://127.0.0.1:3776",
+            startedAt: Date.now(),
+            canStop: false,
+            issue: "approval-required",
+            approvalUrl: "https://login.tailscale.com/f/funnel?node=fixture",
+          },
+        ];
+        return asked[0];
       default:
         return null;
     }
@@ -167,7 +258,22 @@ function Pair() {
   return started ? <AccountPairDialog plan={plan} onClose={() => {}} onPaired={() => {}} /> : null;
 }
 
+function AddDevice() {
+  const draft = useAddDeviceDraft();
+  return (
+    <UnifiedConnectModal
+      machines={[local]}
+      draft={draft}
+      onClose={() => {}}
+      onAddSsh={() => {}}
+      onAdded={() => {}}
+    />
+  );
+}
+
 function Fixture() {
+  if (dialog === "add-device") return <AddDevice />;
+  if (dialog === "nearby-request") return <NearbyConnectRequests />;
   if (dialog.startsWith("add-remote"))
     return <AddRemoteProjectDialog onCancel={() => {}} onOpen={() => {}} />;
   if (dialog.startsWith("tunnel"))

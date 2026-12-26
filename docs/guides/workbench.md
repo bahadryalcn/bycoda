@@ -204,12 +204,22 @@ chosen. A draft keeps its choice across tab switches and restarts.
 - A project draft defaults to the machine that hosts the project's checkout. Choosing
   another machine switches to that machine's copy of the same repository when the rail
   has one. The picker lists machines that already have the project first and offers the
-  others as "Add to <machine>". That opens a dialog that clones the repository there over
-  SSH or HTTPS into the folder you name, optionally copying chosen files git ignores
-  (text files; folders git ignores whole are left out), or **Locate folder** picks a folder
-  that machine already has without cloning. A project without a hosted remote goes
-  straight to the folder picker. The destination's checkout, branch, workspace policy, provider
-  and account apply.
+  others as "Add to <machine>", with **Add computer…** at the bottom to connect another
+  computer or a VPS over SSH (see [Remote access](remote-access.md)). Choosing a computer
+  without the project opens a dialog to clone over SSH or HTTPS into the folder you name,
+  optionally copying chosen files git ignores (text files; folders git ignores whole are
+  left out), or **Locate folder** to pick an existing copy. Starting the clone closes the
+  dialog and runs it in the background on that computer's Host. A row under the composer
+  shows live progress and **Cancel** while you keep writing; sending waits until the draft
+  has moved to the new copy. A lost connection does not stop the clone, and a failure
+  explains the next step with **Retry** while keeping your draft. Private repositories
+  need Git sign-in or an SSH key already set up on the chosen computer because cloning
+  never opens a sign-in window. A project without a hosted remote goes straight to the
+  folder picker. The destination's checkout, branch, workspace policy, provider and
+  account apply.
+- **Clone Git repository…** also lets you choose **Computer** (defaulting to **This
+  computer** and that computer's home folder). Starting the clone closes the dialog, runs
+  the clone in the background and opens the project once it finishes.
 - The picker is read-only after the first accepted send or Host draft save; the
   session stays on its owning machine.
 - If the chosen machine is unreachable, the draft keeps its text, references and
@@ -778,7 +788,10 @@ conversations first, **Working** for background-running or waiting conversations
 status, provider, or time range (**Today**, **Last 7 days**, **Last 30 days**, **All time**).
 Use the project-scope filter bar above the list to focus on one or more projects without
 leaving All sessions. **View** controls grouping (**No grouping**, **Project**, or
-**Status**) and sort order. Bycoda remembers the sort order, grouping, project scope and
+**Status**) and sort order. By **Status**, each status is a card with an icon and a count.
+Collapsing a card that is active, needs you or failed keeps its newest conversation in
+view; **Pinned**, **Snoozed**, **Settled**, **Idle**, **Done** and **Draft** collapse
+completely. The **Activity** summary below the list is hidden while All sessions is open. Bycoda remembers the sort order, grouping, project scope and
 collapsed sections.
 
 Active conversations load without per-project scroll spinners; only the **Settled** shelf

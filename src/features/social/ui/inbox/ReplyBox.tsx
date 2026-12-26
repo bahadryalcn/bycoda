@@ -7,7 +7,7 @@ import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
 import { Button, type ButtonProps } from "../../../../shared/ui/Button";
 import { Checkbox } from "../../../../shared/ui/Checkbox";
 import { FileField } from "../../../../shared/ui/FileField";
-import { Sparkles } from "../../../../shared/ui/icons";
+import { WandSparkles } from "../../../../shared/ui/icons";
 import { PromptField } from "../../../../shared/ui/PromptField";
 import { Modal } from "../../../../shared/ui/Modal";
 import { Select } from "../../../../shared/ui/Select";
@@ -363,7 +363,7 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
             <Button
               variant="ghost"
               size="sm"
-              startIcon={<Sparkles className="icon-sm" strokeWidth={1.5} />}
+              startIcon={<WandSparkles className="icon-sm" strokeWidth={1.5} />}
               onClick={requestSuggestion}
               loading={busy === "suggest"}
               loadingLabel={t("Generating…")}

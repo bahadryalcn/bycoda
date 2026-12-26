@@ -9,5 +9,5 @@ export function sshProvenanceText(source: Provenance, groupName?: string): strin
   if (source.source === "connection") return t("Connection");
   return [t("Group"), groupName, source.revision === undefined ? "" : `r${source.revision}`]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 }

@@ -477,7 +477,7 @@ describe("draftProblems", () => {
     expect(draftProblems(rules)).toEqual([
       {
         accountId: "x1",
-        text: "X · QA: Grant publishing permission for this project in Accounts first.",
+        text: "X, QA: Grant publishing permission for this project in Accounts first.",
         fix: "accounts",
       },
     ]);

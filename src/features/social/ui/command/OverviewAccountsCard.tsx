@@ -5,7 +5,7 @@ import { InlineError } from "../../../../shared/ui/InlineError";
 import { Skeleton } from "../../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { StatusDot } from "../../../../shared/ui/StatusDot";
-import { Surface, surfaceAttributes } from "../../../../shared/ui/Surface";
+import { Surface } from "../../../../shared/ui/Surface";
 import { Text } from "../../../../shared/ui/Text";
 import { AccountStatusMark } from "../accounts/AccountStatusMark";
 import { EmptyHint } from "../common/EmptyHint";
@@ -56,12 +56,7 @@ export function OverviewAccountsCard({
           {t("Manage")}
         </Button>
       </header>
-      <div
-        {...surfaceAttributes(
-          { frame: "pane", edge: "block-start" },
-          "command-frame-body command-overview-body",
-        )}
-      >
+      <div className="command-frame-body command-overview-body">
         {error !== undefined ? (
           <InlineError
             details={error}
@@ -94,14 +89,8 @@ export function OverviewAccountsCard({
         ) : null}
         {visible.length > 0 ? (
           <ul className="command-overview-list">
-            {visible.map((row, index) => (
-              <li
-                key={row.account.id}
-                {...surfaceAttributes(
-                  index ? { frame: "pane", edge: "block-start" } : {},
-                  "command-overview-item",
-                )}
-              >
+            {visible.map((row) => (
+              <li key={row.account.id} className="command-overview-item">
                 {row.needsReconnect ? (
                   <div className="command-overview-account-row">
                     <Button

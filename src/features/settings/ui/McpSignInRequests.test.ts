@@ -71,7 +71,9 @@ it("names the server, the project and the session, and answers with Sign in or D
   await render({});
   const card = section();
   expect(card?.textContent).toContain("Sign in to linear");
-  expect(card?.textContent).toContain("Web · Fix the sign-in · Expires");
+  expect(
+    Array.from(card!.querySelectorAll('[role="listitem"]'), (item) => item.textContent),
+  ).toEqual(["Web", "Fix the sign-in", expect.stringContaining("Expires")]);
   await act(async () => button("Sign in")!.click());
   expect(mock.state.signIn).toHaveBeenCalledWith(ENTRY);
   await act(async () => button("Dismiss")!.click());
@@ -83,7 +85,9 @@ it("names the sign-in host and cautions about a connection from project files", 
     requests: [{ ...ENTRY, serverHost: "mcp.linear.app", projectFileSource: true }],
   });
   const card = section();
-  expect(card?.textContent).toContain("mcp.linear.app · Web · Fix the sign-in · Expires");
+  expect(
+    Array.from(card!.querySelectorAll('[role="listitem"]'), (item) => item.textContent),
+  ).toEqual(["mcp.linear.app", "Web", "Fix the sign-in", expect.stringContaining("Expires")]);
   expect(card?.textContent).toContain(
     "A project file added this connection. Sign in only if you trust that service.",
   );

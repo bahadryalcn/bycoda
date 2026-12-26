@@ -8,7 +8,7 @@ import { Bot } from "../../../shared/ui/icons";
 import { Avatar } from "../../../shared/ui/identity/Avatar";
 import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
 import { blockLifecycle, type DockAgentStatus } from "../model/activityDock";
-import { modelNameBesideIcon } from "../model/modelDisplayName";
+import { modelMaker, modelNameBesideIcon } from "../model/modelDisplayName";
 import { useModelIdentity } from "../model/modelHooks";
 import { useModelHarness } from "../model/reactiveReads";
 import { HARNESS_TITLE, type AgentStep, type Block, type HarnessId } from "../model/session";
@@ -72,8 +72,26 @@ export function useRunProvider(harness?: HarnessId, model?: string): HarnessId |
 }
 
 /**
- * A run's mark: the logo of the provider that runs it, with the account's number when the provider
- * has several accounts. `avatar` leads a dock row in a round 24px disc; `row` stands beside text.
+ * The provider to spell out beside a run's model when the logo cannot name it, because the model
+ * is another maker's: "Antigravity (Work)" for Claude Opus run through Antigravity.
+ */
+export function otherProviderLabel(
+  provider: HarnessId | undefined,
+  model: string | undefined,
+  account: ModelAccountIdentity | undefined,
+  t: Translate,
+): string | undefined {
+  const maker = modelMaker(model);
+  if (!provider || !maker || maker === provider) return undefined;
+  // Without a number the label may be a raw account id, which stays in the tooltip.
+  const named = account?.accountNumber === undefined ? undefined : account;
+  return providerAccountLabel(provider, named, t);
+}
+
+/**
+ * A run's mark: the logo of its model's maker, else of the provider that runs it. The account's
+ * number stands only on its own provider's logo; `otherProviderLabel` names any other provider.
+ * `avatar` leads a dock row in a round 24px disc; `row` stands beside text.
  * Its tooltip names the provider and account, which the row's text leaves out.
  */
 export function SubagentMarks({
@@ -84,7 +102,7 @@ export function SubagentMarks({
   className,
 }: {
   harness?: HarnessId;
-  /** Model id; names the provider when `harness` is not known. */
+  /** Model id or name; picks the logo, and names the provider when `harness` is not known. */
   model?: string;
   account?: ModelAccountIdentity;
   size?: "avatar" | "row";
@@ -92,6 +110,8 @@ export function SubagentMarks({
 }) {
   const t = useT();
   const provider = useRunProvider(harness, model);
+  const logo = modelMaker(model) ?? provider;
+  const logoAccount = logo === provider ? account : undefined;
   return (
     <Tooltip asChild describe={false} label={providerAccountLabel(provider, account, t)}>
       <span className={className} aria-hidden="true" data-subagent-provider={provider}>
@@ -100,17 +120,17 @@ export function SubagentMarks({
             <Avatar
               size="md"
               fallback={
-                provider ? (
-                  <HarnessIcon harness={provider} size="avatar" />
-                ) : (
-                  <Bot className="icon-sm" />
-                )
+                logo ? <HarnessIcon harness={logo} size="avatar" /> : <Bot className="icon-sm" />
               }
             />
-            <ModelAccountNumber compact account={account} className="absolute -end-1.5 -bottom-1" />
+            <ModelAccountNumber
+              compact
+              account={logoAccount}
+              className="absolute -end-1.5 -bottom-1"
+            />
           </>
-        ) : provider ? (
-          <ProviderMark harness={provider} account={account} />
+        ) : logo ? (
+          <ProviderMark harness={logo} account={logoAccount} />
         ) : (
           <Bot className="icon-md shrink-0" />
         )}
@@ -129,8 +149,9 @@ export function runLabelWith(block: Block, busy: boolean, t: Translate): string 
 }
 
 /**
- * A run's header: its provider logo beside two short lines, the model with its effort, then the
- * state, time and steps. The provider and account are in the tooltip and the accessible text. A
+ * A run's header: its model's logo beside two short lines, the model with its effort, then the
+ * state, time and steps. The provider and account are in the tooltip and the accessible text; a
+ * provider the logo does not stand for is also spelled out after the effort. A
  * line truncates before the actions leave the row. A background command has the state line alone.
  */
 export function SubagentStateLine({
@@ -172,6 +193,9 @@ export function SubagentStateLine({
   const displayModel = model ? modelNameBesideIcon(model) : undefined;
   const rawInferredHarness = useModelHarness(run?.model ?? "", harness);
   const provider = harness ?? (run?.model ? rawInferredHarness : undefined);
+  const modelText = model ?? run?.model;
+  const logo = modelMaker(modelText) ?? provider;
+  const otherProvider = otherProviderLabel(provider, modelText, account, t);
   const fullIdentity = [providerAccountLabel(provider, account, t), displayModel, effort]
     .filter(Boolean)
     .join(" · ");
@@ -199,7 +223,13 @@ export function SubagentStateLine({
         details={run?.agentType ? [run.agentType] : undefined}
       >
         <span className="relative flex min-w-0 flex-[1_1_8rem] items-center gap-2.5">
-          {provider ? <ProviderMark harness={provider} account={account} size="header" /> : null}
+          {logo ? (
+            <ProviderMark
+              harness={logo}
+              account={logo === provider ? account : undefined}
+              size="header"
+            />
+          ) : null}
           <span className="flex min-w-0 flex-1 flex-col">
             {title ? (
               <Text
@@ -212,10 +242,10 @@ export function SubagentStateLine({
                 {fullIdentity ? <span className="sr-only">{fullIdentity}</span> : null}
                 <span aria-hidden={fullIdentity ? true : undefined} data-subagent-model>
                   {title}
-                  {effort ? (
+                  {effort || otherProvider ? (
                     <Text size="inherit" tone="secondary" weight="regular">
-                      {" "}
-                      {effort}
+                      {effort ? ` ${effort}` : null}
+                      {otherProvider ? ` · ${otherProvider}` : null}
                     </Text>
                   ) : null}
                 </span>

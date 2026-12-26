@@ -41,7 +41,7 @@ const DIFF_OPTIONS: readonly {
     label: () => t("Blue & orange"),
     tag: () => t("Colorblind-safe"),
   },
-  { value: "high-contrast", label: () => t("Blue & orange · stronger") },
+  { value: "high-contrast", label: () => t("Blue & orange, stronger") },
 ];
 
 /**

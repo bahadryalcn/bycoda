@@ -452,24 +452,24 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     const group = page.locator('[data-setting-id="chat-background"]');
     const library = group.getByRole("list", { name: "Library", exact: true });
     await expect(
-      library.getByRole("button", { name: "Original lake · Live scene", exact: true }),
+      library.getByRole("button", { name: "Original lake, Live scene", exact: true }),
     ).toBeVisible();
     const before = await page.evaluate(() => localStorage.getItem("bycoda.chatBackgroundPath"));
     // Each library card names or renames its media from its one menu, never a per-card button.
     const libraryAction = async (card: string, action: "Name" | "Rename") => {
-      await library.getByRole("button", { name: `More actions · ${card}`, exact: true }).click();
+      await library.getByRole("button", { name: `More actions, ${card}`, exact: true }).click();
       await page.getByRole("menuitem", { name: action, exact: true }).click();
     };
     await expect(library.getByRole("button", { name: /^Rename: / })).toHaveCount(0);
     await expect(library.getByRole("button", { name: "Save background", exact: true })).toHaveCount(
       0,
     );
-    await libraryAction("Original lake · Live scene", "Rename");
+    await libraryAction("Original lake, Live scene", "Rename");
     let dialog = page.getByRole("dialog", { name: "Rename", exact: true });
     await dialog.getByLabel("Design name", { exact: true }).fill("Night lake");
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(
-      library.getByRole("button", { name: "Night lake · Live scene", exact: true }),
+      library.getByRole("button", { name: "Night lake, Live scene", exact: true }),
     ).toBeVisible();
     // The global card lists backgrounds in the library only; the history picker is gone.
     await expect(group.getByRole("button", { name: /^Backgrounds:/ })).toHaveCount(0);
@@ -479,9 +479,9 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await dialog.getByLabel("Design name", { exact: true }).fill("Quiet video");
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(
-      library.getByRole("button", { name: "Quiet video · Video", exact: true }),
+      library.getByRole("button", { name: "Quiet video, Video", exact: true }),
     ).toBeVisible();
-    await libraryAction("Night lake · Live scene", "Rename");
+    await libraryAction("Night lake, Live scene", "Rename");
     dialog = page.getByRole("dialog", { name: "Rename", exact: true });
     await dialog.getByLabel("Design name", { exact: true }).fill("Moon lake");
     await page.evaluate(() => {
@@ -496,7 +496,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect(dialog.getByLabel("Design name", { exact: true })).toHaveValue("Moon lake");
     await expect(dialog).toContainText("Could not save the theme.");
     await expect(
-      library.getByRole("button", { name: "Night lake · Live scene", exact: true }),
+      library.getByRole("button", { name: "Night lake, Live scene", exact: true }),
     ).toBeVisible();
     await page.evaluate(() => (window as any).__restoreNameStorage());
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
@@ -504,7 +504,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
       before,
     );
     await expect(
-      library.getByRole("button", { name: "Moon lake · Live scene", exact: true }),
+      library.getByRole("button", { name: "Moon lake, Live scene", exact: true }),
     ).toBeVisible();
     await expect(group).not.toContainText("asset-");
     await group.screenshot({
@@ -1132,7 +1132,7 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     await studio.getByLabel("Describe the result").fill("Pine forest at dawn");
     await studio.getByLabel("Describe the result").press("Enter");
     const chat = studio.getByRole("list", { name: "Conversation" });
-    await expect(chat.getByText("Waiting for bycoda Host…", { exact: true })).toBeVisible();
+    await expect(chat.getByText("Waiting for bycoda…", { exact: true })).toBeVisible();
     await expect(chat.getByText("Connection lost.", { exact: true })).toBeVisible();
     await page.screenshot({
       path: info.outputPath(`appearance-studio-waiting-${theme}-${width}.png`),
@@ -1874,7 +1874,7 @@ test("category keyboard navigation retains focus and search opens an advanced co
   await expect(target.locator("xpath=ancestor::details")).toHaveCount(0);
   await page.getByRole("button", { name: "Search settings", exact: true }).click();
   const search = page.getByRole("combobox", { name: "Search settings", exact: true });
-  await search.fill("Codex · Add existing account");
+  await search.fill("Codex, Add existing account");
   await expect(page.getByRole("option").first()).toContainText("Codex");
   await search.press("Enter");
   const terminalProfiles = page.getByRole("dialog", {

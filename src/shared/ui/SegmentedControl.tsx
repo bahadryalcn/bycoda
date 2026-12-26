@@ -13,7 +13,7 @@ export type SegmentedControlProps = ArcSegmentedControlProps & { disabled?: bool
  * Compact joined buttons for one exclusive choice, with radio semantics and arrow-key navigation.
  * The caller owns the value and search/navigation IDs.
  * @group choice
- * @use Adjust one content area's filter, presentation or immediate setting with two to four fixed options and English labels of at most 12 characters. Falls back to Select when the options do not fit.
+ * @use Adjust one content area's filter, presentation or immediate setting with two to four short fixed options, optionally with counts. Falls back to Select when the options do not fit.
  * @avoid Longer labels, more than four choices or data-driven options: Select. More than 12 choices or growing lists: SearchableSelect. Navigation between views: Tabs or TabStrip. Named form submission or described choices: RadioGroup.
  * @arc segmented-control
  */
@@ -131,13 +131,15 @@ function FittingSegments({ className, disabled, ...props }: SegmentedControlProp
             disabled={disabled || options.every((option) => option.disabled)}
             controlWidth="fill"
             fieldSize={props.size}
-            options={options.map(({ value, label, icon, disabled, tooltip }) => ({
-              value,
-              label,
-              icon,
-              disabled,
-              disabledReason: tooltip,
-            }))}
+            options={options.map(
+              ({ value, label, icon, disabled, tooltip, count, countLabel }) => ({
+                value,
+                label: count == null ? label : `${label} (${countLabel ?? count})`,
+                icon,
+                disabled,
+                disabledReason: tooltip,
+              }),
+            )}
             value={value}
             onValueChange={onValueChange}
           />

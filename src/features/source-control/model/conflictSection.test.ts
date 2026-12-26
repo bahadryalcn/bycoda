@@ -187,9 +187,9 @@ describe("commit blocking", () => {
 
 describe("operationSummary", () => {
   it("counts what is left", () => {
-    expect(operationSummary("Merge", 3)).toBe("Merge in progress · 3 conflicts");
-    expect(operationSummary("Rebase", 1)).toBe("Rebase in progress · 1 conflict");
-    expect(operationSummary("Cherry-pick", 0)).toBe("Cherry-pick in progress · no conflicts left");
+    expect(operationSummary("Merge", 3)).toBe("Merge in progress, 3 conflicts");
+    expect(operationSummary("Rebase", 1)).toBe("Rebase in progress, 1 conflict");
+    expect(operationSummary("Cherry-pick", 0)).toBe("Cherry-pick in progress, no conflicts left");
   });
 });
 

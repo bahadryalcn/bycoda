@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { optionalTextAttributes, Text, type TextRoles } from "../../../shared/ui/Text";
 import { OverflowTooltip, Tooltip } from "../../../shared/ui/Tooltip";
 import { formatDate, t, useLocale } from "../../../shared/i18n";
@@ -205,9 +206,14 @@ export function UsageMeter({
       <div className={className} tabIndex={resetsAtLabel ? 0 : undefined}>
         {resetsAtLabel ? <span className="sr-only">{resetsAtLabel}</span> : null}
         <Text as="div" className="flex items-baseline justify-between gap-2">
-          <Text size="inherit" tone="secondary" truncate className="min-w-0">
-            {title} · <span className="tabular-nums">{reset}</span>
-          </Text>
+          <MetaLine
+            items={[
+              title,
+              <span key="reset" className="tabular-nums">
+                {reset}
+              </span>,
+            ]}
+          />
           <Text
             as="span"
             size="inherit"

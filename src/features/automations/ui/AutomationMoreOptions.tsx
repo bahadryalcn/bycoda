@@ -3,7 +3,7 @@ import { t, useLocale } from "../../../shared/i18n";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
-import { Text } from "../../../shared/ui/Text";
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { Row } from "../../../shared/ui/settings";
 import { canOrganizeSessions } from "../../sessions/public/sessionOrganizationOperations";
 import { DEFAULT_MISSED_RUN_GRACE_MINUTES } from "../model/automationDraftRules";
@@ -71,23 +71,17 @@ export function AutomationMoreOptions({
     draft.maxRunsPerDay !== 0
       ? `${t("Runs per day")}: ${optionLabel(runsPerDayOptions(draft), draft.maxRunsPerDay)}`
       : undefined,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  ];
   return (
     <Disclosure
       variant="compact"
       open={open}
       onOpenChange={setOpen}
       summary={
-        <>
+        <span className="flex min-w-0 flex-wrap items-center gap-2">
           {t("More options")}
-          {!open && summary ? (
-            <Text truncate size="caption" tone="muted" className="ms-1 min-w-0">
-              · {summary}
-            </Text>
-          ) : null}
-        </>
+          {!open && <MetaLine items={summary} />}
+        </span>
       }
     >
       <div>

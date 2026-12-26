@@ -35,6 +35,7 @@ function Window({
   paging,
   stateOf,
   collapsed = false,
+  onToggleCollapsed = () => {},
 }: {
   sessions: SessionSummary[];
   view?: GlobalSessionListView;
@@ -42,6 +43,7 @@ function Window({
   paging?: GlobalSessionPaging;
   stateOf?: (session: SessionSummary) => SessionRowStatusKind;
   collapsed?: boolean;
+  onToggleCollapsed?: (key: string) => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   return createElement(
@@ -52,14 +54,20 @@ function Window({
       className: "overflow-y-auto",
     },
     createElement(GlobalSessionListWindow, {
-      sections: buildGlobalSessionSections(sessions, view, () => "idle", undefined, catalog),
+      sections: buildGlobalSessionSections(
+        sessions,
+        view,
+        stateOf ?? (() => "idle"),
+        undefined,
+        catalog,
+      ),
       scrollRef: scrollRef as RefObject<HTMLDivElement | null>,
       view,
       paging,
       stateOf,
       isCollapsed: () => collapsed,
       expandCollapsed: false,
-      onToggleCollapsed: () => {},
+      onToggleCollapsed,
       busyIds: new Set<string>(),
       doneIds: new Set<string>(),
       approvalIds: new Set<string>(),
@@ -252,6 +260,37 @@ it("marks a folded project header with its rows' failed, interrupted and draft s
   // Failed outranks interrupted, as on a session row; a folded group also shows its draft.
   expect(marks("/workspace/one")).toEqual(["Failed", "Draft"]);
   expect(marks("/workspace/two")).toEqual(["Interrupted"]);
+});
+
+it("keeps the newest session of a collapsed failed section in view and folds Idle completely", async () => {
+  const onToggleCollapsed = vi.fn();
+  // Session 0 is idle; 1 to 3 failed, newest first.
+  await act(async () =>
+    root.render(
+      createElement(Window, {
+        sessions: makeSessions().slice(0, 4),
+        view: { groupBy: "state", sort: "newest" },
+        collapsed: true,
+        stateOf: (session) => (session.id === "session-0" ? "idle" : "failed"),
+        onToggleCollapsed,
+      }),
+    ),
+  );
+  const header = (state: string) =>
+    container.querySelector<HTMLButtonElement>(
+      `[data-global-section="state:${state}"] [data-folder-row]`,
+    )!;
+  expect(header("failed").getAttribute("aria-expanded")).toBe("false");
+  expect(header("failed").textContent).toContain("Failed3");
+  expect(header("idle").textContent).toContain("Idle1");
+  expect(
+    [...container.querySelectorAll("[data-session-id]")].map((row) => row.textContent),
+  ).toEqual(["Conversation 1"]);
+  const more = container.querySelector<HTMLButtonElement>("[data-global-peek-tail] button")!;
+  expect(more.textContent).toBe("2 more");
+  await act(async () => more.click());
+  expect(onToggleCollapsed).toHaveBeenCalledWith("state:failed");
+  expect(document.activeElement).toBe(header("failed"));
 });
 
 it("windows a medium-sized list while keeping its focused row mounted after scrolling", async () => {

@@ -36,7 +36,7 @@ function details(entity: SmartHomeEverydayEntity) {
         : undefined,
   ]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 }
 
 /** The owner's list of switches, and groups with switches, that run without a question. */

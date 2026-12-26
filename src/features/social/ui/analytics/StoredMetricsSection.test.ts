@@ -158,7 +158,7 @@ it("keeps the rest of the screen working against a Host without stored metrics",
     throw new Error("Unsupported social operation.");
   }, "a1");
 
-  expect(element.textContent).toContain("Update the Host on this computer");
+  expect(element.textContent).toContain("Update bycoda on this computer");
   expect(element.querySelector('[role="alert"]')).toBeNull();
   expect(element.querySelector('[data-chart="Publishing trend"]')).not.toBeNull();
   expect(element.querySelector("tbody tr")?.textContent).toContain("Launch");

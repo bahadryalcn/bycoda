@@ -258,7 +258,7 @@ export function RecipeStepsEditor({
               const title =
                 recipeStepTitle(step) ||
                 (step.kind === "decision" ? t("Ask the owner") : t("New task"));
-              const label = t("{p0} · {p1}", { p0: t("Step {p0}", { p0: index + 1 }), p1: title });
+              const label = t("{p0}, {p1}", { p0: t("Step {p0}", { p0: index + 1 }), p1: title });
               const activeRow = active?.id === step.id;
               const Kind = step.kind === "task" ? Bot : UserRound;
               return (
@@ -296,7 +296,7 @@ export function RecipeStepsEditor({
                     disabled={locked}
                     disabledReason={pendingReason}
                     label={
-                      filled(step) ? label : t("{p0} · {p1}", { p0: label, p1: t("Needs input") })
+                      filled(step) ? label : t("{p0}, {p1}", { p0: label, p1: t("Needs input") })
                     }
                     tooltip={filled(step) ? title : t("Needs input")}
                     onClick={() => {

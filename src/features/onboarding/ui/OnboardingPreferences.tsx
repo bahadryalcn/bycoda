@@ -139,10 +139,7 @@ export function OnboardingWorkspace() {
   );
   return (
     <>
-      <OnboardingHeading
-        title={t("Workspace")}
-        info={t("Choose the tools you want close by. You can change these in Settings anytime.")}
-      />
+      <OnboardingHeading title={t("Workspace")} />
       <div className="onboarding-scroll">
         <div className="onboarding-feature-grid">
           {workspaceFeatureChoices().map(({ id, label, description, icon: Icon }) => (

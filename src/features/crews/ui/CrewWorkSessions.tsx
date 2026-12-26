@@ -102,7 +102,6 @@ function SessionRow({
                 {task}
               </Text>
             ) : null}
-            {task && model ? <span aria-hidden="true">·</span> : null}
             {model}
           </Text>
         ) : null}
@@ -235,7 +234,7 @@ export function CrewWorkSessions({
                 loading={pendingAction === `open:worker:${task.id}`}
                 title={task.title}
                 details={[
-                  `${HARNESS_TITLE[task.harness]} · ${modelDisplayName(task.model, task.harness)}`,
+                  `${HARNESS_TITLE[task.harness]}, ${modelDisplayName(task.model, task.harness)}`,
                   assignment?.reason,
                 ].filter((value): value is string => !!value)}
                 onClick={() => ids.worker && onOpen(ids.worker, `worker:${task.id}`)}

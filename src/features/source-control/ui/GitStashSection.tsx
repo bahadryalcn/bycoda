@@ -7,8 +7,9 @@ import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { errorText } from "../../../shared/lib/errors";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { useCallback, useState } from "react";
+import { saveGitPanelSectionOpen, useGitPanelSectionsOpen } from "../model/panelSections";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
-import { Archive, Check, Download, Plus, Trash2 } from "../../../shared/ui/icons";
+import { Check, Download, Plus, Trash2 } from "../../../shared/ui/icons";
 import {
   gitStash,
   gitStashAction,
@@ -34,11 +35,7 @@ type Props = {
   enabled: boolean;
   hasChanges: boolean;
   onOpenCommit: (commit: GitHistoryCommit, pin?: boolean) => void;
-  /** True when rendered inside the bottom dock's upward Popover (no outer top border, always open). */
-  popover?: boolean;
 };
-
-let stashOpen = false;
 
 /** A stash is a commit, so the commit diff view can show what it holds. */
 export function stashCommit(entry: GitStashEntry): GitHistoryCommit {
@@ -55,18 +52,11 @@ export function stashCommit(entry: GitStashEntry): GitHistoryCommit {
 }
 
 /** Lists the repository's stashes. On another machine, needs a host with `git.actions`. */
-export function GitStashSection({
-  cwd,
-  enabled,
-  hasChanges,
-  onOpenCommit,
-  popover = false,
-}: Props) {
+export function GitStashSection({ cwd, enabled, hasChanges, onOpenCommit }: Props) {
   useLocale();
   const supported = useRemoteSupports(cwd, GIT_ACTIONS) === true;
   const active = enabled && !!cwd && cwd !== "~" && supported;
-  const [open, setOpen] = useState(stashOpen);
-  const isOpen = popover || open;
+  const isOpen = useGitPanelSectionsOpen().stashes;
   const { confirm, dialog: confirmElement } = useConfirm();
   const [busy] = useGitPanelState(cwd, "busy");
   const [stashAction, setStashAction] = useGitPanelState(cwd, "stashAction");
@@ -107,25 +97,14 @@ export function GitStashSection({
   };
 
   return (
-    <div
-      {...(popover
-        ? { className: "flex min-h-0 flex-col" }
-        : surfaceAttributes({ frame: "pane", edge: "top" }, "shrink-0"))}
-    >
+    <div {...surfaceAttributes({ frame: "pane", edge: "top" }, "shrink-0")} data-section="stashes">
       {confirmElement}
       <SectionLabel
         className="px-1.5"
-        collapsible={!popover}
+        collapsible
         expanded={isOpen}
         count={entries.length}
-        onExpandedChange={
-          popover
-            ? undefined
-            : () => {
-                stashOpen = !open;
-                setOpen(stashOpen);
-              }
-        }
+        onExpandedChange={(next) => saveGitPanelSectionOpen("stashes", next)}
         actions={
           <Button
             iconOnly
@@ -153,10 +132,7 @@ export function GitStashSection({
           </Button>
         }
       >
-        <span className="inline-flex min-w-0 items-center gap-1.5">
-          <Archive className="icon-sm shrink-0" strokeWidth={1.5} />
-          <span>{t("Stashes")}</span>
-        </span>
+        {t("Stashes")}
       </SectionLabel>
       {error ? (
         <GitFeedback

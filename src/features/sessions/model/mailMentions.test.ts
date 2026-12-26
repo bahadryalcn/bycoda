@@ -124,7 +124,7 @@ describe("mail mentions model", () => {
       "Quarterly invoice reconciliation with a very long subject line that should truncate cleanly",
     );
     const label = mailMentionChipLabel(token, "Mail");
-    expect(label.startsWith("Mail · Quarterly invoice")).toBe(true);
+    expect(label.startsWith("Mail, Quarterly invoice")).toBe(true);
     expect(label.length).toBeLessThan(50);
     // Works for @email: alias pointing to the same ref too.
     expect(mailMentionChipLabel(`@email:${REF_A}`, "Mail")).toBe(label);

@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { errorText } from "../../../shared/lib/errors";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Code } from "../../../shared/ui/Code";
@@ -208,19 +209,19 @@ export function RecommendedSkills({
           >
             {t("Install to…")}
           </Button>
-          <Text size="secondary" tone="secondary" leading="inherit" truncate className="min-w-0">
-            {[
-              missingMachine ? t("Unavailable") : (selectedMachine?.name ?? t("This computer")),
+          <MetaLine
+            items={[
+              missingMachine ? t("Unavailable") : selectedMachine?.name,
               scope === "user"
-                ? t("Global · all projects")
+                ? t("All projects")
                 : targetCwd
                   ? `${t("This project")} (${targetCwd})`
                   : t("This project"),
               provider === "all"
                 ? t("All providers")
                 : (PROVIDERS.find(([value]) => value === provider)?.[1] ?? provider),
-            ].join(" · ")}
-          </Text>
+            ]}
+          />
           <InfoPopover width={360}>
             <p>
               {t(
@@ -277,7 +278,7 @@ export function RecommendedSkills({
                 value={scope}
                 disabled={!!busy}
                 options={[
-                  { value: "user", label: t("Global · all projects") },
+                  { value: "user", label: t("All projects") },
                   { value: "project", label: t("This project"), disabled: !targetCwd },
                 ]}
                 onValueChange={(value) => setScope(value as "user" | "project")}
@@ -365,7 +366,7 @@ export function RecommendedSkills({
                   </Text>
                   {skill.note ? (
                     <Text as="p" size="caption" tone="secondary" leading="normal">
-                      {t("Requirements and notes")} · {catalogText(skill.note)}
+                      {t("Requirements and notes")}. {catalogText(skill.note)}
                     </Text>
                   ) : null}
                   <div className={styles.links}>

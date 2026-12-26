@@ -105,7 +105,7 @@ it.each([
     "This queue action is unavailable. Reopen the conversation and try again.",
   ],
   ["restored", true, "Send next", "Queue is waiting for the current turn to finish."],
-  [undefined, true, "Steer", "This host cannot steer the active turn. The message remains queued."],
+  [undefined, true, "Steer", "bycoda cannot steer the active turn. The message remains queued."],
 ] as const)(
   "explains an unavailable queue action in status %s",
   async (status, busy, label, reason) => {

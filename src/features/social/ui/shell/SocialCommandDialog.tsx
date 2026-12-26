@@ -145,7 +145,7 @@ export function SocialCommandDialog({
     return {
       id: `account:${account.id}`,
       label: account.name,
-      meta: status ? `${platformName} · ${status}` : platformName,
+      meta: status ? `${platformName}, ${status}` : platformName,
       keywords: `${account.platform} ${platformName} ${account.accountType}`,
       icon: <Link className="icon-sm" aria-hidden />,
       screen: "accounts",

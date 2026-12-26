@@ -647,7 +647,7 @@ export function UsageOverview({
       result.provider.set(s.provider, usageProviderLabel(s.provider));
       result.account.set(
         s.account,
-        `${usageProviderLabel(s.provider)} · ${usageAccountLabel(s.accountLabel)}`,
+        `${usageProviderLabel(s.provider)}, ${usageAccountLabel(s.accountLabel)}`,
       );
       const accountKind = s.accountKind ?? "personal";
       result.accountKind.set(accountKind, s.accountKindLabel ?? accountKindLabel(accountKind));
@@ -675,7 +675,7 @@ export function UsageOverview({
       result.provider.set(account.provider, usageProviderLabel(account.provider));
       result.account.set(
         `${account.provider}:${account.id}`,
-        `${usageProviderLabel(account.provider)} · ${accountDisplayLabel(account, accounts)}`,
+        `${usageProviderLabel(account.provider)}, ${accountDisplayLabel(account, accounts)}`,
       );
     }
     if (view !== "limits") {
@@ -686,7 +686,7 @@ export function UsageOverview({
       if (view === "limits")
         result.account.set(
           `${extra.provider}:${extra.id}`,
-          `${usageProviderLabel(extra.provider)} · ${extra.label}`,
+          `${usageProviderLabel(extra.provider)}, ${extra.label}`,
         );
     }
     if (view === "limits" && !hiddenProviders.includes("grok")) {
@@ -1084,7 +1084,7 @@ export function UsageOverview({
           </Button>
           <div className="usage-band-scope">
             <InfoPopover label={t("Data sources and coverage")}>
-              <p>{limitsOnly ? t("This machine") : t("This machine · Local session logs")}</p>
+              <p>{limitsOnly ? t("This machine") : t("Local session logs")}</p>
               {analyticsVisible && showAnalytics && !isEmptyPeriod && (
                 <UsageDataNotes
                   unpriced={unpriced}
@@ -1101,7 +1101,7 @@ export function UsageOverview({
               )}
               {view !== "limits" && otherMachines.length > 0 ? (
                 <p>
-                  {t("Other machines · Provider logs read through their Host: {p0}", {
+                  {t("Provider logs from other computers: {p0}", {
                     p0: otherMachines.map((machine) => machine.label).join(", "),
                   })}
                 </p>

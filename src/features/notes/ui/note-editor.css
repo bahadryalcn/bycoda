@@ -17,11 +17,6 @@
   min-width: 0;
 }
 
-.note-status-bar > * + *:not(.note-status-save)::before {
-  content: "·";
-  margin-inline-end: var(--ui-space-2);
-}
-
 .note-status-save {
   margin-inline-start: auto;
   white-space: nowrap;

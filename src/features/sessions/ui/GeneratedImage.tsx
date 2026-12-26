@@ -12,6 +12,11 @@ import { observeResize } from "../../../shared/lib/observeResize";
 import { Download } from "../../../shared/ui/icons";
 import { formatFileSize, sniffImageMime } from "../../files/public/filePreviewMetadata";
 import { ImageLightbox } from "../../../shared/ui/ImageLightbox";
+import {
+  isKnownMissingImagePath,
+  isMissingImageError,
+  rememberMissingImagePath,
+} from "../model/transcriptImageBytes";
 import type { GeneratedImageMeta, ImageGenerationMeta } from "../model/session";
 import { useNearViewport } from "./useNearViewport";
 
@@ -118,6 +123,11 @@ export function GeneratedImage({
   useEffect(() => {
     // Read only after the provider publishes the asset and the frame nears the viewport.
     if (!near || !image) return;
+    const readsDisk = image.data === undefined && !image.loadPreview;
+    if (readsDisk && isKnownMissingImagePath(image.path)) {
+      setState({ status: "error" });
+      return;
+    }
     let cancelled = false;
     let created: string | null = null;
     setState({ status: "loading" });
@@ -132,7 +142,8 @@ export function GeneratedImage({
         created = URL.createObjectURL(new Blob([bytes], { type: mime }));
         setState({ status: "ready", url: created, size: bytes.byteLength });
       },
-      () => {
+      (reason: unknown) => {
+        if (readsDisk && isMissingImageError(reason)) rememberMissingImagePath(image.path);
         if (!cancelled) setState({ status: "error" });
       },
     );

@@ -172,7 +172,7 @@ export function VoiceWorkList({
                     primary={{
                       disabled: !openable,
                       "data-voice-work-id": entry.id,
-                      "aria-label": tracked.length ? `${title.label} · ${label}` : undefined,
+                      "aria-label": tracked.length ? `${title.label}, ${label}` : undefined,
                     }}
                     onOpen={openable ? () => onOpenSession?.(entry) : undefined}
                   />

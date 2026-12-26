@@ -1168,6 +1168,8 @@ fn host_tools_methods_are_allowed_but_unknown_methods_are_not() {
         "mobile.access.disable",
         "desktop.access.status",
         "desktop.access.setEnabled",
+        "desktop.nearby.list",
+        "desktop.nearby.answer",
         "tunnels.status",
         "tunnels.start",
         "tunnels.stop",

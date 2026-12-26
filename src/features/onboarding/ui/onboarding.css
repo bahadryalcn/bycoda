@@ -288,12 +288,8 @@
 .onboarding-provider-heading {
   display: flex;
   align-items: start;
-  justify-content: space-between;
-  gap: 16px;
+  justify-content: flex-end;
   flex: none;
-}
-.onboarding-provider-heading > .onboarding-heading {
-  min-inline-size: 0;
 }
 .onboarding-provider-footer {
   display: flex;

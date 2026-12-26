@@ -105,7 +105,7 @@ it("announces an agent that finished while background commands keep running", as
   expect(calls("show_notification")).toEqual([
     expect.objectContaining({
       sessionId: "s1",
-      title: "Finished · app",
+      title: "Finished, app",
       body: "Server is up.",
     }),
   ]);
@@ -122,7 +122,7 @@ it("announces a turn that ended normally exactly once", async () => {
   const done = { ...working, busy: false };
   await render([done], "other");
   expect(calls("show_notification")).toEqual([
-    expect.objectContaining({ sessionId: "turn-end", title: "Finished · app" }),
+    expect.objectContaining({ sessionId: "turn-end", title: "Finished, app" }),
   ]);
   // A later render of the same idle turn says nothing new.
   await render([{ ...done, title: "renamed" }], "other");
@@ -176,7 +176,7 @@ it("does not announce finished while delegated child sessions are still running"
   expect(calls("show_notification")).toHaveLength(1);
   expect(calls("show_notification")[0]).toMatchObject({
     sessionId: "parent-1",
-    title: "Finished · app",
+    title: "Finished, app",
   });
 });
 
@@ -238,7 +238,7 @@ it.each([
       ? []
       : [
           expect.objectContaining({
-            title: "Retrying · app",
+            title: "Retrying, app",
             body: "Reconnecting... 1/5",
           }),
         ],
@@ -262,8 +262,8 @@ it.each([
     focused
       ? []
       : [
-          expect.objectContaining({ title: "Retrying · app", body: "Reconnecting... 1/5" }),
-          expect.objectContaining({ title: "Failed · app", body: "Connection failed" }),
+          expect.objectContaining({ title: "Retrying, app", body: "Reconnecting... 1/5" }),
+          expect.objectContaining({ title: "Failed, app", body: "Connection failed" }),
         ],
   );
 });

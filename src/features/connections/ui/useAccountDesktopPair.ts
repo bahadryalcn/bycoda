@@ -8,7 +8,11 @@ import {
   useAccountState,
 } from "../../account";
 import { startAccountDesktopPair, type AccountPairPlan } from "../model/accountDesktopPairing";
+import { NearbyUnsupported, startNearbyPair, type NearbyPairPlan } from "../model/nearbyPairing";
 import type { RemoteMachine } from "../model/protocol";
+
+/** An account plan names the account's device id; a nearby plan only the addresses to ask. */
+export type PairPlan = AccountPairPlan | NearbyPairPlan;
 
 export type AccountPairView =
   | { step: "starting" }
@@ -18,18 +22,20 @@ export type AccountPairView =
   | { step: "failed"; reason: unknown };
 
 /**
- * Runs one account pairing request while the dialog is open and cancels it when it closes.
+ * Runs one pairing request while the dialog is open and cancels it when it closes.
  * `retry()` starts a fresh request (a new key and a new code).
  */
-export function useAccountDesktopPair(plan: AccountPairPlan) {
+export function useAccountDesktopPair(plan: PairPlan) {
   const account = useAccountState();
-  const deviceId = isSignedIn(account) ? account.deviceId : null;
+  const nearby = !("deviceId" in plan);
+  // A nearby request needs no account, so signing in or out meanwhile does not restart it.
+  const deviceId = !nearby && isSignedIn(account) ? account.deviceId : null;
   const [view, setView] = useState<AccountPairView>({ step: "starting" });
   const [attempt, setAttempt] = useState(0);
 
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- holds one account pair request (polling) open while the dialog is mounted and cancels it on close
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- holds one pair request (polling) open while the dialog is mounted and cancels it on close
   useEffect(() => {
-    if (!deviceId) return;
+    if (!nearby && !deviceId) return;
     let current = true;
     const controller = new AbortController();
     let cancel: (() => void) | undefined;
@@ -38,15 +44,18 @@ export function useAccountDesktopPair(plan: AccountPairPlan) {
     };
     (async () => {
       show({ step: "starting" });
-      const api = accountApi();
-      const { name: deviceName } = await accountDeviceInfo();
+      const { name: deviceName, platform } = await accountDeviceInfo();
       if (!current) return;
-      const flow = await startAccountDesktopPair(plan, {
-        request: (target) =>
-          requestDesktopPair(target, { api, deviceId, signal: controller.signal }),
-        deviceName,
-        signal: controller.signal,
-      });
+      const { signal } = controller;
+      const flow =
+        "deviceId" in plan
+          ? await startAccountDesktopPair(plan, {
+              request: (target) =>
+                requestDesktopPair(target, { api: accountApi(), deviceId: deviceId!, signal }),
+              deviceName,
+              signal,
+            })
+          : await startNearbyPair(plan, { deviceName, platform, signal });
       cancel = flow.cancel;
       if (!current) flow.cancel();
       show({ step: "waiting", code: flow.code });
@@ -55,6 +64,12 @@ export function useAccountDesktopPair(plan: AccountPairPlan) {
       else if (result.state === "failed") show({ step: "failed", reason: result.reason });
       else if (result.state !== "cancelled") show({ step: result.state });
     })().catch((error) => {
+      if (nearby)
+        return show(
+          error instanceof NearbyUnsupported
+            ? { step: "outdated" }
+            : { step: "failed", reason: error },
+        );
       reportAccountFailure(error).catch(() => undefined);
       show({ step: "unavailable" });
     });
@@ -63,7 +78,11 @@ export function useAccountDesktopPair(plan: AccountPairPlan) {
       controller.abort();
       cancel?.();
     };
-  }, [plan, deviceId, attempt]);
+  }, [plan, nearby, deviceId, attempt]);
 
-  return { view, retry: () => setAttempt((value) => value + 1), signedIn: deviceId !== null };
+  return {
+    view,
+    retry: () => setAttempt((value) => value + 1),
+    signedIn: nearby || deviceId !== null,
+  };
 }

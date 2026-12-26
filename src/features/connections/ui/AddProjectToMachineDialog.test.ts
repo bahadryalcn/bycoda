@@ -7,15 +7,20 @@ import { AddProjectToMachineDialog } from "./AddProjectToMachineDialog";
 import type { AddProjectToMachineRequest } from "../model/addProjectToMachine";
 import { pickFolderOnMachine } from "../model/machineFolderPick";
 import * as model from "../model/addProjectToMachine";
+import { startProjectClone } from "../model/projectClones";
+import { AddProjectToMachineHost } from "./AddProjectToMachineHost";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("../model/machineFolderPick", () => ({ pickFolderOnMachine: vi.fn() }));
 vi.mock("../model/addProjectToMachine", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../model/addProjectToMachine")>()),
-  cloneProjectToMachine: vi.fn(),
-  copyIgnoredFiles: vi.fn(),
   defaultCloneParent: vi.fn(),
   listIgnoredFiles: vi.fn(),
+}));
+
+vi.mock("../model/projectClones", () => ({
+  startProjectClone: vi.fn(),
+  useCloneAnnouncement: () => "",
 }));
 
 const URL = "git@github.com:acme/app.git";
@@ -34,8 +39,7 @@ beforeEach(() => {
   });
   vi.mocked(model.defaultCloneParent).mockResolvedValue("/home/me");
   vi.mocked(model.listIgnoredFiles).mockResolvedValue([".env", "notes.txt"]);
-  vi.mocked(model.cloneProjectToMachine).mockReset();
-  vi.mocked(model.copyIgnoredFiles).mockReset().mockResolvedValue([]);
+  vi.mocked(startProjectClone).mockReset();
   vi.mocked(pickFolderOnMachine).mockReset();
   container = document.createElement("div");
   document.body.append(container);
@@ -74,24 +78,46 @@ const button = (text: string) =>
     candidate.textContent?.includes(text),
   ) as HTMLButtonElement;
 
-it("clones over the chosen protocol into the folder, copies the checked files and settles", async () => {
-  vi.mocked(model.cloneProjectToMachine).mockResolvedValue("remote://env/home/me/app");
-  await render();
+it("closes immediately and keeps the draft waiting for the selected copy", async () => {
+  let complete!: (path: string) => void;
+  vi.mocked(startProjectClone).mockReturnValue(new Promise((resolve) => (complete = resolve)));
+  await act(async () => root.render(createElement(AddProjectToMachineHost)));
+  let claimed = false;
+  const answer = new Promise<string | undefined>((resolve) => {
+    const request: AddProjectToMachineRequest = {
+      target: { kind: "remote", machineId: "m" },
+      sourceCwd: "/work/app",
+      sessionId: "draft",
+      url: URL,
+      claim: () => {
+        claimed = true;
+      },
+      settle: resolve,
+    };
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent(model.ADD_PROJECT_TO_MACHINE_EVENT, { detail: request }),
+      );
+    });
+  });
+  const result = answer.then(done);
+  await flush();
+  expect(claimed).toBe(true);
   expect(document.body.textContent).toContain("Add to Home server");
   await act(async () => button("HTTPS").click());
   await act(async () => button("Clone").click());
   await flush();
-  expect(model.cloneProjectToMachine).toHaveBeenCalledWith(
-    expect.objectContaining({
-      machine: { id: "m", environmentId: "env" },
-      url: "https://github.com/acme/app.git",
-      parent: "/home/me",
-    }),
-  );
-  // Only the file copied by default (.env) is brought along.
-  expect(model.copyIgnoredFiles).toHaveBeenCalledWith("/work/app", "remote://env/home/me/app", [
-    ".env",
-  ]);
+  expect(document.body.textContent).not.toContain("Add to Home server");
+  expect(startProjectClone).toHaveBeenCalledExactlyOnceWith({
+    target: { machineId: "m", environmentId: "env", label: "Home server" },
+    url: "https://github.com/acme/app.git",
+    parent: "/home/me",
+    sessionId: "draft",
+    copyFrom: { cwd: "/work/app", files: [".env"] },
+  });
+  expect(done).not.toHaveBeenCalled();
+  complete("remote://env/home/me/app");
+  await result;
   expect(done).toHaveBeenCalledWith("remote://env/home/me/app");
 });
 
@@ -109,10 +135,10 @@ it("settles with the located folder and returns when the pick is cancelled", asy
   expect(done).toHaveBeenCalledWith("remote://env/srv/app");
 });
 
-it("shows a clone error and does not settle", async () => {
-  vi.mocked(model.cloneProjectToMachine).mockRejectedValue(new Error("Permission denied"));
+it("keeps a folder picker failure behind Details and allows another choice", async () => {
+  vi.mocked(pickFolderOnMachine).mockRejectedValue(new Error("Permission denied"));
   await render();
-  await act(async () => button("Clone").click());
+  await act(async () => button("Locate folder").click());
   await flush();
   expect(document.body.textContent).toContain("Could not add the project to this computer.");
   // The raw text is behind Details, not in the line.

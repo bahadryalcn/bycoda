@@ -156,7 +156,7 @@ it("summarizes only the operations that are available", async () => {
       { operation: "reply", status: "expired" },
       { operation: "message.start", status: "available" },
     ]),
-  ).toBe("Post · Messages");
+  ).toBe("Post, Messages");
   expect(capabilitySummary([{ operation: "publish", status: "pending" }])).toBe("");
 });
 

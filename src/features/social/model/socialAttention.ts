@@ -195,7 +195,7 @@ export function buildAttention(input: {
         tone: "danger",
         title: t("{p0} sends need your attention", { p0: failed + review }),
         detail: review
-          ? t("{p0} failed · {p1} with an unverified result; do not resend those.", {
+          ? t("{p0} failed. {p1} have unverified results. Do not resend those.", {
               p0: failed,
               p1: review,
             })
@@ -220,7 +220,7 @@ export function buildAttention(input: {
           id: `job:${job.id}`,
           at: job.scheduledAt,
           title: excerpt(job.payload.text) || t("Post without text"),
-          detail: `${accountName(job.accountId)} · ${t("Queued")}`,
+          detail: `${accountName(job.accountId)}, ${t("Queued")}`,
           target: "Activity",
         });
   }
@@ -304,7 +304,7 @@ export function buildAttention(input: {
           id: `plan:${plan.id}`,
           at: plan.nextRunAt,
           title: plan.name,
-          detail: `${accountName(plan.accountId)} · ${t("Sharing plan")}`,
+          detail: `${accountName(plan.accountId)}, ${t("Sharing plan")}`,
           target: "Automations",
         });
   }
@@ -329,7 +329,7 @@ export function buildAttention(input: {
             id: `program:${program.id}`,
             at: program.nextAt,
             title: program.name,
-            detail: `${program.accountIds.map(accountName).join(", ")} · ${t("Recurring content")}`,
+            detail: `${program.accountIds.map(accountName).join(", ")}, ${t("Recurring content")}`,
             target: "Campaigns",
           });
     }

@@ -154,7 +154,7 @@ it("refuses changed Hosts, replaced approval occurrences, changed turns and chan
   const epicTarget = targets[0];
   await expect(verifyAssistantApproval(provider, [job])).resolves.toBeUndefined();
   environmentId = "replacement";
-  await expect(verifyAssistantApproval(provider, [job])).rejects.toThrow("Host changed");
+  await expect(verifyAssistantApproval(provider, [job])).rejects.toThrow("computer changed");
   environmentId = "host-original";
   session.session.blocks[0].approval.occurrenceId = "replacement";
   await expect(verifyAssistantApproval(provider, [job])).rejects.toThrow("approval changed");

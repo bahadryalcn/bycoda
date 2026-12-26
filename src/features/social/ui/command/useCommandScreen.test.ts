@@ -220,7 +220,7 @@ it("refreshes on activation and while visible, pauses hidden polling, and retrie
   render(client);
   await settle();
   expect(state.activityError).toBe("Could not load AI activity.");
-  expect(state.summary).toMatchObject({ sentToday: 1 });
+  expect(client.ai.summary).not.toHaveBeenCalled();
   await act(async () => {
     await state.refresh();
   });

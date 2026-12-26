@@ -1,3 +1,4 @@
+import { ErrorDetails } from "../../shared/ui/ErrorDetails";
 import { errorText } from "../../shared/lib/errors";
 import { Tooltip } from "../../shared/ui/Tooltip";
 import { Alert } from "../../shared/ui/Alert";
@@ -402,7 +403,7 @@ function ConversationHostTools({
             ssh.refresh();
           }}
         >
-          {machinesError && !machinesShownCentrally ? t("Retry") : t("Refresh machines")}
+          {t("Refresh machines")}
         </Button>
       }
       options={[
@@ -442,7 +443,7 @@ function ConversationHostTools({
           ? [
               {
                 value: targetValue,
-                label: `${t("Selected machine unavailable")} · ${target.sourceId}`,
+                label: `${t("Selected machine unavailable")}, ${target.sourceId}`,
               },
             ]
           : []),
@@ -450,7 +451,7 @@ function ConversationHostTools({
           ? [
               {
                 value: targetValue,
-                label: `${t("Selected machine unavailable")} · ${target.machineId}`,
+                label: `${t("Selected machine unavailable")}, ${target.machineId}`,
               },
             ]
           : []),
@@ -673,7 +674,15 @@ function ConversationHostTools({
           <ErrorNotice title={t("Could not open the tools.")} detail={presentationError} />
         ) : null}
         {hostScoped && machinesError && !machinesShownCentrally ? (
-          <ErrorNotice title={t("Could not load machines.")} detail={machinesError} />
+          <ErrorNotice
+            title={t("Could not load machines.")}
+            extra={<ErrorDetails title={t("Could not load machines.")} detail={machinesError} />}
+            retry={{
+              label: t("Retry"),
+              pending: machinesLoading,
+              onRetry: () => setMachinesRefresh((value) => value + 1),
+            }}
+          />
         ) : null}
         {hostScoped && target.kind === "machine" && !selectedMachine && !machinesLoading ? (
           <Alert tone="danger" title={t("Selected machine unavailable")}>

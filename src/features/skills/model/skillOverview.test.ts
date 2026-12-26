@@ -17,12 +17,10 @@ const lists: MachineSkillList[] = [
 const entries = mergeSkillLibrary(lists);
 it("counts each primary once and excludes unknown remote policy from both status filters", () => {
   const off = (copy: (typeof entries)[number]["primary"]) => copyOff(copy, {}, ["guide"], {});
-  expect(skillOverview(entries, off, 2, 1)).toEqual({
+  expect(skillOverview(entries, off)).toEqual({
     enabled: 0,
     off: 1,
     unknown: 1,
-    groups: 2,
-    machines: 1,
     sources: ["agents"],
   });
   expect(filterSkillEntries(entries, "", "enabled", off, lists)).toEqual([]);

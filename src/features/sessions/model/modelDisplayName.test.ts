@@ -3,6 +3,7 @@ import {
   catalogModelFor,
   modelDisplayName,
   modelHarness,
+  modelMaker,
   modelNameBesideIcon,
   modelSearchText,
 } from "./modelDisplayName";
@@ -15,6 +16,18 @@ it("drops only the provider word a Claude model's icon already shows", () => {
   expect(modelNameBesideIcon("Claude Fable 5.2")).toBe("Fable 5.2");
   expect(modelNameBesideIcon("GPT-5.5")).toBe("GPT-5.5");
   expect(modelNameBesideIcon("Claude Code Helper")).toBe("Claude Code Helper");
+});
+
+it("finds a model's maker from its id or display name, whichever provider runs it", () => {
+  expect(modelMaker("antigravity:claude-opus-5-5")).toBe("claude");
+  expect(modelMaker("cursor:opus-4.6")).toBe("claude");
+  expect(modelMaker("Claude Opus 5.5")).toBe("claude");
+  expect(modelMaker("opencode:openai/gpt-5.4")).toBe("codex");
+  expect(modelMaker("Cursor Grok 4.6")).toBe("grok");
+  // Antigravity's logo stands for that provider, so a Gemini model elsewhere never takes it.
+  expect(modelMaker("opencode:gemini-4-neon")).toBeUndefined();
+  expect(modelMaker("antigravity:auto")).toBeUndefined();
+  expect(modelMaker(undefined)).toBeUndefined();
 });
 
 describe("modelDisplayName", () => {

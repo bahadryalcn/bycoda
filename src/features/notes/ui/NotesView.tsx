@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { errorText } from "../../../shared/lib/errors";
 import { Skeleton } from "../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../shared/ui/SkeletonList";
@@ -635,7 +636,7 @@ export function NotesView({
     [
       scope.sourceCwd ? projectDisplayNameFrom(scope.sourceCwd, projectLabels) : t("No project"),
       ...(scope.tags ?? []).map((tag) => `#${tag}`),
-    ].join(" · ");
+    ].join(", ");
 
   // An explicit scope (a group heading) is used as given; no scope means the library's own.
   const onCreate = async (scope?: NoteCreateScope) => {
@@ -1521,19 +1522,7 @@ function NoteCard({
       titleWeight="regular"
       className="min-w-0 flex-1"
       title={note.title || t("Untitled")}
-      secondary={
-        prefix ? (
-          <>
-            <Text as="span" size="caption" tone="muted">
-              {prefix}
-            </Text>
-            {" · "}
-            {preview}
-          </>
-        ) : (
-          preview
-        )
-      }
+      secondary={prefix ? <MetaLine items={[prefix, preview]} /> : preview}
       trailing={
         validDate ? (
           <Timestamp
@@ -1648,7 +1637,7 @@ function NoteGroupHeading({
               {label}
               {hint ? (
                 <Text as="span" size="body" weight="regular" tone="muted">
-                  {" · "}
+                  {" "}
                   {hint}
                 </Text>
               ) : null}

@@ -73,7 +73,7 @@ export function DeviceSetupPanel({
           {status.running ? (
             <Text as="div" size="caption" tone="secondary">
               {deviceCount === undefined
-                ? t("{p0} · {p1}", { p0: t("Devices"), p1: t("Unknown") })
+                ? t("{p0}, {p1}", { p0: t("Devices"), p1: t("Unknown") })
                 : deviceCount === 1
                   ? t("1 device found")
                   : t("{p0} devices found", { p0: deviceCount })}

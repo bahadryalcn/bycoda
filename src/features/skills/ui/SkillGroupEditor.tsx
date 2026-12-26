@@ -247,7 +247,7 @@ export function SkillGroupEditor({
                   const { description, source } = entry.primary.skill;
                   const sourceName = skillSourceLabel(source);
                   const sourceLabel = scopeTwins.has(`${source}\n${entry.name}`)
-                    ? t("{p0} · {p1}", {
+                    ? t("{p0}, {p1}", {
                         p0: sourceName,
                         p1:
                           entry.primary.skill.scope === "project"

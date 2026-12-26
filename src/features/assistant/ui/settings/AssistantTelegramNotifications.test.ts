@@ -57,5 +57,5 @@ it("does not fall back to the current Host when the original Host is unavailable
   await act(async () => load.click());
   expect(request).not.toHaveBeenCalled();
   expect(onChange).not.toHaveBeenCalled();
-  expect(container!.textContent).toContain("Selected Host is unavailable.");
+  expect(container!.textContent).toContain("Selected computer is unavailable.");
 });

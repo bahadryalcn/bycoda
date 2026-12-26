@@ -2,6 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { readBinaryFile } from "../../../platform/tauri/fs";
 import { attachmentPreviewSrc } from "../model/attachments";
+import {
+  forgetMissingImagePath,
+  isKnownMissingImagePath,
+  isMissingImageError,
+  rememberMissingImagePath,
+} from "../model/transcriptImageBytes";
 import type { Attachment } from "../model/session";
 
 type PreviewState = {
@@ -68,7 +74,9 @@ async function readPreview({
     }
     if (generation !== request.current) return;
     update({ loadedPreview: src, open: openPreview });
-  } catch {
+  } catch (reason) {
+    if (!attachment.loadPreview && attachment.path && isMissingImageError(reason))
+      rememberMissingImagePath(attachment.path);
     if (generation === request.current) update({ error: true });
   } finally {
     if (generation === request.current) {
@@ -169,6 +177,17 @@ export function useAttachmentPreview(attachment: Attachment, preload = false) {
       if (openPreview) update({ error: false, open: true });
       return;
     }
+    if (
+      !openPreview &&
+      !reload &&
+      !attachment.loadPreview &&
+      attachment.path &&
+      isKnownMissingImagePath(attachment.path)
+    ) {
+      update({ error: true, loading: false });
+      return;
+    }
+    if (openPreview || reload) forgetMissingImagePath(attachment.path);
     const generation = ++request.current;
     pending.current = true;
     if (reload) release();

@@ -98,7 +98,7 @@ export type RuleInput = {
 };
 
 export function accountLabel(account: SocialAccount): string {
-  return `${SOCIAL_PLATFORM_NAMES[account.platform]} · ${account.name}`;
+  return `${SOCIAL_PLATFORM_NAMES[account.platform]}, ${account.name}`;
 }
 
 export function publishCapability(

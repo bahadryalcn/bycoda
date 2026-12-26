@@ -154,7 +154,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     // A row opens its server; enable and disable is the per-provider switch in that detail sheet.
     await connections.getByRole("button", { name: "Open server-01", exact: true }).click();
     const toggle = page.getByRole("dialog").getByRole("switch", {
-      name: "Enable server-01 in Codex · Global",
+      name: "Enable server-01 in Codex, Global",
       exact: true,
     });
     await expect(toggle).not.toBeChecked();
@@ -217,9 +217,7 @@ for (const theme of ["light", "dark"]) {
       await option.click();
       await expect(picker).toContainText("Codex");
       await expect(picker).toBeFocused();
-      await expect(page.locator(".provider-cli-detail .provider-detail-header")).toContainText(
-        "Codex",
-      );
+      await expect(page.locator(".provider-cli-detail")).toHaveAccessibleName("Codex");
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       );
@@ -536,7 +534,7 @@ for (const { theme, width } of themeByWidth([800, 1280])) {
     await expect(card.getByRole("button")).toHaveCount(2);
     await expect(card.getByRole("button", { name: "Delete image" })).toHaveCount(0);
     await expect(card.getByRole("button", { name: "Save background", exact: true })).toHaveCount(0);
-    const menu = card.getByRole("button", { name: "More actions · Image", exact: true });
+    const menu = card.getByRole("button", { name: "More actions, Image", exact: true });
     await page.mouse.move(0, 0);
     await page.getByRole("tab", { name: "Background", exact: true }).focus();
     await expect(menu).toBeVisible();
@@ -590,7 +588,7 @@ test("appearance selection controls respond to touch", async ({ browser }) => {
   await layerRow(page, "Chat background").tap();
   const image = page.getByRole("button", { name: "Image", exact: true });
   // Touch has no hover: the card menu is always shown in its own slot.
-  const menu = page.getByRole("button", { name: "More actions · Image", exact: true });
+  const menu = page.getByRole("button", { name: "More actions, Image", exact: true });
   await expect(menu).toBeVisible();
   await expect(menu).toHaveCSS("opacity", "1");
   await image.tap();

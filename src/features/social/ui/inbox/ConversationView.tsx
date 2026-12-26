@@ -261,9 +261,6 @@ export function ConversationView({
                 <Text as="span" size="caption" tone="muted" weight="medium" leading="inherit">
                   {t("Comment on post")}
                 </Text>
-                <Text as="span" size="caption" tone="muted" leading="inherit" aria-hidden="true">
-                  ·
-                </Text>
                 <Text as="span" size="caption" tone="muted" leading="inherit" truncate>
                   {accountName || channelName(item.platform)}
                 </Text>

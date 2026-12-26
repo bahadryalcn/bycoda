@@ -193,7 +193,7 @@ it("uses the locale's complete agent-time fraction when usage is stale", async (
       root.render(createElement(ModelOrderLimits, { draft, usage, onChange: vi.fn() })),
     );
     const value = container.querySelector('[role="meter"]')?.getAttribute("aria-valuetext");
-    expect(value).toMatch(/ · .+ \/ .+/);
+    expect(value).toMatch(/: .+ \/ .+/);
   } finally {
     await act(() => setLanguagePreference(previousLocale));
   }
@@ -281,7 +281,7 @@ it("renders one line with picker, profile, settings, quota and skip reason", asy
   expect(container.textContent).toContain("15% left");
   // The skip reason is visible text, not a tooltip behind an icon.
   expect(container.textContent).toContain("Below the reserved limit");
-  expect(container.textContent).toContain("4/5 · $$");
+  expect(container.textContent).toContain("4/5 $$");
   // The picker names the account itself; the row has no account column of its own.
   expect(picker.hideAgentSettings).toBe(true);
   expect(container.textContent).not.toContain("Default account");

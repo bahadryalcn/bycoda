@@ -16,7 +16,7 @@ type Option = { value: string; label: string; description?: string; pinned?: boo
 export type TaskToolbarFilterProps = {
   values: {
     project: string;
-    status: string;
+    status?: string;
     machine: string;
     epic: string;
     sprint: string;
@@ -104,22 +104,24 @@ export function TaskToolbarFilters({
               options={projects}
               onChange={onProject}
             />
-            <SearchableSelect
-              label={t("Status")}
-              layer={LAYER.submenu}
-              value={values.status}
-              options={[
-                { value: "all", label: t("All") },
-                ...TASK_COLUMNS.map((status) => ({
-                  value: status,
-                  label: columnLabel(status),
-                })),
-                ...(values.status === "verifying"
-                  ? [{ value: "verifying", label: t("Verifying") }]
-                  : []),
-              ]}
-              onChange={onStatus}
-            />
+            {values.status !== undefined ? (
+              <SearchableSelect
+                label={t("Status")}
+                layer={LAYER.submenu}
+                value={values.status}
+                options={[
+                  { value: "all", label: t("All") },
+                  ...TASK_COLUMNS.map((status) => ({
+                    value: status,
+                    label: columnLabel(status),
+                  })),
+                  ...(values.status === "verifying"
+                    ? [{ value: "verifying", label: t("Verifying") }]
+                    : []),
+                ]}
+                onChange={onStatus}
+              />
+            ) : null}
             {sprints.length > 0 || values.sprint ? (
               <SearchableSelect
                 label={t("Sprint")}

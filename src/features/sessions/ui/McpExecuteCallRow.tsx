@@ -23,7 +23,7 @@ function compactMetricSummary(items: readonly McpExecuteMetricItem[]): string {
   return items
     .filter((item) => COMPACT_ROW_KEYS.has(item.key))
     .map((item) => (item.value ? `${item.label}: ${item.value}` : item.label))
-    .join(" · ");
+    .join(", ");
 }
 
 /**
@@ -49,7 +49,7 @@ export function McpExecuteCallRow({
   const label = mcpExecuteLabel(call);
   const runningLabel =
     call.phase === "running" && call.progress?.stage
-      ? `${label} · ${mcpProgressStage(call.progress.stage, t)}`
+      ? `${label}, ${mcpProgressStage(call.progress.stage, t)}`
       : label;
   const metrics = mcpExecuteMetricItems(call, t, format);
   const compactMetrics = compactMetricSummary(metrics);

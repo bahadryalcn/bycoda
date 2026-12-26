@@ -996,7 +996,7 @@ describe("AgentTranscript collapsed work", () => {
     const settled = render(blocks);
     // One fold line for the whole trail: the calls, and the notes they
     // absorbed. The dividers themselves stay behind the fold until opened.
-    expect(settled).toContain("Ran 2 commands · 3 notes");
+    expect(settled).toContain("Ran 2 commands, 3 notes");
     expect(settled).toContain("The investigation is complete.");
     expect(settled).not.toContain('aria-label="Interjection:');
     expect(settled).not.toContain("ping from #general");

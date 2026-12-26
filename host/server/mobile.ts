@@ -7,6 +7,7 @@ import { MobileLanAccess, tailnetMobileAddresses } from "../mobile/mobile-lan";
 import { currentHostname } from "../mobile/mobile-network";
 import { MobilePairing } from "../mobile/mobile-pairing";
 import { createMobileRoutes } from "../mobile/mobile-routes";
+import { NearbyRequests } from "../mobile/nearby-requests";
 import { DesktopTlsAccess } from "../security/desktop-tls";
 import { createDeviceProofGate } from "../security/device-proof";
 import { MobileTlsAuthority } from "../security/mobile-tls";
@@ -59,14 +60,15 @@ export function createMobileRuntime(
               `http://[::1]:${address.port}`,
             ]
           : [];
-      const hostTunnel = tunnels.publicHostUrl();
+
       return [
         ...new Set([
           ...local,
           ...(await proofRoutes()).map((route) => route.endpoint),
-          // Desktops pair and verify account routes over this Host's live Quick Tunnel even when
-          // phones over public tunnels is off; phone redemption and tunnel ingress still refuse phones.
-          ...(hostTunnel?.startsWith("https://") ? [hostTunnel] : []),
+          // Desktops pair and verify routes over this Host's live tunnels, whatever the provider,
+          // even when phones over public tunnels is off; phone redemption and tunnel ingress still
+          // refuse phones.
+          ...tunnels.publicHostOrigins(),
           ...tunnels.publicPhoneUrls(),
           // Private desktop TLS on the home network and Tailscale addresses.
           ...desktopTls.proofOrigins(),
@@ -152,6 +154,11 @@ export function createMobileRuntime(
     environmentId: dependencies.engine.store.environmentId,
     machineName: desktopTls.machineName,
     status: () => desktopTls.status(),
+  });
+  const nearbyRequests = new NearbyRequests({
+    environmentId: dependencies.engine.store.environmentId,
+    access: () => desktopTls.status(),
+    peerOf: (port) => desktopTls.peerOf(port),
   });
   const tunnels =
     dependencies.tunnelsOverride ??
@@ -245,6 +252,7 @@ export function createMobileRuntime(
     desktopTls,
     lanDiscovery,
     tunnels,
+    nearbyRequests,
     mcpBridgeMetadata,
     mcpHttp,
   };

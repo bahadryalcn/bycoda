@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Capability, SocialAccount, SocialCampaign, SocialJob } from "../../model/social";
-import {
-  groupNextPosts,
-  overviewAccountModeText,
-  sortOverviewAccounts,
-  unhealthyAccountCount,
-} from "./overviewModel";
+import { groupNextPosts, overviewAccountModeText, sortOverviewAccounts } from "./overviewModel";
 
 const account = (id: string, patch: Partial<SocialAccount> = {}): SocialAccount => ({
   id,
@@ -97,7 +92,6 @@ describe("Control Room overview model", () => {
       "healthy",
     ]);
     expect(rows.map((row) => row.needsReconnect)).toEqual([true, true, true, false, false]);
-    expect(unhealthyAccountCount(rows)).toBe(3);
   });
 
   it("groups multi-platform publish jobs by campaignId and scheduledAt, soonest first", () => {

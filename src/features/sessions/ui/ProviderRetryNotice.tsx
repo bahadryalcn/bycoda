@@ -67,7 +67,7 @@ export function ProviderRetryNotice({
     <TranscriptNotice
       kind="retry"
       title={title}
-      detail={countdown ? (counter ? `${countdown} · ${counter}` : countdown) : counter}
+      detail={countdown ? (counter ? `${countdown}, ${counter}` : countdown) : counter}
       extra={rawMessage ? <ErrorDetails title={title} detail={rawMessage} /> : undefined}
       actions={
         <>

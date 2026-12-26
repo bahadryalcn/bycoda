@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { errorText } from "../../../shared/lib/errors";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Heading } from "../../../shared/ui/Heading";
@@ -309,7 +310,12 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
               </OverflowTooltip>
               <OverflowTooltip label={config.command}>
                 <Text as="div" size="caption" tone="secondary" truncate>
-                  {config.command} · {t("{p0} environment values", { p0: config.envKeys.length })}
+                  <MetaLine
+                    items={[
+                      config.command,
+                      t("{p0} environment values", { p0: config.envKeys.length }),
+                    ]}
+                  />
                 </Text>
               </OverflowTooltip>
             </div>

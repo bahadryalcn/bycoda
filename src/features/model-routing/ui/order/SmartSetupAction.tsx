@@ -8,7 +8,7 @@ import { InfoTooltip } from "../../../../shared/ui/InfoPopover";
 import { InlineMessage } from "../../../../shared/ui/InlineError";
 import { Popover } from "../../../../shared/ui/Popover";
 import { TextField } from "../../../../shared/ui/TextField";
-import { Pencil, SlidersHorizontal, Sparkles, X } from "../../../../shared/ui/icons";
+import { Pencil, SlidersHorizontal, WandSparkles, X } from "../../../../shared/ui/icons";
 import { ProviderMark } from "../../../sessions/public/ProviderMark";
 import { useModelSource } from "../../../sessions/public/modelSource";
 import { ModelPicker } from "../../../sessions/public/ModelPicker";
@@ -218,7 +218,7 @@ export function SmartSetupAction({
           ref={aiButton}
           variant="ghost"
           size="sm"
-          startIcon={<Sparkles className="icon-sm" />}
+          startIcon={<WandSparkles className="icon-sm" />}
           disabled={running === "rules" || (!choice && automatic.isPending)}
           disabledReason={
             running === "rules"

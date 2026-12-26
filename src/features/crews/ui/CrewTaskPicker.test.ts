@@ -55,7 +55,9 @@ it("says so and reports invalid for a saved crew the host cannot run", async () 
   state.current = crews(false);
   const valid = vi.fn();
   const view = await render({ value: "crew-1" }, valid);
-  expect(view.container.textContent).toContain("Connect an updated host");
+  expect(view.container.textContent).toContain(
+    "Connect a computer running an updated version of bycoda",
+  );
   expect(valid).toHaveBeenLastCalledWith(false);
   await view.unmount();
 });

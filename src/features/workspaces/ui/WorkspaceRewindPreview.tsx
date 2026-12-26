@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { Text } from "../../../shared/ui/Text";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useT } from "../../../shared/i18n";
@@ -183,15 +184,15 @@ export function WorkspaceRewindPreview({
       }
     >
       <Text as="div" size="secondary" tone="secondary" className="flex min-w-0 flex-col gap-3">
-        <p>
-          {t("Turns: {p0} · Commits: {p1} · Files: {p2}", {
-            p0: plan.removedUserBlockIds.length,
-            p1: plan.affectedCommits.length,
-            p2: plan.affectedPaths.length,
-          })}
-        </p>
+        <MetaLine
+          items={[
+            t("Turns: {p0}", { p0: plan.removedUserBlockIds.length }),
+            t("Commits: {p0}", { p0: plan.affectedCommits.length }),
+            t("Files: {p0}", { p0: plan.affectedPaths.length }),
+          ]}
+        />
         <Text as="p" size="caption" tone="inherit" className="break-words font-mono">
-          {plan.branchRef.replace(/^refs\/heads\//, "")} · {shortSha(plan.currentHead)} →{" "}
+          {plan.branchRef.replace(/^refs\/heads\//, "")} {shortSha(plan.currentHead)} →{" "}
           {shortSha(plan.targetHead)}
         </Text>
         {plan.merged ? (

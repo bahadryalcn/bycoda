@@ -1378,8 +1378,9 @@ describe("environment logical runtime", () => {
     await Promise.all([...rest, queued]);
   });
 
-  it("opens nine distinct subscription demands while at most eight native controls run", async () => {
+  it("opens subscription demands up to maxSubscriptionControlsPerSocket while queuing the next", async () => {
     const { runtime, port, calls } = fixture(new TestClock());
+    const limit = WS_LIMITS.maxSubscriptionControlsPerSocket;
     const releases: Array<() => void> = [];
     vi.mocked(port.request).mockImplementation((method, params) => {
       if (method !== "subscriptions.open")
@@ -1396,16 +1397,16 @@ describe("environment logical runtime", () => {
         ),
       );
     });
-    for (let i = 0; i < 9; i++)
+    for (let i = 0; i < limit + 1; i++)
       runtime.retain(
         { kind: "session", sessionId: `s-${i}` },
         { parse: (value) => value, commit: () => {} },
       );
     await flush();
-    expect(calls("subscriptions.open")).toHaveLength(8);
+    expect(calls("subscriptions.open")).toHaveLength(limit);
     releases[0]();
     await flush();
-    expect(calls("subscriptions.open")).toHaveLength(9);
+    expect(calls("subscriptions.open")).toHaveLength(limit + 1);
     for (const release of releases.slice(1)) release();
     await flush();
   });
@@ -1702,5 +1703,120 @@ describe("environment logical runtime", () => {
     expect(errors).toHaveBeenCalledOnce();
     expect(calls("subscriptions.close")).toHaveLength(0);
     expect(runtime.reservedSubscriptionCount).toBe(0);
+  });
+
+  it("cancels timed-out subscriptions.open and closes a late-resolving orphan", async () => {
+    const clock = new TestClock();
+    const { runtime, port, calls } = fixture(clock);
+    let resolveLateOpen!: (value: { generation: number; result: unknown }) => void;
+    const base = vi.mocked(port.request).getMockImplementation()!;
+    vi.mocked(port.request).mockImplementation((method, params, options) => {
+      if (method === "subscriptions.open") {
+        return new Promise((resolve) => {
+          resolveLateOpen = resolve;
+        });
+      }
+      return base(method, params, options);
+    });
+    const errors = vi.fn();
+    await runtime.start();
+    runtime.retain(
+      { kind: "session", sessionId: "s-timeout" },
+      { parse: (value) => value, commit: vi.fn(), onError: errors },
+    );
+    await flush();
+    const opened = calls("subscriptions.open")[0]!;
+    const subId = (opened[1] as { subscriptionId: string }).subscriptionId;
+    clock.advance(WS_LIMITS.defaultResponseTimeoutMs);
+    await flush();
+    expect(errors).toHaveBeenCalledOnce();
+    expect(vi.mocked(port.cancel)).toHaveBeenCalledWith(opened[2]!.requestId);
+    // Native still completes the open after the local JS timeout fired.
+    resolveLateOpen({ generation: 1, result: { subscriptionId: subId, streamId: "stream-late" } });
+    await flush();
+    expect(calls("subscriptions.close")).toHaveLength(1);
+    expect((calls("subscriptions.close")[0]![1] as { subscriptionId: string }).subscriptionId).toBe(
+      subId,
+    );
+  });
+
+  it("retries a transient subscriptions.close overload and prioritizes close over ordinary controls", async () => {
+    const clock = new TestClock();
+    const { runtime, port, calls } = fixture(clock);
+    const base = vi.mocked(port.request).getMockImplementation()!;
+    let failCloseOnce = true;
+    vi.mocked(port.request).mockImplementation((method, params, options) => {
+      if (method === "subscriptions.close" && failCloseOnce) {
+        failCloseOnce = false;
+        return Promise.reject(
+          Object.assign(new Error("RPC_WS_OVERLOAD: busy"), {
+            code: "RPC_WS_OVERLOAD",
+            uncertain: false,
+          }),
+        );
+      }
+      if (method === "connection.probe") return new Promise(() => {});
+      return base(method, params, options);
+    });
+    const release = runtime.retain(
+      { kind: "session", sessionId: "s-close-retry" },
+      { parse: (value) => value, commit: vi.fn() },
+    );
+    await flush();
+    // Saturate the ordinary control lane (`maxControlJobsPerDevice = 8`).
+    for (let i = 0; i < WS_LIMITS.maxControlJobsPerDevice; i++) {
+      void runtime.request("connection.probe", {}).catch(() => {});
+    }
+    await flush();
+    // Subscription close must run on the dedicated subscription lane and retry the transient overload.
+    release();
+    await flush();
+    expect(calls("subscriptions.close")).toHaveLength(1);
+    expect(runtime.reservedSubscriptionCount).toBe(1);
+    clock.advance(200);
+    await flush();
+    expect(calls("subscriptions.close")).toHaveLength(2);
+    expect(runtime.reservedSubscriptionCount).toBe(0);
+  });
+
+  it("rotates unapplied subscription ids across generations so a stale open cannot duplicate or leak", async () => {
+    const { runtime, port, receive, calls } = fixture();
+    let resolveStaleOpen!: (value: { generation: number; result: unknown }) => void;
+    let first = true;
+    const base = vi.mocked(port.request).getMockImplementation()!;
+    vi.mocked(port.request).mockImplementation((method, params, options) => {
+      if (method === "subscriptions.open" && first) {
+        first = false;
+        return new Promise((resolve) => {
+          resolveStaleOpen = resolve;
+        });
+      }
+      return base(method, params, options);
+    });
+    runtime.retain(
+      { kind: "session", sessionId: "s-gen-rotate" },
+      { parse: (value) => value, commit: vi.fn() },
+    );
+    await flush();
+    const firstId = (calls("subscriptions.open")[0]![1] as { subscriptionId: string })
+      .subscriptionId;
+    // Generation advances before the first open completed.
+    receive({ kind: "state", environmentId: "env", generation: 2, phase: "connecting" });
+    receive({ kind: "state", environmentId: "env", generation: 2, phase: "ready" });
+    await flush();
+    expect(calls("subscriptions.open")).toHaveLength(2);
+    const secondId = (calls("subscriptions.open")[1]![1] as { subscriptionId: string })
+      .subscriptionId;
+    expect(secondId).not.toBe(firstId);
+    // If the stale gen-1 IPC still resolves on gen-2, it closes only the stale id.
+    resolveStaleOpen({
+      generation: 2,
+      result: { subscriptionId: firstId, streamId: "stream-stale" },
+    });
+    await flush();
+    expect(calls("subscriptions.close")).toHaveLength(1);
+    expect((calls("subscriptions.close")[0]![1] as { subscriptionId: string }).subscriptionId).toBe(
+      firstId,
+    );
   });
 });

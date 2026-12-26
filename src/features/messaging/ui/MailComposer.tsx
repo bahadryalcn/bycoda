@@ -35,11 +35,11 @@ type Route =
   | { type: "new"; accounts: MessagingAccount[]; defaultAccountId: string }
   | { type: "reply"; thread: MessageThread; account?: MessagingAccount };
 
-function formatMailAccount(account: MessagingAccount, t: ReturnType<typeof useT>): string {
+function formatMailAccount(account: MessagingAccount): string {
   const label = account.label.trim();
   const identity = account.identity.trim();
   if (!label || label === identity) return identity || label;
-  return identity ? t("{p0} · {p1}", { p0: label, p1: identity }) : label;
+  return identity ? `${label}, ${identity}` : label;
 }
 
 /** Mail-specific compose fields, with a draft and retry identity scoped to the open destination. */
@@ -206,7 +206,7 @@ export function MailComposer({
           className="shrink-0"
           onClick={() => setCopies(!copies)}
         >
-          {t("{p0} · {p1}", { p0: ccLabel, p1: bccLabel })}
+          {ccLabel}, {bccLabel}
         </Button>
       </FieldGroup>
     );
@@ -230,7 +230,7 @@ export function MailComposer({
 
   const replyAccount = isReply ? route.account : undefined;
   const replySenderLine = replyAccount
-    ? t("From {p0}", { p0: formatMailAccount(replyAccount, t) })
+    ? t("From {p0}", { p0: formatMailAccount(replyAccount) })
     : null;
   const copyFields = copies ? (
     <>
@@ -303,9 +303,9 @@ export function MailComposer({
               </Text>
               <div className="flex min-w-0 flex-1 items-center gap-1.5">
                 <MessagingProviderMark provider="email" tone="muted" className="icon-xs shrink-0" />
-                <OverflowTooltip label={formatMailAccount(singleAccount, t)}>
+                <OverflowTooltip label={formatMailAccount(singleAccount)}>
                   <Text size="secondary" tone="primary" truncate className="min-w-0">
-                    {formatMailAccount(singleAccount, t)}
+                    {formatMailAccount(singleAccount)}
                   </Text>
                 </OverflowTooltip>
               </div>
@@ -333,7 +333,7 @@ export function MailComposer({
                   disabled={sending}
                   options={route.accounts.map((account) => ({
                     value: account.id,
-                    label: formatMailAccount(account, t),
+                    label: formatMailAccount(account),
                     icon: (
                       <MessagingProviderMark
                         provider="email"

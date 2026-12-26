@@ -79,7 +79,7 @@ it("offers to start a host that stays stopped, and starts it on request", async 
   expect(notice()?.textContent).toContain("not running");
 
   const start = [...notice()!.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("Start host"),
+    button.textContent?.includes("Start bycoda"),
   )!;
   await act(async () => start.click());
   expect(host.start).toHaveBeenCalledTimes(1);
@@ -94,7 +94,7 @@ it("refreshes the status at once after a start and warns again when the host die
   const statusReads = host.statusReads;
 
   const start = [...notice()!.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("Start host"),
+    button.textContent?.includes("Start bycoda"),
   )!;
   await act(async () => start.click());
   // The start itself re-reads the status; it does not wait for the next tick.
@@ -113,7 +113,7 @@ it("shows the reason when the host cannot be started", async () => {
   await poll();
   await openNotifications();
   const start = [...notice()!.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("Start host"),
+    button.textContent?.includes("Start bycoda"),
   )!;
   await act(async () => start.click());
   expect(notice()?.textContent).toContain("could not be started");
@@ -136,10 +136,10 @@ it("explains an update without offering a start, and a dismissal does not hide a
   await render();
   await poll();
   await openNotifications();
-  expect(notice()?.textContent).toContain("Updating the host");
+  expect(notice()?.textContent).toContain("Updating bycoda");
   expect(
     [...notice()!.querySelectorAll("button")].some((button) =>
-      button.textContent?.includes("Start host"),
+      button.textContent?.includes("Start bycoda"),
     ),
   ).toBe(false);
   await act(async () => {

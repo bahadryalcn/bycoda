@@ -484,7 +484,7 @@ export function MessageQueue({
                   delivery.stage === "unknown" ||
                   delivery.stage === "waiting")) ||
               messages.some((message) => message.deliveryUnknown)
-                ? `${t("Queue")} · ${messages.length}`
+                ? `${t("Queue")} (${messages.length})`
                 : hold.kind === "held" && hold.reason === "unknown"
                   ? t("Queue held: delivery is not confirmed")
                   : hold.kind === "held" && hold.reason === "rejected"
@@ -764,7 +764,7 @@ export function MessageQueue({
               target && summary
                 ? [summary.model, accountLabel, summary.effort && catalogText(t, summary.effort)]
                     .filter(Boolean)
-                    .join(" · ")
+                    .join(", ")
                 : undefined;
             const routeNote =
               route === "wait"
@@ -781,7 +781,7 @@ export function MessageQueue({
                 findCitationTokens(text, citations.length),
                 () => "",
               ).trim() ||
-              citations.map(chatCitationPreview).filter(Boolean).join(" · ") ||
+              citations.map(chatCitationPreview).filter(Boolean).join(", ") ||
               (!files && inboxItem && inboxCardTitle(inboxItem)) ||
               (!files && message.noteCard?.title.trim()) ||
               (files === 1 ? t("1 attachment") : t("{p0} attachments", { p0: files }));
@@ -871,7 +871,7 @@ export function MessageQueue({
                       className="block [overflow-wrap:anywhere]"
                       data-queue-attachment-missing
                     >
-                      {t("Attachment missing")} · {t("Edit to drop it, or remove the message.")}
+                      {t("Attachment missing")}. {t("Edit to drop it, or remove the message.")}
                     </Text>
                   ) : null}
                   {target && targetLabel ? (

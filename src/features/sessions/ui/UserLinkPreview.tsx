@@ -158,7 +158,7 @@ function WorkItemLinkChip({
       data-work-item-link={target.provider}
       data-github-work-item-chip={target.provider === "github" ? target.kind : undefined}
       data-compact={compact || undefined}
-      aria-label={accessibleLabel ? `${provider} · ${accessibleLabel}` : undefined}
+      aria-label={accessibleLabel ? `${provider}, ${accessibleLabel}` : undefined}
       className={`mx-0.5 inline-flex max-w-full items-center gap-1 ${compact ? "align-middle" : "align-[-0.25em]"}`}
       onClick={(event) => {
         if (event.defaultPrevented || event.button !== 0 || event.shiftKey || event.altKey) return;
@@ -192,7 +192,7 @@ function WorkItemLinkChip({
       >
         <InboxProviderMark provider={target.provider} className="icon-sm shrink-0" />
         <Text size="inherit" tone="inherit" weight="medium" truncate>
-          {provider} · {numberRef ? `${kind} ` : ""}
+          {provider} {numberRef ? `${kind} ` : ""}
           {target.ref}
         </Text>
         {target.provider === "github" && target.kind === "pr" ? (
@@ -264,7 +264,7 @@ function GenericLinkPreview({ link, cwd }: { link: UserLink; cwd?: string }) {
   };
 
   const title = machine
-    ? `${machine} · ${link.url.replace(/^https?:\/\//i, "")}`
+    ? `${machine}, ${link.url.replace(/^https?:\/\//i, "")}`
     : metadata?.title?.trim() || link.host;
   const favicon = faviconFailed ? null : metadata?.faviconDataUrl;
 
@@ -574,7 +574,6 @@ function GithubWorkItemCard({
           {details?.author ? (
             <GithubPerson name={details.author} avatarUrl={details.authorAvatarUrl} />
           ) : null}
-          {details?.author && updated ? <span aria-hidden>·</span> : null}
           {updated ? (
             <span className="shrink-0">
               {t("Updated ")}

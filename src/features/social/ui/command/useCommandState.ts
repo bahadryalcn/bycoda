@@ -1,5 +1,5 @@
 import { useRef, useState, type SetStateAction } from "react";
-import type { AiPlan, AiReport, AiSummary } from "../../model/socialActions";
+import type { AiPlan, AiReport } from "../../model/socialActions";
 import type { AiAction } from "../../model/autonomy";
 import type { SocialClient } from "../../model/socialClient";
 import { socialQueryScope } from "../../model/socialQuery";
@@ -12,7 +12,6 @@ type CommandState = {
   plan?: AiPlan;
   results: Record<string, StepResult>;
   approved: string[];
-  summary?: AiSummary;
   actions?: AiAction[];
   report?: ReportState;
   error?: string;

@@ -1,4 +1,7 @@
 import { tracingChannel } from "node:diagnostics_channel";
+import { once } from "node:events";
+import { Worker } from "node:worker_threads";
+import { spawnWindowsProviderGuard } from "./execution/spawn-worker";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -15,6 +18,45 @@ import {
 
 const executable = process.env.BYCODA_TEST_PROVIDER_GUARDIAN;
 const native = it.skipIf(!executable || process.platform !== "win32");
+it.runIf(process.platform === "win32")(
+  "watchdog retires the provider tree on abrupt worker loss",
+  async () => {
+    const posts = vi.spyOn(Worker.prototype, "postMessage");
+    const child = spawnWindowsProviderGuard(
+      [
+        join(process.cwd(), "host/provider-guard.mjs"),
+        process.execPath,
+        "-e",
+        `const sub = require("node:child_process").spawn(process.execPath,
+         ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore", windowsHide: true });
+       console.log(JSON.stringify([process.pid, sub.pid]));
+       setInterval(() => {}, 1000);`,
+      ],
+      process.cwd(),
+      process.env,
+    );
+    const worker = posts.mock.contexts.at(-1) as Worker;
+    posts.mockRestore();
+    child.on("error", () => {});
+    const retirement = expect(child.retirement).rejects.toThrow(/worker/i);
+    try {
+      const [data] = await once(child.stdout, "data");
+      const pids = JSON.parse(data.toString()) as number[];
+      for (const pid of pids) expect(() => process.kill(pid, 0)).not.toThrow();
+      await worker.terminate();
+      await retirement;
+      await vi.waitFor(
+        () => {
+          for (const pid of [...pids, child.pid!]) expect(() => process.kill(pid, 0)).toThrow();
+        },
+        { timeout: 10_000 },
+      );
+    } finally {
+      child.kill();
+    }
+  },
+  20_000,
+);
 const active = new Set<NativeGuardianChild>();
 afterEach(async () => {
   await Promise.allSettled([...active].map((child) => child.stop()));

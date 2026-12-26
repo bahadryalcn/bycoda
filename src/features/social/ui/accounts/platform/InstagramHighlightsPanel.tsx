@@ -54,7 +54,7 @@ export function InstagramHighlightsPanel({
     const details =
       change.action === "delete"
         ? selected?.name
-        : [change.name, change.storyIds?.join(", ")].filter(Boolean).join(" · ");
+        : [change.name, change.storyIds?.join(", ")].filter(Boolean).join(", ");
     void confirmation
       .confirm({
         title,

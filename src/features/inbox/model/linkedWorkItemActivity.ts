@@ -163,9 +163,9 @@ export function linkedWorkItemUpdateSummary(card: LinkedWorkItemUpdateCard): str
     card.counts.reviews ? countLabel(card.counts.reviews, "new review") : "",
     card.counts.comments ? countLabel(card.counts.comments, "new comment") : "",
   ].filter(Boolean);
-  if (parts.length > 0) return parts.join(" · ");
+  if (parts.length > 0) return parts.join(", ");
   if (card.status === "loading") return "Loading change details…";
-  if (card.status === "error") return "Updated on GitHub · details unavailable";
+  if (card.status === "error") return "Updated on GitHub, details unavailable";
   return "Metadata or status changed";
 }
 

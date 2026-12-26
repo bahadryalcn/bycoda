@@ -1,5 +1,5 @@
+import { MetaLine } from "../../../../shared/ui/MetaLine";
 import { CrewsRunList } from "./CrewsRunList";
-import { Text } from "../../../../shared/ui/Text";
 import { useMemo, useRef, useState } from "react";
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
@@ -117,14 +117,14 @@ export function CrewTeamItem({
               {stateLabel}
             </StatusText>
           </div>
-          <Text as="p" size="caption" tone="muted" wrap="anywhere">
-            {[
+          <MetaLine
+            items={[
               scope,
               crew.agents.length === 1
                 ? t("{p0} member", { p0: 1 })
                 : t("{p0} members", { p0: crew.agents.length }),
-            ].join(" · ")}
-          </Text>
+            ]}
+          />
           {layout === "list" ? activity : null}
         </div>
       </div>

@@ -43,7 +43,7 @@ function modelMeta(model: AgentModel): string | undefined {
               : `${Math.round(size / 1000)}K`,
         });
   const parts = [model.provider?.name, context].filter(Boolean);
-  return parts.length > 0 ? parts.join(" · ") : undefined;
+  return parts.length > 0 ? parts.join(", ") : undefined;
 }
 
 /** Per-model switches: a model turned off is never offered or picked by default. Saves at once. */

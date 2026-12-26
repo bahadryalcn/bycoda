@@ -2,7 +2,8 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { motionAttributes } from "../../../shared/ui/Motion";
 import { Heading } from "../../../shared/ui/Heading";
-import { OverflowTooltip, Tooltip } from "../../../shared/ui/Tooltip";
+import { MetaLine } from "../../../shared/ui/MetaLine";
+import { Tooltip } from "../../../shared/ui/Tooltip";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { Badge } from "../../../shared/ui/Badge";
 import { InlineError } from "../../../shared/ui/InlineError";
@@ -178,9 +179,14 @@ function TaskCardBody({
         leading="inherit"
         className="task-card-footer flex min-w-0 items-center gap-1"
       >
-        <Text truncate size="inherit" tone="inherit">
-          {project}
-        </Text>
+        <MetaLine
+          items={[
+            project,
+            task.machineName !== t("this computer") && task.machineName,
+            <HarnessIcon key="harness" harness={task.harness} />,
+            model.name,
+          ]}
+        />
         {statusBadges}
         {helperFailure !== undefined ? (
           <Tooltip label={helperFailure || t("A helper failed")} asChild>
@@ -212,12 +218,6 @@ function TaskCardBody({
             {t("Offline")}
           </Text>
         ) : null}
-        <HarnessIcon harness={task.harness} />
-        <OverflowTooltip label={model.name}>
-          <Text truncate size="inherit" tone="inherit" className="min-w-0">
-            {model.name}
-          </Text>
-        </OverflowTooltip>
         {timeLabel || actions.pending ? (
           <span className="ms-auto flex shrink-0 items-center gap-1 tabular-nums">
             {actions.pending ? <Spinner size="xs" delay label={t("Loading…")} /> : null}

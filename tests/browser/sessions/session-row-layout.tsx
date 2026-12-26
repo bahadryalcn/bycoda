@@ -472,7 +472,9 @@ function Fixture() {
   );
   const [history, setHistory] = useState(
     params.has("statuses")
-      ? statusRows
+      ? params.has("with-history")
+        ? [...statusRows, ...initial]
+        : statusRows
       : params.has("two-rows")
         ? initial.filter((row) => row.id === "row-working" || row.id === "row-long")
         : params.has("virtual-folders")
@@ -655,6 +657,7 @@ function Fixture() {
           busyProjectPaths={params.has("project-tooltip") ? [cwd] : undefined}
           busySessionIds={new Set(params.has("statuses") ? ["status-working"] : ["row-working"])}
           sessionWaits={params.has("statuses") ? statusWaits : undefined}
+          liveAgents={params.has("with-history") ? statusLiveAgents : undefined}
           unseenFinishedIds={params.has("statuses") ? new Set(["status-done"]) : undefined}
           approvalSessionIds={new Set(params.has("statuses") ? ["status-approval"] : [])}
           activeSessionId={selected || (params.has("work-time") ? "row-demo" : "row-multi")}

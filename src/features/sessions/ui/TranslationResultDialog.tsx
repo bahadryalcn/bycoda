@@ -38,7 +38,7 @@ import { ModelPicker } from "./ModelPicker";
 import { Button } from "../../../shared/ui/Button";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import { Spinner } from "../../../shared/ui/Spinner";
-import { Languages, Sparkles, X } from "../../../shared/ui/icons";
+import { Languages, WandSparkles, X } from "../../../shared/ui/icons";
 import styles from "./TranslationResultDialog.module.css";
 import {
   translationContextWithDefault,
@@ -186,7 +186,7 @@ export function TranslationResultDialog({
       ? t("Translate to English")
       : activeTarget === "zh"
         ? t("Translate to Chinese")
-        : `${t("Translation")} · ${activeLanguage?.label ?? activeTarget}`;
+        : `${t("Translation")}, ${activeLanguage?.label ?? activeTarget}`;
   const actionLabel = applyLabel ?? (reprompt ? t("Apply prompt") : t("Apply translation"));
   const hintText =
     pending && elapsed >= 12
@@ -217,7 +217,7 @@ export function TranslationResultDialog({
                 weight="medium"
                 className="inline-flex items-center gap-1 px-1"
               >
-                <Sparkles className="icon-sm shrink-0" strokeWidth={1.5} />
+                <WandSparkles className="icon-sm shrink-0" strokeWidth={1.5} />
                 {t("Reprompt")}
               </Text>
             ) : (

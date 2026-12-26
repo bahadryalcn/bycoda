@@ -137,7 +137,7 @@ describe("buildAttention", () => {
       count: 3,
       target: "Activity",
     });
-    expect(result.items[0].detail).toContain("do not resend");
+    expect(result.items[0].detail).toContain("Do not resend");
     expect(result.failures).toEqual([
       { reason: "Rate limited", count: 2, accounts: ["Account a"] },
     ]);

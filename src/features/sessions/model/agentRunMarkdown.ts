@@ -55,7 +55,7 @@ export function agentRunMarkdown(block: Block, status?: string): string | undefi
   const run = block.agentRun;
   if (!run) return undefined;
   const report = subagentReport(block);
-  const meta = [status, run.agentType, subagentModelName(block)].filter(Boolean).join(" · ");
+  const meta = [status, run.agentType, subagentModelName(block)].filter(Boolean).join(", ");
   const sections: string[] = [`# ${subagentName(block)}`];
   if (meta) sections.push(`_${meta}_`);
   if (run.prompt?.trim()) sections.push("## Prompt", run.prompt.trim());

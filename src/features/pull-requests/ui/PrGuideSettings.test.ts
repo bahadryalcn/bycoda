@@ -130,9 +130,7 @@ describe("PrGuideSettings", () => {
     mocks.hostSupports.mockResolvedValue(false);
     await render();
     await vi.waitFor(() =>
-      expect(container.textContent).toContain(
-        "Host on this project's machine to write review guides.",
-      ),
+      expect(container.textContent).toContain("on this project's computer to write review guides."),
     );
     expect(toggle("Review guides")).toBeNull();
     expect(mocks.request).not.toHaveBeenCalled();

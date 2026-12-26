@@ -43,7 +43,7 @@ const PREVIEW_MAX = 140;
 export function notePreview(body: string): string {
   const text = noteLines(body)
     .map((line) => line.text)
-    .join(" · ")
+    .join(", ")
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/(^|\s)(#{1,6}|>|[-*+])\s+/g, "$1")
     .replace(/[`*_~]/g, "")

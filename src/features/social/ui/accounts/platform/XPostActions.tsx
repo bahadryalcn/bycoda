@@ -100,7 +100,7 @@ export function XPostActions({ account, client, disabled }: Props) {
         action.toggle ? (enabled ? t("Enable") : t("Disable")) : "",
       ]
         .filter(Boolean)
-        .join(" · "),
+        .join(", "),
       fields: {
         ...(action.target === "post" ? { postId: target } : { userId: target }),
         ...(action.toggle ? { enabled } : {}),

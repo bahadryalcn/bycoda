@@ -393,12 +393,6 @@ function buildHistoryItemGraph(viewModel: HistoryItemViewModel): HistoryItemGrap
       strokeWidth: CIRCLE_STROKE_WIDTH,
       fill: circleColor,
     });
-    circles.push({
-      cx,
-      cy,
-      r: CIRCLE_STROKE_WIDTH,
-      strokeWidth: CIRCLE_RADIUS,
-    });
   } else if (parentIds.length > 1) {
     circles.push({
       cx,

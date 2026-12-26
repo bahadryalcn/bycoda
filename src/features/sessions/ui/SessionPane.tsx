@@ -33,6 +33,7 @@ import {
   useSyncExternalStore,
   type ComponentProps,
   type CSSProperties,
+  type ComponentType,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
@@ -252,6 +253,11 @@ export type SessionPaneProps = {
   session: Session;
   workspaceSwitchingSessionId?: string;
   windowMovingSessionIds?: ReadonlySet<string>;
+  projectMovingSessionIds?: ReadonlySet<string>;
+  ProjectCloneStrip?: ComponentType<{
+    sessionId: string;
+    onReturnFocus: () => void;
+  }>;
   reviewUndoLocked?: boolean;
   visible: boolean;
   focused: boolean;
@@ -500,7 +506,9 @@ const OwnedSessionPane = memo(function OwnedSessionPane(props: SessionPaneProps)
         onOpenDiff={props.onOpenDiff}
         onOpenPlan={props.onOpenPlan}
         onSelectMachine={
-          !props.embedded && props.onSessionMachineChange
+          !props.embedded &&
+          !props.projectMovingSessionIds?.has(paneSession.id) &&
+          props.onSessionMachineChange
             ? (environmentId) => props.onSessionMachineChange?.(paneSession.id, environmentId)
             : undefined
         }
@@ -592,6 +600,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
   session,
   workspaceSwitchingSessionId,
   windowMovingSessionIds,
+  projectMovingSessionIds,
+  ProjectCloneStrip,
   reviewUndoLocked = false,
   visible,
   focused,
@@ -2028,6 +2038,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
           },
         }
       : undefined;
+  const movingProject = projectMovingSessionIds?.has(session.id);
   const ownerComposer = (
     <Composer
       paneDrop
@@ -2052,9 +2063,21 @@ const LocalSessionPane = memo(function LocalSessionPane({
           : undefined
       }
       sendHeldReason={
-        windowMovingSessionIds?.has(session.id)
-          ? t("Opening new window… Your draft will move with the conversation.")
-          : undefined
+        movingProject
+          ? t("Wait for the project to open on the selected computer or cancel the move.")
+          : windowMovingSessionIds?.has(session.id)
+            ? t("Opening new window… Your draft will move with the conversation.")
+            : undefined
+      }
+      projectCloneRow={
+        visible && movingProject && ProjectCloneStrip ? (
+          <ProjectCloneStrip
+            sessionId={session.id}
+            onReturnFocus={() =>
+              composerReturnFocus(paneRef).current?.focus({ preventScroll: true })
+            }
+          />
+        ) : null
       }
       remoteFeatures={stableRemoteFeatures}
       allowedModelHarnesses={stableAllowedHarnesses}
@@ -2090,6 +2113,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
           ? (locked) => {
               const selectMachine =
                 !locked &&
+                !movingProject &&
                 !remoteSessionStarted &&
                 !remoteSessionRetargetBlocked &&
                 !session.hostBinding?.created &&

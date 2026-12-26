@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { formatDate, t, useLocale } from "../../../shared/i18n";
 import { ActionHost } from "../../../shared/ui/ActionHost";
@@ -188,20 +189,15 @@ function AutomationCard({
   const context = [
     project,
     automation.host ? t("on {p0}", { p0: automation.host.machineName }) : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  ];
   const label = automation.enabled
     ? t("Pause {p0}", { p0: automation.name })
     : t("Enable {p0}", { p0: automation.name });
-  const schedule = [
+  const scheduleSummary = [
     automation.hostTemplate?.kind === "project-scan" ? t("Project scan") : "",
-    triggerLabel(automation, trigger),
-  ]
-    .filter(Boolean)
-    .join(" · ");
+    `${triggerLabel(automation, trigger)}${triggers.length > 1 ? ` +${triggers.length - 1}` : ""}`,
+  ];
   const timing = nextRun || (!stale && (automation.enabled ? lastRun : t("Paused")));
-  const scheduleSummary = `${schedule}${triggers.length > 1 ? ` +${triggers.length - 1}` : ""}`;
   const activity = stale ? (
     <StatusText tone="idle" wrap>
       {t("offline, last known")}
@@ -226,7 +222,7 @@ function AutomationCard({
         padding={{ block: "md" }}
         aria-current={active ? "true" : undefined}
         aria-label={t("Open {p0}", { p0: automation.name })}
-        aria-description={[scheduleSummary, context, timing].filter(Boolean).join(" · ")}
+        aria-description={[...scheduleSummary, ...context, timing].filter(Boolean).join(", ")}
         className="min-w-0 flex-1"
         onClick={onSelect}
       >
@@ -236,9 +232,7 @@ function AutomationCard({
             {automation.name}
           </Text>
           <span className="automation-list-row-context">
-            <Text as="span" size="caption" tone="secondary" truncate>
-              {scheduleSummary}
-            </Text>
+            <MetaLine items={scheduleSummary} />
             <span
               className={
                 active && nextRun && !activity
@@ -246,9 +240,13 @@ function AutomationCard({
                   : "automation-list-row-metadata"
               }
             >
-              <Text as="span" size="caption" tone="muted" truncate className="min-w-0">
-                {activity ? context : timing || context}
-              </Text>
+              {activity || !timing ? (
+                <MetaLine items={context} />
+              ) : (
+                <Text size="caption" tone="secondary" truncate>
+                  {timing}
+                </Text>
+              )}
               {activity}
             </span>
           </span>

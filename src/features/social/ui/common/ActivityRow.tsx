@@ -1,5 +1,4 @@
 import { Badge } from "../../../../shared/ui/Badge";
-import { Divider } from "../../../../shared/ui/Divider";
 import { Text } from "../../../../shared/ui/Text";
 import type { ReactNode } from "react";
 import { t } from "../../../../shared/i18n";
@@ -13,8 +12,6 @@ export type ActivityKind = "reply" | "publish" | "message" | "audience" | "other
 
 export type ActivityRowProps = {
   title: string;
-  /** Draw the connector to the next entry in a timeline group. */
-  connected?: boolean;
   /** Already formatted time, for example from the shared Timestamp helpers. */
   time: string;
   status: StatusTextStatus;
@@ -79,21 +76,9 @@ function KindIcon({ kind, neutral }: { kind?: ActivityKind; neutral: boolean }) 
 }
 
 /** One activity entry: what happened, its status, its detail and Undo. */
-export function ActivityRow({
-  title,
-  time,
-  status,
-  kind,
-  meta,
-  details,
-  undo,
-  connected = false,
-}: ActivityRowProps) {
+export function ActivityRow({ title, time, status, kind, meta, details, undo }: ActivityRowProps) {
   return (
     <div className="social-activity-row">
-      {connected ? (
-        <Divider decorative orientation="vertical" className="social-activity-connector" />
-      ) : null}
       <ActionHost className="social-activity-head">
         <Badge shape="icon" tone={statusTone(status)} aria-hidden="true">
           <KindIcon kind={kind} neutral={statusTone(status) === "neutral"} />

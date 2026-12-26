@@ -129,7 +129,7 @@ export function usePickerAccountUsage(accountsVersion: string, fetchOnOpen: bool
     if (!summary?.exhausted) return undefined;
     return summary.resetsAt == null
       ? t("Limit reached")
-      : t("Limit reached · resets in {p0}", { p0: formatResetDuration(summary.resetsAt - now) });
+      : t("Limit reached. Resets in {p0}.", { p0: formatResetDuration(summary.resetsAt - now) });
   };
 
   const refresh = () => {
@@ -281,10 +281,10 @@ export function ModelAccountControl({
       : undefined;
   const quota =
     current?.usedPercent != null
-      ? ` · ${formatNumber((remaining ? 100 - current.usedPercent : current.usedPercent) / 100, { style: "percent", maximumFractionDigits: 0 })} ${remaining ? t("remaining") : t("used")}`
+      ? `, ${formatNumber((remaining ? 100 - current.usedPercent : current.usedPercent) / 100, { style: "percent", maximumFractionDigits: 0 })} ${remaining ? t("remaining") : t("used")}`
       : "";
   const name = elsewhere
-    ? `${t("Account: {p0}", { p0: label })}${quota} · ${t("Default: {p0}", { p0: elsewhere.label })}`
+    ? `${t("Account: {p0}", { p0: label })}${quota}, ${t("Default: {p0}", { p0: elsewhere.label })}`
     : `${t("Account: {p0}", { p0: label })}${quota}`;
   return (
     <Button

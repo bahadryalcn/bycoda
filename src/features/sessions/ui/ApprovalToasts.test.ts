@@ -152,13 +152,18 @@ it("updates project names in open popups and history when the rail label changes
   act(() => button("Notifications").click());
   act(() => render([]));
   expect(
-    document.querySelector(".notification-sheet-list .notification-history-meta")?.textContent,
-  ).toBe("bycoda · work");
+    historyMeta(document.querySelector(".notification-sheet-list .notification-history-meta")),
+  ).toBe("bycoda work");
   act(() => saveTabGroupLabel(pathKey("/projects/work"), "New name"));
   expect(
-    document.querySelector(".notification-sheet-list .notification-history-meta")?.textContent,
-  ).toBe("New name · work");
+    historyMeta(document.querySelector(".notification-sheet-list .notification-history-meta")),
+  ).toBe("New name work");
 });
+function historyMeta(node: Element | null) {
+  return node
+    ? [...node.querySelectorAll('[role="listitem"]')].map((item) => item.textContent).join(" ")
+    : undefined;
+}
 function visibleRequests() {
   return [...document.querySelectorAll(".approval-toast")].map((item) => item.textContent);
 }
@@ -355,10 +360,10 @@ it("lists every kind of the common log with its label and opens a background tar
   act(() => renderWith([], { onOpenBackground, onOpenHistorySession }));
   openHistory();
   const rows = historyRows();
-  // The context line is the feature, or "project · session"; never a kind label.
-  expect(rows.map((row) => row.querySelector(".notification-history-meta")?.textContent)).toEqual([
+  // The context line is the feature, or "project and session"; never a kind label.
+  expect(rows.map((row) => historyMeta(row.querySelector(".notification-history-meta")))).toEqual([
     "Automations",
-    "work · Fix tests",
+    "work Fix tests",
     "Account",
   ]);
   expandRow(rows[0]);
@@ -416,7 +421,7 @@ it("shows the registered project and distinguishing path in popups, pending requ
   act(() => button("Notifications").click());
   const row = document.querySelector<HTMLElement>(".notification-history-item")!;
   expect(row.querySelector(".notification-history-title")?.textContent).toContain("Request work");
-  expect(row.querySelector(".notification-history-meta")?.textContent).toBe("Acme / Work · work");
+  expect(historyMeta(row.querySelector(".notification-history-meta"))).toBe("Acme / Work work");
   expect(onApproval).not.toHaveBeenCalled();
 });
 
@@ -446,9 +451,10 @@ it("uses the folder name for old history without a registered project, including
   );
   act(() => render([]));
   act(() => button("Notifications").click());
-  expect(
-    [...document.querySelectorAll(".notification-history-meta")].map((node) => node.textContent),
-  ).toEqual(["demo · Old", "demo · Remote"]);
+  expect([...document.querySelectorAll(".notification-history-meta")].map(historyMeta)).toEqual([
+    "demo Old",
+    "demo Remote",
+  ]);
   // The full path is one expansion away, with the exact value on hover.
   const expectedPaths = ["G:\\Projects\\demo", "remote://mac/home/dev/demo"];
   for (const [index, row] of historyRows().entries()) {
@@ -1082,9 +1088,7 @@ it("names what an owner request asks and the project and conversation that asked
   );
   openHistory();
   const row = document.querySelector<HTMLElement>(".notification-owner-request")!;
-  expect(row.querySelector(".notification-request-title")?.textContent).toBe(
-    "Comment · PFDEV-1123",
-  );
+  expect(row.querySelector(".notification-request-title")?.textContent).toBe("Comment, PFDEV-1123");
   expect(row.textContent).not.toContain("bycoda");
   const footer = row.querySelector(".notification-request-source")!.textContent;
   expect(footer).toContain("clinic");

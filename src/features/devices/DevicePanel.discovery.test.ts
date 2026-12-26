@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { LOADING_DELAY_MS } from "../../shared/hooks/useDelayedVisible";
 import { DevicePanel } from "./DevicePanel";
 import type { DeviceHostStatus, DevicePanelApi } from "./types";
 import {
@@ -165,14 +166,14 @@ it("shows an unknown discovery count while pending or failed, and zero only afte
   await click("Setup and access");
   const summary = () => document.querySelector(".device-panel-setup-summary")!.textContent;
   expect(summary()).not.toContain("0 devices found");
-  expect(summary()).toContain("Devices · Unknown");
+  expect(summary()).toContain("Devices, Unknown");
   await act(async () => reject(new Error("Discovery unavailable")));
   if (!document.querySelector(".device-panel-setup-summary")) {
     await click("Device options");
     await click("Setup and access");
   }
   expect(summary()).not.toContain("0 devices found");
-  expect(summary()).toContain("Devices · Unknown");
+  expect(summary()).toContain("Devices, Unknown");
   vi.mocked(api.list).mockResolvedValue({ devices: [], errors: [] });
   await click("Refresh devices");
   if (!document.querySelector(".device-panel-setup-summary")) {
@@ -201,7 +202,11 @@ it("keeps a transient opening discovery failure quiet and retries automatically"
   );
   await act(async () => root.render(createElement(DevicePanel, { api })));
   expect(container.querySelector('[role="alert"]')).toBeNull();
-  expect(container.textContent).toContain("Loading devices…");
+  await act(async () => vi.advanceTimersByTimeAsync(LOADING_DELAY_MS));
+  expect(
+    container.querySelectorAll('[role="status"][aria-label="Loading devices…"][aria-busy="true"]'),
+  ).toHaveLength(1);
+  expect(container.textContent).not.toContain("Loading devices…");
   expect(container.textContent).not.toContain("The device connection is unavailable");
   await act(async () => vi.advanceTimersByTimeAsync(2000));
   expect(api.list).toHaveBeenCalledTimes(2);

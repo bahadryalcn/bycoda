@@ -263,7 +263,7 @@ function JobDetailBody({ job, notes }: { job: AssistantJob; notes: readonly Assi
         )}
         {assistantJobProjectIds(job).length > 1 && (
           <DescriptionItem term={t("Participating projects")}>
-            {assistantJobProjectIds(job).map(projectName).join(" · ")}
+            {assistantJobProjectIds(job).map(projectName).join(", ")}
           </DescriptionItem>
         )}
         <DescriptionItem term={t("Tokens")}>{formatNumber(job.tokens)}</DescriptionItem>

@@ -47,7 +47,7 @@ export function usageLimitResetDelay(resetsAt: number, now: number): number | un
   return delay <= MAX_TIMER_MS ? delay : undefined;
 }
 
-/** "3:16 AM · in 4h 42m" today, "Sep 26, 3:16 AM · in 1d 4h" later. */
+/** "3:16 AM, in 4h 42m" today, "Sep 26, 3:16 AM, in 1d 4h" later. */
 export function formatUsageLimitReset(resetsAt: number, now: number): string {
   return formatUsageLimitResetWith(resetsAt, now, t, { formatDate, formatResetDuration });
 }
@@ -65,7 +65,7 @@ export function formatUsageLimitResetWith(
     hour: "numeric",
     minute: "2-digit",
   });
-  return t("{p0} · in {p1}", { p0: when, p1: formatResetDuration(resetsAt - now) });
+  return t("{p0} (in {p1})", { p0: when, p1: formatResetDuration(resetsAt - now) });
 }
 
 /** Idle, armed, and past its reset: time to send the continue turn. */

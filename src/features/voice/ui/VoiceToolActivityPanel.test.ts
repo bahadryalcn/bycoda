@@ -57,8 +57,8 @@ it("gives each stop button a name that identifies its own action", async () => {
     button.getAttribute("aria-label"),
   );
   expect(names).toEqual([
-    "Stop waiting for workspace.sessions.list · Alpha · req-1",
-    "Stop waiting for workspace.sessions.list · Beta · req-2",
+    "Stop waiting for workspace.sessions.list, Alpha, req-1",
+    "Stop waiting for workspace.sessions.list, Beta, req-2",
   ]);
   expect(new Set(names).size).toBe(names.length);
 });
@@ -77,7 +77,7 @@ it("shows the target in the row and keeps the technical id out of the visible te
 it("stops only the entry whose named button was pressed", async () => {
   const onStopWaiting = await renderOpen();
   const second = document.querySelector<HTMLButtonElement>(
-    'button[aria-label="Stop waiting for workspace.sessions.list · Beta · req-2"]',
+    'button[aria-label="Stop waiting for workspace.sessions.list, Beta, req-2"]',
   );
   await act(async () => second!.click());
   expect(onStopWaiting).toHaveBeenCalledWith("b");

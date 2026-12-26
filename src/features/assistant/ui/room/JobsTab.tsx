@@ -259,7 +259,7 @@ export function JobsTab({
               <JobRow
                 key={job.id}
                 job={job}
-                projectName={assistantJobProjectIds(job).map(projectName).join(" · ")}
+                projectName={assistantJobProjectIds(job).map(projectName).join(", ")}
                 selected={selected.has(job.id)}
                 selectionMode={visibleSelectedCount > 0}
                 busy={pending?.key === job.id}

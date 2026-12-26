@@ -1,3 +1,4 @@
+import { MetaLine } from "../../../shared/ui/MetaLine";
 import { useFormat, useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { KeyRound } from "../../../shared/ui/icons";
@@ -34,18 +35,20 @@ export function McpSignInRequests() {
               icon={<KeyRound className="icon-md" aria-hidden />}
               title={t("Sign in to {p0}", { p0: entry.server })}
               detail={
-                waiting
-                  ? t("Finish signing in in your browser…")
-                  : [
+                waiting ? (
+                  t("Finish signing in in your browser…")
+                ) : (
+                  <MetaLine
+                    items={[
                       entry.serverHost,
                       entry.projectName,
                       entry.sessionTitle,
                       t("Expires {p0}", {
                         p0: format.formatDate(entry.expiresAt, { timeStyle: "short" }),
                       }),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")
+                    ]}
+                  />
+                )
               }
               extra={
                 entry.projectFileSource && !waiting ? (
