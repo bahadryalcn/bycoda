@@ -11,7 +11,9 @@ import type {
   DevServerEndpoint,
   DevServerScan,
   DevServerStartResult,
+  DevServerStop,
 } from "../../src/features/host-tools/devServerTypes";
+import { validateConversationTool } from "../conversation/conversation-tools";
 import { DevServerDiscovery } from "./dev-server-discovery";
 import {
   DevServersService,
@@ -964,13 +966,10 @@ describe("host dev server management", () => {
     expect((await service.list(projects, true)).servers).toMatchObject([
       { managed: true, state: "running", endpoints: [endpoint(3101), endpoint(3102)] },
     ]);
+    // The Host owns this process, so a restart ends it by force when it ignores the request.
     discovery.stubborn = true;
-    await expect(
-      service.handle("devServers.restart", { id: started.server!.id }, projects),
-    ).rejects.toThrow("still running");
-    expect(spawnProcess).toHaveBeenCalledTimes(1);
-    await service.handle("devServers.kill", { id: started.server!.id }, projects);
     await service.handle("devServers.restart", { id: started.server!.id }, projects);
+    expect(discovery.signal.mock.calls.map((call) => call[1])).toEqual([false, true]);
     expect(spawnProcess).toHaveBeenCalledTimes(2);
   });
 
@@ -1081,11 +1080,7 @@ describe("host dev server management", () => {
     discovery.stubborn = true;
     expect(
       await service.handle("devServers.stop", { id: started.server!.id }, projects),
-    ).toMatchObject({ state: "running", requiresForce: true });
-    expect(release).not.toHaveBeenCalled();
-    expect(
-      await service.handle("devServers.kill", { id: started.server!.id }, projects),
-    ).toMatchObject({ state: "stopped", affectedPorts: [3201] });
+    ).toMatchObject({ state: "stopped", requiresForce: false, affectedPorts: [3201] });
     expect(discovery.signal).toHaveBeenCalledWith(expect.objectContaining({ pid: 102 }), true);
     expect(release).toHaveBeenCalledTimes(1);
   });
@@ -1121,6 +1116,90 @@ it("uses only an explicit bind-error port to report a conflict without configure
     server: { state: "error" },
     conflict: { port: 3101, servers: [{ process: { pid: 101 } }] },
   });
+});
+
+it("names the port that really collided, the shell and the last output", async () => {
+  const { service, children } = fixture({
+    shellProfile: { id: "git-bash", name: "Git Bash", kind: "bash", path: "bash.exe" },
+  });
+  const command = "$env:PORT=4187; node server.js";
+  const started = (await service.handle(
+    "devServers.start",
+    { command, projectId: "project", expectedPort: 4187 },
+    projects,
+  )) as DevServerStartResult;
+  const error = async () =>
+    (await service.list(projects, true)).servers.find((s) => s.id === started.server!.id)?.error;
+  // The address can arrive in two pieces.
+  children[0].stderr!.emit("data", Buffer.from("Error: listen EADDRINUSE: address already in use"));
+  children[0].stderr!.emit("data", Buffer.from(" 127.0.0.1:41"));
+  children[0].stderr!.emit("data", Buffer.from("73\n    at Server.listen (node:net:1)\n"));
+  const text = (await error())!;
+  expect(text).toContain("Port 4173 is already in use.");
+  expect(text).toContain("did not use the expected port 4187");
+  expect(text).toContain("Git Bash");
+  expect(text).toContain("use: PORT=4187 node server.js");
+  expect(text).toContain("address already in use 127.0.0.1:4173");
+  expect(text).not.toContain("at Server.listen");
+});
+
+it("offers a free port and a command for the running shell when the expected port is taken", async () => {
+  const { service, discovery, spawnProcess } = fixture({
+    shellProfile: { id: "git-bash", name: "Git Bash", kind: "bash", path: "bash.exe" },
+  });
+  discovery.live.set(102, { ...root, pid: 102, startedAt: "neighbour" });
+  discovery.ports.set(102, [endpoint(3103)]);
+  const { conflict, server } = (await service.handle(
+    "devServers.start",
+    { command: "PORT=3102 node server.js", projectId: "project", expectedPort: 3102 },
+    projects,
+  )) as DevServerStartResult;
+  expect(server).toBeUndefined();
+  expect(conflict!.port).toBe(3102);
+  const next = JSON.parse(/devServers\.start (\{.*?\})/.exec(conflict!.servers[0].error!)![1]);
+  expect(next.expectedPort).toBeGreaterThan(3103);
+  expect(next.command).toBe(`PORT=${next.expectedPort} node server.js`);
+  expect(conflict!.servers[0].error).toContain("Git Bash");
+  // The hint belongs to this answer; the owner keeps running and stays error-free in the list.
+  expect(discovery.signal).not.toHaveBeenCalled();
+  expect(spawnProcess).not.toHaveBeenCalled();
+  expect((await service.list(projects)).servers.every((entry) => !entry.error)).toBe(true);
+});
+
+it("writes the exact next call when an external process needs force", async () => {
+  const { service, discovery, selected, target } = fixture();
+  discovery.stubborn = true;
+  discovery.live.set(102, { pid: 102, startedAt: "child", parentPid: root.pid, name: "node" });
+  const stopped = (await service.handle(
+    "devServers.stop",
+    target(await selected(), true),
+    projects,
+  )) as DevServerStop;
+  expect(stopped).toMatchObject({ state: "running", requiresForce: true });
+  const [, method, input] = /Next call: (\S+) (\{.*\})/.exec(stopped.message!)!;
+  expect(method).toBe("devServers.kill");
+  expect(() => validateConversationTool(method, JSON.parse(input))).not.toThrow();
+  expect(await service.handle(method, JSON.parse(input), projects)).toMatchObject({
+    state: "stopped",
+  });
+  expect([...discovery.live.keys()]).toEqual([]);
+});
+
+it("does not point at a root that already exited when only its child survives", async () => {
+  const { service, discovery, selected, target } = fixture();
+  discovery.live.set(102, { pid: 102, startedAt: "child", parentPid: root.pid, name: "node" });
+  discovery.signal.mockImplementation(async (identity) => {
+    if (identity.pid === root.pid) discovery.live.delete(root.pid);
+  });
+  const stopped = (await service.handle(
+    "devServers.stop",
+    target(await selected(), true),
+    projects,
+  )) as DevServerStop;
+  expect(stopped).toMatchObject({ state: "running", requiresForce: true });
+  expect(stopped.message).toContain("102");
+  expect(stopped.message).toContain('devServers.list {"refresh":true}');
+  expect(stopped.message).not.toContain("devServers.kill");
 });
 
 it("clears only the exact port conflict after an owned listener recovers", async () => {

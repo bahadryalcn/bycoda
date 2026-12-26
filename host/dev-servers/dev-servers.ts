@@ -6,6 +6,7 @@ import { StringDecoder } from "node:string_decoder";
 import type { EventEmitter } from "node:events";
 import type { Readable } from "node:stream";
 import { monotonicNow } from "../../src/shared/lib/time/timestamps";
+import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import { withTimeout } from "../../src/shared/lib/withTimeout";
 import { prepareDevServerGuardian } from "../dev-server-guardian";
 import { spawnOffMainThread } from "../execution/spawn-worker";
@@ -22,6 +23,14 @@ import type {
 } from "../../src/features/host-tools/devServerTypes";
 import { DevServerDiscovery } from "./dev-server-discovery";
 import { DevPortLeases, portLeaseEnvironment } from "./dev-port-leases";
+import {
+  fallbackShell,
+  freePortAfter,
+  freePortHint,
+  portConflictError,
+  type CommandShell,
+} from "./port-guidance";
+import type { TreeTermination, TreeTerminationResult } from "./windows-tree-termination";
 import type { WorkspacePortKind, WorkspacePortLease } from "../workspaces/workspace-contracts";
 import {
   resolveShellProfile,
@@ -63,6 +72,8 @@ export interface DevServerProcessDiscovery {
   listeningPorts?(): Promise<ReadonlySet<number> | undefined>;
   identity(pid: number): Promise<DevProcess | undefined>;
   signal(identity: DevProcessIdentity, force: boolean): Promise<void>;
+  /** Ends processes the Host started in one step, where the platform has one. */
+  terminateTree?(request: TreeTermination): Promise<TreeTerminationResult>;
   invalidate?(): void;
 }
 
@@ -81,6 +92,8 @@ type ManagedServer = {
   output: RedactedOutput;
   expectedPort?: number;
   failedPort?: number;
+  /** The port conflict text this service wrote to `server.error`; other errors never match it. */
+  conflictError?: string;
   exitCode?: number | null;
   exited?: boolean;
   shutdownUnverified?: boolean;
@@ -94,7 +107,10 @@ export type DevServersOptions = {
   shellProfile?: ShellProfile | null;
   graceMs?: number;
   pollMs?: number;
-  /** How long a start keeps scanning for a late port conflict or its first endpoint. Default 750. */
+  /**
+   * How long a start waits for a late port conflict or its first endpoint. Default 750, or
+   * 3000 while a cheap port read can tell that the expected port is not open yet.
+   */
   startSettleMs?: number;
   /** How long a start waits for a scan after spawning before it answers without one. Default 4000. */
   startScanMs?: number;
@@ -121,6 +137,9 @@ const MAX_LOG = 256 * 1024;
 const STALE_LIST_MS = 60_000;
 const MAX_MANAGED = 100;
 const MAX_LINE = 8192;
+const DEFAULT_GRACE_MS = 1_500;
+const CONFLICT_OUTPUT_LINES = 12;
+const CONFLICT_OUTPUT_LINE = 200;
 
 class RedactedOutput {
   private parts: string[] = [];
@@ -163,6 +182,20 @@ class RedactedOutput {
 
   read() {
     return this.parts.slice(this.head).join("") + this.tail;
+  }
+
+  /** The last few non-empty lines without stack frames, short enough for an error text. */
+  lastLines() {
+    return (
+      this.tail
+        // oxlint-disable-next-line no-control-regex -- Strip ANSI controls from process output.
+        .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "")
+        .split(/\r?\n/)
+        .filter((line) => line.trim() && !/^\s+at\s/.test(line))
+        .slice(-CONFLICT_OUTPUT_LINES)
+        .map((line) => truncateGraphemes(line, CONFLICT_OUTPUT_LINE))
+        .join("\n")
+    );
   }
 }
 
@@ -362,6 +395,11 @@ export class DevServersService {
     this.portLeases = options.portLeases ?? new DevPortLeases();
   }
 
+  /** The project recorded when this service started the server; undefined for any other process. */
+  managedProjectId(id: unknown): string | undefined {
+    return typeof id === "string" ? this.managed.get(id)?.server.projectId : undefined;
+  }
+
   /** Internal workspace adapter. The authenticated Host resolves cwd before invoking this method. */
   async startWorkspace(
     request: WorkspaceDevServerRequest,
@@ -413,7 +451,12 @@ export class DevServersService {
               "The failed development process is still running; stop it before retrying.",
             );
         }
-        throw Object.assign(new Error("Development port bind race."), { code: "EADDRINUSE" });
+        throw Object.assign(
+          new Error(
+            ["Development port bind race.", result.server?.error].filter(Boolean).join(" "),
+          ),
+          { code: "EADDRINUSE" },
+        );
       }
       if (!result.server || result.server.state === "error" || result.server.state === "stopped")
         throw new Error(result.server?.error ?? "Development process did not start.");
@@ -736,6 +779,8 @@ export class DevServersService {
       for (const record of this.managed.values()) {
         const root = record.server.process;
         const liveRoot = root && processes.find((process) => same(root, process));
+        // A quick identity lookup may know only the birth; the scan adds name and command.
+        if (liveRoot) record.server.process = liveRoot;
         const children = liveRoot ? devServerDescendants(liveRoot, processes) : [];
         for (const child of children) record.identities.set(child.pid, child);
         const owned = processes.filter((process) =>
@@ -753,19 +798,18 @@ export class DevServersService {
           }
         }
         if (owned.length) {
-          const conflictPort = record.expectedPort ?? record.failedPort;
-          const conflictError = `Port ${conflictPort} is already in use. Refresh to inspect the current process or choose another port.`;
           if (
-            conflictPort &&
             record.server.state === "error" &&
-            record.server.error === conflictError &&
+            record.conflictError !== undefined &&
+            record.server.error === record.conflictError &&
             !record.shutdownUnverified &&
             !record.exited &&
-            endpoints.some((endpoint) => endpoint.port === conflictPort)
+            endpoints.some(({ port }) => port === record.failedPort || port === record.expectedPort)
           ) {
             record.server.state = "running";
             record.server.error = undefined;
             record.failedPort = undefined;
+            record.conflictError = undefined;
           }
           if (record.server.state !== "stopping" && record.server.state !== "error") {
             record.server.state = endpoints.length ? "running" : "starting";
@@ -1018,6 +1062,132 @@ export class DevServersService {
     };
   }
 
+  private assertReviewed(
+    params: Record<string, unknown>,
+    selected: { server: DevServer; targets: DevProcess[]; affectedPorts: number[] },
+  ) {
+    if (params.expectedImpact !== undefined && params.expectedImpact !== this.impact(selected))
+      throw new Error(
+        "The reviewed process tree or ports changed; refresh and review before continuing. No process was signalled.",
+      );
+  }
+
+  /** Records what a stop left behind; ports and activity are released only once nothing lives. */
+  private async settleStop(
+    id: string,
+    alive: DevProcessIdentity[],
+    rootStopped: boolean,
+    retainUntilExit: boolean,
+  ) {
+    const record = this.managed.get(id);
+    if (record && !record.shutdownUnverified)
+      record.server.state = alive.length ? "running" : "stopped";
+    if (alive.length) return;
+    if (record && rootStopped) record.treeRetired = true;
+    if (retainUntilExit) return;
+    if (this.serverLeases.has(id)) {
+      await this.portLeases.release(this.serverLeases.get(id)!);
+      this.serverLeases.delete(id);
+    }
+    await this.activityReleases.get(id)?.();
+    this.activityReleases.delete(id);
+  }
+
+  /**
+   * Stops a tree this service started, where the platform can verify and end it in one step.
+   * The general path needs a full scan and several helper processes per member, which took over
+   * 20 seconds on Windows. Undefined leaves the server to that path.
+   */
+  private async stopOwned(
+    params: Record<string, unknown>,
+    projects: DevServerProject[],
+    force: boolean,
+    authorize?: () => Promise<void>,
+    retainUntilExit = false,
+  ): Promise<DevServerStop | undefined> {
+    const id = this.id(params);
+    const record = this.managed.get(id);
+    if (!record || record.guardian || !this.discovery.terminateTree) return undefined;
+    await this.server(params, projects, true);
+    if (
+      !record.server.process &&
+      record.child.pid &&
+      !record.exited &&
+      record.child.exitCode == null &&
+      record.child.signalCode == null
+    ) {
+      // The start gave up on a slow identity lookup, but the child is still ours.
+      const identity = await this.discovery.identity(record.child.pid);
+      if (!identity?.startedAt)
+        throw new Error("The process identity is unavailable; no process was signalled.");
+      record.server.process = identity;
+      record.identities.set(identity.pid, identity);
+    }
+    const root = record.server.process;
+    if (!root) return undefined;
+    if (params.expectedImpact !== undefined)
+      this.assertReviewed(params, await this.selection(params, projects, true));
+    const tree = params.tree !== false;
+    const roots = new Map([[root.pid, root]]);
+    if (tree)
+      for (const known of record.identities.values())
+        if (known.startedAt && !roots.has(known.pid)) roots.set(known.pid, known);
+    if (roots.size > 128)
+      throw new Error("The selected process tree is too large to stop safely in one operation.");
+    record.server.state = "stopping";
+    try {
+      await authorize?.();
+      const result = await this.discovery.terminateTree({
+        roots: [...roots.values()].map(({ pid, startedAt }) => ({ pid, startedAt })),
+        tree,
+        force,
+        graceMs: this.options.graceMs ?? DEFAULT_GRACE_MS,
+      });
+      await this.settleStop(
+        id,
+        result.alive,
+        result.stopped.some((process) => same(process, root)),
+        retainUntilExit,
+      );
+      return {
+        state: result.alive.length ? "running" : "stopped",
+        requiresForce: result.alive.length > 0,
+        affectedPorts: result.ports ?? [
+          ...new Set(record.server.endpoints.map((endpoint) => endpoint.port)),
+        ],
+        message: result.alive.length
+          ? this.stillRunning(record.server, result.alive, params)
+          : undefined,
+      };
+    } catch (error) {
+      record.server.state = "error";
+      record.server.error = failure(error);
+      throw error;
+    } finally {
+      this.invalidate();
+    }
+  }
+
+  /** Spells out the next call, so the caller does not have to guess its name or fields. */
+  private stillRunning(
+    server: DevServer,
+    alive: DevProcessIdentity[],
+    params: Record<string, unknown>,
+    reason = "The process is still running.",
+  ) {
+    const root = server.process;
+    if (!server.managed && !alive.some((process) => same(process, root)))
+      return `${reason} The selected process ended, but these it started did not: ${alive.map(({ pid }) => pid).join(", ")}. Next call: devServers.list {"refresh":true}, then stop them by their own IDs.`;
+    const input = {
+      id: server.id,
+      ...(typeof params.tree === "boolean" ? { tree: params.tree } : {}),
+      ...(!server.managed && root
+        ? { identity: { pid: root.pid, startedAt: root.startedAt } }
+        : {}),
+    };
+    return `${reason} Next call: devServers.kill ${JSON.stringify(input)} ends it by force.`;
+  }
+
   private async stop(
     params: Record<string, unknown>,
     projects: DevServerProject[],
@@ -1025,11 +1195,10 @@ export class DevServersService {
     authorize?: () => Promise<void>,
     retainUntilExit = false,
   ): Promise<DevServerStop> {
+    const owned = await this.stopOwned(params, projects, force, authorize, retainUntilExit);
+    if (owned) return owned;
     const selected = await this.selection(params, projects, true);
-    if (params.expectedImpact !== undefined && params.expectedImpact !== this.impact(selected))
-      throw new Error(
-        "The reviewed process tree or ports changed; refresh and review before continuing. No process was signalled.",
-      );
+    this.assertReviewed(params, selected);
     if (selected.targets.some((process) => !process.startedAt || process.pid <= 0))
       throw new Error(
         "A process birth identity in the selected tree is unavailable; no process was signalled.",
@@ -1080,9 +1249,9 @@ export class DevServersService {
     if (selected.managed) selected.managed.server.state = "stopping";
     this.invalidate();
     let signalError: string | undefined;
-    try {
+    const signalAll = async (targets: DevProcess[], forced: boolean) => {
       // Children first. Never ask the OS to kill an unverified process group/tree.
-      for (const process of [...selected.targets].reverse()) {
+      for (const process of [...targets].reverse()) {
         if (Date.now() >= operationDeadline)
           throw new Error("Process shutdown timed out before every process could be signalled.");
         const current = await this.discovery.identity(process.pid);
@@ -1095,18 +1264,17 @@ export class DevServersService {
           throw new Error("Process shutdown timed out before every process could be signalled.");
         await authorize?.();
         try {
-          await this.discovery.signal(process, force);
+          await this.discovery.signal(process, forced);
         } catch (error) {
           // Graceful shutdown may be unavailable to a windowless external console process.
-          if (force) throw error;
+          if (forced) throw error;
           signalError = failure(error);
         }
       }
-      const until = Date.now() + (this.options.graceMs ?? 1500);
-      let alive: DevProcess[] = [];
+      const until = Date.now() + (this.options.graceMs ?? DEFAULT_GRACE_MS);
       for (;;) {
-        alive = [];
-        for (const process of selected.targets) {
+        const alive: DevProcess[] = [];
+        for (const process of targets) {
           if (Date.now() >= operationDeadline)
             throw new Error(
               "Process shutdown verification timed out. Refresh the process details before continuing.",
@@ -1114,31 +1282,26 @@ export class DevServersService {
           const current = await this.discovery.identity(process.pid);
           if (same(process, current)) alive.push(current!);
         }
-        if (!alive.length || Date.now() >= until) break;
+        if (!alive.length || Date.now() >= until) return alive;
         await sleep(this.options.pollMs ?? 100);
       }
-      if (selected.managed && !selected.managed.shutdownUnverified)
-        selected.managed.server.state = alive.length ? "running" : "stopped";
-      if (
-        selected.managed &&
-        !alive.length &&
-        selected.targets.some((process) => same(process, selected.managed!.server.process))
-      )
-        selected.managed.treeRetired = true;
-      if (!alive.length && !retainUntilExit && this.serverLeases.has(selected.server.id)) {
-        await this.portLeases.release(this.serverLeases.get(selected.server.id)!);
-        this.serverLeases.delete(selected.server.id);
-      }
-      if (!alive.length && !retainUntilExit) {
-        await this.activityReleases.get(selected.server.id)?.();
-        this.activityReleases.delete(selected.server.id);
-      }
+    };
+    try {
+      let alive = await signalAll(selected.targets, force);
+      // The Host started these itself, so ending them needs no second approval.
+      if (alive.length && selected.managed && !force) alive = await signalAll(alive, true);
+      await this.settleStop(
+        selected.server.id,
+        alive,
+        selected.targets.some((process) => same(process, selected.managed?.server.process)),
+        retainUntilExit,
+      );
       return {
         state: alive.length ? "running" : "stopped",
         requiresForce: alive.length > 0,
         affectedPorts: selected.affectedPorts,
         message: alive.length
-          ? (signalError ?? "The process is still running. Force termination is available.")
+          ? this.stillRunning(selected.server, alive, params, signalError)
           : undefined,
       };
     } catch (error) {
@@ -1216,6 +1379,11 @@ export class DevServersService {
     ) {
       throw new Error("Expected port must be an integer between 1 and 65535.");
     }
+    const profile =
+      this.options.shellProfile === undefined ? resolveShellProfile() : this.options.shellProfile;
+    const shell: CommandShell = profile
+      ? { name: profile.name, kind: profile.kind }
+      : fallbackShell();
     const usedPorts =
       expectedPort === undefined ? undefined : await this.discovery.listeningPorts?.();
     // A free port needs no process walk, which takes seconds on Windows and can time out under
@@ -1230,7 +1398,18 @@ export class DevServersService {
         server.endpoints.some((endpoint) => endpoint.port === expectedPort),
       );
       if (conflicts.length)
-        return { conflict: { port: expectedPort as number, servers: conflicts } };
+        return {
+          conflict: {
+            port: expectedPort as number,
+            servers: await this.withFreePort(
+              conflicts,
+              scan,
+              expectedPort as number,
+              command,
+              shell,
+            ),
+          },
+        };
     }
     if (this.managed.size >= MAX_MANAGED) {
       const retired = [...this.managed].find(
@@ -1247,8 +1426,6 @@ export class DevServersService {
       this.managed.delete(retired[0]);
       this.workspaceLaunches.delete(retired[0]);
     }
-    const profile =
-      this.options.shellProfile === undefined ? resolveShellProfile() : this.options.shellProfile;
     const windows = process.platform === "win32";
     const invocation = profile
       ? shellInvocation(profile, command)
@@ -1351,27 +1528,36 @@ export class DevServersService {
         ),
       ];
       const newConflict = matches.some((match) => match.index + match[0].length > boundary);
-      if (!newConflict && !conflictPending) return;
-      conflictPending = !/[\r\n]/.test(chunk);
-      if (/EADDRINUSE|address already in use/i.test(diagnostic)) {
-        const explicit =
-          /\bport\s*[:=]\s*(\d{1,5})\b/i.exec(diagnostic) ??
-          /(?:EADDRINUSE|address already in use)[^\r\n]*:(\d{1,5})\b/i.exec(diagnostic);
-        const port = explicit && Number(explicit[1]);
-        if (port && port <= 65535) record.failedPort = port;
-      }
-      const port = record.expectedPort ?? record.failedPort;
+      // Once reported, later output may still complete the address and the shown log lines.
+      const reported =
+        record.conflictError !== undefined &&
+        record.server.state === "error" &&
+        record.server.error === record.conflictError;
+      if (!newConflict && !conflictPending && !reported) return;
+      conflictPending = !reported && !/[\r\n]/.test(chunk);
+      // The address on the error's own line first: servers also log the port they wanted.
+      const explicit =
+        /(?:EADDRINUSE|address already in use)[^\r\n]*:(\d{1,5})\b/i.exec(diagnostic) ??
+        /(?:EADDRINUSE|address already in use)[^]*?\bport\s*[:=]\s*(\d{1,5})\b/i.exec(diagnostic) ??
+        /\bport\s+(\d{1,5})\b.{0,25}(?:already in use|occupied)/i.exec(diagnostic);
+      const parsed = explicit && Number(explicit[1]);
+      if (parsed && parsed <= 65535) record.failedPort = parsed;
+      const port = record.failedPort ?? record.expectedPort;
       if (
         port &&
-        record.server.error !==
-          `Port ${port} is already in use. Refresh to inspect the current process or choose another port.` &&
-        record.server.state !== "stopping" &&
-        record.server.state !== "error"
+        (reported || (record.server.state !== "stopping" && record.server.state !== "error"))
       ) {
+        record.conflictError = portConflictError({
+          port,
+          expectedPort: record.expectedPort,
+          command,
+          shell,
+          output: record.output.lastLines(),
+        });
         record.server.state = "error";
-        record.server.error = `Port ${port} is already in use. Refresh to inspect the current process or choose another port.`;
+        record.server.error = record.conflictError;
         conflictPending = false;
-        this.invalidate();
+        if (!reported) this.invalidate();
       }
     };
     let closed = false;
@@ -1534,6 +1720,15 @@ export class DevServersService {
       await sleep(this.options.pollMs ?? 100);
     }
     {
+      const settled = () => record.exitCode !== undefined || record.server.state !== "starting";
+      if (usedPorts && expectedPort !== undefined) {
+        // Reading the ports is cheap, a scan is not: wait for the port, then scan once.
+        const openUntil = Date.now() + (this.options.startSettleMs ?? 3_000);
+        while (!settled() && Date.now() < openUntil) {
+          if ((await this.discovery.listeningPorts?.())?.has(expectedPort as number)) break;
+          await sleep(this.options.pollMs ?? 100);
+        }
+      }
       // Catch bind races between the preflight scan and the command starting.
       const settleUntil = Date.now() + (this.options.startSettleMs ?? 750);
       for (;;) {
@@ -1556,7 +1751,17 @@ export class DevServersService {
         if (conflicts.length)
           return {
             server: { ...record.server },
-            conflict: { port: conflictPort!, servers: conflicts },
+            conflict: {
+              port: conflictPort!,
+              servers: await this.withFreePort(
+                conflicts,
+                scan,
+                conflictPort!,
+                command,
+                shell,
+                record.expectedPort,
+              ),
+            },
           };
         if (
           current?.endpoints.length ||
@@ -1569,6 +1774,31 @@ export class DevServersService {
       }
     }
     return { server: { ...record.server } };
+  }
+
+  /** Copies of the servers holding `port`, each naming a free port and the call that uses it. */
+  private async withFreePort(
+    conflicts: DevServer[],
+    scan: DevServerScan,
+    port: number,
+    command: string,
+    shell: CommandShell,
+    expectedPort?: number,
+  ): Promise<DevServer[]> {
+    const listening = new Set(
+      scan.servers.flatMap((server) => server.endpoints.map((endpoint) => endpoint.port)),
+    );
+    // A command that missed its expected port should get that one, which was free at the start.
+    const suggested =
+      expectedPort !== undefined && expectedPort !== port && !listening.has(expectedPort)
+        ? expectedPort
+        : await freePortAfter(
+            port,
+            (candidate) => listening.has(candidate) || this.portLeases.used(candidate),
+          );
+    if (suggested === undefined) return conflicts;
+    const hint = freePortHint(port, suggested, command, shell);
+    return conflicts.map((server) => ({ ...server, error: hint }));
   }
 
   private validateDirectory(cwd: string) {

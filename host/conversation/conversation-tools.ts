@@ -78,6 +78,7 @@ import {
 } from "../devices/device-recording-tools";
 import { callConversationAppRead } from "./conversation-app-read";
 import { APP_UI_NAVIGATION_VIEWS, APP_UI_SETTINGS } from "../../src/app/model/appUiControl";
+import { commandShellGuidance } from "../dev-servers/port-guidance";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 import { runMcpProxy } from "../mcp/mcp-proxy";
@@ -248,17 +249,22 @@ const inboxItem = {
 };
 const server = {
   id: { ...string, description: "Dev server ID from devServers.list." },
-  tree: { type: "boolean", description: "Set true to include the full child process tree." },
+  tree: {
+    type: "boolean",
+    description:
+      "Include the child process tree. Default true for managed servers, false for others.",
+  },
   expectedImpact: {
     type: "string",
     minLength: 64,
     maxLength: 64,
     pattern: "^[a-f0-9]{64}$",
-    description: "Process-tree impact hash from devServers.details when required.",
+    description:
+      "Optional impact hash from devServers.details; the call fails if the tree or ports changed.",
   },
   identity: {
     type: "object",
-    description: "Verified process pid and startedAt from devServers.details.",
+    description: "Process pid and startedAt from devServers.details. Required when managed=false.",
     properties: { pid: { type: "integer", minimum: 1 }, startedAt: string },
     required: ["pid", "startedAt"],
     additionalProperties: false,
@@ -1352,13 +1358,15 @@ export const CONVERSATION_TOOLS = {
         type: "string",
         minLength: 1,
         maxLength: 10000,
-        description: "Shell command to start the persistent dev server or watcher.",
+        description:
+          "Command for the persistent dev server or watcher, in the syntax of the shell named in the tool description.",
       },
       expectedPort: {
         type: "integer",
         minimum: 1,
         maximum: 65535,
-        description: "Optional TCP port the server is expected to listen on.",
+        description:
+          "Optional TCP port to check first. It does not set the port; the command must do that.",
       },
     },
     ["command"],
@@ -1592,9 +1600,9 @@ const PER_ACTION_DESCRIPTIONS: Record<string, string> = {
   "terminals.write":
     "Write exact bytes (data) to an open project terminal by terminalId; append a newline to execute or send control bytes to interrupt. For dev servers prefer devServers.start; for quick commands prefer commands.run.",
   "devServers.stop":
-    "Stop a verified dev server in this project by id. Read devServers.details first and pass current identity and expectedImpact when required (especially for tree=true); verify completion via devServers.list.",
+    "Stop a dev server in this project. For a managed server (started by devServers.start) pass only id: one call ends its whole process tree, by force if needed; state=stopped is verified. For others, read devServers.details first and pass its identity; if requiresForce is true, message holds the exact next call. There is no force field.",
   "devServers.restart":
-    "Restart a verified dev server in this project by id, optionally with a replacement command. Read devServers.details first and pass current identity/expectedImpact when required; verify endpoint and logs afterwards.",
+    "Restart a dev server in this project by id, optionally with a replacement command. A managed server needs only id; for others read devServers.details first and pass its identity. Verify endpoint and logs afterwards.",
 };
 function conversationToolDescription(action: string) {
   if (action === "terminals.create")
@@ -1746,7 +1754,7 @@ function conversationToolDescription(action: string) {
   if (action === "devServers.details")
     return "Inspect one project's dev server by id, including endpoints and process identity; tree=true includes the process tree and its impact. Use the returned identity/impact for stop or restart when required. Listening is not proof that the application is healthy; inspect logs and the page.";
   if (action === "devServers.start")
-    return "Start a persistent dev server or watcher (Metro, Vite, Next.js, watchers) in this project's working directory instead of a background shell—no provider timeout, survives turn/session end, and shows logs and controls in Servers. expectedPort optionally identifies its intended port. Check devServers.list before starting. A pending response contains operationId. Poll devServers.operation.status with this ID, the action and the exact original tool input. If the request times out, use its original request ID for status. Verify the resulting endpoint and logs before reporting readiness.";
+    return `Start a persistent dev server or watcher (Metro, Vite, Next.js, watchers) in this project's working directory instead of a background shell—no provider timeout, survives turn/session end, and shows logs and controls in Servers. ${commandShellGuidance()}. If expectedPort is taken, nothing starts and conflict.servers[].error names a free port and the next call. Check devServers.list before starting. A pending response contains operationId. Poll devServers.operation.status with this ID, the action and the exact original tool input. If the request times out, use its original request ID for status. Verify the resulting endpoint and logs before reporting readiness.`;
   if (action === "resources.read")
     return "Read host-observed resource diagnostics for this conversation. These measurements describe the host's sampled runtime, not provider billing/quota or a full performance benchmark. Does not collect arbitrary files, execute commands or change resource limits.";
   throw new Error(`Missing Conversation Tool description: ${action}`);
