@@ -1,15 +1,14 @@
 name: Release prebuild
 
-# A version commit on main will be released when its CI passes. Compiling the optimized app
-# is the longest part of that release, so it starts here, next to CI. The result is unsigned
+# While the version on main has no release tag, any commit there may be the one that is
+# released, also a fix after the version commit. Compiling the optimized app is the longest
+# part of that release, so it starts here, next to CI. The result is unsigned
 # and is used only by release.yml for the tag of exactly this commit: that run still requires
 # the green CI, verifies the compiled bytes, signs them and tests the packages. Nothing
 # depends on this workflow: without it the release compiles the app itself.
 on:
   push:
     branches: [main]
-    # bump-version.mjs always changes this file.
-    paths: ["package.json"]
 
 permissions:
   contents: read
