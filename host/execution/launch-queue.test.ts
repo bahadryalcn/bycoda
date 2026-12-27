@@ -96,7 +96,8 @@ function launchesOnWorker(count: number, source = LAUNCH_QUEUE_SOURCE) {
         const start = performance.timeOrigin + performance.now();
         while (performance.timeOrigin + performance.now() - start < 20);
         runs.push([start, performance.timeOrigin + performance.now()]);
-        if (runs.length === ${count}) parentPort.postMessage(runs);
+        // After the queue gave the lock back: the receiver reads it and ends this worker.
+        if (runs.length === ${count}) setImmediate(() => parentPort.postMessage(runs));
       });
     });
     parentPort.postMessage("ready");`,
