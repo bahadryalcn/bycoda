@@ -1180,3 +1180,10 @@ Test immediate reattachment and late open replies with all slots occupied.
   failed once on a fast runner; 200 repeats showed it every time.
 - **Rule:** Keep the promise of the first load and share it. Before rerunning a job, repeat the
   failed test with `--repeats 200`.
+
+### A fixture said it was ready before its child had started
+
+- **What happened:** The inherited-pipe test in `fs.rs` read "ready" from the process that starts
+  the pipe holder, not from the holder. On a slow Windows runner the holder's first output came
+  after the deadline, so the reader stopped early and the test failed.
+- **Rule:** The process a test depends on reports ready itself, after its last other output.

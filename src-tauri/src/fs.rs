@@ -7231,7 +7231,8 @@ mod git_stream_process_tests {
         // The holder is detached on purpose: it exits by its own deadline and is never waited on.
         #[allow(clippy::zombie_processes)]
         let _ = hold.spawn().unwrap();
-        println!("PIPE_HOLDER_READY");
+        // Leave without the test harness's closing lines: only the holder writes from here on.
+        std::process::exit(0);
     }
 
     #[test]
@@ -7239,6 +7240,9 @@ mod git_stream_process_tests {
     fn inherited_pipe_holder() {
         let signal = PathBuf::from(std::env::var_os("BYCODA_STREAM_FIXTURE_RELEASE").unwrap());
         let deadline = Instant::now() + Duration::from_secs(60);
+        // The holder says this itself, after the harness's opening lines. A line that arrives
+        // after the caller's deadline would end the reader and free its slot early.
+        println!("PIPE_HOLDER_READY");
         while !signal.exists() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
