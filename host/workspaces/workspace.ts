@@ -66,6 +66,12 @@ export async function existingPath(root: string, input: unknown, allowRoot = fal
   return rel ? resolve(root, rel) : root;
 }
 
+/** Unix says "not a directory" for a path below a file that took a folder's place. */
+export function isMissing(error: unknown): boolean {
+  const { code } = error as NodeJS.ErrnoException;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
 /** Git file actions also validate deleted paths through their existing ancestors. */
 export async function safeGitPath(root: string, input: unknown): Promise<string> {
   if (typeof input !== "string") throw new Error("Invalid Git path");
@@ -82,7 +88,7 @@ export async function safeGitPath(root: string, input: unknown): Promise<string>
         throw new Error("Path is outside the checkout");
       return path;
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+      if (!isMissing(e)) throw e;
       const parent = resolve(ancestor, "..");
       if (parent === ancestor) throw new Error("Invalid Git path");
       ancestor = parent;

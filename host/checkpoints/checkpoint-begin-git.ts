@@ -1,7 +1,7 @@
 import type { Stats } from "node:fs";
 import { lstat, readFile, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { workspacePath } from "../workspaces/workspace";
+import { isMissing, workspacePath } from "../workspaces/workspace";
 
 /** Bounded filesystem concurrency for dirty baseline capture; results apply in path order. */
 const CAPTURE_CONCURRENCY = 16;
@@ -135,7 +135,7 @@ export async function verifyExistingAncestor(
       assertInsideCanonicalRoot(canonicalRoot, actual);
       return;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (!isMissing(error)) throw error;
       const parent = resolve(ancestor, "..");
       if (parent === ancestor) throw new Error("Invalid Git path");
       ancestor = parent;
@@ -176,7 +176,7 @@ export async function verifyGitPath(
   try {
     meta = await lstat(abs);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    if (!isMissing(error)) throw error;
   }
   if (!meta) {
     await verifyExistingAncestor(canonicalRoot, dirname(abs), dirVerified);
@@ -187,7 +187,7 @@ export async function verifyGitPath(
       const actual = await realpath(abs);
       assertInsideCanonicalRoot(canonicalRoot, actual);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (!isMissing(error)) throw error;
       await verifyExistingAncestor(canonicalRoot, dirname(abs), dirVerified);
     }
     return abs;
@@ -238,7 +238,7 @@ async function readBaselineCandidate(
   try {
     meta = await lstat(abs);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    if (!isMissing(error)) throw error;
   }
 
   if (!meta) {
@@ -251,7 +251,7 @@ async function readBaselineCandidate(
       const actual = await realpath(abs);
       assertInsideCanonicalRoot(canonicalRoot, actual);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if (!isMissing(error)) throw error;
       await verifyExistingAncestor(canonicalRoot, dirname(abs), dirVerified);
     }
     return { kind: "skip" };
@@ -266,7 +266,7 @@ async function readBaselineCandidate(
   try {
     data = await readFile(abs);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { kind: "skip" };
+    if (isMissing(error)) return { kind: "skip" };
     throw error;
   }
   if (data.length > maxBytes) return { kind: "too-large" };

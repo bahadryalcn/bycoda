@@ -10,7 +10,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { execFileAsync as exec } from "../../src/shared/lib/processExecution.node";
 import { hostGitExec } from "../git/git-exec-pool";
@@ -71,7 +71,7 @@ async function fixture(files: Record<string, string>) {
     expect(tree).toBe(await git(["write-tree"], index));
     return commands;
   };
-  return { cwd, git, write, begin };
+  return { cwd, git, write, begin, checkpoints };
 }
 
 describe("the tree of a checkout with changes", () => {
@@ -112,6 +112,19 @@ describe("the tree of a checkout with changes", () => {
     await f.git(["commit", "-qm", "next"]);
     await f.write("edit.txt", "newer\n");
     expect(await f.begin("third")).toEqual(["status"]);
+  });
+
+  it("finishes a turn that put a file in a folder's place", async () => {
+    const f = await fixture({ "folder/inner.txt": "inner\n" });
+    await f.begin("swap");
+    await rm(join(f.cwd, "folder"), { recursive: true });
+    await f.write("folder", "flat\n");
+    await f.checkpoints.finish("swap", f.cwd, "t1");
+    const { files } = await f.checkpoints.status("swap", f.cwd);
+    expect(files.map((file) => relative(f.cwd, file.path)).sort()).toEqual([
+      "folder",
+      join("folder", "inner.txt"),
+    ]);
   });
 
   it("includes a folder that takes a changed file's place right after the status", async () => {
@@ -229,9 +242,9 @@ describe("the tree of a checkout with changes", () => {
     const f = await fixture({ "edit.txt": "old\n", "sub/id.txt": "id\n" });
     await symlink("edit.txt", join(f.cwd, "link"));
     await rm(join(f.cwd, "sub"), { recursive: true });
-    await mkdir(join(f.cwd, "..", "elsewhere"));
-    await writeFile(join(f.cwd, "..", "elsewhere", "id.txt"), "other\n");
-    await symlink(join(f.cwd, "..", "elsewhere"), join(f.cwd, "sub"));
+    // A link that leaves the checkout refuses the whole checkpoint.
+    await f.write("elsewhere/id.txt", "other\n");
+    await symlink("elsewhere", join(f.cwd, "sub"));
     expect(await f.begin("links")).toContain("add");
   });
 });

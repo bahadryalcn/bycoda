@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Links that ask for a new window open in the same local browser preview.
 - Enter in the Devices panel is sent as a key on iOS and on devices attached to a Mac, instead of tapping the middle of the screen. Backspace works on Android from every computer.
 - The Devices panel keeps control through a short connection loss and notices a device that was closed elsewhere.
+- On macOS and Linux, a turn that replaces a folder with a file no longer loses its list of changes.
 
 ## [0.7.99]
 

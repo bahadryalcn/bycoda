@@ -1137,3 +1137,16 @@ Test immediate reattachment and late open replies with all slots occupied.
   have recorded a changed checkout as clean.
 - **Rule:** Where an empty answer has a meaning, treat one that reached the time limit as failed.
   Give Git a limit that only ends a hang.
+
+### A path below a file has another error code on Unix
+
+- **What happened:** Windows reports `ENOENT` for `folder/inner.txt` after a file took the place of
+  `folder`; macOS and Linux report `ENOTDIR`. The checkpoint handled only the first, so such a turn
+  failed there, and the new test passed on the PC where it was written.
+- **Rule:** Use `isMissing` from `host/workspaces/workspace.ts` when a path from Git may be gone.
+
+### A layout check measured a slider that was still moving
+
+- **What happened:** `presented-catalog.e2e.ts` read `scrollWidth` right after the first paint. On a
+  slow runner the slider thumb was still on its way, and Chromium kept the wider scroll area.
+- **Rule:** Measure layout with reduced motion, or after the movement has ended.

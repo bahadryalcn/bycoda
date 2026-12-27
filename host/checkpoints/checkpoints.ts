@@ -29,7 +29,7 @@ import type {
   CheckpointFileDiff,
   CheckpointStatus,
 } from "../../src/features/sessions/model/checkpoint-types";
-import { safeGitPath, workspacePath } from "../workspaces/workspace";
+import { isMissing, safeGitPath, workspacePath } from "../workspaces/workspace";
 import { hashManifest, manifestChunks } from "./checkpoint-manifest-io";
 import { CheckpointLeases } from "./checkpoint-leases";
 import {
@@ -1924,7 +1924,7 @@ export class HostCheckpoints {
       const bytes = await readFile(abs);
       return bytes.length > MAX_BYTES ? { tooLarge: true } : { rawAfter: bytes.toString("base64") };
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return {};
+      if (isMissing(e)) return {};
       throw e;
     }
   }
@@ -2656,7 +2656,7 @@ export class HostCheckpoints {
       }
       if (await this.fileHistory.isHostOwned(record.cwd, path)) return false;
       const meta = await lstat(abs).catch((e: NodeJS.ErrnoException) => {
-        if (e.code === "ENOENT") return undefined;
+        if (isMissing(e)) return undefined;
         throw e;
       });
       if (!meta) {
