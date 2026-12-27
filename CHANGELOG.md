@@ -5,6 +5,30 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.101]
+
+### Added
+
+- ChatGPT Computer Use can read windows and press their controls on macOS while its app is open. The built-in helper does the rest.
+- On Linux, ByPilot gains screenshots with masked secrets, on-screen text, the app list and system controls.
+- The end of a turn shows how many subagents still work. Review and Undo wait for the last one.
+
+### Changed
+
+- Every live background moves softly between replies, and scenes with little motion gained more of it.
+- You can name an app in your language or in English when you ask the assistant to open or use it.
+- When a subagent ends, its parent is told to fix gaps or return them.
+- Local dictation without a graphics card reads unclear speech once instead of up to six times, and uses all performance cores on a Mac.
+
+### Fixed
+
+- Windows Store apps such as Calculator can be opened, focused and controlled under their own name.
+- `bycoda session send` queues the message when a turn starts at the same moment, instead of ending with an error.
+
+### Removed
+
+- The "scan limited" note above the repository list in Source control.
+
 ## [0.7.100]
 
 ### Added
