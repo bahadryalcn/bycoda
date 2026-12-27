@@ -24,7 +24,9 @@ const dirs: string[] = [];
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  // A profile can still be on its way to the disk when a test ends.
+  for (const dir of dirs.splice(0))
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
 });
 
 function fixture(profileDir?: string, profilesEnabled: (() => boolean) | null = () => true) {
@@ -252,7 +254,7 @@ it("reports a 35 s unclassified pause with in-flight and recent RPCs", async () 
 it("never starts the profiler during a wave, only once the loop has been quiet", async () => {
   const dir = mkdtempSync(join(tmpdir(), "bycoda-stall-"));
   dirs.push(dir);
-  const { profiler, watch, tick } = fixture(dir);
+  const { log, profiler, watch, tick } = fixture(dir);
   for (let index = 0; index < 10; index++) {
     await tick(700);
     await tick();
@@ -260,6 +262,9 @@ it("never starts the profiler during a wave, only once the loop has been quiet",
   expect(profiler).not.toHaveBeenCalled();
   for (let index = 0; index < 60; index++) await tick();
   expect(profiler).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() =>
+    expect(log.warn).toHaveBeenCalledWith("stall profile saved", expect.anything()),
+  );
   watch.stop();
 });
 
