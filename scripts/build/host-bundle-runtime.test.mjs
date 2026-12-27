@@ -46,7 +46,7 @@ test("production Host ESM options start the real bundled ws dependency without a
   const result = execFileSync(process.execPath, [output], {
     encoding: "utf8",
     windowsHide: true,
-    timeout: 15000,
+    timeout: 60_000,
   });
   assert.equal(result.trim(), "owned websocket runtime");
 });

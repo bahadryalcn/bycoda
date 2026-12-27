@@ -54,7 +54,7 @@ fi
       : 'export PATH="$TEST_FAKE_BIN:$PATH"; ';
   // Git Bash launches real MSYS processes; a concurrently running Windows
   // fixture suite can exceed the Unix budget before the EXIT trap gets CPU.
-  const timeout = process.platform === "win32" ? 45_000 : 15_000;
+  const timeout = process.platform === "win32" ? 180_000 : 15_000;
   const result = spawnSync(
     bash,
     [
