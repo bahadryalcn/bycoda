@@ -37,7 +37,10 @@ import { SocialPeers } from "../social/social-peers";
 import { SocialTransport } from "../social/social-transport";
 import { hostSocialHttp } from "../social/token-connections/bluesky";
 import { findFfprobeOnPath } from "../studio/compose/ffmpeg-compose";
+import { askOwner, type ApprovalSource } from "./assistant-approval";
 import type { ServerBindings } from "./bindings";
+/** Leaves time inside the 245 s tool deadline to run the approved operations. */
+const OWNER_CHAT_APPROVAL_MS = 210_000;
 export async function createSocialRuntime(
   dependencies: Pick<
     ServerBindings,
@@ -245,6 +248,33 @@ export async function createSocialRuntime(
     async (operation) =>
       assistantCriticalApprovalRequired(await dependencies.assistant.profile(), operation),
   );
+  // One answer covers one reviewed list of owner operations; standing consent never answers it.
+  social.ownerChatApproval = async (source, { requestId, fields }, authorized) => {
+    const limit = AbortSignal.timeout(OWNER_CHAT_APPROVAL_MS);
+    const { store } = dependencies.engine;
+    let from: ApprovalSource;
+    if ("principal" in source) {
+      const { kind, projectId, sessionId, threadId, provider } = source.principal;
+      if (!projectId) throw new Error("Owner operations need a project conversation.");
+      const { cwd } = await store.project(projectId);
+      if (kind === "session" && sessionId)
+        from = { principal: { kind, projectId, sessionId, provider }, cwd };
+      else if (kind === "assistant-thread" && threadId)
+        from = { principal: { kind, projectId, threadId, provider: "assistant" }, cwd };
+      else throw new Error("Owner operations need a project conversation.");
+    } else from = { threadId: source.roomThreadId, environmentId: store.environmentId };
+    return await askOwner(
+      conversationDesktop,
+      from,
+      { action: "social.manage", requestId, fields, reviewed: fields },
+      {
+        authorized,
+        signal: AbortSignal.any([limit, social.shutdown.signal]),
+        timeoutMs: OWNER_CHAT_APPROVAL_MS,
+        expired: () => limit.aborted,
+      },
+    );
+  };
   const conversationDesktopControl = new ConversationDesktopControlTools({
     store: dependencies.engine.store,
     environmentId: dependencies.engine.store.environmentId,

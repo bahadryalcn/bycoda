@@ -458,6 +458,10 @@ export type SocialRule = {
   activatedAt?: number;
   pausedReason?: string;
   agent?: SocialAgent;
+  /** AI answers every incoming message of this kind, not only the listed keywords. */
+  replyTo?: "all";
+  /** Owner guidance for the AI's answers; only with `replyTo`. */
+  instructions?: string;
 };
 /** Approval authority on a job or draft; autonomy carries the policy version it used. */
 export type SocialApproval =

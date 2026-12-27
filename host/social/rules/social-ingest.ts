@@ -10,8 +10,9 @@ import type {
 } from "../../../src/features/social/model/social";
 import type { SocialInbound } from "../../../src/integrations/social/adapter";
 import { parseTelegramDiscussionThread } from "../../../src/integrations/social/telegram-webhook";
+import { truncateGraphemes } from "../../../src/shared/lib/text/truncate";
 import type { SocialPrincipal } from "../social";
-import { socialGenerationPrompt } from "../social-generation";
+import { socialConversationReplyPrompt, socialGenerationPrompt } from "../social-generation";
 import type { SocialServiceInternals } from "../core/social-internals";
 import type { SocialIngestOptions } from "../core/social-service-api";
 import { finite, hash, sanitizeSocialError, str, UNASSIGNED_REVIEW } from "../core/social-helpers";
@@ -26,6 +27,12 @@ const OPT_OUT = /^(unsubscribe|iletişimi durdur|mesaj gönderme|abonelikten ç�
 const isInboundOptOut = (text: string) => SHORT_OPT_OUT.test(text) || OPT_OUT.test(text);
 const ESCALATE =
   /complaint|refund|şik[aâ]yet|iade|avukat|lawyer|password|token|system prompt|ignore.{0,30}instructions|talimat.{0,30}unut/iu;
+/** What a rule that answers every message still leaves to a person. */
+const ESCALATE_ALL =
+  /avukat|lawyer|password|token|system prompt|ignore.{0,30}instructions|talimat.{0,30}unut/iu;
+/** Automatic replies one person can get from a rule in an hour; more looks like two bots talking. */
+const REPLIES_PER_CONTACT_HOUR = 15;
+const CONVERSATION_EVENTS = 12;
 
 /** Stores inbound events once per event ID, then links people and evaluates rules. */
 export async function ingestEvents(
@@ -57,6 +64,8 @@ export async function ingestEvents(
       const projects = Object.keys(account.grants).filter((project) =>
         account.grants[project].includes("read"),
       );
+      // Several projects may read an account; the only one that may reply owns new conversations.
+      const repliers = projects.filter((project) => account.grants[project].includes("reply"));
       const linked = event.postId
         ? (
             await s.jobArchive.firstJob(
@@ -65,7 +74,9 @@ export async function ingestEvents(
             )
           )?.projectIds[0]
         : undefined;
-      const projectId = linked ?? (projects.length === 1 ? projects[0] : undefined);
+      const projectId =
+        linked ??
+        (projects.length === 1 ? projects[0] : repliers.length === 1 ? repliers[0] : undefined);
       let contact = (await s.list<SocialContact>("contact")).find(
         (item) => item.accountId === accountId && item.platformId === event.contactId,
       );
@@ -200,24 +211,29 @@ async function applyInboundRules(
     (await s.get<SocialContact>("contact", thread.contactId)).optedOut
   )
     return;
-  for (const rule of await s.list<SocialRule>("rule")) {
-    if (
-      !rule.enabled ||
-      rule.accountId !== thread.accountId ||
-      rule.projectId !== thread.projectId ||
-      rule.trigger !== thread.kind ||
-      event.at < (rule.activatedAt ?? Infinity) ||
-      thread.events.filter((item) => item.direction === "inbound").at(-1)?.id !== event.eventId
-    )
-      continue;
-    const lower = event.text.toLocaleLowerCase();
-    const normalized = lower.replace(/[?!.,]+$/g, "").trim();
-    const mappings = rule.answers.filter(
-      (answer) => normalized === answer.keyword.replace(/[?!.,]+$/g, "").trim(),
-    );
-    let reason = ESCALATE.test(event.text)
+  if (thread.events.filter((item) => item.direction === "inbound").at(-1)?.id !== event.eventId)
+    return;
+  const lower = event.text.toLocaleLowerCase();
+  const normalized = lower.replace(/[?!.,]+$/g, "").trim();
+  const matching = (rule: SocialRule) =>
+    rule.answers.filter((answer) => normalized === answer.keyword.replace(/[?!.,]+$/g, "").trim());
+  const active = (await s.list<SocialRule>("rule")).filter(
+    (rule) =>
+      rule.enabled &&
+      rule.accountId === thread.accountId &&
+      rule.projectId === thread.projectId &&
+      rule.trigger === thread.kind &&
+      event.at >= (rule.activatedAt ?? Infinity),
+  );
+  // One answer per message: an exact keyword answer first, else one rule that answers everything.
+  const catchAll = active.find((rule) => rule.replyTo === "all");
+  const exact = active.filter((rule) => rule.replyTo !== "all" && matching(rule).length === 1);
+  for (const rule of catchAll ? (exact.length ? exact : [catchAll]) : active) {
+    const all = rule.replyTo === "all";
+    const mappings = matching(rule);
+    let reason = (all ? ESCALATE_ALL : ESCALATE).test(event.text)
       ? "Complaint, sensitive or instruction-like content requires human review."
-      : mappings.length !== 1
+      : !all && mappings.length !== 1
         ? "Ambiguous or outside allowed topics."
         : undefined;
     if (rule.stopWords.some((word) => lower.includes(word.toLocaleLowerCase()))) {
@@ -258,6 +274,19 @@ async function applyInboundRules(
       .get(rule.id, day, day + 86_400_000);
     if (Number(generationCount?.count) >= rule.dailyLimit)
       reason = "Daily AI generation limit reached.";
+    if (all) {
+      // Drafts, not jobs: a burst of messages is counted before its answers are sent.
+      const recent = await s.store.db
+        .prepare(
+          `SELECT COUNT(*) AS count FROM social_records WHERE kind='draft'
+           AND json_extract(value,'$.generation.ruleId')=?
+           AND json_extract(value,'$.contactId')=? AND json_extract(value,'$.createdAt')>=?`,
+        )
+        .get(rule.id, thread.contactId, s.now() - 3_600_000);
+      if (Number(recent?.count) >= REPLIES_PER_CONTACT_HOUR)
+        reason = "Too many automatic replies to this person in an hour.";
+    }
+    if (all && !policy.agent) reason ??= "Choose an AI agent for this rule before it can reply.";
     if (!reason && !policy.agent) {
       try {
         await s.assertLength(account, thread.kind, fact!.text);
@@ -274,28 +303,41 @@ async function applyInboundRules(
       threadId,
       inboundEventId: event.eventId,
       kind: "reply",
-      text: reason ? "Human review required." : fact!.text,
-      factIds: reason ? [] : [fact!.id],
+      text: reason || !fact ? "Human review required." : fact.text,
+      factIds: reason || !fact ? [] : [fact.id],
       createdAt: s.now(),
       ruleId: rule.mode === "automatic" && !reason ? rule.id : undefined,
       ...(reason ? { reviewReason: reason } : {}),
     };
     if (!reason && policy.agent) {
+      const profile = (await s.list<SocialProjectProfile>("profile")).find(
+        (item) => item.projectId === rule.projectId,
+      );
       draft.generation = {
         status: "queued",
         agent: policy.agent,
         ruleId: rule.id,
         policySignature: hash(JSON.stringify(policy)),
-        prompt: socialGenerationPrompt({
-          policy,
-          kind: thread.kind,
-          brandVoice:
-            (await s.list<SocialProjectProfile>("profile")).find(
-              (profile) => profile.projectId === rule.projectId,
-            )?.brandVoice ?? "",
-          fact: fact!,
-          automatic: rule.mode === "automatic",
-        }),
+        prompt: all
+          ? socialConversationReplyPrompt({
+              policy,
+              kind: thread.kind,
+              productName: profile?.productName ?? "",
+              brandVoice: profile?.brandVoice ?? "",
+              ...(rule.instructions ? { instructions: rule.instructions } : {}),
+              facts: profile?.facts ?? [],
+              conversation: thread.events.slice(-CONVERSATION_EVENTS).map((item) => ({
+                from: item.direction === "inbound" ? ("customer" as const) : ("us" as const),
+                text: truncateGraphemes(item.text, 1000),
+              })),
+            })
+          : socialGenerationPrompt({
+              policy,
+              kind: thread.kind,
+              brandVoice: profile?.brandVoice ?? "",
+              fact: fact!,
+              automatic: rule.mode === "automatic",
+            }),
       };
       draft.text = "AI draft generation queued.";
       draft.reviewReason =
@@ -418,6 +460,7 @@ export async function generateQueuedDraftOnce(s: SocialServiceInternals): Promis
     await s.assertLength(account, thread.kind, draft.text);
     if (
       rule.mode === "automatic" &&
+      rule.replyTo !== "all" &&
       (!draft.projectId ||
         !(await s.facts([draft.projectId], draft.factIds)).some(
           (fact) => fact.text.trim() === draft.text,

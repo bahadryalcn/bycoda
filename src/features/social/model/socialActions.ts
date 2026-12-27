@@ -106,6 +106,9 @@ export const SOCIAL_READ_ACTIONS = [
   "previewLinks.unread",
   "clips.list",
   "clips.get",
+  "accounts.directory",
+  "owner.operations",
+  "owner.read",
 ] as const;
 export type SocialReadAction = (typeof SOCIAL_READ_ACTIONS)[number];
 

@@ -1067,6 +1067,8 @@ fn management_consequence(action: &str) -> &'static str {
         "This merges the listed source branch into the current branch (fast-forward or merge commit only). A conflict aborts the merge and restores the checkout."
     } else if action == "social.send" {
         "This sends the exact reviewed draft to an external recipient. Review the account, recipient, complete message and media above. Approval applies only to this operation; a queued job is not proof of delivery."
+    } else if action == "social.manage" {
+        "This runs the listed Social operations as you, in order. They can let AI publish or reply without asking again, change which projects use an account, publish content, or delete data. Check every account, permission and text above."
     } else if action == "liveStream.obsStream" {
         "This starts broadcasting the active OBS scene to the destination configured in OBS. It can disclose video and audio outside bycoda."
     } else if action == "liveStream.goLive" {

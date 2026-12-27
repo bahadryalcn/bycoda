@@ -65,6 +65,7 @@ const OWNER_WAIT_ACTIONS = new Set([
   "mcp.setEnabled",
   "mcp.workflow",
   "mcp.messages",
+  "owner.run",
   "secrets.request",
   "servers.ssh.execute",
   "sessions.wait",

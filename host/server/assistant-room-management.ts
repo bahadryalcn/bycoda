@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import {
   projectVoiceDeviceAction,
   voiceExternalMcpAction,
+  voiceSocialAccountless,
 } from "../../src/shared/model/voiceToolScope";
 import { callRoomDevice, roomDeviceAuthority } from "../assistant/room/assistant-room-devices";
 import { callThreadExternalMcp } from "../conversation/conversation-thread-mcp-tools";
@@ -230,6 +231,22 @@ export function registerRoomManagement(
           );
           return roomAccountResult(result.value, result.accounts);
         }
+        if (
+          call.family === "social" &&
+          !call.projectId &&
+          !call.accountId &&
+          voiceSocialAccountless(call.action)
+        )
+          return roomAccountResult(
+            await dependencies.social.callRoomOwnerTool(
+              call.threadId,
+              call.action,
+              call.input,
+              call.requestId,
+              authorized,
+            ),
+            [],
+          );
         if (call.family === "social" && !call.projectId && call.accountId)
           return dependencies.executeAccountSocial(
             { ...call, accountId: call.accountId },

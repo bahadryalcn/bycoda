@@ -19,7 +19,8 @@ const IDENTITY_FIELDS = [
  * stop it runs under, and `ai.command` / `ai.plan.run` are not tools, so plans cannot nest.
  */
 export const AI_PLAN_ACTIONS: readonly string[] = SOCIAL_TOOLS.filter(
-  (action) => action !== "ai.stop",
+  // A plan runs without a conversation, so nothing in it can ask the owner through owner.run.
+  (action) => action !== "ai.stop" && !action.startsWith("owner."),
 );
 
 /**

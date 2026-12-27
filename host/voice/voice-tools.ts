@@ -20,7 +20,10 @@ import {
   type AssistantThreadAuthorityResolver,
   type AssistantThreadGrantScope,
 } from "../sessions/session-authority";
-import { voiceThreadToolAllowed } from "../../src/shared/model/voiceToolScope";
+import {
+  voiceSocialAccountless,
+  voiceThreadToolAllowed,
+} from "../../src/shared/model/voiceToolScope";
 export { voiceThreadToolAllowed } from "../../src/shared/model/voiceToolScope";
 import { createHash } from "node:crypto";
 import { VoiceToolError } from "./voice-tool-error";
@@ -206,7 +209,7 @@ export function parseVoiceToolCall(params: Input) {
   if (
     params.projectId === undefined &&
     tool.family === "social" &&
-    tool.action !== "accounts.list" &&
+    !voiceSocialAccountless(tool.action) &&
     params.accountId === undefined
   )
     throw new VoiceToolError(

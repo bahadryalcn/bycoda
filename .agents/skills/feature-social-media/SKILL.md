@@ -34,7 +34,7 @@ Repository-root paths; follow current imports and callers.
 - Consent is informational: no per-contact consent gate; imports never grant consent.
 - NEEDS_HUMAN: captcha, verification, suspicious-login and login screens are reported only; no layer clicks, types or solves them.
 - Driver order: free official API first, browser only where no API supports the operation and before send submission. Uncertain API results are never retried through the browser.
-- Drafts, suggestions and previews prepare content only; sending, activating and autonomy changes need explicit authority. Session tools never hold owner-only operations.
+- Drafts, suggestions and previews prepare content only; sending, activating and autonomy changes need explicit authority. Sessions run owner operations only via `owner.run`, which asks.
 - Recheck draft, account, policy and suppression before dispatch; never resend blindly.
 - Assistant account access is owner-granted per account, default denied. Person delete and export are owner-only.
 - Keep Host/account/project/thread identity, isolated queries and stale-result rejection across navigation.

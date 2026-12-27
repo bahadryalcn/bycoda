@@ -13,6 +13,7 @@ import {
   projectVoiceDeviceAction,
   voiceExternalMcpAction,
   voiceGlobalToolAllowed,
+  voiceSocialAccountless,
   voiceThreadToolAllowed,
 } from "../../../src/shared/model/voiceToolScope";
 import { parseVoiceToolCall, voiceToolCatalog } from "../../voice/voice-tools";
@@ -324,7 +325,7 @@ export function createRoomManagementDispatcher(ports: {
       } else {
         if (
           !call.projectId &&
-          !(call.family === "social" && (call.accountId || call.action === "accounts.list"))
+          !(call.family === "social" && (call.accountId || voiceSocialAccountless(call.action)))
         )
           throw new Error(
             "Choose a visible project or authorized social account for this Room tool family.",

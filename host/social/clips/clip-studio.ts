@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, rm, stat } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { mkdir, readFile, rm, stat } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import {
   CLIP_SOURCE_LIMITS,
   SOCIAL_IMAGE_MAX_BYTES,
@@ -64,6 +64,66 @@ export async function addStudioOutputs(
       );
     }
     return items;
+  } finally {
+    await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
+const PDF_HEAD = /^%PDF-(?:1\.[0-7]|2\.0)(?:\r|\n)/;
+
+/** Copies one image, video or PDF of this computer into the media library. The file stays. */
+export async function addHostFile(
+  runtime: ClipRuntime,
+  audience: SocialAudienceStore,
+  now: () => number,
+  input: {
+    actorId: string;
+    file: string;
+    name: string;
+    projectId?: string;
+    tags: string[];
+    alt?: string;
+  },
+): Promise<LibraryItem> {
+  const document = /\.pdf$/i.test(input.file);
+  if (!document && !isMedia(input.file))
+    throw new Error("Choose a PNG, JPEG, WebP, MP4, MOV, WebM or PDF file.");
+  const folder = join(runtime.directory, "studio-import", randomUUID());
+  const signal = AbortSignal.timeout(COPY_DEADLINE_MS);
+  try {
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    let prepared: Omit<Prepared, "kind"> & { kind: LibraryItem["media"]["kind"] };
+    if (document) {
+      const path = join(folder, "0");
+      if ((await stat(input.file)).size > SOCIAL_IMAGE_MAX_BYTES)
+        throw new Error("Upload a complete PDF document up to 5 MiB.");
+      await copyBounded(input.file, path, SOCIAL_IMAGE_MAX_BYTES, signal);
+      const bytes = await readFile(path);
+      if (
+        !PDF_HEAD.test(bytes.toString("latin1", 0, 10)) ||
+        !/%%EOF\s*$/.test(bytes.subarray(-1024).toString("latin1"))
+      )
+        throw new Error("Upload a complete PDF document up to 5 MiB.");
+      prepared = { path, kind: "document" };
+    } else
+      prepared = await prepare(
+        runtime,
+        dirname(input.file),
+        basename(input.file),
+        folder,
+        0,
+        signal,
+      );
+    const uploadId = await registerOwnedFile(runtime, input.actorId, prepared.path);
+    return await addLibraryItem(audience, now(), {
+      name: input.name,
+      projectId: input.projectId,
+      media: { kind: prepared.kind, uploadId, ...(input.alt ? { alt: input.alt } : {}) },
+      width: prepared.width,
+      height: prepared.height,
+      durationSeconds: prepared.durationSeconds,
+      tags: input.tags,
+    });
   } finally {
     await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }

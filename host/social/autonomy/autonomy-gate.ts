@@ -139,6 +139,8 @@ export async function assertAiWritable(
   if (
     principal.kind !== "owner" &&
     action !== "ai.stop" &&
+    // The owner answers every one of these in person, including turning AI back on.
+    action !== "owner.run" &&
     isWriteAction(action) &&
     (await deps.setting("ai.stopped")) === "true"
   )

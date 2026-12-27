@@ -21,6 +21,7 @@ import type {
 import type { HostProject } from "../../../src/features/connections/model/protocol";
 import type { SocialAdapter, SocialInbound } from "../../../src/integrations/social/adapter";
 import type { AutonomyDecision } from "../autonomy/autonomy-gate";
+import type { OwnerChatApproval } from "../autonomy/owner-chat-operations";
 import type { SendTarget } from "../autonomy/suppression";
 import type { SocialPrincipal } from "../social";
 import type { SocialCredential } from "../social-credentials";
@@ -62,6 +63,14 @@ export interface SocialServiceApi {
     input: Record<string, unknown>,
     requestId?: string,
   ): Promise<unknown>;
+  /** Asks the owner about operations proposed from a conversation; set by the server composition. */
+  ownerChatApproval?: OwnerChatApproval;
+  /** True while the principal's session, thread, project and grant are all still valid. */
+  principalCurrent(p: SocialPrincipal): Promise<boolean>;
+  /** Every reply rule. Carries no principal: callers check access themselves. */
+  replyRules(): Promise<SocialRule[]>;
+  /** Every project's ID and name, to match accounts with projects. Callers authorize. */
+  projectNames(): Promise<{ id: string; name: string }[]>;
   /** The effective policy (agent, limits) for an account, optionally with a rule override. */
   policy(account: SocialAccount, rule?: SocialRule): Promise<SocialPolicy>;
   /** Model access for AI text. Absent when no text model is configured on this host. */

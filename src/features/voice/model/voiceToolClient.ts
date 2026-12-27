@@ -12,6 +12,7 @@ import {
 } from "../../../shared/model/assistantVoiceContext";
 import {
   voiceDesktopInputAction,
+  voiceSocialAccountless,
   voiceThreadToolAllowed,
 } from "../../../shared/model/voiceToolScope";
 import { VOICE_ADDRESS_REVIEW_ACTION } from "../../../shared/model/outboundAddresses";
@@ -317,7 +318,7 @@ async function dispatchVoiceTool(
         !isTrimmedId(call.accountId, 200))) ||
     (!target.cwd.trim() &&
       call.family === "social" &&
-      call.action !== "accounts.list" &&
+      !voiceSocialAccountless(call.action) &&
       !call.accountId)
   )
     throw new Error("The voice tool request is invalid.");

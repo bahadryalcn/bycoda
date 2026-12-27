@@ -45,6 +45,7 @@ import {
   type AutonomyDecision,
 } from "./autonomy/autonomy-gate";
 import { recordAiAction, recordAiWrite, recordAutonomousDispatch } from "./autonomy/ai-actions-log";
+import { callOwnerTool, type OwnerChatApproval } from "./autonomy/owner-chat-operations";
 import { assertSendable, type SendTarget } from "./autonomy/suppression";
 import { assertInstagramPublicationTargets } from "./execution/instagram-publish-guard";
 import {
@@ -698,6 +699,8 @@ export class SocialService implements SocialServiceApi {
     return this.programsValue;
   }
   readonly ready: Promise<void>;
+  /** Aborts when the service is disposed. */
+  readonly shutdown = new AbortController();
   /** Host operations registered outside this class; see core/social-action-modules.ts. */
   private readonly actions = socialActionRegistry(SOCIAL_ACTION_MODULES);
   youtubeBrowser?: YouTubeRuntime["browser"];
@@ -1227,6 +1230,44 @@ export class SocialService implements SocialServiceApi {
     if (principal.kind !== "owner" && !contact.projectIds.includes(principal.projectId!))
       throw new Error("Contact is not shared with this project.");
     return contact;
+  }
+  ownerChatApproval?: OwnerChatApproval;
+  async principalCurrent(principal: SocialPrincipal): Promise<boolean> {
+    if (this.disposing) return false;
+    try {
+      await this.store.db.checkAuthorization();
+      await this.validate(principal);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  async replyRules(): Promise<SocialRule[]> {
+    return await this.list<SocialRule>("rule");
+  }
+  async projectNames(): Promise<{ id: string; name: string }[]> {
+    return (await this.store.projects()).map(({ id, name }) => ({ id, name }));
+  }
+  /**
+   * The owner tools for the global Assistant Room, which has no project. Reads need the owner's
+   * per-account Assistant access; every change needs the owner's answer.
+   */
+  async callRoomOwnerTool(
+    threadId: string,
+    action: string,
+    input: Record<string, unknown>,
+    requestId: string,
+    authorized: () => Promise<boolean>,
+  ): Promise<unknown> {
+    await this.ready;
+    const current = async () => {
+      if (this.disposing || !(await authorized())) return false;
+      const thread = await this.assistantThread?.(threadId);
+      return thread?.id === threadId && thread.projectId === undefined;
+    };
+    if (!(await current())) throw new Error("Verified assistant thread identity required.");
+    const source = { roomThreadId: threadId };
+    return await callOwnerTool(this, source, action, input, requestId, current);
   }
   /** SocialServiceApi: stored contact and thread without a principal check; callers authorize. */
   async contact(id: string): Promise<SocialContact | undefined> {
@@ -2713,6 +2754,8 @@ export class SocialService implements SocialServiceApi {
           throw new Error("Explicit automatic-send authorization required.");
         if (rule.mode === "automatic" && !account.grants[rule.projectId]?.includes("reply"))
           throw new Error("Grant this project's reply permission before enabling automatic sends.");
+        if (rule.replyTo === "all" && !(await this.policy(account, rule)).agent)
+          throw new Error("Choose an AI agent for this rule or in the Social settings first.");
         rule.enabled = true;
         rule.activatedAt = this.now();
         delete rule.pausedReason;
@@ -2791,6 +2834,7 @@ export class SocialService implements SocialServiceApi {
             now: this.now,
             principal: p,
             operationId,
+            requestId,
             executorId: this.store.environmentId,
             decisions: this.decisionModels,
             emailSecrets: osSecretValues(this.directory, this.store.environmentId),
@@ -5231,6 +5275,8 @@ export class SocialService implements SocialServiceApi {
       "stopWords",
       "answers",
       "agent",
+      "replyTo",
+      "instructions",
     ]);
     const accountId = str(input.accountId, "account");
     await this.access(p, accountId, "draft");
@@ -5248,11 +5294,19 @@ export class SocialService implements SocialServiceApi {
       )
         throw new Error("Grant this project's reply permission before enabling automatic sends.");
     }
-    const topics = array(input.topics, "allowed topics", 30);
-    if (!topics.length) throw new Error("Choose allowed topics.");
-    if (!Array.isArray(input.answers) || !input.answers.length || input.answers.length > 30)
+    if (input.replyTo !== undefined && input.replyTo !== "all")
+      throw new Error("Invalid reply scope.");
+    const all = input.replyTo === "all";
+    if (!all && input.instructions !== undefined)
+      throw new Error("Only a rule that answers every message takes instructions.");
+    const topics = array(all ? (input.topics ?? []) : input.topics, "allowed topics", 30);
+    const mappings = all ? (input.answers ?? []) : input.answers;
+    if (all && Array.isArray(mappings) && mappings.length)
+      throw new Error("A rule that answers every message takes no keyword answers.");
+    if (!all && !topics.length) throw new Error("Choose allowed topics.");
+    if (!Array.isArray(mappings) || (!all && !mappings.length) || mappings.length > 30)
       throw new Error("Provide verified answer mappings.");
-    const answers = await mapAsync(input.answers, async (raw) => {
+    const answers = await mapAsync(mappings, async (raw) => {
       if (!raw || typeof raw !== "object") throw new Error("Invalid answer mapping.");
       const item = raw as Record<string, unknown>;
       const factId = str(item.factId, "verified fact", 200);
@@ -5263,7 +5317,7 @@ export class SocialService implements SocialServiceApi {
         factId,
       };
     });
-    const dailyLimit = finite(input.dailyLimit, "daily limit", 1, 100);
+    const dailyLimit = finite(input.dailyLimit, "daily limit", 1, all ? 1000 : 100);
     if (!Number.isInteger(dailyLimit)) throw new Error("Daily limit must be a whole number.");
     const rule: SocialRule = {
       id: randomUUID(),
@@ -5279,6 +5333,11 @@ export class SocialService implements SocialServiceApi {
       ...(input.agent ? { agent: parseSocialAgent(input.agent) } : {}),
       enabled: false,
     };
+    if (all) {
+      rule.replyTo = "all";
+      if (input.instructions !== undefined)
+        rule.instructions = str(input.instructions, "reply instructions", 4000);
+    }
     return await this.put("rule", rule.id, rule);
   }
   private async ruleAllows(draft: SocialDraft): Promise<boolean> {
@@ -5286,14 +5345,21 @@ export class SocialService implements SocialServiceApi {
       return false;
     const rule = await this.get<SocialRule>("rule", draft.ruleId);
     const thread = await this.get<SocialThread>("thread", draft.threadId);
-    return (
+    const active =
       rule.enabled &&
       !!rule.activatedAt &&
       rule.mode === "automatic" &&
       rule.accountId === draft.accountId &&
       rule.projectId === draft.projectId &&
-      rule.trigger === thread.kind &&
-      (await this.facts([draft.projectId], draft.factIds)).some(
+      rule.trigger === thread.kind;
+    // Editing a draft removes its rule and generation, so this text is the one the AI wrote.
+    if (rule.replyTo === "all")
+      return (
+        active && draft.generation?.ruleId === rule.id && draft.generation.status === "completed"
+      );
+    return (
+      active &&
+      (await this.facts([rule.projectId], draft.factIds)).some(
         (fact) => rule.topics.includes(fact.topic) && draft.text === fact.text,
       )
     );
@@ -6023,6 +6089,8 @@ export class SocialService implements SocialServiceApi {
   dispose(): Promise<void> {
     if (this.disposal) return this.disposal;
     this.disposing = true;
+    // An open owner question must not hold the shutdown; nothing ran before its answer.
+    this.shutdown.abort();
     const stopping = this.stop();
     this.disposal = (async () => {
       const failures: unknown[] = [];

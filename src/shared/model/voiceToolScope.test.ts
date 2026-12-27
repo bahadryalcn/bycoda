@@ -2,8 +2,18 @@ import { expect, it } from "vitest";
 import {
   voiceGlobalToolAllowed,
   voiceRoomRelayAction,
+  voiceSocialAccountless,
   voiceThreadToolAllowed,
 } from "./voiceToolScope";
+it("lets a Global conversation reach the owner tools without an account, and no other change", () => {
+  for (const action of ["accounts.directory", "owner.operations", "owner.read", "owner.run"]) {
+    expect(voiceSocialAccountless(action)).toBe(true);
+    expect(voiceGlobalToolAllowed("social", action)).toBe(true);
+  }
+  expect(voiceSocialAccountless("replies.draft")).toBe(false);
+  expect(voiceGlobalToolAllowed("social", "accounts.grants")).toBe(false);
+});
+
 it("relays every Global remote and social-send tool to the Room dispatcher", () => {
   for (const action of [
     "remote.grants.list",

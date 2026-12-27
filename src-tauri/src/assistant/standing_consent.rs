@@ -618,6 +618,7 @@ mod tests {
         for action in [
             "liveStream.goLive",
             "liveStream.obsStream",
+            "social.manage",
             "mail.send",
             "mail.reply",
             "calendar.delete",

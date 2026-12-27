@@ -15,6 +15,7 @@ pub(crate) const MANAGEMENT_APPROVAL_ACTIONS: &[&str] = &[
     "servers.ssh.save",
     "servers.ssh.remove",
     "social.send",
+    "social.manage",
     "liveStream.obsStream",
     "liveStream.goLive",
     "notebook.create",
@@ -122,7 +123,7 @@ pub(crate) const MANAGEMENT_APPROVAL_ACTIONS: &[&str] = &[
 pub(crate) fn always_asks_owner(action: &str) -> bool {
     matches!(
         action,
-        "liveStream.obsStream" | "liveStream.goLive" | "web.read"
+        "liveStream.obsStream" | "liveStream.goLive" | "social.manage" | "web.read"
     ) || ["mail.", "calendar.", "home."]
         .iter()
         .any(|family| action.starts_with(family))

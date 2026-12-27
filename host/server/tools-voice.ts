@@ -11,6 +11,7 @@ import {
   voiceGlobalToolAllowed,
   voiceRoomInboxAction,
   voiceRoomRelayAction,
+  voiceSocialAccountless,
 } from "../../src/shared/model/voiceToolScope";
 import { callThreadExternalMcp } from "../conversation/conversation-thread-mcp-tools";
 import { isAssistantObservationAction } from "../assistant/observations/assistant-observation-tools";
@@ -581,6 +582,14 @@ async function dispatchVoiceTools(
           call.threadId!,
           request.tokenHash,
           call.input,
+        );
+      else if (voiceSocialAccountless(call.action))
+        request.result = await dependencies.social.callRoomOwnerTool(
+          call.threadId!,
+          call.action,
+          call.input,
+          call.requestId!,
+          authorizeGlobal,
         );
       else throw new Error("Choose an explicitly granted social account.");
     } else if (isRoomNotebookAction(call.action))

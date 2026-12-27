@@ -82,3 +82,11 @@ Owner decision, 2026-12-25, source: owner chat about the sending control in Soci
 > "Everything has to be able to proceed automatically. It does not need to ask for approval; if permission was given for everything, it is given."
 
 Recorded decision: turning on sending, an autonomous level, an automatic reply rule or a follow-up rule is itself the permission, so no dialog asks again. Settings show one switch for all sending on this computer; it is off when the Host is stopped or sending was never allowed. The Host still requires its explicit `confirm` values, so only an owner action can grant these. Deleting and the stops, limits, opt-outs and working hours are unchanged.
+
+## Everything except sign-in works from a conversation
+
+Owner decision, 2026-12-27, source: owner chat (translated):
+
+> "Apart from signing in, everything should be doable. I do not even want to open the social media screen. Projects and social accounts have to be matchable. My social bots have to answer and manage everything by themselves."
+
+Recorded decision: conversations propose owner-only operations through `owner.run`, and the owner answers once in the app. A reply rule can answer every message with AI-written text; turning it on is the permission for its replies. The owner added the same day (translated): "uploading media, previews, exporting and so on should be possible too"; these run through `owner.run` as well.

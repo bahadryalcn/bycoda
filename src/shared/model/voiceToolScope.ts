@@ -65,6 +65,17 @@ export function voiceRoomRelayAction(action: string) {
   ].includes(action);
 }
 
+/** Social tools of the Global scope that name no single account: discovery and owner operations. */
+export function voiceSocialAccountless(action: string) {
+  return [
+    "accounts.list",
+    "accounts.directory",
+    "owner.operations",
+    "owner.read",
+    "owner.run",
+  ].includes(action);
+}
+
 /** Desktop writes retain their exact native approval, allowlist and ref gates. */
 export function voiceGlobalToolAllowed(family: string, action: string) {
   if (family === "conversation" && voiceRoomInboxAction(action)) return true;
@@ -101,19 +112,21 @@ export function voiceGlobalToolAllowed(family: string, action: string) {
   )
     return true;
   if (family === "social")
-    return [
-      "accounts.list",
-      "inbox.list",
-      "thread.read",
-      "thread.page",
-      "policy.get",
-      "capabilities.get",
-      "replies.draft",
-      "messages.draft",
-      "comments.draft",
-      "drafts.read",
-      "drafts.update",
-    ].includes(action);
+    return (
+      voiceSocialAccountless(action) ||
+      [
+        "inbox.list",
+        "thread.read",
+        "thread.page",
+        "policy.get",
+        "capabilities.get",
+        "replies.draft",
+        "messages.draft",
+        "comments.draft",
+        "drafts.read",
+        "drafts.update",
+      ].includes(action)
+    );
   if (
     family === "conversation" &&
     ["observations.read", "observations.ack", "observations.resnapshot"].includes(action)

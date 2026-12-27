@@ -4,6 +4,8 @@ import { pinterestActions } from "../accounts/pinterest-actions";
 import { aiActions } from "../ai/ai-actions";
 import { audienceActions } from "../audience/audience-actions";
 import { autonomyActions } from "../autonomy/autonomy-actions";
+import { ownerChatActions } from "../autonomy/owner-chat-operations";
+import { ownerFileActions } from "../autonomy/owner-file-actions";
 import { browserLayerActions } from "../browser-layers/browser-layer-actions";
 import { inboxActions } from "../inbox/inbox-actions";
 import { instagramActions } from "../inbox/instagram-actions";
@@ -64,4 +66,6 @@ export const SOCIAL_ACTION_MODULES: SocialActionModule[] = [
   boostActions,
   previewLinkActions,
   clipActions,
+  ownerChatActions,
+  ownerFileActions,
 ];

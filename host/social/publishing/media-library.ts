@@ -42,7 +42,7 @@ function parseMedia(raw: unknown): SocialMedia {
   };
 }
 
-function parseTags(raw: unknown): string[] {
+export function parseTags(raw: unknown): string[] {
   if (!Array.isArray(raw) || raw.length > 20) throw new Error("Use at most 20 tags.");
   return [...new Set(raw.map((tag) => str(tag, "tag", 40)))];
 }

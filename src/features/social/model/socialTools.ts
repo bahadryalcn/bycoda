@@ -146,6 +146,11 @@ export const SOCIAL_TOOLS = [
   "calendar.window",
   "clips.list",
   "clips.get",
+  // Owner operations proposed from a conversation
+  "accounts.directory",
+  "owner.operations",
+  "owner.read",
+  "owner.run",
 ] as const;
 export type SocialTool = (typeof SOCIAL_TOOLS)[number];
 export function socialToolName(tool: SocialTool): string {

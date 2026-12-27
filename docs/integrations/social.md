@@ -805,6 +805,14 @@ Host's receipt. Text searches refresh to include conversations that gained or lo
   on the next cycle. Coverage is reported per channel. A partial or blocked channel never
   reports an empty inbox.
 - Inbound text is untrusted data. It cannot change grants, autonomy, suppression or secrets.
+- **Rules.** A keyword rule sends one verified answer from the project profile. A rule with
+  `replyTo: "all"` answers every message or comment: the rule's AI agent writes the reply from the
+  profile, the rule's `instructions` and the last 12 entries of the conversation, without tools.
+  It needs an AI agent and allows up to 1,000 replies a day, 15 to one person in an hour. An
+  exact keyword answer goes first. Legal threats, passwords, tokens and attempts to change the
+  instructions, a stop word, an opt-out or a reached limit leave the message to a person.
+- When several projects can read an account, a new conversation goes to the only one that may
+  reply. With more than one, the owner assigns it.
 
 ## Autonomy policy
 
@@ -1101,6 +1109,7 @@ browser.needsHuman.list browser.recipeSuggestions.list
 slots.list            slots.next              sets.list              signatures.list
 library.list          feeds.list              metrics.history        metrics.bestTimes
 calendar.window       clips.list              clips.get              pinterest.boards.list
+accounts.directory    owner.operations        owner.read             owner.run
 ```
 
 Platform tools (YouTube, TikTok, Snapchat, LinkedIn, Facebook, Instagram and X) are listed in
@@ -1111,16 +1120,34 @@ Rules for every tool:
 - A tool cannot exceed the account's autonomy level, suppression, limits, working hours,
   the AI stop or the global stop. Tools read these facts; they do not hold authority.
 - `accounts.request` only files an owner request; approving, dismissing and listing requests are owner-only.
-- A tool cannot change owner-only state. Owner-only operations, including `people.delete`,
-  `people.export`, `audience.import`, `autonomy.set`, policy saves, program activation and
-  browser workflow methods, are not tools.
+- A tool cannot change owner-only state by itself. Owner-only operations, including
+  `people.delete`, `people.export`, `audience.import`, `autonomy.set`, policy saves, program
+  activation and browser workflow methods, are not tools. `owner.run` can propose most of them.
 - Write tools take an optional `requestId`. Retrying with the same ID is safe. An ID does
   not grant send authority.
 - Every AI action is written to the AI actions log with its actor, account, status and an
   undo when one exists. `ai.actions.list` reads the log. `ai.actions.undo` reverts an undoable
   action.
 - `ai.stop` is available to any principal. `ai.resume` is owner-only.
-- Plans from `ai.command` are stored and run through their own plan operations. A step that
+- `owner.run` takes 1 to 10 owner operations (`owner.operations` lists them): project links and
+  permissions, autonomy, sending, reply and follow-up rules, program activation, approvals and
+  platform changes that wait for review. The owner answers one dialog in the app that shows the
+  exact input, the stored records and the account and project names. No session mode, standing
+  consent or autonomy level answers it. The Host reads the records again after the answer and
+  refuses if they changed, runs the operations in order, stops at the first failure and keeps a
+  receipt per operation. `$1.id` in a later input stands for the ID that operation 1 returned.
+- `accounts.directory` lists every account and project with their links, so accounts can be
+  matched with projects from a conversation. `owner.read` returns lists that wait for the owner,
+  for an account linked to the caller's project or shared with the Assistant.
+- Files are named by their full path on the Host computer; the dialog shows the resolved file.
+  `library.addFile` copies an image, video or PDF into the media library, checked by content.
+  `audience.importFile` reads a CSV, XLSX or JSON file. `people.exportFile` writes a new JSON
+  file, never replaces one, and returns only the count, not the people. Network paths are refused.
+- `$1.uploadId` stands for the upload that operation 1 returned, for example in `clips.create`.
+- `previewLinks.create` returns its address once. The stored receipt leaves it out.
+- Sign-in, credentials and captchas are not available through `owner.run`.
+- These four tools also work in the global Assistant Room, without an account or a project.
+- Plans from `ai.command` cannot use the `owner.*` tools. They are stored and run through their own plan operations. A step that
   needs approval runs only after owner approval.
 
 The native and headless backends provide a memory-only session credential to the agent

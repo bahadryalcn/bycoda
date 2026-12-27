@@ -244,6 +244,33 @@ messages there. All use the official API.
   password), plus a server address if you use your own. A video needs a confirmed email address
   on the account.
 
+## Manage everything from a conversation
+
+You can run Social without opening its screens. Ask in a project conversation or in the
+Assistant, for example:
+
+- "Link the shop's Instagram account to the Shop project with all permissions."
+- "Turn on a bot that answers every message on this account by itself."
+- "Let AI publish on this account without asking me."
+- "Post D:\Photos\poster.png on Instagram tomorrow at 10."
+- "Cut three short clips from this video."
+- "Create a preview link for this post."
+- "Export my customer list to D:\customers.json."
+
+Give the full path of a file on the computer that runs bycoda. An export goes to a new file and
+its contents are not shown in the conversation. Preview links need the public address described
+in [Share a preview and collect feedback](#share-a-preview-and-collect-feedback).
+
+Changes that only you may make appear as one question in the desktop app. It shows every
+account, project, permission and text. Nothing changes until you approve it, also in full
+access. After you turn on a bot or automatic publishing, the bot works by itself and does not
+ask again for each message.
+
+A bot that answers everything uses the project's Social profile, so fill in its facts first.
+It leaves legal threats, password requests and suspicious messages to you.
+
+Signing in, passwords, captchas and verification codes stay with you.
+
 ## What you can ask the AI, by platform
 
 The AI works through the same accounts and permissions you granted. Where a change

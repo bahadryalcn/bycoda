@@ -16,6 +16,8 @@ export type SocialActionContext = {
   now: () => number;
   principal: SocialPrincipal;
   operationId: string;
+  /** The caller's stable request identity, when it sent one. */
+  requestId?: string;
   /** Executor identity for X API actions that contact the provider directly. */
   executorId?: string;
   /** Decision-model service from the Host composition; undefined when no model is configured. */

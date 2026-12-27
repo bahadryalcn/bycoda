@@ -471,6 +471,7 @@ const CANCELLATIONS: Record<string, string[]> = {
 const SOCIAL_READBACKS: Record<string, string[]> = {
   policy: ["policy.get"],
   accounts: ["accounts.list"],
+  owner: ["accounts.directory", "owner.read", "policy.get"],
   capabilities: ["capabilities.get"],
   campaigns: ["campaigns.status"],
   inbox: ["inbox.list"],
@@ -529,7 +530,7 @@ function effectFor(group: ManagedToolGroup, action: string, read: boolean): Tool
   if (group === "runtime-logs") return ["read"];
   if (group === "social") {
     if (read) return ["read"];
-    return /^(replies|messages|comments)\.send$|^campaigns\.schedule$/.test(action)
+    return /^(replies|messages|comments)\.send$|^campaigns\.schedule$|^owner\.run$/.test(action)
       ? ["external-write"]
       : action === "programs.generate"
         ? ["local-state", "execution"]
@@ -791,19 +792,20 @@ function buildManagedToolCatalog(
         group === "social" &&
         /^(replies|messages|comments)\.send$|^campaigns\.schedule$/.test(action)
           ? "owner-or-active-rule"
-          : group === "conversation" &&
-              (/^inbox\.(comment|review|prAction)$/.test(action) ||
-                isMailConversationTool(action) ||
-                PULL_REQUEST_OWNER_APPROVAL_TOOLS.includes(action) ||
-                [
-                  "tasks.delete",
-                  "tasks.transfer",
-                  "tasks.notes.resolve",
-                  "liveStream.obsStream",
-                  "liveStream.goLive",
-                  "mcp.apply",
-                  "mcp.setEnabled",
-                ].includes(action))
+          : (group === "social" && action === "owner.run") ||
+              (group === "conversation" &&
+                (/^inbox\.(comment|review|prAction)$/.test(action) ||
+                  isMailConversationTool(action) ||
+                  PULL_REQUEST_OWNER_APPROVAL_TOOLS.includes(action) ||
+                  [
+                    "tasks.delete",
+                    "tasks.transfer",
+                    "tasks.notes.resolve",
+                    "liveStream.obsStream",
+                    "liveStream.goLive",
+                    "mcp.apply",
+                    "mcp.setEnabled",
+                  ].includes(action)))
             ? "native-owner-approval"
             : group === "conversation" && action === "secrets.request"
               ? "native-owner-approval"

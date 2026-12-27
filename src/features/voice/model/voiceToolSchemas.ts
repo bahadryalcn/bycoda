@@ -156,7 +156,7 @@ export const voiceTools = [
         minLength: 1,
         maxLength: 200,
         description:
-          "Exact granted account target for project-independent social or observation tools; omit for accounts.list discovery.",
+          "Exact granted account target for project-independent social or observation tools; omit for accounts.list, accounts.directory and owner.* tools.",
       },
       family: { type: "string", enum: ["conversation", "social", "runtime-logs", "workspace"] },
       action: { type: "string", minLength: 1, maxLength: 200 },

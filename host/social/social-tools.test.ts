@@ -510,6 +510,9 @@ describe("Real local CLI and MCP transport", () => {
       "calendar.window",
       "clips.list",
       "clips.get",
+      "accounts.directory",
+      "owner.operations",
+      "owner.read",
     ];
     const writes = [
       ...YOUTUBE_WRITE_TOOLS,
@@ -517,6 +520,7 @@ describe("Real local CLI and MCP transport", () => {
       "instagram.comments.request",
       "instagram.management.request",
       "accounts.request",
+      "owner.run",
       "campaigns.create",
       "campaigns.schedule",
       "drafts.update",

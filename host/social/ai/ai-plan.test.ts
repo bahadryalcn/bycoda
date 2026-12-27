@@ -34,7 +34,9 @@ describe("AI plan contract", () => {
   });
 
   it("keeps the planning action list and the autonomy map inside the tool set", () => {
-    expect(AI_PLAN_ACTIONS).toEqual(SOCIAL_TOOLS.filter((action) => action !== "ai.stop"));
+    expect(AI_PLAN_ACTIONS).toEqual(
+      SOCIAL_TOOLS.filter((action) => action !== "ai.stop" && !action.startsWith("owner.")),
+    );
     for (const action of Object.keys(PLAN_AUTONOMY)) expect(AI_PLAN_ACTIONS).toContain(action);
   });
 });
