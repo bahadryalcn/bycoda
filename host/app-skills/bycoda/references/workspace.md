@@ -6,7 +6,7 @@
   shows a globe icon and runs its sessions on that machine.
 - A group is a named set of projects with its own header. The header shows Git status
   across its projects and can fetch them all. Right-click a group to hide it; restore
-  it in Settings > Group privacy.
+  it in Settings > Privacy and security > Hidden groups.
 - Per-project options (rail context menu): icon, background, rename, additional
   directories, quick actions, remove.
 - Owner-only: adding, grouping and removing projects. There is no agent tool for them.

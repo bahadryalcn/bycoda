@@ -42,7 +42,11 @@ async function isRegularFile(path: string): Promise<boolean> {
   return Boolean(meta && meta.isFile() && !meta.isSymbolicLink());
 }
 
-async function readRegularFileText(
+/** Whether the environment changes which Git config applies. */
+export const hasGitConfigEnv = () =>
+  HEAD_FAST_FALLBACK_ENV_VARS.some((key) => Boolean(process.env[key]));
+
+export async function readRegularFileText(
   path: string,
   maxBytes: number,
 ): Promise<{ status: "ok"; text: string } | { status: "missing" } | { status: "unsafe" }> {
@@ -161,7 +165,7 @@ function isInsideDotGitSegment(canonical: string): boolean {
   return false;
 }
 
-async function resolveStandardGitLayout(canonical: string): Promise<StandardGitLayout> {
+export async function resolveStandardGitLayout(canonical: string): Promise<StandardGitLayout> {
   for (const key of DISCOVERY_ENV_VARS) {
     if (process.env[key]) return { kind: "fallback" };
   }
@@ -221,9 +225,7 @@ export async function resolveGitToplevelFast(canonical: string): Promise<FastGit
  * `undefined` for packed refs, reftables, unborn branches, env overrides, or non-standard layouts.
  */
 export async function resolveGitHeadFast(canonical: string): Promise<string | undefined> {
-  for (const key of HEAD_FAST_FALLBACK_ENV_VARS) {
-    if (process.env[key]) return undefined;
-  }
+  if (hasGitConfigEnv()) return undefined;
   const layout = await resolveStandardGitLayout(canonical);
   if (layout.kind !== "root") return undefined;
   try {

@@ -5,11 +5,11 @@ const retry = (cause: string, fix: string) => ({ cause, next: "retry_now", fix }
 const unsupported = (cause: string, fix: string) =>
   ({ cause, next: "not_supported", fix }) as const;
 const repair = (cause: string, fix: string) => ({ cause, next: "repair_available", fix }) as const;
-const computer = "Review Settings > Assistant > Computer use.";
+const computer = "Review Assistant > Settings > Access > Computer use.";
 const verify = "Re-resolve and verify the bundled helper.";
 const accounts =
-  "Connect it in Settings: AI providers under Accounts, mail, calendar and home under Assistant > Connections.";
-const connections = "in Settings > Assistant > Connections.";
+  "Connect AI providers in Settings > Accounts and defaults > Providers. Connect mail, calendar and home in Assistant > Settings > Access > Connections.";
+const connections = "in Assistant > Settings > Access > Connections.";
 
 export const failures = {
   DESKTOP_HELPER_MISSING: repair("The configured desktop helper file is missing.", verify),
@@ -19,11 +19,11 @@ export const failures = {
   DESKTOP_RELAY_OFFLINE: repair("The desktop relay is offline.", "Restart the desktop relay."),
   DESKTOP_DISABLED: owner(
     "Computer use is off.",
-    "Enable Settings > Assistant > Computer use if intended.",
+    "Enable Assistant > Settings > Access > Computer use if intended.",
   ),
   DESKTOP_STOPPED: owner(
     "Computer use was stopped.",
-    "Resume it in Settings > Assistant > Computer use.",
+    "Resume it in Assistant > Settings > Access > Computer use.",
   ),
   DESKTOP_INACTIVE: owner("Computer use is stopped or disabled.", computer),
   OWNER_CANCELLED: owner(
@@ -50,7 +50,7 @@ export const failures = {
   CAPTURE_UNAVAILABLE: owner("Screen capture is unavailable.", computer),
   APP_NOT_APPROVED: owner(
     "The app is not approved.",
-    "Review allowed apps in Settings > Assistant > Computer use.",
+    "Review allowed apps in Assistant > Settings > Access > Computer use.",
   ),
   WINDOW_GONE: retry(
     "The selected window disappeared or changed.",
@@ -104,18 +104,18 @@ export const failures = {
     "The saved Home Assistant address leads somewhere else.",
     "Check the address " + connections,
   ),
-  NO_QUOTA: owner("Provider quota is exhausted.", "Check the provider's Usage and Limits panel."),
+  NO_QUOTA: owner("Provider quota is exhausted.", "Check Settings > Usage & limits."),
   FOLDERS_MISSING: owner(
     "No Assistant folders are available.",
-    "Review Settings > Assistant > Folders and commands.",
+    "Review Assistant > Settings > Access > Folders and commands.",
   ),
   TOKEN_BUDGET_EXHAUSTED: owner(
     "The Assistant token budget is exhausted.",
-    "Check Settings > Assistant > Cost and context.",
+    "Check Assistant > Settings > Work > Cost and context.",
   ),
   WAKE_CAP_LOW: owner(
     "The per-wake cap cannot cover the estimated work.",
-    "Review Settings > Assistant > Cost and context > Reserve per review.",
+    "Review Assistant > Settings > Work > Cost and context > Reserve per review.",
   ),
   PROJECT_REQUIRED: retry(
     "This tool requires an explicit visible projectPath.",
@@ -216,7 +216,7 @@ export const failures = {
   AUTHORITY_REVOKED: owner("Authority revoked.", "Check the current device and project access."),
   TARGET_UNAVAILABLE: owner(
     "Captured remote Host is unavailable.",
-    "Check the selected Host in Settings > Connections.",
+    "Check the selected Host in Settings > Devices & sharing.",
   ),
   UNVERIFIED_RESULT: unsupported(
     "The voice tool result could not be verified.",

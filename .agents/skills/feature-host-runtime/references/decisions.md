@@ -59,7 +59,7 @@ login-service mode. Recorded 2026-11-22 from the owner's messages on the host li
 
 > bycodayı tamamen kapatmıştım arka plan işlerinide durdur demiştim host neden çalışıyordu ki
 
-> Evet, T3 gibi
+> Evet
 
 > Sor, sonra düzgünce durdur
 

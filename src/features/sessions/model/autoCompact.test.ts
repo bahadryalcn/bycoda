@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import {
   defaultAutoCompactWindow,
+  hostCompactWindow,
   sessionCompactSettings,
   withAutoCompactSettings,
 } from "./autoCompact";
@@ -116,4 +117,37 @@ it("offers Antigravity the same window control, launched per session by the Host
     label: "Auto-compact window",
     options: [{ value: "default" }, { value: "200000" }, { value: "250000" }, { value: "300000" }],
   });
+});
+
+it.each(["grok", "opencode", "pi", "omp"] as const)(
+  "offers %s a window that the Host applies",
+  (harness) => {
+    const model: AgentModel = {
+      id: `${harness}:test`,
+      name: "Test",
+      harness,
+      contextWindow: 250_000,
+    };
+    expect(
+      withAutoCompactSettings(model).settings?.[0].options.map((option) => option.value),
+    ).toEqual(["default", "200000", "250000"]);
+    const session = { harness, modelSettings: { autoCompactWindow: "200000" } };
+    expect(hostCompactWindow(session)).toBe(200_000);
+    expect(hostCompactWindow({ harness, modelSettings: { autoCompactWindow: "default" } })).toBe(
+      undefined,
+    );
+    expect(
+      hostCompactWindow({
+        harness,
+        modelSettings: { ...session.modelSettings, autoCompact: "off" },
+      }),
+    ).toBeUndefined();
+  },
+);
+
+it("leaves the window to providers that apply it themselves", () => {
+  for (const harness of ["claude", "codex", "antigravity"])
+    expect(
+      hostCompactWindow({ harness, modelSettings: { autoCompactWindow: "200000" } }),
+    ).toBeUndefined();
 });

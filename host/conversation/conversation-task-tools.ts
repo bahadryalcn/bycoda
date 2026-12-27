@@ -67,12 +67,12 @@ export const WORK_CHOICE_FIELDS = {
   helpers: {
     enum: ["settings", "off", "use"],
     description:
-      "Subagents and advisor: settings (default, follow Settings > Models), off (the owner wants it done alone) or use (the owner asked for helpers).",
+      "Subagents and advisor: settings (default, follow Settings > Accounts and defaults > Automatic models), off (the owner wants it done alone) or use (the owner asked for helpers).",
   },
   useSessionModel: {
     type: "boolean",
     description:
-      "Run with this conversation's own model instead of Settings > Models. Only when the owner asked for that model.",
+      "Run with this conversation's own model instead of Settings > Accounts and defaults > Automatic models. Only when the owner asked for that model.",
   },
 };
 

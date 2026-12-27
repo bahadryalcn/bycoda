@@ -53,7 +53,7 @@ export function modelHoldNotification(
     title: job.title,
     body:
       hold.reason === "noEligibleEntry"
-        ? "No eligible model is available for this job. Work is queued and will retry. Check Settings > Models."
+        ? "No eligible model is available for this job. Work is queued and will retry. Check Settings > Accounts and defaults > Automatic models."
         : hold.held === "limits"
           ? isoTimestamp(hold.nextResetAt) === undefined
             ? "All models in the pool are at their limit."

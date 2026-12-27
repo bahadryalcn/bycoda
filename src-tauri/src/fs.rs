@@ -6482,6 +6482,7 @@ fn direct_git_from(
     }
     let base = launcher_dir.parent()?;
     [
+        ("ucrt64", "UCRT64"),
         ("mingw64", "MINGW64"),
         ("clangarm64", "CLANGARM64"),
         ("mingw32", "MINGW32"),
@@ -6504,6 +6505,11 @@ fn direct_git() -> Option<&'static DirectGit> {
             let inherited = std::env::var_os("PATH")?;
             let (exe, mut dirs, msystem) =
                 direct_git_from(std::env::split_paths(&inherited), |path| path.is_file())?;
+            // The launcher adds the user's own tools too: hooks and filters may live there.
+            if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))
+            {
+                dirs.push(PathBuf::from(home).join("bin"));
+            }
             dirs.extend(std::env::split_paths(&inherited));
             Some(DirectGit {
                 exe,
@@ -14290,6 +14296,18 @@ mod tests {
             ]
         );
         assert_eq!(msystem, "MINGW64");
+    }
+
+    #[test]
+    fn direct_git_prefers_the_ucrt_build() {
+        let files = [
+            PathBuf::from("C:/Git/cmd/git.exe"),
+            PathBuf::from("C:/Git/ucrt64/bin/git.exe"),
+        ];
+        let is_file = |path: &Path| files.iter().any(|file| file == path);
+        let (exe, _, msystem) = direct_git_from([PathBuf::from("C:/Git/cmd")], is_file).unwrap();
+        assert_eq!(exe, PathBuf::from("C:/Git/ucrt64/bin/git.exe"));
+        assert_eq!(msystem, "UCRT64");
     }
 
     #[test]

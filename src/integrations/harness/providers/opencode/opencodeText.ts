@@ -32,7 +32,6 @@ import { abortTextPromptRace } from "../../core/abortTextPrompt";
 import { streamTextDelta } from "../../core/streamText";
 import type { HarnessEvent, HarnessOperationContext } from "../../core/types";
 import {
-  appendOpenCodeAssistantTextDelta,
   asRecord,
   assertSupportedOpenCodeVersion,
   eventSessionId,
@@ -438,15 +437,11 @@ function handleTextEvent(session: LiveText, event: Record<string, unknown>): voi
   // already contains any delta that arrives after it.
   if (existing.time?.end !== undefined) return;
   const previous = session.emittedTextByPartId.get(existing.id) ?? existing.text ?? "";
-  const next = appendOpenCodeAssistantTextDelta(previous, delta);
-  const nextPart = {
-    ...existing,
-    text: next.nextText,
-  };
+  const nextPart = { ...existing, text: previous + delta };
   session.partById.set(existing.id, nextPart);
   if (textPartRole(session, nextPart) !== "assistant") return;
-  session.emittedTextByPartId.set(existing.id, next.nextText);
-  const mapped = textDeltaEvent(nextPart, next.deltaToEmit);
+  session.emittedTextByPartId.set(existing.id, nextPart.text);
+  const mapped = textDeltaEvent(nextPart, delta);
   if (mapped) session.onEvent?.(mapped);
 }
 

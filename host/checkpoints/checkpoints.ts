@@ -18,7 +18,13 @@ import { setTimeout as delay } from "node:timers/promises";
 import { forEachConcurrent } from "../../src/shared/lib/concurrent";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { createLogger } from "../diagnostics/logger";
-import { hostGitExec } from "../git/git-exec-pool";
+import {
+  collectGitTimings,
+  emptyGitTimings,
+  gitTimingFields,
+  hostGitExec,
+  type GitTimings,
+} from "../git/git-exec-pool";
 import type {
   CheckpointFileDiff,
   CheckpointStatus,
@@ -36,10 +42,9 @@ import {
 import { readCheckpointBeforeBlobs, type CheckpointBlobTarget } from "./checkpoint-blobs";
 import { diffLineStats } from "./checkpoint-diff-stats";
 import { resolveGitHeadFast, resolveGitToplevelFast } from "./checkpoint-git-root";
+import { snapshotConfig, snapshotRepo, writeCheckpointRef } from "./checkpoint-git-files";
 import {
   copySeededIndexDetailed,
-  probeSnapshotRepo,
-  readSnapshotConfig,
   verifyCleanIndexUnchanged,
   type CopySeededIndexDetailedResult,
   type SnapshotConfig,
@@ -120,6 +125,7 @@ const ADD_ARGV_MAX_CHARS = 6_000;
 const RETIRE_PATHSPEC_MAX_PATHS = 100;
 const RETIRE_PATHSPEC_MAX_CHARS = 6_000;
 const RETIRE_SCOPED_MAX_BATCHES = 2;
+const DIRTY_ROOT_LIMIT = 64;
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const TOO_LARGE = "Checkpoint file is too large";
 const checkpointLog = createLogger("host.checkpoints");
@@ -214,6 +220,7 @@ type StageTimings = {
   baselineMs?: number;
   snapshotMs?: number;
   saveMs?: number;
+  git: GitTimings;
 };
 type QueueContext = {
   previous?: Record;
@@ -226,6 +233,8 @@ type SnapshotPrecomputed = {
   hostOwnedRoot: boolean;
   hostOwnedExcludes: string[];
   status?: FileRevertGitStatusSummary;
+  /** A private index that already holds the checkout, see `addBesideStatus`. */
+  addedIndex?: Promise<string | undefined>;
 };
 const summaryToRecord = (summary: ManifestSummary): Record => ({
   cwd: summary.cwd,
@@ -299,6 +308,16 @@ async function git(
   });
   return stdout;
 }
+const addCheckout = (cwd: string, index: string, excludes: string[]) =>
+  git(
+    cwd,
+    ["add", "-A", "--", ":(literal).", ...excludes.map((path) => `:(exclude,literal)${path}`)],
+    index,
+    undefined,
+    true,
+  );
+const removeIndex = (index: string) =>
+  Promise.all([rm(index, { force: true }), rm(index + ".lock", { force: true })]);
 const repositoryPrefix = (cwd: string, signal?: AbortSignal) =>
   git(cwd, ["rev-parse", "--show-prefix"], undefined, undefined, false, signal).then((value) =>
     value.toString().trimEnd(),
@@ -472,6 +491,8 @@ async function hasGit(cwd: string) {
  * cover capture/undo races without holding independent repositories. */
 export class HostCheckpoints {
   private sessionTails = new Map<string, Promise<unknown>>();
+  /** Checkouts whose last turn began with changed files. */
+  private readonly dirtyRoots = new Set<string>();
   private queuedStatuses = new Map<
     string,
     {
@@ -778,6 +799,7 @@ export class HostCheckpoints {
       overlapQueueMs: 0,
       readMs: 0,
       computeMs: 0,
+      git: emptyGitTimings(),
     };
   }
   private timingOutcome(error: unknown, signal?: AbortSignal): "error" | "aborted" | "untrusted" {
@@ -818,17 +840,21 @@ export class HostCheckpoints {
       ...(timings.baselineMs !== undefined ? { baselineMs: Math.round(timings.baselineMs) } : {}),
       ...(timings.snapshotMs !== undefined ? { snapshotMs: Math.round(timings.snapshotMs) } : {}),
       ...(timings.saveMs !== undefined ? { saveMs: Math.round(timings.saveMs) } : {}),
+      ...gitTimingFields(timings.git),
     });
   }
   private serializeSession<T>(
     session: string,
+    timings: StageTimings | undefined,
     work: (sessionQueueMs: number) => Promise<T>,
   ): Promise<T> {
     const queuedAt = monotonicNow();
     const run = async () => {
       const sessionQueueMs = elapsedSince(queuedAt);
       id(session);
-      return await work(sessionQueueMs);
+      return await (timings
+        ? collectGitTimings(timings.git, () => work(sessionQueueMs))
+        : work(sessionQueueMs));
     };
     // Any intervening operation (including a writer) ends the contiguous read group.
     this.queuedStatuses.delete(session);
@@ -927,7 +953,7 @@ export class HostCheckpoints {
     opName?: string,
   ): Promise<T> {
     const timings = opName ? this.createTimings(opName) : undefined;
-    return this.serializeSession(session, async (sessionQueueMs) => {
+    return this.serializeSession(session, timings, async (sessionQueueMs) => {
       if (timings) timings.sessionQueueMs = sessionQueueMs;
       try {
         let previous: Record | undefined;
@@ -1700,8 +1726,8 @@ export class HostCheckpoints {
   }
   private async snapshotInputs(cwd: string): Promise<SnapshotPrecomputed> {
     const [config, probe, root, excludes] = await Promise.allSettled([
-      readSnapshotConfig(cwd, git),
-      probeSnapshotRepo(cwd, git),
+      snapshotConfig(cwd, git),
+      snapshotRepo(cwd, git),
       this.fileHistory.isHostOwned(cwd, ""),
       this.fileHistory.hostOwnedWithin(cwd),
     ]);
@@ -1718,6 +1744,32 @@ export class HostCheckpoints {
       hostOwnedExcludes: excludes.value,
     };
   }
+  /**
+   * Adds the whole checkout to a private index while `git status` still runs, so a turn in a
+   * folder with changes waits for two Git steps in a row instead of three. Only for an index that
+   * already equals `HEAD`; `undefined` leaves the work to `snapshot`.
+   */
+  private async addBesideStatus(
+    cwd: string,
+    session: string,
+    { config, probe, hostOwnedRoot, hostOwnedExcludes }: SnapshotPrecomputed,
+  ): Promise<string | undefined> {
+    if (config.sparseCheckout || config.splitIndex || hostOwnedRoot || !probe?.hasHead)
+      return undefined;
+    await mkdir(this.dir(session), { recursive: true });
+    const index = join(this.dir(session), `index-${randomUUID()}`);
+    try {
+      const copied = await copySeededIndexDetailed(probe.realIndexPath, index, probe.headTreeOid);
+      if (copied.seeded && copied.matchesHeadTree) {
+        await addCheckout(cwd, index, hostOwnedExcludes);
+        return index;
+      }
+    } catch {
+      // `snapshot` runs the same command again and reports its failure.
+    }
+    await removeIndex(index);
+    return undefined;
+  }
   private async snapshot(
     cwd: string,
     session: string,
@@ -1732,7 +1784,7 @@ export class HostCheckpoints {
 
     const refName = `refs/bycoda/checkpoints/${session}/${turn}/${phase}`;
     if (hostOwnedRoot && probe?.hasHead) {
-      await git(cwd, ["update-ref", refName, probe.headTreeOid]);
+      await writeCheckpointRef(cwd, refName, probe.headTreeOid, git);
       return probe.headTreeOid;
     }
 
@@ -1753,8 +1805,15 @@ export class HostCheckpoints {
         status!.indexSigBefore,
       ).catch(() => false))
     ) {
-      await git(cwd, ["update-ref", refName, probe.headTreeOid]);
+      await writeCheckpointRef(cwd, refName, probe.headTreeOid, git);
       return probe.headTreeOid;
+    }
+
+    const addedIndex = await precomputed?.addedIndex;
+    if (addedIndex) {
+      const tree = (await git(cwd, ["write-tree"], addedIndex)).toString().trim();
+      await writeCheckpointRef(cwd, refName, tree, git);
+      return tree;
     }
 
     await mkdir(this.dir(session), { recursive: true });
@@ -1815,27 +1874,13 @@ export class HostCheckpoints {
             added = false;
           }
         }
-        if (!added) {
-          await git(
-            cwd,
-            [
-              "add",
-              "-A",
-              "--",
-              ":(literal).",
-              ...hostOwnedExcludes.map((path) => `:(exclude,literal)${path}`),
-            ],
-            index,
-            undefined,
-            true,
-          );
-        }
+        if (!added) await addCheckout(cwd, index, hostOwnedExcludes);
       }
       const tree = (await git(cwd, ["write-tree"], index)).toString().trim();
-      await git(cwd, ["update-ref", refName, tree]);
+      await writeCheckpointRef(cwd, refName, tree, git);
       return tree;
     } finally {
-      await Promise.all([rm(index, { force: true }), rm(index + ".lock", { force: true })]);
+      await removeIndex(index);
     }
   }
   /** Lenient reads skip symlinks, submodules and nested repositories; Git trees still capture them. */
@@ -1860,6 +1905,7 @@ export class HostCheckpoints {
   ) {
     id(session);
     id(turn);
+    let addedIndex: Promise<string | undefined> | undefined;
     return this.queue(
       session,
       [cwd],
@@ -1913,15 +1959,30 @@ export class HostCheckpoints {
           this.fileHistory.isHostOwned(cwd, ""),
           this.fileHistory.hostOwnedWithin(cwd),
         ]);
-        const configPromise = readSnapshotConfig(cwd, git).then(
+        const configPromise = snapshotConfig(cwd, git).then(
           (value) => ({ ok: true as const, value }),
           (error: unknown) => ({ ok: false as const, error }),
         );
-        const probePromise = probeSnapshotRepo(cwd, git).then(
+        const probePromise = snapshotRepo(cwd, git).then(
           (value) => ({ ok: true as const, value }),
           (error: unknown) => ({ ok: false as const, error }),
         );
         const reuseOut: FileRevertBeginReuse = {};
+        // A folder without changes needs no `add` at all, so only start early where the last
+        // turn found some.
+        if (this.dirtyRoots.has(cwd)) {
+          addedIndex = Promise.all([configPromise, probePromise]).then(([config, probe]) =>
+            config.ok && probe.ok
+              ? this.addBesideStatus(cwd, session, {
+                  config: config.value,
+                  probe: probe.value,
+                  hostOwnedRoot,
+                  hostOwnedExcludes,
+                })
+              : undefined,
+          );
+          void addedIndex.catch(() => undefined);
+        }
         let earlyPhase:
           | Promise<{
               record: Record;
@@ -2005,6 +2066,7 @@ export class HostCheckpoints {
                 hostOwnedRoot,
                 hostOwnedExcludes,
                 status,
+                addedIndex,
               });
             } finally {
               if (timings) timings.snapshotMs = (timings.snapshotMs ?? 0) + elapsedSince(started);
@@ -2074,6 +2136,10 @@ export class HostCheckpoints {
           if (snapshotSettled.status === "rejected") throw snapshotSettled.reason;
 
           const baseline = baselineSettled.value;
+          this.dirtyRoots.delete(cwd);
+          if (reuseOut.gitStatus?.paths.length) this.dirtyRoots.add(cwd);
+          if (this.dirtyRoots.size > DIRTY_ROOT_LIMIT)
+            this.dirtyRoots.delete(this.dirtyRoots.values().next().value!);
           record.active!.dirty = baseline.dirty;
           record.active!.modes = baseline.modes;
           if (baseline.reason) {
@@ -2094,7 +2160,10 @@ export class HostCheckpoints {
       true,
       "exclusive",
       "begin",
-    );
+    ).finally(async () => {
+      const index = await addedIndex?.catch(() => undefined);
+      if (index) await removeIndex(index);
+    });
   }
   finish(session: string, cwd: string, turn: string, interrupted = false) {
     return this.queue(
@@ -2623,7 +2692,7 @@ export class HostCheckpoints {
     // Workspace RPCs finish their root checks in separate I/O callbacks. Batch for
     // up to 2 ms before sampling, overlapping any wait for the session queue.
     const ready = delay(2);
-    const pending = this.serializeSession(session, async (sessionQueueMs) => {
+    const pending = this.serializeSession(session, timings, async (sessionQueueMs) => {
       timings.sessionQueueMs = sessionQueueMs;
       try {
         await ready;
@@ -2967,7 +3036,7 @@ export class HostCheckpoints {
   ): Promise<CheckpointFileDiff & { expectedCheckpoint: string }> {
     const generation = fileRevertGeneration(authorityGeneration);
     const timings = this.createTimings("fileDiff");
-    return this.serializeSession(session, async (sessionQueueMs) => {
+    return this.serializeSession(session, timings, async (sessionQueueMs) => {
       timings.sessionQueueMs = sessionQueueMs;
       try {
         if (generation !== undefined)

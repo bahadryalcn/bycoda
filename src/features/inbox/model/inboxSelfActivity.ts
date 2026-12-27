@@ -68,6 +68,19 @@ export function consumeInboxSelfActivity(item: InboxSelfActivityItem, now = Date
   return consumed;
 }
 
+/** Whether a mutation from this app still waits for its new revision in this repository. */
+export function hasPendingInboxSelfActivity(
+  project: { path: string; repo: string },
+  now = Date.now(),
+): boolean {
+  prune(now);
+  return pending.some(
+    (activity) =>
+      (!!activity.repo && normalized(activity.repo) === normalized(project.repo)) ||
+      (!!activity.projectPath && sameProjectPath(activity.projectPath, project.path)),
+  );
+}
+
 export function subscribeInboxSelfActivity(listener: Listener): () => void {
   return listeners.subscribe(listener);
 }

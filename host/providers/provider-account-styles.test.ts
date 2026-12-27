@@ -12,6 +12,7 @@ import {
   applyProviderAccountStyles,
 } from "./provider-account-styles";
 import { ModelsListResultSchema } from "../../src/shared/model/host-contracts/models";
+import { distinctProviderAccounts } from "../../src/features/providers/model/providerAccountId";
 
 it("drops invalid kinds, retaining valid names/colors and legacy records", () => {
   expect(
@@ -183,4 +184,39 @@ it("preserves default label and color on shared CLI providers when style omits t
     color: "#4285f4",
     kind: "work",
   });
+});
+
+it("lists a leftover profile as a duplicate of the account the owner kept", () => {
+  const catalog = {
+    claude: [
+      { id: "default", label: "Host default", duplicateOf: "account-old" },
+      { id: "account-old", label: "Claude account 1" },
+      { id: "account-personal", label: "Claude account 2", duplicateOf: "account-old" },
+    ],
+  };
+  const styles = parseProviderAccountStyles({
+    claude: { "account-personal": { label: "PERSONAL", isDefault: true } },
+  });
+  const claude = applyProviderAccountStyles(catalog, styles).claude;
+  expect(claude.map(({ id, duplicateOf }) => [id, duplicateOf])).toEqual([
+    ["default", "account-personal"],
+    ["account-old", "account-personal"],
+    ["account-personal", undefined],
+  ]);
+  expect(distinctProviderAccounts(claude).map(({ label }) => label)).toEqual(["PERSONAL"]);
+});
+
+it("never hides an account the owner kept, even with a shared sign-in", () => {
+  const catalog = {
+    claude: [
+      { id: "account-a", label: "Claude account 1" },
+      { id: "account-b", label: "Claude account 2", duplicateOf: "account-a" },
+    ],
+  };
+  const styles = parseProviderAccountStyles({
+    claude: { "account-a": { label: "A" }, "account-b": { label: "B" } },
+  });
+  expect(distinctProviderAccounts(applyProviderAccountStyles(catalog, styles).claude)).toHaveLength(
+    2,
+  );
 });

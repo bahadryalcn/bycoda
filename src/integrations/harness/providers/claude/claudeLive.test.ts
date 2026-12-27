@@ -114,6 +114,7 @@ async function startTurn(
     privateDelegateHistory?: boolean;
     privateDelegateReplay?: string;
     launchInstructions?: string;
+    beforePrompt?: () => Promise<void>;
   } = {},
 ) {
   const events: HarnessEvent[] = [];
@@ -130,6 +131,7 @@ async function startTurn(
     privateDelegateHistory: options.privateDelegateHistory,
     privateDelegateReplay: options.privateDelegateReplay,
     launchInstructions: options.launchInstructions,
+    beforePrompt: options.beforePrompt,
     text: "explore the codebase",
     attachments: [],
     onEvent: (event) => {
@@ -4339,43 +4341,47 @@ it("parses a brace-heavy streamed Write input once on its original live tool", a
   await turn;
 });
 
-it("logs one startup phase timing debug line on the first turn send after a Claude launch", async () => {
-  const debug = vi.spyOn(console, "debug").mockImplementation(() => {});
-  try {
-    const first = await startTurn("s-timing");
-    emit({ type: "result", subtype: "success", session_id: "sess_1" });
-    await first.turn;
+it("opens the process first and sends the prompt only after the turn's gate", async () => {
+  const prompts = () => parse().filter((message) => message.type === "user").length;
+  let atGate: { processes: number; prompts: number } | undefined;
+  const { turn } = await startTurn("s-gate", {
+    beforePrompt: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      atGate = { processes: spawned.length, prompts: prompts() };
+    },
+  });
+  expect(atGate).toEqual({ processes: 1, prompts: 0 });
+  expect(prompts()).toBe(1);
+  emit({ type: "result", subtype: "success", session_id: "sess_1" });
+  await turn;
+});
 
-    const startupLines = debug.mock.calls
-      .map(([line]) => String(line))
-      .filter((line) => line.startsWith("[claude startup] "));
-    expect(startupLines).toHaveLength(1);
-    expect(startupLines[0]).toMatch(
-      /^\[claude startup\] session=s-timing bridgeLookupMs=\d+ prepareToolsMs=\d+ spawnMs=\d+ initializeMs=\d+ firstTurnSendMs=\d+ strictMcpConfig=(true|false)$/,
-    );
-
-    // A second turn on the same live Claude process does not emit another startup line.
-    const second = sendClaudeTurn({
-      sessionId: "s-timing",
-      cwd: "/repo",
-      model: "claude:claude-sonnet-5",
-      modelSettings: {},
-      runtimeMode: "supervised",
-      text: "follow up",
-      attachments: [],
-      onEvent: () => {},
-    });
-    await waitFor(() => parse().filter((m) => m.type === "user").length === 2, "second user turn");
-    emit({ type: "result", subtype: "success", session_id: "sess_1" });
-    await second;
-    expect(
-      debug.mock.calls
-        .map(([line]) => String(line))
-        .filter((line) => line.startsWith("[claude startup] ")),
-    ).toHaveLength(1);
-  } finally {
-    debug.mockRestore();
-  }
+it("fails the turn when Claude exits while the prompt waits for the gate", async () => {
+  let gated = false;
+  const failed = sendClaudeTurn({
+    sessionId: "s-gate-exit",
+    cwd: "/repo",
+    model: "claude:claude-sonnet-5",
+    modelSettings: {},
+    runtimeMode: "supervised",
+    text: "explore the codebase",
+    attachments: [],
+    beforePrompt: async () => {
+      gated = true;
+      onExit?.(1);
+    },
+    onEvent: () => {},
+  });
+  const rejected = expect(failed).rejects.toThrow();
+  await waitFor(() => sent.length > 0, "initialize");
+  emit({ type: "system", subtype: "init", session_id: "sess_1" });
+  emit({
+    type: "control_response",
+    response: { subtype: "success", request_id: parse()[0]!.request_id },
+  });
+  await rejected;
+  expect(gated).toBe(true);
+  expect(parse().filter((message) => message.type === "user")).toHaveLength(0);
 });
 
 it("injects the launch-time bykit hook only when enabled and Claude hooks are allowed", async () => {

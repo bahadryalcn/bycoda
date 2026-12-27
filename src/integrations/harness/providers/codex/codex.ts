@@ -3,6 +3,7 @@ import { emitCodexQuotaObservation } from "./codexQuotaObservations";
 import { errorText } from "../../../../shared/lib/errors";
 import { resumeCodexThread } from "./codexThreadRecovery";
 import { requireProviderSession } from "../../core/providerSession";
+import { markAgentStartup } from "../../core/agentStartup";
 import {
   queueProviderOperation,
   retireProviderEpoch,
@@ -288,6 +289,7 @@ export async function sendCodexTurn(input: SendTurnInput): Promise<void> {
         let live: Live;
         try {
           live = await ensureLive(input);
+          await input.beforePrompt?.();
         } catch (error) {
           if ((cancellationEpoch.get(input.sessionId) ?? 0) !== epoch) return;
           throw error;
@@ -1172,6 +1174,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       },
     });
     await startupRpc.notify("initialized", undefined);
+    markAgentStartup(input.sessionId, "initialized");
 
     const bridge = await conversationToolsBridge(input.sessionId);
     const externalMcp = bridge?.externalMcp;

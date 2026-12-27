@@ -143,6 +143,8 @@ import { usageLimitAfterTargetChange } from "../src/features/sessions/model/usag
 import { LeaseHeldError } from "./execution/lease-held";
 import { HostDomainRefusalError, refuseHost } from "./domains/context";
 import { createLogger } from "./diagnostics/logger";
+import { collectGitTimings, emptyGitTimings, gitTimingFields } from "./git/git-exec-pool";
+import { beginAgentStartup, markAgentStartup } from "../src/integrations/harness/core/agentStartup";
 import { CodexWriterRetirementRefusal } from "../src/integrations/harness/providers/codex/codex";
 import type {
   HarnessEvent,
@@ -282,6 +284,11 @@ import { newRequestId } from "../src/shared/lib/id/requestId";
 import { errorText } from "../src/shared/lib/errors";
 import { assertSessionFolder } from "./sessions/session-folder";
 import { sentHandoffMeta, withHandoffCard } from "./sessions/handoff-card";
+import { takeHostCompaction } from "./sessions/host-compaction";
+import { humanizeModelId } from "../src/shared/model/modelNameFromId";
+import { COMPACTION_STATUS_KEY } from "../src/shared/model/compactionStatus";
+import { compactedText, compactingText } from "../src/features/sessions/model/compactionStatus";
+import { compactionFailedText } from "../src/integrations/harness/core/providerNotices";
 import {
   secondOpinionFits,
   secondOpinionMeta,
@@ -862,6 +869,8 @@ type ActiveHostTurn = {
   managed: boolean;
   provider: HostProvider;
   providerEntered: boolean;
+  /** The agent may have got the owner's text or other work. Its process can run before this. */
+  promptReleased?: boolean;
   activity?: ProviderActivityRetirement;
   /** Provider admission was refused before anything was acquired or entered. */
   admissionRefused?: boolean;
@@ -901,6 +910,7 @@ type WriterRetirementReason =
   | "waiting_for_original";
 
 const writerRetirementLog = createLogger("host.writer-retirement");
+const agentStartLog = createLogger("host.agent-start");
 
 function writerRetirementRefusal(
   original: RetainedWriterTurn,
@@ -980,7 +990,7 @@ export class HostEngine {
           sessionId,
           runId,
           author.id,
-          () => !this.running.get(sessionId)?.providerEntered,
+          () => !this.running.get(sessionId)?.promptReleased,
         ).catch(() => undefined);
       throw error;
     }
@@ -1235,6 +1245,8 @@ export class HostEngine {
     session: Session,
     role: "owner" | "child",
   ) => Promise<RuntimeToolCapabilities>;
+  /** The desktop part of the capabilities alone. The rest reads the model catalog, which starts CLIs. */
+  desktopToolEnabled?: (session: Session) => Promise<boolean>;
   private async turnHint(session: Session): Promise<{ hint: string; ownerInstructions: string }> {
     // A delegated child never gets the owner's persona and style: it does not talk to the owner.
     const child = !!session.modelSettings?.[DELEGATION_PARENT_KEY];
@@ -2900,7 +2912,7 @@ export class HostEngine {
                     "Session storage failed during this turn. Inspect its work before continuing.",
                     latest.updatedAt,
                     "interrupt",
-                    !original.providerEntered,
+                    !original.promptReleased,
                   ),
                   { type: "interrupted", reason: "persistence failure" },
                 );
@@ -4207,7 +4219,7 @@ export class HostEngine {
                         name:
                           model.id === value.session.model
                             ? model.name
-                            : value.session.model.replace(/^[^:]+:/, ""),
+                            : humanizeModelId(value.session.model),
                       },
                     },
                   ],
@@ -5293,6 +5305,8 @@ export class HostEngine {
     current: () => boolean,
     nativeCommand: "yes" | "no" | "maybe",
     fitHandoff?: FitHandoff,
+    /** Settles when work for this message may change the folder. */
+    beforeWork?: () => Promise<void>,
   ): Promise<{ prompt: string; images: Attachment[] } | null> {
     const lookup = this.messageReferences;
     // With earlier context in front, a command is not first and does not run.
@@ -5323,7 +5337,7 @@ export class HostEngine {
     // Last: crews start work, so nothing after them may stop the message.
     const crews = await optional(
       "crews",
-      lookup.crews(owner, { id, projectId, cwd: folder, isCurrent: current }),
+      lookup.crews(owner, { id, projectId, cwd: folder, isCurrent: current, beforeWork }),
     );
     return {
       prompt: withReferences(fitted?.prompt ?? prompt, [
@@ -6432,6 +6446,16 @@ export class HostEngine {
       .then(async () => {
         let error: string | undefined;
         let failure: unknown;
+        const gitTimings = emptyGitTimings();
+        const startup = beginAgentStartup(session.id, (outcome, fields) =>
+          agentStartLog.info("agent start", {
+            provider: session.harness,
+            session: session.id,
+            outcome,
+            ...fields,
+            ...gitTimingFields(gitTimings),
+          }),
+        );
         try {
           if (!writerAdmitted)
             throw writerAdmissionFailure ?? new Error("Host run writer admission failed.");
@@ -6480,8 +6504,10 @@ export class HostEngine {
             // Message file history is independent of experimental whole-tree rewind.
             // Current checkouts and lightweight worktrees share the bounded journal.
             active.filesTurn = active.managed || !(await this.exactGitRewindEnabled());
-            if (active.filesTurn || !active.managed)
-              await (
+            let checkpointing = Promise.resolve();
+            if (active.filesTurn || !active.managed) {
+              markAgentStartup(session.id, "checkpointStarted");
+              checkpointing = collectGitTimings(gitTimings, () =>
                 active.filesTurn
                   ? this.checkpoints.beginFilesTurn(
                       session.id,
@@ -6491,13 +6517,46 @@ export class HostEngine {
                       // Stop during startup must not wait for a read of every workspace file.
                       () => active.cancelled || this.closing,
                     )
-                  : this.checkpoints.begin(session.id, session.cwd, runId!, userBlockId)
-              ).catch((error) => {
-                // Lease publish I/O failures/timeouts (`checkpoint-coordination:`) are
-                // not a competing writer (publish marks overlap as shared and never
-                // refuses): warn and run without a baseline, like the renderer.
-                console.warn("Workspace checkpoint failed", error);
-              });
+                  : this.checkpoints.begin(session.id, session.cwd, runId!, userBlockId),
+              ).then(
+                () => markAgentStartup(session.id, "checkpointed"),
+                (error) => {
+                  // Lease publish I/O failures/timeouts (`checkpoint-coordination:`) are
+                  // not a competing writer (publish marks overlap as shared and never
+                  // refuses): warn and run without a baseline, like the renderer.
+                  console.warn("Workspace checkpoint failed", error);
+                  markAgentStartup(session.id, "checkpointed");
+                },
+              );
+            }
+            // The message is prepared and the provider's process starts while the checkpoint
+            // runs. Nothing that can change the folder for this turn (the prompt, a compaction,
+            // a crew) starts before this settles.
+            const checkpointed = async () => {
+              await checkpointing;
+              if (this.closing || active.cancelled || this.running.get(session.id) !== active)
+                throw new Error("Turn cancelled");
+            };
+            // Whether this turn may still reach its provider. The checkpoint can take a while,
+            // so this runs before the process starts and again before the prompt goes out.
+            const admission = this.commandAdmissions.getStore();
+            const admitSend = async () => {
+              if (active.managedTurns[0])
+                await this.managedTurns!.assertWritable(active.managedTurns[0].workspaceId);
+              await this.store.assertAuthority(session.id, active.authorityGeneration);
+              if (this.closing || active.cancelled) throw new Error("Turn cancelled");
+              if (admission)
+                await admission.check({ phase: "provider", sessionId: session.id, runId });
+              await this.checkProviderSchedule(session.id, runId);
+              if (this.closing || active.cancelled) throw new Error("Turn cancelled");
+            };
+            const releasePrompt = async () => {
+              if (active.promptReleased) return;
+              await checkpointed();
+              await admitSend();
+              active.promptReleased = true;
+              markAgentStartup(session.id, "promptReleased");
+            };
             if (this.closing || active.cancelled) throw new Error("Turn cancelled");
             // A stop forgets the provider's thread, also one for a rewind or clear that was then
             // refused. Only a committed one removes the saved id, so that id decides.
@@ -6517,6 +6576,7 @@ export class HostEngine {
               );
             }
             const contextEvents = hostCompactionEvents(prompt === null, (event, accepted) => {
+              if (accepted) markAgentStartup(session.id, "firstEvent");
               if (this.running.get(session.id) === active)
                 resetCompactedRuntimeHint(session.id, event);
               this.event(session.id, runId!, event, accepted ? acceptReplay : undefined);
@@ -6537,19 +6597,13 @@ export class HostEngine {
               onEvent: contextEvents.onEvent,
             };
             if (prompt === null) {
+              await checkpointed();
               const compactInput = await (provider.prepareOperationPolicy?.(input) ?? input);
               if (this.closing || active.cancelled || this.running.get(session.id) !== active)
                 throw new Error("Turn cancelled");
-              if (active.managedTurns[0])
-                await this.managedTurns!.assertWritable(active.managedTurns[0].workspaceId);
-              await this.store.assertAuthority(session.id, active.authorityGeneration);
-              if (this.closing || active.cancelled) throw new Error("Turn cancelled");
-              const admission = this.commandAdmissions.getStore();
-              if (admission)
-                await admission.check({ phase: "provider", sessionId: session.id, runId });
-              await this.checkProviderSchedule(session.id, runId);
-              if (this.closing || active.cancelled) throw new Error("Turn cancelled");
+              await admitSend();
               active.providerEntered = true;
+              active.promptReleased = true;
               await provider.compact!(compactInput);
               contextEvents.complete();
               forgetRuntimeHint(session.id);
@@ -6557,6 +6611,15 @@ export class HostEngine {
               const chatOnlyHistory = delegatedChatOnlyHistory(session, userBlockId);
               if (chatOnlyHistory !== undefined && attachments?.length)
                 throw new Error("This chat-only provider accepts text without attachments.");
+              if (
+                provider.compact &&
+                chatOnlyHistory === undefined &&
+                !resetConversationFrom &&
+                takeHostCompaction(session)
+              ) {
+                await checkpointed();
+                await this.compactBeforeSend(active, input);
+              }
               // Codex runs `/goal` only as the first token, and only the owner's may run.
               const codexGoal =
                 session.harness === "codex" &&
@@ -6591,6 +6654,7 @@ export class HostEngine {
                       () => !this.closing && !active.cancelled,
                       nativeCommand,
                       fitHandoff,
+                      checkpointed,
                     )
                   : { prompt: expandedPrompt, images: [] };
               // It holds a copy of the conversation, and this turn can run for hours.
@@ -6659,9 +6723,11 @@ export class HostEngine {
                   ? { privateDelegateReplay: privateDelegateReplay(session, userBlockId) }
                   : {}),
                 onAccepted: () => {
+                  markAgentStartup(session.id, "promptSent");
                   markHint();
                   this.queueEvent(session.id, acceptReplay, active);
                 },
+                beforePrompt: releasePrompt,
                 text,
                 skillText,
                 ...(launchInstructions !== undefined
@@ -6689,21 +6755,17 @@ export class HostEngine {
               if (this.running.get(session.id) !== active) throw new Error("Turn cancelled");
               if (this.closing || active.cancelled) throw new Error("Turn cancelled");
               // Saved first: after a crash, the handoff counts as maybe sent. The checks below
-              // still run, and if one fails, `providerEntered` shows that nothing was sent.
+              // still run, and if one fails, `promptReleased` shows that nothing was sent.
               if (
                 handoffOpen &&
                 !(await this.saveHandoffDelivery(session.id, runId!, startHandoffDelivery))
               )
                 throw new Error("Turn cancelled");
-              if (active.managedTurns[0])
-                await this.managedTurns!.assertWritable(active.managedTurns[0].workspaceId);
-              await this.store.assertAuthority(session.id, active.authorityGeneration);
-              if (this.closing || active.cancelled) throw new Error("Turn cancelled");
-              const admission = this.commandAdmissions.getStore();
-              if (admission)
-                await admission.check({ phase: "provider", sessionId: session.id, runId });
-              await this.checkProviderSchedule(session.id, runId);
-              if (this.closing || active.cancelled) throw new Error("Turn cancelled");
+              await admitSend();
+              markAgentStartup(session.id, "prepared");
+              // A resumed Codex thread may go on with its goal without a prompt.
+              if (!provider.awaitsBeforePrompt || session.providerGoal?.status === "active")
+                await releasePrompt();
               active.providerEntered = true;
               await provider.send(finalProviderInput);
               markHint();
@@ -6716,6 +6778,7 @@ export class HostEngine {
           failure = reason;
           error = reason instanceof Error ? reason.message : String(reason);
         }
+        startup.end(!error ? "ok" : active.cancelled ? "cancelled" : "failed");
         endOperatorRun(this.store, session.id, runId);
         active.ending = true;
         ready();
@@ -6815,8 +6878,9 @@ export class HostEngine {
               session.cwd,
               runId!,
               !!error || active.cancelled,
-              // A turn stopped before its provider ran changed nothing: settle without rescanning.
-              !active.providerEntered,
+              // A turn stopped before its agent got any work changed nothing: settle without
+              // rescanning.
+              !active.promptReleased,
             )
             .catch((reason) => console.warn("Workspace checkpoint failed", reason))
             .finally(() => this.fileHistoryCaptures.delete(capture));
@@ -6867,7 +6931,7 @@ export class HostEngine {
                 message,
                 Date.now(),
                 active.cancelled || this.closing ? "interrupt" : "error",
-                !active.providerEntered,
+                !active.promptReleased,
               );
               await this.save(
                 active.cancelled
@@ -6982,6 +7046,61 @@ export class HostEngine {
       });
     // Fire-and-forget dispatch has an observer; waitForRun/close still receive the real rejection.
     void active.done.catch(() => {});
+  }
+
+  /**
+   * Compacts inside a message's run, before that message goes out. It is its own provider
+   * operation, so a Stop reaches it and the message's own operation stays unused. A failure is
+   * shown and the message is still sent: the provider keeps its own limit.
+   */
+  private async compactBeforeSend(
+    active: ActiveHostTurn,
+    input: HarnessSessionInput,
+  ): Promise<void> {
+    const { sessionId } = input;
+    const { provider } = active;
+    const assertCurrent = () => {
+      if (this.closing || active.cancelled || this.running.get(sessionId) !== active)
+        throw new Error("Turn cancelled");
+    };
+    const emit = (event: HarnessEvent) => {
+      if (this.running.get(sessionId) !== active) return;
+      resetCompactedRuntimeHint(sessionId, event);
+      this.event(sessionId, active.runId, event);
+    };
+    const status = (running: boolean, text: string) =>
+      emit({ type: "status", key: COMPACTION_STATUS_KEY, running, text });
+    const events = hostCompactionEvents(true, emit);
+    const sendContext = active.operationContext;
+    const operationContext =
+      sendContext && Object.freeze({ ...sendContext, operation: Object.freeze({}) });
+    const base = { ...input, operationContext, onEvent: events.onEvent };
+    const compactInput = await (provider.prepareOperationPolicy?.(base) ?? base);
+    if (active.managedTurns[0])
+      await this.managedTurns!.assertWritable(active.managedTurns[0].workspaceId);
+    await this.store.assertAuthority(sessionId, active.authorityGeneration);
+    const admission = this.commandAdmissions.getStore();
+    if (admission) await admission.check({ phase: "provider", sessionId, runId: active.runId });
+    await this.checkProviderSchedule(sessionId, active.runId);
+    assertCurrent();
+    active.operationContext = operationContext;
+    active.providerEntered = true;
+    status(true, compactingText());
+    try {
+      await provider.compact!(compactInput);
+      assertCurrent();
+      events.complete();
+      status(false, compactedText());
+    } catch (reason) {
+      status(false, "");
+      assertCurrent();
+      console.warn("Compaction before a message failed:", reason);
+      emit({
+        type: "status",
+        text: compactionFailedText(reason instanceof Error ? reason.message : undefined),
+      });
+    }
+    active.operationContext = sendContext;
   }
 
   /** The writer scope for one session's work, never held while that session is busy. */

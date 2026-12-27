@@ -119,4 +119,18 @@ describe("reused sign-in checks", () => {
     expect(await reusedProviderAuthStatus("claude", "claude-reuse")).toBe("signedOut");
     expect(mock.exec).toHaveBeenCalledTimes(3);
   });
+  it("shares the running check between model routing and the app, per account", async () => {
+    mock.exec.mockResolvedValue({ stdout: '{"loggedIn":false}', stderr: "" });
+    await Promise.all([
+      providerAuthStatus("claude", "claude-shared", "default"),
+      reusedProviderAuthStatus("claude", "claude-shared"),
+      reusedProviderAuthStatus("claude", "claude-shared", "default"),
+    ]);
+    expect(mock.exec).toHaveBeenCalledTimes(1);
+    await Promise.all([
+      providerAuthStatus("claude", "claude-shared"),
+      providerAuthStatus("claude", "claude-shared", "terminal-work"),
+    ]);
+    expect(mock.exec).toHaveBeenCalledTimes(3);
+  });
 });

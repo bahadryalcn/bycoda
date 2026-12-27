@@ -7,7 +7,10 @@ import {
 import { promisify } from "node:util";
 
 const nativeExecFile = promisify(execFile);
-type ExecutionHints = { lane?: "default" | "background" | "control"; input?: string | Buffer };
+type ExecutionHints = {
+  lane?: "default" | "background" | "control" | "turn";
+  input?: string | Buffer;
+};
 export type ProcessExecutionOptions = ExecFileOptions & ExecutionHints;
 type Output<T = string | Buffer<ArrayBuffer>> = { stdout: T; stderr: T };
 type Backend = (

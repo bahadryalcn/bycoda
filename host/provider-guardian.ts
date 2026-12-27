@@ -4,6 +4,7 @@ import { EventEmitter } from "node:events";
 import { PassThrough, Writable } from "node:stream";
 import {
   spawnOffMainThread,
+  type LaunchTiming,
   type OffloadedChild,
   type SpawnIdentity,
 } from "./execution/spawn-worker.ts";
@@ -144,6 +145,7 @@ export class NativeGuardianChild extends EventEmitter implements GuardianProvide
     // Spawn off the Host event loop so parallel provider discovery/startup never stalls ticks on Windows.
     this.raw = spawnOffMainThread(executable, ["--provider-process-guardian"], {
       identity,
+      priority: "urgent",
       cwd: launch.cwd,
       env: Object.fromEntries(
         Object.entries(process.env).filter(
@@ -213,6 +215,10 @@ export class NativeGuardianChild extends EventEmitter implements GuardianProvide
 
   get pid(): number | undefined {
     return this.providerPid;
+  }
+  /** Timing of the guardian's own launch; known once `processSpawned` settles. */
+  get launchTiming(): LaunchTiming | undefined {
+    return this.raw.launchTiming;
   }
   get exitCode(): number | null {
     return this.providerExit;

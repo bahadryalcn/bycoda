@@ -19,6 +19,8 @@ export async function readBykitGuidance(binary: string): Promise<Guidance | unde
   try {
     const { stdout } = await execFileAsync(binary, ["setup", "--print-instructions"], {
       timeout: 1500,
+      // The agent's start waits for it.
+      lane: "turn",
       windowsHide: true,
       maxBuffer: 4096,
       encoding: "utf8",

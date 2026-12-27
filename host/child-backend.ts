@@ -43,7 +43,8 @@ import { GenericAcpService } from "./providers/generic-acp";
 import type { GenericAcpConfig } from "../src/features/providers/model/genericAcp";
 import { readCursorSubagentRuns, readCursorToolCalls } from "./providers/cursor-store";
 import { saveHostGeneratedImage, deleteHostGeneratedImages } from "./files/generated-images";
-import type { ChildBackend, ChildSpawnMetrics } from "../src/integrations/harness/core/child";
+import type { ChildBackend } from "../src/integrations/harness/core/child";
+import { markAgentStartup } from "../src/integrations/harness/core/agentStartup";
 import { elapsedSince, monotonicNow } from "../src/shared/lib/time/timestamps";
 import {
   isHarnessConstructionId,
@@ -157,7 +158,6 @@ export class HostChildBackend implements ChildBackend {
     }
     return wired && [...wired];
   };
-  private readonly spawnMetrics = new Map<string, ChildSpawnMetrics>();
   private readonly socialEnvironments = new Map<string, NodeJS.ProcessEnv>();
   private readonly runtimeLogEnvironments = new Map<string, NodeJS.ProcessEnv>();
   private readonly conversationEnvironments = new Map<string, NodeJS.ProcessEnv>();
@@ -201,10 +201,6 @@ export class HostChildBackend implements ChildBackend {
     return map;
   }
 
-  /** Most recent Claude startup measurements captured during `startOwned`. */
-  lastSpawnMetrics(sessionId: string): ChildSpawnMetrics | undefined {
-    return this.spawnMetrics.get(sessionId);
-  }
   private readonly constructions = new ProviderConstructions((child) =>
     this.processLifecycles.completion(child),
   );
@@ -1046,12 +1042,6 @@ export class HostChildBackend implements ChildBackend {
         !bykitEnabled && provider === "claude" && !sessionless
           ? withoutClaudeBykitTools(grantedArgs)
           : grantedArgs;
-      if (provider === "claude" && !sessionless) {
-        this.spawnMetrics.set(id, {
-          prepareToolsMs,
-          strictMcpConfig: providerArgs.includes("--strict-mcp-config"),
-        });
-      }
       if (conversationGranted) {
         const preparation = tools;
         const wired = wiredMcpServers(
@@ -1124,6 +1114,11 @@ export class HostChildBackend implements ChildBackend {
         check();
         if (beforeSpawn || runPreparation) await restrict();
         check();
+        if (!sessionless)
+          markAgentStartup(id, "launchRequested", {
+            prepareToolsMs,
+            strictMcp: providerArgs.includes("--strict-mcp-config"),
+          });
         if (guardian) {
           try {
             child = guardian.spawn(
@@ -1256,8 +1251,22 @@ export class HostChildBackend implements ChildBackend {
                   reject(new ProviderStartupCancelled("Provider startup cancelled")),
                 );
             });
+      const launching = child instanceof NativeGuardianChild ? child : workerGuard;
+      if (!sessionless)
+        void launching?.processSpawned.then(() => {
+          const timing = launching.launchTiming;
+          markAgentStartup(
+            id,
+            "launched",
+            timing && {
+              launchWaitMs: Math.round(timing.waitMs),
+              createProcessMs: Math.round(timing.launchMs),
+            },
+          );
+        }, console.warn);
       await guardianCleanup;
       await started;
+      if (!sessionless) markAgentStartup(id, "processStarted");
       check();
       const receipt = requireHarnessProcessReceipt(
         { version: 1, backend: "host", sessionId: id, pid: child.pid, constructionId },
@@ -1733,7 +1742,6 @@ export class HostChildBackend implements ChildBackend {
   }
 
   private async killCurrent(id: string): Promise<void> {
-    this.spawnMetrics.delete(id);
     const child = this.children.get(id);
     if (!child) {
       this.releaseActiveTools(id);
@@ -1794,7 +1802,6 @@ export class HostChildBackend implements ChildBackend {
     clearInterval(this.grantPruning);
     this.starts.clear();
     this.pendingStarts.clear();
-    this.spawnMetrics.clear();
     for (const tools of this.preparedTools.values()) this.retireTools(tools);
     this.preparedTools.clear();
     for (const id of this.activeTools.keys()) this.releaseActiveTools(id);

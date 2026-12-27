@@ -1051,3 +1051,12 @@ Test immediate reattachment and late open replies with all slots occupied.
 - **Rule:** Allow for the scrollbar and for half pixels in layout checks, measure each phase of a
   benchmark on its own, and match the statements that a polling check is about. Read the
   scheduled run's failures; a green push does not cover them.
+
+### An agent that started held the output of a finished Git command
+
+- **What happened:** Agents and Git commands were created on two worker threads. On Windows a
+  child inherits every inheritable handle that is open at that moment, so an agent kept the pipe
+  of a `git status` that another thread was creating. The command had ended, but the checkpoint
+  waited for its 15 second deadline, and agents started 10 to 65 seconds late on a busy PC.
+- **Rule:** Every worker that creates processes uses `launchQueue` with `launchWorkerData`, so
+  that only one is created at a time. When a command "hangs", compare its `exit` with its `close`.

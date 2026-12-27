@@ -66,14 +66,13 @@ import type {
 } from "../../../../features/sessions/model/session";
 import { loadClaudeHooks } from "../../../../features/settings/model/claudeHooksSetting";
 import {
-  lastChildSpawnMetrics,
   resolveClaudeBinary,
   spawnChild,
   watchChild,
   writeChild,
   readHarnessTaskOutput,
 } from "../../core/child";
-import { elapsedSince, monotonicNow } from "../../../../shared/lib/time/timestamps";
+import { markAgentStartup } from "../../core/agentStartup";
 import {
   loadClaudeWorkflowArtifacts,
   workflowReference,
@@ -343,15 +342,6 @@ type Live = {
   pendingAssistantBoundary: boolean;
   manualCompaction: boolean;
   compactionConfirmed: boolean;
-  /** Recorded once per Claude process launch and flushed as one debug line on first turn send. */
-  pendingStartupLog?: {
-    bridgeLookupMs: number;
-    prepareToolsMs: number;
-    spawnMs: number;
-    initializeMs: number;
-    strictMcpConfig: boolean;
-    initializedAt: number;
-  };
 };
 
 type Resume = {
@@ -420,6 +410,9 @@ export async function sendClaudeTurn(input: SendTurnInput): Promise<void> {
         let live: Live;
         try {
           live = await ensureLive(input);
+          await input.beforePrompt?.();
+          // It can exit during that wait, when no turn is there to report it.
+          if (live.exitError) throw live.exitError;
         } catch (error) {
           cancelledThreads.delete(input.sessionId);
           throw error;
@@ -1008,9 +1001,7 @@ async function ensureLive(input: HarnessSessionInput, initRetried = false): Prom
   assertProviderOperation(input.operationContext);
   const bykitHook = await bykitHookCommand(input);
   assertProviderOperation(input.operationContext);
-  const bridgeLookupStart = monotonicNow();
   const bridge = await conversationToolsBridge(input.sessionId);
-  const bridgeLookupMs = Math.round(elapsedSince(bridgeLookupStart));
   const bycodaHook = bycodaPreToolHookCommand(input, bridge);
   const mcpGeneration = bridge?.externalMcp?.generation;
   assertProviderOperation(input.operationContext);
@@ -1181,7 +1172,6 @@ async function ensureLive(input: HarnessSessionInput, initRetried = false): Prom
 
     liveByThread.set(input.sessionId, live);
 
-    const spawnStart = monotonicNow();
     await spawnChild(
       handle,
       path,
@@ -1199,35 +1189,22 @@ async function ensureLive(input: HarnessSessionInput, initRetried = false): Prom
       undefined,
       bycodaMcpOnly(input.modelSettings),
     );
-    const spawnMs = Math.round(elapsedSince(spawnStart));
     if (live.exitError) throw live.exitError;
     const writer = await captureByteTurnWriter(
       handle,
       input.nativeControlTurn,
       input.operationContext,
     )();
-    const initializeStart = monotonicNow();
     await writeJson(
       live,
       buildControlRequest(nextControlId(live), { subtype: "initialize" }),
       writer,
     );
     await waitForInit(live, INIT_TIMEOUT_MS);
-    const initializeMs = Math.round(elapsedSince(initializeStart));
     if (live.exitError) throw live.exitError;
     if (startingByThread.get(input.sessionId) !== startup)
       throw new Error("Provider startup cancelled");
-    const backendMetrics = lastChildSpawnMetrics?.(input.sessionId);
-    live.pendingStartupLog = {
-      bridgeLookupMs,
-      prepareToolsMs: backendMetrics?.prepareToolsMs ?? 0,
-      spawnMs,
-      initializeMs,
-      strictMcpConfig:
-        backendMetrics?.strictMcpConfig ??
-        (bycodaMcpOnly(input.modelSettings) || !!bridge?.externalMcp),
-      initializedAt: monotonicNow(),
-    };
+    markAgentStartup(input.sessionId, "initialized");
     clearStartupNotice();
     live.onEvent({ type: "session.started" });
     return live;
@@ -1332,14 +1309,6 @@ async function runTurn(live: Live, input: SendTurnInput, writer: ByteTurnWriter)
     try {
       await writeJson(live, message, writer);
       live.privateDelegateReplayPending = false;
-      if (live.pendingStartupLog) {
-        const timing = live.pendingStartupLog;
-        live.pendingStartupLog = undefined;
-        const firstTurnSendMs = Math.round(elapsedSince(timing.initializedAt));
-        console.debug(
-          `[claude startup] session=${input.sessionId} bridgeLookupMs=${timing.bridgeLookupMs} prepareToolsMs=${timing.prepareToolsMs} spawnMs=${timing.spawnMs} initializeMs=${timing.initializeMs} firstTurnSendMs=${firstTurnSendMs} strictMcpConfig=${timing.strictMcpConfig}`,
-        );
-      }
     } catch (error) {
       live.queryFence.writeFailed(queryGeneration);
       throw error;

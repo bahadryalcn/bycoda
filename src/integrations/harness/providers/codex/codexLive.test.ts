@@ -59,6 +59,21 @@ describe("codex live turn sequence", () => {
     expect(sent).toHaveLength(0);
   });
 
+  it("opens the thread first and sends the prompt only after the turn's gate", async () => {
+    let atGate: { threads: number; prompts: number } | undefined;
+    const count = (method: string) => parse().filter((entry) => entry.method === method).length;
+    const { turn } = await startTurn("s1", {
+      beforePrompt: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        atGate = { threads: count("thread/start"), prompts: count("turn/start") };
+      },
+    });
+    expect(atGate).toEqual({ threads: 1, prompts: 0 });
+    expect(count("turn/start")).toBe(1);
+    notify("turn/completed", { threadId: "thr_1", turn: { id: "turn_1", status: "completed" } });
+    await turn;
+  });
+
   it("compares the running thread before a new turn and before a steer", async () => {
     const { turn } = await startTurn("s1");
     const steer = (requiredProviderSessionId: string) =>

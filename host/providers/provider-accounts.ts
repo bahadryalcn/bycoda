@@ -72,7 +72,7 @@ export type HostProviderAccountCatalog = Partial<
       color: string;
       kind?: "personal" | "work" | "shared";
       derivedKind?: "personal" | "work";
-      /** The CLI's own profile is signed in to this listed account. */
+      /** Another listed profile holds the same sign-in; clients list that sign-in once. */
       duplicateOf?: string;
     }[]
   >
@@ -160,8 +160,12 @@ export async function hostProviderAccounts(
           }
         }
       }
-      const duplicateOf =
-        provider === "claude" ? await claudeDefaultDuplicate(ids, roots, env) : undefined;
+      const duplicates =
+        provider === "claude" ? await claudeDuplicates([...ids].sort(), roots, env) : undefined;
+      const duplicateOf = (id: string) => {
+        const original = duplicates?.get(id);
+        return original ? { duplicateOf: original } : {};
+      };
       return [
         provider,
         [
@@ -169,12 +173,13 @@ export async function hostProviderAccounts(
             id: DEFAULT_ACCOUNT_ID,
             label: "Host default",
             color: accountColor(provider, DEFAULT_ACCOUNT_ID),
-            ...(duplicateOf ? { duplicateOf } : {}),
+            ...duplicateOf(DEFAULT_ACCOUNT_ID),
           },
           ...[...ids].sort().map((id, index) => ({
             id,
             label: `${PROFILES[provider].label} account ${index + 1}`,
             color: accountColor(provider, id),
+            ...duplicateOf(id),
           })),
         ],
       ] as const;
@@ -251,22 +256,35 @@ async function claudeSignIn(config: string): Promise<string | undefined> {
 }
 
 /**
- * The named profile signed in to the same Claude account as the CLI's own profile, so clients
- * list that sign-in once. Only the profile ID is returned; the identities are never exposed.
+ * Profiles signed in to the same Claude account as an earlier named profile, by profile ID, so
+ * clients list that sign-in once. The CLI's own profile always gives way to a named one. Only
+ * profile IDs are returned; the identities are never exposed.
  */
-async function claudeDefaultDuplicate(
-  ids: Iterable<string>,
+async function claudeDuplicates(
+  ids: readonly string[],
   roots: string[],
   env: NodeJS.ProcessEnv,
-): Promise<string | undefined> {
+): Promise<Map<string, string>> {
   const shared = env.CLAUDE_CONFIG_DIR;
-  const own = await claudeSignIn(join(shared || homedir(), ".claude.json"));
-  if (!own) return undefined;
-  for (const id of ids) {
-    const dir = await providerAccountDir("claude", id, roots);
-    if (dir && (await claudeSignIn(join(dir, ".claude.json"))) === own) return id;
+  const signIns = await Promise.all([
+    ...ids.map(async (id) => {
+      const dir = await providerAccountDir("claude", id, roots);
+      return { id, signIn: dir ? await claudeSignIn(join(dir, ".claude.json")) : undefined };
+    }),
+    claudeSignIn(join(shared || homedir(), ".claude.json")).then((signIn) => ({
+      id: DEFAULT_ACCOUNT_ID,
+      signIn,
+    })),
+  ]);
+  const originals = new Map<string, string>();
+  const duplicates = new Map<string, string>();
+  for (const { id, signIn } of signIns) {
+    if (!signIn) continue;
+    const original = originals.get(signIn);
+    if (original) duplicates.set(id, original);
+    else originals.set(signIn, id);
   }
-  return undefined;
+  return duplicates;
 }
 
 /** Whether a profile directory holds a sign-in. Returns a boolean only; contents are never returned. */

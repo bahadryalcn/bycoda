@@ -1516,7 +1516,7 @@ const PER_ACTION_DESCRIPTIONS: Record<string, string> = {
   "inbox.jira.move":
     "Move a Jira issue to board, backlog or sprint (with sprintId), or rank it (with beforeKey or afterKey) on a board snapshot after in-app owner approval. Poll inbox.result with the same requestId.",
   "tasks.create":
-    "Create a new task on this project's task board with a unique taskId, concise title and prompt (~1500 chars: scope and acceptance criteria). Uses Settings > Models unless useSessionModel=true; reuse taskId only for the identical payload.",
+    "Create a new task on this project's task board with a unique taskId, concise title and prompt (~1500 chars: scope and acceptance criteria). Uses Settings > Accounts and defaults > Automatic models unless useSessionModel=true; reuse taskId only for the identical payload.",
   "tasks.list":
     "List tasks on this project's task board with pagination (offset, limit), returning task IDs, titles, statuses, dependencies and updatedAt versions. Read-only.",
   "tasks.get":

@@ -329,10 +329,17 @@ describe("hostProviderAccounts sign-in evidence", () => {
     config(join(root, "provider-accounts", "claude", "account-a"), "user-2");
     config(join(root, "provider-accounts", "claude", "account-b"), "user-1");
     config(join(root, "provider-accounts", "claude", "account-c"), "user-1", "org-2");
+    config(join(root, "provider-accounts", "claude", "account-d"), "user-1");
     const env = { CLAUDE_CONFIG_DIR: shared };
     const claude = (await hostProviderAccounts([root], env)).claude;
     expect(claude?.[0]).toMatchObject({ id: "default", duplicateOf: "account-b" });
-    expect(claude?.slice(1).every((account) => !account.duplicateOf)).toBe(true);
+    // Two named profiles of one sign-in are listed once too; another organization is its own.
+    expect(claude?.slice(1).map((account) => account.duplicateOf)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      "account-b",
+    ]);
     // The catalog carries only the profile ID, never the identity it was matched on.
     expect(JSON.stringify(claude)).not.toMatch(/user-1|org-1|example\.test/);
 

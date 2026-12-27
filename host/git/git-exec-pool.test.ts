@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterEach, expect, it, vi } from "vitest";
-import { GitExecPool } from "./git-exec-pool";
+import { collectGitTimings, emptyGitTimings, GitExecPool } from "./git-exec-pool";
 import { processIsAlive } from "../execution/process.test-support";
 
 const { warn } = vi.hoisted(() => ({ warn: vi.fn() }));
@@ -68,6 +68,50 @@ it("turns optional index locks off for git unless the caller sets them", async (
   expect(await locks()).toBe("0");
   expect(await locks({ ...process.env } as Record<string, string>)).toBe("0");
   expect(await locks({ GIT_OPTIONAL_LOCKS: "1" })).toBe("1");
+});
+
+// One worker creates every process, and on a busy Windows PC each creation takes long enough for
+// a turn's checkpoint to wait behind every screen refresh handed over before it.
+it("creates the processes a turn waits for before the ones already waiting", async () => {
+  pool = new GitExecPool();
+  const submit = async (lane: "default" | "background" | "turn") => {
+    const timings = emptyGitTimings();
+    await collectGitTimings(timings, () => node("0", { lane, timeout: 60_000 }));
+    return { lane, waited: timings.launchWaitMs };
+  };
+  const jobs = await Promise.all([
+    ...Array.from({ length: 6 }, () => submit("default")),
+    ...Array.from({ length: 2 }, () => submit("background")),
+    ...Array.from({ length: 4 }, () => submit("turn")),
+  ]);
+  const order = jobs.sort((a, b) => a.waited - b.waited).map((job) => job.lane);
+  // The launch in progress may be any; everything after it is the turn's.
+  expect(order.slice(0, 5).filter((lane) => lane === "turn")).toHaveLength(4);
+});
+
+it("tells the wait for a slot from the run of a command", async () => {
+  pool = new GitExecPool(1);
+  const timed = async () => {
+    const timings = emptyGitTimings();
+    await collectGitTimings(timings, () => node("setTimeout(() => {}, 200)", { timeout: 60_000 }));
+    return timings;
+  };
+  const [first, second] = await Promise.all([timed(), timed()]);
+  expect(first).toMatchObject({ commands: 1 });
+  expect(first.runMs).toBeGreaterThanOrEqual(190);
+  expect(first.queueMs).toBeLessThan(100);
+  expect(first.launchMs).toBeGreaterThan(0);
+  expect(second.queueMs).toBeGreaterThanOrEqual(190);
+});
+
+it("settles a cancelled command at once while it waits to start", async () => {
+  pool = new GitExecPool();
+  const others = Array.from({ length: 6 }, () => node("0", { lane: "default" }));
+  const controller = new AbortController();
+  const cancelled = node("0", { lane: "background", signal: controller.signal });
+  controller.abort();
+  await expect(cancelled).rejects.toMatchObject({ code: "ABORT_ERR", killed: false });
+  await Promise.all(others);
 });
 
 async function markerDirectory() {

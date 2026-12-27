@@ -1368,7 +1368,7 @@ it("refuses page scripts while the owner switch is off", async () => {
     await expect(
       agentCall(browser, "browser.evaluate", { ...params, expression: "1" }),
     ).rejects.toThrow(
-      "BROWSER_SCRIPTS_OFF: The owner turned off agent page scripts in Settings > Tools > Browser.",
+      "BROWSER_SCRIPTS_OFF: The owner turned off agent page scripts in Settings > Conversation tools > Browser.",
     );
     expect(f.page.evaluate).not.toHaveBeenCalled();
     // Without a stored switch at all the answer is the same.

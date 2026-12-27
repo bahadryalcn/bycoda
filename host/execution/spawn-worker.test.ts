@@ -253,6 +253,20 @@ it("retires an ipc child that is killed before the worker started it", async () 
   expect(child.launching).toBe(false);
 });
 
+it("settles a child killed before its turn to start came", async () => {
+  const order: string[] = [];
+  const start = (priority: "normal" | "background") =>
+    spawnOffMainThread(process.execPath, ["-e", "0"], { priority });
+  const others = Array.from({ length: 5 }, () => start("normal"));
+  const all = others.map((child) => child.processSpawned.then(() => order.push("started")));
+  const killed = start("background");
+  const closed = once(killed as never, "close").then(() => order.push("closed"));
+  killed.kill();
+  await Promise.all([...all, closed]);
+  expect(killed.pid).toBeUndefined();
+  expect(order.at(-1)).toBe("started");
+});
+
 it("reports an exit for an ipc child whose worker went away", async () => {
   const child = spawnOffMainThread(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
     stdin: "ignore",

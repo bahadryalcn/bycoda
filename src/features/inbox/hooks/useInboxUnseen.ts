@@ -17,6 +17,7 @@ import {
   loadInboxFilters,
   pruneInboxFilters,
 } from "../model/inboxFilters";
+import { inboxBackgroundRead } from "../model/inboxBackgroundRead";
 import {
   inboxHasUnseenItems,
   rememberInboxItems,
@@ -298,7 +299,11 @@ export function useInboxActivity(
         jiraEnabled: jiraBackgroundSyncEnabled(),
       };
       try {
-        const listed = await listInboxItems(projects, query, { force, maxAgeMs: POLL_MS });
+        const listed = await listInboxItems(projects, query, {
+          force,
+          maxAgeMs: POLL_MS,
+          background: inboxBackgroundRead(cwd, sessionsRef.current),
+        });
         if (cancelled) return;
         const visible = applyInboxFilters(listed.items, filters, "");
         rememberInboxNotificationProjects(listed.items);

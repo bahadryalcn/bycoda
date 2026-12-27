@@ -13,6 +13,7 @@ import {
 } from "../turnWriter";
 
 import { killChild } from "../../core/child";
+import { markAgentStartup } from "../../core/agentStartup";
 import { withSlowStartupNotice } from "../../core/providerStartupStatus";
 import { t } from "../../../../shared/i18n/core";
 import {
@@ -137,6 +138,10 @@ async function runTurn(
     ensureLive(input, path, cancelled),
   );
   if (!live || cancelled()) return;
+  await input.beforePrompt?.();
+  if (cancelled()) return;
+  // It can exit during that wait, when no turn is there to report it.
+  if (live.retired) throw new Error(lastStderr(live) ?? "Antigravity exited unexpectedly.");
   observeProviderProcess(input, live.handle);
   beginProviderOperation(input.operationContext, live.handle);
   const writer = await captureByteTurnWriter(
@@ -327,6 +332,7 @@ function onLine(live: Live, line: string): void {
   const outcome = handleStreamLine(live.state, line);
   if (outcome.initialized) {
     live.initialized = true;
+    markAgentStartup(live.sessionId, "initialized");
     live.ready.resolve();
   }
   if (outcome.userAccepted) {

@@ -335,3 +335,13 @@ describe("background sessions", () => {
     });
   });
 });
+
+it("keeps a conversation's starter through a model change without offering it as a setting", () => {
+  expect(carryCrossDelegation({ startedBy: "starter-session" }, {})).toEqual({
+    startedBy: "starter-session",
+  });
+  expect(isReservedDelegationKey("startedBy")).toBe(true);
+  expect(providerModelSettings({ startedBy: "starter-session", effort: "low" })).toEqual({
+    effort: "low",
+  });
+});

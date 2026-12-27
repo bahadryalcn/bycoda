@@ -201,6 +201,27 @@ describe("Stop", () => {
     expect(t.delegate).not.toHaveBeenCalled();
   });
 
+  it("waits until work may change the folder, and only when the message starts some", async () => {
+    const t = setup([user("m", text)]);
+    let release!: () => void;
+    const beforeWork = vi.fn(() => new Promise<void>((resolve) => (release = resolve)));
+    const started = t.crews({ id: "m", text }, { ...session, beforeWork });
+    await vi.waitFor(() => expect(beforeWork).toHaveBeenCalledOnce());
+    expect(t.delegate).not.toHaveBeenCalled();
+    release();
+    await started;
+    expect(t.delegate).toHaveBeenCalledTimes(2);
+
+    const stopped = setup([user("m", text)]);
+    const refuse = async () => Promise.reject(new Error("Turn cancelled"));
+    expect(await stopped.crews({ id: "m", text }, { ...session, beforeWork: refuse })).toBe("");
+    expect(stopped.delegate).not.toHaveBeenCalled();
+
+    beforeWork.mockClear();
+    await t.crews({ id: "m", text: "See @App.tsx" }, { ...session, beforeWork });
+    expect(beforeWork).not.toHaveBeenCalled();
+  });
+
   it("starts no further target when it comes between two", async () => {
     const t = setup([user("m", text)]);
     let current = true;

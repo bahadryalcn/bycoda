@@ -106,7 +106,7 @@ function manualRecovery(code: FailureCode) {
     return "Automatic restart unavailable. Open the desktop connected to this Host.";
   if (code === "DESKTOP_HELPER_DEAD")
     return "Automatic restart unavailable. Check the helper in Computer Use settings.";
-  if (code === "CONNECTION_LOST") return "Reconnect to the Host from Connections.";
+  if (code === "CONNECTION_LOST") return "Reconnect to the Host from Settings > Devices & sharing.";
   return "Review the Host status. No further automatic repair is available.";
 }
 

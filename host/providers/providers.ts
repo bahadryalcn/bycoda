@@ -67,6 +67,11 @@ export type HostPolicyInput =
 
 export interface HostProvider {
   send(input: SendTurnInput): Promise<void>;
+  /**
+   * `send` awaits `beforePrompt` after its process is ready, so the turn runner may call it while
+   * the turn's checkpoint still runs. For other providers the runner waits before `send`.
+   */
+  awaitsBeforePrompt?: true;
   /** Capture machine restrictions for one handoff's budget and final provider input. */
   prepareSendPolicy?(): (input: SendTurnInput) => SendTurnInput | Promise<SendTurnInput>;
   /** Async metadata preparation must precede the caller's final authority guard. */
@@ -124,6 +129,7 @@ const providers: Record<RemoteProvider, HostProvider> = {
     steer: codex.steerCodexTurn,
     steerReady: codex.codexSteerReady,
     send: codex.sendCodexTurn,
+    awaitsBeforePrompt: true,
     compact: codex.compactCodexContext,
     rewind: codex.rewindCodexLastTurn,
     cancel: codex.cancelCodexTurn,
@@ -140,6 +146,7 @@ const providers: Record<RemoteProvider, HostProvider> = {
     steerReady: claude.claudeSteerReady,
     stopItem: claude.stopClaudeBackgroundWork,
     send: claude.sendClaudeTurn,
+    awaitsBeforePrompt: true,
     compact: claude.compactClaudeContext,
     cancel: claude.cancelClaudeTurn,
     stop: claude.forgetClaudeSession,
@@ -238,10 +245,12 @@ const providers: Record<RemoteProvider, HostProvider> = {
     steer: antigravity.steerAntigravityTurn,
     steerReady: antigravity.antigravitySteerReady,
     steerSupported: antigravitySteerOffered,
-    send: (input) =>
-      leanContext(input.modelSettings)
-        ? sendGeminiChatOnly(input)
-        : antigravityAdapter.sendTurn(input),
+    send: async (input) => {
+      if (!leanContext(input.modelSettings)) return antigravityAdapter.sendTurn(input);
+      await input.beforePrompt?.();
+      await sendGeminiChatOnly(input);
+    },
+    awaitsBeforePrompt: true,
     cancel: async (id, context) => {
       if (!cancelGeminiChatOnly(id, context)) await antigravityAdapter.cancelTurn(id, context);
     },

@@ -414,6 +414,16 @@ describe("antigravity stream-json transport", () => {
     expect(next.events).toContainEqual({ type: "session.error", message: "model overloaded" });
   });
 
+  it("sends the prompt only after the turn's gate, and fails when agy dies meanwhile", async () => {
+    let writes = -1;
+    await send(turn("a", { beforePrompt: async () => void (writes = host.writes.length) }).input);
+    expect(writes).toBe(0);
+    expect(host.writes).toHaveLength(1);
+    const dies = async () => host.handlers.get(host.spawns[0]!.key)!.exit(3);
+    await expect(send(turn("b", { beforePrompt: dies }).input)).rejects.toThrow();
+    expect(host.writes).toHaveLength(1);
+  });
+
   it("fails the turn and reports session.ended when agy dies mid-turn", async () => {
     await send(turn("a").input);
     host.hang = true;

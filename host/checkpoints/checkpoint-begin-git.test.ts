@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { hostGitExec } from "../git/git-exec-pool";
+import { emptyGitTimings, hostGitExec } from "../git/git-exec-pool";
 import { getDefaultLogSink, LogSink, setDefaultLogSink } from "../diagnostics/logger";
 import { captureBeginDirtyBaseline, parseGitStatusPorcelainV1 } from "./checkpoint-begin-git";
 import { HostCheckpoints } from "./checkpoints";
@@ -611,6 +611,7 @@ describe("checkpoint begin() git discovery and dirty baseline capture", () => {
           baselineMs: 2,
           snapshotMs: 200,
           saveMs: 8,
+          git: { ...emptyGitTimings(), commands: 4, launchWaitMs: 900 },
         },
         "ok",
       );
@@ -622,6 +623,8 @@ describe("checkpoint begin() git discovery and dirty baseline capture", () => {
       expect(output).toContain("baselineMs=2");
       expect(output).toContain("snapshotMs=200");
       expect(output).toContain("saveMs=8");
+      expect(output).toContain("gitCommands=4");
+      expect(output).toContain("gitLaunchWaitMs=900");
     } finally {
       setDefaultLogSink(previous);
       sink.close();

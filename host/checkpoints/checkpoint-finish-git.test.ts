@@ -82,6 +82,9 @@ describe("host checkpoint finish Git batching", () => {
   it("overlaps Git probes with history but never publishes a snapshot after a history failure", async () => {
     const f = await createRepo();
     await f.checkpoints.begin("session", f.cwd, "turn");
+    // Finish asks Git again only for what changed since the turn began.
+    await f.git("config", "user.name", "Changed");
+    await f.git("commit", "--allow-empty", "-qm", "during the turn");
     calls.reset();
     const gate = Promise.withResolvers<void>();
     const finish = vi

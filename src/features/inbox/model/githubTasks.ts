@@ -232,6 +232,18 @@ export function inboxReadReachedLimit(rows: number, query: Pick<InboxQuery, "sta
 
 /** Repo lookups and list calls of one provider that run at once. */
 export const INBOX_PROVIDER_CONCURRENCY = 4;
+/** The background refresh reads fewer lists at once: nobody waits for it, and each starts `gh`. */
+const INBOX_BACKGROUND_CONCURRENCY = 2;
+/** A background refresh reads this share of the repositories the user is not looking at. */
+const INBOX_HIDDEN_SHARE = 1 / 4;
+
+/** A refresh for badges and notifications, with no Inbox on screen. */
+export type InboxBackgroundRead = {
+  /** Repositories to read every time; the others take turns and keep their last rows between. */
+  isActive: (project: { path: string; repo: string }) => boolean;
+  /** Settles when a `gh` process may start. */
+  ready?: () => Promise<void>;
+};
 
 /** `Promise.allSettled` over lazily started tasks, at most `limit` running at
  * once; results keep the task order. */
@@ -257,12 +269,21 @@ export async function settleWithLimit<T>(
 
 type InboxListCache = InboxListResult & {
   key: string;
+  /** Age of the oldest rows, so an opened Inbox reads again what the background left out. */
   fetchedAt: number;
+  /** Last background refresh, which may have left repositories out. */
+  polledAt?: number;
   githubSources?: Map<string, GithubInboxSource>;
 };
 
 const inboxListCaches = new Map<string, InboxListCache>();
-type GithubInboxSource = { items: InboxItem[]; error?: string; limited?: boolean };
+type GithubInboxSource = {
+  items: InboxItem[];
+  error?: string;
+  limited?: boolean;
+  /** When these rows were read. */
+  readAt?: number;
+};
 // Query-scoped source receipts let a failed repository retain its own rows without
 // reviving removed rows from a repository that refreshed successfully.
 type InboxFetchResult = InboxListResult & { githubSources?: Map<string, GithubInboxSource> };
@@ -364,7 +385,8 @@ function invalidateGithubWorkItem(repo: string, kind: GithubTaskKind, number: nu
 // the rows stay on screen until that read replaces them.
 subscribeWorkItemMutations(() => {
   githubLists.clear();
-  for (const [key, cache] of inboxListCaches) inboxListCaches.set(key, { ...cache, fetchedAt: 0 });
+  for (const [key, cache] of inboxListCaches)
+    inboxListCaches.set(key, { ...cache, fetchedAt: 0, polledAt: undefined });
 });
 
 /** Drops every cached list and detail, including the protected snapshots on disk. */
@@ -892,16 +914,23 @@ export async function listInboxItems(
     onProgress?: (result: InboxListResult) => void;
     /** Keep the settled list as a protected snapshot for the next cold open. */
     snapshot?: boolean;
+    background?: InboxBackgroundRead;
   },
 ): Promise<InboxListResult> {
-  const key = inboxListCacheKey(projects, query);
+  const cacheKey = inboxListCacheKey(projects, query);
+  const { background } = options ?? {};
+  const now = Date.now();
+  const polledAt = background && inboxListCaches.get(cacheKey)?.polledAt;
   if (
     !options?.force &&
     !options?.retryFailedOnly &&
-    inboxListIsFresh(projects, query, Date.now(), options?.maxAgeMs)
+    (inboxListIsFresh(projects, query, now, options?.maxAgeMs) ||
+      (polledAt !== undefined && now - polledAt < (options?.maxAgeMs ?? INBOX_CACHE_FRESH_MS)))
   ) {
     return peekInboxList(projects, query) ?? { items: [], errors: {} };
   }
+  // An opened Inbox never waits for the slower background refresh, which leaves rows out.
+  const key = background && !inboxListInflight.has(cacheKey) ? `background:${cacheKey}` : cacheKey;
   const pending = inboxListInflight.get(key);
   let progressStore = inboxProgressStores.get(key);
   if (!progressStore) {
@@ -942,7 +971,10 @@ export async function listInboxItems(
     .then(({ githubSources, ...publicResult }) => {
       let result = publicResult;
       if (generation === inboxCacheGeneration) {
-        const previous = inboxListCaches.get(key);
+        const previous = inboxListCaches.get(cacheKey);
+        // The Inbox was opened meanwhile and read everything: keep its newer rows.
+        if (background && previous && previous.fetchedAt > now)
+          return peekInboxList(projects, query)!;
         // GitHub retains failures per source below; a provider-wide merge would
         // also resurrect deleted/closed rows from healthy repositories.
         const failed = new Set(
@@ -953,14 +985,26 @@ export async function listInboxItems(
           projects.map((project) => project.path),
         );
         result = { ...result, items };
-        inboxListCaches.delete(key);
-        inboxListCaches.set(key, { key, ...result, githubSources, fetchedAt: Date.now() });
+        const readAt = Date.now();
+        const oldest = Math.min(
+          readAt,
+          ...[...(githubSources?.values() ?? [])].map((source) => source.readAt ?? readAt),
+        );
+        inboxListCaches.delete(cacheKey);
+        inboxListCaches.set(cacheKey, {
+          key: cacheKey,
+          ...result,
+          githubSources,
+          // Both keep rows of an earlier read, and only `oldest` tells how old they are.
+          fetchedAt: background || options?.retryFailedOnly ? oldest : readAt,
+          ...(background ? { polledAt: readAt } : {}),
+        });
         while (inboxListCaches.size > 16)
           inboxListCaches.delete(inboxListCaches.keys().next().value!);
         // Never reseal retained rows from a failed provider as a successful fresh read.
         if (fence && !Object.keys(result.errors).length) {
           const paths = projects.map((project) => project.path);
-          void saveInboxSnapshot(key, paths, result, fence);
+          void saveInboxSnapshot(cacheKey, paths, result, fence);
         }
       }
       return result;
@@ -982,6 +1026,7 @@ async function fetchInboxItems(
     force?: boolean;
     retryFailedOnly?: boolean;
     onProgress?: (result: InboxListResult) => void;
+    background?: InboxBackgroundRead;
   },
 ): Promise<InboxFetchResult> {
   const unique = uniqueInboxProjects(projects);
@@ -1018,14 +1063,41 @@ async function fetchInboxItems(
     // Preserve repository/kind order when equal-timestamp rows are merged;
     // network completion order must not reorder the collection.
     for (const { key } of jobs) sources.set(key, { items: [] });
+    const { background } = options ?? {};
+    const kept = new Set<string>();
+    if (background) {
+      const activeRepos = new Set(
+        resolved
+          .filter((project) => background.isActive(project))
+          .map((project) => project.repo.trim().toLowerCase()),
+      );
+      // A repository without an earlier good read is read now: rows that first show up in a
+      // later refresh would be announced as new.
+      const hidden = grouped
+        .filter((project) => !activeRepos.has(project.repo.toLowerCase()))
+        .map((project) => {
+          const keys = jobs.filter((job) => job.project === project).map((job) => job.key);
+          const reads = keys.map((key) => previousSources?.get(key));
+          return {
+            keys,
+            known: reads.every((read) => read && !read.error),
+            readAt: Math.min(...reads.map((read) => read?.readAt ?? 0)),
+          };
+        })
+        .filter((project) => project.known)
+        .sort((a, b) => a.readAt - b.readAt);
+      const due = options?.force ? 0 : Math.ceil(hidden.length * INBOX_HIDDEN_SHARE);
+      for (const { keys } of hidden.slice(due)) for (const key of keys) kept.add(key);
+    }
     await settleWithLimit(
       jobs.map(({ key, project, kind }) => async () => {
         const previous = previousSources?.get(key);
-        if (options?.retryFailedOnly && previous && !previous.error) {
+        if (previous && (kept.has(key) || (options?.retryFailedOnly && !previous.error))) {
           sources.set(key, previous);
           return;
         }
         try {
+          await background?.ready?.();
           const items = await listGithubWorkItems(
             project.path,
             project.repo,
@@ -1039,6 +1111,7 @@ async function fetchInboxItems(
               provider: "github" as const,
               repo: item.repo || project.repo,
             })),
+            readAt: Date.now(),
             ...(inboxReadReachedLimit(items.length, query) ? { limited: true } : {}),
           });
         } catch (error) {
@@ -1050,10 +1123,12 @@ async function fetchInboxItems(
           sources.set(key, {
             items: previous?.items ?? [],
             error: `${project.repo} (${kind}): ${message}`,
+            readAt: previous?.readAt,
             ...(previous?.limited ? { limited: true } : {}),
           });
         }
       }),
+      background ? INBOX_BACKGROUND_CONCURRENCY : INBOX_PROVIDER_CONCURRENCY,
     );
     const discoveryErrors: string[] = [];
     discovery.forEach((result, index) => {

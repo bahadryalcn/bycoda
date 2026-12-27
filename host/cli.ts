@@ -723,7 +723,7 @@ Connect another computer using an SSH forward to the loopback port.`);
     backend.desktopControlEnabled = async (sessionId) => {
       const found = await store.session(sessionId.replace(/#\d+$/, "")).catch(() => undefined);
       if (!found || found.session.modelSettings?.delegationParent) return false;
-      return (await engine.runtimeToolCapabilities?.(found.session, "owner"))?.desktop === true;
+      return (await engine.desktopToolEnabled?.(found.session)) === true;
     };
     const { resolveBykitMcpLaunch } = await import("./bykit/bykit-mcp");
     const { readBykitEnabled } = await import("./bykit/bykit-hint");

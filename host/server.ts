@@ -368,6 +368,9 @@ export async function createHostServer(
     createStewardsRuntime(dependencies, stewardsRuntime.publish),
   );
   const devicesRuntime = createDevicesRuntime(dependencies);
+  engine.desktopToolEnabled = async (session) =>
+    crewToolAllowed(crewToolProfileOf(session.modelSettings), "desktop.status") &&
+    (await dependencies.desktopControl.enabledForSession().catch(() => false));
   engine.runtimeToolCapabilities = async (session, role) => {
     const profile = crewToolProfileOf(session.modelSettings);
     const allows = (action: string) => crewToolAllowed(profile, action);
@@ -383,11 +386,7 @@ export async function createHostServer(
       }
     }
     return {
-      ...(role === "owner" && {
-        desktop:
-          allows("desktop.status") &&
-          (await dependencies.desktopControl.enabledForSession().catch(() => false)),
-      }),
+      ...(role === "owner" && { desktop: await engine.desktopToolEnabled?.(session) }),
       subagents: canSubagent && (quotaCaps ? quotaCaps.subagents : true),
       advisor: canAdvisor && (quotaCaps ? quotaCaps.advisor : true),
     };

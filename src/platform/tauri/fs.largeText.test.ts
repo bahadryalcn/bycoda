@@ -14,7 +14,7 @@ vi.mock("../../shared/i18n/core", () => ({ t: (text: string) => text }));
 const MIB = 1024 * 1024;
 const PATH = "remote://machine/project/big.txt";
 const OLD_SAVE_REFUSAL =
-  "File is too large to save (maximum 1 MB). Update bycoda Host in Machines settings to save larger files.";
+  "File is too large to save (maximum 1 MB). Update bycoda Host in Settings → Devices & sharing to save larger files.";
 
 /** A Host reachable only through messages of at most 1 MiB, like the remote transport. */
 function fakeHost({ modern = true }: { modern?: boolean } = {}) {

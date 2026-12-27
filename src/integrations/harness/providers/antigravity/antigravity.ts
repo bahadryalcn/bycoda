@@ -16,6 +16,7 @@ import {
 } from "../turnWriter";
 
 import { killChild } from "../../core/child";
+import { markAgentStartup } from "../../core/agentStartup";
 import {
   PROVIDER_STARTUP_TIMEOUT_MS,
   withSlowStartupNotice,
@@ -355,6 +356,7 @@ export async function sendAntigravityTurn(input: SendTurnInput): Promise<void> {
           // transport. A superseded step (cancel/stop/forget while queued) is a
           // quiet no-op, not an error.
           live = await ensureLive(input, true);
+          await input.beforePrompt?.();
         } catch (error) {
           if (cancelled()) {
             assertOptionalProviderProbeError(error);
@@ -901,6 +903,7 @@ async function startLive(
     } catch (error) {
       throw antigravityError(error);
     }
+    markAgentStartup(input.sessionId, "initialized");
 
     const supportsSystemPromptAppend = antigravityAppendsSystemPrompt(initResult);
     const systemPromptMeta =
