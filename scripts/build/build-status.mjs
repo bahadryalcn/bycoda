@@ -124,6 +124,7 @@ export async function buildStatus({
   hostDir = process.env.BYCODA_HOST_DIR ?? join(homedir(), ".bycoda-host"),
   stateDir = join(homedir(), ".bycoda-build"),
   timeoutMs = 1200,
+  deadlineMs = 4500,
 } = {}) {
   const started = Date.now();
   const inspection = new AbortController();
@@ -159,7 +160,7 @@ export async function buildStatus({
     const result = await Promise.race([
       work,
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error("deadline")), 4500);
+        timer = setTimeout(() => reject(new Error("deadline")), deadlineMs);
         timer.unref();
       }),
     ]);

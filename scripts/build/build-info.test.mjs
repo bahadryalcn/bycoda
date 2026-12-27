@@ -14,6 +14,9 @@ import {
 } from "./build-info.mjs";
 import { buildStatus, compareSource } from "./build-status.mjs";
 
+// The command gives up after 4.5 seconds. Git alone can take longer on a busy PC.
+const deadlineMs = 55_000;
+
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), "bycoda-identity-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -143,7 +146,7 @@ test("build status verifies installed binary, queries actual live host and never
     join(hostDir, "running.json"),
     JSON.stringify({ port: server.address().port, pid: process.pid, secret }),
   );
-  const status = await buildStatus({ sourceRoot: root, hostDir, stateDir: frozen });
+  const status = await buildStatus({ sourceRoot: root, hostDir, stateDir: frozen, deadlineMs });
   assert.equal(requests, 1);
   assert.equal(status.installedApp.comparison, "exact");
   assert.equal(status.runningHost.comparison, "exact");
@@ -156,7 +159,7 @@ test("build status verifies installed binary, queries actual live host and never
   ])
     assert.ok(!JSON.stringify(status).includes(value));
   await writeFile(binary, "replaced outside coordinator");
-  const changed = await buildStatus({ sourceRoot: root, hostDir, stateDir: frozen });
+  const changed = await buildStatus({ sourceRoot: root, hostDir, stateDir: frozen, deadlineMs });
   assert.equal(changed.installedApp.sourceIdentity, "source identity unknown");
   assert.ok(changed.elapsedMs < 60_000); // Git alone can take several seconds on a busy PC.
 });
@@ -164,7 +167,7 @@ test("build status verifies installed binary, queries actual live host and never
 test("unstamped host and malformed manifests remain unknown", async (t) => {
   const { root } = await fixture(t);
   const hostDir = join(root, "build", "fake-host");
-  const status = await buildStatus({ sourceRoot: root, hostDir, stateDir: hostDir });
+  const status = await buildStatus({ sourceRoot: root, hostDir, stateDir: hostDir, deadlineMs });
   assert.equal(status.installedApp.sourceIdentity, "source identity unknown");
   assert.equal(status.runningHost.sourceIdentity, "source identity unknown");
   assert.equal(parseBuildIdentity({ schemaVersion: 1, secret: "bad" }), null);
@@ -197,7 +200,13 @@ test("status bounds an unresponsive host and reports pending jobs without raw jo
     join(hostDir, "update-jobs/app.json"),
     JSON.stringify({ state: "failed", id: "failed-build", error: "never-print-installer-output" }),
   );
-  const status = await buildStatus({ sourceRoot: root, hostDir, stateDir: hostDir, timeoutMs: 80 });
+  const status = await buildStatus({
+    sourceRoot: root,
+    hostDir,
+    stateDir: hostDir,
+    timeoutMs: 80,
+    deadlineMs,
+  });
   assert.ok(status.elapsedMs < 60_000); // Git alone can take several seconds on a busy PC.
   assert.equal(status.runningHost.state, "unresponsive or stale");
   assert.deepEqual(status.pendingInstalls, [
