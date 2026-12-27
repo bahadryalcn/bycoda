@@ -839,7 +839,9 @@ describe("ByPilotMacosWorker extended capabilities", () => {
       return entries;
     });
 
-    const pilot = createByPilotMacos({ readDir, homeDir: "/Users/alice" });
+    // Without names from the system, so a real Mac adds no bundle IDs to this list.
+    const exec = vi.fn<ByPilotMacosExec>().mockRejectedValue(new Error("No osascript"));
+    const pilot = createByPilotMacos({ readDir, exec, homeDir: "/Users/alice" });
 
     // Full scan deduplicates Safari (from /Applications) & Notes (from /System/Applications)
     // and never recurses into Safari.app/Contents

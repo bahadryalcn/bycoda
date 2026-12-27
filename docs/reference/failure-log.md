@@ -1164,3 +1164,10 @@ Test immediate reattachment and late open replies with all slots occupied.
 - **What happened:** `transcript-attachments.spec.ts` first checked that the error was gone and only
   then looked for "Copied". On a slow runner the label had already changed back.
 - **Rule:** Start waiting for a short-lived state before the action that shows it.
+
+### New desktop tests passed on Windows and failed on the other systems
+
+- **What happened:** One test let the real macOS tell it the bundle IDs of its made-up app list.
+  Another mocked the native foreground query, which Linux answers from the window list instead.
+- **Rule:** A test of system code sets the platform and passes every system call in. For a new
+  branch per platform, add a case that forces each one.

@@ -29,16 +29,19 @@ async function setup() {
     command: async () => "unused",
   });
   const sent: unknown[] = [];
+  /** Set before a run to keep its turn going until it is stopped. */
+  const turn: { held: boolean; end?: () => void } = { held: false };
   const provider: HostProvider = {
     send: vi.fn(
       (input) =>
         new Promise<void>((resolve) => {
           sent.push(input);
-          resolve();
+          if (turn.held) turn.end = resolve;
+          else resolve();
         }),
     ),
-    cancel: vi.fn(async () => undefined),
-    stop: vi.fn(async () => undefined),
+    cancel: vi.fn(async () => turn.end?.()),
+    stop: vi.fn(async () => turn.end?.()),
     bind: vi.fn(),
     approve: vi.fn(),
     answer: vi.fn(),
@@ -92,7 +95,7 @@ async function setup() {
     enabled: true,
     ...overrides,
   });
-  return { automations, clock, input, sent, store, tasks };
+  return { automations, clock, input, sent, store, tasks, turn };
 }
 /** Three days after the fixture's clock starts. */
 const RUN_AT = new Date("2026-10-08T09:00:00").getTime();
@@ -173,6 +176,7 @@ it("keeps its time through a pause edit and never turns into a recurring schedul
 it("keeps the arming while the previous run is going, without a skipped row per tick", async () => {
   const f = await setup();
   await f.automations.save(f.input());
+  f.turn.held = true;
   const manual = await f.automations.runNow("once");
   f.clock.now = RUN_AT + 1000;
   await f.automations.tick();
@@ -180,6 +184,7 @@ it("keeps the arming while the previous run is going, without a skipped row per 
   expect((await f.automations.runs("once")).map((run) => run.id)).toEqual([manual.id]);
   expect((await f.automations.list())[0].enabled).toBe(true);
   // A Stop that lands while the run's turn changes is refused; the owner presses it again.
+  f.turn.held = false;
   await vi.waitFor(() => f.automations.stopRun("once", manual.id), { timeout: 10_000 });
   // The stopped run settles over the next ticks; then the one-time occurrence starts.
   await vi.waitFor(

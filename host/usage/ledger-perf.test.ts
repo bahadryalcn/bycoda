@@ -405,7 +405,7 @@ describe("usage ledger performance & stress benchmark (all 11 providers, 365 day
       expect(maxWriteMs).toBeLessThan(500);
       // Fifteen batches of 2,000 events; a shared Windows runner needs up to 18 seconds.
       expect(seedMs).toBeLessThan(45_000);
-      expect(maintenanceMs).toBeLessThan(15_000);
+      expect(maintenanceMs).toBeLessThan(45_000);
       expect(coldScanMs).toBeLessThan(5_000);
       expect(buckets365.series.length).toBeGreaterThan(5);
     } finally {

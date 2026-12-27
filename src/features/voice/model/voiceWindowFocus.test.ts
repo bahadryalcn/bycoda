@@ -1,8 +1,14 @@
 import { expect, it, vi } from "vitest";
-import { directWindowFocus, focusVoiceWindow } from "./voiceWindowFocus";
+import { directWindowFocus, focusVoiceWindow, readVoiceForeground } from "./voiceWindowFocus";
 import { speakVoiceTurn } from "./voiceReplyPolicy";
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async () => ({ app: "editor.exe", windowId: "b", pid: "21" }),
+}));
+const platform = vi.hoisted(() => ({ linux: false }));
+vi.mock("../../../platform/tauri/platform", () => ({
+  get IS_LINUX() {
+    return platform.linux;
+  },
 }));
 
 it.each(["Chrome'u öne getir!", "Chrome uygulamasını öne getir", "Bring Chrome to front."])(
@@ -179,6 +185,22 @@ it.each([true, false])(
     expect(run.mock.calls[2][0].input).toMatchObject({ windowId: "b" });
   },
 );
+
+it("asks the window list for the foreground window on Linux", async () => {
+  platform.linux = true;
+  try {
+    const call = vi.fn(async () => ({
+      windows: [
+        { id: "1", title: "Mail", app: "mail", pid: 3 },
+        { id: "2", title: "Plan", app: "editor", pid: 4, foreground: true },
+      ],
+    }));
+    expect(await readVoiceForeground(call)).toEqual({ app: "editor", windowId: "2", pid: "4" });
+    expect(call).toHaveBeenCalledWith("desktop.windows.list");
+  } finally {
+    platform.linux = false;
+  }
+});
 
 it("stops before input on a replaced window", async () => {
   const run = runner();

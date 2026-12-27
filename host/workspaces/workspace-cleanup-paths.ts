@@ -188,7 +188,7 @@ export async function validateWorkspaceCleanupPaths(root: string, target: string
     ],
     {
       windowsHide: true,
-      timeout: 30_000,
+      timeout: 120_000,
       env: { ...process.env, BYCODA_CLEANUP_SCAN: paths.target, BYCODA_CLEANUP_ROOT: paths.root },
     },
   );
