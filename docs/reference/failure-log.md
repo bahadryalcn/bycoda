@@ -1114,3 +1114,10 @@ Test immediate reattachment and late open replies with all slots occupied.
   then read.
 - **Rule:** Assert the order that matters ("the add does not wait for the status"), not an overlap.
   Hold the other step until the event the test is about, and send a result after its cleanup.
+
+### Two browser listings gave the same test different line numbers
+
+- **What happened:** `browser-ci.test.mjs` started several Playwright listings at once. On an empty
+  transform cache one of them reported the line of the compiled code (1075 instead of 844), so the
+  comparison of the slices failed on some runs.
+- **Rule:** Compare cases of listings that run together by file, title and project, not by line.

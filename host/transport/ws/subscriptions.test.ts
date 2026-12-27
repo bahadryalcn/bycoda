@@ -939,8 +939,12 @@ it("does not cache a canceled snapshot while its final authorization check is pe
   const next = client("next");
   subscribe(hub, next.owner);
   authorization.resolve(true);
-  await vi.waitFor(() => expect(snapshots(next.events)).toHaveLength(1));
+  // When the coalescing window has already passed, a second fresh read may follow the first.
+  // The canceled read is the one that must never arrive.
+  await vi.waitFor(() => expect(snapshots(next.events)).not.toHaveLength(0));
+  await settle();
   expect(snapshots(next.events)[0].params.data).toEqual({ read: 2 });
+  expect(snapshots(next.events).map((event) => event.params.data)).not.toContainEqual({ read: 1 });
   expect(snapshots(first.events)).toHaveLength(0);
 });
 
