@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  listedCases,
-  manifest,
-  runPlaywright,
-  selectionKey,
-  selectSuites,
-} from "./browser-test-support.mjs";
+import { listedCases, manifest, runPlaywright, selectSuites } from "./browser-test-support.mjs";
 import {
   browserCiVariants,
   browserSmokeVariants,
@@ -48,7 +42,11 @@ test("the pull-request smoke slices run every case exactly once", async () => {
       { env: { BYCODA_BROWSER_SUITE: suite.id }, capture: true },
     );
     assert.equal(result.code, 0, result.stderr);
-    return listedCases(JSON.parse(result.stdout)).map(selectionKey);
+    // No line numbers: listings that start together on an empty transform cache can report the
+    // line of the compiled code. File, title and project already name one case.
+    return listedCases(JSON.parse(result.stdout)).map(({ file, title, project }) =>
+      JSON.stringify([file, title, project]),
+    );
   };
   const [all, ...slices] = await Promise.all([
     list([]),
