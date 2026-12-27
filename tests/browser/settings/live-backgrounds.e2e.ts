@@ -95,9 +95,16 @@ for (const theme of ["dark", "light"]) {
         .screenshot({ path: testInfo.outputPath(`${effect}-${theme}-idle.png`) });
       await page.getByRole("button", { name: "Resume", exact: true }).click();
       await page.getByRole("button", { name: "Start reply", exact: true }).click();
+      // The first changed frame can hold only a few points of artwork that is still fading in.
       await expect
-        .poll(async () => (await pixels(canvas)).hash, { timeout: 5000 })
-        .not.toBe(idle.hash);
+        .poll(
+          async () => {
+            const now = await pixels(canvas);
+            return now.hash !== idle.hash && now.visible > 100;
+          },
+          { timeout: 5000 },
+        )
+        .toBe(true);
       await page.getByRole("button", { name: "Pause", exact: true }).click();
       const reply = await pixels(canvas);
       expect(reply.visible).toBeGreaterThan(100);
