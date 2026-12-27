@@ -282,6 +282,10 @@ jobs:
       group: ${{ matrix.platform == 'windows-x64' && needs.windows-route.outputs.windows_self_hosted == 'true' && needs.windows-route.outputs.windows_concurrency_group || format('desktop-package-{0}-{1}', github.run_id, matrix.platform) }}
       cancel-in-progress: false
     env:
+      # Link-time optimization is 3 to 7 minutes of a package. Every green push to main
+      # becomes a preview, so previews skip it; stable and nightly packages keep it. The
+      # Rust cache key contains this variable, and release-cache.yml warms both.
+      CARGO_PROFILE_RELEASE_LTO: ${{ inputs.channel == 'preview' && 'off' || 'thin' }}
       BYCODA_BUILD_MANIFEST: ${{ github.workspace }}/build/build-info.json
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: core.autocrlf
@@ -425,7 +429,8 @@ jobs:
           key: desktop-helper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup/agent-desktop.mjs', 'vendor/agent-desktop/**') }}
       - name: Prepare pinned desktop helper for this platform
         shell: bash
-        run: node scripts/setup/agent-desktop.mjs --prepare
+        # The helper is a separate Cargo project that keeps its own release profile.
+        run: env -u CARGO_PROFILE_RELEASE_LTO node scripts/setup/agent-desktop.mjs --prepare
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         if: runner.environment != 'self-hosted' && steps.desktop-helper.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
         with:

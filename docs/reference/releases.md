@@ -40,7 +40,9 @@ with the same packaged smoke as stable, and an automatic publication. A red CI
 publishes nothing. Preview runs are grouped per source commit, so a late run for an
 older commit cannot cancel the tip's run; it stops before packaging because its commit
 is no longer the tip. Publications run one at a time, and the monotonic feed
-below keeps an older commit from replacing a newer preview.
+below keeps an older commit from replacing a newer preview. Previews are compiled
+without link-time optimization, which saves 3 to 7 minutes per platform; stable and
+nightly packages keep it. `release-cache.yml` warms the dependencies of both settings.
 
 The user selects the channel in Settings > General > Updates ("Preview updates").
 Every signed package is built with the stable `releases/latest/download/latest.json`
