@@ -414,9 +414,23 @@ jobs:
           security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
           rm -f "$certificate_path"
           echo "macOS package and bundled Host desktop helper signed with a Developer ID identity; notarization: $notarization." >> "$GITHUB_STEP_SUMMARY"
+      # The helper is built from one pinned commit and changes only with these files. The
+      # script checks the source, the toolchain and every file hash before it reuses a build,
+      # and compiles when anything differs. Previews of main save it; other refs only read.
+      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        id: desktop-helper
+        if: runner.environment != 'self-hosted'
+        with:
+          path: ~/.bycoda-build/helpers/agent-desktop
+          key: desktop-helper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup/agent-desktop.mjs', 'vendor/agent-desktop/**') }}
       - name: Prepare pinned desktop helper for this platform
         shell: bash
         run: node scripts/setup/agent-desktop.mjs --prepare
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: runner.environment != 'self-hosted' && steps.desktop-helper.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+        with:
+          path: ~/.bycoda-build/helpers/agent-desktop
+          key: desktop-helper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup/agent-desktop.mjs', 'vendor/agent-desktop/**') }}
       - name: Configure optional Windows application and installer Authenticode
         if: matrix.platform == 'windows-x64' && inputs.channel == 'stable'
         env:
