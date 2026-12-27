@@ -32,6 +32,9 @@ missing evidence and newer CI attempts are rejected.
 
 ## Branches, preview and hotfixes
 
+Put everything a release will contain through a PR and wait for its green CI before the
+version commit, so new code meets Linux, macOS and Windows before `main` does.
+
 Development is trunk-based. When the full CI of a `main` push succeeds,
 `.github/workflows/preview.yml` starts through `workflow_run` and builds exactly
 that commit (`workflow_run.head_sha`, never the newer tip): the exact-source preview

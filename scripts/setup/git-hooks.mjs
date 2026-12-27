@@ -7,7 +7,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const args = process.argv.slice(2);
 if (args.length === 0 || (args.length === 1 && args[0] === "--plan")) {
   console.log(
-    "Opt-in plan: set repository-local core.hooksPath to scripts/setup/hooks (shared by linked worktrees): pre-commit runs staged checks and pre-push runs check:preflight for main/tag pushes while preserving any local .git/hooks/pre-push. Run with --install to apply. No files are staged, formatted or tested now.",
+    "Opt-in plan: set repository-local core.hooksPath to scripts/setup/hooks (shared by linked worktrees): pre-commit runs staged checks and pre-push runs check:preflight for tag pushes while preserving any local .git/hooks/pre-push. Run with --install to apply. No files are staged, formatted or tested now.",
   );
 } else if (args.length === 1 && args[0] === "--install") {
   let existing = "";
@@ -29,6 +29,6 @@ if (args.length === 0 || (args.length === 1 && args[0] === "--plan")) {
     windowsHide: true,
   });
   console.log(
-    "Enabled local pre-commit staged checks and main/tag pre-push preflight gate. Local .git/hooks/pre-push is preserved.",
+    "Enabled local pre-commit staged checks and the tag pre-push preflight gate. Local .git/hooks/pre-push is preserved.",
   );
 } else throw new Error("Usage: node scripts/setup/git-hooks.mjs [--plan|--install]");

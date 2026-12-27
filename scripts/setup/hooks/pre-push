@@ -1,6 +1,7 @@
 #!/bin/sh
 # Opt-in pre-push gate: preserves any local .git/hooks/pre-push guard and runs
-# cached preflight checks before pushing to main or a release tag.
+# cached preflight checks before pushing a release tag. A push to main skips them:
+# GitHub runs the same gates there, and a tag needs that run to be green.
 set -eu
 
 root="$(git rev-parse --show-toplevel)"
@@ -29,7 +30,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   [ -z "${local_ref:-}" ] && continue
   [ "${local_sha:-}" = "$zero" ] && continue
   case "${remote_ref:-}" in
-    refs/heads/main|refs/tags/*)
+    refs/tags/*)
       needs_preflight=1
       ;;
   esac
@@ -38,7 +39,7 @@ $refs
 REFS
 
 if [ "$needs_preflight" -eq 1 ]; then
-  echo "pre-push: running cached check:preflight before pushing to main or a tag..." >&2
+  echo "pre-push: running cached check:preflight before pushing a tag..." >&2
   exec node scripts/checks/shared-gate.mjs preflight -- node scripts/checks/check-preflight.mjs
 fi
 

@@ -342,6 +342,7 @@ export function evaluateResults({
   if (selected.source_sha !== sourceSha)
     errors.push("Change selection does not match this source SHA");
   const reports = new Map();
+  const failedBefore = new Set();
   for (const report of evidence) {
     try {
       validateEvidence(report);
@@ -354,6 +355,8 @@ export function evaluateResults({
     if (!expectedVariants(jobs[report.job], eventName, ref).includes(report.variant))
       errors.push(`Unexpected evidence for ${eventName}: ${key}`);
     const earlier = reports.get(key);
+    if (report.result === "failure" && Number(report.runAttempt) < Number(runAttempt))
+      failedBefore.add(key);
     if (earlier && earlier.runAttempt === report.runAttempt)
       errors.push(`Duplicate evidence: ${key}`);
     // "Re-run failed jobs" keeps the passing jobs of an earlier attempt of this
@@ -392,7 +395,11 @@ export function evaluateResults({
   }
   for (const name of Object.keys(needs ?? {}))
     if (!Object.hasOwn(jobs, name)) errors.push(`Unrecognized aggregate dependency: ${name}`);
-  return { success: errors.length === 0, errors };
+  // A pass on a second try is a pass, but the test that failed still needs a fix.
+  const recovered = [...failedBefore]
+    .filter((key) => reports.get(key)?.result === "success")
+    .sort();
+  return { success: errors.length === 0, errors, recovered };
 }
 
 function argumentsFor(args) {
@@ -439,6 +446,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       ref: process.env.GITHUB_REF,
     });
     console.log(JSON.stringify(result, null, 2));
+    for (const key of result.recovered)
+      console.log(`::warning title=Passed only on a later try::${key} failed first. Fix its test.`);
     if (!result.success) process.exitCode = 1;
   } else if (command === "host-matrix") {
     const matrix = JSON.stringify(

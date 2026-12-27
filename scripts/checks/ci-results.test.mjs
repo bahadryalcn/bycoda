@@ -395,6 +395,8 @@ test("recorded rerun receipts survive artifact merging and keep strict source/at
   );
   input.evidence.push(...receipts);
   assert.equal(evaluateResults(input).success, true);
+  assert.deepEqual(evaluateResults(input).recovered, ["check/ubuntu-latest"]);
+  assert.deepEqual(evaluateResults(passing()).recovered, []);
   assert.equal(
     evaluateResults({ ...input, evidence: [...input.evidence].reverse() }).success,
     true,

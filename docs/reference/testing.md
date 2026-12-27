@@ -58,14 +58,15 @@ deterministic grader/schema checks can run without calling a model.
    without running them). Never run full local suites repeatedly on routine handoffs.
 2. **Commit (staged-only hook).** `pnpm hooks:install` enables `pre-commit`
    (`pnpm check:staged`: formatting, lint/invariants, UI drift, locales and Rust fmt) and
-   `pre-push` (cached `pnpm check:preflight` for `main` and tag pushes, preserving any
+   `pre-push` (cached `pnpm check:preflight` for tag pushes, preserving any
    local `.git/hooks/pre-push`). Check the gate's own exit code rather than piping it
    before `&& git commit`.
    See [staged source checks](platform-operations.md#staged-source-checks).
 3. **PR / `main` integration.** Prefer feature branches and PRs over direct or batch
-   pushes to `main` so PR CI validates changes before merge. The session merging, pushing
-   to `main`, or tagging a release runs `pnpm check:preflight` (enforced by `pre-push`),
-   inspects `pnpm check:plan`, and runs affected Web, Host, owning Chromium browser
+   pushes to `main` so PR CI validates changes on all three systems before merge. CI runs
+   the preflight gates on every PR and `main` push; `pre-push` runs them only before a
+   tag. The session merging or pushing to `main`
+   inspects `pnpm check:plan` and runs affected Web, Host, owning Chromium browser
    suites (including `render-budget` for rendering/focus changes), and `cargo clippy
    --workspace --all-targets -- -D warnings` + affected `cargo test` when `.rs` files
    changed. A Host build alone does not exercise Host behavior tests. CI retains its
@@ -91,7 +92,7 @@ CI pins its compiler and Linux image (`rust-toolchain.toml`, `ubuntu-24.04`), so
 Rust stable release or runner image cannot fail `main` for unchanged code; upgrade them
 deliberately in one commit.
 
-Before pushing `main` or a release tag, run `pnpm check:preflight`. It mirrors the
+`pnpm check:preflight` runs before a release tag is pushed. It mirrors the
 cheap whole-repository CI gates (repository hygiene, formatting, lint/structure/UI
 ratchets, UI catalog, baseline guard, test-file types,
 Host contracts, Rust formatting, fast types, script fixtures, evaluation
@@ -99,8 +100,8 @@ types and graders, browser manifest and types) in about two minutes. Every gate 
 even after a failure, so one run lists everything CI would otherwise reveal one push
 at a time. `--only <job>[,<job>]` limits it to the named CI jobs, `--skip-slow` skips
 the lint baseline, and `--list` prints the commands. It does not replace the full
-vitest, browser, clippy/test or package jobs. A local, uncommitted pre-push hook may
-call it for `main` and tag pushes.
+vitest, browser, clippy/test or package jobs. On a busy PC it takes far longer, so do not
+repeat it before a push to `main`; let the PR's CI answer.
 
 Rules that keep the order honest:
 
