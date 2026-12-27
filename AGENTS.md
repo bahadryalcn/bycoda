@@ -192,7 +192,7 @@ behavior changes. After editing `.agents/skills/`, run
 
 - Keep verification fast: never run full local suites repeatedly on routine edits.
   Rely on `pnpm hooks:install` (`pre-commit` staged checks, `pre-push` `check:preflight`
-  on `main`/tags) for static gates, and run only fast types plus adjacent tests locally.
+  on tags) for static gates, and run only fast types plus adjacent tests locally.
 - Full gates are shared per checkout: `check:web` and `check:preflight` queue behind
   one lock and reuse a run on the same working tree. A reused result counts; never
   bypass it with the `:run` scripts, and wait in the queue instead of starting another.
@@ -210,14 +210,16 @@ behavior changes. After editing `.agents/skills/`, run
    commit (format, lint/invariants, UI drift, locales, Rust fmt). Never hide a gate's
    exit code behind a pipe (`cmd | tail && git commit`).
 3. **PR / `main` integration:** prefer feature branches and PRs (let PR CI pass before
-   merging) over direct or batch pushes to `main`. `pre-push` enforces cached
-   `pnpm check:preflight` on `main` and release tags; before merging or pushing `main`,
-   also run `pnpm check:plan`'s affected Web, Host and owning Chromium browser suites
+   merging) over direct or batch pushes to `main`. Everything a release will contain goes
+   through a PR first, so Linux, macOS and Windows test it before the version commit.
+   CI runs the preflight gates; `pre-push` enforces them locally only for tags. Before
+   merging or pushing `main`, run `pnpm check:plan`'s affected Web, Host and owning Chromium browser suites
    (including `render-budget` for rendering/focus changes), plus `cargo clippy
    --workspace --all-targets -- -D warnings` and affected `cargo test` when `.rs` files
    changed. When CI fails, inspect every failed job and `"N failed"` line first, fix
    flakes with `vi.waitFor` / retryable temp cleanup (no sleeps), and rerun only failed
-   jobs.
+   jobs. CI itself reruns up to two failed test jobs once; a job that passed only then
+   shows a warning on Check, and its test still needs a fix.
 
 Screenshots only when the UI visibly changes: T0 the changed surface; T1 affected
 surfaces in light and dark at the default width, plus 800 px for layout changes; T2 all

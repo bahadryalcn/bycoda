@@ -112,6 +112,13 @@ Changes, Repository hygiene, Lint baseline and Check. A download error cannot tu
 evidence into success. Branch protection/rulesets must separately require the
 intended Check after delivery; YAML alone does not configure repository policy.
 
+`ci-rerun.yml` gives failed test jobs one second try. It acts when the first attempt of
+a push or pull request run of this repository ends with one or two failed test jobs and
+no failed static gate, and only while that commit is still the tip of its branch. It
+runs default-branch code and names the failed jobs in its summary. Check then prints a
+warning for every job that passed only on the later try: fix that test. A second failure
+stays red.
+
 Merge queue candidates run CI on `merge_group.checks_requested` with every
 change gate enabled, including the full browser matrix. Check rejects any
 disabled gate on that event, even if the selector and test jobs agree to skip it.

@@ -456,6 +456,7 @@ scrolling under reader control.
   longest partition ended.
 - **Rule:** Fix a flaky test as soon as it fails once; do not rely on reruns.
   Rerun only failed jobs, never the full run.
+  `ci-rerun.yml` does this once by itself and Check names the job that needed it.
 
 ### Failures hidden behind the first failed suite
 
@@ -731,8 +732,8 @@ locator-relative clicks so the target follows the row.
   or the affected tests. It added deep imports, a literal color, test type
   errors and unformatted files, and it left 32 web tests asserting the old
   behavior. The next release stopped until all of them were fixed.
-- **Rule:** Run `pnpm check:preflight` and the tests of every changed feature
-  before committing to main, as AGENTS.md "Integration" requires. When a change
+- **Rule:** Let a PR's CI run the gates and all three systems before the change
+  reaches main, and run the tests of every changed feature. When a change
   removes or renames behavior on purpose, update its tests in the same commit,
   including the browser specs and fixtures of that screen (`pnpm check:plan`
   lists them). Updating only the unit tests left 11 browser suites red in CI.
