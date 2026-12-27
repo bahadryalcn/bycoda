@@ -387,10 +387,17 @@ it("defers reclamation when a new reference writer is queued behind the inventor
       );
     return original(sql);
   });
+  // The writer commits before the scan reaches the next table, however slow the writer thread is.
+  const readScope = store.db.readScope.bind(store.db);
+  const reading = vi.spyOn(store.db, "readScope").mockImplementation(async (work) => {
+    await queued;
+    return readScope(work);
+  });
   try {
     expect(await ownership.collect()).toEqual([]);
   } finally {
     scanning.mockRestore();
+    reading.mockRestore();
     await queued;
   }
   expect(queued).toBeDefined();
