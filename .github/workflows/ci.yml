@@ -117,18 +117,20 @@ jobs:
           CI_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: pnpm run check:baselines ${CI_BASE:+--base "$CI_BASE"}
 
-  # The slowest repository gate, on its own runner. Like repository-hygiene it has no
-  # change gate, so it runs on every event.
+  # The slowest repository gate, on its own runner: lint debt and code invariants from one
+  # oxlint pass. Like repository-hygiene it has no change gate, so it runs on every event.
+  # A pull request lints its changed files; every other event lints the repository.
   lint-baseline:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: ./.github/actions/setup-deps
         with:
           node-version: "26.13.1"
-      - run: pnpm run lint:baseline
+      - run: pnpm run lint:baseline --invariants ${{ github.event_name == 'pull_request' && '--changed HEAD^1' || '' }}
 
   host:
     needs: changes
@@ -313,8 +315,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Each shard also owns one static check: 1 package boundaries, 2 invariants,
-        # 3 application types, 4 test-file types. web-boot owns the production build.
+        # Shards also own static checks: 1 package boundaries, 3 application types,
+        # 4 test-file types. web-boot owns the production build.
         shard: [1, 2, 3, 4]
     env:
       BYCODA_CI_TEST_BALANCE: "1"
@@ -333,9 +335,6 @@ jobs:
       - name: Typecheck the portable workspace package
         if: matrix.shard == 3
         run: pnpm run typecheck:packages
-      - name: Check code invariants ratchet
-        if: matrix.shard == 2
-        run: pnpm run check:invariants
       - name: Typecheck the application
         if: matrix.shard == 3
         run: pnpm exec tsrs --noEmit

@@ -3,14 +3,32 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { detectChanges } from "./ci-changes.mjs";
+import { checkInvariants, formatRegressions } from "./check-invariants.mjs";
 
 // Required CI gate (and `pnpm check:changed` via --files): lint findings may only fall
 // per file and rule. Counts for files absent from the baseline start at zero.
 // Lint debt is every rule the `lint` block of vite.config.ts reports as a warning; rules set to "error" are the
-// code invariants, which check-invariants.mjs ratchets against its own baseline.
+// code invariants, which check-invariants.mjs ratchets against its own baseline. Both read
+// the same oxlint output, so CI passes --invariants and lints once for the two gates.
+//
+//   --invariants      also fail on code invariants, with one oxlint pass for both
+//   --changed <ref>   lint only the files changed since <ref>, or everything when the rules changed
+//   --files a.ts b.ts lint only these files
+//   --update          rewrite the baseline from the tree
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const baselinePath = new URL("./lint-baseline.json", import.meta.url);
 const LINTABLE = /\.[cm]?[jt]sx?$/;
+// Every rule reads one file at a time. Only these inputs can change the findings of a file
+// that did not change itself.
+const LINT_INPUTS =
+  /^(?:scripts\/checks\/(?:oxlint-plugin\/|(?:lint-config|check-lint-baseline|check-invariants|check-ui-drift|ci-changes)\.mjs$|(?:lint|invariants)-baseline\.json$)|vite\.config\.ts$|pnpm-(?:lock|workspace)\.yaml$|patches\/|tsconfig[^/]*\.json$|\.ox)/;
+
+/** The changed files to lint, or null when the whole repository has to be linted. */
+export function changedLintFiles({ baseSha, files }) {
+  if (!baseSha || files.some((file) => LINT_INPUTS.test(file))) return null;
+  return files.filter((file) => LINTABLE.test(file));
+}
 
 /**
  * Compare per `file|rule` counts with the baseline.
@@ -71,11 +89,15 @@ export function batchFiles(files, workers, maxChars) {
 /**
  * The react-hooks-js and bycoda rules are JS plugins, which one oxlint process runs on a
  * single JS thread whatever `--threads` says. Every rule reads one file at a time, so the
- * whole repository is split across processes.
+ * files are split across processes. `only` limits the run to those files.
  */
-export async function lintRepository() {
+export async function lintRepository(only) {
   // oxlint's own list, so ignore files and ignorePatterns select exactly what `vp lint .` does.
-  const files = (await oxlint([".", "--debug=files"])).split(/\r?\n/).filter(Boolean);
+  const listed = (await oxlint([".", "--debug=files"])).split(/\r?\n/).filter(Boolean);
+  const selected = only && new Set(only);
+  const files = selected
+    ? listed.filter((file) => selected.has(file.replaceAll("\\", "/").replace(/^\.\//, "")))
+    : listed;
   const cores = availableParallelism();
   const workers = Math.min(cores, 8);
   // Windows caps a command line at 32767 characters.
@@ -95,13 +117,6 @@ export async function lintRepository() {
   return diagnostics;
 }
 
-async function lint(files) {
-  const diagnostics = files
-    ? JSON.parse(await oxlint([...files, "--format", "json"])).diagnostics
-    : await lintRepository();
-  return diagnostics.filter((diagnostic) => diagnostic.severity !== "error");
-}
-
 async function main(argv) {
   const filesAt = argv.indexOf("--files");
   const files =
@@ -112,10 +127,23 @@ async function main(argv) {
           .map((file) => path.relative(root, path.resolve(root, file)).replaceAll("\\", "/"))
           .filter((file) => LINTABLE.test(file) && existsSync(path.join(root, file)));
   if (files && argv.includes("--update")) throw new Error("--files never writes the baseline");
+  const changedAt = argv.indexOf("--changed");
+  const base = argv[changedAt + 1];
+  if (changedAt !== -1 && (!base || base.startsWith("--")))
+    throw new Error("--changed needs a Git ref");
+  if (changedAt !== -1 && (files || argv.includes("--update")))
+    throw new Error("--changed only checks, and does not combine with --files");
+  const changed = changedAt === -1 ? null : changedLintFiles(detectChanges({ base }));
+  if (changed) console.log(`Linting ${changed.length} changed files.`);
   const counts = {};
   const owners = {};
-  if (files?.length !== 0) {
-    for (const diagnostic of await lint(files)) {
+  const scope = files ?? changed;
+  let diagnostics = [];
+  if (files?.length)
+    diagnostics = JSON.parse(await oxlint([...files, "--format", "json"])).diagnostics;
+  else if (scope?.length !== 0) diagnostics = await lintRepository(changed);
+  for (const diagnostic of diagnostics) {
+    if (diagnostic.severity !== "error") {
       const filename = diagnostic.filename.replaceAll("\\", "/");
       const key = `${filename}|${diagnostic.code}`;
       counts[key] = (counts[key] ?? 0) + 1;
@@ -141,7 +169,17 @@ async function main(argv) {
     if (result.failed) process.exitCode = 1;
     console.log(`${result.increases.length} increased file/rule counts.`);
   }
-  if (!files)
+  if (argv.includes("--invariants")) {
+    const { regressions } = checkInvariants({ root, diagnostics });
+    if (regressions.length) {
+      console.error(
+        `Code invariants: ${regressions.length} bucket(s) above baseline.` +
+          formatRegressions(regressions),
+      );
+      process.exitCode = 1;
+    } else console.log("Code invariants: no new findings.");
+  }
+  if (!scope)
     for (const [owner, count] of Object.entries(owners).sort((a, b) => b[1] - a[1]))
       console.log(`${count}\t${owner}`);
 }

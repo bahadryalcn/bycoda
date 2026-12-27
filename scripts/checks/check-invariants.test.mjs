@@ -279,6 +279,30 @@ test("privacy writer violations fail the invariant pipeline even with an empty b
   assert.ok(result.regressions.some((item) => item.rule === "privacy-writer-outside-fence"));
 });
 
+test("findings of a caller that has already linted the tree are ratcheted without a second pass", (t) => {
+  const root = fixtureRoot(t);
+  write(root, "host/demo/sample.ts", "one();\ntwo();\n");
+  writeBaseline(root, {});
+  const at = (filename, severity) => ({
+    filename,
+    severity,
+    code: "bycoda(demo)",
+    message: "finding",
+    labels: [{ span: { line: 2 } }],
+  });
+  // scripts/ is outside the invariant roots, and a warning belongs to the lint baseline.
+  const outside = [at("scripts/demo.mjs", "error"), at("host/demo/sample.ts", "warning")];
+  assert.equal(checkInvariants({ root, diagnostics: outside }).success, true);
+  const { regressions } = checkInvariants({
+    root,
+    diagnostics: [...outside, at("host/demo/sample.ts", "error")],
+  });
+  assert.deepEqual(
+    regressions.map(({ file, rule, count, items }) => [file, rule, count, items[0].text]),
+    [["host/demo/sample.ts", "bycoda/demo", 1, "two();"]],
+  );
+});
+
 const scanRule = (root, rule) => scanAll(root).filter((finding) => finding.rule === rule);
 
 test("handled-background-promise applies to the Host and packages, and a finally alone does not handle a rejection", (t) => {
