@@ -5,7 +5,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { captureBuildIdentity, sourceIdentity, parseBuildIdentity } from "../build/build-info.mjs";
-import { isSignedChannel, validateCandidate } from "./release-candidate.mjs";
+import {
+  isSignedChannel,
+  releaseBuildId,
+  releaseSourceOf,
+  validateCandidate,
+} from "./release-candidate.mjs";
 
 export const versionFiles = [
   "package.json",
@@ -63,24 +68,32 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     console.log("Frozen source bytes still match the pre-build identity");
     process.exit(0);
   }
-  const candidate = validateCandidate(JSON.parse(readFileSync(process.argv[2], "utf8")));
+  const candidate = JSON.parse(readFileSync(process.argv[2], "utf8"));
+  const source = releaseSourceOf(candidate);
   const root = process.cwd();
   const git = (...args) =>
     execFileSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true });
-  assert.equal(git("rev-parse", "HEAD").trim(), candidate.sha, "Candidate checkout changed");
+  assert.equal(git("rev-parse", "HEAD").trim(), source.sha, "Candidate checkout changed");
   assert.equal(git("status", "--porcelain").trim(), "", "Candidate source must start clean");
   const before = Object.fromEntries(
     versionFiles.map((file) => [file, readFileSync(path.join(root, file), "utf8")]),
   );
-  const overlay = versionOverlay(before, candidate);
+  // A release source has no receipt and no overlay: the commit must already carry its version.
+  if (candidate.kind === "release-source")
+    assert.equal(
+      JSON.parse(before["package.json"]).version,
+      source.version,
+      "Release source version differs from its commit",
+    );
+  const overlay = candidate.kind === "release-source" ? before : versionOverlay(before, candidate);
   for (const file of versionFiles)
     if (before[file] !== overlay[file]) writeFileSync(path.join(root, file), overlay[file]);
   const identity = await captureBuildIdentity({
     sourceRoot: root,
     frozenRoot: root,
-    buildId: `candidate-${candidate.receiptSha256.slice(0, 24)}`,
-    version: candidate.version,
-    channel: candidate.channel,
+    buildId: releaseBuildId(source),
+    version: source.version,
+    channel: source.channel,
     mode: "release-candidate",
   });
   assert(
@@ -91,12 +104,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   // at runtime when the user picks the preview channel (src-tauri/src/app_update.rs), so a
   // preview install can return to stable. Nightly never updates itself.
   const config = {
-    version: candidate.version,
-    bundle: { createUpdaterArtifacts: isSignedChannel(candidate.channel) },
-    ...(isSignedChannel(candidate.channel) ? {} : { plugins: { updater: { endpoints: [] } } }),
+    version: source.version,
+    bundle: { createUpdaterArtifacts: isSignedChannel(source.channel) },
+    ...(isSignedChannel(source.channel) ? {} : { plugins: { updater: { endpoints: [] } } }),
   };
   writeFileSync("temp/release-channel.json", JSON.stringify(config));
   console.log(
-    `Prepared ${candidate.channel} ${candidate.version}; source SHA ${candidate.sha}; metadata-only overlay recorded`,
+    `Prepared ${source.channel} ${source.version}; source SHA ${source.sha}; metadata-only overlay recorded`,
   );
 }

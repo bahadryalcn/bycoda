@@ -34,11 +34,28 @@ jobs:
       windows_runs_on: ${{ steps.route.outputs.windows_runs_on }}
       windows_self_hosted: ${{ steps.route.outputs.windows_self_hosted }}
       windows_concurrency_group: ${{ steps.route.outputs.windows_concurrency_group }}
+      warm: ${{ steps.changes.outputs.warm }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
+      # A version commit changes no dependency. Its packages restore the newest cache by
+      # prefix, and four optimized builds would only compete with its prebuild for runners.
+      - id: changes
+        name: Skip a push that changes only the product version
+        env:
+          BEFORE: ${{ github.event.before }}
+          SOURCES: .github/workflows/release*.yml .github/workflows/desktop-package.yml .github/actions/setup-deps scripts/release src-tauri/Cargo.toml vendor .cargo rust-toolchain*
+        run: |
+          set -f
+          warm=true
+          if [ -n "$BEFORE" ] && git fetch --quiet --depth=1 origin "$BEFORE" \
+            && git diff --quiet "$BEFORE" HEAD -- $SOURCES \
+            && ! git diff -U0 "$BEFORE" HEAD -- Cargo.toml Cargo.lock | grep -E '^[+-]' | grep -qvE '^(\+\+\+|---) |^[+-]version = "'; then
+            warm=false
+          fi
+          echo "warm=$warm" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/setup-deps
         with:
           node-version: "26.13.1"
@@ -50,7 +67,7 @@ jobs:
 
   warm:
     needs: windows-route
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.windows-route.outputs.warm == 'true'
     strategy:
       fail-fast: false
       matrix:

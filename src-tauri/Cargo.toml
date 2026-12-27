@@ -10,8 +10,8 @@ license.workspace = true
 
 [lib]
 name = "bycoda_lib"
-# Only the desktop executable links this library. Each extra format repeats the
-# link-time optimization of the whole program in every release build.
+# Only the desktop executable links this library. Building it as a static and a dynamic
+# library as well added about a minute to every release build.
 crate-type = ["rlib"]
 
 [build-dependencies]
