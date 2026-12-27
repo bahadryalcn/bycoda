@@ -406,7 +406,7 @@ describe("merging with the parent's activity dock", () => {
     expect(dock.running).toBe(1);
   });
 
-  it("keeps the dock in the background after the parent turn while a child still runs", () => {
+  it("keeps the dock waiting after the parent turn while a child still runs", () => {
     const parentUser: Block = { id: "u", role: "user", text: "go", startedAt: 1_000 };
     const dock = deriveActivityDock({
       blocks: [parentUser],
@@ -415,7 +415,7 @@ describe("merging with the parent's activity dock", () => {
       unseenDone: false,
       delegatedAgents: delegatedDockAgents([child("c11", { busy: true })], 1_000),
     });
-    expect(dock.state).toBe("background");
+    expect(dock.state).toBe("waiting");
     expect(dock.running).toBe(1);
   });
 

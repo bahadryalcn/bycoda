@@ -17714,5 +17714,6 @@
   "Not reported": "Niet gemeld",
   "Price known for {p0} of tokens": "Prijs bekend voor {p0} van de tokens",
   "Could not refresh. Showing the last reading.": "Vernieuwen mislukt. De laatste meting wordt getoond.",
-  "Section headers": "Sectiekoppen"
+  "Section headers": "Sectiekoppen",
+  "Waiting for subagents: {p0}": "Wachten op subagenten: {p0}"
 }

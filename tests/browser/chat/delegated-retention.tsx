@@ -16,6 +16,7 @@ import {
 import { SessionSubagentsMenu } from "../../../src/features/sessions/ui/SessionSubagentsMenu";
 import { Button } from "../../../src/shared/ui/Button";
 import { ActivityDock } from "../../../src/features/sessions/ui/ActivityDock";
+import { RunningSubagentsLine } from "../../../src/features/sessions/ui/RunningSubagentsLine";
 
 const parentId = "retention-parent";
 const noop = () => {};
@@ -168,6 +169,7 @@ export function DelegatedRetentionFixture() {
       <div data-testid="retained-cards">
         <DelegatedRunOwner.Provider value={parentId}>
           <SubagentStack blocks={cards} live={!!parent.busy} />
+          <RunningSubagentsLine />
         </DelegatedRunOwner.Provider>
       </div>
       <div data-session-composer data-composer>

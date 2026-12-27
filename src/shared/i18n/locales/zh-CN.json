@@ -17714,5 +17714,6 @@
   "Not reported": "未报告",
   "Price known for {p0} of tokens": "{p0} 的 Token 有已知价格",
   "Could not refresh. Showing the last reading.": "无法刷新。正在显示上次的读数。",
-  "Section headers": "分区标题"
+  "Section headers": "分区标题",
+  "Waiting for subagents: {p0}": "正在等待子代理：{p0}"
 }

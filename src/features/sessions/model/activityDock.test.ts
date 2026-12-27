@@ -550,12 +550,16 @@ describe("delegated child sessions in the dock", () => {
     expect(dock).toMatchObject({ running: 1, failed: 1, finished: 1 });
   });
 
-  it("stays in the background after the parent turn while a child still runs", () => {
-    const dock = derive({ busy: false, blocks: [user], delegatedAgents: [childRow()] });
-    expect(dock.state).toBe("background");
+  it("waits after the parent turn while a child still runs, from that child's start", () => {
+    const dock = derive({
+      busy: false,
+      blocks: [user],
+      delegatedAgents: [childRow({ startedAt: 9_000 })],
+    });
+    expect(dock).toMatchObject({ state: "waiting", turnEnded: true, startedAt: 9_000 });
     expect(dock.backgroundCount).toBe(1);
     expect(dock.backgroundAgents).toBe(1);
-    expect(dockStateLabel(dock)).toBe("1 background agent running");
+    expect(dockStateLabel(dock)).toBe("Waiting on 1 background agent");
   });
 
   it("goes idle once the children have finished after the parent turn", () => {

@@ -17714,5 +17714,6 @@
   "Not reported": "Nicht gemeldet",
   "Price known for {p0} of tokens": "Preis für {p0} der Tokens bekannt",
   "Could not refresh. Showing the last reading.": "Aktualisierung fehlgeschlagen. Der letzte Messwert wird angezeigt.",
-  "Section headers": "Abschnittsüberschriften"
+  "Section headers": "Abschnittsüberschriften",
+  "Waiting for subagents: {p0}": "Warten auf Subagenten: {p0}"
 }

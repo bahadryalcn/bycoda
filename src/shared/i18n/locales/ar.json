@@ -17714,5 +17714,6 @@
   "Not reported": "غير مُبلَّغ عنه",
   "Price known for {p0} of tokens": "السعر معروف لنسبة {p0} من الرموز",
   "Could not refresh. Showing the last reading.": "تعذّر التحديث. يتم عرض آخر قراءة.",
-  "Section headers": "عناوين الأقسام"
+  "Section headers": "عناوين الأقسام",
+  "Waiting for subagents: {p0}": "بانتظار الوكلاء الفرعيين: {p0}"
 }

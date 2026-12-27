@@ -17714,5 +17714,6 @@
   "Not reported": "Không được báo cáo",
   "Price known for {p0} of tokens": "Đã biết giá của {p0} token",
   "Could not refresh. Showing the last reading.": "Không thể làm mới. Đang hiển thị số liệu gần nhất.",
-  "Section headers": "Tiêu đề mục"
+  "Section headers": "Tiêu đề mục",
+  "Waiting for subagents: {p0}": "Đang chờ subagent: {p0}"
 }

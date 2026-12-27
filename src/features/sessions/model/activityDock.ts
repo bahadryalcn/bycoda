@@ -38,7 +38,7 @@ import {
 /**
  * What the turn is doing, from the reader's side of the glass:
  * - `working`: the agent itself is at it.
- * - `waiting`: the agent yielded, and subagents are still working for it.
+ * - `waiting`: the agent yielded or its turn ended, and subagents are still working for it.
  * - `background`: the agent has finished; only commands it left running (a
  *   dev server, a watcher) keep the turn open, and they may never end.
  * - `needs-input`: an approval or a question is waiting on the user.
@@ -165,7 +165,9 @@ export type DockAgent = {
 
 export type ActivityDock = {
   state: DockState;
-  /** Epoch ms the latest turn started, for the elapsed clock. */
+  /** The turn itself is over; only delegated children can still run. */
+  turnEnded: boolean;
+  /** Epoch ms the latest turn started or, once it ended, its longest-running child. */
   startedAt?: number;
   /** Background tasks the turn is held open by, as the provider reported them. */
   backgroundCount: number;
@@ -248,9 +250,13 @@ export function deriveActivityDock({
   const running = runningRows.length;
   // Delegated children run in their own sessions. Once the parent turn has
   // ended, the ones still running are what keeps the dock open.
-  const delegatedRunning = delegatedAgents.filter((agent) => agent.status === "running").length;
+  const delegatedRuns = delegatedAgents.filter((agent) => agent.status === "running");
+  const delegatedRunning = delegatedRuns.length;
   const backgroundCount = busy ? (backgroundTasks?.length ?? 0) : delegatedRunning;
-  const startedAt = turn.find((block) => block.role === "user")?.startedAt;
+  const childStarts = busy ? [] : delegatedRuns.flatMap((agent) => agent.startedAt ?? []);
+  const startedAt = childStarts.length
+    ? Math.min(...childStarts)
+    : turn.find((block) => block.role === "user")?.startedAt;
 
   // The provider reports its own tasks while the turn is open, some before their row exists, and
   // rows include work it does not report (a subagent the turn waits on in the foreground): per
@@ -290,7 +296,7 @@ export function deriveActivityDock({
             ? "waiting"
             : "working";
   } else if (delegatedRunning > 0) {
-    state = childNeedsInput ? "needs-input" : "background";
+    state = childNeedsInput ? "needs-input" : "waiting";
   } else if (unseenDone && !turn.some(isNoticeBlock)) {
     // A turn cut short or ended on an error has not "finished" anything.
     state = "done";
@@ -298,6 +304,7 @@ export function deriveActivityDock({
 
   return {
     state,
+    turnEnded: !busy,
     startedAt,
     backgroundCount,
     backgroundAgents:

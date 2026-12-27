@@ -17714,5 +17714,6 @@
   "Not reported": "Не повідомляється",
   "Price known for {p0} of tokens": "Ціна відома для {p0} токенів",
   "Could not refresh. Showing the last reading.": "Не вдалося оновити. Показано останні дані.",
-  "Section headers": "Заголовки розділів"
+  "Section headers": "Заголовки розділів",
+  "Waiting for subagents: {p0}": "Очікування субагентів: {p0}"
 }

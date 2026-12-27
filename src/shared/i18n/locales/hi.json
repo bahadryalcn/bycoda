@@ -17714,5 +17714,6 @@
   "Not reported": "रिपोर्ट नहीं किया गया",
   "Price known for {p0} of tokens": "{p0} टोकन का मूल्य ज्ञात है",
   "Could not refresh. Showing the last reading.": "रीफ़्रेश नहीं हो सका। पिछली रीडिंग दिखाई जा रही है।",
-  "Section headers": "अनुभाग शीर्षक"
+  "Section headers": "अनुभाग शीर्षक",
+  "Waiting for subagents: {p0}": "सबएजेंट की प्रतीक्षा है: {p0}"
 }

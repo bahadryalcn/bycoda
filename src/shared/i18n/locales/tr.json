@@ -17714,5 +17714,6 @@
   "Not reported": "Bildirilmiyor",
   "Price known for {p0} of tokens": "Token'ların {p0} kadarının fiyatı biliniyor",
   "Could not refresh. Showing the last reading.": "Yenilenemedi. Son okuma gösteriliyor.",
-  "Section headers": "Bölüm başlıkları"
+  "Section headers": "Bölüm başlıkları",
+  "Waiting for subagents: {p0}": "Alt ajanlar bekleniyor: {p0}"
 }

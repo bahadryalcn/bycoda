@@ -170,6 +170,15 @@ for (const theme of ["light", "dark"])
       await expect(
         page.getByRole("region", { name: "Turn activity" }).locator("[data-avatar-stack-overflow]"),
       ).toHaveText("+7");
+      // The turn is over, yet its subagents work: the dock stays as live as a working one, and the
+      // line at the end of the reply holds the only clock.
+      const waitingDock = page.locator('[data-activity-dock="waiting"]');
+      await expect(waitingDock.locator("[data-pacing-uncle]")).toBeVisible();
+      await expect(waitingDock.locator("[data-dock-label]")).toHaveText("Waiting");
+      await expect(waitingDock.locator(".activity-dock-clock")).toHaveCount(0);
+      await expect(page.locator('[data-turn-activity="waiting"]')).toContainText(
+        "Waiting for subagents: 10",
+      );
       // Ten runs start visible and stay open while they settle.
       await expect(
         page.getByTestId("retained-cards").locator('[data-subagent-lifecycle="running"]'),
@@ -297,7 +306,7 @@ for (const theme of ["light", "dark"])
       };
       let dock = await open(`figures&theme=${theme}`);
       const figure = (key: string) => dock.locator(`[data-dock-figure="${key}"]`);
-      // A waiting dock is wordless: the avatar stack and figures say what runs.
+      // A waiting dock says one word; the avatar stack and figures say what runs.
       await expect(dock).toHaveAttribute("data-activity-dock", "waiting");
       await expect(dock.locator('[data-avatar-stack-item="active"]')).toHaveCount(1);
       await expect(dock.locator("[data-avatar-stack-overflow]")).toHaveText("+15");
@@ -317,9 +326,10 @@ for (const theme of ["light", "dark"])
         }),
       ).toBe(true);
       await expect(figure("commands")).toHaveText("4");
-      await expect(dock.locator(".activity-dock-summary")).not.toContainText(
-        /waiting|background|running/i,
-      );
+      const word = dock.locator("[data-dock-label]");
+      await expect(word).toHaveText("Waiting");
+      // A narrow dock gives the word's room to the figures.
+      await expect(word).toBeVisible({ visible: width > 390 });
       await figure("commands").hover();
       await expect(page.getByRole("tooltip")).toHaveText("4 commands running");
       await page.mouse.move(0, 0);

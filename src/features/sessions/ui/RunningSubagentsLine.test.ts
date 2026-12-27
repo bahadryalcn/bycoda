@@ -81,13 +81,13 @@ const line = () => container.querySelector("[data-turn-activity]");
 it("ends a finished turn with the subagents that still run, until the last one ends", () => {
   resetSessionsStore([parent, child("a", true), child("b", true), child("c", true, "advisor")]);
   render();
-  expect(line()?.textContent).toContain("Subagents running: 2");
+  expect(line()?.textContent).toContain("Waiting for subagents: 2");
   expect(line()?.textContent).toContain("1m 30s");
   const reply = container.querySelector("[data-transcript-reply]");
   expect(reply?.lastElementChild).toBe(line());
 
   act(() => resetSessionsStore([parent, child("a", false), child("b", true)]));
-  expect(line()?.textContent).toContain("Subagents running: 1");
+  expect(line()?.textContent).toContain("Waiting for subagents: 1");
 
   act(() => resetSessionsStore([parent, child("a", false), child("b", false)]));
   expect(line()).toBeNull();
@@ -106,7 +106,7 @@ it("says so when the turn is held open by the provider's own background subagent
   resetSessionsStore([parent]);
   const running = blocks.map((block) => ({ ...block, durationMs: undefined }));
   render({ blocks: running, busy: true, backgroundTasks: ["review"], backgroundAgents: 1 });
-  expect(line()?.textContent).toContain("Subagents running: 1");
+  expect(line()?.textContent).toContain("Waiting for subagents: 1");
 
   render({ blocks: running, busy: true, backgroundTasks: ["npm run dev"], backgroundAgents: 0 });
   expect(line()).toBeNull();

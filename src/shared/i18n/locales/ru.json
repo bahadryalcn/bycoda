@@ -17714,5 +17714,6 @@
   "Not reported": "Не сообщается",
   "Price known for {p0} of tokens": "Цена известна для {p0} токенов",
   "Could not refresh. Showing the last reading.": "Не удалось обновить. Показаны последние данные.",
-  "Section headers": "Заголовки разделов"
+  "Section headers": "Заголовки разделов",
+  "Waiting for subagents: {p0}": "Ожидание субагентов: {p0}"
 }

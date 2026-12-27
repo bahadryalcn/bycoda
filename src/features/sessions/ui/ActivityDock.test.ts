@@ -368,6 +368,31 @@ describe("ActivityDock", () => {
     expect(dock()).toBeNull();
   });
 
+  it("stays live after the turn while delegated subagents still run", () => {
+    render({
+      sessionId: "delegated-wait",
+      busy: false,
+      delegatedAgents: [
+        {
+          blockId: "delegated:a",
+          sessionId: "a",
+          name: "Reviewer",
+          kind: "agent",
+          status: "running",
+          detail: "",
+          startedAt: Date.now() - 65_000,
+        },
+      ],
+    });
+    expect(dock()?.getAttribute("data-activity-dock")).toBe("waiting");
+    expect(dock()?.querySelector("[data-dock-label]")?.textContent).toBe("Waiting");
+    expect(dock()?.querySelector("[data-pacing-uncle]")).not.toBeNull();
+    expect(dock()?.querySelector(".activity-dock-clock")?.textContent).toContain("1m");
+
+    render();
+    expect(dock()).toBeNull();
+  });
+
   it("keeps Done up after work finishes until the composer is focused", () => {
     render({ busy: true, atEnd: false });
     expect(dock()?.getAttribute("data-activity-dock")).toBe("working");

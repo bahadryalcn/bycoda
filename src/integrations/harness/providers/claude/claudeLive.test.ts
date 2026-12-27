@@ -4384,6 +4384,38 @@ it("fails the turn when Claude exits while the prompt waits for the gate", async
   expect(parse().filter((message) => message.type === "user")).toHaveLength(0);
 });
 
+it("gives a delegated child the bykit hook, and a read-only child none", async () => {
+  const command = '"/opt/bycoda/bin/bykit" hook claude';
+  const accounts: (string | undefined)[] = [];
+  configureClaudeBykitHook(async (accountId) => {
+    accounts.push(accountId);
+    return command;
+  });
+  const hooksOf = async (sessionId: string, modelSettings: Record<string, string>) => {
+    const { turn } = await startTurn(sessionId, {
+      modelSettings,
+      providerAccountId: "account-work",
+      privateDelegateHistory: true,
+    });
+    const args = spawned[spawned.length - 1];
+    emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    await turn;
+    return JSON.parse(args[args.indexOf("--settings") + 1]).hooks;
+  };
+  try {
+    // The MCP scope of a child is about MCP servers. The hook is a local command.
+    expect(await hooksOf("s-child-hook", { mcpScope: "bycoda" })).toEqual({
+      PreToolUse: [{ matcher: "Bash|PowerShell|Grep", hooks: [{ type: "command", command }] }],
+    });
+    expect(accounts).toContain("account-work");
+    expect(
+      await hooksOf("s-read-only-child-hook", { mcpScope: "bycoda", nativeTools: "read-only" }),
+    ).toBeUndefined();
+  } finally {
+    configureClaudeBykitHook(undefined);
+  }
+});
+
 it("injects the launch-time bykit hook only when enabled and Claude hooks are allowed", async () => {
   let activeCommand: string | undefined = '"/opt/bycoda/bin/bykit" hook claude';
   configureClaudeBykitHook(async () => activeCommand);

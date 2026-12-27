@@ -3102,8 +3102,8 @@ async function chromeAccess(input: HarnessSessionInput) {
 
 async function bykitHookCommand(input: HarnessSessionInput): Promise<string | undefined> {
   if (!loadClaudeHooks()) return undefined;
-  if (bycodaMcpOnly(input.modelSettings) || claudeNativeLaunch(input).nativeReadOnly)
-    return undefined;
+  // A delegated child's `mcpScope` limits MCP servers. This hook is a local command, so it stays.
+  if (claudeNativeLaunch(input).nativeReadOnly) return undefined;
   return readBykitHookCommand?.(input.providerAccountId, input.cwd).catch(() => undefined);
 }
 

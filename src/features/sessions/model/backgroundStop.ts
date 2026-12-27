@@ -45,7 +45,7 @@ export function stopAllControl(dock: ActivityDock, perItem: boolean): StopAllCon
     (agent) => agent.status === "running" && agent.kind !== "advisor",
   );
   const delegatedOnly =
-    dock.state === "background" &&
+    (dock.state === "background" || (dock.state === "waiting" && dock.turnEnded)) &&
     running.length > 0 &&
     running.every((agent) => agent.sessionId !== undefined);
   return perItem || delegatedOnly

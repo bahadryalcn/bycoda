@@ -433,8 +433,10 @@ function DockBody({
     ? running.filter((figure) => figure.key !== "agents")
     : running;
   const counts = [...running, ...outcomes].map((figure) => figure.label).join(", ");
-  // The running figures already say what a waiting or background dock would spell out.
-  const wordless = (dock.state === "waiting" || dock.state === "background") && running.length > 0;
+  // The running figures already say what the dock would spell out; a waiting one keeps its single
+  // word, so it reads as live as a working one.
+  const wordless = dock.state === "background" && running.length > 0;
+  const shownLabel = dock.state === "waiting" && running.length > 0 ? t("Waiting") : label;
   const clock = (dock.state === "working" || dock.state === "waiting") && !clockInTranscript;
   const stopAllWhenWired = useStopAllControl(dock, stop.perItem);
   const stopAll = stop.onAll ? stopAllWhenWired : null;
@@ -451,7 +453,7 @@ function DockBody({
       buildDraft={() =>
         buildLoopAssistDraft({
           blocks,
-          busy: dock.state === "working" || dock.state === "waiting",
+          busy: !dock.turnEnded && (dock.state === "working" || dock.state === "waiting"),
           harness,
           model,
           labels: {
@@ -500,7 +502,7 @@ function DockBody({
           truncate
           data-dock-label=""
         >
-          {label}
+          {shownLabel}
         </Text>
       )}
       {stackAgents.length > 0 ? (

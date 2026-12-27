@@ -17714,5 +17714,6 @@
   "Not reported": "Not reported",
   "Price known for {p0} of tokens": "Price known for {p0} of tokens",
   "Could not refresh. Showing the last reading.": "Could not refresh. Showing the last reading.",
-  "Section headers": "Section headers"
+  "Section headers": "Section headers",
+  "Waiting for subagents: {p0}": "Waiting for subagents: {p0}"
 }

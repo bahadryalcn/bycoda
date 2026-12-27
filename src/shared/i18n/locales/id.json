@@ -17714,5 +17714,6 @@
   "Not reported": "Tidak dilaporkan",
   "Price known for {p0} of tokens": "Harga diketahui untuk {p0} token",
   "Could not refresh. Showing the last reading.": "Tidak dapat menyegarkan. Menampilkan pembacaan terakhir.",
-  "Section headers": "Judul bagian"
+  "Section headers": "Judul bagian",
+  "Waiting for subagents: {p0}": "Menunggu subagen: {p0}"
 }

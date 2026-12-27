@@ -589,7 +589,9 @@ it("rotates past a bounded page of non-expiring offline claims without starving 
   await store.db.exec("UPDATE attachment_ownership_files SET complete=1");
   await upload();
   await ownership.release("device-A", { ids: [ids[0]], ownerId: "draft-A" });
-  clock.now += ATTACHMENT_GRACE_MS + 10000;
+  // The upload has a real file time, which passes the frozen clock when a slow runner needs
+  // more than ten seconds for the claims above.
+  clock.now = Date.now() + ATTACHMENT_GRACE_MS + 10000;
   expect(await ownership.collect()).toEqual([]);
   expect(await ownership.collect()).toEqual([ids[0]]);
   expect(

@@ -17714,5 +17714,6 @@
   "Not reported": "Non communiqué",
   "Price known for {p0} of tokens": "Prix connu pour {p0} des tokens",
   "Could not refresh. Showing the last reading.": "Actualisation impossible. Le dernier relevé est affiché.",
-  "Section headers": "En-têtes de section"
+  "Section headers": "En-têtes de section",
+  "Waiting for subagents: {p0}": "En attente des sous-agents : {p0}"
 }

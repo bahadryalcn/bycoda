@@ -17714,5 +17714,6 @@
   "Not reported": "報告なし",
   "Price known for {p0} of tokens": "トークンの{p0}は価格が判明",
   "Could not refresh. Showing the last reading.": "更新できませんでした。前回の値を表示しています。",
-  "Section headers": "セクション見出し"
+  "Section headers": "セクション見出し",
+  "Waiting for subagents: {p0}": "サブエージェントを待機中: {p0}"
 }

@@ -362,7 +362,7 @@
   [data-dock-controls] {
     column-gap: 0.125rem;
   }
-  [data-activity-dock="working"]
+  :is([data-activity-dock="working"], [data-activity-dock="waiting"])
     .activity-dock-summary:has([data-dock-figures], [data-avatar-stack])
     > [data-dock-label],
   .activity-dock-summary:has([data-dock-figure="waiting"])

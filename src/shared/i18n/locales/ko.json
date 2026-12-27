@@ -17714,5 +17714,6 @@
   "Not reported": "보고되지 않음",
   "Price known for {p0} of tokens": "토큰의 {p0}에 대한 가격 확인됨",
   "Could not refresh. Showing the last reading.": "새로 고치지 못했습니다. 마지막 측정값을 표시합니다.",
-  "Section headers": "섹션 제목"
+  "Section headers": "섹션 제목",
+  "Waiting for subagents: {p0}": "서브에이전트 대기 중: {p0}개"
 }

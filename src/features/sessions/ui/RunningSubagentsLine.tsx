@@ -11,18 +11,21 @@ import { TurnActivityLine } from "./TurnActivityLine";
  */
 export function RunningSubagentsLine({ native = 0 }: { native?: number }) {
   const t = useT();
-  const delegated = useRunningDelegatedSubagents(useContext(DelegatedRunOwner));
+  const sessionId = useContext(DelegatedRunOwner);
+  const delegated = useRunningDelegatedSubagents(sessionId);
   const count = native + (delegated?.count ?? 0);
   if (!count) return null;
   return (
     <TurnActivityLine
-      phase="working"
-      label={t("Subagents running: {p0}", { p0: count })}
+      phase="waiting"
+      label={t("Waiting for subagents: {p0}", { p0: count })}
       afterSilence={false}
       activityKey={undefined}
       // Native runs report no start of their own; the dock shows the turn clock then.
       origin={delegated?.since}
       ownsClock={delegated?.since !== undefined}
+      // Claims the clock, so the dock does not tick the same number beside it.
+      sessionId={sessionId}
     />
   );
 }
