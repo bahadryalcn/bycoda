@@ -14,7 +14,11 @@ import { createLogger } from "../diagnostics/logger";
 import { failureFields } from "../diagnostics/failure-fields";
 import { mcpMetricName, perfMetrics, syncDbTiming } from "../diagnostics/perf-metrics";
 import { runWithRequestTrace, startRequestTrace } from "../diagnostics/request-trace";
-import { HostDomainAuthorizationError, HostDomainOutcomeError } from "../domains/context";
+import {
+  HostDomainAuthorizationError,
+  HostDomainOutcomeError,
+  HostDomainRefusalError,
+} from "../domains/context";
 import { requestingDeviceName } from "../desktop/remoteActivity";
 import { memoized } from "../desktop/requester-name";
 import { ProviderBinaryUnavailableError } from "../process";
@@ -992,6 +996,8 @@ export function createHttpRuntime(
             .end(
               JSON.stringify({
                 error: !internal && error instanceof Error ? error.message : "Host request failed",
+                // Nothing ran. The live channel sends the same code; callers wait or queue on it.
+                ...(error instanceof HostDomainRefusalError ? { code: error.code } : {}),
                 ...voiceFailure,
                 ...(deviceEffectAdmitted
                   ? { code: "HOST_DEVICE_OPERATION_UNCONFIRMED", delivery: "unknown" }

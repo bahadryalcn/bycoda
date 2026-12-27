@@ -1150,3 +1150,17 @@ Test immediate reattachment and late open replies with all slots occupied.
 - **What happened:** `presented-catalog.e2e.ts` read `scrollWidth` right after the first paint. On a
   slow runner the slider thumb was still on its way, and Chromium kept the wider scroll area.
 - **Rule:** Measure layout with reduced motion, or after the movement has ended.
+
+### The HTTP answer lost the code of a refusal
+
+- **What happened:** The terminal command queues its message when a turn starts just before the
+  send. It checks for `COMMAND_BUSY`, but only the live channel sent that code, so over HTTP the
+  command ended with "This session is already running". A nightly test hit this race once.
+- **Rule:** A caller that checks a refusal code needs a test through its real transport. Force the
+  race by starting the turn between the two reads instead of waiting for a slow runner.
+
+### WebKit missed a confirmation that shows for two seconds
+
+- **What happened:** `transcript-attachments.spec.ts` first checked that the error was gone and only
+  then looked for "Copied". On a slow runner the label had already changed back.
+- **Rule:** Start waiting for a short-lived state before the action that shows it.

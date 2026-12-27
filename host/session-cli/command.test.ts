@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { SendTurnInput } from "../../src/integrations/harness/core/types";
 import { HostEngine } from "../engine";
 import { createHostServer } from "../server";
+import { SessionQueues } from "../sessions/session-queue";
 import { HostStore } from "../store";
 import { runSessionCommand } from "./command";
 
@@ -164,6 +165,34 @@ it("queues a message behind the running turn and waits for its own reply", async
 
   const shown = await f.run(["show", id, "--messages", "1"]);
   expect(shown.out).toEqual(["[assistant]\nSecond answer.\n"]);
+});
+
+it("queues the message when a turn starts just before the send", async () => {
+  const f = await fixture();
+  f.behavior.onTurn = reply("First answer.");
+  const id = (await f.run(["start", "First", "--wait", "--json"])).out.map(
+    (line) => JSON.parse(line).sessionId as string,
+  )[0]!;
+  f.behavior.onTurn = undefined;
+
+  // The queue is read last, after the conversation showed as idle.
+  const read = SessionQueues.prototype.get;
+  const spy = vi.spyOn(SessionQueues.prototype, "get").mockImplementationOnce(async function (
+    this: SessionQueues,
+    sessionId,
+  ) {
+    const queue = await read.call(this, sessionId);
+    await f.engine.command({ type: "send", commandId: "owner-turn", sessionId: id, text: "Owner" });
+    return queue;
+  });
+  try {
+    const sent = await f.run(["send", id, "Terminal", "--json"]);
+    expect(JSON.parse(sent.out[0]!)).toEqual({ sessionId: id, delivery: "queued" });
+  } finally {
+    spy.mockRestore();
+  }
+  await vi.waitFor(() => expect(f.turns).toHaveLength(2));
+  expect(f.turns[1]!.input.text).toContain("Owner");
 });
 
 it("refuses a folder that is not a project without naming others, and revokes anyway", async () => {

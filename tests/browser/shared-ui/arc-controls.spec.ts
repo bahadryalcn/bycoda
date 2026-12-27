@@ -1035,6 +1035,8 @@ test("shared button variants fit both themes and narrow panels with reduced moti
 });
 
 test("pending quiet actions preserve hierarchy, geometry and keyboard focus", async ({ page }) => {
+  // Twelve rounds with a screenshot each; WebKit on a shared runner needs over a minute.
+  test.setTimeout(120_000);
   await page.goto("/tests/browser/shared-ui/arc-controls.html");
   const region = page.getByRole("region", { name: "Shared button API" });
   for (const width of [320, 390, 1440]) {
@@ -1090,6 +1092,8 @@ test("pending quiet actions preserve hierarchy, geometry and keyboard focus", as
 test("search clearing fits compact and wide layouts, both themes and keyboard use", async ({
   page,
 }) => {
+  // 24 rounds of typing and clearing; WebKit on a shared runner needs over a minute.
+  test.setTimeout(120_000);
   const errors: string[] = [];
   page.on("pageerror", (error) => {
     // The browser's benign ResizeObserver loop notice (WebKit reports it as an error event while

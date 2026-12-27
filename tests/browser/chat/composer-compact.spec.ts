@@ -26,14 +26,17 @@ async function capture(page: Page, name: string) {
 type Fixture = { events: { sends: number; stops: number; lastMessage: string } };
 const fixtureEvents = (page: Page) =>
   page.evaluate(() => (window as unknown as { compactFixture: Fixture }).compactFixture.events);
-const stream = (page: Page, chunks: number) =>
-  page.evaluate(
+const stream = async (page: Page, chunks: number) => {
+  // The page sets this in an effect, which can run after its load event.
+  await page.waitForFunction(() => "compactFixture" in window);
+  await page.evaluate(
     (count) =>
       (
         window as unknown as { compactFixture: { stream: (chunks: number) => void } }
       ).compactFixture.stream(count),
     chunks,
   );
+};
 const finish = (page: Page) =>
   page.evaluate(() =>
     (window as unknown as { compactFixture: { finish: () => void } }).compactFixture.finish(),

@@ -2035,7 +2035,8 @@ it("does not flag a parent reply as ownerFollowUp during concurrent waits", asyn
     message: "B",
   });
   await entered;
-  const wait = call("agents.wait", { runId: first.runId, timeoutSeconds: 1 });
+  // The wait ends with the reply below; a short limit would end it first on a slow runner.
+  const wait = call("agents.wait", { runId: first.runId, timeoutSeconds: 60 });
   release();
   expect(await reply).not.toHaveProperty("ownerFollowUp");
   host.finish(String(first.sessionId), "Done B");
