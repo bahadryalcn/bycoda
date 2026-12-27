@@ -87,6 +87,8 @@ const KEY_ALIASES: Record<string, string> = {
   prevtrack: "media_prev",
 };
 
+const STORE_FRAME = "ApplicationFrameHost.exe";
+
 class CommandError extends Error {
   constructor(
     readonly code: string,
@@ -304,7 +306,21 @@ export function createCuaDriverRunner(
           "window_inventory_unavailable",
           "The desktop helper returned no window inventory.",
         );
-      return (windows as Window[]).filter((window) => window.title.trim() !== "");
+      const listed = (windows as Window[]).filter((window) => window.title.trim() !== "");
+      // The driver names every Store app window after the shared frame process.
+      if (
+        !app ||
+        platform !== "win32" ||
+        !readWindows ||
+        !listed.some((window) => sameDesktopApp(window.app_name, STORE_FRAME, platform))
+      )
+        return listed;
+      const own = new Map((await readWindows(app, false)).map((w) => [w.window_id, w.app_name]));
+      signal.throwIfAborted();
+      return listed.map((window) => ({
+        ...window,
+        app_name: own.get(window.window_id) ?? window.app_name,
+      }));
     };
     const windowsOf = async (app: string) =>
       (await inventory(app)).filter((window) => sameDesktopApp(window.app_name, app, platform));
@@ -334,6 +350,14 @@ export function createCuaDriverRunner(
             (app) =>
               !!app.launch_path &&
               ((!!app.name && sameDesktopApp(app.name, name, platform)) ||
+                // "Microsoft.WindowsCalculator_8wekyb3d8bbwe" is known as "WindowsCalculator".
+                (/^shell:/i.test(app.launch_path) &&
+                  !!app.bundle_id &&
+                  sameDesktopApp(
+                    app.bundle_id.replace(/_[^_]*$/, "").replace(/^.*\./, ""),
+                    name,
+                    platform,
+                  )) ||
                 sameDesktopApp(exe(app.bundle_id), executable, platform) ||
                 sameDesktopApp(exe(app.launch_path), executable, platform)),
           )
@@ -346,7 +370,10 @@ export function createCuaDriverRunner(
             ? `More than one installed app matches "${name}".`
             : `No installed app is named "${name}".`,
         );
-      return { launch_path: [...paths][0] };
+      const [path] = paths;
+      // The driver finds the process of a Store app only when it activates the app by its ID.
+      const store = /^shell:appsFolder\\(.+![^!]+)$/i.exec(path)?.[1];
+      return store ? { aumid: store } : { launch_path: path };
     };
     // Keep the first listed window consistent with a snapshot made without an explicit ID.
     const visibleWindow = (window: Window) => !window.minimized && window.is_on_screen !== false;
@@ -481,7 +508,7 @@ export function createCuaDriverRunner(
       const validate = async () => {
         signal.throwIfAborted();
         await options.checkInput?.();
-        const windows = await inventory();
+        const windows = await inventory(target.app_name);
         if (
           !windows.some(
             (w) =>

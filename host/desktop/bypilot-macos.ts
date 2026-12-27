@@ -635,13 +635,30 @@ function findScreenIndexForBounds(screens, bounds) {
   return 0;
 }
 
-function matchesApp(ownerName, filter) {
+/** The caller names the app by its bundle ID when it knows it: owner names follow the language. */
+function matchesApp(ownerName, filter, pid) {
   if (!filter) return true;
   var f = String(filter).trim().toLowerCase();
   if (!f) return true;
   var stripped = f.endsWith(".app") ? f.slice(0, f.length - 4) : f;
   var o = String(ownerName || "").trim().toLowerCase();
-  return o === f || o === stripped;
+  if (o === f || o === stripped) return true;
+  var app = pid ? $.NSRunningApplication.runningApplicationWithProcessIdentifier(pid) : null;
+  var bundleId = app && !app.isNil() ? ObjC.unwrap(app.bundleIdentifier) : null;
+  return !!bundleId && String(bundleId).toLowerCase() === f;
+}
+
+/** Name in the system language and bundle ID for each installed app folder. */
+function handleAppNames(payload) {
+  var files = $.NSFileManager.defaultManager;
+  return {
+    ok: true,
+    names: payload.paths.map(function (path) {
+      var bundle = $.NSBundle.bundleWithPath(path);
+      var id = bundle && !bundle.isNil() ? ObjC.unwrap(bundle.bundleIdentifier) : null;
+      return { bundleId: id || null, name: ObjC.unwrap(files.displayNameAtPath(path)) || null };
+    }),
+  };
 }
 
 function getWindowList(onScreenOnly) {
@@ -704,7 +721,7 @@ function verifyCgWindow(windowIdStr, expectedPid, expectedApp, onScreenOnly) {
   if (expectedPid && pid !== Number(expectedPid)) {
     return { ok: false, code: "pid_mismatch", message: "Target window PID no longer matches." };
   }
-  if (expectedApp && !matchesApp(owner, expectedApp)) {
+  if (expectedApp && !matchesApp(owner, expectedApp, pid)) {
     return { ok: false, code: "app_mismatch", message: "Target window application no longer matches." };
   }
   var bounds = parseCgBounds(found.kCGWindowBounds);
@@ -838,7 +855,7 @@ function handleListWindows(payload) {
     var owner = String(entry.kCGWindowOwnerName || "").trim();
     var bounds = parseCgBounds(entry.kCGWindowBounds);
     if (!winId || !pid || !owner || !bounds || bounds.width <= 0 || bounds.height <= 0) continue;
-    if (!matchesApp(owner, appFilter)) continue;
+    if (!matchesApp(owner, appFilter, pid)) continue;
     var rawTitle = typeof entry.kCGWindowName === "string" ? entry.kCGWindowName.trim() : "";
     var title = rawTitle || (appFilter ? owner : "");
     if (!title) continue;
@@ -1543,6 +1560,7 @@ function run() {
     var result;
     if (payload.op === "listWindows") result = handleListWindows(payload);
     else if (payload.op === "listMonitors") result = handleListMonitors();
+    else if (payload.op === "appNames") result = handleAppNames(payload);
     else if (payload.op === "windowAction") result = handleWindowAction(payload);
     else if (payload.op === "readFrame") result = readFrame(payload);
     else if (payload.op === "pointerAction") result = handlePointerAction(payload);
@@ -1688,6 +1706,10 @@ const ListWindowsResponseSchema = z.object({
   windows: z.array(WindowSchema).max(200).optional(),
   code: z.string().nullable().optional(),
   message: z.string().nullable().optional(),
+});
+
+const AppNamesResponseSchema = z.object({
+  names: z.array(z.object({ bundleId: z.string().nullable(), name: z.string().nullable() })),
 });
 
 const ActionResultSchema = z.object({
@@ -2054,11 +2076,15 @@ export class ByPilotMacosWorker {
       input.limit === undefined
         ? DEFAULT_APP_LIMIT
         : assertIntRange(input.limit, "limit", 1, MAX_APP_LIMIT);
+    return filterAppsList(await this.installedApps(), input.query, limit);
+  }
+
+  /** Every installed app with all its known names. */
+  async installedApps(): Promise<ByPilotAppEntry[]> {
     if (!this.customReadDir && !this.customExec && this.platform !== "darwin") {
       throw new Error("ByPilot macOS engine is only supported on macOS.");
     }
-
-    const entries = await this.appsCache.read(async () => {
+    return this.appsCache.read(async () => {
       const roots = [
         "/Applications",
         "/System/Applications",
@@ -2104,10 +2130,8 @@ export class ByPilotMacosWorker {
           }
         }
       }
-      return [...seen.values()];
+      return this.nameApps([...seen.values()]);
     });
-
-    return filterAppsList(entries, input.query, limit);
   }
 
   async findFiles(input: {
@@ -2362,6 +2386,24 @@ export class ByPilotMacosWorker {
 
   close(): void {
     this.appsCache.clear();
+  }
+
+  /** Without these names an app is still found by its file name, so a failure costs only them. */
+  private async nameApps(apps: ByPilotAppEntry[]): Promise<ByPilotAppEntry[]> {
+    const parsed = await this.runJxa({ op: "appNames", paths: apps.map((app) => app.path) }).then(
+      (raw) => AppNamesResponseSchema.safeParse(raw).data,
+      () => undefined,
+    );
+    if (parsed?.names.length !== apps.length) return apps;
+    return apps.map((app, index) => {
+      const { bundleId, name } = parsed.names[index];
+      const alias = name?.replace(/\.app$/i, "").normalize("NFC");
+      return {
+        ...app,
+        ...(bundleId ? { bundleId } : {}),
+        ...(alias && alias !== app.name ? { aliases: [alias] } : {}),
+      };
+    });
   }
 
   private assertSupportedPlatform(): void {

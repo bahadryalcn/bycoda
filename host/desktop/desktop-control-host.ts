@@ -7,6 +7,7 @@ import {
   type PreparedDriver,
 } from "./desktop-provider-order";
 import { createCuaDriverRunner, CUA_DRIVER_UNSUPPORTED_ACTIONS } from "./cua-driver-runner";
+import { createChatGptMacRunner } from "./chatgpt-mac-runner";
 import {
   createByPilotWindows,
   filterOcrMatches,
@@ -23,6 +24,8 @@ import {
 } from "./privacy/text";
 import { maskingFailed } from "./privacy/frame";
 import { createByPilotMacos } from "./bypilot-macos";
+import { createByPilotLinux, type LinuxHelper } from "./bypilot-linux";
+import { TextRecognitionMissing } from "./linux/screen-privacy";
 import { readWindowsInventory } from "./desktop-presence";
 export type { DesktopRunner } from "./desktop-control-runner";
 import {
@@ -36,6 +39,7 @@ import {
   observedSnapshotSchema,
 } from "./desktop-snapshot-pages";
 import {
+  AGENT_DESKTOP_UNSUPPORTED_ACTIONS,
   desktopActArgs,
   isPhysicalOnlyDesktopAction,
   PHYSICAL_ONLY_DESKTOP_ACTIONS,
@@ -58,6 +62,7 @@ import {
   sameDesktopApp,
 } from "./desktop-control-permission";
 import { resolveWindowsAppPath } from "./desktop-app-paths";
+import { desktopAppIdentity, foldAppName, learnDesktopApps } from "./desktop-app-names";
 import { manageByPilotFile } from "./bypilot-files";
 import { DesktopNotDelivered } from "./desktop-not-delivered";
 import { OwnerTakeover, type OwnerTakeoverOptions } from "./owner-input";
@@ -70,6 +75,7 @@ import {
   CUA_DRIVER_RELEASE,
   DesktopControlRequestValidationSchema,
   DesktopControlResponseSchema,
+  desktopProviderOrder,
   type DesktopControlConfiguration,
   type DesktopDriver,
   type DesktopControlOperation,
@@ -90,6 +96,7 @@ type ByPilotBackend = Pick<
       | "ocrScreen"
       | "maskWindowImage"
       | "listApps"
+      | "installedApps"
       | "findFiles"
       | "searchFiles"
       | "listMonitors"
@@ -161,6 +168,12 @@ const competesWithOwner = (input: DesktopControlRequest) =>
 /** Settings, status and Stop itself are not desktop work the owner can interrupt. */
 const isDesktopWork = (op: DesktopControlRequest["op"]) =>
   !["status", "configure", "stop", "resume"].includes(op);
+/** The native engine knows an app by its identity, not by every name the owner may use. */
+const engineApp = (app: string) => desktopAppIdentity(app) ?? app;
+/** agent-desktop writes a window handle as "w-7485"; every other part of the Host, the native
+ * engine and the voice screen guide use the plain handle. Linux IDs are not handles. */
+const plainWindowId = (id: string) => id.replace(/^w-(\d+)$/, "$1");
+const APPS_REFRESH_MS = 10 * 60_000;
 type Snapshot = {
   id: string;
   app: string;
@@ -216,7 +229,9 @@ export class HostDesktopControl {
   private readonly permissions: DesktopSystemPermissions;
   private readonly cuaClient = new CuaDriverClient();
   private readonly cuaRun: DesktopRunner;
+  private readonly macChat?: ReturnType<typeof createChatGptMacRunner>;
   private readonly byPilot: ByPilotBackend;
+  private appNames?: { at: number; loaded: Promise<void> };
   private readonly verifiedBinaries = new Map<
     DesktopDriver,
     { identity: string; digest: string }
@@ -237,7 +252,10 @@ export class HostDesktopControl {
       ports.byPilot ??
       (targetPlatform === "darwin"
         ? createByPilotMacos({ platform: targetPlatform })
-        : createByPilotWindows({ platform: targetPlatform }));
+        : targetPlatform === "linux"
+          ? createByPilotLinux({ helper: this.linuxHelper })
+          : createByPilotWindows({ platform: targetPlatform }));
+    if (targetPlatform === "darwin") this.macChat = createChatGptMacRunner(ports.run ?? nativeRun);
     this.cuaRun =
       ports.cuaRun ??
       createCuaDriverRunner(
@@ -288,6 +306,7 @@ export class HostDesktopControl {
     this.takeover?.close();
     await this.tail;
     this.cuaClient.close();
+    this.macChat?.close();
     this.byPilot.close();
     await this.auditDraining;
     this.snapshots.clear();
@@ -605,6 +624,9 @@ export class HostDesktopControl {
     if (!helper || !isEarlierBundledHelper(config.binaryPath, helper.binaryPath)) return config;
     return { ...config, binaryPath: helper.binaryPath, binarySha256: helper.binarySha256 };
   }
+  private chatState() {
+    return (this.ports.chatState ?? chatGptState)().catch(() => "unavailable" as const);
+  }
   private get nativeOnly() {
     return this.platform === "darwin" || this.platform === "linux";
   }
@@ -623,7 +645,9 @@ export class HostDesktopControl {
   /** Whether the conversation gate must ask the owner before this app is used. */
   async appAllowed(app: string) {
     await this.ready;
-    return isDesktopAppAllowed(await this.configuration(), app, this.platform);
+    const configuration = await this.configuration();
+    if (configuration.enabled && !configuration.allowAllApps) await this.learnApps();
+    return isDesktopAppAllowed(configuration, app, this.platform);
   }
   /** Remembers an app after the owner's exact native approval, which the conversation gate
    * holds. Never a model tool. Live snapshots stay valid: adding an app revokes nothing. */
@@ -750,6 +774,38 @@ export class HostDesktopControl {
     if (this.cancelled()) throw ownerCancelled(true);
     if (this.closing) throw new Error("Desktop control is closing.");
   }
+  /** The pinned CLI has no --no-trace flag. Tracing is opt-in through a --trace path or a stored
+   * session manifest. A private state root and fresh namespace prevent inheriting another agent's
+   * trace-enabled session. */
+  private helperEnv(stateRoot: string) {
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(
+        ([key]) => !/^AGENT_DESKTOP_/i.test(key) && key.toUpperCase() !== "RUST_LOG",
+      ),
+    ) as NodeJS.ProcessEnv;
+    env.AGENT_DESKTOP_HOME = stateRoot;
+    env.AGENT_DESKTOP_SESSION = this.namespace;
+    return env;
+  }
+  /** ByPilot on Linux works through the same verified helper. Each caller has already passed
+   * `available`, and an effect is confirmed again by its own authority. */
+  private readonly linuxHelper: LinuxHelper = async (args, options = {}) => {
+    const configuration = await this.currentHelper(await this.configuration());
+    await this.binary(configuration);
+    const env = this.helperEnv(await this.helperStateRoot());
+    const result = await (this.ports.run ?? nativeRun)(
+      configuration.binaryPath,
+      ["--session", this.namespace, ...args],
+      {
+        signal: options.signal ?? new AbortController().signal,
+        timeoutMs: options.timeoutMs ?? 15000,
+        maxBuffer: options.maxBuffer ?? 1024 * 1024,
+        env,
+      },
+    );
+    const { ok, data, error } = envelopeSchema.parse(JSON.parse(result.stdout));
+    return { ok, data, error };
+  };
   private async invoke(
     configuration: DesktopControlConfiguration,
     args: string[],
@@ -761,16 +817,7 @@ export class HostDesktopControl {
     // instance's temporary cache, then retire it after Stop/close settles work.
     const stateRoot = await this.helperStateRoot();
     await this.available(configuration, principal);
-    // The pinned CLI has no --no-trace flag. Tracing is opt-in through a
-    // --trace path or a stored session manifest. A private state root and fresh
-    // namespace prevent inheriting another agent's trace-enabled session.
-    const env = Object.fromEntries(
-      Object.entries(process.env).filter(
-        ([key]) => !/^AGENT_DESKTOP_/i.test(key) && key.toUpperCase() !== "RUST_LOG",
-      ),
-    ) as NodeJS.ProcessEnv;
-    env.AGENT_DESKTOP_HOME = stateRoot;
-    env.AGENT_DESKTOP_SESSION = this.namespace;
+    const env = this.helperEnv(stateRoot);
     const controller = desktopCommandController();
     this.active = controller;
     this.statusChanged();
@@ -778,7 +825,9 @@ export class HostDesktopControl {
       if (args[0].startsWith("clipboard-") && !(await this.sensitiveAuthorities.getStore()?.()))
         throw new Error("Clipboard approval expired before dispatch.");
       const run =
-        configuration.driver === "cua-driver" ? this.cuaRun : (this.ports.run ?? nativeRun);
+        configuration.driver === "cua-driver"
+          ? this.cuaRun
+          : (this.macChat ?? this.ports.run ?? nativeRun);
       const result = await run(configuration.binaryPath, ["--session", this.namespace, ...args], {
         signal: controller.signal,
         useChatGpt: (configuration as ResolvedDesktop).useChatGpt,
@@ -820,6 +869,42 @@ export class HostDesktopControl {
       }
     }
   }
+  /** A read can miss its deadline while the desktop is changing, so one more try is worth it. */
+  private async read(
+    configuration: DesktopControlConfiguration,
+    args: string[],
+    principal: DesktopControlPrincipal,
+  ) {
+    const first = await this.invoke(configuration, args, principal);
+    return first.error?.code === "TIMEOUT" ? this.invoke(configuration, args, principal) : first;
+  }
+  private helperWindowId(configuration: DesktopControlConfiguration, id: string) {
+    return configuration.driver !== "cua-driver" && /^\d+$/.test(id) ? `w-${id}` : id;
+  }
+  /** The name the helper starts an app by. Linux entries share a program, such as the parts of an
+   * office suite, and the helper reads only their English names, so the entry file decides. */
+  private async launchName(app: string) {
+    if (this.platform === "darwin") return engineApp(app);
+    if (this.platform !== "linux") return app;
+    const entries = (await this.byPilot.installedApps?.().catch(() => undefined)) ?? [];
+    const wanted = foldAppName(app);
+    const named = entries.filter((entry) =>
+      [entry.name, ...(entry.aliases ?? [])].some((name) => foldAppName(name) === wanted),
+    );
+    return (named.length === 1 && named[0].path) || app;
+  }
+  /** Learns the names of the installed apps once, then again in the background. Without them an
+   * app is matched only by the name the caller used. */
+  private async learnApps() {
+    const installed = this.byPilot.installedApps;
+    if (!installed) return;
+    const age = this.appNames ? this.now() - this.appNames.at : Infinity;
+    if (age < APPS_REFRESH_MS) return this.appNames!.loaded;
+    const first = !this.appNames;
+    const loaded = installed.call(this.byPilot).then(learnDesktopApps, () => undefined);
+    this.appNames = { at: this.now(), loaded };
+    if (first) await loaded;
+  }
   /** Names a macOS grant as the cause of a failed observation only when the probe reports it
    * denied; a generic helper refusal proves nothing about permissions. */
   private async permissionDenied(
@@ -846,7 +931,8 @@ export class HostDesktopControl {
   }
   private async readOcr(configuration: DesktopControlConfiguration, input: ByPilotOcrInput) {
     if (!this.byPilot.ocrScreen) throw maskingFailed();
-    const ocr = await this.screenRead(configuration, () => this.byPilot.ocrScreen!(input));
+    const target = { ...input, ...(input.app ? { app: engineApp(input.app) } : {}) };
+    const ocr = await this.screenRead(configuration, () => this.byPilot.ocrScreen!(target));
     // A backend may have already filtered words. Never trust a raw hit as evidence
     // of a match, including a fragment of a credential visible only in fullText.
     // The backend already checked whole lines. Its words repeat them, so joining the boxes
@@ -872,7 +958,9 @@ export class HostDesktopControl {
         new Error(
           envelope.error?.code === "target-elevated"
             ? envelope.error.message
-            : `Desktop helper refused observation (${envelope.error?.code ?? "unknown"}).`,
+            : envelope.error?.code === "TIMEOUT"
+              ? "This app did not describe its window in time. Read it with OCR or a screenshot instead."
+              : `Desktop helper refused observation (${envelope.error?.code ?? "unknown"}).`,
         )
       );
     return z.record(z.string(), z.unknown()).parse(envelope.data);
@@ -881,12 +969,12 @@ export class HostDesktopControl {
     configuration: DesktopControlConfiguration,
     app: string,
     principal: DesktopControlPrincipal,
-    pid?: number,
+    pids?: readonly number[],
     targetId?: string,
   ) {
-    const envelope = await this.invoke(
+    const envelope = await this.read(
       configuration,
-      ["list-windows", `--app=${app}`, "--timeout-ms", "5000"],
+      ["list-windows", `--app=${engineApp(app)}`, "--timeout-ms", "5000"],
       principal,
     );
     if (!envelope.ok)
@@ -901,6 +989,7 @@ export class HostDesktopControl {
           title: z.string().max(4000),
           app_name: z.string().max(200),
           pid: z.number().int().positive(),
+          is_focused: z.boolean().optional(),
         }),
       )
       .max(200)
@@ -909,19 +998,21 @@ export class HostDesktopControl {
       windows.some(
         (window) =>
           !sameDesktopApp(window.app_name, app, this.platform) ||
-          (pid !== undefined && configuration.driver !== "cua-driver" && window.pid !== pid),
+          (pids && configuration.driver !== "cua-driver" && !pids.includes(window.pid)),
       )
     )
       throw new Error("Desktop inventory contained a foreign application process.");
     return windows.flatMap((window) => {
-      if (targetId === window.id) requireObservable(window.app_name, window.title);
+      const id = plainWindowId(window.id);
+      if (targetId === id) requireObservable(window.app_name, window.title);
       if (protectedWindow(window.app_name, window.title)) return [];
       return [
         {
-          id: window.id,
+          id,
           title: maskText(window.title),
           app: window.app_name,
           pid: window.pid,
+          ...(window.is_focused ? { foreground: true } : {}),
         },
       ];
     });
@@ -934,7 +1025,7 @@ export class HostDesktopControl {
     pid: number,
   ) {
     if (
-      !(await this.windows(configuration, app, principal, pid, windowId)).some(
+      !(await this.windows(configuration, app, principal, [pid], windowId)).some(
         (window) => window.id === windowId && window.pid === pid,
       )
     )
@@ -945,7 +1036,7 @@ export class HostDesktopControl {
       );
     if (
       configuration.driver !== "cua-driver" &&
-      (await this.appProcess(configuration, app, principal)) !== pid
+      !(await this.appPids(configuration, app, principal)).includes(pid)
     )
       throw new VoiceToolError(
         "WINDOW_GONE",
@@ -961,8 +1052,19 @@ export class HostDesktopControl {
   ) {
     if (!isDesktopAppAllowed(configuration, app, this.platform))
       throw this.appNotApproved(configuration);
-    if (windowId && configuration.driver === "cua-driver") {
-      const windows = await this.windows(configuration, app, principal, undefined, windowId);
+    const pids =
+      windowId && configuration.driver === "cua-driver"
+        ? undefined
+        : await this.appPids(configuration, app, principal);
+    if (pids?.length === 1) return pids[0];
+    if (pids && !pids.length)
+      throw new VoiceToolError(
+        "APP_NOT_RUNNING",
+        "This app is not running. Launch it first, then observe its window.",
+        true,
+      );
+    if (windowId) {
+      const windows = await this.windows(configuration, app, principal, pids, windowId);
       const matches = windows.filter((window) => window.id === windowId);
       if (matches.length !== 1)
         throw new VoiceToolError(
@@ -972,17 +1074,34 @@ export class HostDesktopControl {
         );
       return matches[0].pid;
     }
-    const data = await this.requireData(
-      configuration,
-      await this.invoke(configuration, ["list-apps", "--app", app], principal),
+    throw new Error(
+      "This app is ambiguous: several copies are running. List its windows and pass the exact windowId.",
     );
-    const apps = z
+  }
+  private async appPids(
+    configuration: DesktopControlConfiguration,
+    app: string,
+    principal: DesktopControlPrincipal,
+  ) {
+    const envelope = await this.read(
+      configuration,
+      ["list-apps", "--app", engineApp(app), "--timeout-ms", "4000"],
+      principal,
+    );
+    // The app inventory can stay unstable while apps start; the window list still answers.
+    if (envelope.error?.code === "TIMEOUT" && this.supportsByPilot) {
+      const windows = await this.byPilot.listWindows();
+      const pids = windows
+        .filter((window) => sameDesktopApp(window.app, app, this.platform))
+        .map((window) => window.pid);
+      if (pids.length) return [...new Set(pids)];
+    }
+    const data = await this.requireData(configuration, envelope);
+    return z
       .array(z.object({ name: z.string(), pid: z.number().int().positive() }))
       .parse(data.apps)
-      .filter((item) => sameDesktopApp(item.name, app, this.platform));
-    if (apps.length !== 1)
-      throw new Error("The allowed app is missing or ambiguous; choose a single running app.");
-    return apps[0].pid;
+      .filter((item) => sameDesktopApp(item.name, app, this.platform))
+      .map((item) => item.pid);
   }
   /** Identify an existing window before launching. The Cua Driver inventory is window-based. */
   private async runningWindowsApp(
@@ -991,7 +1110,11 @@ export class HostDesktopControl {
     principal: DesktopControlPrincipal,
   ) {
     if (configuration.driver === "cua-driver") {
-      const result = await this.invoke(configuration, ["list-windows", `--app=${app}`], principal);
+      const result = await this.invoke(
+        configuration,
+        ["list-windows", `--app=${engineApp(app)}`],
+        principal,
+      );
       if (!result.ok) throw new Error("Desktop window inventory is unavailable.");
       return z
         .array(z.object({ app_name: z.string() }))
@@ -999,14 +1122,7 @@ export class HostDesktopControl {
         .some((window) => sameDesktopApp(window.app_name, app, this.platform));
     }
     // A failed inventory throws: the caller refuses instead of launching a second copy.
-    const data = await this.requireData(
-      configuration,
-      await this.invoke(configuration, ["list-apps", "--app", app], principal),
-    );
-    return z
-      .array(z.object({ name: z.string() }))
-      .parse(data.apps)
-      .some((item) => sameDesktopApp(item.name, app, this.platform));
+    return (await this.appPids(configuration, app, principal)).length > 0;
   }
   /** Journal one non-ref operation before any effect. Sensitive results remain
    * volatile: a retry returns only the durable receipt, never clipboard bytes. */
@@ -1073,9 +1189,12 @@ export class HostDesktopControl {
           .run(receiptId, JSON.stringify(receipt)),
       "critical",
     );
+    // The owner expects an opened app in front of them, and some apps present a window only then.
+    const forward = this.nativeOnly && configuration.allowPhysicalInput;
+    const launch = ["launch", "--timeout", "10000", ...(forward ? ["--activate"] : []), "--"];
     let args =
       input.op === "launch"
-        ? ["launch", "--timeout", "10000", "--", input.app]
+        ? [...launch, await this.launchName(input.app)]
         : input.action === "get"
           ? ["clipboard-get", "--format", "text"]
           : input.action === "set"
@@ -1113,8 +1232,11 @@ export class HostDesktopControl {
             data: { disposition: { delivery: "not_delivered", retry: "safe" } },
           };
         } else {
-          const path = await resolveWindowsAppPath(input.app, this.ports.run ?? nativeRun);
-          if (path) args = ["launch", "--timeout", "10000", "--", path];
+          const path = await resolveWindowsAppPath(
+            engineApp(input.app),
+            this.ports.run ?? nativeRun,
+          );
+          if (path) args = [...launch, path];
         }
       }
       envelope ??= await this.invoke(configuration, args, principal, true);
@@ -1125,12 +1247,21 @@ export class HostDesktopControl {
           retry: z.enum(["unknown", "safe", "unsafe"]),
         })
         .safeParse(report && !Array.isArray(report) ? report.disposition : undefined);
+      // The helper answers a launch with the process it saw running, not with a disposition.
+      const launched =
+        input.op === "launch" && envelope.ok && !disposition.success
+          ? launchedAppSchema.safeParse(envelope.data).data
+          : undefined;
       operation = {
         requestId: input.requestId,
         state: "settled",
         ok: envelope.ok,
-        delivery: disposition.success ? disposition.data.delivery : "unknown",
-        retry: disposition.success ? disposition.data.retry : "unknown",
+        delivery: disposition.success
+          ? disposition.data.delivery
+          : launched
+            ? "delivered_verified"
+            : "unknown",
+        retry: disposition.success ? disposition.data.retry : launched ? "unsafe" : "unknown",
         ...(windowReused ? { outcome: "window_reused" as const } : {}),
         ...(envelope.error
           ? {
@@ -1178,6 +1309,19 @@ export class HostDesktopControl {
           clipboard: "text" in data ? { found: true, text: maskText(data.text) } : { found: false },
         };
       }
+      const window = launched?.window;
+      if (window && !protectedWindow(window.app_name, window.title))
+        return {
+          operation,
+          windows: [
+            {
+              id: plainWindowId(window.id),
+              title: maskText(window.title),
+              app: window.app_name,
+              pid: window.pid,
+            },
+          ],
+        };
       return { operation };
     } catch {
       return { operation };
@@ -1198,7 +1342,7 @@ export class HostDesktopControl {
       throw new Error("Reading the whole screen needs the owner's exact approval.");
   }
   private get supportsByPilot() {
-    return this.platform === "win32" || this.platform === "darwin";
+    return this.platform === "win32" || this.nativeOnly;
   }
   /** Journal one ByPilot window, coordinate pointer, safe open, or system effect with full gates & audit. */
   private async journalByPilotCommand(
@@ -1210,7 +1354,7 @@ export class HostDesktopControl {
     principal: DesktopControlPrincipal,
   ): Promise<DesktopControlResponse> {
     if (!this.supportsByPilot)
-      throw new Error("ByPilot direct desktop controls require Windows or macOS.");
+      throw new Error("ByPilot direct desktop controls require Windows, macOS or Linux.");
     if (input.op === "system" && (!input.requestId || input.action === "status"))
       throw new Error("Mutating desktop.system actions require requestId.");
     const requestId = input.requestId!;
@@ -1354,7 +1498,7 @@ export class HostDesktopControl {
             ? await this.byPilot.windowAction(
                 {
                   windowId: input.windowId,
-                  app: input.app,
+                  app: engineApp(input.app),
                   action: input.action,
                   position: input.position,
                   monitor: input.monitor,
@@ -1369,7 +1513,7 @@ export class HostDesktopControl {
               ? await this.byPilot.pointerAction(
                   {
                     target: input.target,
-                    app: input.app,
+                    app: input.app && engineApp(input.app),
                     windowId: input.windowId,
                     monitor: input.monitor,
                     action: input.action,
@@ -1520,21 +1664,39 @@ export class HostDesktopControl {
     principal: DesktopControlPrincipal,
   ) {
     const pid = await this.appProcess(configuration, input.app, principal, input.windowId);
-    const args = [
-      "snapshot",
-      "--app",
-      input.app,
-      "-i",
-      "--compact",
-      "--timeout-ms",
-      "10000",
-      ...(input.windowId ? [`--window-id=${input.windowId}`] : []),
-    ];
-    const data = await this.requireData(
-      configuration,
-      await this.invoke(configuration, args, principal),
-    );
-    const observed = observedSnapshotSchema.parse(data);
+    const snapshot = (timeoutMs: number, extra: string[] = [], windowId = input.windowId) =>
+      this.invoke(
+        configuration,
+        [
+          "snapshot",
+          "--app",
+          engineApp(input.app),
+          "-i",
+          "--compact",
+          "--timeout-ms",
+          String(timeoutMs),
+          ...extra,
+          ...(windowId ? [`--window-id=${this.helperWindowId(configuration, windowId)}`] : []),
+        ],
+        principal,
+      );
+    let windowId = input.windowId;
+    let envelope = await snapshot(8000);
+    if (envelope.error?.code === "AMBIGUOUS_TARGET" && !windowId) {
+      // Several windows are open: the one the owner is using is the one they mean.
+      windowId = (await this.windows(configuration, input.app, principal, [pid])).find(
+        (window) => window.foreground,
+      )?.id;
+      if (!windowId)
+        throw new Error("This app has several windows. List them and pass the exact windowId.");
+      envelope = await snapshot(8000, [], windowId);
+    }
+    // A window with hundreds of rows can outlast any deadline; its upper levels still answer.
+    const shallow = envelope.error?.code === "TIMEOUT";
+    if (shallow) envelope = await snapshot(6000, ["--max-depth", "3"], windowId);
+    const observed = observedSnapshotSchema.parse(await this.requireData(configuration, envelope));
+    observed.window.id = plainWindowId(observed.window.id);
+    if (shallow) observed.complete = false;
     requireObservable(observed.app, observed.window.title);
     const root = observed.tree as { role?: string; name?: string; title?: string } | null;
     const rootTitle = /^(?:ax)?window(?:control)?$/i.test(root?.role ?? "")
@@ -1581,6 +1743,8 @@ export class HostDesktopControl {
     )
       requireObservable(input.app);
     const saved = await this.currentHelper(await this.configuration());
+    if (saved.enabled && ("app" in input || input.op === "waitFor" || input.op === "windows.list"))
+      await this.learnApps();
     let configuration: ResolvedDesktop = saved;
     const inspect = input.op === "status" && principal.kind === "owner";
     const pinned = "snapshotId" in input ? this.snapshots.get(input.snapshotId) : undefined;
@@ -1619,6 +1783,19 @@ export class HostDesktopControl {
       );
       configuration = { ...result.configuration, useChatGpt: result.selected === "chatgpt" };
       if (inspect) providers = result.providers;
+    } else if (
+      this.platform === "darwin" &&
+      saved.enabled &&
+      saved.allowPhysicalInput &&
+      (input.op === "snapshot" || input.op === "find")
+    ) {
+      const order = desktopProviderOrder(saved);
+      configuration = {
+        ...saved,
+        useChatGpt:
+          order.indexOf("chatgpt") < order.indexOf("agent-desktop") &&
+          (await this.chatState()) === "running",
+      };
     }
     switch (input.op) {
       case "status": {
@@ -1634,7 +1811,11 @@ export class HostDesktopControl {
         } catch (error) {
           message = error instanceof Error ? error.message : "Desktop helper is unavailable.";
         }
-        if (inspect && this.nativeOnly) providers = { "agent-desktop": verified };
+        if (inspect && this.nativeOnly)
+          providers = {
+            ...(this.platform === "darwin" ? { chatgpt: await this.chatState() } : {}),
+            "agent-desktop": verified,
+          };
         const cua = configuration.driver === "cua-driver";
         // cua-driver uses UI Automation and needs no OS grant on Windows.
         const permissions = cua
@@ -1671,7 +1852,9 @@ export class HostDesktopControl {
               byPilot: this.supportsByPilot,
               ...(providers ? { providers } : {}),
               physicalOnlyActions: PHYSICAL_ONLY_DESKTOP_ACTIONS,
-              unsupportedActions: cua ? CUA_DRIVER_UNSUPPORTED_ACTIONS : [],
+              unsupportedActions: cua
+                ? CUA_DRIVER_UNSUPPORTED_ACTIONS
+                : AGENT_DESKTOP_UNSUPPORTED_ACTIONS,
             },
             permissions,
             ...(this.currentAction ? { currentAction: { ...this.currentAction } } : {}),
@@ -1771,7 +1954,7 @@ export class HostDesktopControl {
         if (!input.app) {
           if (!this.supportsByPilot)
             throw new Error(
-              "Listing all open windows without an app name requires Windows or macOS.",
+              "Listing all open windows without an app name requires Windows, macOS or Linux.",
             );
           await this.available(configuration, principal);
           const all = await this.byPilot.listWindows();
@@ -1790,11 +1973,12 @@ export class HostDesktopControl {
             throw this.appNotApproved(configuration);
           return { windows: await this.windows(configuration, input.app, principal) };
         }
-        const pid = await this.appProcess(configuration, input.app, principal);
-        const windows = await this.windows(configuration, input.app, principal, pid);
-        if ((await this.appProcess(configuration, input.app, principal)) !== pid)
-          throw new Error("The desktop application process changed during inventory.");
-        return { windows };
+        if (!isDesktopAppAllowed(configuration, input.app, this.platform))
+          throw this.appNotApproved(configuration);
+        const pids = await this.appPids(configuration, input.app, principal);
+        return {
+          windows: pids.length ? await this.windows(configuration, input.app, principal, pids) : [],
+        };
       }
       case "launch":
       case "clipboard":
@@ -1806,7 +1990,7 @@ export class HostDesktopControl {
         return this.journalByPilotCommand(input, configuration, principal);
       case "ocr": {
         if (!this.supportsByPilot || !this.byPilot.ocrScreen)
-          throw new Error("ByPilot OCR requires Windows or macOS.");
+          throw new Error("ByPilot OCR requires Windows, macOS or Linux.");
         await this.available(configuration, principal);
         const scope = input.scope ?? "screen";
         if (scope === "window") {
@@ -1830,14 +2014,20 @@ export class HostDesktopControl {
       }
       case "apps.list": {
         if (!this.supportsByPilot || !this.byPilot.listApps)
-          throw new Error("Installed app discovery requires Windows or macOS.");
+          throw new Error("Installed app discovery requires Windows, macOS or Linux.");
         await this.available(configuration, principal);
         const apps = await this.byPilot.listApps({ query: input.query, limit: input.limit });
-        return { apps };
+        return {
+          apps: apps.map(({ name, executable, path }) => ({
+            name,
+            ...(executable ? { executable } : {}),
+            ...(path ? { path } : {}),
+          })),
+        };
       }
       case "files.find": {
         if (!this.supportsByPilot || (!this.byPilot.searchFiles && !this.byPilot.findFiles))
-          throw new Error("Local file search requires Windows or macOS.");
+          throw new Error("Local file search requires Windows, macOS or Linux.");
         await this.available(configuration, principal);
         const request = { query: input.query, folder: input.folder, limit: input.limit };
         const response = this.byPilot.searchFiles
@@ -1848,7 +2038,7 @@ export class HostDesktopControl {
       }
       case "monitors.list": {
         if (!this.supportsByPilot || (!this.byPilot.monitorInventory && !this.byPilot.listMonitors))
-          throw new Error("Monitor inventory requires Windows or macOS.");
+          throw new Error("Monitor inventory requires Windows, macOS or Linux.");
         await this.available(configuration, principal);
         const response = this.byPilot.monitorInventory
           ? await this.byPilot.monitorInventory()
@@ -1858,7 +2048,7 @@ export class HostDesktopControl {
       }
       case "system": {
         if (!this.supportsByPilot || !this.byPilot.systemAction)
-          throw new Error("ByPilot system controls require Windows or macOS.");
+          throw new Error("ByPilot system controls require Windows, macOS or Linux.");
         if (input.action === "status") {
           await this.available(configuration, principal);
           const result = await this.byPilot.systemAction({ action: "status" });
@@ -1868,10 +2058,11 @@ export class HostDesktopControl {
         return this.journalByPilotCommand(input, configuration, principal);
       }
       case "waitFor": {
-        if (!this.supportsByPilot) throw new Error("ByPilot waitFor requires Windows or macOS.");
+        if (!this.supportsByPilot)
+          throw new Error("ByPilot waitFor requires Windows, macOS or Linux.");
         await this.available(configuration, principal);
         if (input.kind === "text" && (!input.query || !this.byPilot.ocrScreen))
-          throw new Error("Text waitFor requires query and ByPilot OCR on Windows or macOS.");
+          throw new Error("Text waitFor requires query and ByPilot OCR.");
         if (input.kind === "window" && !input.app && !input.title)
           throw new Error("Window waitFor requires app or title.");
         if (input.kind === "text" && (input.scope ?? "screen") === "window") {
@@ -1955,7 +2146,7 @@ export class HostDesktopControl {
         const scope = input.scope ?? "window";
         if (scope === "screen") {
           if (!this.supportsByPilot)
-            throw new Error("Full-screen capture requires Windows or macOS.");
+            throw new Error("Full-screen capture requires Windows, macOS or Linux.");
           await this.available(configuration, principal);
           const capture = await this.screenRead(configuration, () =>
             this.byPilot.captureScreen({ monitor: input.monitor }),
@@ -1983,7 +2174,11 @@ export class HostDesktopControl {
           configuration,
           await this.invoke(
             configuration,
-            ["screenshot", `--app=${input.app}`, `--window-id=${input.windowId}`],
+            [
+              "screenshot",
+              `--app=${engineApp(input.app)}`,
+              `--window-id=${this.helperWindowId(configuration, input.windowId)}`,
+            ],
             principal,
           ),
           "screenRecording",
@@ -1995,8 +2190,8 @@ export class HostDesktopControl {
           image.data = await this.screenRead(configuration, () =>
             mask
               .call(this.byPilot, { data: image.data, width: image.width, height: image.height })
-              .catch(() => {
-                throw maskingFailed();
+              .catch((error) => {
+                throw error instanceof TextRecognitionMissing ? error : maskingFailed();
               }),
           );
         }
@@ -2021,8 +2216,8 @@ export class HostDesktopControl {
             configuration,
             [
               "find",
-              `--app=${input.app}`,
-              `--window-id=${input.windowId}`,
+              `--app=${engineApp(input.app)}`,
+              `--window-id=${this.helperWindowId(configuration, input.windowId)}`,
               "--limit",
               "50",
               "--timeout-ms",
@@ -2092,7 +2287,7 @@ export class HostDesktopControl {
             [
               "wait",
               `--element=${input.ref}`,
-              `--app=${snapshot.app}`,
+              `--app=${engineApp(snapshot.app)}`,
               `--predicate=${input.predicate}`,
               "--timeout",
               String(input.timeoutMs),
@@ -2156,8 +2351,10 @@ export class HostDesktopControl {
         if (isPhysicalOnlyDesktopAction(input.action) && !input.headed)
           return rejectInput("foreground_required");
         if (
-          configuration.driver === "cua-driver" &&
-          CUA_DRIVER_UNSUPPORTED_ACTIONS.includes(input.action)
+          (configuration.driver === "cua-driver"
+            ? CUA_DRIVER_UNSUPPORTED_ACTIONS
+            : AGENT_DESKTOP_UNSUPPORTED_ACTIONS
+          ).includes(input.action)
         )
           return rejectInput("unsupported_action");
         if (
@@ -2228,7 +2425,10 @@ export class HostDesktopControl {
         );
         const args = desktopActArgs(
           input,
-          snapshot,
+          {
+            app: engineApp(snapshot.app),
+            windowId: this.helperWindowId(configuration, snapshot.windowId),
+          },
           configuration.driver === "cua-driver" ? snapshot.pid : undefined,
         );
         this.currentAction = { app: snapshot.app, action: input.action };
@@ -2242,12 +2442,21 @@ export class HostDesktopControl {
               retry: z.enum(["unknown", "safe", "unsafe"]),
             })
             .safeParse(report && !Array.isArray(report) ? report.disposition : undefined);
+          // The helper returns the focused window only after it saw it in front.
+          const focused =
+            input.action === "focus-window" &&
+            focusedWindowSchema.safeParse(envelope.ok ? envelope.data : undefined).data?.focused
+              .id === this.helperWindowId(configuration, snapshot.windowId);
           operation = {
             requestId: input.requestId,
             state: "settled",
             ok: envelope.ok,
-            delivery: disposition.success ? disposition.data.delivery : "unknown",
-            retry: disposition.success ? disposition.data.retry : "unknown",
+            delivery: disposition.success
+              ? disposition.data.delivery
+              : focused
+                ? "delivered_verified"
+                : "unknown",
+            retry: disposition.success ? disposition.data.retry : focused ? "safe" : "unknown",
             ...(envelope.error
               ? {
                   errorCode: envelope.error.code,
@@ -2315,6 +2524,18 @@ export class HostDesktopControl {
     }
   }
 }
+const focusedWindowSchema = z.object({ focused: z.object({ id: z.string() }) });
+const launchedAppSchema = z.object({
+  pid: z.number().int().positive(),
+  window: z
+    .object({
+      id: z.string().min(1).max(200),
+      title: z.string().max(4000),
+      app_name: z.string().min(1).max(200),
+      pid: z.number().int().positive(),
+    })
+    .nullish(),
+});
 const DesktopControlOperationSchemaDelivery = z.enum([
   "unknown",
   "not_delivered",

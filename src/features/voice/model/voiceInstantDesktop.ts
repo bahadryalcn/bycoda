@@ -111,10 +111,10 @@ export async function runInstantDesktop(
       }
       case "window":
       case "scroll": {
-        const front = await readVoiceForeground();
+        const front = await readVoiceForeground(call);
         const { windows } = await call("desktop.windows.list", { app: front.app });
         const window = windows?.find((candidate) => matchesForeground(candidate, front));
-        if (!window || !matchesForeground(window, await readVoiceForeground()))
+        if (!window || !matchesForeground(window, await readVoiceForeground(call)))
           throw new Error("The foreground window changed.");
         const target = { app: window.app, windowId: window.id };
         return command.kind === "window"

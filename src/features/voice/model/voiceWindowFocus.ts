@@ -1,6 +1,7 @@
 import type { DesktopControlResponse } from "../../../shared/model/host-contracts/desktop-control";
 import { newRequestId } from "../../../shared/lib/id/requestId";
 import { foldSearchText } from "../../../shared/lib/searchFold";
+import { IS_LINUX } from "../../../platform/tauri/platform";
 
 type Run = (args: Record<string, unknown>) => Promise<unknown>;
 
@@ -40,7 +41,15 @@ export type VoiceDesktopWindow = NonNullable<DesktopControlResponse["windows"]>[
 export type VoiceForeground = { app: string; windowId: string; pid: string };
 export const voiceAppKey = (name: string) => key(name).replace(/\.exe$/, "");
 
-export async function readVoiceForeground() {
+/** Linux has no native foreground query, so the window list of Computer use answers there. */
+export async function readVoiceForeground(
+  call: (action: string) => Promise<DesktopControlResponse>,
+): Promise<VoiceForeground> {
+  if (IS_LINUX) {
+    const front = (await call("desktop.windows.list")).windows?.find((w) => w.foreground);
+    if (!front) throw new Error("No foreground window is available.");
+    return { app: front.app, windowId: front.id, pid: String(front.pid) };
+  }
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<VoiceForeground>("voice_screen_target");
 }
@@ -114,7 +123,7 @@ export async function focusVoiceWindow(
     const front = candidates.find((w) => w.foreground);
     if (front) selected = front;
     else if (candidates.every((w) => w.pid && w.app)) {
-      const foreground = await readVoiceForeground().catch(() => undefined);
+      const foreground = await readVoiceForeground(call).catch(() => undefined);
       if (foreground)
         selected = candidates.find((w) => matchesForeground(w, foreground)) ?? selected;
     }

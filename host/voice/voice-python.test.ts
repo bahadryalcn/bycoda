@@ -113,12 +113,15 @@ for case in request['cases']:
         language = options.get('language')
         if case.get('vocabulary'):
             calls.append([language, options.get('hotwords')])
+        elif case.get('device'):
+            calls.append([language, options.get('temperature')])
         else:
             calls.append([language, options.get('beam_size'), bool(options.get('hotwords'))] if case.get('details') else language)
         return [], SimpleNamespace(language=language or 'en', language_probability=case['confidence'])
     scope = dict(sys=sys, json=json, base64=base64, time=time, load_turn=lambda: None, HOTWORDS='code',
                  np=SimpleNamespace(frombuffer=lambda *a, **k: SimpleNamespace(astype=lambda *a: 0), float32=float),
                  model=SimpleNamespace(transcribe=transcribe), accepted_transcript=lambda segments: '',
+                 device=case.get('device', 'cuda'),
                  config=dict(dictationLanguage=case.get('dictationLanguage')))
     payload = dict(id='id', audio=base64.b64encode(bytes(case.get('bytes', 3200))).decode(), **case['params'])
     sys.stdin = io.StringIO(json.dumps(payload) + '\n')
@@ -145,6 +148,9 @@ it.skipIf(!available)(
       { params: { languageLock: "tr", wakeWords: "Arif, Hey" }, confidence: 1, vocabulary: true },
       { params: { language: "fr", wakeWords: "Émile, Salut" }, confidence: 0.5, vocabulary: true },
       { params: { language: "en" }, confidence: 1, vocabulary: true },
+      // One decode on a CPU: retries of unclear speech answer a minute too late.
+      { params: { languageLock: "tr" }, confidence: 1, device: "cpu" },
+      { params: { languageLock: "tr" }, confidence: 1, device: "cuda" },
     ];
     const result = spawnSync(python, ["-X", "utf8", "-c", languageHarness], {
       input: JSON.stringify({ worker: localVoicePython, cases }),
@@ -178,6 +184,8 @@ it.skipIf(!available)(
         "fr",
       ],
       [[[null, "code"]], "en"],
+      [[["tr", 0]], "tr"],
+      [[["tr", null]], "tr"],
     ]);
   },
 );

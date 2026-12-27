@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { learnDesktopApps } from "./desktop-app-names";
 import {
   desktopAlwaysAsks,
   desktopGate,
@@ -8,6 +9,21 @@ import {
   normalizeDesktopConfiguration,
   sameDesktopApp,
 } from "./desktop-control-permission";
+
+it("treats the names of one installed app as one app, and a shared name as unknown", () => {
+  learnDesktopApps([
+    { name: "Hesap Makinesi", executable: "CalculatorApp.exe", aliases: ["Calculator"] },
+    { name: "Notes", bundleId: "com.one.notes" },
+    { name: "Notes", bundleId: "com.two.notes" },
+  ]);
+  expect(sameDesktopApp("Calculator", "calculatorapp.exe", "win32")).toBe(true);
+  expect(sameDesktopApp("HESAP MAKINESI", "CalculatorApp", "win32")).toBe(true);
+  expect(sameDesktopApp("Calculator", "notepad", "win32")).toBe(false);
+  expect(sameDesktopApp("Notes", "com.one.notes", "darwin")).toBe(false);
+  expect(sameDesktopApp("Unknown", "Other", "darwin")).toBe(false);
+  learnDesktopApps([]);
+  expect(sameDesktopApp("Calculator", "calculatorapp.exe", "win32")).toBe(false);
+});
 
 describe("desktop permission gate table", () => {
   const cases = [

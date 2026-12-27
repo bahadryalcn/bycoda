@@ -1026,13 +1026,28 @@ it("reports screen guidance ready on macOS and unsupported on Linux", async () =
     });
 
     vi.resetModules();
-    vi.doMock("../../../platform/tauri/platform", () => ({ IS_WIN: false, IS_MAC: false }));
+    vi.doMock("../../../platform/tauri/platform", () => ({
+      IS_WIN: false,
+      IS_MAC: false,
+      IS_LINUX: true,
+    }));
     const { createVoiceScreenGuide: createLinuxGuide } = await import("./voiceScreenGuide");
     const linuxGuide = createLinuxGuide(native);
     expect(await linuxGuide.run({ operation: "status" }, call, () => true, true)).toEqual({
-      ready: false,
+      ready: true,
       vision: true,
-      message: "Screen guidance requires Windows or macOS.",
+      message: undefined,
+    });
+    // The window list of Computer use names the window in front.
+    const { readVoiceForeground } = await import("./voiceWindowFocus");
+    const windows = [
+      { id: "1", title: "Back", app: "gedit", pid: 4 },
+      { id: "2", title: "Front", app: "firefox", pid: 5, foreground: true },
+    ];
+    expect(await readVoiceForeground(async () => ({ windows }))).toEqual({
+      app: "firefox",
+      windowId: "2",
+      pid: "5",
     });
   } finally {
     vi.doMock("../../../platform/tauri/platform", () => ({ IS_WIN: true, IS_MAC: false }));

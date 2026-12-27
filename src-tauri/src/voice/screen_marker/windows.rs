@@ -42,31 +42,53 @@ fn current() -> Option<(HWND, u32)> {
     }
 }
 
+/// The executable of a process.
+fn image_name(pid: u32) -> Option<String> {
+    let mut path = vec![0; 32768];
+    let mut count = path.len() as u32;
+    // SAFETY: the buffer outlives the call and `count` holds its length; the handle is closed.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let ok = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut count);
+        CloseHandle(process);
+        if ok == 0 {
+            return None;
+        }
+    }
+    let path = String::from_utf16(&path[..count as usize]).ok()?;
+    Some(Path::new(&path).file_name()?.to_str()?.to_owned())
+}
+
+/// The Host names a Store app by its own process, not by the frame process that owns its window.
+fn store_app(frame: HWND) -> Option<String> {
+    let mut pid = 0;
+    // SAFETY: a read-only window search; a stale handle returns null.
+    unsafe {
+        let content = FindWindowExW(frame, null_mut(), w!("Windows.UI.Core.CoreWindow"), null());
+        if content.is_null() || GetWindowThreadProcessId(content, &mut pid) == 0 {
+            return None;
+        }
+    }
+    image_name(pid)
+}
+
 pub(super) fn foreground() -> Result<Target, String> {
     if crate::presence::session_locked() {
         return Err(UNAVAILABLE.into());
     }
     let (hwnd, pid) = current().ok_or(UNAVAILABLE)?;
-    let mut path = vec![0; 32768];
-    let mut count = path.len() as u32;
-    unsafe {
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if process.is_null() {
-            return Err(UNAVAILABLE.into());
-        }
-        let ok = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut count);
-        CloseHandle(process);
-        if ok == 0 || current() != Some((hwnd, pid)) {
-            return Err(CHANGED.into());
-        }
+    let mut app = image_name(pid).ok_or(UNAVAILABLE)?;
+    if app.eq_ignore_ascii_case("ApplicationFrameHost.exe") {
+        app = store_app(hwnd).unwrap_or(app);
     }
-    let path = String::from_utf16(&path[..count as usize]).map_err(|_| UNAVAILABLE)?;
-    let app = Path::new(&path)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or(UNAVAILABLE)?;
+    if current() != Some((hwnd, pid)) {
+        return Err(CHANGED.into());
+    }
     Ok(Target {
-        app: app.into(),
+        app,
         window_id: (hwnd as usize).to_string(),
         pid: pid.to_string(),
     })

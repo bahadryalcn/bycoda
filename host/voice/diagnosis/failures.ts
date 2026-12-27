@@ -52,6 +52,7 @@ export const failures = {
     "The app is not approved.",
     "Review allowed apps in Assistant > Settings > Access > Computer use.",
   ),
+  APP_NOT_RUNNING: retry("The app is not running.", "Launch it, then observe its window."),
   WINDOW_GONE: retry(
     "The selected window disappeared or changed.",
     "List windows again and verify the target.",

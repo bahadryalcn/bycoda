@@ -23,7 +23,10 @@ export function DesktopProviderOrder({
   disabled: boolean;
   onChange: (order: DesktopProvider[]) => void;
 }) {
-  const order = desktopProviderOrder(draft);
+  // A Host lists only the tools its system can run. The saved order keeps the others at the end.
+  const saved = desktopProviderOrder(draft);
+  const order = saved.filter((id) => providers[id] !== undefined);
+  const missing = saved.filter((id) => providers[id] === undefined);
   const labels = {
     chatgpt: "ChatGPT Computer Use",
     "cua-driver": "Cua Driver",
@@ -32,7 +35,7 @@ export function DesktopProviderOrder({
   const sortable = useAnimatedReorder(
     order,
     (next) => {
-      if (!disabled) onChange(next);
+      if (!disabled) onChange([...next, ...missing]);
     },
     "y",
     undefined,
@@ -41,7 +44,7 @@ export function DesktopProviderOrder({
   const chat =
     providers.chatgpt === "closed"
       ? t("Closed")
-      : providers.chatgpt === "unavailable" || !providers["cua-driver"]
+      : providers.chatgpt === "unavailable" || providers["cua-driver"] === false
         ? t("Unavailable")
         : !draft.allowPhysicalInput
           ? t("Permission required")
@@ -81,7 +84,11 @@ export function DesktopProviderOrder({
             </Text>
             {id === "chatgpt" && (
               <InfoTooltip>
-                {t("ChatGPT uses Cua Driver for clicks, shortcuts and typing in permitted apps.")}
+                {providers["cua-driver"] === undefined
+                  ? t("ChatGPT reads and controls permitted apps while its app is open.")
+                  : t(
+                      "ChatGPT uses Cua Driver for clicks, shortcuts and typing in permitted apps.",
+                    )}
               </InfoTooltip>
             )}
             <span className="ms-auto text-end">

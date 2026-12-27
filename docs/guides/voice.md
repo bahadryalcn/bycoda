@@ -1027,16 +1027,26 @@ unlocked desktop is required. An active phone or another computer cannot unlock 
 Use the exact app name from the desktop. Each action uses the same driver and
 window as its snapshot.
 
-- **macOS** uses agent-desktop. Grant Accessibility to the launching app and
-  Screen Recording for screenshots. The Host user must own the active console.
+- **macOS** lets you rank ChatGPT Computer Use and agent-desktop. Grant
+  Accessibility to the launching app and Screen Recording for screenshots. The
+  Host user must own the active console. With physical input enabled and the
+  ChatGPT app open, ChatGPT reads windows and presses their controls in the
+  background. agent-desktop does the rest, and takes over when ChatGPT cannot
+  read a window.
 - **Linux** uses agent-desktop with AT-SPI. The Host needs the local graphical
   session, a matching logind session and a working GNOME or FreeDesktop screen
   lock service. X11 supports pointer input. Wayland supports accessible controls
-  and GNOME keyboard input, with fewer window and pointer actions.
+  and GNOME keyboard input, with fewer window and pointer actions. Install
+  `tesseract-ocr` for screenshots and on-screen text, and `x11-utils` when a
+  password manager runs on X11. The app list comes from desktop entries. Wi-Fi,
+  Bluetooth, sleep and restart are not available.
 - **Windows** lets you rank ChatGPT Computer Use, Cua Driver and agent-desktop.
   Drag the handles or focus one and press Alt + Up or Down, then choose
   **Save computer controls**. Sessions and voice share this order. The Host
   skips unavailable options before starting input.
+
+You can name an app in your language: “Hesap Makinesi” and “Calculator” open the
+same app. With physical input enabled, macOS and Linux open it in front.
 
 On Windows, the same controls work across permitted apps. With physical input
 enabled, an open ChatGPT window and the local Codex Computer Use plugin can
@@ -1443,7 +1453,7 @@ Windows registration, and an app that is already running is used as is instead o
 started again. The owner configures the verified helper in **Computer use** settings;
 the permission follows the assistant's permission in **Access** settings.
 
-**ByPilot (Screen guidance and visual desktop control).** On Windows and macOS, **ByPilot** is
+**ByPilot (Screen guidance and visual desktop control).** **ByPilot** is
 Bycoda's built-in screen guidance and direct visual control layer in **Computer use**
 settings. It uses your existing **Computer use** driver, permission mode, presence
 checks, Stop control and operation receipts:
@@ -1543,13 +1553,13 @@ checks, Stop control and operation receipts:
   is not sent. Volume and media keys do not wait. This works on Windows and macOS. On
   macOS it may need the Accessibility or Input Monitoring permission; bycoda does not
   open a permission prompt for it.
-- **Privacy masking.** On Windows and macOS, bycoda covers card numbers, keys,
+- **Privacy masking.** bycoda covers card numbers, keys,
   tokens and passwords it recognizes before a picture, on-screen text or window content
   reaches the assistant. Covered text appears as `[redacted:…]`, and a routine does not
   copy it to another app. Windows of known password managers cannot be read. If masking
   cannot run, the picture is not shared. There is no setting to turn it off. Recognition
-  can miss a secret, so keep sensitive windows closed while you share the screen. On
-  Linux, window content is masked but screenshots are not.
+  can miss a secret, so keep sensitive windows closed while you share the screen. Linux
+  recognizes English text only and misses more.
 - **Instant commands.** Short, complete commands in English and Turkish run without
   waiting for the assistant's reply: open or switch to a common app, minimize, maximize or
   restore the front window, scroll, change or mute the volume, and play, pause or skip
@@ -1558,7 +1568,7 @@ checks, Stop control and operation receipts:
   actions are never instant. With **Full access**, “Open Calendar and read tomorrow” can
   start opening the app while you are still speaking. App permission works the same way.
 
-macOS and Linux use **agent-desktop**. Windows also offers a choice of drivers in
+Linux uses **agent-desktop**, and macOS adds ChatGPT. Windows also offers a choice of drivers in
 **Computer use** settings. **Cua Driver** is downloaded once from its pinned release and
 checked against the release checksum; it reads and acts through UI Automation in the
 background, so the target app does not take focus and needs no OS grant. If an app ignores

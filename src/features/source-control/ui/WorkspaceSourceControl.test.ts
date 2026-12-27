@@ -281,12 +281,12 @@ it("retains known repositories on a discovery error and offers retry", async () 
   expect(discovery.refresh).toHaveBeenCalledOnce();
 });
 
-it("lists repositories found before a size limit and says the scan was limited, not failed", async () => {
+it("lists discovered repositories without a summary or alert when the scan is limited", async () => {
   discovery.modules = { "/wallet/api": ["/wallet/api/core-pack"] };
   discovery.limits = { "/wallet/api": "entries" };
   await render();
   expect(switchPaths()).toEqual(["/wallet/api", "/wallet/api/core-pack", "/wallet/mobile"]);
-  expect(host.textContent).toContain("(scan limited)");
+  expect(host.textContent).not.toContain("Repositories found");
   expect(host.querySelector('[role="alert"]')).toBeNull();
 });
 

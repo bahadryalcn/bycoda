@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { ServerResponse, IncomingMessage } from "node:http";
 import { Socket } from "node:net";
@@ -21,6 +21,10 @@ import {
 import { isForbiddenDesktopShortcut } from "../../src/shared/model/host-contracts/desktop-control";
 import { readDesktopPresence, WINDOWS_DESKTOP_PRESENCE_SCRIPT } from "./desktop-presence";
 import { confirmAuthority } from "./desktop-not-delivered";
+import { learnDesktopApps } from "./desktop-app-names";
+import { ByPilotWindowsWorker } from "./bypilot-windows";
+import { ByPilotMacosWorker } from "./bypilot-macos";
+import { ByPilotLinuxWorker } from "./bypilot-linux";
 
 const cleanups: (() => Promise<void>)[] = [];
 it("uses the pinned CLI namespace without unsupported trace flags or inherited agent routing", async () => {
@@ -63,8 +67,13 @@ it("uses the pinned CLI namespace without unsupported trace flags or inherited a
     vi.unstubAllEnvs();
   }
 });
+// The names of the apps installed on this computer must not decide a test.
+vi.spyOn(ByPilotWindowsWorker.prototype, "installedApps").mockResolvedValue([]);
+vi.spyOn(ByPilotMacosWorker.prototype, "installedApps").mockResolvedValue([]);
+vi.spyOn(ByPilotLinuxWorker.prototype, "installedApps").mockResolvedValue([]);
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  learnDesktopApps([]);
 });
 const owner = { kind: "owner" as const, id: "owner" };
 const agent = { kind: "assistant" as const, id: "voice-session" };
@@ -123,7 +132,11 @@ it.each(["darwin", "linux"] as const)(
     const f = await setup({ platform, chatState, prepared, cuaRun });
     await f.configure();
     const status = (await f.request({ op: "status" })).status!;
-    expect(status.capabilities?.providers).toEqual({ "agent-desktop": true });
+    // ChatGPT needs the owner's physical input permission, which this configuration lacks.
+    expect(status.capabilities?.providers).toEqual({
+      ...(platform === "darwin" ? { chatgpt: "running" } : {}),
+      "agent-desktop": true,
+    });
     const snapshot = await f.snapshot();
     const action = await f.request(
       {
@@ -151,7 +164,6 @@ it.each(["darwin", "linux"] as const)(
         },
       }),
     ).rejects.toThrow("Windows");
-    expect(chatState).not.toHaveBeenCalled();
     expect(prepared).not.toHaveBeenCalledWith("cua-driver");
     expect(cuaRun).not.toHaveBeenCalled();
   },
@@ -302,7 +314,7 @@ it("on Windows attaches to a running app by any casing and launches installed ap
   expect(attached.operation).toMatchObject({ state: "settled", ok: true });
   expect(launches).toEqual([]);
   expect((await f.request({ op: "windows.list", app: "chrome" }, agent)).windows).toEqual([
-    { id: "w-1", title: "Google", app: "chrome.exe", pid: 7 },
+    { id: "1", title: "Google", app: "chrome.exe", pid: 7 },
   ]);
   expect(
     (await f.request({ op: "snapshot", app: "Chrome" }, agent)).snapshot?.snapshotId,
@@ -310,6 +322,196 @@ it("on Windows attaches to a running app by any casing and launches installed ap
   const launched = await f.request({ op: "launch", requestId: "edge", app: "msedge" }, agent);
   expect(launched.operation).toMatchObject({ ok: true, delivery: "delivered_verified" });
   expect(launches).toEqual([["launch", "--timeout", "10000", "--", edge]]);
+});
+describe("a Mac in another language", () => {
+  const calculator = {
+    name: "Calculator",
+    path: "/System/Applications/Calculator.app",
+    bundleId: "com.apple.calculator",
+    aliases: ["Hesap Makinesi"],
+  };
+  const row = {
+    id: "w-7485",
+    title: "Hesap Makinesi",
+    app_name: "Hesap Makinesi",
+    pid: 42,
+    is_focused: true,
+  };
+  /** Answers like the pinned helper: it knows the running name and the bundle ID, nothing else. */
+  async function mac(options: {
+    pids?: number[];
+    reply?: (command: string, args: string[], turn: number) => unknown;
+  }) {
+    const seen: string[][] = [];
+    const turns = new Map<string, number>();
+    const windowAction = vi.fn(async () => ({
+      ok: true,
+      verified: true,
+      delivery: "delivered_verified" as const,
+    }));
+    const f = await setup({
+      platform: "darwin",
+      byPilot: {
+        installedApps: async () => [calculator],
+        listApps: async () => [calculator],
+        listWindows: async () => [
+          { id: "7485", title: "Hesap Makinesi", app: "Hesap Makinesi", pid: 42 },
+        ],
+        windowAction,
+        captureScreen: vi.fn(),
+        pointerAction: vi.fn(),
+        openTarget: vi.fn(),
+        close: vi.fn(),
+      } as unknown as DesktopControlPorts["byPilot"],
+      run: async (_binary, args) => {
+        const command = args[2] === "--headed" ? args[3] : args[2];
+        seen.push(args.slice(2));
+        const turn = (turns.get(command) ?? 0) + 1;
+        turns.set(command, turn);
+        const reply = options.reply?.(command, args, turn);
+        if (reply)
+          return {
+            stdout: JSON.stringify({ version: "2.5", command, ...(reply as object) }),
+            exitCode: (reply as { ok: boolean }).ok ? 0 : 1,
+          };
+        const at = args.findIndex((arg) => arg === "--app" || arg.startsWith("--app="));
+        const app = args[at] === "--app" ? args[at + 1] : args[at]?.slice("--app=".length);
+        const found = app === undefined || /^(?:com\.apple\.calculator|hesap makinesi)$/i.test(app);
+        if (command === "list-apps")
+          return envelope(command, {
+            apps: found ? (options.pids ?? [42]).map((pid) => ({ name: row.app_name, pid })) : [],
+          });
+        if (command === "list-windows") return envelope(command, found ? [row] : []);
+        if (command === "snapshot")
+          return envelope(command, {
+            app: row.app_name,
+            window: { id: row.id, title: row.title },
+            snapshot_id: "s1",
+            complete: true,
+            tree: { role: "window", ref_id: "@s1:e1" },
+          });
+        if (command === "launch")
+          return envelope(command, { app: row.app_name, pid: 42, window: row });
+        if (command === "focus-window") return envelope(command, { focused: row });
+        return envelope(command, {});
+      },
+    });
+    await f.request({
+      op: "configure",
+      expectedVersion: 0,
+      configuration: {
+        enabled: true,
+        binaryPath: f.binary,
+        binarySha256: f.digest,
+        allowedApps: ["Calculator"],
+        allowPhysicalInput: true,
+      },
+    });
+    return { f, seen, windowAction };
+  }
+  const timeout = { ok: false, error: { code: "TIMEOUT" } };
+
+  it("opens, observes and controls one window under either app name and one window ID", async () => {
+    const { f, seen, windowAction } = await mac({});
+    const opened = await f.request({ op: "launch", requestId: "open", app: "Calculator" }, agent);
+    expect(opened).toMatchObject({
+      operation: { ok: true, delivery: "delivered_verified" },
+      windows: [{ id: "7485", app: "Hesap Makinesi", pid: 42 }],
+    });
+    expect(seen.at(-1)).toEqual([
+      "launch",
+      "--timeout",
+      "10000",
+      "--activate",
+      "--",
+      "com.apple.calculator",
+    ]);
+    for (const app of ["Calculator", "Hesap Makinesi"]) {
+      expect(await f.control.appAllowed(app)).toBe(true);
+      expect((await f.request({ op: "windows.list", app }, agent)).windows).toMatchObject([
+        { id: "7485", pid: 42 },
+      ]);
+      const { snapshot } = await f.request({ op: "snapshot", app, windowId: "7485" }, agent);
+      expect(snapshot).toMatchObject({ app, windowId: "7485" });
+      const focus = await f.control.request(
+        {
+          op: "act",
+          requestId: `focus-${app}`,
+          snapshotId: snapshot!.snapshotId,
+          ref: "@s1:e1",
+          action: "focus-window",
+          headed: true,
+        },
+        agent,
+        () => true,
+        () => true,
+      );
+      expect(focus.operation).toMatchObject({ ok: true, delivery: "delivered_verified" });
+    }
+    expect((await f.request({ op: "windows.list" }, agent)).windows).toMatchObject([
+      { id: "7485", app: "Hesap Makinesi" },
+    ]);
+    await f.control.request(
+      {
+        op: "window",
+        requestId: "close",
+        app: "Calculator",
+        windowId: "7485",
+        action: "close",
+      },
+      agent,
+      () => true,
+      () => true,
+    );
+    expect(windowAction).toHaveBeenCalledWith(
+      expect.objectContaining({ app: "com.apple.calculator", windowId: "7485" }),
+      expect.anything(),
+    );
+  });
+  it("reports a closed app as no windows, and as not running when asked to observe it", async () => {
+    const { f } = await mac({ pids: [] });
+    expect(await f.request({ op: "windows.list", app: "Calculator" }, agent)).toEqual({
+      windows: [],
+    });
+    await expect(f.request({ op: "snapshot", app: "Calculator" }, agent)).rejects.toThrow(
+      "not running",
+    );
+  });
+  it("recovers from an unstable app inventory", async () => {
+    const once = await mac({
+      reply: (command, _args, turn) =>
+        command === "list-apps" && turn === 1 ? timeout : undefined,
+    });
+    const always = await mac({
+      reply: (command) => (command === "list-apps" ? timeout : undefined),
+    });
+    for (const { f } of [once, always])
+      expect(
+        (await f.request({ op: "windows.list", app: "Calculator" }, agent)).windows,
+      ).toHaveLength(1);
+  });
+  it("reads the upper levels of a window too large to read in time", async () => {
+    const { f, seen } = await mac({
+      reply: (command, args) =>
+        command === "snapshot" && !args.includes("--max-depth") ? timeout : undefined,
+    });
+    expect((await f.request({ op: "snapshot", app: "Calculator" }, agent)).snapshot).toMatchObject({
+      windowId: "7485",
+      complete: false,
+    });
+    expect(seen.filter(([command]) => command === "snapshot")).toHaveLength(2);
+  });
+  it("observes the window in front when the app has several", async () => {
+    const { f } = await mac({
+      reply: (command, args) =>
+        command === "snapshot" && !args.includes("--window-id=w-7485")
+          ? { ok: false, error: { code: "AMBIGUOUS_TARGET" } }
+          : undefined,
+    });
+    expect((await f.request({ op: "snapshot", app: "Calculator" }, agent)).snapshot?.windowId).toBe(
+      "7485",
+    );
+  });
 });
 it.each([
   ["inventory fails", "agent-desktop"],
@@ -2155,10 +2357,80 @@ it("advertises and routes ByPilot capabilities on macOS Hosts while keeping Linu
   ).toBe(true);
   const linux = await setup({ platform: "linux", byPilot });
   await linux.configure();
-  expect((await linux.request({ op: "status" })).status?.capabilities?.byPilot).toBe(false);
-  await expect(linux.control.request({ op: "windows.list" }, agent)).rejects.toThrow(
-    /Windows or macOS/,
+  expect((await linux.request({ op: "status" })).status?.capabilities?.byPilot).toBe(true);
+});
+
+it("lists every Linux window and opens an app by the name in the owner's language", async () => {
+  const installed = vi.mocked(ByPilotLinuxWorker.prototype.installedApps);
+  cleanups.push(async () => void installed.mockResolvedValue([]));
+  installed.mockResolvedValue([
+    {
+      name: "LibreOffice Calc",
+      executable: "libreoffice",
+      aliases: ["LibreOffice Tablo"],
+      path: "/usr/share/applications/libreoffice-calc.desktop",
+    },
+    {
+      name: "LibreOffice Writer",
+      executable: "libreoffice",
+      path: "/usr/share/applications/libreoffice-writer.desktop",
+    },
+  ]);
+  const calls: string[][] = [];
+  const window = {
+    id: "w-1.99-abc",
+    title: "Untitled",
+    app_name: "Notepad",
+    pid: 7,
+    is_focused: true,
+    bounds: { x: 0, y: 0, width: 100, height: 80 },
+  };
+  const linux = await setup({
+    platform: "linux",
+    run: async (_binary, args) => {
+      calls.push(args.slice(2));
+      const data = {
+        "list-displays": [
+          {
+            id: "0",
+            bounds: { x: 0, y: 0, width: 800, height: 600 },
+            is_primary: true,
+            scale: 1,
+          },
+        ],
+        "list-windows": [window],
+        launch: { app: "Notepad", pid: 7, window },
+      }[args[2]];
+      return {
+        stdout: JSON.stringify({ version: "2.5", ok: true, command: args[2], data }),
+        exitCode: 0,
+      };
+    },
+  });
+  await linux.request({
+    op: "configure",
+    expectedVersion: 0,
+    configuration: {
+      enabled: true,
+      binaryPath: linux.binary,
+      binarySha256: linux.digest,
+      allowAllApps: true,
+      allowedApps: [],
+      allowPhysicalInput: true,
+      permissionMode: "full",
+    },
+  });
+  const opened = await linux.request(
+    { op: "launch", requestId: "calc", app: "LibreOffice Tablo" },
+    agent,
   );
+  expect(opened.operation).toMatchObject({ ok: true, delivery: "delivered_verified" });
+  expect(calls.find(([command]) => command === "launch")?.at(-1)).toBe(
+    "/usr/share/applications/libreoffice-calc.desktop",
+  );
+  expect((await linux.request({ op: "windows.list" }, agent)).windows).toMatchObject([
+    { id: "w-1.99-abc", app: "Notepad", foreground: true },
+  ]);
 });
 
 it("routes ByPilot power pack ops (ocr, apps, files, monitors, system, waitFor, move-to-monitor, paste)", async () => {

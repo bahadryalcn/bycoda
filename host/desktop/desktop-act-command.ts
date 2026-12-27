@@ -52,13 +52,24 @@ export function validateDesktopAct(
   return requiresText;
 }
 
-/** Helper argv (after the session flags) for one validated act. */
+/** agent-desktop names window state after the state; Cua Driver takes our action names. */
+const NATIVE_COMMANDS: Record<string, string> = {
+  "minimize-window": "minimize",
+  "maximize-window": "maximize",
+  "restore-window": "restore",
+};
+/** agent-desktop closes whole apps only; `desktop.window` closes one window. */
+export const AGENT_DESKTOP_UNSUPPORTED_ACTIONS = ["close-window"];
+
+/** Helper argv (after the session flags) for one validated act. `expectedPid` is for Cua Driver. */
 export function desktopActArgs(
   input: ActRequest,
   snapshot: { app: string; windowId: string },
   expectedPid?: number,
 ): string[] {
-  const head = [...(input.headed ? ["--headed"] : []), input.action];
+  const native = expectedPid === undefined;
+  const command = (native && NATIVE_COMMANDS[input.action]) || input.action;
+  const head = [...(input.headed ? ["--headed"] : []), command];
   const exactProcess =
     expectedPid === undefined
       ? []
@@ -67,8 +78,8 @@ export function desktopActArgs(
     case "press":
       return [
         ...head,
-        "--timeout-ms",
-        "5000",
+        // agent-desktop has no deadline option for a key press and refuses the whole command.
+        ...(native ? [] : ["--timeout-ms", "5000"]),
         "--app",
         snapshot.app,
         "--window-id",

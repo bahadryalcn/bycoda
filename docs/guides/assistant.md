@@ -319,8 +319,8 @@ Turning it on applies with **Save**; turning it off stops computer use immediate
 providers into priority order and save. Sessions and voice share this choice.
 In Room, open **Advanced helper settings** to review approved apps and check
 the helper file and its checksum. Physical input appears there for custom grants.
-macOS and Linux use agent-desktop. Windows also supports Cua Driver and the
-ChatGPT Computer Use integration through a local Codex session. See
+Linux uses agent-desktop. macOS adds the ChatGPT Computer Use integration through a
+local Codex session, and Windows supports that integration and Cua Driver. See
 [desktop permissions and supported actions](voice.md#controlling-apps-by-voice).
 Closing settings or running setup again asks before discarding unsaved profile,
 project or computer drafts. **Keep editing** retains those drafts without saving them.

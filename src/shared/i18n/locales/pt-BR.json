@@ -14,6 +14,7 @@
   "Give access": "Dar acesso",
   "Revoke full access": "Revogar acesso total",
   "Could not open system settings.": "Não foi possível abrir as configurações do sistema.",
+  "ChatGPT reads and controls permitted apps while its app is open.": "O ChatGPT lê e controla os aplicativos permitidos enquanto o app dele está aberto.",
   "ChatGPT uses Cua Driver for clicks, shortcuts and typing in permitted apps.": "O ChatGPT usa o Cua Driver para clicar, usar atalhos e digitar nos aplicativos permitidos.",
   "The voice assistant and sessions use the same priority order.": "O assistente de voz e as sessões usam a mesma ordem de prioridade.",
   "Configure manually": "Configurar manualmente",

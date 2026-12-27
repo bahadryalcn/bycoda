@@ -28,6 +28,7 @@ import {
   type ByPilotSystemStatus,
 } from "./system/system-control";
 import { WINDOWS_POWER_CSHARP, WINDOWS_RADIO_SCRIPT } from "./system/windows-system-controls";
+import { WINDOWS_STORE_APP } from "./windows-inventory";
 import { withTimeout } from "../../src/shared/lib/withTimeout";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import {
@@ -156,6 +157,10 @@ export type ByPilotAppEntry = {
   name: string;
   executable?: string;
   path?: string;
+  /** macOS bundle identifier. */
+  bundleId?: string;
+  /** Other names of the same app, such as the name in the system language. */
+  aliases?: string[];
 };
 
 export type ByPilotListAppsInput = {
@@ -515,7 +520,7 @@ export function filterAppsList(
         if (foldOcrText(app.name).includes(needle)) return true;
         if (app.executable && foldOcrText(app.executable).includes(needle)) return true;
         if (app.path && foldOcrText(app.path).includes(needle)) return true;
-        return false;
+        return !!app.aliases?.some((alias) => foldOcrText(alias).includes(needle));
       })
     : [...apps];
 
@@ -1098,6 +1103,13 @@ public static class BycodaByPilot {
     } finally { CloseHandle(handle); }
   }
 
+  ${WINDOWS_STORE_APP.replace("GetWindowText(", "GetWindowTextW(")}
+  private static string WindowAppName(IntPtr hwnd, uint pid, Dictionary<uint, string> cache) {
+    string name = ReadProcessImageName(pid, cache);
+    uint app = AppProcess(hwnd, pid, name);
+    return app == pid ? name : (ReadProcessImageName(app, cache) ?? name);
+  }
+
   private static RECT GetFrameRect(IntPtr hwnd) {
     RECT rect;
     if (DwmGetWindowAttribute(hwnd, 9, out rect, Marshal.SizeOf(typeof(RECT))) == 0
@@ -1139,7 +1151,7 @@ public static class BycodaByPilot {
       if (privacy && IsIconic(hwnd)) return true;
       uint pid;
       if (GetWindowThreadProcessId(hwnd, out pid) == 0) return true;
-      string name = ReadProcessImageName(pid, cache);
+      string name = WindowAppName(hwnd, pid, cache);
       if (string.IsNullOrEmpty(name)) {
         if (!privacy) return true;
         name = "";
@@ -1188,7 +1200,7 @@ public static class BycodaByPilot {
       code = "pid_mismatch"; message = "Target window PID no longer matches."; return false;
     }
     if (!string.IsNullOrEmpty(expectedApp)) {
-      string image = ReadProcessImageName(pid, null);
+      string image = WindowAppName(hwnd, pid, null);
       if (string.IsNullOrEmpty(image) || !MatchesApp(image, expectedApp)) {
         code = "app_mismatch"; message = "Target window application no longer matches."; return false;
       }
@@ -2547,7 +2559,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       $limVal = if ($null -ne $inp.limit) { [int]$inp.limit } else { 50 }
       $byName = New-Object 'System.Collections.Generic.Dictionary[string, object]'
       $addApp = {
-        param([string]$name, [string]$exe, [string]$path)
+        param([string]$name, [string]$exe, [string]$path, [string[]]$aliases)
         if ([string]::IsNullOrWhiteSpace($name)) { return }
         $cleanName = $name.Trim()
         $key = $cleanName.ToLowerInvariant()
@@ -2558,10 +2570,10 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
           $curHasExe = ($null -ne $cur.executable) -and $cur.executable.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase)
           $newHasExe = ($null -ne $cleanExe) -and $cleanExe.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase)
           if ((-not $curHasExe -and $newHasExe) -or (($null -eq $cur.path) -and ($null -ne $cleanPath))) {
-            $byName[$key] = @{ name = $cleanName; executable = if ($null -ne $cleanExe) { $cleanExe } else { $cur.executable }; path = if ($null -ne $cleanPath) { $cleanPath } else { $cur.path } }
+            $byName[$key] = @{ name = $cleanName; executable = if ($null -ne $cleanExe) { $cleanExe } else { $cur.executable }; path = if ($null -ne $cleanPath) { $cleanPath } else { $cur.path }; aliases = @($cur.aliases) + @($aliases) }
           }
         } else {
-          $byName[$key] = @{ name = $cleanName; executable = $cleanExe; path = $cleanPath }
+          $byName[$key] = @{ name = $cleanName; executable = $cleanExe; path = $cleanPath; aliases = @($aliases) }
         }
       }
       foreach ($regPath in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\*')) {
@@ -2576,19 +2588,37 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
           }
         } catch {}
       }
+      # A Store app runs under the executable in its manifest, not under its Start menu name.
+      $packages = @{}
+      try { foreach ($pkg in @(Get-AppxPackage -ErrorAction SilentlyContinue)) { $packages[[string]$pkg.PackageFamilyName] = $pkg } } catch {}
       try {
         foreach ($sa in @(Get-StartApps -ErrorAction SilentlyContinue)) {
           $appName = [string]$sa.Name
           $appId = [string]$sa.AppID
           $exeName = $null
           $p = $null
+          $aliases = @()
+          $bang = $appId.IndexOf('!')
+          $pkg = if ($bang -gt 0) { $packages[$appId.Substring(0, $bang)] } else { $null }
+          if ($null -ne $pkg) {
+            try {
+              [xml]$manifest = [System.IO.File]::ReadAllText((Join-Path $pkg.InstallLocation 'AppxManifest.xml'))
+              foreach ($app in @($manifest.Package.Applications.Application)) {
+                if ([string]$app.Id -eq $appId.Substring($bang + 1) -and $app.Executable) { $exeName = [System.IO.Path]::GetFileName([string]$app.Executable) }
+              }
+              $short = ([string]$pkg.Name).Split('.')[-1]
+              $aliases = @($short, ($short -replace '^Windows(?=.)', ''))
+            } catch {}
+          }
           if (-not [string]::IsNullOrWhiteSpace($appId) -and $appId.EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase)) {
             try { $exeName = [System.IO.Path]::GetFileName($appId) } catch {}
             if ($appId -match '^[a-zA-Z]:[\\/]' -or $appId.StartsWith('\\')) { $p = $appId }
           }
-          & $addApp $appName $exeName $p
+          & $addApp $appName $exeName $p $aliases
         }
       } catch {}
+      $shell = $null
+      try { $shell = New-Object -ComObject WScript.Shell } catch {}
       foreach ($base in @([Environment]::GetFolderPath('CommonStartMenu'), [Environment]::GetFolderPath('StartMenu'))) {
         try {
           if ([string]::IsNullOrWhiteSpace($base)) { continue }
@@ -2596,7 +2626,15 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
           if (Test-Path -LiteralPath $prog) {
             foreach ($lnk in @(Get-ChildItem -LiteralPath $prog -Filter '*.lnk' -Recurse -File -ErrorAction SilentlyContinue)) {
               $appName = [System.IO.Path]::GetFileNameWithoutExtension($lnk.Name)
-              & $addApp $appName $null $lnk.FullName
+              # Other arguments open something inside a host app, such as a web app in Chrome.
+              $exeName = $null
+              try {
+                $target = $shell.CreateShortcut($lnk.FullName)
+                $arguments = ([string]$target.Arguments).Trim()
+                if ($arguments -match '--processStart\s+"?([^"\s]+\.exe)') { $exeName = $Matches[1] }
+                elseif ((-not $arguments -or $arguments -match '^--source-shortcut-location=\S+$') -and ([string]$target.TargetPath).EndsWith('.exe', [StringComparison]::OrdinalIgnoreCase)) { $exeName = [System.IO.Path]::GetFileName([string]$target.TargetPath) }
+              } catch {}
+              & $addApp $appName $exeName $lnk.FullName
             }
           }
         } catch {}
@@ -3023,6 +3061,7 @@ const AppEntrySchema = z.object({
   name: z.string().min(1),
   executable: z.string().nullable().optional(),
   path: z.string().nullable().optional(),
+  aliases: coerceArray(z.string().nullable(), 20).nullable().optional(),
 });
 
 const ListAppsResponseSchema = z.object({
@@ -3287,7 +3326,12 @@ export class ByPilotWindowsWorker {
 
   async listApps(input: ByPilotListAppsInput = {}): Promise<ByPilotAppEntry[]> {
     const validated = validateListAppsInput(input);
-    const entries = await this.appsCache.read(async () => {
+    return filterAppsList(await this.installedApps(), validated.query, validated.limit);
+  }
+
+  /** Every installed app with all its known names. */
+  installedApps(): Promise<ByPilotAppEntry[]> {
+    return this.appsCache.read(async () => {
       const raw = await this.dispatch({
         op: "listApps",
         input: { limit: APPS_CACHE_FETCH_LIMIT },
@@ -3302,10 +3346,11 @@ export class ByPilotWindowsWorker {
         const entry: ByPilotAppEntry = { name: app.name };
         if (app.executable) entry.executable = app.executable;
         if (app.path) entry.path = app.path;
+        const aliases = (app.aliases ?? []).filter((alias): alias is string => !!alias);
+        if (aliases.length) entry.aliases = aliases;
         return entry;
       });
     });
-    return filterAppsList(entries, validated.query, validated.limit);
   }
 
   async findFiles(input: ByPilotFindFilesInput): Promise<ByPilotFileEntry[]> {

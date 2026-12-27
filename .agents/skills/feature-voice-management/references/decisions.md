@@ -168,3 +168,14 @@ settings. Sending mail, deleting or sharing events, access devices, unmarked swi
 sign-out, restart or shut-down always ask the owner, also in Full access. The desktop app refuses to
 answer mail, calendar and home approvals from a standing grant. Still closed: credentials by voice,
 self-approval, passing the lock screen, force push and paid media generation.
+
+## 2026-12-27
+
+> Have everything about this fixed. It must be able to use the PC like a human, with everything, on
+> MacBook, Windows and lastly Linux. (translated)
+
+Computer use covers macOS, Windows and Linux through one Host contract. An app answers to every name
+its system gives it (`host/desktop/desktop-app-names.ts`), an opened app comes to the front where
+physical input is allowed, and an unmasked picture never leaves the Host on any system. The assistant
+carries a request to its result and tries another route before it reports a blocker. ChatGPT may
+observe and act by itself on macOS; the native helper takes over whatever it cannot do.

@@ -154,27 +154,21 @@ export async function dispatchChatGptInput(input: ChatGptInput, cell: Cell): Pro
   return result === "sent" ? "sent" : "unknown";
 }
 
-export async function sendChatGptInput(input: ChatGptInput): Promise<Delivery> {
-  const { signal, windowId, executable } = input;
-  if (
-    !Number.isSafeInteger(windowId) ||
-    windowId <= 0 ||
-    !/^[^\\/:*?"<>|\p{Cc}]{1,196}\.exe$/iu.test(executable)
-  )
-    return "chatgpt_permission_denied";
+/** One local app-server with the bundled Computer Use plugin and no model turn. `check` runs before
+ * the process starts, before every cell and before an app access question is answered; `app` is the
+ * only app that question may name. */
+export function openComputerUse(ports: { check: () => Promise<void>; app: () => string }) {
   const child = createChildProcessHandle("desktop-input-" + randomUUID(), undefined, "management");
   let threadId = "",
-    dispatched = false,
-    denied = false;
+    denied = false,
+    closed = false;
   const check = async () => {
-    signal.throwIfAborted();
     try {
-      await input.check();
+      await ports.check();
     } catch (error) {
       denied = true;
       throw error;
     }
-    signal.throwIfAborted();
   };
   const rpc = new JsonRpcClient(
     child,
@@ -183,7 +177,7 @@ export async function sendChatGptInput(input: ChatGptInput): Promise<Delivery> {
         const allowed =
           !denied &&
           method === "mcpServer/elicitation/request" &&
-          matchesAppAccess(params, threadId, executable) &&
+          matchesAppAccess(params, threadId, ports.app()) &&
           (await check().then(
             () => true,
             () => false,
@@ -196,11 +190,15 @@ export async function sendChatGptInput(input: ChatGptInput): Promise<Delivery> {
     },
     { includeJsonrpc: false, defaultRequestTimeoutMs: 12000, label: "desktop-input" },
   );
-  const stop = () => rpc.close(new Error("Desktop input stopped."));
-  const cell = async (code: string, sendsInput = false) => {
+  const stop = () => {
+    closed = true;
+    rpc.close(new Error("Desktop input stopped."));
+  };
+  /** `sending` runs right before the cell leaves, once nothing can refuse it any more. */
+  const cell = async (code: string, sending?: () => void) => {
     await check();
-    if (denied) throw new Error("Computer Use declined.");
-    dispatched ||= sendsInput;
+    if (denied || closed) throw new Error("Computer Use declined.");
+    sending?.();
     const result = await rpc.request<{
       isError?: boolean;
       content?: { type: string; text?: string }[];
@@ -212,14 +210,15 @@ export async function sendChatGptInput(input: ChatGptInput): Promise<Delivery> {
       arguments: { title: "Bycoda desktop input", code },
     });
     if (result.isError || denied) throw new Error("Computer Use unavailable.");
-    return result.content?.find((item) => item.type === "text")?.text;
+    return (result.content ?? []).flatMap((item) =>
+      item.type === "text" ? [item.text ?? ""] : [],
+    );
   };
   watchChild(child, (line) => rpc.pushLine(line), stop);
-  signal.addEventListener("abort", stop, { once: true });
-  try {
-    signal.throwIfAborted();
+  /** False when the owner configured a server of the same name: never use that one instead. */
+  const connect = async () => {
     const binary = await resolveCodexBinary();
-    signal.throwIfAborted();
+    await check();
     await spawnChild(
       child,
       binary.path,
@@ -243,7 +242,7 @@ export async function sendChatGptInput(input: ChatGptInput): Promise<Delivery> {
     );
     // Use the bundled plugin, never a user-supplied MCP server with the same name.
     const servers = Object.keys(config.mcp_servers ?? {});
-    if (servers.includes("cua_repl")) return "chatgpt_unavailable";
+    if (servers.includes("cua_repl")) return false;
     const started = await rpc.request<{ thread: { id: string } }>("thread/start", {
       ephemeral: true,
       sandbox: "read-only",
@@ -253,14 +252,62 @@ export async function sendChatGptInput(input: ChatGptInput): Promise<Delivery> {
       },
     });
     threadId = started.thread.id;
+    return true;
+  };
+  return {
+    connect,
+    cell,
+    stop,
+    get denied() {
+      return denied;
+    },
+    get closed() {
+      return closed;
+    },
+    async close() {
+      stop();
+      unwatchChild(child);
+      await killChild(child).catch(() => undefined);
+    },
+  };
+}
+
+export async function sendChatGptInput(input: ChatGptInput): Promise<Delivery> {
+  const { signal, windowId, executable } = input;
+  if (
+    !Number.isSafeInteger(windowId) ||
+    windowId <= 0 ||
+    !/^[^\\/:*?"<>|\p{Cc}]{1,196}\.exe$/iu.test(executable)
+  )
+    return "chatgpt_permission_denied";
+  let dispatched = false;
+  const session = openComputerUse({
+    app: () => executable,
+    check: async () => {
+      signal.throwIfAborted();
+      await input.check();
+      signal.throwIfAborted();
+    },
+  });
+  signal.addEventListener("abort", session.stop, { once: true });
+  const cell: Cell = async (code, sendsInput = false) =>
+    (
+      await session.cell(code, () => {
+        dispatched ||= sendsInput;
+      })
+    )[0];
+  try {
+    if (!(await session.connect())) return "chatgpt_unavailable";
     await cell("var app=await cua.getApp({windowId:" + windowId + "});");
     return await dispatchChatGptInput(input, cell);
   } catch {
-    return dispatched ? "unknown" : denied ? "chatgpt_permission_denied" : "chatgpt_unavailable";
+    return dispatched
+      ? "unknown"
+      : session.denied && !signal.aborted
+        ? "chatgpt_permission_denied"
+        : "chatgpt_unavailable";
   } finally {
-    signal.removeEventListener("abort", stop);
-    rpc.close();
-    unwatchChild(child);
-    await killChild(child).catch(() => undefined);
+    signal.removeEventListener("abort", session.stop);
+    await session.close();
   }
 }

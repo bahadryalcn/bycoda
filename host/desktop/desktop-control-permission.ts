@@ -4,6 +4,7 @@ import {
   type DesktopPermissionMode,
 } from "../../src/shared/model/host-contracts/desktop-control";
 import { hasControlCharacters } from "../../src/shared/lib/controlCharacters";
+import { desktopAppIdentity } from "./desktop-app-names";
 
 export const EMPTY_DESKTOP_CONFIGURATION: DesktopControlConfiguration = {
   enabled: false,
@@ -40,15 +41,21 @@ export function isPlainDesktopAppName(app: string) {
 }
 
 /** Windows reports process names such as "chrome.exe"; owners and models say "Chrome" or
- * "chrome". On Windows names compare case-insensitively with an optional ".exe"; elsewhere exactly. */
+ * "chrome". On Windows names compare case-insensitively with an optional ".exe"; elsewhere exactly.
+ * Two names of one installed app are the same app on every platform. */
 export function sameDesktopApp(a: string, b: string, platform: NodeJS.Platform = process.platform) {
-  if (platform !== "win32") return a === b;
+  if (a === b) return true;
   const key = (name: string) =>
     name
       .trim()
       .toLowerCase()
       .replace(/\.exe$/, "");
-  return key(a) === key(b);
+  if (platform === "win32" && key(a) === key(b)) return true;
+  // A running Windows app that is not in the Start menu is still known by its executable.
+  const identity = (name: string) =>
+    desktopAppIdentity(name) ?? (platform === "win32" ? key(name) : undefined);
+  const [first, second] = [identity(a), identity(b)];
+  return first !== undefined && second !== undefined && key(first) === key(second);
 }
 
 export function isDesktopAppAllowed(

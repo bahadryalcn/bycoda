@@ -8,6 +8,7 @@ import { HostDesktopControl } from "./desktop-control-host";
 import { matchesAppAccess } from "./chatgpt-input";
 import type { CuaDriverClient, CuaToolResult } from "./cua-driver-client";
 import { createCuaDriverRunner, cuaActionEnvelope, cuaKeys, cuaTree } from "./cua-driver-runner";
+import { learnDesktopApps } from "./desktop-app-names";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -878,6 +879,54 @@ it("launches a bare name only when exactly one installed app matches it", async 
     code: "app_not_found",
     disposition: { delivery: "not_delivered" },
   });
+});
+
+it("opens a Store app by the owner's name and finds its window in the shared frame process", async () => {
+  learnDesktopApps([
+    {
+      name: "Hesap Makinesi",
+      executable: "CalculatorApp.exe",
+      aliases: ["WindowsCalculator", "Calculator"],
+    },
+  ]);
+  const window = {
+    window_id: 101,
+    pid: 44,
+    app_name: "ApplicationFrameHost.exe",
+    title: "Hesap Makinesi",
+    bounds: { x: 0, y: 0, width: 400, height: 500 },
+  };
+  const client = fakeClient({
+    list_apps: () => ({
+      structuredContent: {
+        apps: [
+          {
+            name: "Windows Hesap Makinesi",
+            bundle_id: "Microsoft.WindowsCalculator_8wekyb3d8bbwe",
+            launch_path: "shell:appsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",
+          },
+        ],
+      },
+    }),
+    list_windows: () => ({ structuredContent: { windows: [window] } }),
+  });
+  runners.set(
+    client,
+    createCuaDriverRunner(client as unknown as CuaDriverClient, "win32", undefined, async () => [
+      { ...window, app_name: "CalculatorApp.exe", minimized: false, z_index: 1 },
+    ]),
+  );
+  try {
+    await run(client, ["launch", "--timeout", "10000", "--", "Hesap Makinesi"]);
+    expect(client.calls.at(-1)).toEqual({
+      name: "launch_app",
+      args: { aumid: "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App" },
+    });
+    const apps = await run(client, ["list-apps", "--app", "CalculatorApp.exe"]);
+    expect(apps.envelope.data).toEqual({ apps: [{ name: "CalculatorApp.exe", pid: 44 }] });
+  } finally {
+    learnDesktopApps([]);
+  }
 });
 
 it("delegates minimize-window, close-window and :window Unicode typing to ByPilot and normalizes media keys", async () => {

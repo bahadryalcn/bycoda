@@ -187,6 +187,45 @@ it("reorders the shared tools list by keyboard and saves only on confirmation", 
   expect(container.querySelector('[data-setting-id="computer-use-bypilot"]')).toBeNull();
 });
 
+it("ranks only the tools a Mac can run and keeps the saved order complete", async () => {
+  mock.request.mockResolvedValue({
+    ...state,
+    configuration: { ...config, enabled: true, allowPhysicalInput: true },
+    status: {
+      ...state.status,
+      enabled: true,
+      capabilities: { providers: { chatgpt: "running", "agent-desktop": true } },
+    },
+  });
+  await render();
+  expect(container.textContent).toContain("ChatGPT Computer Use");
+  expect(container.textContent).not.toContain("Cua Driver");
+  expect(container.textContent).toContain("Running");
+  const grip = container.querySelector<HTMLButtonElement>(
+    '[aria-label="Move ChatGPT Computer Use"]',
+  )!;
+  grip.focus();
+  await act(async () =>
+    grip.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "ArrowDown",
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  await click("Save computer controls");
+  expect(mock.request).toHaveBeenCalledWith(
+    expect.objectContaining({
+      op: "configure",
+      configuration: expect.objectContaining({
+        providerOrder: ["agent-desktop", "chatgpt", "cua-driver"],
+      }),
+    }),
+  );
+});
+
 it("shows ByPilot screen guidance readiness on Windows Hosts", async () => {
   const providers = { chatgpt: "running" as const, "cua-driver": true, "agent-desktop": true };
   for (const [override, expected] of [

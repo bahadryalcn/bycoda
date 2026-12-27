@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import type { DesktopPermissionMode } from "../../src/shared/model/host-contracts/desktop-control";
-import { createByPilotWindows, type ByPilotExecutor } from "../desktop/bypilot-windows";
+import {
+  ByPilotWindowsWorker,
+  createByPilotWindows,
+  type ByPilotExecutor,
+} from "../desktop/bypilot-windows";
 import { HostDesktopControl } from "../desktop/desktop-control-host";
 import { HostStore } from "../store";
 import {
@@ -13,6 +17,8 @@ import {
 } from "./conversation-desktop-control-tools";
 
 const cleanups: (() => Promise<void>)[] = [];
+// Reading the installed apps is no part of the operations these tests count.
+vi.spyOn(ByPilotWindowsWorker.prototype, "installedApps").mockResolvedValue([]);
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });

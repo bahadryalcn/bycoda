@@ -24,6 +24,16 @@ try:
             folder = os.path.dirname(found) if isinstance(found, str) else None
         return folder if folder and all(os.path.isfile(os.path.join(folder, f)) for f in required) else None
     model_path = config.get('whisperPath')
+    def cpu_threads():
+        # Apple's efficiency cores slow a decode down, so use every performance core and no more.
+        if sys.platform != 'darwin':
+            return 4
+        try:
+            import subprocess
+            found = subprocess.run(['/usr/sbin/sysctl', '-n', 'hw.perflevel0.physicalcpu'], capture_output=True, timeout=2)
+            return max(1, int(found.stdout))
+        except Exception:
+            return 4
     model_name = 'custom' if model_path else None
     if not model_path:
         owned_small = os.path.join(os.path.expanduser('~'), '.bycoda', 'voice', 'models', 'whisper-small')
@@ -61,7 +71,7 @@ try:
         if turbo: model_name = 'large-v3-turbo'
     except Exception:
         device = 'cpu'
-        model = WhisperModel(model_path, device='cpu', compute_type='int8', cpu_threads=4, local_files_only=True)
+        model = WhisperModel(model_path, device='cpu', compute_type='int8', cpu_threads=cpu_threads(), local_files_only=True)
     # Smart Turn v3.2 (BSD-2, 23 languages): judges from the audio whether a
     # pause ends the sentence. Optional; without it the app uses a fixed pause.
     turn = None
@@ -175,6 +185,10 @@ for line in sys.stdin:
                 print(json.dumps({'id': req['id'], 'complete': False, 'probability': round(probability, 3)}), flush=True)
                 continue
         options = dict(beam_size=1, condition_on_previous_text=False, vad_filter=config.get('dictationSilenceFilter', True), without_timestamps=True, hotwords=HOTWORDS)
+        # Whisper decodes unclear audio up to six times. On a CPU that takes a minute,
+        # and accepted_transcript would still refuse most of it.
+        if device == 'cpu':
+            options['temperature'] = 0.0
         # On short Turkish commands the English coding prompt can bias "dur" to
         # "duş". Search more candidates without that prompt, keeping every confidence gate.
         if req.get('wakeWords'):

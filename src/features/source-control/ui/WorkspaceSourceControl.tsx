@@ -1,8 +1,6 @@
 import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { Tooltip } from "../../../shared/ui/Tooltip";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
-import { Text } from "../../../shared/ui/Text";
 import { useEffect, useState } from "react";
 import {
   checkoutStateKey,
@@ -104,7 +102,7 @@ export function WorkspaceSourceControl({
     : "";
 
   const discoveryRoots = checkouts ? [activeCheckout] : paths;
-  const { modules, limits, error, refresh } = useGitSubmodules(discoveryRoots, enabled, true);
+  const { modules, error, refresh } = useGitSubmodules(discoveryRoots, enabled, true);
   const connectionShownCentrally = useConnectionErrorShownCentrally(error);
 
   // Another sibling worktree is never listed as a submodule of the active checkout, even if nested inside it.
@@ -340,16 +338,6 @@ export function WorkspaceSourceControl({
         >
           {t("Could not refresh repositories.")}
         </InlineError>
-      ) : null}
-      {Object.keys(limits).length > 0 ? (
-        <Text as="div" size="caption" tone="secondary" className="shrink-0 px-2">
-          <Tooltip
-            label={t("The scan reached a size limit, so repositories beyond it are not listed.")}
-            asChild
-          >
-            <span>{t("Repositories found: {p0} (scan limited)", { p0: allSections.length })}</span>
-          </Tooltip>
-        </Text>
       ) : null}
       {multiRepo ? (
         <RepositoryList items={repoItems} selectedPath={activeRepo} onSelect={chooseRepo} />

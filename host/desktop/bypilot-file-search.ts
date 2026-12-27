@@ -11,7 +11,7 @@ type Reason = SearchInfo["reasons"][number];
 export type ByPilotSearchResult = { files: FileEntry[]; fileSearch: SearchInfo };
 
 type SearchOptions = {
-  platform: "win32" | "darwin";
+  platform: "win32" | "darwin" | "linux";
   query: string;
   folder?: string;
   limit: number;

@@ -32,12 +32,15 @@ export function selectDesktopProvider(
 // and an exact live window are required again before each input.
 export async function chatGptState(): Promise<DesktopProviders["chatgpt"]> {
   try {
+    const windows = process.platform === "win32";
     const { stdout } = await execFileAsync(
-      join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tasklist.exe"),
-      ["/FI", "IMAGENAME eq ChatGPT.exe", "/FO", "CSV", "/NH"],
-      { windowsHide: true, timeout: 2500, maxBuffer: 256 * 1024, lane: "background" },
+      windows
+        ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tasklist.exe")
+        : "/bin/ps",
+      windows ? ["/FI", "IMAGENAME eq ChatGPT.exe", "/FO", "CSV", "/NH"] : ["-axo", "comm="],
+      { windowsHide: true, timeout: 2500, maxBuffer: 1024 * 1024, lane: "background" },
     );
-    if (!/^"ChatGPT\.exe",/im.test(stdout)) return "closed";
+    if (!/^"ChatGPT\.exe",|\/MacOS\/ChatGPT$/im.test(stdout)) return "closed";
     await resolveCodexBinary();
     const root = join(
       process.env.CODEX_HOME ?? join(homedir(), ".codex"),

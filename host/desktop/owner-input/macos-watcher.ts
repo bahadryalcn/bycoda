@@ -53,6 +53,7 @@ function bindPosix() {
   try { ObjC.bindFunction("read", ["long", ["int", "void *", "unsigned long"]]); } catch (_e) {}
   try { ObjC.bindFunction("kill", ["int", ["int", "int"]]); } catch (_e) {}
   try { ObjC.bindFunction("getppid", ["int", []]); } catch (_e) {}
+  try { ObjC.bindFunction("_exit", ["void", ["int"]]); } catch (_e) {}
 }
 
 function createStdinChecker(parentPid) {
@@ -176,15 +177,13 @@ function run() {
   if (monitor) {
     emit({ type: "ready" });
     var runLoop = $.NSRunLoop.currentRunLoop;
-    try {
-      while (!shouldStop()) {
-        runLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.025));
-        flushMouse(false);
-      }
-    } finally {
-      try { $.NSEvent.removeMonitor(monitor); } catch (_e) {}
+    while (!shouldStop()) {
+      runLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.025));
+      flushMouse(false);
     }
-    return;
+    // Leave without removeMonitor: it frees a handler block the script engine still owns and
+    // crashes osascript. The system drops the monitor with the process.
+    $._exit(0);
   }
 
   // Fallback listen-only path when JXA cannot bridge the ObjC block parameter:

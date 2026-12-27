@@ -142,7 +142,7 @@ async function fixture(
     },
   };
 }
-it.each(["darwin", "win32"] as const)(
+it.each(["darwin", "win32", "linux"] as const)(
   "only discloses a protected helper image on %s",
   async (platform) => {
     const mask = vi.fn(async () => "safe");
@@ -255,7 +255,8 @@ it("refuses outside apps, foreign inventory and invented window IDs before obser
   );
 });
 it("returns only bounded in-memory PNG data and rechecks the window/process after capture", async () => {
-  const f = await fixture();
+  const mask = async (image: { data: string }) => image.data;
+  const f = await fixture({ mask });
   expect(
     (await f.control.request({ op: "screenshot", app: "Editor", windowId: "window-one" }, agent))
       .screenshot,
@@ -274,7 +275,7 @@ it("returns only bounded in-memory PNG data and rechecks the window/process afte
   await expect(
     f.control.request({ op: "screenshot", app: "Editor", windowId: "window-one" }, agent),
   ).rejects.toThrow("PNG");
-  const drift = await fixture();
+  const drift = await fixture({ mask });
   drift.changeAfterShot();
   await expect(
     drift.control.request({ op: "screenshot", app: "Editor", windowId: "window-one" }, agent),

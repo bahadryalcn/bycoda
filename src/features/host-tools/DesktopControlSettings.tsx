@@ -380,7 +380,7 @@ export function DesktopControlSettings({
     : status.capabilities?.ready
       ? { label: t("Ready"), tone: "success" as const }
       : { label: t("Unavailable"), tone: "warning" as const };
-  const driverField = draft && !nativeOnly && (
+  const driverField = draft && (!providers || providers["cua-driver"] !== undefined) && (
     <Row
       label={t("Driver")}
       info={
