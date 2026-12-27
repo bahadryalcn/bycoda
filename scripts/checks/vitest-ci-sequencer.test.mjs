@@ -1,6 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { colocate, colocatedFiles, partitionFiles } from "./vitest-ci-sequencer.mjs";
+import {
+  colocate,
+  colocatedFiles,
+  hostTestWorkers,
+  longestFirst,
+  partitionFiles,
+} from "./vitest-ci-sequencer.mjs";
+
+test("starts the longest file first and keeps equal files in a stable order", () => {
+  const files = Object.entries({ c: 5, b: 90, d: 5, a: 20 }).map(([key, duration]) => ({
+    key,
+    duration,
+  }));
+  assert.deepEqual(
+    longestFirst(files).map((file) => file.key),
+    ["b", "a", "c", "d"],
+  );
+});
+
+test("runs Host files in parallel on a CI runner only", () => {
+  assert.equal(hostTestWorkers({}, "linux"), 1);
+  assert.equal(hostTestWorkers({ BYCODA_CI_TEST_BALANCE: "1" }, "linux"), 4);
+  assert.equal(hostTestWorkers({ BYCODA_CI_TEST_BALANCE: "1" }, "darwin"), 3);
+});
 
 test("keeps colocated files on one shard and every file on exactly one shard", () => {
   const groups = [["b", "e"]];

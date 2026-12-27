@@ -33,6 +33,8 @@ async function fixture(
   const folder = mkdtempSync(join(tmpdir(), "assistant-summary-")),
     path = join(folder, "host.db");
   let store = new HostStore(path);
+  // Fake clocks also drive the database reply deadline, and several tests jump past it.
+  store.db.boundaryDeadlineMs = 24 * 60 * 60_000;
   await store.ready;
   const project = await store.addProject(folder, "Actual summary project");
   let now = Date.UTC(2026, 10, 2, 12),

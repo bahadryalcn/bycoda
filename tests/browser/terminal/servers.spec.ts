@@ -245,9 +245,22 @@ for (const { theme, width } of themeByWidth([390, 1024, 1440])) {
     // The row swaps its trailing status for the actions on selection, so the identity button
     // may narrow; the row itself must not move or resize.
     const frame = row.locator("xpath=ancestor::*[@data-action-host][1]");
-    const before = (await frame.boundingBox())!;
+    const measure = () => frame.evaluate((host) => host.getBoundingClientRect().toJSON());
+    const before = await measure();
+    // The details pane opens 240 ms after the first click and narrows the list, so a busy
+    // machine must not measure late: read the row in the task that follows the click.
+    const clicked = frame.evaluate(
+      (host) =>
+        new Promise<DOMRect>((resolve) =>
+          host.addEventListener(
+            "click",
+            () => setTimeout(() => resolve(host.getBoundingClientRect().toJSON())),
+            { once: true },
+          ),
+        ),
+    );
     await row.click();
-    const after = (await frame.boundingBox())!;
+    const after = await clicked;
     expect(Math.abs(after.x - before.x)).toBeLessThan(1);
     expect(Math.abs(after.y - before.y)).toBeLessThan(1);
     expect(Math.abs(after.width - before.width)).toBeLessThan(1);

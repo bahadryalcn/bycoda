@@ -265,7 +265,7 @@ jobs:
           path: temp/test-results/web-ci/
 
   web:
-    name: Web (${{ matrix.shard }}/4)
+    name: Web (${{ matrix.shard }}/6)
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
@@ -274,7 +274,7 @@ jobs:
       matrix:
         # Shards also own static checks: 1 package boundaries, 3 application types,
         # 4 test-file types. web-boot owns the production build.
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       BYCODA_CI_TEST_BALANCE: "1"
     steps:
@@ -297,7 +297,7 @@ jobs:
         run: pnpm exec tsrs --noEmit
       - name: Verify Web test shard coverage
         if: matrix.shard == 3
-        run: node scripts/checks/check-web-test-shards.mjs 4
+        run: node scripts/checks/check-web-test-shards.mjs 6
       - name: Select the tests this pull request can affect (every other event runs all)
         if: github.event_name == 'pull_request'
         run: |
@@ -305,14 +305,14 @@ jobs:
           echo "BYCODA_AFFECTED_TESTS=temp/affected-tests.json" >> "$GITHUB_ENV"
       - name: Run Web unit test shard
         run: >-
-          pnpm test --shard=${{ matrix.shard }}/4
+          pnpm test --shard=${{ matrix.shard }}/6
           --reporter=default --reporter=json --outputFile.json=temp/test-results/web-ci/results.json
       - run: pnpm run check:types:tests
         if: matrix.shard == 4
       - name: Record web source and result
         if: always()
         run: >-
-          node scripts/checks/ci-results.mjs record --job web --variant linux-${{ matrix.shard }}-of-4
+          node scripts/checks/ci-results.mjs record --job web --variant linux-${{ matrix.shard }}-of-6
           --result ${{ job.status }} --directory temp/test-results/ci-evidence
           --require temp/test-results/web-ci/results.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -714,11 +714,10 @@ jobs:
     timeout-minutes: 75
     strategy:
       fail-fast: false
-      max-parallel: 14
       matrix:
         # Rows of { project, shard, count } from browserMatrix in
         # scripts/checks/ci-results.mjs, which also tells Check what to expect:
-        # Chromium 14 shards on routine main pushes; Chromium 14 + WebKit 4 on
+        # Chromium 18 shards on routine main pushes; Chromium 18 + WebKit 4 on
         # release branches, merge queue, nightly schedule and manual runs.
         include: ${{ fromJSON(needs.changes.outputs.browser_matrix) }}
     env:

@@ -22,9 +22,9 @@ always selects full coverage. only explicitly irrelevant jobs may skip. New PR c
 | Changes            | Source SHA, boolean gates and shard matrices                                                                                                                                          | Always                                                        |
 | Repository hygiene | Ignored-file policy, issue-label fixtures, format, locale, feature-skill, theme-color, UI-drift, code-structure and UI-catalog checks, and the baseline guard (full-history checkout) | Always                                                        |
 | Lint baseline      | The lint debt and code invariants ratchets (`pnpm lint:baseline --invariants`) from one oxlint pass; a pull request lints its changed files, or everything when a lint input changed  | Always                                                        |
-| Web                | Four shards: Vitest JSON, package boundaries, TypeScript and the test-file type ratchet                                                                                               | Shared source/native parity, fixtures, common inputs          |
+| Web                | Six shards: Vitest JSON, package boundaries, TypeScript and the test-file type ratchet                                                                                                | Shared source/native parity, fixtures, common inputs          |
 | Web boot           | Production Vite build and mount of the web entry, with its boot receipt                                                                                                               | Same as Web                                                   |
-| Host               | Serial files per VM; Linux 4 all + macOS 2/Windows 8 platform-specific on PR/main, full integration (macOS 2/Windows 6) on release/merge_group/schedule/manual                        | Application/Host and common inputs                            |
+| Host               | One file per core; Linux 4 all + macOS 2/Windows 8 platform-specific on PR/main, full integration (macOS 2/Windows 6) on release/merge_group/schedule/manual                          | Application/Host and common inputs                            |
 | Native (`check`)   | Rust format, Clippy and tests on three OSes                                                                                                                                           | Native/shared embedded inputs and common inputs               |
 | RPM                | Fedora/AlmaLinux build/Requires plus clean AlmaLinux install/loader check                                                                                                             | Native/package and common inputs                              |
 | Scripts            | Maintained Node fixtures recursively under `scripts/` and `.github/scripts/`                                                                                                          | Shared source read by helpers, harness/tooling/support inputs |
@@ -139,30 +139,35 @@ Repository hygiene checks shared schemas, headless boundaries and Rust formattin
 in parallel with the test jobs, and Lint baseline runs beside it. Check requires all
 three to pass even if all downstream evidence is available.
 
-Web Vitest runs as four jobs. All must publish exact-source test evidence.
+Web Vitest runs as six jobs. All must publish exact-source test evidence.
 Shards also own static checks, so none of them waits for another: shard 1
 workspace boundaries, shard 3 application and package types, shard 4 the test
 type ratchet. The production web build and mount run in
 the Web boot job, and the final Check requires its boot receipt.
 
 The pull-request Browser smoke is one spec file, so three jobs each run one
-Playwright slice of its test cases (`--case-shard`, which sets `--shard`,
-`--fully-parallel` and one worker). Fixture ownership and browser config types run
-on the first. Check requires the receipt of every slice.
+Playwright slice of its test cases (`--case-shard`, which sets `--shard` and
+`--fully-parallel`). Fixture ownership and browser config types run on the first.
+Check requires the receipt of every slice.
+
+On CI a browser suite runs four tests at a time, also from one spec file, with twice
+the local time limits. A spec must not depend on another test of its file. The
+`render-budget` suites stay at one test at a time because they measure the page.
 
 Host Linux runs the complete scope. macOS/Windows run
 `BYCODA_HOST_TEST_SCOPE=integration`: only unchanged, explicitly reviewed portable
 runtime graphs are omitted there. The LF-normalized source hashes in
 `scripts/checks/host-portable-tests.json` make any changed/missing graph fall back
 to all-OS integration coverage. New tests also default to integration. The shard
-checker proves disjoint/full selection, retaining serial isolated files.
+checker proves disjoint/full selection and isolated files. On CI each core of the
+runner takes one Host file at a time, longest first (`hostRunnerCores`).
 `host-test-environment.mjs` uses the installed Vitest sequencer to install Chromium
 only for shards containing real Playwright consumers. Runtime caches never cache
 test success. The Windows self-hosted heavy lane remains serial by design.
 
 CI assigns Vitest files to shards using measured durations for Web and each
 Host OS. The heaviest files carry their own weight and the remaining files use
-a positive fallback, the group's `fallbackMs`. Host files run one at a time, so
+a positive fallback, the group's `fallbackMs`. A Host file has its own process, so
 each also costs its group's `perFileMs` to load, and the first Host shard of each
 OS reserves the time of `node host/package.mjs`. New files are included
 automatically. Both the Web and

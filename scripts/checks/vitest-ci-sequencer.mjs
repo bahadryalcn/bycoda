@@ -55,26 +55,43 @@ export function colocate(files, groups = colocatedFiles) {
 // The first Host shard of each OS also runs `node host/package.mjs` (ci.yml).
 const hostPackageMs = { linux: 9_000, darwin: 11_000, win32: 49_000 };
 
+/** Cores of the GitHub runner that each Host platform uses; one Host test file runs on each. */
+export const hostRunnerCores = { linux: 4, darwin: 3, win32: 4 };
+
+export function hostTestWorkers(env = process.env, platform = process.platform) {
+  return env.BYCODA_CI_TEST_BALANCE === "1" ? (hostRunnerCores[platform] ?? 1) : 1;
+}
+
+/** Longest first, so no worker starts a slow file after the others have run out of work. */
+export function longestFirst(files) {
+  return [...files].sort((a, b) => b.duration - a.duration || (a.key < b.key ? -1 : 1));
+}
+
 export function ciTestSequence(suite) {
   if (process.env.BYCODA_CI_TEST_BALANCE !== "1") return {};
   const platform = timings[process.platform] ? process.platform : "linux";
   const group = suite === "web" ? timings.web : timings[platform];
   const reserved = suite === "web" ? [] : [hostPackageMs[platform]];
+  const weigh = (config, specification) => {
+    const file = path.relative(config.root, specification.moduleId).replaceAll("\\", "/");
+    return {
+      key: `${file}\0${specification.project.name}`,
+      // Loading a file costs time too, so many light files are not free.
+      duration: (group.files[file] ?? group.fallbackMs) + (group.perFileMs ?? 0),
+      specification,
+    };
+  };
   return {
     sequencer: class DurationSequencer extends BaseSequencer {
       async shard(specifications) {
         const { config } = this.ctx;
         const { index, count } = config.shard;
-        const files = specifications.map((specification) => {
-          const file = path.relative(config.root, specification.moduleId).replaceAll("\\", "/");
-          return {
-            key: `${file}\0${specification.project.name}`,
-            // Loading a file costs time too, so many light files are not free.
-            duration: (group.files[file] ?? group.fallbackMs) + (group.perFileMs ?? 0),
-            specification,
-          };
-        });
+        const files = specifications.map((specification) => weigh(config, specification));
         return partitionFiles(colocate(files), count, reserved)[index - 1].files;
+      }
+      async sort(specifications) {
+        const files = specifications.map((specification) => weigh(this.ctx.config, specification));
+        return longestFirst(files).map((file) => file.specification);
       }
     },
   };

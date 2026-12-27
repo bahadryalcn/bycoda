@@ -23,11 +23,6 @@ try {
     });
 
     try {
-      assert.equal(
-        context.config.fileParallelism,
-        false,
-        "Host files must stay serial within a VM",
-      );
       assert.equal(context.config.isolate, true, "Host test files must keep worker isolation");
       const specifications = await context.globTestSpecifications();
       if (scope === "portable" && specifications.length === 0) {
