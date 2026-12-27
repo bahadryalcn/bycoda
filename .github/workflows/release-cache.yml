@@ -54,6 +54,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        platform: [windows-latest, macos-15]
+        # desktop-package.yml builds previews without link-time optimization, and
+        # dependencies compiled for one setting cannot be used with the other.
+        lto: [thin, "off"]
         include:
           - platform: windows-latest
             args: --config src-tauri/tauri.fork.conf.json
@@ -63,9 +67,11 @@ jobs:
             args: --target aarch64-apple-darwin --config src-tauri/tauri.fork.macos.conf.json
     runs-on: ${{ matrix.platform == 'windows-latest' && fromJSON(needs.windows-route.outputs.windows_runs_on) || matrix.platform }}
     concurrency:
-      group: ${{ matrix.platform == 'windows-latest' && needs.windows-route.outputs.windows_self_hosted == 'true' && needs.windows-route.outputs.windows_concurrency_group || format('release-cache-{0}-{1}', github.run_id, matrix.platform) }}
+      group: ${{ matrix.platform == 'windows-latest' && needs.windows-route.outputs.windows_self_hosted == 'true' && needs.windows-route.outputs.windows_concurrency_group || format('release-cache-{0}-{1}-{2}', github.run_id, matrix.platform, matrix.lto) }}
       cancel-in-progress: false
       queue: max
+    env:
+      CARGO_PROFILE_RELEASE_LTO: ${{ matrix.lto }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
