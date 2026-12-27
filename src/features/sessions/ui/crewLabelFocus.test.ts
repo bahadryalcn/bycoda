@@ -144,3 +144,31 @@ it("never opens the tooltip for a label that is fully visible", () => {
   act(() => vi.advanceTimersByTime(1000));
   expect(document.querySelector('[role="tooltip"]')).toBeNull();
 });
+
+it("reveals a clipped crew member's full name and context on pointer hover", () => {
+  scrollWidth = 400;
+  const hint = "Research Lead, Context: 70%";
+  act(() =>
+    root.render(
+      createElement(
+        OverflowTooltip,
+        { label: hint, children: null },
+        createElement(
+          "span",
+          {
+            ref: reachWhenClipped,
+            className: "crew-scene__label",
+            style: { overflow: "clip", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+          },
+          "Research Lead",
+        ),
+      ),
+    ),
+  );
+  const label = container.querySelector(".crew-scene__label[data-clipped]")!;
+  act(() => {
+    label.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+    vi.advanceTimersByTime(1000);
+  });
+  expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(hint);
+});
