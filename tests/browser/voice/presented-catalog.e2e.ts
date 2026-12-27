@@ -13,6 +13,8 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     page.on("console", (message) => {
       if (message.type() === "error") errors.push(message.text());
     });
+    // On a slow runner a thumb that was still moving left a wider scroll area behind.
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width, height: 1000 });
     await page.goto(`/tests/browser/voice/presented-catalog.html?theme=${theme}`);
     await expect(page.locator("[data-spec]").first()).toBeVisible();
