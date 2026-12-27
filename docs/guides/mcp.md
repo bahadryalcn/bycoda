@@ -7,7 +7,7 @@ Look for ByWire in session activity to inspect a run or stop it.
 
 ## Integrations managed by Bycoda
 
-Connected, enabled services from Settings > Integrations appear once in the local MCP list.
+Connected, enabled services from Settings > Services appear once in the local MCP list.
 Manage their accounts there. No separate server, token or second sign-in is needed.
 An independently configured MCP server keeps its own credentials and controls.
 
@@ -354,7 +354,7 @@ lists it.
 
 Delegated conversations receive ByWire servers too, limited to the servers their parent's
 running session loaded and to the crew allowlist. They reach on-demand servers with `bywire`,
-except the services connected in Settings > Integrations, which stay with the parent.
+except the services connected in Settings > Services, which stay with the parent.
 Advisors and chat-only subagents see and call only trusted read-only tools. A delegated conversation cannot sign in or change
 MCP connections, never runs MCP calls in a more permissive mode than its parent, and
 does not reuse approvals you gave the parent.
@@ -406,7 +406,7 @@ token on its own until the access you chose expires. For clients on other comput
 
 **Remote MCP access** in External MCP access lets MCP clients on other computers connect
 through this computer's public tunnel. It is off by default. Turn it on, start a public
-tunnel in Connections if none is running, and choose **Copy public MCP address** to give
+tunnel in **Devices & sharing > Access > Public internet** if none is running, and choose **Copy public MCP address** to give
 the client its `https://…/mcp` address. Remote clients must sign in with OAuth and your
 match-code approval; tokens created in Settings work only on this computer. Remote
 clients have lower request limits. Turning the switch off refuses their next request.

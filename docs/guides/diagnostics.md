@@ -64,7 +64,7 @@ an ad hoc local build or replacing one ad hoc build with another.
 1. Open **System Settings > Privacy & Security > Full Disk Access** manually if
    bycoda reports that it couldn’t open the permission prompt or settings.
 2. If bycoda is already enabled, quit and reopen it. **Restart now** in the guide
-   relaunches bycoda. Check **Settings > App > Permissions** after it opens.
+   relaunches bycoda. Check **Settings > Permissions** after it opens.
 3. If access is still missing, select the old bycoda entry and remove it with
    **−**. Use **+** to add the copy you actually launch, typically
    `/Applications/bycoda.app`. Enable access, fully quit and reopen bycoda, then
@@ -105,7 +105,7 @@ Screenshots and traces can also contain private information. Share only the
 sanitized copy. Report security issues privately using [SECURITY.md](../../SECURITY.md).
 
 The Host always logs event-loop stalls in `host.log`. To find the blocking code,
-turn on **Settings > General > Host CPU profiles**: after repeated stalls, this
+turn on **Settings > Help and About > Diagnostics > Host CPU profiles**: after repeated stalls, this
 computer's Host saves a 30-second `.cpuprofile` next to its log, at most hourly,
 keeping the newest three. It is off by default because starting a profile briefly
 freezes the Host; turn it off again once you have one.

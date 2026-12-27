@@ -1,20 +1,21 @@
 # Getting started
 
-The Account and Connections steps play a short illustration when opened. They use still
+The Account and Machines steps play a short illustration when opened. They use still
 images when decorative animations are off or the app follows your system's reduced-motion setting.
 
-Fresh desktop workspaces open a compact setup dialog: Account, Privacy & data, Workspace,
-Appearance, Agents, Connections, Projects. Every step is directly accessible and
+Fresh desktop workspaces open a compact setup dialog with Workspace, Appearance, Agents
+and Projects. Account and Privacy & data appear first when needed. Machines appears
+after Agents if you have remote computers. Every step is directly accessible and
 optional. Navigation and completion actions stay visible while the content scrolls.
-The language selector applies immediately. Reopen the flow from Settings → General
-→ Setup → Open setup.
+The language selector applies immediately. Reopen the flow from Settings → Help and About
+→ Setup and help → Getting started → **Open setup…**
 
 - After about a week of use (at least five different days), a quiet notice asks whether
   you want to contribute to bycoda. **Clone and open** asks for a parent folder, clones the
   public repository (Git must be installed), opens it as a project and points to
   CONTRIBUTING.md; an existing checkout in that folder is opened as it is. **Later** asks
   again after 30 days, at most twice more; **No thanks** never asks again. The same action
-  stays available in Settings → General → About → Contribute to bycoda. The use counters
+  stays available in Settings → Help and About → About → Contribute to bycoda. The use counters
   stay on this computer.
 - Account (first run only, and only in builds with accounts) offers "Sign in with
   browser" to sync your stats across devices, or "Continue as guest". Guest stays
@@ -23,12 +24,13 @@ The language selector applies immediately. Reopen the flow from Settings → Gen
   the reason and keeps the guest choice. Existing users are not asked.
 - Privacy & data (builds with accounts, until both preferences are saved) offers
   **Do not send**, **Ask every time** and **Send every time** separately for anonymous
-  statistics and diagnostic logs. The choices save immediately and appear in **Settings → Privacy**.
+  statistics and diagnostic logs. The choices save immediately and appear in **Settings → Privacy and security**.
   The step explains what statistics contain and how diagnostic logs help improve the app.
   Installations that skip the statistics choice get one small notice asking whether to share them.
-- Workspace selects Tasks, Automations, Inbox, Notes and Social Media navigation.
+- Workspace selects Workflows, Inbox and Notes. Social Media appears when enabled
+  in Settings → Experimentals → Messages.
   Coding, files, terminal and Git remain available. Choices save immediately and
-  can be changed in Settings → Workspace. Hiding navigation does not stop running
+  can be changed in Settings → Files and folders → Workspace tools. Hiding navigation does not stop running
   work or change account permissions. Active Tasks, Automations, Inbox and Social
   Media shortcuts stay reachable until the user leaves the tool. Notes retains
   its existing enabled/disabled behavior.
@@ -47,8 +49,8 @@ The language selector applies immediately. Reopen the flow from Settings → Gen
   animation switch only if the user has set it. Decorative
   pulses, the crew and the pacing walker hold their last frame while the bycoda
   window is behind another application. Existing appearance settings are reused.
-  Settings → Appearance is split into Theme, Background, Interface, Chat, Typography
-  and Motion tabs; search opens the tab that holds a setting. Theme holds the
+  Settings → Appearance is split into Theme, Background, Interface, Chat, Typography,
+  Motion and Community tabs; search opens the tab that holds a setting. Theme holds the
   palette, mode, accent, tone (hue, saturation, dark lightness) and Interaction
   color, which tints hover, selection and pressed fills from the theme, the accent
   or a custom color with an adjustable strength. Preview in app turns Settings
@@ -105,14 +107,14 @@ The language selector applies immediately. Reopen the flow from Settings → Gen
   settings place previews beside their controls when space allows.
   AI suggestions keep code and terminal text sizes close, preserve readable
   borders and keep generated artwork visible. Manual controls retain their ranges.
-- Appearance → Background stacks the layers back to front: Glass, Color, Image and
+- Appearance → Background lists the layers from front to back: Glass, Color, Chat background and
   Live. Each row shows a thumbnail and summary and opens its editor in place.
   Sidebar and main pane opacity are independent; light mode remains opaque.
   Windows and macOS also require Window glass, which takes effect after a restart:
   Restart now runs the normal quit (saving drafts and asking about running work)
   and relaunches. Linux uses Main pane glass. If the native window update fails,
   retry from the setting.
-- The Image layer's **Chat background layer** switch is on by default. Turn it off
+- The **Chat background** layer's **Chat background layer** switch is on by default. Turn it off
   to show chat images without the readability veil, opacity fade or gradient
   treatment. Text may be harder to read. Image scope and the separate Blur
   control still apply. Background reset and saved looks include this switch.
@@ -132,8 +134,8 @@ The language selector applies immediately. Reopen the flow from Settings → Gen
   provider login flow are reused. An installed CLI is not labeled authenticated;
   a successful login in setup displays Signed in. Existing CLI credentials remain
   available through the normal provider integration.
-- Connections starts with this computer. Manage connections opens the existing
-  editor for computers and sharing. The local sync host is excluded
+- Machines lists remote computers. **Manage connections…** opens **Devices & sharing**.
+  The local sync host is excluded
   from the remote computer list. Remote presence is not presented as proof of a
   successful connection.
 - Projects discovers local interactive conversations from Claude Code, Codex,
@@ -157,28 +159,26 @@ optional action and remains available in Settings.
 
 ## Manage providers after setup
 
-**Settings > Models > Providers** shows the provider list and detail, with CLI version and
+**Settings > Accounts and defaults > Providers** shows the provider list and detail, with CLI version and
 update actions in the detail header. Settings search opens the relevant part.
 
-- **Provider detail** shows a provider rail with a **Default** badge and an account
-  summary. Choose a provider to manage its accounts. **Edit account** changes the
+- Choose a provider to manage its accounts. The star marks the default provider.
+  **Edit account** changes the
   name, color and Personal or Work kind; **Automatic** restores the derived kind.
   Changes save together when you save the editor. The Host stores kind alongside
   name and color. Mobile shows the effective kind; editing requires the Host's
   `providers.desktop.accountKind.v1` capability alongside metadata editing support.
   Claude Code hooks remain a
   provider option here.
-- The **CLI table** lists every provider CLI in a table with **Installed version** and
-  **Status** columns. The checked time appears above the table; row tooltips give
-  individual check times. Installed CLIs without an update feed show a neutral
-  status rather than an available update.
-  Check or update one provider, or use **Check all** and **Update all**. Open a
+- Under **CLI**, use **Check all** and **Update all** or choose a provider to
+  check its version and update it individually. Open a
   provider's path control to configure its executable; missing providers offer
   **Set up**. Custom ACP providers use **Add provider**.
-- **Settings > Models > Chats** sets the provider, model, effort and permissions
-  for new conversations. **Helpers and delegation** on the same page holds advisor, image model and subagent defaults. Click or drag the effort capsule to choose a level.
-  Use the apply bar to choose provider scope and several save
-  destinations, then save. See [provider defaults](agent-tools.md#cross-provider-advisor-and-subagents)
+- **Settings > Accounts and defaults > Defaults** sets the provider, model, effort and permissions
+  for new conversations. **Helpers and delegation** on the same tab holds advisor, image model and subagent defaults. Click or drag the effort capsule to choose a level.
+  Choose destinations under **Where these settings apply**. With **All projects**
+  selected, use **Apply to** in the save bar to choose the provider scope.
+  See [provider defaults](agent-tools.md#cross-provider-advisor-and-subagents)
   for inheritance, skipped fields and retrying failed destinations.
 - The provider's **model catalog** controls which models appear in pickers. The header and search stay
   in place while the list scrolls; search appears for longer lists. Changes save
@@ -186,21 +186,22 @@ update actions in the detail header. Settings search opens the relevant part.
   refresh button checks the catalog. Successful checks stay quiet, including when
   nothing changed; failures show a notice. Built-in lists and unavailable CLIs
   retain their provenance or setup guidance.
-- **Settings > Decision models** manages connected sources, local discovery, privacy and
+- **Settings > Decision support** manages connected sources, local discovery, privacy and
   task routing. See [Manage decision models](decision-models.md).
 
 ## Guide
 
 In a new session without a project, **Open a project** opens the folder picker and
 **Guide** opens the usage guide. You can also open the Guide from View → Usage guide
-or Settings → General. **Steps** contains
+or Settings → Help and About → Setup and help → Usage guide → **Open guide…**. **Steps** contains
 the interactive walkthrough. **Wiki** contains the searchable product reference,
 including remote access, permissions, background work and troubleshooting.
 Open Wiki from a topic to read its matching article. The bundled reference works
 offline. Each article links to its browser edition at [bycoda.codes/guide](https://bycoda.codes/guide).
 
 Maintain the wiki in `src/features/onboarding/model/wiki.json`. Publish that same
-file with the website and the account portal. Keep article IDs stable because they
+file with the website and the account portal: `node scripts/build/sync-guide.mjs`
+copies it to both checkouts, and `--check` reports a copy that is out of date. Keep article IDs stable because they
 are used as permanent URLs and as links from the interactive Guide.
 
 - **Steps.** Every topic lists a few short steps (Chat with agents has four, including
@@ -250,7 +251,7 @@ start a session, open Explorer, Changes or the terminal, open the Guide) and the
   waits for Quick setup, the Guide and other dialogs to close. If a dialog opens while
   the notice is visible, the notice hides until the dialog closes. "Later" ends the
   offer for good, and so does finishing or skipping the tour.
-- **Start it again.** Guide → "Take the tour", View → Take the tour, and Settings → General →
+- **Start it again.** Use Guide → "Take the tour" or Settings → Help and About → Setup and help →
   Getting started → Take the tour. A tour left part-way shows "Resume tour" and continues from
   the card where it stopped.
 - **Using it.** The spotlight dims the rest of the window and the keyboard focus moves into the

@@ -88,17 +88,17 @@ export function guideMissingHelp(need: GuideNeed, context: GuideContext): GuideM
       label: t("Open the terminal"),
     },
     tasks: {
-      reason: t("Work is hidden. Turn it on in Settings → Workspace."),
+      reason: t("Workflows is hidden. Turn it on in Settings → Files and folders."),
       action: "workspace-settings",
       label: t("Open Settings"),
     },
     notes: {
-      reason: t("Notes is turned off."),
+      reason: t("Notes is hidden. Turn it on in Settings → Files and folders."),
       action: "workspace-settings",
       label: t("Turn on in Settings"),
     },
     inbox: {
-      reason: t("Inbox is hidden. Turn it on in Settings → Workspace."),
+      reason: t("Inbox is hidden. Turn it on in Settings → Files and folders."),
       action: "workspace-settings",
       label: t("Open Settings"),
     },
@@ -132,7 +132,7 @@ export function guideBlockerHelp(
   if (!blocker) return null;
   if (blocker === "notes-disabled")
     return {
-      reason: t("Notes is turned off."),
+      reason: t("Notes is hidden. Turn it on in Settings → Files and folders."),
       action: "workspace-settings",
       label: t("Turn on in Settings"),
     };
@@ -347,7 +347,7 @@ export function guideTopics(): GuideTopic[] {
         {
           id: "terminal.open",
           title: t("Open the dock"),
-          text: t("Open the dock with the terminal button in the title bar or with the shortcut."),
+          text: t("Use the terminal button or the shortcut to open the dock."),
           show: { targets: ["terminal-toggle"], need: "terminal" },
           done: "terminal-opened",
           shortcuts: [{ command: "Terminal: Toggle Dock", label: t("Toggle terminal") }],
@@ -383,14 +383,16 @@ export function guideTopics(): GuideTopic[] {
       id: "tasks",
       group: work,
       title: t("Tasks & epics"),
-      summary: t("Hand off work that runs in the background, even while the app is closed."),
+      summary: t("Background tasks can run while the app is closed if the Host stays online."),
       steps: [
         {
           id: "tasks.add",
           title: t("Add a task"),
           text: t("Add a task that states the result you expect."),
           show: { targets: ["rail-tasks"], need: "tasks" },
-          shortcuts: [{ command: "App: Open Tasks", label: t("Open work") }],
+          shortcuts: [
+            { command: "App: Open Tasks", label: t("Open {p0}", { p0: t("Workflows") }) },
+          ],
         },
         {
           id: "tasks.goal",
@@ -408,10 +410,10 @@ export function guideTopics(): GuideTopic[] {
       tips: [
         t("Subagents appear in the transcript. Open one to follow or stop it."),
         t("Blocked tasks show why. Retry them once the cause is fixed."),
-        t("The daily summary is on Work items; stewards are on the Repeats tab."),
+        t("Review tasks under Work items and manage stewards under Automations."),
       ],
-      shortcuts: [{ command: "App: Open Tasks", label: t("Open work") }],
-      action: { id: "tasks", label: t("Open Work"), step: "tasks.add" },
+      shortcuts: [{ command: "App: Open Tasks", label: t("Open {p0}", { p0: t("Workflows") }) }],
+      action: { id: "tasks", label: t("Open {p0}", { p0: t("Workflows") }), step: "tasks.add" },
       tour: true,
     },
     {
@@ -423,7 +425,7 @@ export function guideTopics(): GuideTopic[] {
         {
           id: "automations.create",
           title: t("Create an automation"),
-          text: t("On Work › Repeats, create an automation with a prompt and a schedule."),
+          text: t("In Workflows → Automations, create an automation with a prompt and a schedule."),
           show: { targets: ["rail-tasks"], need: "tasks" },
         },
         {
@@ -443,8 +445,14 @@ export function guideTopics(): GuideTopic[] {
         ),
         t("Clicking a completion notification opens the automation."),
       ],
-      shortcuts: [{ command: "App: Open Automations", label: t("Open repeats") }],
-      action: { id: "automations", label: t("Open Repeats"), step: "automations.create" },
+      shortcuts: [
+        { command: "App: Open Automations", label: t("Open {p0}", { p0: t("Automations") }) },
+      ],
+      action: {
+        id: "automations",
+        label: t("Open {p0}", { p0: t("Automations") }),
+        step: "automations.create",
+      },
     },
     {
       id: "notes",
@@ -469,7 +477,7 @@ export function guideTopics(): GuideTopic[] {
           text: t("Ask an agent to read or update your notes."),
         },
       ],
-      tips: [t("Turn Notes on or off in Settings → Workspace.")],
+      tips: [t("Turn Notes on or off in Settings → Files and folders.")],
       shortcuts: [
         { command: "App: Open Notes", label: t("Open notes") },
         { command: "Session: Toggle Notes Panel", label: t("Toggle session notes") },
@@ -541,15 +549,15 @@ export function guideTopics(): GuideTopic[] {
     {
       id: "machines",
       group: connect,
-      title: t("Machines & devices"),
+      title: t("Devices & sharing"),
       summary: t(
         "Connect other computers and phones, and work with simulators and development servers.",
       ),
       steps: [
         {
           id: "machines.add",
-          title: t("Add a machine"),
-          text: t("Add a machine in Settings → Machines."),
+          title: t("Add a computer"),
+          text: t("Add a computer in Settings → Devices & sharing."),
         },
         {
           id: "machines.projects",
@@ -569,7 +577,11 @@ export function guideTopics(): GuideTopic[] {
         t("iOS simulators run on a connected Mac."),
       ],
       shortcuts: [],
-      action: { id: "connections", label: t("Open Machines"), step: "machines.add" },
+      action: {
+        id: "connections",
+        label: t("Open {p0}", { p0: t("Devices & sharing") }),
+        step: "machines.add",
+      },
     },
     {
       id: "settings",
@@ -580,25 +592,29 @@ export function guideTopics(): GuideTopic[] {
         {
           id: "settings.search",
           title: t("Find an option"),
-          text: t("Settings has App, Workspace and Agents groups. Search finds any option."),
+          text: t("Search Settings by name to find a page or option."),
           show: { targets: ["rail-settings"], need: "settings" },
           shortcuts: [{ command: "App: Settings", label: t("Settings") }],
         },
         {
           id: "settings.keys",
           title: t("Change shortcuts"),
-          text: t("Change or disable any shortcut in Settings → Shortcuts."),
+          text: t("Change or disable shortcuts in Settings → Shortcuts."),
         },
         {
           id: "settings.usage",
           title: t("Watch your usage"),
-          text: t("The sidebar shows the remaining usage of each provider account."),
+          text: t("Check provider usage in Settings → Usage & limits."),
         },
       ],
       tips: [
-        t("Provider accounts, MCP servers and skills are in the Agents group."),
-        t("Hide tools you don't use in Settings → Workspace. Hiding never stops their work."),
-        t("Run the setup again from Settings → General → Open setup."),
+        t(
+          "Manage providers in Settings → Accounts and defaults. MCP and Skills have their own pages.",
+        ),
+        t(
+          "Hide tools you don't use in Settings → Files and folders. Hiding never stops their work.",
+        ),
+        t("Run setup again from Settings → Help and About → Open setup…"),
       ],
       shortcuts: [
         { command: "App: Settings", label: t("Settings") },

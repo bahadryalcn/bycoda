@@ -154,8 +154,8 @@ you can undo it from the confirmation line while the old time is still ahead.
 
 When posts in the next 7 days depend on this computer, the calendar says how many. bycoda
 sends them from the computer that holds the account: if it is off or asleep, they go out late,
-after it is back. To post without it, run bycoda on a computer that stays on, add it in the
-Machines settings, connect the account there and plan the posts from it.
+after it is back. To post without it, run bycoda on a computer that stays on, add it under
+**Settings > Devices & sharing > Devices > Add device > Computer**, connect the account there and plan the posts from it.
 
 ## Write once for several channels
 

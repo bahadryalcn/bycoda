@@ -86,7 +86,7 @@ resolved committed SHA and does not copy another checkout's uncommitted work. To
 depend on another session, use its committed result and record that dependency.
 
 The composer offers workspace/base selection for a blank session. Settings →
-Workspace → Source Control includes managed workspace policy, retention, storage,
+Source Control → Worktrees includes managed workspace policy, retention, storage,
 pinning and directory management. **Current checkout** is selected unless an
 explicit choice or project policy selects **Worktree**. Current execution does
 not require managed-workspace admission. For a worktree, review the selected
@@ -96,7 +96,7 @@ The quick composer follows the same policy and preserves an explicit
 
 Quick composer is available on macOS with **Command+Shift+Space** and on Windows
 with **Ctrl+Shift+Space** while bycoda is running. Change or disable its global
-shortcut in Settings → Keybindings; its switch is in Settings → Workspace.
+shortcut in Settings → Shortcuts → App → Quick Composer.
 Enter starts in the background; Command+Enter on macOS or Ctrl+Enter on Windows
 also brings the session forward. Project/model selection, attachments and draft,
 plan and orchestration modes use the same delivery path. Screenshot capture lets
@@ -164,7 +164,7 @@ usage, check access to the reported workspace root rather than raising the budge
 If the bundled local Host update is waiting for active sessions, the composer
 explains that it will install automatically after those sessions finish. You can
 wait for the update, install it at once with **Update host now** in Settings →
-Connections (after confirming that running sessions and shells are interrupted), or
+Devices & sharing (after confirming that running sessions and shells are interrupted), or
 choose **Use current checkout** for this draft. An explicit
 **Current checkout** choice works with older local and remote Hosts through the
 existing creation path. A choice or project policy resolving to **Worktree** keeps
@@ -258,7 +258,7 @@ pauses; it does not discard dirty work or unmerged branches. If storage cannot b
 measured, new worktrees also pause until a refresh succeeds.
 
 A managed folder deleted outside bycoda counts as 0 bytes and is listed as
-**Missing folder** in **Settings → Source Control**. Its **Remove record** action
+**Missing folder** in **Settings → Source Control → Worktrees**. Its **Remove record** action
 retires the missing directory; the branch and conversation stay. A
 record still marked active whose folder is gone is closed first, after you
 confirm. The Host can retire that record without filesystem cleanup even when
@@ -279,7 +279,7 @@ project from automatic cleanup, not only ones created after the change.
 
 Worktree sessions normally run directly in their own folder and branch, without
 per-turn Git snapshots, managed-turn admission locks or exact-capture provider retirement.
-**Settings → Workspace → Exact Git rewind** is off by default.
+**Settings → Source Control → General → Exact Git rewind** is off by default.
 The setting applies to new turns on this computer's execution Host and is shared
 by desktop-native and Host-owned sessions. It is persisted on that Host in
 `managed-workspaces/exact-git-rewind.json`, outside project checkouts. Remote

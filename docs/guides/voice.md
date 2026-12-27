@@ -102,7 +102,7 @@ Choose the top or bottom of the screen, and **Always** to keep the indicator
 visible even while the message box is in view. Stop finishes recognition. Cancel
 discards pending recognition and leaves words already in the draft.
 
-**Dictation key** shows the key. Select it to open **Keybindings**, where you can record
+**Dictation key** shows the key. Select it to open **Shortcuts**, where you can record
 a new key for **Voice: Dictate**, reset it or turn it off. Besides ordinary shortcuts you
 can record two or more modifier keys alone, such as Ctrl+Alt or ⌃⌥. Shortcuts that start
 with the same keys are listed there and still work: pressing their last key cancels the
@@ -182,11 +182,12 @@ An idle local model is released from memory after five minutes.
 OpenRouter transcription choices come from its current catalog; discovery failures
 remain visible, and a removed model requires an explicit replacement.
 
-Voice reply models are configured in **Settings > Models > Automatic models > Who uses
-what**, under the voice reply role. The assistant uses the same Host-wide order,
-groups and limits; Room no longer has a separate model pool editor. Selection is
-resolved when execution starts and never switches a running session. See
-[Models](models.md) and [Assistant](assistant.md) for shared routing and jobs.
+Voice reply models are configured in **Settings > Accounts and defaults > Automatic models
+
+> Jobs > Assistant and voice > Voice reply**. The assistant uses the same Host-wide order,
+> groups and limits; Room no longer has a separate model pool editor. Selection is
+> resolved when execution starts and never switches a running session. See
+> [Models](models.md) and [Assistant](assistant.md) for shared routing and jobs.
 
 Settings show permission, verified readiness and current activity separately.
 Enabling a preference does not verify the microphone or engine. Opening settings
@@ -1020,7 +1021,7 @@ still run tools. It keeps the same permissions and review requirements.
 
 ### Controlling apps by voice
 
-Open **Settings > Tools > Computer use** on the computer running the apps.
+Open **Settings > Computer use** on the computer running the apps.
 The **Computer use** shortcut in Voice assistant opens the same page. A local,
 unlocked desktop is required. An active phone or another computer cannot unlock it.
 Use the exact app name from the desktop. Each action uses the same driver and
@@ -1053,7 +1054,7 @@ before repeating a request. Clipboard access is a separate operation.
 
 ### Choosing models for voice work
 
-In **Settings > Models > Automatic models > Jobs > Assistant and voice**, choose
+In **Settings > Accounts and defaults > Automatic models > Jobs > Assistant and voice**, choose
 pools for Voice reply, Assistant worker and Assistant planning. Quick tracked
 requests try the Voice reply pool first. Deep analysis tries the Assistant
 planning pool. Ordinary jobs and fallback use the Assistant worker selection.
@@ -1132,7 +1133,7 @@ reason is the technical text of another program, its first line is shown below a
 **Details** holds the rest. If the
 connection drops while you speak, the assistant asks you to repeat what it missed.
 
-With **Full access** saved under Settings, Assistant, Access (standing permission
+With **Full access** saved under **Room > Settings > Access** (standing permission
 **Everything**, no exceptions), voice can delete a named job, note or session
 directly. Session deletion checks the target computer's saved **Everything**
 permission and its **Delete session** exception. An unrelated exception keeps
@@ -1240,7 +1241,7 @@ asks for the Bluetooth permission.
 
 ### Mail, calendar, home and web search by voice
 
-Add your accounts under **Connections** in **Assistant settings** on the computer that
+Add your accounts under **Room > Settings > Access > Connections** on the computer that
 runs the Host. Never say a password or token aloud; the assistant cannot accept one.
 
 - **Mail**: "Is there new mail?", "answer Sam that I will be late". Gmail, iCloud,
@@ -1318,7 +1319,7 @@ In Global mode the assistant can reach every project tool: it names the project
 explicitly, so you do not need to switch to Project mode first. Ask it to create
 a new project ("create a snake game") and it makes a new folder, adds it to the
 project rail and shows it; it never reuses an existing folder. The folder goes in
-**Settings → General → Folder for new projects**. When that is not set, it uses
+**Settings → Files and folders → Folders → Folder for new projects**. When that is not set, it uses
 the folder most of your projects already share, otherwise `Projects` in your home
 folder. Creating the folder outside an approved location asks for file access
 first. The assistant can then start a session, task or crew for the new project.
@@ -1652,7 +1653,7 @@ before cloud connection seeding. Missing registration or an uncertain reply keep
 the provider disconnected. Privacy revocation waits for that exact runtime's
 closure; reopening the panel does not prove an old connection has closed.
 
-**Wake and sleep phrases** (Settings > Voice assistant > Voice activation, off by
+**Wake and sleep phrases** (Settings > Voice assistant > Conversation, off by
 default) let you open and close the conversation by voice. While no conversation is
 open, the desktop is unlocked and you are not Away or on Do not disturb, the
 microphone listens on this computer only for your wake phrase. The assistant
@@ -1697,7 +1698,7 @@ recognition and hosted Grok speech are not required by the default path.
 
 ## OS permissions
 
-Open **Settings > App > Permissions** to check microphone, screen recording,
+Open **Settings > Permissions** to check microphone, screen recording,
 accessibility, notifications, camera and Full Disk Access. Each row lists its uses.
 Opening this page reads status without asking for access. Unknown means bycoda could
 not read the OS answer, not that access is allowed.

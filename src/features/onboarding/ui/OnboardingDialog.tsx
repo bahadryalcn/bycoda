@@ -106,9 +106,13 @@ export default function OnboardingDialog({ onFinish, onImported, onOpenProject }
   const step = Math.max(0, steps.indexOf(currentId));
   const current = steps[step];
   const stepHelp = {
-    Workspace: t("Choose the tools you want close by. You can change these in Settings anytime."),
+    Workspace: t(
+      "Choose which tools to show. You can change this in Settings → Files and folders.",
+    ),
     Agents: t("Use the providers found on this computer, or add one from another location."),
-    Machines: t("Remote agents stay on their own computer. Add machines later in Settings."),
+    Machines: t(
+      "Remote agents run on their own computer. Add computers in Settings → Devices & sharing.",
+    ),
     Projects: t(
       "Import local projects and conversations from Claude Code, Codex and other coding agents, or choose a folder.",
     ),
@@ -270,7 +274,7 @@ export default function OnboardingDialog({ onFinish, onImported, onOpenProject }
         ) : null}
       </div>
       {connections ? (
-        <Modal title={t("Connections")} size="lg" onClose={() => setConnections(false)}>
+        <Modal title={t("Devices & sharing")} size="lg" onClose={() => setConnections(false)}>
           <Suspense fallback={<SurfaceLoading />}>
             <ConnectionsSettings />
           </Suspense>

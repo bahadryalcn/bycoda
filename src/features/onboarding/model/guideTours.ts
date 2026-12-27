@@ -86,7 +86,7 @@ function chatSteps() {
     {
       title: t("Keep essential shortcuts nearby"),
       description: t(
-        "These are your current shortcuts, including custom bindings. Change or disable them in Settings → Shortcuts. You can reopen this guide from View or Settings → General.",
+        "These are your current shortcuts. Edit them in Settings → Shortcuts. Reopen the Guide in Settings → Help and About.",
       ),
       tips: [t("Queue and Stop shortcuts apply in the message box; close suggestion menus first.")],
       shortcuts: [

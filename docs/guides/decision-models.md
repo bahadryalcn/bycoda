@@ -1,6 +1,6 @@
 # Manage decision models
 
-Open **Settings > Decision models**. These models answer small, typed
+Open **Settings > Decision support**. These models answer small, typed
 questions, such as choosing a visible button or classifying a message. They do not
 replace your conversation model or grant permission to send, publish or delete.
 
@@ -9,21 +9,21 @@ says so and offers no setup; it never uses another machine in its place. When
 other machines are saved, **Applying settings to** lets you choose one
 explicitly, and only a connected machine can be set up.
 
-Summary chips and the personal-data privacy switch sit at the top. Connected
-models appear in compact rows with one status badge, an indication of which
+The **Task routing** tab holds the personal-data privacy switch. Under **Models**,
+connected models appear in compact rows with one status badge, an indication of which
 source is tried first, and duplicate markers when sources share a model or
 endpoint. Use the row's test button or its menu to edit or remove that source.
 
 ## Add an existing local model
 
-1. Open **Add model** and choose the folder option.
-2. Select the model's installation folder, or paste its full path. For example,
+1. Open **Models > Connected models > Add model > Add from folder**.
+2. Use **Choose folder…** or paste the model's installation path in **Model folder**. For example,
    `D:\Models\clef`.
-3. Scan the folder. The app looks for model files, installation information and a
+3. Choose **Scan folder**. The app looks for model files, installation information and a
    compatible runtime. Scanning does not start a program or connect a source.
 4. Review the result. If several models are found, choose the one to use.
    Vision projector files are supporting files, not separate decision models.
-5. Choose **Test and add**. The connection result tells you whether the source is
+5. Choose **Add and test**. The connection result tells you whether the source is
    ready. A failed or unfinished test is shown explicitly; adding a source alone
    does not prove that it works.
 
@@ -63,7 +63,7 @@ When a model lives outside the usual folders or a service uses another port,
 open **Scan settings**, add the folder or port, and choose **Save and scan**.
 
 For a discovered model file, **Add** opens its installation for review. The app
-finds the matching runtime and keeps the selected model; **Test and add** then
+finds the matching runtime and keeps the selected model; **Add and test** then
 registers and tests it. Discovery labels are never used as filesystem paths.
 
 An incomplete scan keeps the results already found and explains that more files

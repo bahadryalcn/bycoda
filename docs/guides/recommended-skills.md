@@ -1,11 +1,11 @@
 # Recommended skills
 
-Open **Settings > Skills > Discover skills** to browse ranked recommendations.
+Open **Settings > Skills > New > Discover skills** to browse ranked recommendations.
 
 An installation shows **Installing…** while running. **Check status** shows
 **Checking…** while reconciling an uncertain result; it does not start another install.
 
-Searching Settings for skill folders opens **Advanced: skill controls and folders**
+Searching Settings for skill folders opens **Skill folders** (also under **New**)
 in the Skills page. Closing that dialog keeps it closed until another reveal request.
 The order reflects broad usefulness, followed by specialized workflows; it is not
 a benchmark score. Search by name, purpose or category. Each entry links to the
@@ -97,4 +97,4 @@ Selecting a skill always opens its rendered **Preview**; choose **Edit** (or **S
 
 Switch between **All skills** and **Groups** in the Skills library. **Groups** lists every group with its size; select one to edit it, and its command shows in the editor header. A group with members opens filtered to **In group**; an empty group opens on **All**. The editor shows every installed skill as a checklist with a one-line description: search, filter to **All**, **In group** or **Ungrouped**, and check or uncheck skills, or use **Select all shown** to add or remove a whole filtered set at once. Each change saves immediately, and a toggled row stays in place until you change the filter or search. **New group** asks for a name and command, then opens the new group in the editor. A skill's actions menu (or right-click) can still add it to a group or start a new group with it. Rename and delete live in the editor header; deleting a group keeps its skills installed. Members that are no longer installed stay saved and are listed above the checklist, with **Remove missing** to clear them. The view and open group are remembered locally.
 
-Use the settings icon beside **Group with AI** to open **Settings > Models > Automatic models > Who uses what** directly. Generation can be canceled. Review the proposed names and skills, then explicitly choose **Replace my groups** or **Add as new groups**. Cancel leaves existing groups unchanged.
+Use **Manage models** beside **Group with AI** to open **Settings > Accounts and defaults > Automatic models > Jobs**. Look under **Helper models > Skill grouping**. Generation can be canceled. Review the proposed names and skills, then explicitly choose **Replace my groups** or **Add as new groups**. Cancel leaves existing groups unchanged.

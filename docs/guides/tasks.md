@@ -149,7 +149,7 @@ keeps your original request and the chat it came from.
 
 Tasks, epics and stewards choose **Default**, **Any model** or **Fixed** for each model
 role from the model chip. Default follows the role that matches where the work came from in
-**Settings > Models > Automatic models** (board, chat, voice and Room use the task worker role;
+**Settings > Accounts and defaults > Automatic models** (board, chat, voice and Room use the task worker role;
 an automation uses the automation role). A background automation chooses **Run with**, **Model**
 and **Helpers** in its own rows. In a chat, **Use this session's model** is a fixed choice with
 that session's model. Any model uses
@@ -171,7 +171,7 @@ dropped silently. **Auto** keeps those options: the Host lists the project's cre
 and, if any, asks the configured decision model once to choose between them and a single agent.
 No fitting crew, no confident answer or an error means one agent, and the reason is recorded.
 **Helpers** are subagents and the advisor: **Use settings** follows the task, account, provider
-then global layers of Settings > Models, **Off** runs the task alone and **Use** lets the task
+then global layers of Settings > Accounts and defaults > Defaults, **Off** runs the task alone and **Use** lets the task
 choose helper models and an effort cap. A task may narrow, but never widen, the model list or the
 effort cap the settings allow, whichever model it runs on. The worker, its reviewer and a crew's
 coordinator and members follow the same helper policy.

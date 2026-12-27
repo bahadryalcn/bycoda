@@ -60,7 +60,7 @@ entry you add to Claude yourself still loads.
 
 The Host ships a pinned bykit across `win32-x64`, `win32-arm64` (x64 emulation),
 `darwin-arm64`, `darwin-x64` and `linux-x64`. With **Tell agents to use bykit**
-enabled in **Settings > Models > Providers**, Bycoda puts its managed copy first
+enabled in **Settings > Accounts and defaults > Defaults > Agent behavior**, bycoda puts its managed copy first
 on the agent's PATH. **Automatically update bykit** updates only that copy.
 Your shell, independently installed binaries, provider configuration and hook trust
 settings stay untouched, including any registrations left by earlier Host versions.
@@ -72,8 +72,8 @@ Bykit or block an explicitly requested shell command.
 
 ## Tool defaults
 
-**Settings > Tools** has Browser, Devices, Logs and Development Servers tabs
-on one page. It saves local application defaults. New tool views use these defaults;
+**Settings > Conversation tools** has Browser, Devices and Logs tabs
+on one page. **Development servers** is under **Logs**. New tool views use these local defaults;
 retained views, explicit choices and restored drafts keep their own state. Reset
 applies to the active tab.
 
@@ -117,7 +117,7 @@ show the pinned hub and agent-device versions.
 
 **Device sources** lists this computer and each saved computer running bycoda Host,
 with iOS and Android availability read from that Host. **Test connection** reads the
-status again. **Edit** and **Add source** open Connections, where computers are
+status again. **Edit** and **Add source > Computer running bycoda Host** open **Devices & sharing**, where computers are
 added and changed. **Remove from Devices** only hides a saved computer from the
 Devices machine picker; the computer, its connection and its other tools are kept,
 and **Show in Devices** brings it back.
@@ -321,8 +321,8 @@ snapshot when a conversation starts using the profile. New website sign-ins and
 other changes stay in that active context. Turning off a profile grant blocks
 subsequent agent reads and input for that profile.
 
-For protected profiles, choose **Sign in to create a profile** in Browser settings.
-Name the profile and sign in to your sites in the separate window. Leave it open while
+For protected profiles, choose **Sign in** beside **Sign in to create a profile** in Browser settings.
+Name the profile, choose **Open sign-in page** and sign in to your sites in the separate window. Leave it open while
 you return to Settings and choose **Save profile**. Bycoda stores the sign-in state on
 this computer and closes the window. The temporary browser closes after 10 minutes,
 on cancel, or when you leave Settings. Agents can use the saved profile once you
@@ -545,7 +545,7 @@ accepts `always` or `hover` (the default for an unset preference). `assistantMes
 
 File references in replies (a workspace file or folder written as a link or as
 inline code) show the file-type icon beside the name in the link color, with no
-chip around them. In Settings > Chat > Fine-tune reading, **File references**
+chip around them. In Settings > Appearance > Chat, **File references**
 switches them between plain (the default) and colored, which tints each name by
 its kind with a color you pick: code, markup and web, documents, data and
 config, media, archives, folders and other files. The same values are in
@@ -579,7 +579,7 @@ configured). Timeout defaults to 60 seconds and can be set up to 300 seconds.
 ## Generated images
 
 Any conversation, task worker or crew member can create image assets. Choose which
-image models a conversation may use in the model picker under **Agents and images**
+image models a conversation may use in the model picker under **Agents**
 → **Image models**: **Automatic** lets every available model be used, **Custom**
 shows a checklist that restricts the conversation to the checked models, and **Off**
 offers no image model and refuses generation.
@@ -624,18 +624,14 @@ Subagent max effort use the same effort capsule with an **Automatic** switch; ch
 level turns Automatic off. The advisor is a switch with its model beside it while it is
 on; a project follows the level above until it saves its own value, and the row's reset
 returns it.
-The apply bar separates provider scope from save destinations. **Apply to** chooses
-the current provider or **All providers**. All providers copies only supported,
-portable changes; model and account choices are never copied between providers.
+Under **Where these settings apply**, choose **All projects** for shared defaults.
+In the save bar, **Apply to** chooses the current provider or **All providers**.
+Choosing **All providers** shares only supported, portable changes. Model and account choices stay with their provider.
 Skipped fields are counted, with details available beside the pending changes.
-**Save in** selects several destinations at once: Global, workspaces, groups and
-projects. Use category filters, search by name or project path, or quick picks for
-Global only, all projects or everything. Empty groups cannot be selected.
-Selecting destinations does not save changes. Saving confirms with **Saved** on
-the button; partial failures name the destinations that failed and retain the
-draft. **Retry** attempts the failed destinations again. Workspace and group
-destinations save into their current member projects, including nested workspaces;
-projects added later follow Global. Account overrides remain machine-wide.
+For narrower defaults, choose **Groups and projects**, then **Choose groups or projects**.
+Search and select one or more destinations, then choose **Done**. Save to apply
+the changes. If saving fails, the draft stays available for **Retry**. Groups
+keep their own settings, including for projects added later. Account overrides remain machine-wide.
 Project defaults can override the global choices, including turning delegation off;
 reset a project field to follow the global setting again. Existing conversations
 keep their own settings.
@@ -688,9 +684,9 @@ leaves unset follow the provider's defaults, and project defaults still win. New
 conversations use the default account's values. Switching a conversation that has
 not sent anything yet to another account applies that account's defaults.
 
-The model panel opens from the model button (click, Enter or Space), **Switch Model**
+The model panel opens from the model button (click, Enter or Space), **View > Switch Model…**
 in the app menu, or **Ctrl+Shift+.** on Windows / **Command+Shift+.** on macOS.
-Change or disable this binding in Settings > Keybindings. The shortcut toggles the
+Change or disable this binding in Settings > Shortcuts > App > Switch Model. The shortcut toggles the
 panel; right-click the model button, or focus it and press **Alt+Down**
 (**Option+Down** on macOS), the context-menu key or **Shift+F10**, for recent
 models; the button's tooltip says so. Search receives focus on
@@ -702,7 +698,8 @@ focus to the composer or model button. Tab / Shift+Tab move through the provider
 rail, search, model actions and settings; arrow keys move within provider tabs,
 Settings/Agents tabs, effort levels and Automatic/Custom/Off. Custom opens a searchable
 picker; Enter toggles its active choice, Done returns to the setting, and chip
-remove buttons and Add are reachable with Tab. It lists providers on the left, the
+remove buttons and Add are reachable with Tab. A long list of subagents shows the
+first five; **Show all** opens the rest. The panel lists providers on the left, the
 provider's models in the middle and the selected model's options on the right, with
 a short explanation of the focused or pointed-at option at the bottom. This help area
 keeps its height as the pointer moves, so the options stay in place. When several
@@ -886,7 +883,7 @@ unknown and is never sent again.
 Open the subagent from its conversation card, Background work, or the Session subagents menu to see messages,
 delivery status and replies across rounds. By default subagents open like a file tab beside the
 conversation, with **Add to chat** (both from the header and by selecting text). Change
-**Settings → Workspace → Subagent view** to open subagents **Beside chat**, in the **Top bar**, or
+**Settings → Files and folders → Files and navigation → Subagent view** to open subagents **Beside chat**, in the **Top bar**, or
 in the classic slide-over **Sheet** (where **Open as tab** promotes a sheet into a tab). Queued
 messages stay visible while they wait for the active turn. Provider acceptance confirms delivery to
 the provider; the conversation shows any answer the subagent produces.
@@ -1142,4 +1139,4 @@ request can open in the destination window.
 
 Required approvals appear inside the source conversation when it is visible, or in an application confirmation when it is not. SSH, MCP tool calls, desktop actions, management, Inbox, Room delegation, file access, privacy recovery and quit confirmations use this flow. The exact target and operation remain visible. Expired requests, closed source windows and changed privacy scope cannot authorize work. Application-owned approvals never fall back to an operating-system or browser confirmation dialog; system permission prompts and file pickers remain platform-owned.
 
-Full access reuses execution permission for saved SSH commands, external MCP tool calls and application operations such as commit, stage, file writes, push, merge, social sends, Inbox comments, reviews and pull request actions, Jira board moves and transitions, and task delete, transfer or note resolve in the original coding session. A push or merge to main, a pull request merge, a social send or an Inbox comment or review still asks while the matching exception (**Push to main**, **Send messages**) is ticked under Settings, Assistant, Access. An operation that skipped the prompt is marked in its receipt as approved by Full access. It does not grant credentials, clipboard or physical input, persistent file access, privacy changes or delegation. Those decisions keep their existing approval boundaries.
+Full access reuses execution permission for saved SSH commands, external MCP tool calls and application operations such as commit, stage, file writes, push, merge, social sends, Inbox comments, reviews and pull request actions, Jira board moves and transitions, and task delete, transfer or note resolve in the original coding session. A push or merge to main, a pull request merge, a social send or an Inbox comment or review still asks while the matching exception (**Push to main**, **Send messages**) is ticked under **Room > Settings > Access**. An operation that skipped the prompt is marked in its receipt as approved by Full access. It does not grant credentials, clipboard or physical input, persistent file access, privacy changes or delegation. Those decisions keep their existing approval boundaries.

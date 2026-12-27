@@ -18,7 +18,7 @@ import {
   subscribeDiagnosticsConsent,
 } from "../../diagnostics";
 
-/** The same device-level sharing preferences shown in Settings → Privacy. */
+/** The same device-level sharing preferences shown in Settings → Privacy and security. */
 export function OnboardingStatistics() {
   useLocale();
   const statistics = useSyncExternalStore(subscribeStatisticsMode, getStatisticsMode);

@@ -2,7 +2,7 @@
 
 ## Start in privacy mode
 
-Enable **Settings > Privacy > Start in privacy mode**
+Enable **Settings > Privacy and security > Start in privacy mode**
 to open new app windows with a privacy screen. The option is off by default and
 applies on the next launch; changing it does not conceal an existing workspace.
 If a choice applies only in this window because saving failed, its warning and
@@ -29,7 +29,7 @@ Search, task views and notification text use the same project visibility filter.
 An open hidden project switches to a visible project or an empty session; its
 sessions and running work are preserved.
 
-To restore a group, open **Settings → Group privacy → Hidden groups**, or click
+To restore a group, open **Settings → Privacy and security → Hidden groups**, or click
 the eye icon beside Settings. The icon is always available and has no hidden
 group count. Settings remains the recovery path if the icon is overlooked.
 

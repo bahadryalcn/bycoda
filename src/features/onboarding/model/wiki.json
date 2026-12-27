@@ -7,129 +7,249 @@
       "articles": [
         {
           "id": "quick-start",
-          "title": "Set up Bycoda",
-          "summary": "Set up a provider, open a project, and send your first message.",
+          "title": "Set up bycoda and send your first message",
+          "summary": "Connect an agent, open a folder and try a small task. Learn where to reopen setup and find the Guide.",
           "sections": [
             {
-              "title": "First session",
+              "title": "Open setup",
               "body": [
-                "Use the desktop app on a computer that can access your project folder. A Bycoda account is optional for local work. Agent availability depends on the provider, its account and the machine that executes the session."
+                "Setup opens in a fresh desktop workspace. You can jump to any step or choose Set up later on the first screen. To return, open Settings, choose Help and About and find Setup and help. In the Getting started row, select Open setup…",
+                "You can work locally without signing in to bycoda. Your coding agent has its own sign-in. For example, if you want to use Codex, you need its command-line tool and access to a Codex account on the computer that will run your chat."
+              ]
+            },
+            {
+              "title": "Connect an agent and choose a project",
+              "body": [
+                "Start with a folder on this computer. If you already use an agent here, setup can find its installation and look for earlier conversations."
               ],
               "steps": [
-                "Open Quick setup from Settings → General if setup did not open automatically.",
-                "Set up at least one agent provider. Complete the provider's sign-in or credential setup and confirm Bycoda reports it ready.",
-                "Open a project with + in the project rail or File → Open Project.",
-                "Start a session, pick the provider and model, then send a small task. Watch for approval requests in that conversation."
+                "In setup, select Agents. Find your provider or use Add provider. If the tool is missing, open Install guide when offered. If you already installed it elsewhere, select its executable or enter its path.",
+                "Check that the provider is selected for the model picker. Use Sign in if offered, or follow the provider’s setup instructions. An installed version alone does not confirm that you are signed in.",
+                "Select Projects. Review the folders found on this computer. Select only the folders whose conversations you want to import and start the import. Check the results before you choose Finish setup. Some histories are read-only.",
+                "To start without importing history, choose Skip import. In the project rail, choose Open folder… directly or open the plus menu to find it. Pick your project folder."
+              ]
+            },
+            {
+              "title": "Try a first message",
+              "body": [
+                "Select the project and choose New session. Check the computer name, model and access mode in the message box. For a first try, choose Supervised so you can review commands and file changes.",
+                "Ask “Where does this project start? Show me the entry file and explain how it works. Leave the files unchanged.” Check the proposed action and folder before approving a request. If you later ask for an edit, select Review on the changed files card to inspect the diff."
+              ]
+            },
+            {
+              "title": "If the first message does not work",
+              "body": [
+                "In Settings, open Accounts and defaults and select Providers. Check the provider’s status, account and enabled models. If the tool is installed but bycoda cannot find it, check its CLI path.",
+                "For a connected computer, check the installation, sign-in and project folder on that computer. If a message may have gone through, read the latest reply before sending it again."
               ]
             },
             {
               "title": "Get help inside the app",
               "body": [
-                "Open Guide for the interactive checklist and tours. Show me highlights the relevant control and returns to the topic. If a control is hidden or needs a project, Guide shows what to open first. What's new highlights changes for the running version."
+                "In Settings, open Help and About. Under Setup and help, find Usage guide and select Open guide… On macOS you can also choose Usage guide from the View menu.",
+                "In Guide, choose Steps and a topic. On steps with Show me, select it to highlight one control and return to the topic. Some topics also offer Tour this topic for a walkthrough. To look up a term, open Wiki and use Search."
               ],
-              "links": [{ "label": "Download Bycoda", "href": "https://bycoda.codes/" }]
+              "links": [
+                {
+                  "label": "Download bycoda",
+                  "href": "https://bycoda.codes/"
+                }
+              ]
             }
           ]
         },
         {
           "id": "projects",
-          "title": "Projects and workbench",
-          "summary": "Open and organize project folders, then arrange the tools you use.",
+          "title": "Open, clone and organize projects",
+          "summary": "Choose a folder or clone a Git repository on a specific computer. Organize the project rail and find conversations across projects.",
           "sections": [
             {
-              "title": "Open and organize folders",
+              "title": "Choose a folder in the project rail",
               "body": [
-                "A project is a folder on this computer or a connected machine. Selecting the project switches the workspace context for sessions and tools."
-              ],
-              "steps": [
-                "Use + in the project rail to open a folder. For a connected machine, choose Open folder on a machine.",
-                "Select an existing project in the project rail to switch to it.",
-                "Pin frequently used projects. Use the project row’s … menu → Move to group to organize related projects."
+                "A project is a folder on this computer or a connected computer. Select its name in the left rail to see its conversations. Check the selected project before opening files, reviewing Git changes or starting a session. For a conversation without a project folder, choose Standalone chats.",
+                "The plus button in the rail opens the Open project menu. Choose Open folder… for a local folder. If the rail is empty, use Open folder… directly or select the arrow beside it for more options.",
+                "For an existing folder elsewhere, choose Open folder on a machine… Select the computer, browse from Home folder or enter a path on that computer, then select Open. Use New folder if you need an empty directory. If no computer is connected, choose Add a machine."
               ]
             },
             {
-              "title": "Arrange the workspace",
+              "title": "Clone a Git repository",
               "body": [
-                "Use the command palette to find commands, split a conversation pane to keep two views open, and use Settings → Workspace to control which tools appear. Check Settings → Keybindings for the shortcuts active on your machine."
+                "Choose the computer first. The destination path and repository access belong to that computer. For example, to work on a server, use a folder on the server even if you opened bycoda on your laptop."
+              ],
+              "steps": [
+                "In the Open project menu, select Clone Git repository…",
+                "Under Computer, choose This computer or a connected computer. Paste the clone address into Repository URL.",
+                "In Destination folder, enter the parent folder. On this computer you can also use Choose folder… Check the full path next to Clones into. bycoda adds the repository folder name for you.",
+                "Select Clone. When it succeeds, bycoda opens the project on the chosen computer. If the destination exists and is not a Git repository, choose another parent folder. For an access error, check the URL and repository permissions on the selected computer."
+              ]
+            },
+            {
+              "title": "Organize the rail and include other folders",
+              "body": [
+                "Open a project’s menu and choose Pin project for quick access. Use Move to group to pick an existing group or create one with New group… The group menu includes Fetch all for checking its repositories together.",
+                "Use a rail section’s options to move the section up or down. Reset rail order restores the original arrangement.",
+                "To work across folders, use Additional folders… in the project menu. If only one conversation needs another folder, choose Also work in beside the message box and select it there. For example, a chat in your web project can include the API project for one change."
+              ]
+            },
+            {
+              "title": "Find a conversation across projects",
+              "body": [
+                "Select All sessions in the rail and open View in the session list. Under Project, use Filter by project to narrow the list or All projects to clear that restriction. Under Group by, choose Project, Status or None. Sort puts the newest or oldest sessions first.",
+                "Status shows a count for each group. Collapse a group to save space. Groups with active work, requests for your attention or failures still show their newest session. If a conversation seems missing, check the project selection and the filters in View.",
+                "To keep two conversations visible, open Layout in the title bar to split and arrange panes. Use Maximize panel to focus on one pane and Restore panel layout to bring the others back."
               ]
             }
           ]
         },
         {
           "id": "chat",
-          "title": "Sessions, messages and approvals",
-          "summary": "Start an agent session, attach context, and control follow-ups while work runs.",
+          "title": "Start, steer and resume a conversation",
+          "summary": "Choose where a session runs, mention files, queue messages, ask side questions and correct an earlier request.",
           "sections": [
             {
-              "title": "Start and steer a conversation",
+              "title": "Choose where to run the session",
               "body": [
-                "A session keeps the project, provider and conversation together. Pick the model and approval mode in the composer. Capabilities can vary by provider and session."
+                "Select a project and choose New session. Before sending the first message, select the computer name in the composer to open Run on. Choose This computer or a connected computer. Choose Add computer… to connect another one."
               ],
               "steps": [
-                "Open the project and choose New session.",
-                "Select an available provider and model. Review the approval mode before asking for edits or commands.",
-                "Add relevant files or images and state the result you want. Send the message.",
-                "During a turn, use Queue to send a follow-up after the turn, or Steer when the provider exposes steering. Use Stop to interrupt the active work."
+                "If the computer needs a copy of the project, look for Add to followed by its name. For a repository, bycoda can clone it in the background. Keep typing while the progress row is visible. Sending waits until the draft moves to the new copy.",
+                "Use Cancel to stop the clone or Retry after a failure. Check the model and account on the destination computer before sending."
               ]
             },
             {
-              "title": "Review prompts and output",
+              "title": "Give the agent context and set access",
               "body": [
-                "Check the action and target before accepting an approval. Inspect file links, command output and changes directly in the conversation. When switching providers, review the context carried into the new provider before continuing."
+                "Type @ followed by part of a file or folder name and pick a match. Try @crews: to find a crew or member. Connected work items can appear here too.",
+                "In chats running on this computer, use @notes: with Notes enabled or @srv: for a saved SSH server. For @mail: to appear, enable Email under Experimentals in Settings. This experiment is off by default. Mail mentions are unavailable while any project group is locked.",
+                "Choose a model and a reasoning level if offered. Supervised asks before commands and file changes. Auto-accept edits approves edits and asks about other actions. Auto lets an AI reviewer decide. Use Full access only for work you trust. Check the target and action before you approve a request."
               ]
             },
             {
-              "title": "Find and recover conversations",
+              "title": "Queue a follow-up or steer this turn",
               "body": [
-                "Use the session list and workspace Search to return to earlier work. Archive removes a conversation from the active list and supports restoration through Archive. Use Recovery when the app surfaces a recoverable session. A local conversation link requires access to its owning machine and project."
+                "While the agent works, choose Steer for a correction it needs now, such as “Leave the database unchanged.” If the provider cannot accept a message mid-turn, you’ll see Queue message instead.",
+                "For a later task, such as “Run the tests when you finish,” choose Queue message. The default shortcut is Shift+Tab. Queued messages run in order and keep their chosen models. You can edit or reorder them. Stop interrupts the turn. If the queue pauses, check what ran before choosing Resume.",
+                "If delivery is unconfirmed, Resume is unavailable. Check the conversation and open the delivery notice. Choose Mark as delivered if the message arrived. If you are unsure, choose Keep queued, pause. Send again can duplicate a request."
+              ]
+            },
+            {
+              "title": "Ask a side question",
+              "body": [
+                "After the first turn finishes, type /btw followed by a space to open a separate, read-only conversation. Ask a text question, even while the agent works on a later turn. The answer uses the main chat through its last finished turn. It stays in a separate tab and leaves the main queue alone.",
+                "Side questions are available with Claude Code, Codex, OpenCode, Pi and Oh My Pi. Use New side question for another topic or Retry if an answer fails."
+              ]
+            },
+            {
+              "title": "Correct a request or rewind the chat",
+              "body": [
+                "Wait for the turn to finish, answer open questions and approvals, and send or remove queued messages. Choose Edit from here on the message you want to revise. For the latest request, you can also choose Rewind and edit in the empty composer or press Esc twice when available.",
+                "Check the dialog for items that cannot return. Choose Cancel to leave the conversation alone. Confirming Edit from here returns the chat to just before that message. Your prompt appears before any unsent draft in the composer. Review both before sending.",
+                "To restore files too, select Also revert file changes if available. Review the count and the list of files bycoda will skip because they changed. A chat rewind alone leaves files as they are."
+              ]
+            },
+            {
+              "title": "Continue after a stop or an update",
+              "body": [
+                "If you stopped a reply yourself, choose Continue under Stopped by you when available. A manual stop stays stopped. For an interrupted chat, Continue asks the agent to check what already ran before repeating work.",
+                "In Settings, open Chat to find Automatically continue interrupted turns. This is on by default. At normal startup, bycoda can continue a confirmed interruption once. If messages are waiting, choose Continue for the interrupted request or Send next for the queue.",
+                "A Host update handles queued messages differently. With the setting on, if a new Host version starts within 30 minutes, it can continue ordinary chats the update interrupted, then release messages paused by that interruption. If a chat cannot resume automatically, check its history and use Continue."
               ]
             }
           ]
         },
         {
           "id": "session-references",
-          "title": "Share and reopen conversation references",
-          "summary": "Cite a saved conversation or a specific turn without changing its access.",
+          "title": "Link to a saved conversation",
+          "summary": "Save a session link in a note, follow a citation to a specific request and open two conversations side by side.",
           "sections": [
             {
-              "title": "Copy and open a reference",
+              "title": "Choose the right kind of link",
               "body": [
-                "A saved conversation reference identifies its owner and persistent conversation. Renaming the conversation preserves the link. New sessions need to be saved before a persistent reference is available."
+                "Use a reference when you want to return to a decision without copying the whole discussion. For example, keep a link to the chat that explained a test failure in the note where you track the fix.",
+                "Start with one saved conversation on this computer. The Copy menu omits the link options for remote projects. A new, unsent draft has no permanent link yet. If two conversations have similar names, check the project before copying."
               ],
               "steps": [
-                "In the session menu, open Copy and choose Copy session link or Copy Markdown reference.",
-                "Paste the reference into a conversation or note. Open the link to focus an already open session or navigate to its saved conversation.",
-                "Open the reference details and choose Open beside when you need to keep both conversations visible."
+                "Open the conversation’s menu in the session list and choose Copy.",
+                "Choose Copy session link for a plain address. Choose Copy Markdown reference for a clickable title in a note or conversation. The session IDs in the same menu are identifiers. Use one of the link options for navigation.",
+                "If copying fails, select the action again. Paste the result into a note or message. Open it from the rendered text. Links inside code stay plain text."
               ]
             },
             {
-              "title": "Resolve an unavailable link",
+              "title": "Check the destination or open it beside your work",
               "body": [
-                "Restore access to the owning machine, profile and project before retrying. A copied link grants no access to conversation content. Agents should use the exact reference returned by session tools and read the conversation before describing it."
+                "Select the information button beside the link to open Session details. Check the current title, project, origin and available status. A title you pasted earlier stays as written if you rename the chat. The link still leads to the same conversation.",
+                "Choose Open session to return to the conversation. If it is already open, bycoda focuses its tab. Choose Open beside to compare it with the chat you are reading. If there is no room for another pane, use Open session instead.",
+                "Opening a reference preserves drafts and leaves archived sessions archived. It sends no message, starts no agent work and grants no additional access."
+              ]
+            },
+            {
+              "title": "Follow a citation to one request",
+              "body": [
+                "The session menu copies a link to the conversation as a whole. An agent with access to conversation tools can also cite a specific saved request. Ask it to read an earlier chat in the same project and link to the request that led to a decision. Open that citation to jump to the request and read the reply in context.",
+                "A link to a worker can open its read-only tab beside the lead chat. For a subagent or advisor, Session details shows the role and a single Open action. It takes you to that agent’s details in the parent conversation."
+              ]
+            },
+            {
+              "title": "If a link will not open",
+              "body": [
+                "Check that the computer holding the conversation is reachable and paired. Check the profile and whether the project’s group is hidden or locked. Restore access and select Retry. bycoda will not substitute another chat with a matching title.",
+                "If the cited request is gone, choose Open session beside the error. This opens the conversation without trying to find that turn. You still need access to the conversation."
               ]
             }
           ]
         },
         {
           "id": "models",
-          "title": "Providers, models and usage",
-          "summary": "Configure agent accounts, select models, and understand routing and budgets.",
+          "title": "Accounts, models and usage limits",
+          "summary": "Choose defaults for new chats, control which models run automatic work, read usage charts and set budgets.",
           "sections": [
             {
-              "title": "Choose a provider and model",
+              "title": "Set up a provider and its accounts",
               "body": [
-                "Settings → Providers manages provider setup, available accounts and defaults. A session's picker reflects the provider and machine available to that conversation. Check provider readiness before relying on a model for unattended work."
+                "Open Accounts and defaults in Settings on the computer that runs your chats. Its three tabs are Providers, Defaults and Automatic models."
               ],
               "steps": [
-                "Open Settings → Providers and select the provider.",
-                "Complete account or CLI setup on the execution machine.",
-                "Choose defaults for new sessions, then confirm the actual selection in the composer."
+                "On Providers, select an agent. Check its installation and sign-in. For local models through OpenCode, look for Local models (Ollama) in its panel.",
+                "For Claude Code, Codex, Grok Build or Antigravity, use Add account to keep separate sign-ins. Give each a recognizable name. OpenCode shares one command-line sign-in on that computer.",
+                "Under Models, turn off models you want to hide from pickers. Changes save immediately. Keep at least one model enabled or hide the whole provider. Automatic work skips providers you turn off."
               ]
             },
             {
-              "title": "Manage routing and limits",
+              "title": "Choose defaults for new chats",
               "body": [
-                "Model routing settings manage the Host's ordered choices, limits, pools and role defaults. Decision models are configured independently for supported app decisions. Check Usage for available quota and cost estimates, and inspect the local budget before a long run. Providers supply quota and usage detail at different levels."
+                "On Defaults, choose All projects or use Groups and projects to narrow the change. Check New chats start with for the provider, account, model and effort. Set the permissions you want and save your changes. Check the composer before sending in an existing chat.",
+                "The model picker searches across providers and shows favorites and recent choices. Check the account as well as the model. If the provider offers several reasoning levels, click a level or drag to it."
+              ]
+            },
+            {
+              "title": "What happens to a disabled model",
+              "body": [
+                "When a conversation, advisor or saved subagent needs a model you turned off, bycoda looks for the newest enabled version in the same family. If none is available, it looks for a model of the same strength from that provider. A free model can only be replaced by another free model.",
+                "An older model you left enabled stays selected. Automatic models does not determine these replacements. Check the change shown in the conversation. If no suitable model is available, choose one yourself or re-enable the saved model."
+              ]
+            },
+            {
+              "title": "Choose models for automatic work",
+              "body": [
+                "Open Automatic models for tasks, automations, crews and helpers. Set up with rules or Set up with AI prepares a draft. Review it before choosing Save changes.",
+                "In Models & order, put preferred choices first. Use Groups to make a shorter list, then assign it in Jobs. For example, you can send titles to a low-cost group and reviews to stronger models. Automatic selection skips ineligible entries and tries the next model in order.",
+                "Use Limits to cap automatic work. Keep free (%) lets you leave part of a Claude Code, Codex or OpenCode account’s quota for yourself. A running turn can exceed a work limit."
+              ]
+            },
+            {
+              "title": "Read the usage charts",
+              "body": [
+                "In Settings, open Usage & limits and select Overview. Choose a period. Charts start with Estimated cost when available, then fall back to Total tokens or Agent time. Select a metric or use Group by to compare providers, accounts, projects or machines.",
+                "Totals include usage outside bycoda when local records are available for Claude Code, Codex, Grok Build, Antigravity, OpenCode, Pi and Oh My Pi. A session recorded by both sources counts once. No list price means tokens can count without a cost. Not reported means the value is missing. Check your provider for actual charges."
+              ]
+            },
+            {
+              "title": "Set a budget or handle a provider limit",
+              "body": [
+                "In Usage & limits, select Limits. Under Usage budgets, choose Add budget. This machine accepts token budgets only. A 25% allocation of 1,000,000 tokens gives you 250,000.",
+                "For a project, session or workspace, choose Token allocation or Provider account threshold (%). A 75% weekly threshold measures the whole account’s weekly usage, even for a rule targeting one project.",
+                "Select Monitor only or Block new turns, then Save budget. Blocking keeps your draft when the desktop confirms that a limit was reached. If the check cannot verify usage within three seconds, the message goes through with a warning. These desktop rules do not stop running turns or cap Host tasks.",
+                "For provider limits, open Chat in Settings on the computer running the chat. Under Limits, “At usage limit, continue on” defaults to Off. Another account keeps the model and looks for quota on the same provider. Model order tries the first eligible alternative."
               ]
             }
           ]
@@ -142,96 +262,189 @@
       "articles": [
         {
           "id": "files",
-          "title": "Explorer, editor and search",
-          "summary": "Find files and text, inspect changes, and keep editor drafts recoverable.",
+          "title": "Find, preview and edit files",
+          "summary": "Search by name or content, check a file before saving and recover unsaved text from a local draft.",
           "sections": [
             {
-              "title": "Navigate a project",
+              "title": "Find the right file",
               "body": [
-                "Explorer opens files and folders in the selected workspace. Go to File searches file names quickly. Find in Files searches content. Find in File narrows to the active editor."
+                "Select your project and worktree, then open Explorer in the sidebar. Check the folder if two files have the same name. These are the default shortcuts. On a Mac, use Cmd in place of Ctrl. You can change them in Settings → Shortcuts."
               ],
               "steps": [
-                "Select the project and open Explorer.",
-                "Open a file or use Go to File. Open Search or Find in Files to look across the project.",
-                "Select a match to open its source context. Save your edits and check the file state before closing."
+                "If you know the name, press Ctrl+P for Go to File. Type part of the name, select a path and press Enter. If the index is incomplete, browse the folder in Explorer.",
+                "If you know a phrase in the file, press Ctrl+Shift+F. You can also choose Search in files in Explorer or Find in files… from the File menu. Select a match to open the file at that line.",
+                "To find more occurrences in the open file, focus the editor and press Ctrl+F.",
+                "If the phrase might be in a conversation, press Ctrl+K for Search. Use Search in to narrow results to Sessions, Files or Projects. Conversation results may be incomplete while indexing runs."
               ]
             },
             {
-              "title": "Inspect and recover",
+              "title": "Narrow a project search before replacing text",
               "body": [
-                "Use Markdown Preview to read a Markdown document and Source to edit it. Inspect a diff before choosing which changes to keep. Check editor draft copies when the editor offers recovery. Connected-machine files depend on the active connection and the owning Host's file access."
+                "Match case, match whole words or use a regular expression to narrow the results. Choose Toggle search details to show Files to include and Files to exclude. Reset clears the options and keeps your query. Choose Back to files to return to the tree.",
+                "Expand the arrow beside the search box to enter replacement text. Choose Replace all and check the number of occurrences and files before confirming. If the results say limited, the replacement covers only the returned matches. Search again to check what remains."
+              ]
+            },
+            {
+              "title": "Read a preview or change the file",
+              "body": [
+                "Open a file from a conversation to read it beside the chat. For Markdown, switch between Preview and Source to check the formatting and edit the markup. For HTML, save your changes before choosing Open in Chrome. If a text file is too large to edit, use Previous and Next in the read-only preview.",
+                "You can also preview PDFs, spreadsheets, CSV files, images, audio and video. In an editable .docx or .udf file, choose Unlock Word or Unlock UDF, make your changes and select Save. Saving a signed UYAP .udf removes its electronic signature. Keep the original if you need the signed copy.",
+                "In a Git project, Git blame shows who last changed a line. In an inline diff, Stage change adds that block to the next commit. Revert change removes the edit. Read the block first."
+              ]
+            },
+            {
+              "title": "Open a file on another computer",
+              "body": [
+                "If a remote file stops loading, check the connection to the project's computer. Current Hosts support remote text editing up to 8 MiB. Older Hosts may limit edits to 1 MiB. Remote images and documents download for preview, with limits of 10 MiB for images and 25 MiB for documents. If you choose Open local copy, edits in the external app stay on this computer."
+              ]
+            },
+            {
+              "title": "Recover an unsaved local file",
+              "body": [
+                "bycoda keeps recovery copies of local text edits separately from the file on disk. If the editor offers Restore draft, choose it to bring the text back as unsaved edits. To keep the open text, choose Use current document."
+              ],
+              "steps": [
+                "Open Recovered work in the sidebar. If it is hidden, press Ctrl+Shift+P and search for Recovered work in the Command Palette.",
+                "Choose File drafts when copies are available. Check the path and time. Try All copies if the draft is missing from the unsaved list.",
+                "Select Open. The copy opens in a separate unsaved tab. Review it before saving. If the file changed on disk, keep a copy of any text you need before choosing Reload from disk or Overwrite disk version."
               ]
             }
           ]
         },
         {
           "id": "changes",
-          "title": "Changes and Git",
-          "summary": "Review diffs, work with branches, and control what goes into a commit.",
+          "title": "Review changes, commit and follow a pull request",
+          "summary": "Choose what goes into a Git commit, check what will be pushed and review a GitHub pull request beside your conversation.",
           "sections": [
             {
-              "title": "Review a change",
+              "title": "Review the diff",
               "body": [
-                "Open a project with a Git working tree. Review the diff against the intended branch before staging, committing or pushing."
+                "Open Changes in the sidebar. Check the worktree, repository and branch first. A project can contain several repositories, each with its own commits. If the list looks wrong, choose Refresh source control."
               ],
               "steps": [
-                "Open changes and select a file to inspect its diff.",
-                "Stage the intended files or supported hunks. Confirm the staged diff and current branch.",
-                "Enter a commit message and commit when ready. Push only after checking the destination and permissions."
+                "Select a file to see its diff. Choose Open All Changes in the staged or unstaged list to review that list together. Use Filter changed files to find a path. Choose Reset filters to bring the other files back.",
+                "Choose Stage Changes for a whole file. To take one block, use Stage change in the editor or Stage hunk in the unified diff. Set your preferred Diff view in Settings → Source Control → General.",
+                "Check the staged and unstaged lists. A partly staged file appears in both. Unstage Changes keeps your edits in the working copy. Discard Changes removes unstaged edits. Check the selected files before confirming."
               ]
             },
             {
-              "title": "Review and deliver managed work",
+              "title": "Check the scope before you commit",
               "body": [
-                "When a task runs in a managed worktree, inspect that task's review result and delivery target. Review results, delivery and publishing are separate milestones. Keep open findings visible until resolved."
+                "Commit includes everything already staged, even if a filter hides a staged file. If nothing is staged, a regular Commit takes every change in the repository unless a file filter is active. In that case it takes only the matching files. Clear the filter and stage the exact changes you want before committing.",
+                "Type a message or open Commit options and choose Summarize to preview a suggestion. Choose Use AI message to replace your draft, then edit the text as needed. Review the message again if you switched branches or changed what was staged.",
+                "Commit saves the commit locally. Use Push when you are ready to send it. Commit options also offers Commit & Push and Commit, Push & Create PR. If a later step fails, check whether the commit or push already succeeded before retrying.",
+                "If bycoda cannot generate the pull request text, choose Retry. Create with commit summary uses the branch's commit list as the description. Choose it only if that text is ready to publish."
+              ]
+            },
+            {
+              "title": "Link and watch a GitHub pull request",
+              "body": [
+                "For a github.com project, sign in to the GitHub CLI with gh auth login on the computer running the project's Host. In the sidebar, open the session menu and choose Link GitHub issue or PR. Search by title or number, or paste the URL, then select Link.",
+                "Select the pull request badge on the session to open the linked pull request. In the full panel, Summary shows the checks and discussion. Inspect a failed check's log before choosing Rerun failed. Timeline puts comments, reviews and commits in order.",
+                "Choose Watch in the header of an open pull request to have the agent continue when checks finish. A review or comment can wake it sooner. While the session waits, Details opens the pull request. Stop ends the watch and keeps the link."
+              ]
+            },
+            {
+              "title": "Use a review guide and submit feedback",
+              "body": [
+                "Review guides are off by default. Open Settings → Services → GitHub. Check the Review guide project, turn on Review guides and choose a Guide model. These settings apply to projects on that Host. For a different model or instructions, turn on Own settings for the selected project on the same page.",
+                "Open Guide and select Write guide. Each stop explains part of the change. You can add a question to the chat or choose Next to continue. After a new push, select Rewrite. The previous guide stays readable while the new one is prepared. If Guide is missing, check the project's Host connection and version.",
+                "Open Code to inspect the diff and add comments on lines. After a new push, check which comments Re-apply can keep. Choose Review in the header from any tab to Comment, Approve or Request changes. Closing the form keeps your draft."
               ]
             }
           ]
         },
         {
           "id": "worktrees",
-          "title": "Managed workspaces and delivery",
-          "summary": "Choose where work runs, inspect the result, and deliver it to the intended checkout.",
+          "title": "Choose a worktree, review the result and clean up",
+          "summary": "Give parallel sessions separate folders, set project defaults and decide what to keep when you finish or rewind a conversation.",
           "sections": [
             {
-              "title": "Plan the working directory",
+              "title": "Choose where the session works",
               "body": [
-                "Bycoda can use the current checkout or a managed worktree depending on the project policy and the work's selected workspace. Check branch, folder and ownership before starting. A worktree has its own working directory and Git state."
+                "Current checkout is the default unless your project uses a different setting. Sessions in the same checkout see each other's edits. For two changes that need separate branches, give each session its own worktree. Its files, terminals and development servers use that folder."
               ],
               "steps": [
-                "Pick the project and inspect the workspace option when starting work.",
-                "Keep concurrent work in separate assigned workspaces where isolation is planned.",
-                "Open the review and verify the exact revision and target before approving delivery."
+                "Before your first message, check the project and computer. Open the workspace picker under the composer. Choose Current checkout to work in place or New worktree for a separate folder and branch.",
+                "For a new worktree, open the From picker and check the base branch. Start from remote uses the branch's upstream when available. The worktree starts from a commit. Uncommitted edits in another checkout stay there.",
+                "Send the first message to create the worktree. If setup fails, resolve the error and retry. bycoda does not silently switch to the current checkout.",
+                "To reuse a folder, choose Previous worktree when offered, or open Existing worktree… and select the branch and path you want."
               ]
             },
             {
-              "title": "Recovery and build identity",
+              "title": "Set project defaults and storage limits",
               "body": [
-                "Use Rewind and Undo from supported checkpoints after reviewing the scope. Keep active or dirty worktrees until their changes are accounted for. When validating an installed app, check the running build and whether it includes the source change you are testing."
+                "Open Settings → Source Control → Worktrees and check the selected project. Under Defaults for new workspaces, choose Current checkout or Worktree for Default workspace and select Save. A choice you make for a new session takes priority. Existing sessions keep their folders.",
+                "Under Automatic cleanup, set how long to keep each kind of managed workspace. By default, idle workspaces become eligible after 14 days, finished or abandoned ones after 7 days and merged ones immediately. Choose Never to keep a category. Active workspaces are excluded.",
+                "Use Pin workspace on one row to keep that folder, or turn on Pin workspaces for the project. Under Limits, set the directory budget, warning percentage and minimum free space. If there is too little space for a new worktree, review old folders before trying again."
+              ]
+            },
+            {
+              "title": "Review before removing a folder",
+              "body": [
+                "In Existing worktrees, select Review changes on a managed workspace. Read the diff and check the destination branch before merging or creating a pull request. If delivery is blocked, resolve the listed problem and review again.",
+                "Automatic cleanup skips pinned folders and folders with uncommitted changes. If removal is blocked, save open edits and check for running work. In Delete worktree directory, review the path and warnings before selecting Delete directory. The conversation, branch and recovery history remain available. Resuming can recreate the folder.",
+                "The separate Delete worktree dialog for a regular Git worktree can discard uncommitted and untracked files. Check whether it lists sessions for deletion. Leave Also delete branch off to keep the branch."
+              ]
+            },
+            {
+              "title": "Return to an earlier message",
+              "body": [
+                "Choose Edit from here on a message you sent. Confirm to return the chat to just before that message and put the prompt back in the composer. Files stay as they are by default.",
+                "Turn on Also revert file changes to undo recorded edits from that message onward. This can remove files the session created. Check the skipped files before confirming. Files changed elsewhere are left alone. Git commits and staging stay intact. If the session lacks file history, you can still rewind the conversation.",
+                "bycoda reverts files first. If the dialog says the files were reverted but the conversation could not be rewound, retry in the same dialog to finish the chat rewind.",
+                "The Exact Git rewind switch in Settings → Source Control → General controls snapshot capture on this computer’s Host. It is off by default. The desktop app has no command to start a new Exact Git rewind. Undo rewind can appear for a previous operation."
               ]
             }
           ]
         },
         {
           "id": "terminal",
-          "title": "Terminal, SSH and development servers",
-          "summary": "Run commands in the right working directory and open supported remote previews.",
+          "title": "Use terminals, SSH and development servers",
+          "summary": "Run commands in the right checkout, connect to a saved SSH server and preview or stop a development server without disturbing another process.",
           "sections": [
             {
-              "title": "Use a shell",
+              "title": "Open a tab or split the terminal",
               "body": [
-                "The desktop terminal dock uses a local shell. Saved SSH server tabs are a separate way to open a remote shell. Verify the machine and folder before running commands."
+                "In the footer, choose New Terminal to start a shell or Terminal to show the existing dock. While commands run, the running terminal indicator takes that button’s place. For a specific conversation, choose New terminal from the project menu in its composer. The shell starts in that chat's worktree if it has one. For a remote project, commands run on the project's computer. Check the folder and machine before you start."
               ],
               "steps": [
-                "Open a local project and choose Terminal from the title bar or command palette.",
-                "Open a tab for a separate process. Inspect or copy output before closing a tab running work.",
-                "For SSH, configure a saved server and open its terminal tab."
+                "Choose New terminal for another tab. Use Split on a terminal tab to keep two shells visible, for example to run tests while reading a build log.",
+                "Where available, choose Launch profile… to open a particular shell. To change the default, open Settings → Terminal → Default shell by machine. Automatic uses PowerShell on Windows and your login shell elsewhere. Open terminals keep their current shell.",
+                "Choose Hide terminal to leave the shells running. Outside a focused terminal, Ctrl+J toggles the dock, or Cmd+J on a Mac. To end a shell, open Close terminal and choose Close active terminal. Check which processes are running before confirming."
               ]
             },
             {
-              "title": "Open a development preview",
+              "title": "Run a command from chat",
               "body": [
-                "For a site on a connected machine, open the supported development-server preview or tunnel for that project and port. Check access and the intended audience before changing any sharing setting."
+                "Read the command, then choose Run in terminal on a supported PowerShell or shell code block. It runs on the conversation's computer. A conversation on another computer needs a project for this action.",
+                "By default, the output and exit code appear in the original chat draft when the command finishes. Review them before sending. To attach results yourself, turn off Add result to chat when finished in Settings → Terminal → Code blocks. A stopped command can show Unknown for its exit code."
+              ]
+            },
+            {
+              "title": "Connect to a saved SSH server",
+              "body": [
+                "Open Servers and choose Add → Add SSH server. Enter the hostname, SSH port and user. Use SSH agent and default keys or choose an identity file, then select Save. Double-click the saved server or press Enter on its row to open an SSH terminal. Space shows details.",
+                "For a one-time connection, choose Add → Quick connect when available and leave Save connection off. If you reopen a saved SSH tab, choose Connect to start a fresh shell. Earlier commands do not run again.",
+                "When a coding agent requests an SSH command on a saved server, check the target and command before approving. A session with Full access can run it without that prompt. The agent needs an already trusted server and a sign-in method that works without interaction."
+              ]
+            },
+            {
+              "title": "Start a development server and resolve a port conflict",
+              "body": [
+                "Open Conversation tools → Development servers. Choose Refresh to discover running servers. Search by port, name or URL. If a server is missing, check the Session, Project or All scope before starting another copy."
+              ],
+              "steps": [
+                "Choose Start server. Enter a name and command, check Working directory and select Start command. If you fill in Expected port, set that port in the command too. bycoda adds no flags.",
+                "If the port is busy, inspect the process using it. Choose Use another port, edit the command and update Expected port to match. bycoda leaves the other process running. An agent can receive a suggested free port and a command for the current shell.",
+                "Select the address and choose Open in preview. If the page does not load, check the listening port and look under Actions → Process details for Show logs. External processes may have no logs."
+              ]
+            },
+            {
+              "title": "Share a preview or stop the server",
+              "body": [
+                "A localhost link from a connected computer can open over the paired connection without a public tunnel. For a public address, choose Actions → Share server, select a provider such as Cloudflare or ngrok and choose Share. Anyone with the link may reach the site. Use Stop tunnel when you finish sharing.",
+                "Close preview leaves the server running. To end the process, choose Actions → Stop. Check the command, affected ports and child processes before choosing Confirm graceful stop. bycoda includes children by default for servers it started. If the process keeps running, check its identity again before choosing Confirm force terminate."
               ]
             }
           ]
@@ -244,114 +457,254 @@
       "articles": [
         {
           "id": "tasks",
-          "title": "Tasks, epics and epics",
-          "summary": "Plan work, choose an executor, follow verification, and recover interrupted runs.",
+          "title": "Workflows: tasks, epics and sprints",
+          "summary": "Queue a task, review a plan, group work into a sprint and find out what needs your attention.",
           "sections": [
             {
-              "title": "Create and run work",
+              "title": "Choose where to start",
               "body": [
-                "Use Tasks for work you want to queue, schedule or verify separately from chat. A task may use an Agent or a Crew where available. An epic groups planned work. Codex /goal has its own lifecycle."
+                "Open Workflows in the sidebar. In Work items you’ll find tasks and epics together. Use Sprints to plan a batch of work, Automations to run work on a schedule or after an event, and Crews to set up teams.",
+                "Use a task to fix a broken export. Choose an epic to plan several tasks, such as adding an export format, testing it and updating the guide."
               ],
               "steps": [
-                "Open Tasks from the project or command palette. Enable Tasks in Settings → Workspace if the surface is hidden.",
-                "Create a task, describe the outcome and verification, then choose the worker and workspace.",
-                "Review and approve an epic plan when required. Start the task and follow its status and conversation."
+                "In Work items, choose New work. Describe the result and how to check it. Choose the project, model, permissions and workspace.",
+                "For one task, keep Task selected. Turn on Review with a second agent if you want an independent check. Under More options you can add a check command, time limit or budget. When a crew is available for the project, Run with lets you choose Agent, Auto or a crew.",
+                "Choose Now and Start to queue the task. For a manual start, choose Later, then Add to To do. For recurring work, choose Repeat, set the trigger and choose Schedule."
               ]
             },
             {
-              "title": "Interpret status",
+              "title": "Review an epic plan",
               "body": [
-                "Queued means the task is recorded. Verifying means checks or review are still running. Completed with open findings requires follow-up before the result can be treated as passing. Delivery requires the applicable workspace permissions and approval. After interruption, inspect the task state before retrying."
+                "Open More creation options beside New work and choose New epic, or switch the form to Plan first. Turn on Review the plan before starting if you want to approve the tasks. Choose Now and Plan. To return later, choose Later and Save plan draft.",
+                "Open a plan waiting for approval under Needs you. Check the tasks and the dependencies marked After. Choose Approve to accept the plan. To change it, choose Replan, enter feedback and choose Plan again.",
+                "Expand the epic to follow its tasks. Independent tasks can run together. A multi-task epic can also have a final review of the combined result."
+              ]
+            },
+            {
+              "title": "Start from a conversation",
+              "body": [
+                "Outside Plan mode, start a message with /task followed by your request to save your words as a to-do. Use /epic to ask for a plan in Work items. On a compatible Host, the strip above the messages opens linked work. Select the count to see other linked items.",
+                "Start a Codex message with /goal to set a goal for that conversation. It creates no epic in Workflows. Open Goal to see the objective and usage. After the turn, available actions include Pause, Resume goal and Clear goal."
+              ]
+            },
+            {
+              "title": "Plan a sprint and find work",
+              "body": [
+                "In Sprints, choose New sprint. Enter a name and select at least one project. Dates and capacity are optional. Capacity is a target in points. Two tasks worth three and five points fill an eight-point sprint. Choose Create sprint. Open Report in the sprint to check completed work and burndown.",
+                "Use Add to sprint on an eligible task. It stays in Work items with the sprint name. Switch between List view and Board view, or use Filter to narrow the view by server, project, status, sprint, source or team. In Work items, press Ctrl+K (Cmd+K on Mac) to find a task, epic, sprint or steward."
+              ]
+            },
+            {
+              "title": "When work stops or waits",
+              "body": [
+                "Select Needs you to find pending decisions. Queued means the request is saved. Open it to check for a dependency, model quota or crew capacity limit. Verifying means checks or review are in progress.",
+                "For Blocked, read the reason and conversation first. Resolve the problem, then use Retry if available. After a failed review, Recheck review can request a fresh review of existing work. Completed with open findings means issues remain. Read them before approving delivery. Finish with findings, when offered, closes the task without approving delivery."
+              ]
+            },
+            {
+              "title": "Get a daily update",
+              "body": [
+                "In Settings, open Notifications and enable Desktop notifications. Daily summary covers background tasks and epics across machines. It defaults to 09:00 local time. Change Delivery time to suit your day. If you open the app later, the notification can arrive then.",
+                "For local sessions, agent run time and estimated cost, open Settings. Select your account name, then Active time. If signed out, the Sign in page already shows Activity. Choose Today or This week. Use Summarize to prepare a daily note."
               ]
             }
           ]
         },
         {
           "id": "automations",
-          "title": "Automations and schedules",
-          "summary": "Run recurring or one-time jobs and inspect missed or failed runs.",
+          "title": "Automations: schedules, templates and run history",
+          "summary": "Choose a trigger, build a sequence with a decision, test a run and check what happened while the computer was offline.",
           "sections": [
             {
-              "title": "Set a schedule",
+              "title": "Set up a weekly changelog",
               "body": [
-                "An automation runs on its selected Host. Confirm the project's availability, time zone, provider access and expected output. Keep the Host available when the job will run."
+                "Open Workflows and select Automations. The Host on the selected computer runs the work even when the app window is closed. That computer needs to be awake, with the Host running and the provider available. Schedules use the Host’s local time."
               ],
               "steps": [
-                "Open Automations. Enable it in Settings → Workspace if hidden.",
-                "Create a schedule or draft one with /automation. Review the Host, project, time, time zone, model and output before saving.",
-                "Review run history and open the resulting conversation. Pause the schedule from its controls when needed."
+                "Choose New automation and select the project. Open Template and choose Weekly changelog. It starts with Friday at 16:00 and asks for a summary of the last seven days of commits.",
+                "Edit Instructions to say who will read the summary and where you want it. Check the machine, model, access and working copy. Adjust the trigger if needed.",
+                "Choose Create. To try it before Friday, select the saved automation and choose Run now. This starts a real run with the permissions you chose.",
+                "Open Recent runs to check the result. Follow the link to the task or session when available."
               ]
             },
             {
-              "title": "Recover a missed run",
+              "title": "Choose one trigger",
               "body": [
-                "After an outage, check whether the run was missed, already executed or waiting for attention before replaying it. Review the eventual result in run history. Windows Hosts generally need an active signed-in session."
+                "Use Add trigger to choose Hourly, Daily, Weekdays or Weekly. Continuous lets you set a minimum gap between runs. To switch triggers, remove the current one first. General is for work without a project. Choose a project for events, steps or a project scan.",
+                "Task events include Task created, Task finished, Task blocked and Task ready for review. You can also choose Session waiting or Automation failed.",
+                "Social Media is experimental and off by default. To use its templates, enable it under Experimentals in Settings. With an account linked to the project and a compatible Host, the events are Message received, Comment received, Post published and Post failed.",
+                "GitHub offers Pull request opened, Draft opened and Issue opened. Sign in to the GitHub CLI (gh) on the computer that runs the automation. Template shows choices supported by the selected Host and project. For example, Review draft PRs fills in Draft opened. Check the trigger again after applying a template."
+              ]
+            },
+            {
+              "title": "Build a sequence or start from existing work",
+              "body": [
+                "For a scheduled project automation, switch One prompt to Steps. If Steps is missing, check for a Continuous or event trigger or a project scan. Use Add step for each task and Add decision where the run should wait for your answer. For example, collect changes, ask which ones to include, then draft the release notes. Edits apply to future runs. A run already in progress keeps its original steps.",
+                "In a project chat outside Plan mode, start a new message with /automation and include the timing. Review the proposed instructions, project, schedule and time zone before choosing Create. In Work items, Make it repeat turns a finished task into a recipe. To schedule a new task or epic, choose Repeat in New work.",
+                "Choose Add steward in Automations to scan a project on a schedule. Open Suggestions to see the proposals. Start suggestions automatically is off by default. If you enable it, suggestions with descriptions enter the queue without an initial review. You still review the work before merging."
+              ]
+            },
+            {
+              "title": "Control a running automation",
+              "body": [
+                "Use the switch on the automation to pause future runs. In a linked chat, Pause and Resume control future triggers. Stop run targets the current run. Under More options, set Run time limit and Runs per day to bound the work."
+              ]
+            },
+            {
+              "title": "Check a missed run",
+              "body": [
+                "After an outage, the Host considers only the latest missed time on a repeating schedule. More options includes Missed-run grace, which defaults to 12 hours. If a daily 09:00 job misses three mornings and the computer wakes at 11:00, only this morning’s run is eligible. A run outside the grace period appears as Skipped.",
+                "Check Recent runs before choosing Run now to avoid doing the work twice. If nothing ran, check the next scheduled time, the Host connection and provider access. For an event, also check that the service is connected on that machine."
               ]
             }
           ]
         },
         {
           "id": "assistant",
-          "title": "Assistant and jobs",
-          "summary": "Give the personal assistant work, follow jobs, and control optional desktop access.",
+          "title": "Assistant Room: assign and follow jobs",
+          "summary": "Set up your assistant, choose what it can do, give it a brief and follow the work from Today.",
           "sections": [
             {
-              "title": "Work in Assistant Room",
+              "title": "Open your Room",
               "body": [
-                "Open Assistant to talk to the personal assistant and inspect jobs and their output. Choose the appropriate Host and project. Ask the assistant to draft a schedule or reminder, then review its scope before saving it."
-              ],
-              "steps": [
-                "Open Assistant and choose the relevant context.",
-                "Describe the requested result and any timing constraints.",
-                "Follow the job from Assistant and inspect its linked conversation or result. Review an approval on the owning surface when requested."
+                "Choose Assistant in the sidebar, then Set up. Give your assistant a name. Enter any rules one per line, or choose Set up with AI for help. Review the setup and choose Start. If you name your assistant Sam, the sidebar entry becomes Room for Sam.",
+                "The Room opens on Today. Check questions waiting for you and Active jobs here. Conversations holds your exchanges with the assistant. Sessions shows the sessions its jobs start."
               ]
             },
             {
-              "title": "Desktop and clipboard access",
+              "title": "Choose when work can start",
               "body": [
-                "Desktop control starts disabled. Configure allowed applications and complete local approvals before using it. Clipboard actions require separate approval. A signed-out or sleeping Windows Host cannot carry out those jobs."
+                "A new assistant starts in Report only. It can talk with you and report on work. To let it start jobs, open Settings in the Room and select Access. Check the worker model if the app asks for one.",
+                "Work and ask turns on job confirmation and asks before large plans. Full access turns off job confirmation and allows commands and file changes without routine confirmation. Both presets also turn on Computer use and Physical input. Review the permissions and exceptions before choosing Save.",
+                "For finer control, expand Customize access and find Job permissions. Set Autonomy, Plan approval and Confirm jobs before starting separately. Big jobs only asks for plan approval when a job has four or more tasks or spans several projects."
+              ]
+            },
+            {
+              "title": "Give the assistant a job",
+              "body": [
+                "On Today, choose Discuss a job to work through the request together. If you already know the outcome, use a written brief."
+              ],
+              "steps": [
+                "Expand Use a written brief. Describe the result and constraints. For example, ask for a list of changes since the last release, grouped by project, with no files changed.",
+                "With confirmation on, choose Review jobs. Check the job type, participating projects and lead project. Choose Start for project work. With confirmation off, Start can begin work immediately.",
+                "Open the job to inspect progress. Use Open session to read the work behind the result. View all beside Active jobs opens Work items filtered to work from the assistant."
+              ]
+            },
+            {
+              "title": "Schedules, reminders and records",
+              "body": [
+                "Ask for a scheduled automation to run once at a particular time or to repeat. Check the project, time and execution model before saving. Find the schedule in the Automations tab of Workflows. A one-time automation turns itself off after the run starts. For a personal alert, ask for a reminder. A reminder starts no work.",
+                "Open Notes in the Room to read assistant notes or choose Summarize today for a daily briefing. Use Memory to review rules and Add memory to save a preference for future conversations. History shows past actions."
+              ]
+            },
+            {
+              "title": "Connect other services",
+              "body": [
+                "In Room settings, select Access and find Connections. Under Mail and calendar, choose Add account. If an account stops working, use Test or Sign in again. Depending on the Host, you can also connect Home Assistant and check web search availability here.",
+                "For desktop actions and their permissions, see Computer use: let the assistant work on your desktop."
+              ]
+            },
+            {
+              "title": "When a job waits",
+              "body": [
+                "Check Today for a question, then open the job and its session for pending approvals. Check that the original computer is connected. In Room settings, open Work and expand Ready for 24/7 to see what needs attention. Use Pause, Resume or Stop in the job details to control that job."
               ]
             }
           ]
         },
         {
           "id": "crews",
-          "title": "Crews and delegation",
-          "summary": "Assign work to a team with coordinator, specialist and reviewer roles.",
+          "title": "Crews: build a team and follow its work",
+          "summary": "Choose a coordinator, specialists, a reviewer and optional advisors. Set access and limits, then follow each assignment.",
           "sections": [
             {
-              "title": "Configure and run a Crew",
+              "title": "Choose roles for the job",
               "body": [
-                "A Crew has one coordinator, one reviewer and at least one specialist, up to 20 members. Active work keeps the member and model choices captured at its start."
-              ],
-              "steps": [
-                "Open Crews from the rail or command palette.",
-                "Use Teams and Members to configure roles and provider/model choices. Check that each member is ready.",
-                "Select Crew in the task's Worker field or start it from Crews. Follow the run in Work and inspect review findings."
+                "Open Workflows and select Crews. Teams lists saved crews. Members is the library of individual profiles. If the Host has a model available for setup, the built-in bycoda Product Team gives you 17 profiles, including Team Lead, UX Designer, Backend Engineer, Tester and Reviewer.",
+                "A crew has 3 to 20 members. Include exactly one coordinator, exactly one reviewer and at least one specialist. Advisors are optional. The coordinator divides the request into assignments. Specialists and advisors can take assignments. The reviewer checks the result independently before the coordinator can accept it."
               ]
             },
             {
-              "title": "Delegation boundaries",
+              "title": "Set up a crew",
               "body": [
-                "Check delegation readiness for the selected provider and choose approved tools and runtime modes. Supervised is the default Crew authority. Publishing, production changes and external communication require their corresponding permission."
+                "For a small change to a sign-up form, start with a coordinator, a UI specialist and a reviewer. Add a tester if you want a separate assignment for keyboard and error handling."
+              ],
+              "steps": [
+                "In Teams, choose New crew. Name it and choose This project or All projects. All projects covers projects on that Host.",
+                "Choose Add members. Pick profiles from the library or create members. Check each member’s role, instructions and model.",
+                "Where supported, choose Default to follow the role’s settings, Full model order or a named group to allow several models, or Fixed for one model.",
+                "Check Access and More options, then choose Create crew. Use Edit crew to make changes later. If a member’s library profile changes, choose Update from library to bring those changes into the crew. A running crew keeps the members and models it started with."
+              ]
+            },
+            {
+              "title": "Check access and tools separately",
+              "body": [
+                "The crew’s Access setting defaults to Supervised. It governs permissions when you start work with that crew. To find Tools, open a member and expand More options. The default Full access profile means every tool the run already allows. It grants no extra permissions. Choose Developer, Designer or Tester to narrow the tools, or Custom to select Host tools, MCP servers and skills.",
+                "In the crew’s More options, Coordinator answers permission requests and Allow provider sub-agents both start off. Enabling the first lets the current coordinator answer an open permission request. Accepting a finished assignment grants no permission to merge, push or publish."
+              ]
+            },
+            {
+              "title": "Set limits for a run",
+              "body": [
+                "More options also sets how much work the crew can take on. Members working at once ranges from 1 to 4 and defaults to 2. Assignments per work ranges from 1 to 20 and defaults to 20. Minutes per assignment ranges from 1 to 240 and defaults to 30.",
+                "For example, a crew with five specialists and a parallel limit of two can work on two assignments at a time. The rest wait for a slot."
+              ]
+            },
+            {
+              "title": "Start and follow work",
+              "body": [
+                "Choose New work on the crew, or open New work in Work items and select the crew under More options, Run with. If the form reports a conflict, check the task settings. A crew uses the shared project folder, its own models and its own reviewer. Choose Agent if you need an isolated worktree, a specific working branch, a fixed task model or a separate review.",
+                "In a project chat, type @crews: and select a team or a single member. Choose a member for a focused question that needs one specialist.",
+                "Choose Crew work on a team to see its tasks, or View team work for all crews. Open a task and look under Assignments. Where available, Open crew run shows the team and History. Use Answer to respond to a question or Open session to talk to the coordinator.",
+                "Pause holds new assignments while active ones continue. Resume lets waiting assignments start. To cancel running assignments, choose Stop and confirm Stop work."
               ]
             }
           ]
         },
         {
           "id": "notes",
-          "title": "Notes and session context",
-          "summary": "Save project knowledge and bring selected notes into an agent conversation.",
+          "title": "Notes: save decisions and reuse them in chat",
+          "summary": "Keep Markdown notes beside a session, save a finished reply and share a whole note or a selected passage with an agent.",
           "sections": [
             {
-              "title": "Capture and reuse knowledge",
+              "title": "Take a note without leaving a session",
               "body": [
-                "Notes gives you a library for project knowledge and a session panel for context. Keep secrets out of notes that you intend to share or send to a provider."
+                "Use the session panel to keep decisions beside the conversation that led to them. For example, record why you chose a particular export format, then share just that paragraph when another agent writes the tests."
               ],
               "steps": [
-                "Open Notes or enable it in Settings → Workspace.",
-                "Create or find a note, then edit and save it.",
-                "Open the session Notes panel or attach only the notes relevant to the task. Confirm what will be sent before submitting the message."
+                "Focus the project session. Open More actions in its header and choose Notes, or press Ctrl+Alt+N (Cmd+Option+N on Mac).",
+                "Choose New note. Give it a title, write in Document or edit the Markdown in Source. Add tags to help you find it later. Edits save automatically.",
+                "Use Switch note to search This session and Project notes. A note created in the panel is linked to the session. To associate an existing note with the current conversation, choose Link to this session.",
+                "To keep a finished answer, open More actions under the reply and choose Save as note. Look for Saved to Notes. If the save fails, choose Retry save."
+              ]
+            },
+            {
+              "title": "Find and organize notes",
+              "body": [
+                "Choose Open note library from the panel or open Notes in the sidebar. The default library shortcut is Ctrl+Shift+L (Cmd+Shift+L on Mac). If Notes is hidden, open Settings, select Files and folders and turn on Notes under Workspace tools.",
+                "Use Filter notes to search titles and content. Filter by project or tag, or group notes by Project or Tags. Choose No project for notes without a project. The assistant’s own notebook is in the Notes tab of its Room.",
+                "In the library, press Enter in a title to start writing. Document lets you edit formatted text and insert images. Use Source for the Markdown or Split to see both when there is enough space. Ctrl+S (Cmd+S on Mac) saves immediately."
+              ]
+            },
+            {
+              "title": "Choose what goes into chat",
+              "body": [
+                "Linking a note helps you find it again. To share text, select a passage in Document and choose Add to chat on the selection toolbar. For the whole note, clear the selection and choose Add to chat in the session panel. Check the note card in the message box. You can remove it or add instructions before sending.",
+                "In a chat running on this computer, you can also type @notes: and pick a note. One message can reference up to 10 notes with a combined text limit of 64,000 characters. Text beyond that limit is cut. For a long note, select the essential passage first. Check images and private details before sending.",
+                "Turning off Notes also hides the note picker in chat. Agents with the appropriate conversation tools and permissions can still list, read and update notes."
+              ]
+            },
+            {
+              "title": "Save an activity summary",
+              "body": [
+                "Open Settings, select your account name and choose Active time. If signed out, the Sign in page already shows Activity. Choose Today or This week and select Summarize. Check Request preview and the estimated cost. The request includes project folder names, counts, durations and costs. You can turn on Include session titles. Message content stays out of the request.",
+                "Choose Send to ask your provider for the summary. Choose Save to daily note to keep it. Later saves on the same local day append to that note. Find it by the title Daily summary followed by the date, or by the daily-summary tag."
+              ]
+            },
+            {
+              "title": "Recover an edit",
+              "body": [
+                "If the session panel reports that the note changed elsewhere, copy any text you need before choosing Keep my draft or Use saved version. If a save fails, choose Retry or Save as new note to preserve a separate copy."
               ]
             }
           ]
@@ -364,144 +717,428 @@
       "articles": [
         {
           "id": "agent-tools",
-          "title": "Browser, Devices and Logs",
-          "summary": "Let the active conversation use an approved browser tab, device or log source.",
+          "title": "Check a running app with Browser, Devices, Development servers and Logs",
+          "summary": "Start a project, show the agent exactly what went wrong and send the relevant logs or screenshot with your question.",
           "sections": [
             {
-              "title": "Choose the target and permissions",
+              "title": "Start on the right computer",
               "body": [
-                "Browser, Devices and Logs are conversation tools. Availability depends on the provider, the execution machine and the selected target. Inspect tool readiness and the target before assigning work."
-              ],
-              "steps": [
-                "Open the conversation and select the relevant tool panel.",
-                "Choose the tab, simulator, emulator or log source when available.",
-                "Read the access request and approve the intended action. Revoke control when you are finished."
+                "Open Conversation tools in the chat you want to work in. Check Tool machine before you start. A server running on one computer may be out of reach of a browser on another. For a remote project, look for Project host.",
+                "Try asking, “Start the project, open the sign-in page at phone width and check whether the button fits.” Use Devices to see what happens when the on-screen keyboard opens."
               ]
             },
             {
-              "title": "Review evidence",
+              "title": "Start a development server",
               "body": [
-                "Use screenshots and recordings for visual behavior, command output and log captures for diagnosis, and previews for generated documents or media. A fixture, simulator and physical device each confirm different behavior. Use the session's secret-request flow for credentials."
+                "Development servers lists running processes. Check the working directory and command before stopping or restarting one, especially if it says External. Other projects may be using it."
+              ],
+              "steps": [
+                "Look for your project in Development servers. If it is running, choose Open in preview.",
+                "Otherwise, choose Start server. Enter the Server name and Server command. Check the Working directory.",
+                "If you enter an expected port, set it in the command too. bycoda adds no flags. Choose Start command. If the port is busy, check which program owns it and choose a free port for your command.",
+                "Choose Show logs to check startup output. Logs may be unavailable for a process started outside bycoda."
+              ]
+            },
+            {
+              "title": "Point out a problem in the browser",
+              "body": [
+                "Choose Host browser and open the page. This browser uses its own Chromium session. A site you use every day may ask you to sign in again. If setup is required, select Set up host browser.",
+                "In Settings → Tools → Conversation tools → Browser, check Agent browser access. If you import a browser profile, decide separately whether agents may use its sign-ins. The option to let agents run page scripts starts off. Even when enabled, scripts run only in the isolated profile.",
+                "Choose a preset or a custom size under Browser viewport. Choose Fit to panel to follow the panel size again. Ask the agent to reproduce the problem and capture a screenshot or recording.",
+                "Choose Select element and add to composer, pick the affected element and explain what you expected. Choose Add selection to composer. Check the draft before sending it."
+              ]
+            },
+            {
+              "title": "Check a device",
+              "body": [
+                "In Devices, open Device options and choose Setup and access. Select the computer that runs the device tools. For an iOS simulator, choose a Mac with Xcode, even if your project is on Windows. Android emulators need the Android SDK and a virtual device.",
+                "Set up and start the device host if prompted. Pick the device. If someone else has control, wait for them to release it. If the picture is stale, use Capture to check the current screen before repeating a tap.",
+                "Choose Mark to freeze a frame and draw on it, then Add marked image to draft. For a plain screenshot, use Add screenshot to chat for review. Check the draft and use a model that can read images.",
+                "Under Settings → Tools → Conversation tools → Devices, turn on Use devices to show the panel. Use the separate Agents can use devices switch to control agent access on this Host. Hiding the panel leaves running devices alone."
+              ]
+            },
+            {
+              "title": "Send useful logs",
+              "body": [
+                "In Logs, choose a browser or server under Log source. Reproduce the problem, pause the stream and filter by level or search for the error. Select the relevant lines and choose Add to conversation. Remove private details from the draft before sending. Resource usage can help you check whether the computer is under load."
+              ]
+            },
+            {
+              "title": "When a command needs a secret",
+              "body": [
+                "Ask the agent to request the secret. Check the name and purpose in the masked request. Open the info popover to check the project. If you cannot confirm the project, cancel the request. Enter the value only in the masked field. The agent receives a reference. The command that uses it can receive the value, so check the command too.",
+                "Open Settings → Secrets to find saved entries by project and remove any you no longer need. The list hides the values."
+              ]
+            }
+          ]
+        },
+        {
+          "id": "computer-use",
+          "title": "Computer use: let the assistant work on your desktop",
+          "summary": "Choose which apps the assistant may use, see when it needs your approval and take back control while it works.",
+          "sections": [
+            {
+              "title": "Turn on Computer use",
+              "body": [
+                "Computer use starts off. It lets the assistant and coding sessions work in real apps on an unlocked desktop. Close private windows and save unfinished work first."
+              ],
+              "steps": [
+                "On the computer running the apps, open Settings. Under Tools, choose Computer use. The Computer use link in Voice assistant opens the same page.",
+                "Turn on Enable computer use. Wait for bycoda to prepare and verify the helper. Check Permission and the helper status before starting.",
+                "Bring the app to the front. Start with a simple request such as “Find the search box in this window.” Check the app and action in each approval request."
+              ]
+            },
+            {
+              "title": "Choose what needs your approval",
+              "body": [
+                "In the assistant, open Settings and select Access. The Work and ask and Full access presets affect other assistant tasks too. Choosing a preset can turn on Computer use and physical input. Review the settings before saving.",
+                "Ask every time remembers your approval to inspect a named app. It asks separately for each action, such as clicking, typing, launching an app, using the clipboard, managing files or changing system settings. To require app approval again, remove the app from Approved apps in Computer use and choose Save computer controls.",
+                "On Windows and macOS, reading or waiting for text across a whole monitor asks for approval in Ask every time. A full-screen screenshot can include other apps and notifications without a separate prompt, even in this mode.",
+                "Physical input lets the assistant move the pointer or change focus. Turn it on for window controls, pointer actions, opening links, managing files and system changes. In Ask every time, you must be present for these actions and for clipboard access.",
+                "Full access allows any app, launches, clipboard use and whole-screen text reads without routine prompts. With Physical input enabled, the assistant can act while you are away. You can keep Computer use as an exception that still asks. A locked desktop blocks control in either mode."
+              ]
+            },
+            {
+              "title": "Take back control",
+              "body": [
+                "Turn off Enable computer use, choose Stop computer use in the activity strip or use the global shortcut. All three request a stop and leave Computer use off until you turn it on again. Check that the stop succeeded. The default shortcut is Ctrl+Alt+Esc on Windows and Linux, Control+Option+Esc on macOS. Check App: Stop computer use in Settings → Shortcuts.",
+                "On Windows and macOS, press Esc twice within half a second during desktop work to cancel running and queued desktop actions while leaving Computer use on. When bycoda detects mouse movement, it holds foreground input for up to 15 seconds, then drops it if you are still moving the mouse. Background actions and media keys can continue. If input monitoring is unavailable, use Stop computer use.",
+                "Stopping cannot undo a click or text already sent. Check the screen before trying again."
+              ]
+            },
+            {
+              "title": "Use your voice and control the system",
+              "body": [
+                "In a local voice conversation on Windows or macOS, try “Scroll down”, “Minimize this window” or “Sesi kıs”. Recognized commands can run before the spoken reply. The same permissions apply. With Full access, opening or focusing an app can start before you finish speaking. Longer requests go to the assistant.",
+                "You can also ask to change Wi-Fi or Bluetooth, adjust brightness on supported displays, lock the computer or put it to sleep. The system controls always ask before turning Wi-Fi off, signing out, restarting or shutting down, even with Full access."
+              ]
+            },
+            {
+              "title": "Know what the assistant can see",
+              "body": [
+                "On Windows and macOS, bycoda covers recognized card numbers, passwords, keys and tokens in screenshots and on-screen text. It blocks reads of known password manager windows. If masking fails, it withholds the picture. Recognition can miss secrets. Keep sensitive information out of view.",
+                "Linux supports basic desktop control through agent-desktop in a local X11 or Wayland session. On Linux, bycoda masks recognized secrets in window text. Window screenshots are unmasked."
+              ]
+            },
+            {
+              "title": "If the assistant cannot act",
+              "body": [
+                "Unlock the desktop and choose Refresh in Computer use. If helper preparation failed, choose Retry. On macOS, check Accessibility and Screen Recording. Input Monitoring may be needed for double Esc. Windows can ask separately for each click in an administrator window.",
+                "If the target moved, bring the right window forward and ask the assistant to inspect it again. An action reported as sent may have had no visible effect."
+              ]
+            }
+          ]
+        },
+        {
+          "id": "bywire",
+          "title": "ByWire, Bykit and ByPilot: tools that help agents",
+          "summary": "Use ByWire for connected services, Bykit for project files and command output, and ByPilot for apps on your screen.",
+          "sections": [
+            {
+              "title": "ByWire brings connected tools together",
+              "body": [
+                "Suppose you want a count of open issues by project. Connect your issue tracker in Settings → MCP, test the connection and ask for the counts. ByWire lets the agent find the right tool, read its results and group them on the Host. The model can receive the totals without a long list of issues.",
+                "ByWire can also combine results from several connected servers. Open the tool call in conversation activity to inspect the output or error details. If an account has expired, open the server in MCP and reconnect it.",
+                "Control access per server. Open its details and change Enabled. For new sessions, choose When needed under Session startup on the MCP page. If a server still starts right away, check Start with every session in its details. ByWire still follows the conversation’s approval rules and the permissions of the connected account."
+              ]
+            },
+            {
+              "title": "Bykit helps agents read a project",
+              "body": [
+                "Bykit is a local command-line tool bundled with the Host. Try asking, “Run the tests, show me the failure and find the function involved.” Bykit can shorten long test output, search the log, read a single function or inspect a Git diff. Ask for the surrounding lines or the original output if a summary leaves out something important.",
+                "Open Settings → Accounts and defaults → Defaults. Under Agent behavior, the Tell agents to use bykit switch starts on. Changes apply to agents and subagents from the next turn. Check Host bykit status on the same page. Automatically update bykit controls updates to the copy bycoda manages.",
+                "If local Bykit auditing is set up, open Settings → Usage & limits → Overview and clear the filters. Find “Bykit, 24 hours” and choose Verify to check recorded runs. After a report loads, choose Refresh to check again. This section stays hidden while a project group is locked.",
+                "Turn off Tell agents to use bykit to stop recommending Bykit. If bycoda detects existing Bykit instructions, it tells the agent to ignore them. This leaves separate installations and provider settings in place. You can still run Bykit yourself. A short summary alone cannot establish that a test passed. Check the command result."
+              ]
+            },
+            {
+              "title": "ByPilot helps with the app in front of you",
+              "body": [
+                "On Windows and macOS, bring a window forward and ask the voice assistant, “Show me where to change the microphone.” ByPilot can point to a visible control with a temporary marker while leaving your mouse free. If several controls look alike, name the window and describe which one you mean.",
+                "For a hands-on task, ask the assistant to arrange two windows, click a button or type in a field. Check the result before repeating a request. Pointing at a button leaves it untouched.",
+                "Open Settings → Tools → Computer use to check ByPilot’s status. It shares the Enable computer use switch, driver and permissions with desktop control. Turning off that switch stops desktop work. ByPilot cannot unlock the computer or act outside the permissions you granted."
               ]
             }
           ]
         },
         {
           "id": "artifacts",
-          "title": "Read files, visuals and generated output",
-          "summary": "Inspect an agent's work in context and find the file or preview it produced.",
+          "title": "Find and review files, visuals and generated output",
+          "summary": "Explore an interactive example, inspect a file the agent made and check what changed in your project.",
           "sections": [
             {
-              "title": "Inspect output",
+              "title": "Find the result in the reply",
               "body": [
-                "A conversation may include file links, screenshots, tables, documents or interactive explanations. Open the preview or generated file from its message to inspect the actual output."
-              ],
-              "steps": [
-                "Open the conversation containing the result.",
-                "Select the generated file or preview. Check whether the file belongs to the local project, a worktree or a connected machine.",
-                "Review the content and choose the proper action for that file. Check the output path before sharing or moving anything."
+                "An agent can explain an idea directly in chat, attach a file or link to something it saved in your project. If you need a file to send to someone, ask for the format and location. For example, “Save the results as a CSV in the reports folder and link it here.”",
+                "Open the file card or the link in the reply. Check the filename and folder. If the agent worked in a separate worktree, the file may be there even if you cannot find it in your usual project folder."
               ]
             },
             {
-              "title": "Work with a connected machine",
+              "title": "Try an inline visual",
               "body": [
-                "A linked file on a remote Host depends on the connection and current access. If the file is unavailable, reconnect to its owning machine and return to the original conversation."
+                "Ask for a diagram, chart or interactive example. For instance, ask for a chart with a slider that changes the number of orders per day. Move the slider and see how the total changes.",
+                "The example runs inside the conversation and uses your app theme. It cannot read your files, contact a live service or change your project. Ask the agent to implement the idea separately if you want it in your app."
+              ],
+              "steps": [
+                "Choose Open in panel to keep the example beside the conversation while you ask follow-up questions.",
+                "Choose Expand for a larger view. Choose Close to return to the reply.",
+                "Choose Source to inspect how the example works. If the preview fails, choose Try again. For a conversation on another computer, check that its Host is connected."
+              ]
+            },
+            {
+              "title": "Check documents and media",
+              "body": [
+                "Open a PDF, Word document or spreadsheet to inspect its contents. For CSV and TSV files, use Preview to check the table and Source to check the original text. Save edits in Source before checking them in Preview.",
+                "Select an image to see it full screen. Press Esc to return to chat. Play audio or video in the reply and use the timeline to check the moment an issue appeared. A screenshot shows one frame. Ask for a recording if the order of events matters.",
+                "Use the save icon on a sent attachment to keep a copy. If a project file has no preview, use Open in default app for a local file you trust."
+              ]
+            },
+            {
+              "title": "Work with a file on another computer",
+              "body": [
+                "Keep the computer that owns the file connected. Open local copy downloads a snapshot to this computer. Edits to that copy stay here. To update the project, work on the original file on its Host.",
+                "On a phone, the file reader accepts images up to 100 MiB and other files up to 1 GiB. It asks before downloading more than 100 MiB, or more than 4 MiB with Data saver on.",
+                "If a link fails, reconnect the Host and reopen the original conversation. Check whether the file moved or the worktree was removed. Ask the agent for the current path before recreating the file."
+              ]
+            },
+            {
+              "title": "Review changes before sharing",
+              "body": [
+                "Choose Review on the changed files card under the reply. Check the diff for unexpected edits or deletions. Open generated documents and images too. Look for private data, local paths and credentials before sharing a copy."
               ]
             }
           ]
         },
         {
           "id": "mcp",
-          "title": "MCP connections and Skills",
-          "summary": "Configure tool servers and reusable instructions for supported agents.",
+          "title": "Connect MCP servers and manage Skills",
+          "summary": "Reuse a connection from an agent, add a server, test its tools and choose which instructions your agents can use.",
           "sections": [
             {
-              "title": "Connect a tool server",
+              "title": "Choose what to add",
               "body": [
-                "MCP exposes external tools to a compatible agent. Check where the server runs, how it authenticates, which clients can reach it and what data it can access."
-              ],
-              "steps": [
-                "Find MCP in Settings and review the existing server list.",
-                "Add the server with the documented transport, credentials and scope for that server.",
-                "Verify readiness on the execution Host before calling tools in a conversation."
+                "An MCP server gives an agent tools it can call. A skill gives it instructions for doing a job. For example, a server can fetch issues and a skill can explain how your team writes a weekly report. bycoda includes its own conversation tools. You can use them without adding a server."
               ]
             },
             {
-              "title": "Organize Skills",
+              "title": "Check existing connections first",
               "body": [
-                "Use Skills to browse and organize installed instructions. Review the source and what the instructions grant before installing or sharing a skill. In chat, select the skill or skill group appropriate to the task."
+                "Open Settings → MCP. Choose the computer that will run the session and check the scope. Global applies across projects on that computer. A Project connection takes precedence over the global connection for the same server.",
+                "Check MCP servers first. bycoda can import supported connections from provider settings when it scans them. The original files stay in place. Under Found in your agents, review any additional connections and choose Add for the one you want.",
+                "If the original settings change, open the saved connection and review Source changed. Choose Update from source to use the new settings. If the source disappears, choose Remove to forget the saved connection. A change to the original file alone leaves the saved connection in place."
+              ]
+            },
+            {
+              "title": "Add and test a server",
+              "body": [
+                "Review commands and addresses before testing, especially ones supplied by a project. Testing a local server can start a program on the selected computer."
+              ],
+              "steps": [
+                "Choose Add server. Check the scope and enter the name. Use URL for a remote endpoint, Command for a local program or JSON for a server definition.",
+                "Choose Add server to save. Open the server and check Enabled. Use Sign in if required. Keep tokens out of shared project files. To use separate account details for a project, select the project and look for Project credentials in the server details.",
+                "Choose Test connection. Open Tools to check what the server offers. If the test fails, check the command or URL on that computer, reconnect an expired account and test again.",
+                "In a chat running on this computer, type /mcp to find a server for your message. Selecting it gives the agent context. The server still needs a working connection."
+              ]
+            },
+            {
+              "title": "Decide which calls need approval",
+              "body": [
+                "After testing, look for Read-only tools on a managed server. If a trusted server leaves a tool unclassified, select it only if you know it cannot change anything. Review new tools separately. Even a read can send your search terms to the server.",
+                "ByWire lets trusted reads run without a prompt. Supervised and Auto-accept edits ask before other calls, including reads declared only by a repository configuration. In Auto, ByWire asks unless the provider reviews the call. Full access skips the ByWire prompt. A service may still require sign-in or its own consent.",
+                "Check the server and account before accepting a sign-in request from a session. Complete sign-in in the browser."
+              ]
+            },
+            {
+              "title": "Choose and share Skills",
+              "body": [
+                "Open Settings → Skills. Search by name or filter by source. Select a skill to read its instructions and change its switch. Off shows your saved preference. Enabled alone cannot tell you whether a particular agent loaded the skill.",
+                "Use Discover skills to find a public skill. Review its instructions and choose Install to… to check the destination. Use Remote machines to check another computer before copying a skill there. If a name already exists, review the replacement prompt carefully.",
+                "Use New group to keep related skills together. In a chat, choose the skill or group that fits the task. Start cost helps you inspect what skill descriptions can add to a new conversation."
               ]
             }
           ]
         },
         {
           "id": "inbox",
-          "title": "Inbox, GitHub and Jira",
-          "summary": "Connect work trackers, review items and bring them into a project conversation.",
+          "title": "Inbox for issues, boards and pull requests",
+          "summary": "Connect a work account, narrow the list to your projects and send an issue to a session or review a pull request in place.",
           "sections": [
             {
-              "title": "Set up and use Inbox",
+              "title": "Choose a source",
               "body": [
-                "Inbox collects configured work items for a project. The available actions depend on the connected account and provider permission."
+                "Open Inbox from the sidebar or press Ctrl+Shift+I (Cmd+Shift+I on Mac). If the sidebar entry is hidden, turn on Inbox in Settings → Files and folders.",
+                "GitHub and Jira Cloud are available from the start. For GitLab, Azure DevOps or Linear, open Settings → Experimentals → Inbox connections and turn on the services you want. Each starts off. Turning one off hides it and keeps your saved account.",
+                "Mail and chat accounts have their own tabs in Inbox. Their switches are under Messages in Experimentals."
+              ]
+            },
+            {
+              "title": "Connect in Settings → Services",
+              "body": [
+                "Choose the service on the computer where you want to work. Your account determines which projects you can see and which actions you can take."
               ],
               "steps": [
-                "Open Inbox for the project. If hidden, enable it in Settings → Workspace.",
-                "Connect GitHub or Jira from Inbox settings and select the repository or project scope.",
-                "Browse and filter items. Open a pull request, issue or Jira item and verify its destination before taking an action or referencing it in chat."
+                "For GitHub, check the GitHub CLI status. If sign-in is required, run gh auth login in a terminal on that computer. Complete sign-in and choose Check again.",
+                "For Jira, enter your Jira Cloud site, Atlassian email and an API token without scopes. Choose Save and test connection. Select the projects and boards you want in Inbox.",
+                "For GitLab, enter the site URL and access token to see merge requests. For Azure DevOps, enter the organization URL and a personal access token for pull requests and Boards work items. For Linear, add an API key and choose teams to see your assigned issues."
+              ]
+            },
+            {
+              "title": "Find an item and start work",
+              "body": [
+                "Select a source. Press Ctrl+K (Cmd+K on Mac) for Quick jump to switch sources or find a loaded item. If something is missing, clear the filters, choose Refresh and check the project, board or team selection in Services.",
+                "In Jira, switch between List and Board. Board offers Kanban and Backlog & sprints. Open an issue and select its status to see the changes its workflow allows.",
+                "To start a session from an issue or work item, open it, choose a project if prompted and select Send to agent. Pull requests have separate review controls. If Jira work keeps opening in the wrong folder, check Default bycoda project in the Jira service. An individual Jira project can have its own default."
+              ]
+            },
+            {
+              "title": "Review a GitHub pull request",
+              "body": [
+                "Choose GitHub, then Pull requests. Open List view to change sorting, row density or Side by side. Open a pull request and choose Code to inspect changes before you comment or submit a review. If the Host has no checkout of the repository, choose Review on GitHub to submit a review.",
+                "If you ask a session to post a comment, review the destination and text in the approval prompt. A session with Full access can post without asking.",
+                "Check the target branch and the latest checks. Depending on permissions and repository rules, you can update the branch, mark a draft ready for review, or merge, squash or rebase. If a result is unclear, open the pull request on GitHub before trying again.",
+                "Ask your session to watch the pull request. By default, it waits for checks. To keep watching after checks finish, ask it to watch until the pull request merges or closes. Comments and reviews can also bring the session back. The session's own merge or close does not trigger a notification."
               ]
             }
           ]
         },
         {
           "id": "messaging",
-          "title": "Email and team messaging",
-          "summary": "Connect available messaging providers and review outgoing messages.",
+          "title": "Email, Slack, Discord and Microsoft Teams",
+          "summary": "Add a mailbox or chat account to Inbox, reply from the right identity and choose which email text to share with a session.",
           "sections": [
             {
-              "title": "Connect and verify accounts",
+              "title": "Turn on the services you need",
               "body": [
-                "Open the messaging or integration settings and check which providers the current build offers. Email and Slack have setup flows. Discord, Microsoft Teams and Outlook may be unavailable in the current build."
+                "Open Settings → Experimentals → Messages. Email, Slack, Discord and Microsoft Teams are separate experiments, all off by default. Turn on each service you want, then open Settings → Services to connect it. Turning a switch off hides the service and keeps the account.",
+                "After you connect, open Inbox. Email appears as Mail. Each chat service has its own tab. Open a conversation to read it, check which account will reply and choose Send when ready."
+              ]
+            },
+            {
+              "title": "Add a mailbox by address",
+              "body": [
+                "In Settings → Services, choose Email, then Add account. Enter your email address and choose Continue. bycoda recognizes Gmail, Outlook, Yahoo and iCloud addresses on this computer."
               ],
               "steps": [
-                "Set up the supported account and select the intended mailbox or workspace.",
-                "Open the message or thread and inspect its recipients and attachments.",
-                "Review a reply or draft in context before authorizing the send."
+                "For Gmail, choose Sign in with Google and pick the right mailbox. If browser sign-in is unavailable and your account allows app passwords, choose Use an app password instead.",
+                "For Outlook, Hotmail or Microsoft 365, choose Sign in with Microsoft. Follow the code prompt in your browser. These mailboxes require Microsoft sign-in.",
+                "For Yahoo or iCloud, enter the app password from your provider. Use Open app password settings if you need to create one.",
+                "For another domain, bycoda looks up the domain in the Thunderbird provider directory. Check the incoming IMAP and outgoing SMTP servers before entering a password. Choose Configure manually on the first screen to skip the lookup.",
+                "Choose Save and test connection if shown. If sign-in requires your own app registration, check Advanced for the client ID. To remove the saved credentials later, choose Disconnect on the account."
+              ]
+            },
+            {
+              "title": "Write and share mail",
+              "body": [
+                "In Mail, choose All mail accounts or one mailbox. Select New message or open an email and choose Reply. Check the sender, recipients, Cc and Bcc. Files and inline images share a 10 MiB limit per message.",
+                "In a session running on this computer, type @mail:, search by subject or sender and pick a result. Sending the prompt shares plain text, sender details and the mailbox address with the session's AI provider. bycoda includes the first three selected threads at most, with up to six recent messages each. Long text may be cut short. Attachments stay out.",
+                "You can also ask a local session you own to search recent mail or read a thread. These session tools can search across connected mailboxes. Each search and each read asks separately unless the session has Full access. Search shares subjects, participants and mailbox addresses. These tools cannot send, change or delete mail. If mail is unavailable, check that all project groups are unlocked, Email is on and the account is signed in.",
+                "If you use bycoda's separate messaging tools through MCP, each request to list accounts, list conversations or read messages needs your approval on the desktop, even with Full access."
+              ]
+            },
+            {
+              "title": "Connect a chat account",
+              "body": [
+                "In Slack, choose Add workspace and sign in with Slack to read channels and direct messages as yourself. You can also use a Slack bot token. The bot can only access conversations available to it.",
+                "Under Discord in Services, choose Add bot. In Discord, enable the Message Content intent and invite the bot to your server with permission to read messages, read history and send messages. Enter the bot token in bycoda. In Channel IDs, enter up to 50 IDs separated by commas or new lines, then choose Save and test connection. Only those channels appear. Replies come from the bot.",
+                "Under Microsoft Teams in Services, choose Add account and sign in with your Microsoft work or school account using the device code. If Microsoft sign-in needs an app registration, enter the Microsoft app client ID under Advanced. You can read and reply to chats. Team channels are outside this connection. If access is denied, your administrator may need to approve chat access."
               ]
             }
           ]
         },
         {
           "id": "social",
-          "title": "Social media and outreach",
-          "summary": "Manage connected social accounts, audiences, campaigns and draft replies.",
+          "title": "Plan, publish and stream with Social Media",
+          "summary": "Prepare posts for several accounts, control sending on each computer and check what each network supports before you publish.",
           "sections": [
             {
-              "title": "Prepare work for review",
+              "title": "Connect accounts and control sending",
               "body": [
-                "Social Media groups provider connections and work such as audience research, outreach and inbox replies. Browser and account availability vary by provider."
+                "Social Media is an experiment, off by default. Turn it on in Settings → Experimentals → Messages, then open Social Media in the sidebar. If hidden, enable Social Media in Settings → Files and folders. Choose the computer and project that will handle your posts.",
+                "In Accounts & Settings, choose Connect account. Use the API or browser option offered for that network. Complete sign-in and verification yourself. Select the account and expand Who can use this account. Select the project, allow Publish and choose Save project access.",
+                "Under Sending on this computer, All sending controls outgoing Social activity across accounts. Review scheduled posts, active rules and automatic programs before turning it on. They can send without another prompt. Turn it off to stop new sends on that computer.",
+                "For AI actions, open Autonomy on the account. Choose Suggest only, Approve each or Autonomous for each action, then choose Save autonomy. With Autonomous, the AI can act within the account's limits and hours. You can still prepare drafts while sending is off."
+              ]
+            },
+            {
+              "title": "Plan a post or a series",
+              "body": [
+                "Keep the computer that holds the account awake with the Host running. Posts due while it is offline can go out late.",
+                "Share preview needs a public HTTPS address on the Host. Choose Create link and copy it before closing. Anyone with the link can view the post. Feedback cannot approve or publish the post."
               ],
               "steps": [
-                "Open Social Media and connect the intended account using the available setup.",
-                "Choose the account and campaign or inbox context. Inspect any draft and its audience.",
-                "Confirm the account, target and content before authorizing an external action."
+                "Open Content → New post. Select accounts and write the shared text. Choose Edit for this channel for a different version or Adapt for each channel to review AI suggestions.",
+                "Check each preview. Choose Publish, or select Later, pick a time and choose Schedule post. Next open slots shows available times.",
+                "For a series, open More options → Repeat. Choose Every day, Every week, Every month or Custom and set the post count. Choose Save as paused program. Review it in List under Repeating programs, then choose Activate program.",
+                "Use Week or Month to see timed drafts, scheduled posts and program entries. Drag a planned post or choose Change time. Sent posts and program entries already queued cannot move."
+              ]
+            },
+            {
+              "title": "Choose a network",
+              "body": [
+                "X, LinkedIn, Facebook, Instagram, Reddit, YouTube, TikTok and Snapchat offer different formats and account tools. Check the selected account's permissions and the editor's warnings. X offers a browser connection. Its paid API requires a billing choice.",
+                "Threads, Bluesky and Pinterest support publishing and post metrics. Social Inbox cannot read or answer comments or messages on these networks. Threads and Bluesky can add a first comment to your own post. Bluesky uses an app password. Pinterest needs a board, and Trial access cannot create public Pins.",
+                "Telegram channel posts need an administrator bot with posting rights. A user must message a bot first for private replies. WhatsApp supports messaging only. Business accounts need an approved template to start a conversation outside the 24-hour reply window. Personal accounts cannot send campaigns."
+              ]
+            },
+            {
+              "title": "Use feeds, results and clips",
+              "body": [
+                "In Accounts & Settings → Feeds, add an RSS or Atom feed and select accounts. New items become drafts only. Feeds refresh about every 30 minutes. Choose Check now to refresh sooner.",
+                "Analytics keeps a history where the platform API supplies metrics. Browser connections have no stored metrics. Select one account for Best times. Suggestions need at least 20 measured posts.",
+                "In Studio → Clips, choose an MP4 or WebM with sound, 10 seconds to two hours long and up to 4 GiB. Install FFmpeg on that computer and add it to PATH. Cloud dictation sends audio to its provider. Social AI can receive the transcript to select clips. Save up to ten clips of up to 180 seconds each, with optional captions, to the media library."
+              ]
+            },
+            {
+              "title": "Go live from OBS",
+              "body": [
+                "Live streaming uses OBS and accounts on this computer. Choose Set up OBS. Under Go live, select up to six eligible accounts. YouTube, Facebook, LinkedIn and X use the main canvas. TikTok and Instagram need Aitum Vertical. Multiple destinations on one canvas share an FFmpeg relay.",
+                "Configured OBS server uses your existing server and key by itself. Check the scene and destinations before starting. If a start is uncertain, check each destination before trying again."
               ]
             }
           ]
         },
         {
           "id": "voice",
-          "title": "Voice, dictation and commands",
-          "summary": "Set up microphone access and use voice for input or supported app commands.",
+          "title": "Dictate a message or talk to the voice assistant",
+          "summary": "Choose how speech becomes text, start a conversation and connect the assistant to mail, calendars, web search and Home Assistant.",
           "sections": [
             {
-              "title": "Set up voice",
+              "title": "Dictate into a draft",
               "body": [
-                "Voice availability depends on the app, machine and operating-system permission. Dictation produces text for review. Voice commands act on supported app targets and follow the same permissions as other controls."
-              ],
-              "steps": [
-                "Open voice settings and select the available input and playback options.",
-                "Grant microphone permission in the operating system if requested.",
-                "Try dictation in the composer and review the transcript. For a voice command, verify the selected project or conversation before confirming any action."
+                "Dictation and the voice assistant have separate switches. Both start off. For speech to text, open Settings → Dictation, turn it on and choose a provider. Select your microphone and use Record test. Allow microphone access if your system asks.",
+                "Place the cursor in the message box and choose Dictate. With the default shortcut, hold Ctrl+Shift+M (Cmd+Shift+M on Mac) to start and press it again to stop. Review the draft before choosing Send.",
+                "On Windows, check Shortcut scope if you want to dictate outside bycoda. To review the draft before sending, leave Send on second press off. In Push to talk mode, leave Send on release off instead. Optional Clean up text with Codex sends the recognized phrase and your cleanup instructions to Codex."
+              ]
+            },
+            {
+              "title": "Start a conversation",
+              "body": [
+                "Open Settings → Voice assistant, turn it on and choose Voice provider. Open the voice companion with Ctrl+Shift+K (Cmd+Shift+K on Mac). Choose Start voice or Talk. Name the project and session, then ask what is running, pass along a request or ask to stop that work.",
+                "Ending the call leaves session work running. Use Stop work when you mean to interrupt a job. If you enable Wake and sleep phrases, a local listener uses the microphone between calls. It needs the local voice pack."
+              ]
+            },
+            {
+              "title": "Choose where speech goes",
+              "body": [
+                "Local keeps speech recognition on this computer. Finish the speech model setup first. The model answering your request may still run online. For spoken replies, System voice uses an installed voice. ElevenLabs needs its own API key and receives the reply text.",
+                "OpenAI dictation and OpenAI Realtime calls use your Codex sign-in or OPENAI_API_KEY on the Host. Grok dictation and Grok Voice calls use Grok Build or XAI_API_KEY. Cloud speech sends audio to the selected provider. OpenRouter is a dictation option and needs its own API key.",
+                "If a cloud voice is missing, check the sign-in on the computer running the Host and reopen the provider list. A sign-in can expire or run out of quota."
+              ]
+            },
+            {
+              "title": "Connect mail and calendars",
+              "body": [
+                "In Settings → Voice assistant, find Conversation and open Assistant settings. On the Access tab, find Connections. Under Mail and calendar, choose Add account. Set up the assistant's access here even if you already read mail in Inbox.",
+                "Use Google sign-in for Gmail or Microsoft sign-in for Outlook and Microsoft 365 when offered. If you connect both mail and calendar through Microsoft, follow the second code prompt for the calendar. For Yahoo and iCloud, use an app password. Choose Other for a custom account. A Gmail app password connects mail only. A private calendar link gives read-only access.",
+                "Ask the assistant to search or read mail, save a draft, mark a message as read or archive it. Sending or replying always needs your approval, even with Full access. Check the recipients and text before approving.",
+                "Ask for today's events or a free hour. On a writable calendar you can create, change or delete events. For a recurring event, specify one occurrence or the series. Deletion always asks for approval."
+              ]
+            },
+            {
+              "title": "Search the web and control devices",
+              "body": [
+                "Ask for a web search or give the assistant a public page to read. Web search tries OpenAI through Codex first, then xAI through Grok Build when available. The corresponding Host API keys also work. Check Web search in Connections if neither answers.",
+                "Under Smart home in Connections, choose Connect. Enter your Home Assistant address and a long-lived access token, then choose Save and test connection. Ask about device states or control lights, curtains and climate. Unlocking, opening a garage door and disarming an alarm always need approval. With Full access, locking, closing or arming can proceed without a prompt. Switches ask each time unless you mark them under Everyday devices and use Full access."
               ]
             }
           ]
@@ -514,49 +1151,88 @@
       "articles": [
         {
           "id": "machines",
-          "title": "Connect computers and remote projects",
-          "summary": "Connect to a Bycoda Host or SSH server and understand where work runs.",
+          "title": "Connect computers and run projects remotely",
+          "summary": "Find a nearby computer, connect over SSH or through your account, or share a one-time link. Choose which computers stay reachable and who can use them.",
           "sections": [
             {
-              "title": "Choose a connection",
+              "title": "Choose the computer that will run the work",
               "body": [
-                "Remote access is experimental. A connected Bycoda Host owns its provider processes and session data. SSH requires a reachable machine with an SSH server and a working client configuration."
-              ],
-              "steps": [
-                "Open Settings → Connections → Computers → Add a computer.",
-                "Choose an available connection method and confirm the machine identity.",
-                "Use Projects + → Open folder on a machine. Select the remote folder and verify the execution machine in the new session."
+                "Remote access is experimental. The Host on the computer you add runs the agents and keeps the sessions. Install and sign in to the providers you need there. For example, you can start a build on a Linux computer and follow it from your laptop.",
+                "On the laptop, open Settings → Devices & sharing → Devices → Add device → Computer. Choose Add beside a computer or use Connect link or address. Add can use your account or an existing SSH setup even for a nearby computer. Check Not reachable now if the computer is missing."
               ]
             },
             {
-              "title": "Connection recovery and removal",
+              "title": "Connect directly, through your account or over SSH",
               "body": [
-                "During a short interruption, wait for reconnection and check the owning Host before resubmitting work. Removing a computer from the list and revoking device access are separate actions. Use Revoke access and remove when both are intended."
+                "Nearby computers need no account, SSH or link. Open bycoda on both computers on the same local network or Tailscale network. On the computer you want to use, check Allow my computers to connect under Devices & sharing → Access. Choose Add on the laptop. Compare the six digits on both screens and choose Allow on the other computer only if they match. The request lasts two minutes.",
+                "For account discovery, sign in to the same bycoda account on both computers. Under Access on the other computer, turn on Let my signed-in devices find this computer. Leave bycoda open there. Choose Add on the laptop and compare codes. Allow reading files outside projects is checked by default. Clear it before choosing Allow to restrict file previews and reads in the file browser. You still need a network route to the computer.",
+                "For SSH, enter user@host or an SSH config alias and choose Connect. The other computer needs a reachable SSH server. Verify its identity before accepting a host key. Follow the sign-in prompts while bycoda sets up the Host. If you already have a Host URL and Device token, enter them under Advanced."
+              ]
+            },
+            {
+              "title": "Share this computer",
+              "body": [
+                "Anyone who has the link and can reach the Host can pair a computer without another approval. Share it privately only with someone you trust to run agents and terminal commands on this computer. It works once within an hour. Making a new link replaces the previous unused one. Expiry does not revoke a computer that already connected. Link and nearby pairing leave Read all files off. This limits direct file access, but does not sandbox agents or terminal commands."
+              ],
+              "steps": [
+                "On the computer to share, choose Add device → Share this computer. For the same network or tailnet, choose Copy link.",
+                "For access over the internet, select Tailscale, Cloudflare or both before copying. Anyone on the internet can reach these public addresses. A device still needs a credential to connect. Tailscale uses Funnel here, with a stable public address. Cloudflare gives you a temporary address that changes on restart. The other computer can switch between available addresses.",
+                "On the laptop, open the link or paste it into Connect link or address and choose Connect. Use Cancel link on the first computer to withdraw an unused invitation. Check Shared links under Devices and stop any public address you no longer need."
+              ]
+            },
+            {
+              "title": "Open a project and keep it reachable",
+              "body": [
+                "From the project + menu, choose Open folder on a machine… and select the remote folder. Check Run on under the composer before sending. Files, Git operations and terminals for that project use the other computer.",
+                "Keep that computer awake. Under Access, turn on Keep this computer reachable when bycoda is closed to keep its Host and automations running. With this off, the local Host stops when you quit bycoda. A change can wait for running sessions to finish."
+              ]
+            },
+            {
+              "title": "Update or remove a computer",
+              "body": [
+                "In Settings → General → Updates, Install and restart covers this app, its local Host and the Hosts of enabled SSH computers. Check running sessions before confirming once. Host updates can pause work and end shells. Follow progress beside Settings. Offline computers update when they return. Update other desktop apps and computers paired without SSH on those computers.",
+                "In Devices, select the computer and choose Remove. Remove from this desktop only leaves its access valid. Revoke access and remove also invalidates the credential and requires the computer to be reachable. On the computer that granted access, you can also open Access, find the device and choose Revoke."
               ]
             }
           ]
         },
         {
           "id": "mobile",
-          "title": "Pair mobile and work from your phone",
-          "summary": "Connect the mobile app to a computer and follow projects and conversations.",
+          "title": "Pair your phone and work away from your computer",
+          "summary": "Connect by QR code or through your account, check work on the go and choose what can appear on your lock screen.",
           "sections": [
             {
-              "title": "Pair a computer",
+              "title": "Connect with a QR code",
               "body": [
-                "Mobile connects to a running Bycoda Host. Pair on the same Wi-Fi or LAN, use a configured Tailscale route, or enable discovery for phones signed in to your Bycoda account."
+                "Sign in to a bycoda account on your phone to open the mobile workspace. The desktop can show a QR code without signing in. Your computer runs the agents and holds the project files, so keep it on, awake and reachable."
               ],
               "steps": [
-                "Keep the computer awake. Its Host stops when Bycoda quits unless Settings → Connections → Computers → This computer → Keep this computer reachable when bycoda is closed is on.",
-                "On the computer, open Settings → Connections → Devices → Phone access. Set up Same Wi-Fi or Tailscale, then scan the QR code or paste the pairing code on your phone.",
-                "For account discovery, enable Let my signed-in phones find this computer. Compare the six-digit code on both screens and choose Allow on the computer.",
-                "Confirm the computer name. Open a project and conversation to test access."
+                "Put both devices on the same network. On the computer, open Settings → Devices & sharing → Devices → Add device → Phone. If several computers are available, choose the one you want.",
+                "Choose Show QR code to enable phone connections. Keep the dialog open. The code works once and expires after two minutes.",
+                "On the phone, choose Scan QR code. For another computer, open Settings → Computers → Add computer. Without a camera, use Copy code on the computer and Paste pairing code on the phone.",
+                "Check the connected computer in Computers, then open a project and a session. If the code expires, choose Create a new code on the computer."
               ]
             },
             {
-              "title": "Use and revoke access",
+              "title": "Connect through your account or away from home",
               "body": [
-                "Follow conversations, inspect available work and respond to prompts the mobile app exposes. When a tool is unavailable on mobile, use the owning desktop or Host. Open Settings → Connections → Devices on the desktop to revoke a device credential. A revoked phone needs to pair again."
+                "To skip the QR code, sign in to the same account on the computer. In Settings → Devices & sharing → Access, turn on Let my signed-in devices find this computer. Keep bycoda open. On the phone, select the computer and choose Connect. Compare the six-digit code on both screens before choosing Allow on the computer.",
+                "Finding a computer through your account still requires a working connection. For access away from home, join the same Tailscale network on both devices. Check Allow my phones to connect under Access. If offered, choose Use Tailscale too. The pairing screen should say Works at home and away. Turn on Keep this computer reachable when bycoda is closed if you plan to quit the desktop app."
+              ]
+            },
+            {
+              "title": "Continue work from the phone",
+              "body": [
+                "In Sessions, follow a reply, send instructions, attach files or stop a run. Check Inbox for questions, approvals and work awaiting review. Open Files to edit text or Changes to review a diff, stage files, commit and push. You can also review pull requests, use the terminal and manage tasks and automations. Some actions need a current Host or a service connected on the computer.",
+                "On a wide tablet or unfolded phone, keep the list beside the page you open. Drag the divider to give a conversation or file more room."
+              ]
+            },
+            {
+              "title": "Choose notifications and protect the phone",
+              "body": [
+                "Open Settings → Notifications to choose when to get alerts. You may see Agent finished, Waiting for your approval or A turn failed. Turn on Use quiet hours to silence both computer and account alerts. Security alerts still arrive. Select Let urgent ones through for exceptions.",
+                "Show details in phone notifications controls account alerts. A computer’s session alerts can show the project name and session title even with that setting off. Both names stay out for locked groups and while the desktop app is closed. Assistant alerts and reminders can include their text. Push notifications travel through Expo and Apple or Google and may appear on the lock screen.",
+                "For local protection, turn on App lock in Settings → Privacy and security. If you lose the phone, open Devices & sharing → Access on each paired computer. Find the phone, choose Revoke and confirm Revoke access. Sign the phone out on the account portal’s Devices page too. A revoked phone must pair again."
               ]
             }
           ]
@@ -569,102 +1245,211 @@
       "articles": [
         {
           "id": "account",
-          "title": "Account, devices and activity",
-          "summary": "Manage sign-in, profile, device access and activity preferences.",
+          "title": "Manage your account, devices and data",
+          "summary": "Sign in, check which devices have access, review active time and download your account data before closing an account.",
           "sections": [
             {
-              "title": "Open the account center",
+              "title": "Sign in on the desktop",
               "body": [
-                "Open Settings → Account → Sign in with browser and finish the browser flow. The account center offers profile, devices, activity, notifications, support, security and privacy controls. Agent-provider sign-in is managed in the provider settings."
+                "A free bycoda account is optional on the desktop and required for the mobile workspace. Your provider accounts are separate. Manage them in Settings → Accounts and defaults."
               ],
               "steps": [
-                "Open Account from the app or visit the account center.",
-                "Check the signed-in identity, then open the relevant account section.",
-                "Review connected devices, activity preferences and optional statistics using their own controls."
+                "Open Settings and select the account row at the top. For Google or GitHub, use Sign in with browser and return to bycoda.",
+                "For a one-time code, choose E-mail code if shown in the app, or use the email option in the browser. If browser sign-in stalls, choose Stop and try again with the same method.",
+                "The Account tab holds your profile, security and devices. Use Active time, Notifications, Privacy & data or Support for the other account controls."
               ],
               "links": [
                 {
-                  "label": "Open the Bycoda account center",
+                  "label": "Open the bycoda account portal",
                   "href": "https://account.bycoda.codes/"
                 }
               ]
             },
             {
-              "title": "Read activity",
+              "title": "Find your way around the portal",
               "body": [
-                "Today summarizes current activity and available provider usage. The account center can display activity from signed-in devices when the relevant sharing settings are enabled. Anonymous statistics are optional and start off."
+                "Account gives an overview. Edit your details in Profile. Use Activity for active time, Notifications for delivery preferences and News for announcements. Appearances lets you browse shared designs. Open Support to send a request and follow replies.",
+                "Use Security to review sign-in methods and browser sessions. Keep at least one sign-in method. Security activity shows the last 90 days of sign-ins and account changes. The sign-in provider can show an IP address and approximate location for a session. bycoda keeps the country of sign-ins and device registrations for 180 days."
               ]
             },
             {
-              "title": "Export or delete account data",
+              "title": "Sign out a lost device and revoke computer access",
               "body": [
-                "Use Privacy and data in the account center to review export and deletion. Account deletion has a 14-day undo period. Local projects, files and conversations stay on their owning computers."
+                "In Devices, check the device name, system, app version and last activity. Open More actions and choose Rename to distinguish similar devices or Sign out to end account access. On the desktop, Sign out of all other devices keeps the current computer signed in.",
+                "Also revoke any pairing with a computer. For remote management, first enable Manage this computer from my account under Settings → Devices & sharing → Access on that computer. In the portal, open Devices → Computer access and choose Revoke computer access for the paired device. Changes wait until bycoda is open and signed in on the computer. You can also revoke directly from its Access tab."
+              ]
+            },
+            {
+              "title": "Read your activity",
+              "body": [
+                "Even signed out, the desktop account page shows Today or This week with sessions, agent run time, active time and cost. Summarize lets you review what will go to your chosen provider before you press Send.",
+                "Active time records which minutes you used bycoda. To include a computer in your account history, sign in and check Share active time in Settings → Privacy and security. Without an account, the record stays on the device."
+              ]
+            },
+            {
+              "title": "Export, pause or delete your account",
+              "body": [
+                "Account deletion leaves local projects and conversations on your computers. Save the export first if you want a copy of your account records."
+              ],
+              "steps": [
+                "In the portal, open Privacy → Export and choose Request, then Download when ready. On desktop, use Privacy & data → Export your data → Request export, then Save file. The JSON includes your profile, devices, active time and notification preferences. The download expires after 7 days. Keep the saved file private.",
+                "To pause, open Account status in the portal, choose Deactivate account and confirm. This signs devices out of your account and stops account uploads and notifications. Your data stays available when you reactivate.",
+                "To delete, enter your account email under Delete permanently on the Account status page. Choose Review and delete and confirm. You have 14 days to choose Cancel deletion. After that, account data, devices, active time and push tokens are removed. Deleted data can remain in backups until newer copies replace them. Pseudonymous audit records and any legally required records remain."
               ]
             }
           ]
         },
         {
           "id": "settings",
-          "title": "Appearance, shortcuts and notifications",
-          "summary": "Find preferences for the workbench, chat, editor and operating system.",
+          "title": "Find settings and customize your workspace",
+          "summary": "Locate a preference, change the look of a conversation, set shortcuts and control which tools and alerts appear.",
           "sections": [
             {
-              "title": "Find a preference",
+              "title": "Find a setting",
               "body": [
-                "Settings search finds preferences by name. Appearance controls the theme, accent and background. Workspace controls tool visibility and editor behavior. Chat controls prompt and conversation preferences."
+                "Open Settings and type in Search settings. Try a control name such as Interface scale or a topic such as updates. Choose a result to open the matching page. Your name or Sign in at the top opens Account."
+              ]
+            },
+            {
+              "title": "Choose a page",
+              "body": [
+                "App groups General, Appearance, Shortcuts, Archive settings and Experimentals. Use General for language, sleep behavior and updates. Open Shortcuts to look up or change a key combination.",
+                "Conversation contains Chat, Voice assistant, Dictation and Notifications. Use Chat for conversation behavior and templates. In Notifications, choose sounds and desktop alerts and check preferences for individual projects.",
+                "Models contains Accounts and defaults, Decision support and Usage & limits. Start with Accounts and defaults to connect a provider or choose which models handle work.",
+                "Workspace contains Files and folders, Terminal and Source Control. In Files and folders, show or hide Workflows, Inbox and Notes. Hiding a tool leaves running work alone.",
+                "Connections contains Devices & sharing for computers, phones and links, and Services for connected accounts such as GitHub and Jira. Check Experimentals if an optional integration is missing.",
+                "Privacy contains Privacy and security, Permissions and Secrets. Tools contains Skills, MCP, Conversation tools and Computer use. Under Help, open Help and About for setup, the guide, feedback, build details and diagnostics."
+              ]
+            },
+            {
+              "title": "Make conversations easier to read",
+              "body": [
+                "A new installation starts in dark mode with a pure black background. Messages have no separate background by default. The Dot grid stays still until a reply arrives, then ripples. Saved choices carry over. When Settings is open in the workspace, choose Preview in app to see your changes beside a conversation."
               ],
               "steps": [
-                "Open Settings and search for the relevant setting or category.",
-                "Use Keybindings to see and change the keys actually assigned in this installation.",
-                "Use Notifications to choose which events reach you. Review operating-system permissions if alerts or native tools are unavailable."
+                "Open Appearance → Theme. Set Color scheme to System, Light or Dark and choose an accent color.",
+                "In Interface, adjust Interface scale to resize the whole workspace. For text alone, use Typography. Open the Chat tab in Appearance to change how messages look.",
+                "Use Motion to turn on Agent crew, which starts off. Pause backgrounds when unfocused is on by default."
+              ]
+            },
+            {
+              "title": "Change the background",
+              "body": [
+                "Open Appearance → Background. Layers lists Glass, Color, Chat background and Live. Use Chat background for your own image. Under Show on, choose Empty only or All sessions. If text is hard to read, lower Session visibility.",
+                "Open Live and choose a scene such as Dot grid or Mask. Set Color to Neutral, Theme or Accent. Adjust Visibility or switch Live off for a still workspace. Live hides window glass. In dark mode on Windows and macOS, you can switch Glass on or off. Restart bycoda when prompted to apply the change.",
+                "Generate with AI lets you create a design with a model. Check the model and potential cost before generating. In Community, paste a Share link or code to preview a shared appearance before applying it. When sharing is available, Share current look opens the sharing options."
               ]
             }
           ]
         },
         {
           "id": "privacy",
-          "title": "Project privacy and access",
-          "summary": "Lock project groups, review connected access and understand data boundaries.",
+          "title": "Protect project groups and choose what to share",
+          "summary": "Hide projects before sharing your screen, lock groups with a password and review what leaves each computer.",
           "sections": [
             {
-              "title": "Control visibility and access",
+              "title": "Start behind a privacy screen",
               "body": [
-                "Project group privacy supports locking and hiding groups. These controls govern visibility in Bycoda. File access on the device, connection permissions and provider access are managed independently."
+                "In Settings → Privacy and security, turn on Start in privacy mode. It starts off and applies to new windows. It does not cover the window already open. Choose Show workspace to continue. If you set a lock password, enter it. Your hidden and locked groups stay concealed.",
+                "For screenshots, Mask account emails blurs addresses in Settings and the usage popover until you click one."
+              ]
+            },
+            {
+              "title": "Lock a group or hide it from the sidebar",
+              "body": [
+                "These controls change what bycoda shows on this device. They leave files and transcripts on disk, do not encrypt them and do not stop running agents. Manage file access and device access separately."
               ],
               "steps": [
-                "Open Settings → Privacy → Start in privacy mode to require the privacy screen on the next launch.",
-                "Right-click the project group and choose Hide group. Use Settings → Group privacy → Hidden groups to show it temporarily or make it visible again.",
-                "Review connection permissions and revoke any device that should lose access."
+                "In Privacy and security, choose Set lock password… and select groups under Group protection. Use Lock on startup or Lock when idle to relock them automatically. To lock one now, right-click it and choose Lock group.",
+                "Right-click a group and choose Hide group to remove it and its projects from visible lists. Its sessions keep running.",
+                "Return to Privacy and security → Hidden groups. Enter the lock password if prompted. Show temporarily lasts until restart or Lock all groups. Use Hide again to end it sooner, or Make visible to keep the group in the list."
+              ]
+            },
+            {
+              "title": "Know where your work goes",
+              "body": [
+                "The computer running a session stores its workspace data. Your chosen AI provider receives the material you send, and connected services process the data their features use. This also applies when you use the desktop without a bycoda account.",
+                "Routine account and statistics requests exclude prompts, replies, code, files, paths, project names and screen contents. Signing in shares profile and device information. Enabling account discovery stores the computer name and connection addresses.",
+                "In Devices & sharing → Access, review each paired device. Read all files permits viewing files outside projects. Manage devices lets a device change other devices’ access. Use Revoke to end a pairing."
               ],
               "links": [
-                { "label": "Bycoda privacy policy", "href": "https://bycoda.codes/privacy" }
+                {
+                  "label": "Read the bycoda privacy policy",
+                  "href": "https://bycoda.codes/privacy/"
+                }
+              ]
+            },
+            {
+              "title": "Choose each kind of sharing separately",
+              "body": [
+                "In Privacy and security, choose Off, Ask or Automatic for each item. Both anonymous statistics settings start off. Turning either off stops future uploads for that item.",
+                "Share anonymous usage statistics sends at most one signal a day with a random installation ID, app version, operating system, release channel and date. The ID is independent of your account. Signals are kept for 400 days.",
+                "Share anonymous token totals covers daily measured tokens, estimated API costs and turn counts starting when enabled. The anonymous report can group totals by provider. It leaves out provider account IDs, model names and conversation content. The 400-day retention policy applies to anonymous totals. When you sign in, the same setting also controls a separate usage report linked to your account and device. It can include model names and hourly totals by provider. Choose Ask and open Details to review each transfer before sending.",
+                "Share active time defaults to Ask. It controls whether this computer syncs daily active minutes to your account. The record shows which minutes you used the app, the date and time zone. It leaves out what you did. Send once approves one transfer. Send for today covers the rest of the day."
+              ]
+            },
+            {
+              "title": "Review diagnostic logs",
+              "body": [
+                "Share diagnostic logs defaults to Ask. Off disables uploads. Automatic allows reports after crashes and once a week. Reports contain redacted app logs and available Host logs. Reports sent while signed in are linked to your account. Uploaded reports are kept for 90 days.",
+                "For a single report, select Ask, then Send logs now. Add an optional note and choose Review report. Open Details to check the destination and contents. Send once approves this report. Always send changes future sharing too. Choose Do not send to decline. Under Data sharing history, choose View history to review past transfers."
               ]
             }
           ]
         },
         {
           "id": "troubleshooting",
-          "title": "Troubleshooting and support",
-          "summary": "Identify the affected machine, check readiness, and collect evidence safely.",
+          "title": "Find the cause of a problem and get help",
+          "summary": "Check the right computer, find version and log details, recover interrupted work and send a useful report without sharing secrets.",
           "sections": [
             {
-              "title": "Narrow down the issue",
+              "title": "Identify where the problem started",
               "body": [
-                "Record the app version, affected project, execution machine and visible error. Check whether the problem is in the desktop app, the Host, the provider, a remote connection or a mobile client."
+                "Note the exact error, time and last action. Check whether the problem affects one conversation, one provider or everything on a computer. If a phone and a laptop both lose the same project, check the computer running it first."
               ],
               "steps": [
-                "Check Settings → About and which machine owns the work.",
-                "Check connection and provider readiness. Open command output or run history and note the precise failure.",
-                "If a request is interrupted, verify whether it performed any work before retrying."
+                "On desktop, open Settings → General → Updates for Version and Check for updates. For more detail, open Settings → Help and About → About → Build details and use Copy build details.",
+                "On the phone, open Settings → About for the app version. Record the operating system on each affected device and whether the connection uses the local network, Tailscale or SSH.",
+                "In Settings → Devices & sharing → Devices, select the computer. Check its status and use the action offered, such as Try now, Sign in or Update Host. If an SSH identity has changed, verify it with the computer’s owner before continuing."
               ]
             },
             {
-              "title": "Report with consent",
+              "title": "Check the affected feature",
               "body": [
-                "Use account Support or the bycoda support entry point. Include short reproduction steps, expected and observed behavior, and only the diagnostic output that relates to the issue. Redact tokens, private paths and message contents before sharing."
+                "If an agent cannot start, open Settings → Accounts and defaults → Providers. Check the provider installation and sign-in on the computer running the session. For a usage limit, check Usage & limits before sending again.",
+                "If a tool has disappeared, check Workflows, Inbox and Notes in Files and folders. Look in Experimentals for optional features and Services for connected accounts. If an alert is missing, check Notifications, quiet hours and the device’s notification permission.",
+                "For a missed automation, open its Run history. Check whether the computer was awake and its Host was running at the scheduled time. If the desktop app was closed, check Keep this computer reachable when bycoda is closed under Devices & sharing → Access."
+              ]
+            },
+            {
+              "title": "Read the relevant logs",
+              "body": [
+                "For a failed command, open its output in the conversation. For a web app, open Logs in the conversation tools. If browser logs are missing, open Website monitors, enter the website port or URL and choose Open website and capture logs. Reproduce the problem in the browser that opens. In Filters, set Log type to Browser or Server and choose a log level. Search for the error, then use More actions → Export logs for a copy. Resource usage can help identify a busy computer.",
+                "For the desktop app itself, Help and About → Diagnostics has Performance trace and Host CPU profiles. To review redacted app and Host logs, open Privacy and security → Share diagnostic logs. With Ask selected, choose Send logs now, then Review report. Inspect the contents and destination before deciding whether to send.",
+                "On mobile, open Settings → Help and feedback → Storage and diagnostics for the crash log and report history."
+              ]
+            },
+            {
+              "title": "Recover before retrying",
+              "body": [
+                "After a lost connection, reopen the conversation and check its last command and file changes. A remote command may have finished while the screen was disconnected. Check Recovered work for interrupted sessions or unsaved files. Use Continue on an interrupted turn when ready. Keep worktrees with uncommitted changes until you have reviewed them."
+              ]
+            },
+            {
+              "title": "Send a report",
+              "body": [
+                "On desktop, choose Settings → Help and About → Send feedback, even when signed out. Include app version and system and Attach diagnostic logs are separate options. Check both before sending. Automatic diagnostic sharing can preselect Attach diagnostic logs. With sharing Off, feedback can go through without the logs. On mobile, open Settings → Help and feedback → Report a problem or send feedback. Use account Support for a request you can follow.",
+                "Describe what you tried, what you expected and what happened. Remove passwords, tokens, private paths, pairing codes and personal details. Keep private code and conversation logs out of public issues. Report security problems privately to info@bycoda.codes."
               ],
               "links": [
-                { "label": "Open account Support", "href": "https://account.bycoda.codes/" }
+                {
+                  "label": "Open account Support",
+                  "href": "https://account.bycoda.codes/support"
+                },
+                {
+                  "label": "Open bycoda issues on GitHub",
+                  "href": "https://github.com/bahadryalcn/bycoda/issues"
+                }
               ]
             }
           ]

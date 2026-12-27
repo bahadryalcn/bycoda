@@ -384,11 +384,19 @@ for (const { theme, width } of themeByWidth([800, 1280]))
     const wiki = page.getByRole("tab", { name: "Wiki" });
     await wiki.click();
     await expect(wiki).toHaveAttribute("aria-selected", "true");
-    await page.getByRole("button", { name: /Projects and workbench/ }).click();
-    await expect(page.getByRole("heading", { name: "Projects and workbench" })).toBeVisible();
+    await page.getByRole("button", { name: /Open, clone and organize projects/ }).click();
+    await expect(
+      page.getByRole("heading", { name: "Open, clone and organize projects" }),
+    ).toBeVisible();
     const search = page.getByRole("searchbox", { name: "Search" });
+    await page.screenshot({
+      animations: "disabled",
+      path: `temp/verification/guide-wiki/wiki-list-${theme}-${width}.png`,
+    });
     await search.fill("coordinator specialist");
-    await expect(page.getByRole("heading", { name: "Crews and delegation" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Crews: build a team and follow its work" }),
+    ).toBeVisible();
     await expect(page.getByRole("article").getByRole("list")).toHaveCSS(
       "list-style-type",
       "decimal",
@@ -404,7 +412,9 @@ for (const { theme, width } of themeByWidth([800, 1280]))
     await search.fill("no article matches this sentence");
     await expect(page.getByText("No results", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Clear search", exact: true }).last().click();
-    await expect(page.getByRole("heading", { name: "Projects and workbench" })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Open, clone and organize projects" }),
+    ).toBeVisible();
     await page.getByRole("tab", { name: "Steps" }).click();
     await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
   });

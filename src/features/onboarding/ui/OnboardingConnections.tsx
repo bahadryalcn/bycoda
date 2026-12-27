@@ -16,7 +16,7 @@ export function OnboardingConnections({
 }) {
   return (
     <>
-      <OnboardingHeading title={t("Connections")} />
+      <OnboardingHeading title={t("Devices & sharing")} />
       <OnboardingIllustratedStep scene="connections">
         {/* This computer is always there, so only remote machines are listed. */}
         {remotes.map((machine) => (

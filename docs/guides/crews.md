@@ -245,7 +245,7 @@ headwear, face, glasses, outfit, colors and accessory, with a live preview;
 from the profile.
 
 Members choose **Default**, **Any model** or **Fixed**. Default follows the Crew member
-role in **Settings > Models > Automatic models**; Any model follows the shared order or a named group;
+role in **Settings > Accounts and defaults > Automatic models**; Any model follows the shared order or a named group;
 Fixed uses the selected model. Running work keeps its concrete model
 and team snapshot. See [Models](models.md) for eligibility and waiting behavior.
 
