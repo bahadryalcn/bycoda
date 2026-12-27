@@ -171,6 +171,7 @@ import {
   type TurnActivityPhase,
 } from "../model/turnActivity";
 import { TurnActivityLine } from "./TurnActivityLine";
+import { RunningSubagentsLine } from "./RunningSubagentsLine";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { useTranscriptLayout } from "../hooks/useTranscriptLayout";
 import { toolVisibility, type ToolVisibility } from "../../settings/public/appearance";
@@ -275,6 +276,8 @@ type Props = {
   /** Work the agent left running when it yielded; the turn waits on it. */
   backgroundTasks?: string[];
   backgroundAgents?: number;
+  /** Delegated subagents still work, so the latest turn does not read as finished. */
+  subagentsRunning?: boolean;
   /** The provider's latest retry notice for the running turn. */
   retryMessage?: string;
   /** The app is still starting the send (lease, workspace, usage checks). */
@@ -347,6 +350,7 @@ function AgentTranscriptComponent({
   liveStatusInDock = false,
   backgroundTasks,
   backgroundAgents,
+  subagentsRunning = false,
   retryMessage,
   preparingTurn = false,
   onApproval,
@@ -842,6 +846,10 @@ function AgentTranscriptComponent({
                   activityAfterSilence={activity?.afterSilence}
                   activityOwner={activityOwnsClock ? runOwner : undefined}
                   activitySessionId={activityOwnsClock ? sessionId : undefined}
+                  showRunningSubagents={
+                    visible && isLastTurn && !stopping && (settled || !!backgroundAgents)
+                  }
+                  awaitingSubagents={isLastTurn && settled && subagentsRunning}
                   anchorPrompt={anchorTurn && isLastTurn}
                   latestTurnAccessory={isLastTurn && !parked ? latestTurnAccessory : undefined}
                   hideChangedFiles={isLastTurn && !parked && latestTurnReviewsChanges}
@@ -1055,6 +1063,10 @@ type TurnProps = {
   /** The run owner when this line shows the turn clock; its origin is read by the line. */
   activityOwner?: Block;
   activitySessionId?: string;
+  /** The main agent yielded: the end of the latest turn says which subagents still work. */
+  showRunningSubagents: boolean;
+  /** The main agent yielded to delegated subagents: its own duration is not the work's. */
+  awaitingSubagents: boolean;
   anchorPrompt: boolean;
   latestTurnAccessory?: ReactNode;
   /** The session review card already lists this turn's changes. */
@@ -1136,6 +1148,8 @@ const Turn = memo(function Turn({
   activityAfterSilence = false,
   activityOwner,
   activitySessionId,
+  showRunningSubagents,
+  awaitingSubagents,
   anchorPrompt,
   latestTurnAccessory,
   hideChangedFiles,
@@ -1237,7 +1251,7 @@ const Turn = memo(function Turn({
   const workSummary =
     folded.length > 0 && (!live || foldInDock) ? settledWorkSummaryLine(folded, t) : undefined;
   const settledDuration =
-    !live && durationMs != null
+    !live && !awaitingSubagents && durationMs != null
       ? formatWorkingDuration(t, format, durationMs, undefined, true)
       : undefined;
   const failedCalls = live ? 0 : failedWorkCount(folded);
@@ -1258,7 +1272,9 @@ const Turn = memo(function Turn({
   );
   const foldMeta = !live && settledDuration ? workSummary : undefined;
   const showFoldLine =
-    (live && (!statusElsewhere || waitingForApproval)) || durationMs != null || !!fold;
+    (live && (!statusElsewhere || waitingForApproval)) ||
+    (durationMs != null && !awaitingSubagents) ||
+    !!fold;
   // It sits where the work starts, from before there is any: the row
   // is there from the first token, so nothing shoves the answer down
   // when the turn folds.
@@ -1553,7 +1569,9 @@ const Turn = memo(function Turn({
         <TurnDuration
           elapsedMs={receiptDurationMs ?? null}
           metrics={receiptMetrics}
-          durationHidden={showFoldLine || receiptDurationMs == null || !!runReceipt}
+          durationHidden={
+            showFoldLine || awaitingSubagents || receiptDurationMs == null || !!runReceipt
+          }
           modelName={turnModelName}
           completedAt={
             receiptStartedAt != null && receiptDurationMs != null
@@ -1572,6 +1590,7 @@ const Turn = memo(function Turn({
       {changedFiles.length > 0 ? (
         <TurnChangedFiles files={changedFiles} onOpen={onOpenDiff ?? onOpenFile} />
       ) : null}
+      {showRunningSubagents ? <RunningSubagentsLine native={backgroundAgents} /> : null}
     </>
   );
   return (

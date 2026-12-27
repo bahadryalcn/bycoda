@@ -1723,6 +1723,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
           openSource: openBranchSource,
         }
       : undefined;
+  const subagentsRunning = delegatedAgents.some((agent) => agent.status === "running");
   const latestTurnAccessory = useMemo(
     () => (
       <LatestTurnAccessory
@@ -1734,7 +1735,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
         sessionId={session.id}
         cwd={workCwd}
         enabled={visible}
-        busy={!!session.busy}
+        // Subagents still write to the checkout: review and Undo wait for the last one.
+        busy={!!session.busy || subagentsRunning}
         undoLockReason={
           reviewUndoLocked
             ? "session"
@@ -1756,6 +1758,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       showReview,
       session.id,
       session.busy,
+      subagentsRunning,
       workCwd,
       visible,
       reviewUndoLocked,
@@ -2252,7 +2255,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       busy={composerBusy}
       backgroundOnly={isBackgroundOnly(turnOpen, session.backgroundTasks, session.backgroundAgents)}
       backgroundTaskCount={session.backgroundTasks?.length ?? 0}
-      subagentsRunning={delegatedAgents.some((agent) => agent.status === "running")}
+      subagentsRunning={subagentsRunning}
       worktreePreparing={session.worktreePreparing}
       editLastTurnSupported={editLastTurnSupported}
       lastTurnRecall={turnRecall}
@@ -2705,6 +2708,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                       liveStatusInDock
                       backgroundTasks={session.backgroundTasks}
                       backgroundAgents={session.backgroundAgents}
+                      subagentsRunning={subagentsRunning}
                       retryMessage={providerRetryNoticeVisible ? undefined : session.retryMessage}
                       preparingTurn={!!session.worktreePreparing}
                       onApproval={session.worktreeRemoved ? undefined : approve}

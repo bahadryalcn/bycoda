@@ -596,7 +596,9 @@ launch stays queued across later parent turns, such as the ones its siblings'
 notices open; a waited-on launch stays bound to the turn that queued it. A notice (a result or
 a child's message) wakes an idle parent at once, also while its other children still
 run; notices that arrive during the parent's turn join one queue row. A completion
-notice says how many of the group's background runs have finished. Only an owner's
+notice says how many of the group's background runs have finished and, for a succeeded
+or failed subagent, tells the parent to fix gaps or return them with `agents.reply`
+and to get a review if risky. Only an owner's
 queued message waits for every child to end, and a notice queued behind one waits
 with it. The Host warns about an undelivered notice once the parent's own turn no
 longer holds it. Host change events

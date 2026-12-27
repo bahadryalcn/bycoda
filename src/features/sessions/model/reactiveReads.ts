@@ -21,6 +21,7 @@ import { stopAllControl } from "./backgroundStop";
 import {
   delegatedChildren,
   delegatedDockAgents,
+  delegatedStatus,
   delegationParentOf,
   nestedDelegatedChildren,
   nestedDelegationOwner,
@@ -32,7 +33,15 @@ import { queuedSteerRoute, queuedTargetSummary } from "./messageQueue";
 import { getModelSnapshot, resolveModel, subscribeModels } from "./models";
 import { catalogModelFor, modelDisplayName, modelHarness } from "./modelDisplayName";
 import { advisorModelName } from "./advisorModelName";
-import type { Block, HarnessId, Session, ToolPreview } from "./session";
+import {
+  sessionNeedsInput,
+  type Block,
+  type HarnessId,
+  type Session,
+  type ToolPreview,
+} from "./session";
+import { sessionWaitsEqual } from "./sessionWait";
+import { delegatedWait, type SessionWait } from "./sessionWaitRules";
 import {
   selectSessionById,
   useSession,
@@ -304,6 +313,26 @@ const noRunIds: string[] = [];
 function delegatedRunIds(shell: Session[], parentId: string): string[] {
   return delegatedChildren(shell, parentId).flatMap(
     (child) => delegationParentOf(child)?.runId ?? [],
+  );
+}
+
+/** The delegated subagents that work now. One that needs the user, or an advisor, is not counted. */
+export function useRunningDelegatedSubagents(parentId: string | undefined): SessionWait | null {
+  const members = useDelegationStructure(parentId, delegatedChildren, noSessions, sameSessionList);
+  return useSessionsSelector(
+    (sessions) =>
+      delegatedWait(
+        members.flatMap((member) => {
+          const child = selectSessionById(sessions, member.id);
+          const link = child && delegationParentOf(child);
+          if (!child || link?.kind === "advisor") return [];
+          return {
+            running: delegatedStatus(child) === "running" && !sessionNeedsInput(child),
+            startedAt: link?.startedAt,
+          };
+        }),
+      ),
+    sessionWaitsEqual,
   );
 }
 

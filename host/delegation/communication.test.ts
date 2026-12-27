@@ -258,6 +258,27 @@ it("says in each completion how many of the group's background runs have finishe
   );
 });
 
+it("asks the parent to follow up on a subagent's result, not on one the owner stopped or an advisor's", async () => {
+  const f = await fixture();
+  const followUp = "return them with agents.reply";
+  const complete = async (status: "succeeded" | "failed" | "cancelled", turn: string) => {
+    f.status.mockImplementation(async (record) => ({ record, status }));
+    f.result.mockResolvedValue({ status, result: "Answer" });
+    await f.records.patch("a", { notifyOnCompletion: true, childRunId: turn });
+    await f.communication.tick();
+    return f.deliver.mock.calls.at(-1)![0].text;
+  };
+  expect(await complete("succeeded", "turn-1")).toContain(followUp);
+  expect(await complete("failed", "turn-2")).toContain(followUp);
+  const stopped = await complete("cancelled", "turn-3");
+  expect(stopped).toContain("status cancelled");
+  expect(stopped).not.toContain(followUp);
+  await f.records.patch("a", { kind: "advisor" });
+  const advice = await complete("succeeded", "turn-4");
+  expect(advice).toMatch(/^Advisor completion/);
+  expect(advice).not.toContain(followUp);
+});
+
 it("delivers a completion to a parent with broader permissions than its child", async () => {
   const f = await fixture();
   await f.records.patch("a", { notifyOnCompletion: true, childRunId: "turn-a" });
