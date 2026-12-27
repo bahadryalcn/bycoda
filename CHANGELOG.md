@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The Host bundles Bykit 0.4.36.
+
 ## [0.7.99]
 
 ### Added
@@ -62,10 +68,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Stopping a dev server that bycoda started ends it with all its child processes in one step on Windows, usually in a few seconds. Before, it could take over 15 seconds and still leave the server running. A server bycoda did not start is still closed by force only after you or the agent explicitly ask for it.
 - When a dev server fails because a port is in use, the error names the port that collided instead of the one you expected.
 - A Claude conversation no longer stops when a background command finishes while Claude is writing its reply. Before, the turn ended at that reply and the promised next step never ran until you sent a message.
-
-### Changed
-
-- The Host bundles Bykit 0.4.36.
 
 ## [0.7.96]
 
