@@ -46,7 +46,7 @@ describe("buildGlobalSessionSections", () => {
       shape(
         buildGlobalSessionSections(
           sessions,
-          { groupBy: "project", sort: "newest" },
+          { groupBy: ["project"], sort: "newest" },
           () => "idle",
           settled,
         ),
@@ -62,9 +62,7 @@ describe("buildGlobalSessionSections", () => {
 
   it("keeps settled sessions in place when the Settled filter lists only them", () => {
     expect(
-      shape(
-        buildGlobalSessionSections(sessions, { groupBy: "none", sort: "oldest" }, () => "idle"),
-      ),
+      shape(buildGlobalSessionSections(sessions, { groupBy: [], sort: "oldest" }, () => "idle")),
     ).toEqual([
       ["pinned", ["pinned-old", "pinned-settled"]],
       ["", ["a2", "settled", "b1", "a1", "scratch"]],
@@ -72,7 +70,7 @@ describe("buildGlobalSessionSections", () => {
   });
 
   it("hides collapsed groups unless search expands them", () => {
-    const view = { groupBy: "project", sort: "newest" } as const;
+    const view = { groupBy: ["project"], sort: "newest" } as const;
     const sections = buildGlobalSessionSections(sessions, view, () => "idle", settled);
     const collapsed = new Set(["pinned", "project:g:/a", "settled"]);
     const shown = (expand: boolean) =>
@@ -84,7 +82,7 @@ describe("buildGlobalSessionSections", () => {
   });
 
   it("keeps the newest session in view only for collapsed sections that need attention", () => {
-    const view = { groupBy: "state", sort: "oldest" } as const;
+    const view = { groupBy: ["state"], sort: "oldest" } as const;
     const states: Record<string, string> = {
       a: "failed",
       b: "failed",
@@ -128,7 +126,7 @@ describe("buildGlobalSessionSections", () => {
       shape(
         buildGlobalSessionSections(
           mixed,
-          { groupBy: "none", sort: "newest" },
+          { groupBy: [], sort: "newest" },
           () => "idle",
           settled,
           undefined,
@@ -147,7 +145,7 @@ describe("buildGlobalSessionSections", () => {
       shape(
         buildGlobalSessionSections(
           mixed,
-          { groupBy: "project", sort: "newest" },
+          { groupBy: ["project"], sort: "newest" },
           () => "idle",
           settled,
           undefined,
@@ -179,7 +177,7 @@ describe("catalog totals", () => {
   it("adds unloaded projects, orders by catalog activity and reports full counts", () => {
     const sections = buildGlobalSessionSections(
       sessions,
-      { groupBy: "project", sort: "newest" },
+      { groupBy: ["project"], sort: "newest" },
       () => "idle",
       settled,
       {
@@ -226,12 +224,112 @@ describe("catalog totals", () => {
     ];
     const sections = buildGlobalSessionSections(
       rows,
-      { groupBy: "state", sort: "newest" },
+      { groupBy: ["state"], sort: "newest" },
       (session) => stateById[session.id] ?? "idle",
     );
     expect(
       sections.map((section) => (section.kind === "group" ? section.key : section.kind)),
     ).toEqual(["input", "failed", "working", "done", "draft", "stopped", "idle"]);
+  });
+
+  it("never folds status rows whose headers are hidden, but keeps the Settled shelf", () => {
+    const view = { groupBy: ["state"], sort: "newest", hideStateHeaders: true } as const;
+    const built = buildGlobalSessionSections(sessions, view, () => "idle", settled);
+    expect(
+      visibleGlobalSections(built, view, () => true, false).map(({ section, shown }) => [
+        section.kind,
+        shown.length,
+      ]),
+    ).toEqual([
+      ["pinned", 2],
+      ["group", 4],
+      ["settled", 0],
+    ]);
+    expect(parseGlobalSessionListPrefs(JSON.stringify({ view })).view).toEqual(view);
+  });
+
+  it("splits days at local midnight and keeps current work above them", () => {
+    const at = (day: number, hour: number, minute = 0) =>
+      new Date(2026, 11, day, hour, minute).getTime();
+    const states: Record<string, string> = {
+      "old-working": "working",
+      "new-failed": "failed",
+      "old-failed": "failed",
+      "today-done": "done",
+    };
+    const rows = [
+      row("today-done", "G:/a", at(27, 9)),
+      row("today-first", "G:/a", at(27, 0)),
+      row("yesterday-last", "G:/a", at(26, 23, 59)),
+      row("new-failed", "G:/a", at(26, 12)),
+      row("yesterday-first", "G:/a", at(26, 0)),
+      row("older", "G:/a", at(25, 23, 59)),
+      row("old-failed", "G:/a", at(10, 12)),
+      row("old-working", "G:/a", at(9, 12)),
+    ];
+    const build = (sort: "newest" | "oldest") =>
+      buildGlobalSessionSections(
+        rows,
+        { groupBy: ["date"], sort },
+        (session) => states[session.id] ?? "idle",
+        undefined,
+        undefined,
+        { now: at(27, 10) },
+      );
+    expect(shape(build("newest"))).toEqual([
+      ["current", ["new-failed", "old-working"]],
+      ["today", ["today-done", "today-first"]],
+      ["yesterday", ["yesterday-last", "yesterday-first"]],
+      ["older", ["older", "old-failed"]],
+    ]);
+    expect(build("oldest").map((section) => section.kind === "group" && section.key)).toEqual([
+      "current",
+      "older",
+      "yesterday",
+      "today",
+    ]);
+    // Days have no header, so their rows can never be folded away.
+    const folded = visibleGlobalSections(
+      build("newest"),
+      { groupBy: ["date"], sort: "newest" },
+      () => true,
+      false,
+    );
+    expect(folded.map(({ shown }) => shown.length)).toEqual([2, 2, 2, 2]);
+  });
+
+  it("combines groupings: the first makes the sections, the others order their rows", () => {
+    const now = new Date(2026, 11, 27, 12).getTime();
+    const day = 24 * 60 * 60 * 1000;
+    const states: Record<string, string> = { "a-done": "done", "a-working": "working" };
+    const rows = [
+      row("a-idle", "G:/a", now - 1),
+      row("b-idle", "G:/b", now - 2),
+      row("a-done", "G:/a", now - 3),
+      row("a-working", "G:/a", now - 9 * day),
+    ];
+    const build = (groupBy: ("project" | "state" | "date")[]) =>
+      shape(
+        buildGlobalSessionSections(
+          rows,
+          { groupBy, sort: "newest" },
+          (session) => states[session.id] ?? "idle",
+          undefined,
+          undefined,
+          { now },
+        ),
+      ).map(([, ids]) => ids);
+    expect(build(["project", "state"])).toEqual([["a-working", "a-done", "a-idle"], ["b-idle"]]);
+    expect(build(["project", "date"])).toEqual([["a-working", "a-idle", "a-done"], ["b-idle"]]);
+    expect(build(["state", "date"])).toEqual([["a-working"], ["a-done"], ["a-idle", "b-idle"]]);
+  });
+
+  it("reads saved groupings in their fixed order and drops unknown ones", () => {
+    const view = { groupBy: ["date", "color", "project"], sort: "newest" };
+    expect(parseGlobalSessionListPrefs(JSON.stringify({ view })).view.groupBy).toEqual([
+      "project",
+      "date",
+    ]);
   });
 });
 
@@ -249,20 +347,20 @@ describe("parseGlobalSessionListPrefs", () => {
   it("defaults to Inbox (no grouping) and drops unknown values", () => {
     expect(parseGlobalSessionListPrefs("null")).toEqual(DEFAULT_GLOBAL_SESSION_LIST_PREFS);
     expect(DEFAULT_GLOBAL_SESSION_LIST_PREFS).toEqual({
-      view: { groupBy: "none", sort: "newest" },
+      view: { groupBy: [], sort: "newest" },
       collapsed: [],
       scopedProjects: [],
     });
     expect(
       parseGlobalSessionListPrefs(
         JSON.stringify({
-          view: { groupBy: "state", sort: "oldest" },
+          view: { groupBy: ["state"], sort: "oldest" },
           collapsed: ["pinned", 3],
           scopedProjects: ["g:/a", "g:/a", 42],
         }),
       ),
     ).toEqual({
-      view: { groupBy: "state", sort: "oldest" },
+      view: { groupBy: ["state"], sort: "oldest" },
       collapsed: ["pinned"],
       scopedProjects: ["g:/a"],
     });

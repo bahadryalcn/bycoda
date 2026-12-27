@@ -29,7 +29,7 @@ export function ModelAccountNumber({
       identityColor={account.accountColor}
       className={
         compact
-          ? `min-h-0 h-3.5 min-w-3.5 justify-center px-0.5 scale-90 ${className ?? ""}`.trim()
+          ? `min-h-0 h-3.5 min-w-3.5 justify-center px-0.5 scale-90 tabular-nums ${className ?? ""}`.trim()
           : className
       }
       data-model-account-number

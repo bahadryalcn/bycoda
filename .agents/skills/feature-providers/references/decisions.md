@@ -329,3 +329,27 @@ stdin line as a later turn, so it never offers Steer. `agy acp` offers the modes
 mode is picked from the session's `availableModes`. Its yolo is the launch flag
 `--dangerously-skip-permissions`, so a full-access turn (never a plan turn, whose edits the client
 refuses) runs on a process started with it, and a turn that changes this resumes on a new process.
+
+## The Host applies the compaction window a provider lacks
+
+Owner decision, 2026-12-27, translated from Turkish: "if there is one, the provider's default
+feature should be used, otherwise we should manage it through bycoda" and "the account choice
+should be on the left, above the models".
+
+Recorded decision: Codex, Antigravity and Claude keep their native window. For providers with a
+compact command but no window per session (`HOST_WINDOW_HARNESSES` in
+`src/features/sessions/model/autoCompact.ts`), the Host compacts before the next message
+(`host/sessions/host-compaction.ts`), never mid-turn, and still sends the message when compaction
+fails. Off is offered only where the adapter can turn the provider's own compaction off for one
+session. A provider without a compact command gets no control. In the model picker the account
+control belongs to the model list, not to the settings column.
+
+## The model picker is one ground, compact
+
+Owner decision, 2026-12-27, translated from Turkish: "this part shows in a different color and
+background, fix it ... it seems a bit too big, fix the design problems and inconsistencies".
+
+Recorded decision: the settings column paints no fill of its own. Settings and Agents rows sit on
+the panel's frosted ground, and only a hairline parts the Agents sections. The column is the only
+scroller on the right side: a picked list longer than six folds to five rows behind **Show all**.
+Add sits in the heading of its section.

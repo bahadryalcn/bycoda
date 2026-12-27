@@ -9,6 +9,8 @@ import { Button } from "../../shared/ui/Button";
 import { globalSessionKey } from "../../features/sessions/model/globalRecentSessions";
 import {
   globalSectionCollapseKey,
+  globalSessionBlock,
+  hidesHeaders,
   PROJECTLESS_GROUP_KEY,
   visibleGlobalSections,
   type GlobalSessionSection,
@@ -113,7 +115,6 @@ export function selectProjectGroupSessions(
  */
 function SettledTailRow({
   virtual,
-  cardFrame,
   status,
   remaining,
   canShowLess,
@@ -122,7 +123,6 @@ function SettledTailRow({
   onRetry,
 }: {
   virtual: SessionListVirtualProps;
-  cardFrame?: ReactNode;
   status: "idle" | "loading" | "done" | "error";
   remaining: number;
   canShowLess: boolean;
@@ -135,7 +135,6 @@ function SettledTailRow({
   const step = remaining > 0 ? Math.min(SETTLED_TAIL_STEP, remaining) : SETTLED_TAIL_STEP;
   return (
     <li {...virtual} data-session-list-settled-tail="">
-      {cardFrame}
       <div className="flex min-h-8 items-center justify-center gap-1.5 px-2.5">
         {status === "error" ? (
           <Button variant="ghost" size="xs" onClick={onRetry}>
@@ -194,8 +193,10 @@ const STATE_ICONS: Record<SessionRowStatusKind, ReactNode> = {
 
 /** Where a row sits, when that changes what it needs to say. */
 export type GlobalSessionPlacement = {
-  /** Inside a section card (grouped by status). */
-  card: boolean;
+  /** In a status or date section, which keeps its rows to one time and one provider. */
+  sectioned: boolean;
+  /** Grouped by date: a finished row shows a dot, since no header names its state. */
+  doneAsDot: boolean;
   /** The one session a collapsed section keeps in view, on one line. */
   peek: boolean;
   /** The state the section header already names. */
@@ -204,6 +205,8 @@ export type GlobalSessionPlacement = {
 
 type SessionRow = Extract<SessionListRow, { kind: "session" }> & {
   placement: GlobalSessionPlacement;
+  /** Starts another block of the same section (a second grouping), set apart by space. */
+  startsBlock: boolean;
 };
 type GroupRow = Extract<SessionListRow, { kind: "group" }> & {
   collapseKey: string;
@@ -234,8 +237,6 @@ type ProjectRow = {
     hiddenCount: number;
     canCollapse: boolean;
   };
-  /** Set under the session a collapsed section keeps in view: opens the section. */
-  peekTail?: { collapseKey: string; hiddenCount: number; name: string };
 };
 
 /** Paged history behind the list: which segments have more rows, and how to fetch them. */
@@ -245,28 +246,8 @@ export type GlobalSessionPaging = {
 };
 type GlobalRow = SessionRow | GroupRow | ProjectRow;
 
-/** The slice of a section card a row covers. */
-type SectionPart = { header: boolean; end: boolean; divided: boolean };
-
-/**
- * One row's slice of its section card. The windowed rows are flat siblings, so each clips a frame
- * that runs past the edges it shares with its neighbours.
- */
-function SectionCardFrame({ header, end }: SectionPart) {
-  return (
-    <span
-      aria-hidden
-      className={`pointer-events-none absolute inset-x-0 bottom-0 -z-1 overflow-hidden ${header ? "top-2" : "top-0"}`}
-    >
-      <span
-        {...surfaceAttributes(
-          { frame: "pane", radius: "control", tone: header ? "neutral" : undefined },
-          `absolute inset-x-0 ${header ? "top-0" : "-top-4"} ${end ? "bottom-0" : "-bottom-4"}`,
-        )}
-      />
-    </span>
-  );
-}
+const inPinnedRows = (row: GlobalRow | undefined) =>
+  row?.kind === "session" && row.groupSection === "pinned";
 
 /** Every session row the list shows, in order: the keyboard and selection order. */
 export function globalSectionNavigationKeys(
@@ -281,7 +262,7 @@ export function globalSectionNavigationKeys(
 }
 
 /**
- * All sessions across projects: Pinned, active Inbox (or project/state groups), Working (Inbox
+ * All sessions across projects: Pinned, active Inbox (or project/state/date groups), Working (Inbox
  * mode), Snoozed reminders and the Settled shelf with explicit "Show more" expansion.
  */
 export function GlobalSessionListWindow({
@@ -377,17 +358,23 @@ export function GlobalSessionListWindow({
   const visible = visibleGlobalSections(sections, view, isCollapsed, expandCollapsed);
   let onlySettledLoaded = 0;
   let onlySettledShown = 0;
-  // Grouped by status, every section is a card.
-  const cards = view.groupBy === "state";
-  const cardStarts: number[] = [];
+  const grouping = view.groupBy[0];
+  // Status sections share one plain header, days have none; hairlines part both.
+  const sectioned = grouping === "date" || grouping === "state";
+  const flat = hidesHeaders(view);
+  const blockOf = (session: SessionSummary) =>
+    globalSessionBlock(session, view, stateOf?.(session) ?? "idle", now);
   visible.forEach(({ section, collapsed, shown }) => {
     // A project with no listed sessions has nothing to show.
     if (section.kind === "group" && !section.sessions.length) return;
-    if (cards) cardStarts.push(rows.length);
     const groupSection = section.kind === "group" ? undefined : section.kind;
     const state =
-      cards && section.kind === "group" ? (section.key as SessionRowStatusKind) : undefined;
-    if (section.kind !== "group") {
+      grouping === "state" && section.kind === "group"
+        ? (section.key as SessionRowStatusKind)
+        : undefined;
+    if (flat && globalSectionCollapseKey(section, view) === null) {
+      // Without headers the rows follow each other and name their own state.
+    } else if (section.kind !== "group") {
       rows.push({
         kind: "group",
         key: `group:${section.kind}`,
@@ -401,11 +388,11 @@ export function GlobalSessionListWindow({
                 ? { kind: "reminders", collapsed, sessions: section.sessions }
                 : { kind: "settled", collapsed, sessions: section.sessions },
       });
-    } else if (view.groupBy === "project") {
+    } else if (grouping === "project") {
       const projectless = section.key === PROJECTLESS_GROUP_KEY;
       rows.push({
         kind: "heading",
-        key: JSON.stringify([view.groupBy, section.key]),
+        key: JSON.stringify([grouping, section.key]),
         label: projectless ? t("Standalone chats") : projectDisplayNameFrom(section.cwd, labels),
         project: {
           cwd: projectless ? "" : section.cwd,
@@ -426,7 +413,7 @@ export function GlobalSessionListWindow({
       });
     }
     const projectCollapseKey =
-      section.kind === "group" && view.groupBy === "project"
+      section.kind === "group" && grouping === "project"
         ? globalSectionCollapseKey(section, view)
         : undefined;
     const projectCap =
@@ -443,7 +430,7 @@ export function GlobalSessionListWindow({
       ? projectCap.visible
       : section.kind === "settled" && !expandCollapsed
         ? shown.slice(0, settledLimit)
-        : onlySettled && section.kind === "group" && view.groupBy === "none" && !expandCollapsed
+        : onlySettled && section.kind === "group" && !grouping && !expandCollapsed
           ? shown.slice(0, settledLimit)
           : shown;
     if (onlySettled && section.kind === "group") {
@@ -458,27 +445,24 @@ export function GlobalSessionListWindow({
         section: groupSection ?? "ungrouped",
         depth: 0,
         groupSection,
-        stripeAlt: !cards && index % 2 === 1,
+        stripeAlt: !sectioned && index % 2 === 1,
         placement: {
-          card: cards,
+          sectioned,
+          doneAsDot: view.groupBy.includes("date") && !view.groupBy.includes("state"),
           peek: collapsed,
-          headerState: state ?? (collapsed ? "working" : undefined),
+          headerState: flat ? undefined : (state ?? (collapsed ? "working" : undefined)),
         },
+        startsSection:
+          flat &&
+          index === 0 &&
+          !groupSection &&
+          (grouping === "date" ? rows.length > 0 : inPinnedRows(rows[rows.length - 1])),
+        startsBlock:
+          section.kind === "group" &&
+          index > 0 &&
+          blockOf(session) !== blockOf(displayRows[index - 1]),
       }),
     );
-    if (collapsed && shown.length && section.sessions.length > shown.length) {
-      const collapseKey = globalSectionCollapseKey(section, view)!;
-      rows.push({
-        kind: "heading",
-        key: `tail:peek:${collapseKey}`,
-        label: "",
-        peekTail: {
-          collapseKey,
-          hiddenCount: section.sessions.length - shown.length,
-          name: state ? stateLabels(t)[state] : t("Working"),
-        },
-      });
-    }
     if (collapsed || onlySettled) return;
     if (
       projectCap &&
@@ -505,22 +489,10 @@ export function GlobalSessionListWindow({
       );
     }
   });
-  const cardParts = new Map<string, SectionPart>();
-  cardStarts.forEach((start, index) => {
-    const end = cardStarts[index + 1] ?? rows.length;
-    for (let at = start; at < end; at += 1) {
-      const row = rows[at];
-      cardParts.set(row.key, {
-        header: at === start,
-        end: at === end - 1,
-        divided: row.kind === "session",
-      });
-    }
-  });
   // The Settled filter lists only settled sessions: expose the tail control at the bottom.
   if (onlySettled) {
     const total = Math.max(settledCount ?? 0, onlySettledLoaded);
-    pushSettledTail(onlySettledLoaded, onlySettledShown, total, view.groupBy === "none");
+    pushSettledTail(onlySettledLoaded, onlySettledShown, total, !grouping);
   }
   const jumpHintByKey = new Map<string, number>();
   if (jumpHintsVisible) {
@@ -540,26 +512,20 @@ export function GlobalSessionListWindow({
       scrollRef={scrollRef}
       activeKey={null}
       activeRowKey={active?.key ?? null}
-      contiguous={cards}
-      renderRow={(row, windowed) => {
-        const part = cardParts.get(row.key);
-        const virtual = part
-          ? {
-              ...windowed,
-              ...surfaceAttributes(
-                { separator: part.divided ? "pane-block" : undefined },
-                `${windowed.className ?? "relative"} isolate ${part.header ? "pt-2" : ""}`,
-              ),
-            }
-          : windowed;
-        const cardFrame = part ? <SectionCardFrame {...part} /> : undefined;
+      inset
+      renderRow={(row, virtual) => {
         if (row.kind === "session") {
-          const projectGrouped = view.groupBy === "project" && row.groupSection === undefined;
-          const grouped = !cards && (projectGrouped || row.groupSection !== undefined);
+          const projectGrouped = grouping === "project" && row.groupSection === undefined;
+          const grouped = !sectioned && (projectGrouped || row.groupSection !== undefined);
           return (
             <li
               {...virtual}
               key={row.key}
+              className={
+                row.startsSection || row.startsBlock
+                  ? `${virtual.className ?? "relative"} ${row.startsSection ? "pt-3" : "pt-2"}`
+                  : virtual.className
+              }
               data-row-stripe={row.stripeAlt ? "session" : undefined}
               style={
                 {
@@ -572,12 +538,11 @@ export function GlobalSessionListWindow({
                 } as CSSProperties
               }
             >
-              {cardFrame}
               {renderSession(
                 row.session,
                 isActive(row.session),
-                row.groupSection === "pinned" || row.groupSection === "reminders",
-                view.groupBy === "project" && row.groupSection === undefined,
+                (row.groupSection === "pinned" && !flat) || row.groupSection === "reminders",
+                projectGrouped,
                 jumpHintByKey.get(row.key),
                 row.placement,
               )}
@@ -598,7 +563,7 @@ export function GlobalSessionListWindow({
               reminderColor=""
               label={key === "reminders" ? t("Snoozed") : row.label}
               icon={row.icon}
-              cardFrame={cardFrame}
+              section={sectioned}
               renderName={(name) => name}
               total={key === "settled" ? settledTotal : undefined}
               onArchiveAll={
@@ -621,7 +586,6 @@ export function GlobalSessionListWindow({
             <SettledTailRow
               key={row.key}
               virtual={virtual}
-              cardFrame={cardFrame}
               status={settledStatus}
               remaining={remaining}
               canShowLess={canShowLess}
@@ -670,34 +634,6 @@ export function GlobalSessionListWindow({
                     {t("Show less")}
                   </Button>
                 ) : null}
-              </div>
-            </li>
-          );
-        }
-        if (row.peekTail) {
-          const { collapseKey, hiddenCount, name } = row.peekTail;
-          const more = t("{p0} more", { p0: format.formatNumber(hiddenCount) });
-          return (
-            <li {...virtual} key={row.key} data-global-peek-tail={collapseKey}>
-              {cardFrame}
-              <div className="flex min-h-7 items-center ps-6 pe-2">
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  aria-label={`${more}: ${name}`}
-                  onClick={(event) => {
-                    // This row leaves when the section opens; its header keeps the focus.
-                    event.currentTarget
-                      .closest("[data-session-list]")
-                      ?.querySelector<HTMLElement>(
-                        `[data-global-section="${collapseKey}"] [data-folder-row]`,
-                      )
-                      ?.focus();
-                    onToggleCollapsed(collapseKey);
-                  }}
-                >
-                  {more}
-                </Button>
               </div>
             </li>
           );

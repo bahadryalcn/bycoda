@@ -12,5 +12,5 @@ export function statsDisclosure(where: "prompt" | "settings" = "prompt"): string
   );
   return where === "settings"
     ? disclosure
-    : `${disclosure} ${t("You can change it any time in Settings → Privacy.")}`;
+    : `${disclosure} ${t("You can change it any time in Settings → Privacy and security.")}`;
 }

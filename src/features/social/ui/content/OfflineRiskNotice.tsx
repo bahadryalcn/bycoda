@@ -69,7 +69,7 @@ export function OfflineRiskNotice({
         </span>
         <span>
           {t(
-            "To post without it, run bycoda on a computer that is always on. Add that computer in the Machines settings, connect the account there and plan the posts from it.",
+            "To post without it, run bycoda on a computer that is always on. Add that computer in Settings → Devices & sharing, connect the account there and plan the posts from it.",
           )}
         </span>
         <span>

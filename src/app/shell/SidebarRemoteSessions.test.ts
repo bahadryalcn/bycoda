@@ -118,7 +118,7 @@ it("shows one short line for an orphaned project, leaving the explanation to the
   // second load status beside it, and no reason or button the page already has.
   const notice = container.querySelector('[data-machine-unavailable="not-added"]');
   expect(notice?.textContent).toContain("isn’t available");
-  expect(notice?.textContent).not.toContain("Add it in Connections");
+  expect(notice?.textContent).not.toContain("Add it in Settings → Devices & sharing");
   expect(notice?.querySelector('[role="img"][aria-label="Help"]')).not.toBeNull();
   expect(notice?.querySelector("button")).toBeNull();
   expect(document.body.textContent).not.toContain("Can’t reach this machine");

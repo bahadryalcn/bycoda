@@ -282,7 +282,9 @@ export function SocialShell({
         />
       </Header>
       {missingNoticeHost ? (
-        <InlineError>{t("This computer is no longer available in Connections.")}</InlineError>
+        <InlineError>
+          {t("This computer is no longer available in Settings → Devices & sharing.")}
+        </InlineError>
       ) : null}
       {!live && workspace.problem ? (
         <InlineError retry={{ onRetry: workspace.retry, label: t("Try again") }}>

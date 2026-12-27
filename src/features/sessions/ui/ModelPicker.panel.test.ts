@@ -488,9 +488,9 @@ describe("model panel", () => {
     expect(
       frame.querySelectorAll('[role="tablist"][aria-label="Providers"] [role="tab"]'),
     ).toHaveLength(4);
-    expect(frame.style.getPropertyValue("--layout-height")).toBe("480px");
+    expect(frame.style.getPropertyValue("--layout-height")).toBe("420px");
     expect(frame.className).toContain("[height:var(--layout-height)]");
-    expect(frame.dataset.maxHeight).toBe("480");
+    expect(frame.dataset.maxHeight).toBe("420");
     expect(frame.dataset.side).toBe("top");
     expect(frame.querySelector("[data-model-settings]")).not.toBeNull();
     expect(frame.querySelector("[data-model-setting-help]")).not.toBeNull();
@@ -724,6 +724,45 @@ describe("model panel settings column", () => {
     await act(async () => root.render(createElement(ModelSettingHelp, { setting: null })));
     expect(container.querySelector('button[aria-haspopup="dialog"]')).toBeNull();
   });
+  it("folds a long subagent list and paints no second ground behind the Agents sections", async () => {
+    const choices = Array.from({ length: 11 }, (_, index) => ({
+      value: encodeAdvisor({ harness: "codex", model: `codex:m${index}` })!,
+      label: `Codex, M${index}`,
+    }));
+    const setting: ModelSetting = {
+      id: "crossSubagents",
+      label: "Subagents",
+      kind: "select",
+      value: "auto",
+      options: [{ value: "auto", label: "Automatic" }, { value: "", label: "Off" }, ...choices],
+    };
+    const values = choices.reduce<Record<string, string>>(
+      (next, { value }) => ({ crossSubagents: delegationNextValue(setting, next, value) }),
+      { crossSubagents: "" },
+    );
+    await act(async () =>
+      root.render(
+        createElement(ModelSettingsColumn, {
+          current: { id: "codex:one", harness: "codex", name: "One" },
+          settings: [setting],
+          values,
+          locked: () => false,
+          onExplain: vi.fn(),
+          onChoose: vi.fn(),
+        }),
+      ),
+    );
+    const removes = () => container.querySelectorAll('button[aria-label^="Remove Codex"]');
+    const toggle = () => container.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+    expect(removes()).toHaveLength(5);
+    expect(toggle().textContent).toContain("Show all (11)");
+    await click(toggle());
+    expect(removes()).toHaveLength(11);
+    await click(toggle());
+    expect(removes()).toHaveLength(5);
+    // An opaque fill here showed as a tinted box on the panel's frosted ground.
+    expect(container.querySelector("[data-surface-variant]")).toBeNull();
+  });
   it("operates Subagents modes, Custom search, Done, chips and Add with keyboard focus", async () => {
     const choice = encodeAdvisor({ harness: "codex", model: "codex:one" })!;
     const setting: ModelSetting = {
@@ -793,9 +832,10 @@ describe("model panel settings column", () => {
       )!,
     );
     const add = container.querySelector<HTMLButtonElement>("[data-model-setting-add]")!;
-    // Add stays in the heading, outside the scrolling list, so a long list never hides it.
+    // Add stays in the heading, before the picked rows, so a long list never hides it.
     expect(add.textContent).toBe("Add model");
-    expect(add.closest('[role="group"][aria-label="Subagents"]')).toBeNull();
+    const row = container.querySelector("[data-picked-model]")!;
+    expect(add.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await act(async () => add.focus());
     await click(add);
     expect(picker()).not.toBeNull();
@@ -1328,6 +1368,10 @@ describe("model panel accounts", () => {
     expect(optionByName("Opus 5.5")).toBeDefined();
     expect(optionByName("Sonnet 5")).toBeDefined();
     expect(accountList()).toBeNull();
+    // The account sits above the models it runs, not among the model's settings.
+    expect(accountMenu()!.compareDocumentPosition(listbox())).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
     await click(accountMenu()!);
     const radios = accountRows();
     expect(

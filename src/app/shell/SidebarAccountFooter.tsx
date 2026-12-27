@@ -38,6 +38,7 @@ export function SidebarAccountFooter({
       variant="ghost"
       motion="none"
       label={t("Settings")}
+      data-usage-guide="rail-settings"
       shortcut={settingsShortcut}
       tooltipSide={compact ? "right" : "top"}
       onClick={onOpenSettings}

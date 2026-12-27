@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The Guide wiki has articles about Computer use and about ByWire, Bykit and ByPilot.
+- All sessions by Status can hide its section headers: one list in the same order, with the status on each conversation.
+- All sessions can group by Date: conversations that need you or are running come first, then today's, yesterday's and older ones.
+- Project, Status and Date grouping can be on together in All sessions: the first makes the sections, the others order the conversations inside.
+- **Auto-compact window** is available for Grok, OpenCode, Pi and omp. When the conversation reaches the chosen size, it is compacted before your next message.
+
+### Changed
+
+- All sessions by Status is one continuous list: thin lines part the sections instead of cards and gaps.
+- The model picker is smaller, and its **Settings** and **Agents** tabs share one flat layout.
+- The Guide wiki is rewritten to match the current app, with the same text in the app, at bycoda.codes/guide and at account.bycoda.codes/guide.
+- Agents start sooner on a busy computer: the agent opens while the checkpoint is still being saved, and your message is sent when the checkpoint is ready.
+- The Inbox refreshes projects you are not looking at less often in the background. Opening the Inbox refreshes all of them.
+
+### Fixed
+
+- On Windows, a new message no longer waits up to 15 seconds for a Git command that has already finished.
+- On Windows, starting an agent no longer fails now and then because another of its processes is closing at that moment.
+- Guide cards, tours and help messages name the current Settings pages.
+- The account chooser in the model picker is above the models again.
+- The **Agents** tab of the model picker has the same background as the rest of the picker, and a long subagent list folds instead of scrolling inside the tab.
+- Models show readable names, such as "Opus 5.6", even before the model list has loaded.
+- Changing provider in a conversation marks the switch with the provider's logo and the model name.
+- The model picker no longer lists the internal `startedBy` value as a setting.
+- Claude account folders that share one sign-in appear as one account.
+
 ## [0.7.98]
 
 ### Added

@@ -49,9 +49,9 @@ import {
   type AssistSessionUsage,
 } from "../../decision-assist/public/decisionAssist";
 
-const PANEL_WIDTH = 760;
-const MODEL_LIST_WIDTH = 440;
-const PANEL_HEIGHT = 480;
+const PANEL_WIDTH = 700;
+const MODEL_LIST_WIDTH = 400;
+const PANEL_HEIGHT = 420;
 
 export type ModelPanelSettings = {
   current: AgentModel;
@@ -164,15 +164,9 @@ export function ModelPanel({
   const browsedAccounts = usePanelAccounts(accountHarness, accountUsage, accountId);
   const currentHarness = currentAccountId ? settings?.current.harness : undefined;
   const currentAccounts = usePanelAccounts(currentHarness, accountUsage, currentAccountId);
-  // The selected model's account sits with its other settings. Another provider's account is
-  // chosen above that provider's models, before one of them is picked.
-  const accountInSettings =
-    currentHarness !== undefined && (!accountHarness || accountHarness === currentHarness);
-  const shownHarness = accountInSettings ? currentHarness : accountHarness;
-  const shownAccounts = accountInSettings ? currentAccounts : browsedAccounts;
-  const shownAccountId = accountInSettings ? currentAccountId! : accountId;
-  const accountControl = accountSwitcherKind(shownAccounts.length);
-  const inlineAccounts = accountControl === "label" && shownAccounts[0].id !== shownAccountId;
+  // The account sits above the models it runs, for the current provider and any other one.
+  const accountControl = accountSwitcherKind(browsedAccounts.length);
+  const inlineAccounts = accountControl === "label" && browsedAccounts[0].id !== accountId;
   const showAccountMenu = accountControl === "menu" || accountControl === "search";
   const listOpen = accountListOpen && showAccountMenu;
   const defaultMark = useDefaultMark(
@@ -185,12 +179,12 @@ export function ModelPanel({
     },
   );
   const markedAccountId =
-    defaultMark && defaultMark.value.harness === shownHarness
+    defaultMark && defaultMark.value.harness === accountHarness
       ? defaultMark.value.accountId
       : undefined;
   const hostProfiles =
-    shownHarness && source.accounts
-      ? source.accounts[shownHarness as keyof ModelAccountCatalog]
+    accountHarness && source.accounts
+      ? source.accounts[accountHarness as keyof ModelAccountCatalog]
       : undefined;
   const resolvedMarkedAccountId =
     hostProfiles && markedAccountId === DEFAULT_PROVIDER_ACCOUNT_ID
@@ -205,20 +199,20 @@ export function ModelPanel({
   // A hidden duplicate profile marks the listed account with the same sign-in instead.
   const defaultAccountId =
     resolvedMarkedAccountId &&
-    !shownAccounts.some((account) => account.id === resolvedMarkedAccountId)
+    !browsedAccounts.some((account) => account.id === resolvedMarkedAccountId)
       ? (hostProfiles?.find((account) => account.id === resolvedMarkedAccountId)?.duplicateOf ??
         resolvedMarkedAccountId)
       : resolvedMarkedAccountId;
 
   const pickAccount = (id: string) => {
     onAccountListOpen(false);
-    if (shownHarness) onSelectAccount(shownHarness, id);
+    if (accountHarness) onSelectAccount(accountHarness, id);
   };
   const accountList =
     inlineAccounts || listOpen ? (
       <ModelAccountList
-        accounts={shownAccounts}
-        accountId={shownAccountId}
+        accounts={browsedAccounts}
+        accountId={accountId}
         defaultAccountId={defaultAccountId}
         now={accountUsage.now}
         inline={inlineAccounts}
@@ -227,8 +221,8 @@ export function ModelPanel({
     ) : undefined;
   const accountMenu = showAccountMenu ? (
     <ModelAccountControl
-      accounts={shownAccounts}
-      accountId={shownAccountId}
+      accounts={browsedAccounts}
+      accountId={accountId}
       defaultAccountId={defaultAccountId}
       listOpen={listOpen}
       onToggleList={() => onAccountListOpen(!listOpen)}
@@ -280,17 +274,13 @@ export function ModelPanel({
               ) : undefined
             }
             header={
-              accountInSettings ? undefined : (
-                <>
-                  {accountMenu ? (
-                    <div className="flex shrink-0 justify-end px-3 py-1">{accountMenu}</div>
-                  ) : null}
-                  {inlineAccounts ? accountList : null}
-                </>
-              )
+              <>
+                {accountMenu ? <div className="flex shrink-0 px-1 pt-1">{accountMenu}</div> : null}
+                {inlineAccounts ? accountList : null}
+              </>
             }
             leading={leading}
-            body={listOpen && !accountInSettings ? accountList : undefined}
+            body={listOpen ? accountList : undefined}
           />
           {settings ? (
             <ModelSettingsColumn
@@ -303,8 +293,6 @@ export function ModelPanel({
               onExplain={setExplained}
               onEditSubagents={() => setEditingSubagents(true)}
               editingSubagents={!!subagents}
-              account={accountInSettings ? accountMenu : undefined}
-              accountList={accountInSettings ? accountList : undefined}
             />
           ) : null}
         </div>

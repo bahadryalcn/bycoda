@@ -37,7 +37,7 @@ describe("a machine turned off on this computer", () => {
 
   it("shows a turned-off sentence even for passive loads, never the native English", () => {
     expect(presentRemoteError(code)).toBe(
-      "This computer is turned off. Turn it on in Connections settings.",
+      "This computer is turned off. Turn it on in Settings → Devices & sharing.",
     );
     expect(presentRemoteError(code, { explicit: true })).not.toMatch(/disabled/i);
   });
@@ -176,7 +176,7 @@ describe("classifyRemoteError", () => {
       "Host rejected request: Unsupported host method",
       "Unsupported remote operation",
       "Update Bycoda Host in Machines settings to use this project’s files.",
-      "Update bycoda Host in Machines settings to use this project’s files.",
+      "Update bycoda Host in Settings → Devices & sharing to use this project’s files.",
     ])
       expect(classifyRemoteError(text).kind).toBe("outdated");
   });
@@ -188,6 +188,13 @@ describe("classifyRemoteError", () => {
       kind: "outdated",
       message: "Update bycoda Host in Machines settings.",
     });
+  });
+
+  it("points users to the current device page for update errors from older Hosts", () => {
+    const error = "Update bycoda Host in Machines settings to use this project’s files.";
+    expect(presentRemoteError(error)).toBe(
+      "Update bycoda in Settings → Devices & sharing to use this project’s files.",
+    );
   });
 
   it("recognises a command this app does not offer remotely", () => {
@@ -481,7 +488,7 @@ describe("explicit actions on an unreachable machine (#923)", () => {
         ),
       ),
     ).toBe(
-      "SSH does not trust this computer’s host key. Review it in Connections, then reconnect.",
+      "SSH does not trust this computer’s host key. Review it in Settings → Devices & sharing, then reconnect.",
     );
   });
 
@@ -537,7 +544,7 @@ describe("a local action's failure text", () => {
       code: "RPC_WS_DISABLED",
     });
     expect(describeLocalError(off, summary)).toBe(
-      "This computer is turned off. Turn it on in Connections settings.",
+      "This computer is turned off. Turn it on in Settings → Devices & sharing.",
     );
   });
 

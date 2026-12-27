@@ -28,7 +28,7 @@ export const SESSION_PROVIDER_ACCOUNT = "sessions.configure.providerAccount.v1";
 
 /** Shown where a feature stays off because the machine's host predates it. */
 export const HOST_UPDATE_NOTICE =
-  "Update bycoda Host in Machines settings to use this on projects on another machine.";
+  "Update bycoda Host in Settings → Devices & sharing to use this on projects on another machine.";
 
 /** Whether the machine behind `cwd` advertises `capability`: always true for a
  * project on this computer, and undefined until a remote machine has answered. */

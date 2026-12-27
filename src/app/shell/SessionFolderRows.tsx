@@ -14,7 +14,6 @@ import { folderAccent } from "../../features/sessions/model/sessionFolders";
 import { ProjectMascot } from "../../features/projects/ui/ProjectMascot";
 import { TerminalSpinner } from "../../features/sessions/ui/TerminalSpinner";
 import { ActionHost, InlineAction, InlineMoreAction } from "../../shared/ui/ActionHost";
-import { Badge } from "../../shared/ui/Badge";
 import { Button } from "../../shared/ui/Button";
 import { Heading } from "../../shared/ui/Heading";
 import { motionAttributes } from "../../shared/ui/Motion";
@@ -40,7 +39,7 @@ export function FolderRow({
   done,
   needsApproval,
   groupIcon,
-  card = false,
+  section = false,
   ground,
   total,
   showCount = true,
@@ -73,8 +72,8 @@ export function FolderRow({
   done: boolean;
   needsApproval: boolean;
   groupIcon?: ReactNode;
-  /** Heads a section card: the icon stays, the label keeps full weight and the chevron ends the row. */
-  card?: boolean;
+  /** Heads a status section: the icon stays, the label keeps full weight and the chevron ends the row. */
+  section?: boolean;
   ground?: string;
   onPointerDown?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   onToggle: () => void;
@@ -127,16 +126,10 @@ export function FolderRow({
           data-action-yield={actionCount ? "" : undefined}
           className={`text-end ${actionCount === 2 ? "pointer-fine:min-w-10" : actionCount === 1 ? "pointer-fine:min-w-5" : ""}`}
         >
-          {card ? (
-            <Badge variant="count" size="xs">
-              {count}
-            </Badge>
-          ) : (
-            count
-          )}
+          {count}
         </span>
       ) : null}
-      {card ? (
+      {section ? (
         <ChevronRight
           aria-hidden
           {...motionAttributes(
@@ -179,7 +172,7 @@ export function FolderRow({
       tooltipWhen="overflow"
       tooltipWide
       data-folder-row=""
-      {...(card
+      {...(section
         ? { "aria-expanded": expanded, startIcon: identityIcon }
         : { expanded, chevron: "start" as const, restingIcon: identityIcon })}
       trailing={trailing}
@@ -209,8 +202,8 @@ export function FolderRow({
         as="span"
         truncate
         size="secondary"
-        tone={expanded || card ? "primary" : "muted"}
-        weight={expanded || card ? "medium" : "regular"}
+        tone={expanded || section ? "primary" : "muted"}
+        weight={expanded || section ? "medium" : "regular"}
         leading="snug"
         {...actionContentAttributes(
           { phase: "always", interactionTone: "primary" },
@@ -221,7 +214,7 @@ export function FolderRow({
       </Text>
     </Button>
   );
-  const heading = card ? (
+  const heading = section ? (
     <Heading size="item" level={3} className="flex min-w-0 flex-1">
       {header}
     </Heading>

@@ -76,7 +76,8 @@ import {
   isSearchTool,
   stubFilePreview,
 } from "../../../integrations/harness/core/preview";
-import { useToolCallDisplay } from "../model/reactiveReads";
+import { modelNameBesideIcon } from "../model/modelDisplayName";
+import { useModelDisplayName, useToolCallDisplay } from "../model/reactiveReads";
 import {
   HARNESS_TITLE,
   type Block,
@@ -1856,9 +1857,12 @@ function ConnectedApprovalControls({
 
 export function HandoffDivider({
   block,
+  model,
   embedded = false,
 }: {
   block: Block;
+  /** The model of the message that followed the switch, once it was sent. */
+  model?: Block["turnModel"];
   /** True when the parent surface already provides the horizontal gutter. */
   embedded?: boolean;
 }) {
@@ -1870,6 +1874,7 @@ export function HandoffDivider({
     () => (meta ? handoffPhaseOf(meta.from) : undefined),
     () => undefined,
   );
+  const catalogName = useModelDisplayName(model?.id ?? "", model?.harness);
   if (!meta) return null;
 
   // A failed switch is one failure notice, not a divider: the transcript hides this block when the
@@ -1885,6 +1890,10 @@ export function HandoffDivider({
   const preparing = meta.status === "preparing";
   const cancelled = meta.status === "cancelled";
   const terminal = cancelled;
+  // The name recorded at the switch wins: an alias such as `opus` may mean a newer model today.
+  const recorded = model && !model.id.endsWith(model.name) ? model.name : catalogName;
+  const modelName =
+    model?.harness === meta.to && recorded ? modelNameBesideIcon(recorded) : undefined;
   const label = preparing
     ? phase === "summarizing"
       ? t("Asking {p0} for a summary…", { p0: HARNESS_TITLE[meta.from] })
@@ -1893,7 +1902,7 @@ export function HandoffDivider({
         : t("Preparing a handoff")
     : terminal
       ? `${HARNESS_TITLE[meta.to]} · ${t("Cancelled")}`
-      : HARNESS_TITLE[meta.to];
+      : (modelName ?? HARNESS_TITLE[meta.to]);
 
   return (
     <div className={`${gutter}py-2`}>
@@ -1905,7 +1914,9 @@ export function HandoffDivider({
               ? t("Preparing a handoff to {p0}", { p0: HARNESS_TITLE[meta.to] })
               : terminal
                 ? `${t("Handoff")} · ${label}`
-                : t("Continued with {p0}", { p0: label })
+                : t("Continued with {p0}", {
+                    p0: modelName ? `${HARNESS_TITLE[meta.to]}, ${modelName}` : label,
+                  })
           }
           className={`flex max-w-[min(100%,20rem)] items-center gap-1.5 px-1.5 font-sans text-ui-caption ${preparing ? "text-(--transcript-ink-faint)" : "text-(--transcript-ink-chrome)"}`}
         >

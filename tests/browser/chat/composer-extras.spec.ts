@@ -303,8 +303,8 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await page.screenshot({
       path: `temp/verification/2026-11-13-ui-coherence/models/agents-${theme}-${width}.png`,
     });
-    // The account sits with the selected model's other settings.
-    await panel.locator("[data-model-settings] [role=tab]").first().click();
+    // The account sits above the models, outside the settings column.
+    await expect(panel.locator("[data-model-settings] [data-model-account-menu]")).toHaveCount(0);
     await panel.locator("[data-model-account-menu]").click();
     const accounts = panel.locator("[data-model-account-list]");
     await expect(accounts).toBeVisible();
@@ -2047,9 +2047,9 @@ test("model panel stays inside the viewport", async ({ page }, testInfo) => {
     name: "Model and settings",
     exact: true,
   });
-  await expect(panel).toHaveCSS("--layout-height", "480px");
-  await expect.poll(async () => (await panel.boundingBox())?.height).toBeGreaterThanOrEqual(470);
-  expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(480);
+  await expect(panel).toHaveCSS("--layout-height", "420px");
+  await expect.poll(async () => (await panel.boundingBox())?.height).toBeGreaterThanOrEqual(410);
+  expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(420);
   for (const viewport of [
     { width: 661, height: 761 },
     { width: 320, height: 480 },

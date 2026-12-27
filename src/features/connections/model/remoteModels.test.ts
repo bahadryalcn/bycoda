@@ -121,3 +121,18 @@ it("leaves bycoda's own delegation settings to their dedicated rows", () => {
     expect(ids).not.toContain("delegationParent");
   }
 });
+
+it("shows no bycoda session link and names compaction rows while the catalog loads", () => {
+  const { settings } = remoteModelControls(
+    undefined,
+    "claude",
+    "claude:opus",
+    { startedBy: "e7ca4d1c", autoCompact: "on", autoCompactWindow: "500000", effort: "medium" },
+    "claude:opus",
+  );
+  expect(settings.map(({ id }) => id)).not.toContain("startedBy");
+  expect(settings.find(({ id }) => id === "autoCompact")?.label).toBe("Auto-compact");
+  const window = settings.find(({ id }) => id === "autoCompactWindow");
+  expect(window?.label).toBe("Auto-compact window");
+  expect(window?.options).toContainEqual({ value: "500000", label: "500K" });
+});

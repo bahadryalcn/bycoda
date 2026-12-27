@@ -28,7 +28,7 @@ export const ROUTE_REJECTED =
 
 /** The machine answered 401: its device row for this computer is gone, so only pairing again helps. */
 export const PAIRING_REFUSED =
-  "This machine no longer accepts this computer’s pairing. Add it again in Connections.";
+  "This machine no longer accepts this computer’s pairing. Add it again in Settings → Devices & sharing.";
 
 /** The machine refused an unbound pairing on a public tunnel: only pairing again over a private route helps. */
 export const PROOF_REQUIRED =
@@ -71,7 +71,7 @@ export function localizeConnectionReason(reason: string): string {
       "A proxy or origin header in front of the machine was refused. Check the route to it.",
     ),
     [PAIRING_REFUSED]: t(
-      "This machine no longer accepts this computer’s pairing. Add it again in Connections.",
+      "This machine no longer accepts this computer’s pairing. Add it again in Settings → Devices & sharing.",
     ),
     [PROOF_REQUIRED]: t(
       "Re-pair this computer over a private connection (SSH, local network or Tailscale). This machine does not accept an unbound computer over a public tunnel.",
@@ -110,7 +110,7 @@ export function actionableUnreachableReason(text: string): string | undefined {
     );
   if (kind === "host-key")
     return t(
-      "SSH does not trust this machine’s host key. Review it in Connections, then reconnect.",
+      "SSH does not trust this machine’s host key. Review it in Settings → Devices & sharing, then reconnect.",
     );
   return undefined;
 }

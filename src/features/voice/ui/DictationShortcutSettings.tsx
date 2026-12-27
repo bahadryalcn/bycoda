@@ -91,7 +91,7 @@ export function DictationShortcutSettings({
           description={
             windowsDesktop
               ? t(
-                  "Uses the shortcut assigned in Keybindings. Choose how it starts and whether it works outside bycoda.",
+                  "Uses the shortcut assigned in Settings → Shortcuts. Choose how it starts and whether it works outside bycoda.",
                 )
               : t("Hold the shortcut in the message box to start. Press it again to stop.")
           }
@@ -127,11 +127,13 @@ export function DictationShortcutSettings({
                 <SettingsFeedback
                   state="warning"
                   action={{
-                    label: t("Keybindings"),
+                    label: t("Shortcuts"),
                     onClick: () => openSettingsSection("keybindings"),
                   }}
                 >
-                  {t("Assign a dictation shortcut in Keybindings to use dictation outside bycoda.")}
+                  {t(
+                    "Assign a dictation shortcut in Settings → Shortcuts to use dictation outside bycoda.",
+                  )}
                 </SettingsFeedback>
               ) : undefined
             }

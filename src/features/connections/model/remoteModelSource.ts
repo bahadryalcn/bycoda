@@ -1,5 +1,7 @@
 import type { ModelSource } from "../../sessions/public/modelSource";
 import type { AgentModel } from "../../sessions/public/models";
+import { modelDisplayName, modelNameBesideIcon } from "../../sessions/public/modelDisplayName";
+import { t } from "../../../shared/i18n/core";
 import type { HarnessId, Session } from "../../sessions";
 import { usableHostAccounts } from "../../providers/public/providerAccountId";
 import {
@@ -105,7 +107,7 @@ export function buildRemoteModelSource({
         ...(listed ?? {
           id,
           harness,
-          name: id ? id.replace(/^[a-z]+:/, "") : "Loading models…",
+          name: id ? modelNameBesideIcon(modelDisplayName(id, harness)) : t("Loading models…"),
           nativeId: id.replace(/^[a-z]+:/, ""),
         }),
         settings: controls.settings,

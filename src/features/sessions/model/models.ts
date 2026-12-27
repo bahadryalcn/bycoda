@@ -5,7 +5,7 @@ import { readCachedCatalogs, writeCachedCatalog } from "./modelCatalogCache";
 import { productProviderDefaults } from "../../../shared/model/productProviderDefaults";
 import { withClaudeAdvisor } from "./claudeAdvisor";
 import { withAutoCompactSettings } from "./autoCompact";
-export { withAutoCompactSettings, withAutoCompactToggle } from "./autoCompact";
+export { knownCompactSetting, withAutoCompactSettings, withAutoCompactToggle } from "./autoCompact";
 import * as delegation from "../../../shared/model/host-contracts/delegation";
 import { HARNESSES } from "../../../shared/model/harnessIdentity";
 import { humanizeModelId } from "../../../shared/model/modelNameFromId";

@@ -69,6 +69,7 @@ export type * as hooksUseTranscriptSelectionApi from "./public/useTranscriptSele
 export type * as importImportModelApi from "./public/importModel";
 export type * as modelRemoteActivityNoticeApi from "./public/remoteActivityNotice";
 export type * as uiRemoteActivityNoticesApi from "./public/RemoteActivityNotices";
+export type * as modelAgentStartingApi from "./public/agentStarting";
 export type * as modelApprovalIntentsApi from "./public/approvalIntents";
 export type * as modelAttachmentsApi from "./public/attachments";
 export type * as modelAttachmentFailureApi from "./public/attachmentFailure";

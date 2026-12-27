@@ -162,14 +162,8 @@ export function ModelSettingsColumn({
   activeTab,
   onTabChange,
   agentsAlert,
-  account,
-  accountList,
 }: {
   conversationSettings?: ReactNode;
-  /** Account control of the selected model, when its provider offers a choice. */
-  account?: ReactNode;
-  /** The open account list, below the model's name. */
-  accountList?: ReactNode;
   /**
    * Leaves out the Agents tab and its settings (advisor, subagents, subagent effort, image
    * models), for callers whose changes would be discarded.
@@ -196,7 +190,7 @@ export function ModelSettingsColumn({
   const t = useT();
   const split = splitPanelSettings(settings);
   const model = split.model;
-  const hasSettings = model.length > 0 || !!conversationSettings || !!account || !!accountList;
+  const hasSettings = model.length > 0 || !!conversationSettings;
   const agents = hideAgentSettings ? [] : split.agents;
   const [uncontrolledTab, setUncontrolledTab] = useState<PanelTab>("settings");
   const tab = activeTab ?? uncontrolledTab;
@@ -237,7 +231,7 @@ export function ModelSettingsColumn({
       (setting) => settingControlKind(setting) === "effort" || setting.id === "thinking",
     );
   // The reason hint wraps every row, so a row that unlocks keeps its mounted state.
-  const renderSetting = (setting: ModelSetting) => {
+  const renderSetting = (setting: ModelSetting, index: number) => {
     const lockedSetting = locked(setting);
     const disabled = lockedSetting || (editingSubagents && isSubagentSetting(setting));
     const reason = lockedSetting ? lockReason?.(setting) : undefined;
@@ -248,6 +242,7 @@ export function ModelSettingsColumn({
           values={values}
           defaultWindow={defaultAutoCompactWindow(current, values)}
           disabled={disabled}
+          divided={shownTab === "agents" && index > 0}
           limitReason={limitReason}
           onChoose={(value) => onChoose(setting, value)}
           onPick={() => {
@@ -323,20 +318,18 @@ export function ModelSettingsColumn({
         />
       ) : (
         <div
-          className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-none px-2 pt-2 pb-2.5"
+          className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-none px-2 py-1.5"
           onMouseOver={explain}
           onMouseLeave={() => setExplained(focusedSetting.current)}
         >
           {shownTab === "settings" ? (
-            // The rail names the provider, so one line holds the model and its account.
+            // The rail names the provider, so this line holds only the model.
             <div className="flex min-h-8 items-center gap-2 ps-1.5" data-model-summary>
               <Text as="span" weight="semibold" truncate className="min-w-0 flex-1">
                 {current.name}
               </Text>
-              {account ? <div className="flex max-w-[60%] min-w-0">{account}</div> : null}
             </div>
           ) : null}
-          {shownTab === "settings" ? accountList : null}
           {fixedReasoning ? (
             <div className="flex min-h-8 items-center justify-between gap-2 px-1.5 py-1">
               <Text as="span" size="caption" weight="medium" tone="inherit">
@@ -370,6 +363,7 @@ function SettingRow({
   values,
   defaultWindow,
   disabled,
+  divided = false,
   limitReason,
   onChoose,
   onPick,
@@ -379,6 +373,8 @@ function SettingRow({
   /** Where the auto-compact slider sits while the window is left at Default. */
   defaultWindow?: number;
   disabled: boolean;
+  /** A hairline above the setting; sections share the panel's ground instead of painting cards. */
+  divided?: boolean;
   limitReason?: AccountLimitReason;
   onChoose: (value: string) => void;
   /** Opens the column-wide picker for a long choice. */
@@ -387,6 +383,7 @@ function SettingRow({
   const t = useT();
   const { formatNumber } = useFormat();
   const [open, setOpen] = useState(false);
+  const [allPicked, setAllPicked] = useState(false);
   const setting = runSetting(catalogSetting);
   const labels = setting.options.map((option) => catalogText(t, option.label));
   const kind = settingControlKind(setting, labels);
@@ -408,13 +405,15 @@ function SettingRow({
       {label}
     </Text>
   );
+  const section = (className: string) =>
+    surfaceAttributes(divided ? { frame: "pane", edge: "top" } : {}, className);
   const heading = (trailing: ReactNode) => (
-    <div className="flex items-center justify-between gap-2 px-1.5 pt-2 pb-1.5">
+    <div className="flex min-h-8 items-center justify-between gap-2 px-1.5 py-1">
       <Text
         as="span"
         size="caption"
         weight="medium"
-        tone="secondary"
+        tone="inherit"
         className="min-w-0"
         data-setting-label
       >
@@ -502,12 +501,7 @@ function SettingRow({
 
   if (kind === "effort") {
     return (
-      <div
-        data-setting-id={setting.id}
-        {...(isCeiling
-          ? surfaceAttributes({ variant: "inset", frame: "pane" }, "px-2 pb-1.5")
-          : { className: "pb-1" })}
-      >
+      <div data-setting-id={setting.id} {...section(divided ? "pt-1.5 pb-1" : "pb-1")}>
         {heading(null)}
         <div className="px-1.5">
           <EffortLevels
@@ -587,8 +581,7 @@ function SettingRow({
       const addButton = (
         <Button
           size="sm"
-          variant={advisor ? "ghost" : "outline"}
-          shape="pill"
+          variant="ghost"
           type="button"
           disabled={disabled}
           aria-label={advisor ? `${addLabel}, ${label}` : undefined}
@@ -604,16 +597,19 @@ function SettingRow({
         </Button>
       );
       // A model list's Add sits in its heading, so a long list never scrolls it out of sight.
-      const headingAdd = !advisor && (!subagents || subagentMode(value) === "custom");
+      const headingAdd = advisor
+        ? picked.length === 0
+        : !subagents || subagentMode(value) === "custom";
+      // The column is the only scroller: a long list folds instead of trapping the wheel.
+      const folds = picked.length > PICKED_ROWS_MAX + 1;
+      const rows = folds && !allPicked ? picked.slice(0, PICKED_ROWS_MAX) : picked;
       // Picked models share rows so identities and removal actions remain comparable.
-      // The column owns scrolling so model lists and effort keep their reading order.
       return (
         <div
           data-setting-id={setting.id}
-          {...surfaceAttributes(
-            { variant: "inset", frame: "pane" },
-            "flex min-h-0 shrink-0 flex-col px-1.5 pb-2",
-          )}
+          role="group"
+          aria-label={label}
+          {...section(`flex shrink-0 flex-col ${divided ? "pt-1.5" : ""}`)}
         >
           {heading(
             status || headingAdd ? (
@@ -638,16 +634,8 @@ function SettingRow({
               />
             </div>
           ) : null}
-          <div
-            className={
-              subagents
-                ? "flex max-h-36 flex-col gap-1 overflow-y-auto overscroll-none px-1.5"
-                : "flex flex-col gap-1 px-1.5"
-            }
-            role="group"
-            aria-label={label}
-          >
-            {picked.map((option) => {
+          <div className="flex flex-col px-1.5">
+            {rows.map((option) => {
               const limit = optionLimit(option);
               return (
                 <Text
@@ -655,13 +643,11 @@ function SettingRow({
                   key={option.value}
                   size="caption"
                   tone="neutral"
+                  data-picked-model
                   data-delegation-limited={limit ? "true" : undefined}
-                  {...surfaceAttributes(
-                    { frame: "pane", edge: "bottom" },
-                    "flex min-w-0 items-center gap-2 py-1 ps-1 pe-0.5",
-                  )}
+                  className="flex min-h-8 min-w-0 items-center gap-2"
                 >
-                  <span className={limit ? "opacity-55" : undefined}>
+                  <span className={`inline-flex shrink-0 ${limit ? "opacity-55" : ""}`}>
                     <DelegationOptionIcon setting={setting} value={option.value} />
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
@@ -741,7 +727,22 @@ function SettingRow({
                 </Text>
               );
             })}
-            {advisor && picked.length === 0 ? addButton : null}
+            {folds ? (
+              // oxlint-disable-next-line bycoda/transcript-row-trigger -- folds a list in the model panel, not a transcript row
+              <Button
+                size="sm"
+                variant="ghost"
+                type="button"
+                className="-ms-2 self-start"
+                expanded={allPicked}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => setAllPicked((shown) => !shown)}
+              >
+                {allPicked
+                  ? t("Show less")
+                  : t("Show all ({p0})", { p0: formatNumber(picked.length) })}
+              </Button>
+            ) : null}
           </div>
           {hiddenHelp}
         </div>
@@ -845,6 +846,8 @@ function SettingRow({
 
 /** Choices few enough to list inline instead of opening the column-wide picker. */
 const SHORT_LIST_MAX = 3;
+/** Picked models shown before a longer list folds. */
+const PICKED_ROWS_MAX = 5;
 
 /** Content-sized columns: a long label takes the room it needs and the row still fills the column. */
 const GRID_COLUMNS = {

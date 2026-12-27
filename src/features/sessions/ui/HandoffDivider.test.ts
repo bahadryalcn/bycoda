@@ -63,6 +63,28 @@ it.each(["failed", "cancelled"] as const)(
   },
 );
 
+it("names the model that continued after a provider switch", () => {
+  const render = (model?: Block["turnModel"]) => {
+    const block: Block = {
+      id: "switch",
+      role: "handoff",
+      text: "",
+      handoff: { from: "codex", to: "claude", status: "ready" },
+    };
+    const node = document.createElement("div");
+    node.innerHTML = renderToStaticMarkup(createElement(HandoffDivider, { block, model }));
+    return node.querySelector('[role="separator"]')!;
+  };
+  const named = render({ harness: "claude", id: "claude:opus-5-6", name: "Opus 5.6" });
+  expect(named.textContent).toBe("Opus 5.6");
+  expect(named.getAttribute("aria-label")).toBe("Continued with Claude Code, Opus 5.6");
+  // Older Hosts recorded the bare id.
+  expect(render({ harness: "claude", id: "claude:fable-5-2", name: "fable-5-2" }).textContent).toBe(
+    "Fable 5.2",
+  );
+  expect(render().textContent).toBe("Claude Code");
+});
+
 afterAll(async () => {
   if (process.env.BYCODA_CAPTURE_PROVIDER_SWITCH !== "1") return;
   const { readFile, writeFile } = await import("node:fs/promises");

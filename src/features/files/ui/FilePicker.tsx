@@ -91,14 +91,14 @@ function destinationActions(): Action[] {
     {
       id: "open-tasks",
       get label() {
-        return t("Open Work");
+        return t("Open {p0}", { p0: t("Workflows") });
       },
       hint: hint("App: Open Tasks", `${MOD}${SHIFT}Y`),
     },
     {
       id: "open-automations",
       get label() {
-        return t("Open Repeats");
+        return t("Open {p0}", { p0: t("Automations") });
       },
       hint: hint("App: Open Automations", `${MOD}${SHIFT}U`),
     },

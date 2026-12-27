@@ -1,5 +1,6 @@
 import {
   MODELS,
+  knownCompactSetting,
   type AgentModel,
   type ModelSetting,
   type ModelSettingChoice,
@@ -80,6 +81,8 @@ const toggle = (id: string, label: string): ModelSetting => ({
 /** Conservative definitions for settings the provider adapters understand,
  * used only when the host cannot describe the session's model. */
 function knownSetting(provider: RemoteProvider, id: string): ModelSetting | undefined {
+  const compact = knownCompactSetting(id);
+  if (compact) return compact;
   if (provider === "codex") {
     if (id === "reasoningEffort") return effort(id, ["low", "medium", "high", "xhigh"]);
     if (id === "serviceTier")

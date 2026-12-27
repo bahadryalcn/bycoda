@@ -690,7 +690,9 @@ function ConnectedRemoteSession({
   const connectionRefusal =
     !machineReadable || blocksSending(connection.status)
       ? !machineReadable && machineAvailability.reason === "turned-off"
-        ? t("The machine is turned off on this computer. Turn it on in Connections.")
+        ? t(
+            "The machine is turned off on this computer. Turn it on in Settings → Devices & sharing.",
+          )
         : needsSignIn(connection.status)
           ? t("{p0} needs you to sign in first.", { p0: hostLabel })
           : t("Can’t reach {p0}. Reconnect before sending.", { p0: hostLabel })
@@ -3849,7 +3851,9 @@ function ConnectedRemoteSession({
     }
     if (!descriptor.capabilities.includes(SESSION_SHELL)) {
       setError(
-        t("Update bycoda Host in Machines settings to use this on projects on another machine."),
+        t(
+          "Update bycoda Host in Settings → Devices & sharing to use this on projects on another machine.",
+        ),
       );
       return false;
     }

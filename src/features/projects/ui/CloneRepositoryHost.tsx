@@ -60,13 +60,19 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
   const unavailableText = (reason: MachineUnavailableReason, name: string) => {
     switch (reason) {
       case "not-added":
-        return t("This computer is no longer available in Connections.");
+        return t("This computer is no longer available in Settings → Devices & sharing.");
       case "pairing-refused":
-        return t("The machine no longer accepts this computer. Pair them again in Connections.");
+        return t(
+          "The machine no longer accepts this computer. Pair them again in Settings → Devices & sharing.",
+        );
       case "needs-sign-in":
-        return t("The machine needs you to sign in again. Open Connections to reconnect.");
+        return t(
+          "The machine needs you to sign in again. Open Settings → Devices & sharing to reconnect.",
+        );
       case "turned-off":
-        return t("The machine is turned off on this computer. Turn it on in Connections.");
+        return t(
+          "The machine is turned off on this computer. Turn it on in Settings → Devices & sharing.",
+        );
       case "offline":
         return t("{p0} is offline.", { p0: name });
     }
@@ -110,7 +116,7 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
       ? selectedEntry.reason
         ? unavailableText(selectedEntry.reason as MachineUnavailableReason, selectedEntry.label)
         : undefined
-      : t("This computer is no longer available in Connections.")
+      : t("This computer is no longer available in Settings → Devices & sharing.")
     : undefined;
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- loads the chosen computer's default home folder whenever the target computer changes.

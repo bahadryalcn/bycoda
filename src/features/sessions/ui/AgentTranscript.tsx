@@ -821,6 +821,11 @@ function AgentTranscriptComponent({
                   isLastTurn={isLastTurn}
                   runId={!settled && index > runStart ? runId : undefined}
                   turnHarness={turnHarnesses?.[turnIndex]}
+                  handoffModel={
+                    turn[0].handoff
+                      ? turns[index + 1]?.find((block) => block.turnModel)?.turnModel
+                      : undefined
+                  }
                   clockStart={
                     showsStatus
                       ? scanCache.clockStart(blocks, turnUserBlock(turn, managed))
@@ -1033,6 +1038,8 @@ type TurnProps = {
   /** One-based position in the whole transcript, not in the visible window. */
   /** The provider that produced the turn, resolved for the whole transcript. */
   turnHarness?: HarnessId;
+  /** For a provider switch, the model of the message that followed it. */
+  handoffModel?: Block["turnModel"];
   clockStart?: number;
   currentModelName?: string;
   waitingForApproval: boolean;
@@ -1116,6 +1123,7 @@ const Turn = memo(function Turn({
   isLastTurn,
   runId,
   turnHarness,
+  handoffModel,
   clockStart,
   currentModelName,
   waitingForApproval,
@@ -1315,6 +1323,7 @@ const Turn = memo(function Turn({
         ) : null}
         <TranscriptBlock
           block={item.block}
+          handoffModel={item.block.handoff ? handoffModel : undefined}
           revealSearchText={revealSearchText && isCurrentItem(item)}
           revealOnMount={allowMountReveal && !seenOutput.has(item.block.id)}
           layout={transcriptLayout}
@@ -1866,14 +1875,10 @@ function TurnDuration({
   const format = useFormat();
   const label =
     elapsedMs != null ? formatWorkingDuration(t, format, elapsedMs, modelName, true) : undefined;
-  // The receipt reads "model, how long, when"; the model lives here, not on the work line.
-  const receiptItems = [
-    modelName,
+  const duration =
     durationHidden || elapsedMs == null
       ? undefined
-      : formatWorkingDuration(t, format, elapsedMs, undefined, true),
-  ];
-  const hasReceiptItems = receiptItems.some(Boolean);
+      : formatWorkingDuration(t, format, elapsedMs, undefined, true);
   const hasOutput = hasTurnCopyText(turn);
   const getText = useCallback(() => turnCopyText(turn), [turn]);
   const branch = useContext(TranscriptBranchContext);
@@ -1974,7 +1979,7 @@ function TurnDuration({
   ) : turn.some(isTurnInterruptionNotice) ? null : (
     <Check className="icon-sm" strokeWidth={1.5} />
   );
-  const hasReceipt = !!outcome || hasReceiptItems || completedAt != null;
+  const hasReceipt = !!outcome || !!duration || completedAt != null;
   return (
     <div
       ref={rowRef}
@@ -1985,7 +1990,7 @@ function TurnDuration({
       {hasReceipt ? (
         <span className="flex min-w-0 items-center gap-1.5">
           {outcome}
-          <MetaLine items={receiptItems} />
+          <MetaLine items={[duration]} />
           {completedAt != null ? (
             <Timestamp value={completedAt} className="shrink-0 whitespace-nowrap tabular-nums" />
           ) : null}
@@ -2244,6 +2249,7 @@ function MessageEditMenu({
 
 const TranscriptBlock = memo(function TranscriptBlock({
   block,
+  handoffModel,
   revealSearchText,
   revealOnMount,
   layout,
@@ -2270,6 +2276,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
   editing = false,
 }: {
   block: Block;
+  handoffModel?: Block["turnModel"];
   revealSearchText?: boolean;
   layout: TranscriptLayout;
   revealOnMount?: boolean;
@@ -2448,7 +2455,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
   }
 
   if (block.role === "handoff") {
-    return <HandoffDivider block={block} embedded={embedded} />;
+    return <HandoffDivider block={block} model={handoffModel} embedded={embedded} />;
   }
 
   if (block.role === "system") {

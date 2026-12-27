@@ -46,7 +46,7 @@ const LOCAL_TIMEOUT = /TimeoutError: .*timed out after \d+ ?ms/i;
 /** `account_routes.rs` refused the request because the machine is switched off on this computer. */
 const MACHINE_DISABLED = /^(?:Error: )?(?:RPC_WS_DISABLED:\s*)?Machine connection is disabled\.?$/;
 const OUTDATED =
-  /Unsupported (host method|remote operation|workspace command)|Update bycoda Host in (?:Connections|Machines) settings/i;
+  /Unsupported (host method|remote operation|workspace command)|Update bycoda Host in (?:Settings → Devices & sharing|(?:Connections|Machines) settings)/i;
 const UNSUPPORTED = /isn.t available for projects on another machine/i;
 /**
  * HTTP failures from `remote.rs`: the deadline passed or the answer was not a host's. A read
@@ -239,31 +239,37 @@ function localizeRemoteMessage(message: string): string {
     [WORKSPACE_NOT_REGISTERED_MESSAGE]: t(
       "This folder is no longer a registered workspace on this machine. Reopen its project or worktree, then start again.",
     ),
-    "Update bycoda Host in Machines settings to use this on projects on another machine.": t(
-      "Update bycoda Host in Machines settings to use this on projects on another machine.",
-    ),
-    "Update bycoda Host in Machines settings to use this project’s files.": t(
-      "Update bycoda Host in Machines settings to use this project’s files.",
-    ),
-    "Update bycoda Host in Machines settings to browse folders outside projects.": t(
-      "Update bycoda Host in Machines settings to browse folders outside projects.",
-    ),
-    "The other machine’s bycoda Host needs updating to copy skills. Update it in Machines settings.":
+    "Update bycoda Host in Settings → Devices & sharing to use this on projects on another machine.":
       t(
-        "The other machine’s bycoda Host needs updating to copy skills. Update it in Machines settings.",
+        "Update bycoda Host in Settings → Devices & sharing to use this on projects on another machine.",
       ),
-    "The other machine’s bycoda Host needs updating to delete skills. Update it in Machines settings.":
+    "Update bycoda Host in Settings → Devices & sharing to use this project’s files.": t(
+      "Update bycoda Host in Settings → Devices & sharing to use this project’s files.",
+    ),
+    "Update bycoda Host in Settings → Devices & sharing to browse folders outside projects.": t(
+      "Update bycoda Host in Settings → Devices & sharing to browse folders outside projects.",
+    ),
+    "The other machine’s bycoda Host needs updating to copy skills. Update it in Settings → Devices & sharing.":
       t(
-        "The other machine’s bycoda Host needs updating to delete skills. Update it in Machines settings.",
+        "The other machine’s bycoda Host needs updating to copy skills. Update it in Settings → Devices & sharing.",
       ),
-    "Update bycoda Host in Machines settings before controlling this desktop turn.": t(
-      "Update bycoda Host in Machines settings before controlling this desktop turn.",
+    "The other machine’s bycoda Host needs updating to delete skills. Update it in Settings → Devices & sharing.":
+      t(
+        "The other machine’s bycoda Host needs updating to delete skills. Update it in Settings → Devices & sharing.",
+      ),
+    "Update bycoda Host in Settings → Devices & sharing before controlling this desktop turn.": t(
+      "Update bycoda Host in Settings → Devices & sharing before controlling this desktop turn.",
     ),
     "This isn’t available for projects on another machine yet.": t(
       "This isn’t available for projects on another machine yet.",
     ),
   };
-  return known[text] ?? (text || message);
+  // Older Hosts can still name the previous settings page in an update request.
+  const current = text.replace(
+    /in (?:Machines|Connections) settings/g,
+    "in Settings → Devices & sharing",
+  );
+  return known[current] ?? (text || message);
 }
 
 /** This computer refused the request before sending it (it did not match its contract), so the
@@ -333,7 +339,7 @@ export function presentRemoteError(
   options: { explicit?: boolean; graceExpired?: boolean } = {},
 ): string | undefined {
   if (classifyRemoteError(error).kind === "disabled")
-    return t("This machine is turned off. Turn it on in Machines settings.");
+    return t("This machine is turned off. Turn it on in Settings → Devices & sharing.");
   if (nativeConnectionFailureCode(error) === "RPC_WS_RESULT")
     return t(
       "This machine’s Host sent a reply this app can’t read, so this request failed. The connection is fine. Update the Host on that machine.",
@@ -449,6 +455,8 @@ export function isPresentedConnectionOutage(error: unknown): boolean {
     text ===
       t("SSH could not sign in to this machine. Sign in or check the SSH key, then reconnect.") ||
     text ===
-      t("SSH does not trust this machine’s host key. Review it in Connections, then reconnect.")
+      t(
+        "SSH does not trust this machine’s host key. Review it in Settings → Devices & sharing, then reconnect.",
+      )
   );
 }

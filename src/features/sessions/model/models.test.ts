@@ -715,7 +715,7 @@ describe("live catalog overlays", () => {
       model,
     ]);
 
-    expect(resolveModel("opencode", model.nativeId)).toEqual(model);
+    expect(resolveModel("opencode", model.nativeId)).toMatchObject(model);
     expect(resolveModel("codex", "openrouter:vendor/custom-model").nativeId).toBe(
       "openrouter:vendor/custom-model",
     );

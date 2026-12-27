@@ -197,7 +197,8 @@ describe("reduceConnection", () => {
       "Host rejected request [RPC_AUTHORIZATION] (workspace.run). This machine no longer accepts this computer's pairing; pair it again.";
     expect(connectionOutcome(text)).toEqual({
       status: "identity-mismatch",
-      error: "This machine no longer accepts this computer’s pairing. Add it again in Connections.",
+      error:
+        "This machine no longer accepts this computer’s pairing. Add it again in Settings → Devices & sharing.",
       specific: true,
     });
     const state = reduceConnection({ status: "connected", lastSeen: 10 }, fail(text, 20));

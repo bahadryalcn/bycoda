@@ -135,3 +135,9 @@ it("marks local sync Host sources as local", () => {
   expect(source.id).toBe("remote:env-local");
   expect(source.local).toBe(true);
 });
+
+it("names a saved model readably while the Host catalog does not list it", () => {
+  const source = build(undefined);
+  expect(source.resolve("claude", "claude:fable-5-2").name).toBe("Fable 5.2");
+  expect(source.resolve("claude", "claude:opus").name).toBe("Opus");
+});

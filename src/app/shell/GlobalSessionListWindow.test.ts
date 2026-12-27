@@ -16,6 +16,8 @@ import {
   type GlobalSessionPaging,
 } from "./GlobalSessionListWindow";
 
+const NOW = new Date(2026, 11, 27, 12).getTime();
+
 const makeSessions = (): SessionSummary[] =>
   Array.from({ length: 1000 }, (_, index) => ({
     id: `session-${index % 500}`,
@@ -30,7 +32,7 @@ const makeSessions = (): SessionSummary[] =>
 
 function Window({
   sessions,
-  view = { groupBy: "none", sort: "newest" },
+  view = { groupBy: [], sort: "newest" },
   catalog,
   paging,
   stateOf,
@@ -60,6 +62,7 @@ function Window({
         stateOf ?? (() => "idle"),
         undefined,
         catalog,
+        { now: NOW },
       ),
       scrollRef: scrollRef as RefObject<HTMLDivElement | null>,
       view,
@@ -157,7 +160,7 @@ it("renders no per-project spinners, expands Settled via Show more/Show less, an
   const onNewProjectSession = vi.fn();
   const sections = buildGlobalSessionSections(
     [...sessions.slice(0, 3), ...settledRows],
-    { groupBy: "project", sort: "newest" },
+    { groupBy: ["project"], sort: "newest" },
     () => "idle",
     (session) => session.id.startsWith("settled-"),
     {
@@ -177,7 +180,7 @@ it("renders no per-project spinners, expands Settled via Show more/Show less, an
         sections,
         scrollRef: scrollRef as RefObject<HTMLDivElement | null>,
         isActive: () => false,
-        view: { groupBy: "project", sort: "newest" },
+        view: { groupBy: ["project"], sort: "newest" },
         isCollapsed: () => false,
         expandCollapsed: false,
         onToggleCollapsed: () => {},
@@ -233,7 +236,7 @@ it("renders no per-project spinners, expands Settled via Show more/Show less, an
 });
 
 it("marks a folded project header with its rows' failed, interrupted and draft states", async () => {
-  const view = { groupBy: "project", sort: "newest" } as const;
+  const view = { groupBy: ["project"], sort: "newest" } as const;
   const all = makeSessions();
   const one = all.slice(0, 3);
   const two = all.slice(500, 502);
@@ -269,7 +272,7 @@ it("keeps the newest session of a collapsed failed section in view and folds Idl
     root.render(
       createElement(Window, {
         sessions: makeSessions().slice(0, 4),
-        view: { groupBy: "state", sort: "newest" },
+        view: { groupBy: ["state"], sort: "newest" },
         collapsed: true,
         stateOf: (session) => (session.id === "session-0" ? "idle" : "failed"),
         onToggleCollapsed,
@@ -286,11 +289,47 @@ it("keeps the newest session of a collapsed failed section in view and folds Idl
   expect(
     [...container.querySelectorAll("[data-session-id]")].map((row) => row.textContent),
   ).toEqual(["Conversation 1"]);
-  const more = container.querySelector<HTMLButtonElement>("[data-global-peek-tail] button")!;
-  expect(more.textContent).toBe("2 more");
-  await act(async () => more.click());
+  await act(async () => header("failed").click());
   expect(onToggleCollapsed).toHaveBeenCalledWith("state:failed");
-  expect(document.activeElement).toBe(header("failed"));
+});
+
+it("lists status rows in order without headers when they are hidden", async () => {
+  const states: Record<string, SessionRowStatusKind> = {
+    "session-1": "working",
+    "session-2": "failed",
+  };
+  await act(async () =>
+    root.render(
+      createElement(Window, {
+        sessions: makeSessions()
+          .slice(0, 4)
+          .map((session) => ({ ...session, pinned: session.id === "session-3" })),
+        view: { groupBy: ["state"], sort: "newest", hideStateHeaders: true },
+        collapsed: true,
+        stateOf: (session) => states[session.id] ?? "idle",
+      }),
+    ),
+  );
+  expect(
+    [...container.querySelectorAll("[data-session-list] > li")].map((row) => row.textContent),
+  ).toEqual(["Conversation 3", "Conversation 2", "Conversation 1", "Conversation 0"]);
+});
+
+it("lists days without headers after current work when grouped by date", async () => {
+  await act(async () =>
+    root.render(
+      createElement(Window, {
+        sessions: makeSessions()
+          .slice(0, 3)
+          .map((session) => ({ ...session, updatedAt: NOW })),
+        view: { groupBy: ["date"], sort: "newest" },
+        stateOf: (session) => (session.id === "session-2" ? "working" : "idle"),
+      }),
+    ),
+  );
+  expect(
+    [...container.querySelectorAll("[data-session-list] > li")].map((row) => row.textContent),
+  ).toEqual(["Conversation 2", "Conversation 0", "Conversation 1"]);
 });
 
 it("windows a medium-sized list while keeping its focused row mounted after scrolling", async () => {
@@ -563,7 +602,7 @@ it("toggles Show more and Show less for a project group in All sessions", async 
     root.render(
       createElement(Window, {
         sessions: projectSessions,
-        view: { groupBy: "project", sort: "newest" },
+        view: { groupBy: ["project"], sort: "newest" },
       }),
     ),
   );

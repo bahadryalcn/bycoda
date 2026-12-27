@@ -53,5 +53,7 @@ export async function voiceReplyModel(
   }
   if (resolution.ok) return resolution.target;
   if (resolution.reason === "notConfigured") return fallback;
-  throw new Error("No eligible model is available for voice replies. Check Settings → Models.");
+  throw new Error(
+    "No eligible model is available for voice replies. Check Settings → Accounts and defaults → Automatic models.",
+  );
 }

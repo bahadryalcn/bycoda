@@ -712,7 +712,7 @@ describe("sorting a long project list", () => {
 describe("All sessions remote settled marks", () => {
   it("uses cached settled marks when remote rail rows are not fresh yet", async () => {
     globalSessionListPrefs.save({
-      view: { groupBy: "none", sort: "newest" },
+      view: { groupBy: [], sort: "newest" },
       collapsed: [],
       scopedProjects: [],
     });
@@ -744,7 +744,7 @@ describe("All sessions remote settled marks", () => {
 
   it("holds back remote rows with unknown settled marks in All sessions until the remote Host answers", async () => {
     globalSessionListPrefs.save({
-      view: { groupBy: "none", sort: "newest" },
+      view: { groupBy: [], sort: "newest" },
       collapsed: [],
       scopedProjects: [],
     });

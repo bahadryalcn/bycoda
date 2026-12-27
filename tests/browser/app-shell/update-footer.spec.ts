@@ -98,7 +98,7 @@ test("the footer follows the computers of an update and offers another try", asy
           await expect(rows.nth(2)).toContainText(state === "failed" ? "Failed" : "Needs sign-in");
           await expect(
             dialog.getByRole("button", {
-              name: state === "failed" ? "Try again" : "Open Connections",
+              name: state === "failed" ? "Try again" : "Open Devices & sharing",
             }),
           ).toBeVisible();
         }

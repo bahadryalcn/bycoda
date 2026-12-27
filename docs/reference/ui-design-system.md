@@ -843,7 +843,7 @@ translucent tone fills (`--ui-tone-*-subtle`: tone at 8% light / 16% dark, neutr
 from ink), never a state role, so they stay visible on hover and selected hosts.
 
 **Borders:** one hairline role per job: `--ui-pane-border` (panes, popups, dividers) and
-`--ui-card-border` (cards, groups). Field resting border is faint (T3, ~1.5:1); fields
+`--ui-card-border` (cards, groups). Field resting border is faint (~1.5:1); fields
 keep a muted field ground so they remain findable without a focus frame.
 
 **Focus:** `html[data-input-modality]` is `pointer` or `keyboard` (set on pointerdown /

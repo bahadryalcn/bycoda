@@ -263,7 +263,7 @@ export function useSocialWorkspace(cwd: string): SocialWorkspace {
     discoveryError ||
     (!discovering && !machineId
       ? remoteCwd
-        ? t("This computer is no longer available in Connections.")
+        ? t("This computer is no longer available in Settings → Devices & sharing.")
         : t("Connect a bycoda Host for Social Media.")
       : "");
   return {

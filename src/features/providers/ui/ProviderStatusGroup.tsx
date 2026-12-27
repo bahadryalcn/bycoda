@@ -81,9 +81,12 @@ function updateNotice(
   if (state.catalogRefresh === "failed") {
     return {
       state: "warning",
-      text: t("CLI updated to {p0}. Model refresh failed. Retry it in Providers.", {
-        p0: state.version,
-      }),
+      text: t(
+        "CLI updated to {p0}. Model refresh failed. Retry it in Settings → Accounts and defaults → Providers.",
+        {
+          p0: state.version,
+        },
+      ),
     };
   }
   return null;

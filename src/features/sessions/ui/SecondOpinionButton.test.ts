@@ -107,7 +107,7 @@ describe("secondary model target picker", () => {
     expect(onPick).toHaveBeenCalledWith({
       harness: "grok",
       model: "grok:review",
-      modelSettings: { effort: "xhigh" },
+      modelSettings: { effort: "xhigh", autoCompactWindow: "default" },
     });
   });
 
@@ -137,7 +137,7 @@ describe("secondary model target picker", () => {
     expect(onPick).toHaveBeenCalledWith({
       harness: "grok",
       model: "grok:quick",
-      modelSettings: {},
+      modelSettings: { autoCompactWindow: "default" },
     });
   });
 
