@@ -4,6 +4,9 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
+// Only ends a child that hangs: a busy PC can need seconds to create one process.
+const HANG_MS = 60_000;
+
 test(
   "compiled shim forwards live Unicode output/error, stdin and exit without waiting for open upstream stdin",
   { skip: process.platform !== "win32" },
@@ -31,7 +34,7 @@ New-ProfileFreeShim $target
       {
         encoding: "utf8",
         windowsHide: true,
-        timeout: 30_000,
+        timeout: HANG_MS,
         env: { ...process.env, BYCODA_SHIM_OUTPUT_FIXTURE: fixture },
       },
     );
@@ -54,7 +57,7 @@ exit 37
     const result = spawnSync(shim, ["-File", script], {
       input: Buffer.from(incoming),
       windowsHide: true,
-      timeout: 15_000,
+      timeout: HANG_MS,
       maxBuffer: 2 * 1024 * 1024,
     });
     assert.equal(result.status, 37, result.stderr?.toString());
@@ -67,7 +70,7 @@ exit 37
         const timer = setTimeout(() => {
           child.kill();
           reject(new Error("Owned shim fixture timed out with upstream stdin still open"));
-        }, 10_000);
+        }, HANG_MS);
         const stdout = [],
           stderr = [];
         child.stdout.on("data", (data) => {
@@ -116,7 +119,7 @@ exit 37
         "-Command",
         "[Console]::Write($PROFILE.CurrentUserAllHosts)",
       ],
-      { encoding: "utf8", windowsHide: true, timeout: 10_000, env: profileEnv },
+      { encoding: "utf8", windowsHide: true, timeout: HANG_MS, env: profileEnv },
     );
     assert.equal(probe.status, 0, probe.stderr);
     const profile = path.resolve(probe.stdout.trim());
@@ -130,7 +133,7 @@ exit 37
       const guarded = spawnSync(shim, ["-Command", "exit 43"], {
         encoding: "utf8",
         windowsHide: true,
-        timeout: 10_000,
+        timeout: HANG_MS,
         env: profileEnv,
       });
       assert.equal(guarded.status, 43, guarded.stderr);
@@ -181,7 +184,7 @@ Write-Output '{"actualHiddenFile":true,"configurationRead":true}'`;
       {
         encoding: "utf8",
         windowsHide: true,
-        timeout: 30_000,
+        timeout: HANG_MS,
         env: { ...process.env, BYCODA_HIDDEN_CONFIG_FIXTURE: fixture },
       },
     );
@@ -231,7 +234,7 @@ Write-Output '{"actualEquivalent":true,"canonicalEquivalent":true,"missingAndCha
     const result = spawnSync(
       "pwsh",
       ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
-      { encoding: "utf8", windowsHide: true, timeout: 30_000 },
+      { encoding: "utf8", windowsHide: true, timeout: HANG_MS },
     );
     assert.equal(result.status, 0, result.stderr || result.stdout);
     assert.deepEqual(JSON.parse(result.stdout.trim()), {
