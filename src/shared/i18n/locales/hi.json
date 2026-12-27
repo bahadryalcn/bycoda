@@ -9463,6 +9463,7 @@
   "Set up host browser": "bycoda ब्राउज़र सेट करें",
   "Point at an element and click to select. Page actions are blocked. Use arrow keys and Enter on the preview; Escape cancels.": "चुनने के लिए किसी तत्व पर पॉइंट करके क्लिक करें। पृष्ठ कार्रवाइयाँ अवरुद्ध हैं। पूर्वावलोकन पर तीर कुंजियाँ और Enter दबाएं; Escape रद्द करता है।",
   "Local previews only open addresses on this computer.": "स्थानीय पूर्वावलोकन केवल इस कंप्यूटर के पते खोलते हैं।",
+  "This page did not load. Check that its server is running, then reload.": "यह पेज लोड नहीं हुआ। जाँचें कि इसका सर्वर चल रहा है, फिर दोबारा लोड करें।",
   "Browser unavailable": "ब्राउज़र उपलब्ध नहीं",
   "Select an element in the host browser preview": "bycoda ब्राउज़र पूर्वावलोकन में एक तत्व का चयन करें",
   "Remove a selection before capturing another element.": "दूसरा तत्व कैप्चर करने से पहले एक चयन हटाएं।",

@@ -1,3 +1,6 @@
+#[cfg(target_os = "macos")]
+mod navigation;
+
 use serde::Deserialize;
 use std::{cell::RefCell, collections::HashMap};
 use tauri::{Emitter, Manager, Window};
@@ -11,7 +14,13 @@ use wry::{
 // Keep untrusted documents outside Tauri's Webview manager. That manager adds
 // the application IPC and local-file asset protocols to every managed Webview.
 thread_local! {
-    static VIEWS: RefCell<HashMap<(String, Uuid), WebView>> = RefCell::default();
+    static VIEWS: RefCell<HashMap<(String, Uuid), Preview>> = RefCell::default();
+}
+
+struct Preview {
+    view: WebView,
+    #[cfg(target_os = "macos")]
+    _navigation: objc2::rc::Retained<navigation::PreviewNavigation>,
 }
 
 fn allowed(url: &Url) -> bool {
@@ -53,7 +62,7 @@ async fn with_view<T: Send + 'static>(
     let key = (window.label().to_owned(), id);
     on_main(window, move || {
         VIEWS.with_borrow(|views| {
-            let view = views.get(&key).ok_or("Local preview is closed")?;
+            let view = &views.get(&key).ok_or("Local preview is closed")?.view;
             work(view).map_err(|_| "Local preview is unavailable".into())
         })
     })
@@ -78,6 +87,15 @@ pub(crate) async fn local_browser_preview_open(
         }
         let owner = key.0.clone();
         let app = parent.app_handle().clone();
+        let popup = parent.clone();
+        let admit = move |address: String| {
+            if parse_address(&address).is_err() {
+                let _ = app.emit_to(&owner, "local-browser-preview-blocked", id);
+                return false;
+            }
+            let _ = app.emit_to(&owner, "local-browser-preview-url", (id, address));
+            true
+        };
         let view = WebViewBuilder::new()
             .with_url(url.as_str())
             .with_incognito(true)
@@ -87,22 +105,79 @@ pub(crate) async fn local_browser_preview_open(
                 // WebView2 goes back on an unhandled mouseup, so one press would move twice.
                 "for (const type of ['mouseup', 'auxclick']) addEventListener(type, event => { if (event.button !== 3 && event.button !== 4) return; event.preventDefault(); if (type === 'auxclick') history.go(event.button === 3 ? -1 : 1); }, true);",
             )
-            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
-            .with_download_started_handler(|_, _| false)
-            .with_navigation_handler(move |address| {
-                if parse_address(&address).is_err() {
-                    let _ = app.emit_to(&owner, "local-browser-preview-blocked", id);
-                    return false;
+            // The panel has one page: a link to a new window opens in place.
+            .with_new_window_req_handler(move |address, _| {
+                let window = popup.clone();
+                if let Ok(url) = parse_address(&address) {
+                    tauri::async_runtime::spawn(async move {
+                        let _ = with_view(&window, id, move |view| view.load_url(url.as_str())).await;
+                    });
+                } else {
+                    let _ = window.emit_to(window.label(), "local-browser-preview-blocked", id);
                 }
-                let _ = app.emit_to(&owner, "local-browser-preview-url", (id, address));
-                true
+                NewWindowResponse::Deny
             })
+            .with_download_started_handler(|_, _| false);
+        #[cfg(not(target_os = "macos"))]
+        let view = view.with_navigation_handler(admit);
+        let view = view
             .build_as_child(&parent)
             .map_err(|_| "Local preview could not start")?;
-        VIEWS.with_borrow_mut(|views| views.insert(key, view));
+        #[cfg(target_os = "macos")]
+        let _navigation = {
+            let failed = parent.clone();
+            navigation::attach(
+                &view,
+                navigation::Rules {
+                    admit: Box::new(admit),
+                    failed: Box::new(move || {
+                        let _ = failed.emit_to(failed.label(), "local-browser-preview-failed", id);
+                    }),
+                },
+            )
+            .ok_or("Local preview could not start")?
+        };
+        let preview = Preview {
+            view,
+            #[cfg(target_os = "macos")]
+            _navigation,
+        };
+        VIEWS.with_borrow_mut(|views| views.insert(key, preview));
         Ok(())
     })
     .await
+}
+
+/// Points the page starts below the content view's top edge. `TitleBarStyle::Visible` still
+/// gives the window a full-size content view, so WebKit moves the page below an opaque title
+/// bar while wry places child views from the window's top edge.
+#[cfg(any(target_os = "macos", test))]
+fn title_bar_inset(content_height: f64, layout_top: f64, transparent_title_bar: bool) -> f64 {
+    if transparent_title_bar {
+        return 0.0;
+    }
+    (content_height - layout_top).max(0.0)
+}
+
+#[cfg(target_os = "macos")]
+fn page_top(view: &WebView) -> i32 {
+    use wry::WebViewExtMacOS;
+    let window = view.ns_window();
+    let Some(content) = window.contentView() else {
+        return 0;
+    };
+    let layout = window.contentLayoutRect();
+    let inset = title_bar_inset(
+        content.frame().size.height,
+        layout.origin.y + layout.size.height,
+        window.titlebarAppearsTransparent(),
+    );
+    (inset * window.backingScaleFactor()).round() as i32
+}
+
+#[cfg(not(target_os = "macos"))]
+fn page_top(_view: &WebView) -> i32 {
+    0
 }
 
 #[derive(Deserialize)]
@@ -122,7 +197,7 @@ pub(crate) async fn local_browser_preview_layout(
     with_view(&window, id, move |view| match bounds {
         Some(bounds) => view
             .set_bounds(Rect {
-                position: PhysicalPosition::new(bounds.x, bounds.y).into(),
+                position: PhysicalPosition::new(bounds.x, bounds.y + page_top(view)).into(),
                 size: PhysicalSize::new(bounds.width, bounds.height).into(),
             })
             .and_then(|()| view.set_visible(true)),
@@ -159,11 +234,11 @@ pub(crate) async fn local_browser_preview_history(
     id: Uuid,
     direction: PreviewHistoryDirection,
 ) -> Result<(), String> {
-    let script = match direction {
-        PreviewHistoryDirection::Back => "history.back()",
-        PreviewHistoryDirection::Forward => "history.forward()",
-    };
-    with_view(&window, id, move |view| view.evaluate_script(script)).await
+    with_view(&window, id, move |view| match direction {
+        PreviewHistoryDirection::Back => view.go_back(),
+        PreviewHistoryDirection::Forward => view.go_forward(),
+    })
+    .await
 }
 
 #[tauri::command]
@@ -171,8 +246,15 @@ pub(crate) async fn local_browser_preview_location(
     window: Window,
     id: Uuid,
 ) -> Result<String, String> {
-    let address = with_view(&window, id, WebView::url).await?;
-    Ok(parse_address(&address)?.into())
+    let address = with_view(&window, id, |view| {
+        #[cfg(target_os = "macos")]
+        let address = navigation::address(view);
+        #[cfg(not(target_os = "macos"))]
+        let address = Some(view.url()?);
+        Ok(address)
+    })
+    .await?;
+    Ok(parse_address(&address.ok_or("Local preview has no page")?)?.into())
 }
 
 #[tauri::command]
@@ -192,6 +274,14 @@ pub(crate) fn detach_window(label: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preview_starts_below_an_opaque_title_bar_only() {
+        assert_eq!(title_bar_inset(760.0, 732.0, false), 28.0);
+        // The main window draws its own title bar, and full screen has none.
+        assert_eq!(title_bar_inset(760.0, 732.0, true), 0.0);
+        assert_eq!(title_bar_inset(760.0, 760.0, false), 0.0);
+    }
 
     #[test]
     fn accepts_loopback_and_blocks_application_or_remote_origins() {

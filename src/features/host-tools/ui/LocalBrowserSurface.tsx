@@ -11,18 +11,22 @@ export function LocalBrowserSurface({
   visible,
   onLocation,
   onBlocked,
+  onLoadFailed,
   onFailure,
 }: {
   page: LocalBrowserPage;
   visible: boolean;
   onLocation: (address: string) => void;
   onBlocked: () => void;
+  /** The page itself did not load, for example because its server is not running. */
+  onLoadFailed: () => void;
+  /** The native preview could not run at all. */
   onFailure: () => void;
 }) {
   const slot = useRef<HTMLDivElement>(null);
   const syncVisibility = useRef<() => void>(undefined);
-  const latest = useRef({ visible, onLocation, onBlocked, onFailure });
-  latest.current = { visible, onLocation, onBlocked, onFailure };
+  const latest = useRef({ visible, onLocation, onBlocked, onLoadFailed, onFailure });
+  latest.current = { visible, onLocation, onBlocked, onLoadFailed, onFailure };
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- owns a native child WebView for this page
   useEffect(() => {
     // Reason: the isolated child follows this DOM slot and closes with its owning panel.
@@ -35,6 +39,7 @@ export function LocalBrowserSurface({
     let bounds: { x: number; y: number; width: number; height: number } | null = null;
     let unlistenLocation: (() => void) | undefined;
     let unlistenBlocked: (() => void) | undefined;
+    let unlistenFailed: (() => void) | undefined;
     const close = () => invoke<void>("local_browser_preview_close", { id }).catch(() => {});
     const publish = () => {
       if (disposed || !opened || updating) return;
@@ -91,6 +96,13 @@ export function LocalBrowserSurface({
         },
       );
       if (disposed) return unlistenBlocked();
+      unlistenFailed = await listenWindowAsync<string>(
+        "local-browser-preview-failed",
+        ({ payload }) => {
+          if (!disposed && payload === id) latest.current.onLoadFailed();
+        },
+      );
+      if (disposed) return unlistenFailed();
       await invoke<void>("local_browser_preview_open", { id, address });
       if (disposed) return close();
       opened = true;
@@ -108,6 +120,7 @@ export function LocalBrowserSurface({
       stopOverlay();
       unlistenLocation?.();
       unlistenBlocked?.();
+      unlistenFailed?.();
       document.removeEventListener("visibilitychange", sync);
       if (opened) void close();
     };

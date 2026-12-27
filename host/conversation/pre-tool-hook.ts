@@ -643,18 +643,11 @@ function matchesDeviceUiCommand(tokens: readonly string[]): boolean {
     const sub = tokens[2]?.toLowerCase();
     if (
       sub &&
-      [
-        "boot",
-        "launch",
-        "terminate",
-        "openurl",
-        "ui",
-        "appearance",
-        "privacy",
-        "shutdown",
-      ].includes(sub)
+      ["boot", "launch", "terminate", "openurl", "ui", "appearance", "privacy"].includes(sub)
     )
       return true;
+    // Closing one named device is cleanup. `booted` and `all` can close another session's.
+    if (sub === "shutdown") return tokens.length !== 4 || /^(?:-.*|all|booted)$/i.test(tokens[3]);
     if (sub === "io") {
       const ioAction = tokens[4]?.toLowerCase();
       return ioAction === "screenshot" || ioAction === "recordvideo";
@@ -663,14 +656,16 @@ function matchesDeviceUiCommand(tokens: readonly string[]): boolean {
   }
   if (bin === "adb") {
     let i = 1;
+    let named = false;
     while (i < tokens.length && tokens[i].startsWith("-")) {
       const flag = tokens[i];
       i++;
+      if (flag === "-s") named = i < tokens.length;
       if ((flag === "-s" || flag === "-t" || flag === "-H" || flag === "-P") && i < tokens.length)
         i++;
     }
     const sub = tokens[i]?.toLowerCase();
-    if (sub === "emu") return true;
+    if (sub === "emu") return !named || tokens[i + 1]?.toLowerCase() !== "kill";
     if (sub === "exec-out") {
       const execTokens =
         tokens.length === i + 2 && /\s/.test(tokens[i + 1])
@@ -828,7 +823,7 @@ export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
       action: "deny",
       rule: "device-ui",
       reason:
-        'Bycoda provides managed Devices tools so the owner can watch in the Devices panel. Call conversation_tools_call with id "conversation:devices.open" (starts the hub, boots or selects a simulator/emulator, opens the Devices panel, and claims control), then use conversation:devices.capture, devices.inspect, and devices.action. Use raw emulator/simctl/adb/idb only for builds, installs, port forwards, logs, or test runners.',
+        'Bycoda provides managed Devices tools so the owner can watch in the Devices panel. Call conversation_tools_call with id "conversation:devices.open" (starts the hub, boots or selects a simulator/emulator, opens the Devices panel, and claims control), then use conversation:devices.capture, devices.inspect, and devices.action. Use raw emulator/simctl/adb/idb only for builds, installs, port forwards, logs, or test runners. To close a device that you opened, name it: `xcrun simctl shutdown <device id>` or `adb -s <serial> emu kill`.',
     };
   }
   if (adhocBrowser) {

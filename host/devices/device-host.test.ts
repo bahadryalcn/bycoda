@@ -293,6 +293,39 @@ describe("device boundaries", () => {
       await rm(sdk, { recursive: true, force: true });
     }
   });
+  it("sends Backspace to Android through adb on a Mac and refuses it for iOS", async () => {
+    const sdk = await mkdtemp(join(tmpdir(), "bycoda-mac-android-sdk-"));
+    await mkdir(join(sdk, "platform-tools"), { recursive: true });
+    await writeFile(join(sdk, "platform-tools", "adb"), "");
+    const host = new DeviceHost("/nonexistent-bycoda-device-cache", {
+      env: { ANDROID_HOME: sdk },
+      platform: "darwin",
+    });
+    const target = { name: "Device", version: "1", booted: true, physical: false };
+    const list = vi.spyOn(host, "list").mockResolvedValue({
+      devices: [
+        { ...target, id: "emulator-5554", platform: "android" },
+        { ...target, id: "simulator", platform: "ios" },
+      ],
+      errors: [],
+    });
+    const command = vi.spyOn(deviceProcesses, "deviceCommand").mockResolvedValue("");
+    try {
+      await host.action("emulator-5554", { type: "key", key: "backspace" });
+      expect(command).toHaveBeenCalledTimes(1);
+      expect(command.mock.calls[0][1]).toEqual(
+        expect.arrayContaining(["emulator-5554", "keyevent", "KEYCODE_DEL"]),
+      );
+      await expect(host.action("simulator", { type: "key", key: "backspace" })).rejects.toThrow(
+        "Unsupported device key",
+      );
+      expect(command).toHaveBeenCalledTimes(1);
+    } finally {
+      command.mockRestore();
+      list.mockRestore();
+      await rm(sdk, { recursive: true, force: true });
+    }
+  });
   it("starts Windows hubs with Android-only discovery and preserves both platforms on Mac", async () => {
     for (const platform of ["win32", "darwin"] as const) {
       const host = new DeviceHost("/nonexistent-bycoda-device-cache", { env: {}, platform });

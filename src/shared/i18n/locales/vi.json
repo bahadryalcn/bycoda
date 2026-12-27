@@ -1566,6 +1566,7 @@
   "Show what was sent and where.": "Hiện đã gửi gì và gửi đi đâu.",
   "Review a crash report or weekly logs before they are sent automatically.": "Xem lại báo cáo sự cố hoặc nhật ký hằng tuần trước khi chúng được tự động gửi.",
   "Local previews only open addresses on this computer.": "Bản xem trước cục bộ chỉ mở địa chỉ trên máy tính này.",
+  "This page did not load. Check that its server is running, then reload.": "Trang này chưa tải được. Hãy kiểm tra xem máy chủ của trang có đang chạy không, rồi tải lại.",
   "Phones and computers with access to {p0}. Revoked devices must pair again.": "Điện thoại và máy tính có quyền truy cập {p0}. Thiết bị bị thu hồi phải ghép nối lại.",
   "Local desktop": "Desktop cục bộ",
   "Manage devices": "Quản lý thiết bị",

@@ -181,6 +181,8 @@ function ProjectBrowserPanel({
   const [url, setUrl] = useState(() => initialUrl ?? toolPreferences.browserHomeUrl.load());
   const [localPage, setLocalPage] = useState<LocalBrowserPage>();
   const localAddress = useRef("");
+  // WebKit keeps the last page that did load, so its own reload would skip a failed address.
+  const localLoadFailed = useRef(false);
   const localPreviewAvailable =
     localBrowserTarget && !roomSubject && isTauri() && (IS_WIN || IS_MAC);
   const canUseLocal = (address: string) =>
@@ -1302,6 +1304,8 @@ function ProjectBrowserPanel({
     setupRequired,
   });
   const pageDialog = hostFeatures.dialog ? state?.dialog : undefined;
+  // The native preview covers everything below the toolbar, tooltips included.
+  const tooltipSide = localPage ? "top" : undefined;
   const shownLimitation = localPage ? undefined : limitation;
   const selectionHint = t(
     "Point at an element and click to select. Page actions are blocked. Use arrow keys and Enter on the preview; Escape cancels.",
@@ -1393,6 +1397,7 @@ function ProjectBrowserPanel({
             variant="ghost"
             iconOnly
             label={t("Back")}
+            tooltipSide={tooltipSide}
             disabled={!canUseHistory}
             disabledReason={inputDisabledReason}
             onClick={() => navigateHistory("back")}
@@ -1405,6 +1410,7 @@ function ProjectBrowserPanel({
             variant="ghost"
             iconOnly
             label={t("Forward")}
+            tooltipSide={tooltipSide}
             disabled={!canUseHistory}
             disabledReason={inputDisabledReason}
             onClick={() => navigateHistory("forward")}
@@ -1421,6 +1427,7 @@ function ProjectBrowserPanel({
             }
             validUrl={validUrl}
             searchEnabled={searchSettings.engine !== "disabled"}
+            tooltipSide={tooltipSide}
             onChange={setUrl}
           />
           <Button
@@ -1429,12 +1436,14 @@ function ProjectBrowserPanel({
             variant="ghost"
             iconOnly
             label={localPage ? t("Reload") : !state && error ? t("Retry") : t("Refresh frame")}
+            tooltipSide={tooltipSide}
             disabled={busy || (!localPage && !state?.open && (!!state || !error))}
             disabledReason={busy ? t("Working on the host…") : t("Open a website")}
             onClick={() =>
               void action(async () => {
                 if (localPage) {
-                  await invoke("local_browser_preview_reload", { id: localPage.id });
+                  if (localLoadFailed.current) await openWebsite(localAddress.current);
+                  else await invoke("local_browser_preview_reload", { id: localPage.id });
                   return;
                 }
                 const current = latest.current ?? (await request("browser.status"));
@@ -1456,13 +1465,16 @@ function ProjectBrowserPanel({
               variant="ghost"
               iconOnly
               label={t("Shared host browser")}
+              tooltipSide={tooltipSide}
               disabled={busy}
               disabledReason={t("Working on the host…")}
               onClick={() =>
                 void action(async () => {
-                  const address = await invoke<string>("local_browser_preview_location", {
-                    id: localPage.id,
-                  }).catch(() => localAddress.current);
+                  const address = localLoadFailed.current
+                    ? localAddress.current
+                    : await invoke<string>("local_browser_preview_location", {
+                        id: localPage.id,
+                      }).catch(() => localAddress.current);
                   await openWebsite(address, false);
                 })
               }
@@ -1586,6 +1598,7 @@ function ProjectBrowserPanel({
               iconOnly
               size="sm"
               label={t("Review UI regressions")}
+              tooltipSide={tooltipSide}
               cwd={hostTarget.kind === "local" ? undefined : cwd}
               machineId={hostTarget.kind === "machine" ? hostTarget.machineId : undefined}
               scopeKey={`${cwd}:${hostToolTargetKey(hostTarget)}:${state?.navigationId ?? (localPage ? localAddress.current || url : state?.url || url)}`}
@@ -1732,10 +1745,17 @@ function ProjectBrowserPanel({
               onLocation={(address) => {
                 const previous = localAddress.current;
                 localAddress.current = address;
+                localLoadFailed.current = false;
                 setUrl((draft) => (draft === previous ? address : draft));
                 setError("");
               }}
               onBlocked={() => setError(t("Local previews only open addresses on this computer."))}
+              onLoadFailed={() => {
+                localLoadFailed.current = true;
+                setError(
+                  t("This page did not load. Check that its server is running, then reload."),
+                );
+              }}
               onFailure={() => {
                 setError(t("Browser unavailable"));
                 void action(() => openWebsite(localAddress.current, false));

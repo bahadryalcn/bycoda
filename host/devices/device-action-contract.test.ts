@@ -96,6 +96,7 @@ describe("advertised device actions match executable arguments", () => {
   it("maps the phone viewer's system keys and rotation to exact CLI arguments", () => {
     expect(deviceActionArgs({ type: "key", key: "back" })).toEqual(["back"]);
     expect(deviceActionArgs({ type: "key", key: "appSwitcher" })).toEqual(["app-switcher"]);
+    expect(deviceActionArgs({ type: "key", key: "enter" })).toEqual(["keyboard", "enter"]);
     expect(deviceActionArgs({ type: "rotate", orientation: "landscape" })).toEqual([
       "orientation",
       "landscape-left",

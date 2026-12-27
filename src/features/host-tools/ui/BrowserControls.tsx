@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import { t } from "../../../shared/i18n/technical";
+import type { PopoverSide } from "../../../shared/lib/popover";
 import { Button } from "../../../shared/ui/Button";
 import { TextField } from "../../../shared/ui/TextField";
 import { ArrowRight, Pause, Play } from "../../../shared/ui/icons";
@@ -53,6 +54,7 @@ export function BrowserAddressInput({
   setupRequired,
   validUrl,
   searchEnabled,
+  tooltipSide,
   onChange,
 }: {
   inputRef: RefObject<HTMLInputElement | null>;
@@ -62,6 +64,7 @@ export function BrowserAddressInput({
   setupRequired: boolean;
   validUrl: boolean;
   searchEnabled: boolean;
+  tooltipSide?: PopoverSide;
   onChange: (value: string) => void;
 }) {
   return (
@@ -84,6 +87,7 @@ export function BrowserAddressInput({
         variant="ghost"
         iconOnly
         label={t("Open website")}
+        tooltipSide={tooltipSide}
         disabled={busy || selecting || setupRequired || !validUrl}
         disabledReason={
           busy

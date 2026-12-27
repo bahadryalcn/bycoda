@@ -476,6 +476,36 @@ it("renews its own lease before expiry without releasing the renewed token", asy
   expect(api.action).toHaveBeenCalledWith(device.id, { type: "home" }, "renewed");
 });
 
+it("keeps control through a dropped connection and renews again while the lease is valid", async () => {
+  vi.useFakeTimers();
+  const api = makeApi();
+  const lease = () => ({ deviceId: device.id, leaseId: "kept", expiresAt: Date.now() + 60_000 });
+  vi.mocked(api.claimControl!).mockImplementation(async () => lease());
+  api.renewControl = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("RPC_WS_INTERRUPTED: Host connection was interrupted"))
+    .mockImplementation(async () => lease());
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await act(async () => vi.advanceTimersByTimeAsync(55_000));
+  expect(vi.mocked(api.renewControl).mock.calls.length).toBeGreaterThanOrEqual(2);
+  expect(button("Home").matches(':disabled, [aria-disabled="true"]')).toBe(false);
+});
+
+it("reads the device list once when captures keep failing and again when they recover", async () => {
+  vi.useFakeTimers();
+  const api = makeApi();
+  const frame: DeviceFrame = { mime: "image/png", base64: "frame", capturedAt: "now" };
+  vi.mocked(api.capture).mockRejectedValue(new Error("Boot the device before viewing"));
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  const initial = vi.mocked(api.list).mock.calls.length;
+  await act(async () => vi.advanceTimersByTimeAsync(120_000));
+  expect(vi.mocked(api.capture).mock.calls.length).toBeGreaterThan(3);
+  expect(vi.mocked(api.list).mock.calls.length).toBe(initial + 1);
+  vi.mocked(api.capture).mockResolvedValue(frame);
+  await act(async () => vi.advanceTimersByTimeAsync(60_000));
+  expect(vi.mocked(api.list).mock.calls.length).toBe(initial + 2);
+});
+
 it("uses native inspection node identity and invalidates it after input", async () => {
   const api = makeApi();
   api.inspect = vi.fn().mockResolvedValue({
@@ -1793,6 +1823,23 @@ it("keeps focus after a tap and sends typed digits, spaces and editing keys in o
     { type: "press", x: 100, y: 200 },
     { type: "type", text: "123 45" },
     { type: "key", key: "backspace" },
+    { type: "key", key: "enter" },
+  ]);
+});
+
+it("sends Enter while typing on an iOS screen and never taps for an editing key", async () => {
+  const api = makeApi();
+  vi.mocked(api.status).mockResolvedValue({ ...status, platform: "darwin" });
+  vi.mocked(api.list).mockResolvedValue({ devices: [{ ...device, platform: "ios" }], errors: [] });
+  api.frameInputAvailable = vi.fn().mockResolvedValue(true);
+  const { image } = await mountTouchPreview(api);
+  const preview = image.closest("button")!;
+  await act(async () => {
+    for (const key of ["a", "Backspace", "Enter"])
+      preview.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+  expect(vi.mocked(api.action).mock.calls.map((call) => call[1])).toEqual([
+    { type: "type", text: "a" },
     { type: "key", key: "enter" },
   ]);
 });

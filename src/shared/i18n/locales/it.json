@@ -1568,6 +1568,7 @@
   "Show what was sent and where.": "Mostra cosa è stato inviato e dove.",
   "Review a crash report or weekly logs before they are sent automatically.": "Controlla un rapporto di arresto o i registri settimanali prima che vengano inviati automaticamente.",
   "Local previews only open addresses on this computer.": "Le anteprime locali aprono solo indirizzi di questo computer.",
+  "This page did not load. Check that its server is running, then reload.": "Questa pagina non è stata caricata. Verifica che il suo server sia in esecuzione, poi ricaricala.",
   "Phones and computers with access to {p0}. Revoked devices must pair again.": "Telefoni e computer con accesso a {p0}. I dispositivi revocati devono rifare l'abbinamento.",
   "Local desktop": "Desktop locale",
   "Manage devices": "Gestisci dispositivi",

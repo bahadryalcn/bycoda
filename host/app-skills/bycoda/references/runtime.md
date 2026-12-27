@@ -53,6 +53,9 @@
    `flutter emulators --launch` to launch simulators/emulators or drive UI actions —
    keep raw CLI commands only for builds, installs, `adb reverse`/`forward`, logs, and
    listing devices.
+5. When you are done, close only the device you opened, by name:
+   `xcrun simctl shutdown <device id>` or `adb -s <serial> emu kill`. `booted`, `all` and
+   an unnamed `adb emu kill` are refused, because another session can be using a device.
 
 Expo preview flow:
 

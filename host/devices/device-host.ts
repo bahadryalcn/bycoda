@@ -129,7 +129,7 @@ function iosOrAndroidTarget(app: unknown): string {
   }
 }
 
-/** Validate before routing. Only direct Android input accepts these extra keyboard actions. */
+/** Validate before routing. Whether a device takes these keys is known once its platform is. */
 export function validateDeviceAction(action: DeviceAction) {
   if (action.type === "key" && (action.key === "backspace" || action.key === "enter")) return;
   if (action.type === "type" && action.text.startsWith("-")) {
@@ -235,6 +235,7 @@ export function deviceActionArgs(
     case "key":
       if (action.key === "back") return ["back"];
       if (action.key === "appSwitcher") return ["app-switcher"];
+      if (action.key === "enter") return ["keyboard", "enter"];
       throw new Error("Unsupported device key");
     case "rotate":
       if (action.orientation !== "portrait" && action.orientation !== "landscape")
@@ -1934,7 +1935,10 @@ export class DeviceHost {
       if (device.platform === "ios" && device.booted)
         action = await this.framePoints(id, input, frame, effect);
     }
-    const directAndroid = this.platform === "win32" && device.platform === "android";
+    // The agent CLI has no Backspace, so that one key always goes through adb.
+    const directAndroid =
+      device.platform === "android" &&
+      (this.platform === "win32" || (action.type === "key" && action.key === "backspace"));
     // Direct keyboard input uses adb's own key allowlist and quoted text, including a lone "-".
     let args =
       directAndroid && (action.type === "key" || action.type === "type")
@@ -2076,7 +2080,9 @@ export class DeviceHost {
       // there is no remembered app, so they fall back to springboard without re-opening anything.
       const appIndependent =
         device.platform === "ios" &&
-        (action.type === "alert" || action.type === "rotate" || action.type === "key");
+        (action.type === "alert" ||
+          action.type === "rotate" ||
+          (action.type === "key" && action.key !== "enter"));
       const target =
         homeTarget ?? remembered ?? (appIndependent ? "com.apple.springboard" : undefined);
       // session list does not disclose app targets in the pinned CLI. A

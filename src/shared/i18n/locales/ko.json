@@ -8590,6 +8590,7 @@
   "Jobs you start with the assistant appear here with their progress.": "어시스턴트로 시작한 작업과 진행 상황이 여기에 표시됩니다.",
   "Notes the assistant takes and notes you add appear here.": "어시스턴트가 기록한 노트와 내가 추가한 노트가 여기에 표시됩니다.",
   "Local previews only open addresses on this computer.": "로컬 미리보기에서는 이 컴퓨터의 주소만 열 수 있습니다.",
+  "This page did not load. Check that its server is running, then reload.": "이 페이지를 불러오지 못했습니다. 서버가 실행 중인지 확인한 후 새로 고치세요.",
   "No questions, on any app, including physical input.": "물리적 입력을 포함해 모든 앱에서 묻지 않고 바로 실행합니다.",
   "Set the port in the command too; no flags are added.": "명령 안에도 포트를 직접 지정하세요. 별도 플래그는 추가되지 않습니다.",
   "Enable computer use": "컴퓨터 사용 활성화",

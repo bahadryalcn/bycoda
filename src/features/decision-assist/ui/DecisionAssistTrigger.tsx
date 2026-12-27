@@ -1,4 +1,5 @@
 import { useFormat, useT } from "../../../shared/i18n";
+import type { PopoverSide } from "../../../shared/lib/popover";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button, type ButtonSize, type ButtonVariant } from "../../../shared/ui/Button";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
@@ -52,6 +53,7 @@ export type DecisionAssistTriggerProps<T = unknown> = {
   tone?: "accent" | "warning" | "danger" | "neutral";
   disabled?: boolean;
   disabledReason?: string;
+  tooltipSide?: PopoverSide;
   cwd?: string;
   machineId?: string;
   /** Changing this key closes open suggestions and discards in-flight responses for the old target. */
@@ -299,6 +301,7 @@ export function DecisionAssistTrigger<T = unknown>({
   tone,
   disabled = false,
   disabledReason,
+  tooltipSide,
   cwd,
   machineId,
   scopeKey,
@@ -334,6 +337,7 @@ export function DecisionAssistTrigger<T = unknown>({
           size={size}
           iconOnly
           label={buttonLabel}
+          tooltipSide={tooltipSide}
           disabled={disabled}
           disabledReason={disabled ? (disabledReason ?? t("Action unavailable.")) : undefined}
           onClick={open}

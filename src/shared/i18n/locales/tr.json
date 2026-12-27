@@ -124,6 +124,7 @@
   "Review a crash report or weekly logs before they are sent automatically.": "Çökme raporunu veya haftalık kayıtları otomatik gönderimden önce inceleyin.",
   "Every report requires approval.": "Her gönderim için onayın istenir.",
   "Local previews only open addresses on this computer.": "Yerel önizleme yalnızca bu bilgisayardaki adresleri açar.",
+  "This page did not load. Check that its server is running, then reload.": "Bu sayfa yüklenmedi. Sunucusunun çalıştığını kontrol edip yeniden yükleyin.",
   "Phones and computers with access to {p0}. Revoked devices must pair again.": "{p0} erişimi olan telefonlar ve bilgisayarlar. Erişimi iptal edilen cihazlar yeniden eşleştirilmelidir.",
   "Local desktop": "Yerel masaüstü",
   "Manage devices": "Cihazları yönet",

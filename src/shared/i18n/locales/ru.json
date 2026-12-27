@@ -124,6 +124,7 @@
   "Review a crash report or weekly logs before they are sent automatically.": "Проверьте отчёт о сбое или недельные журналы до их автоматической отправки.",
   "Every report requires approval.": "Каждый отчёт требует подтверждения.",
   "Local previews only open addresses on this computer.": "Локальные предпросмотры открывают только адреса на этом компьютере.",
+  "This page did not load. Check that its server is running, then reload.": "Страница не загрузилась. Проверьте, что её сервер запущен, и перезагрузите страницу.",
   "Phones and computers with access to {p0}. Revoked devices must pair again.": "Телефоны и компьютеры с доступом к {p0}. Отозванные устройства нужно связать заново.",
   "Local desktop": "Локальный компьютер",
   "Manage devices": "Управлять устройствами",

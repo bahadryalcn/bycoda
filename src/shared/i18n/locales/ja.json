@@ -124,6 +124,7 @@
   "Review a crash report or weekly logs before they are sent automatically.": "クラッシュレポートや週次ログを自動送信前に確認できます。",
   "Every report requires approval.": "レポートごとに承認が必要です。",
   "Local previews only open addresses on this computer.": "ローカルプレビューでは、このコンピューター上のアドレスのみ開けます。",
+  "This page did not load. Check that its server is running, then reload.": "このページを読み込めませんでした。サーバーが実行中であることを確認してから、再読み込みしてください。",
   "Phones and computers with access to {p0}. Revoked devices must pair again.": "{p0} にアクセスできるスマートフォンとコンピューターです。アクセスを取り消したデバイスは再ペアリングが必要です。",
   "Local desktop": "ローカルデスクトップ",
   "Manage devices": "デバイスを管理",

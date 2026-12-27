@@ -124,6 +124,7 @@
   "Review a crash report or weekly logs before they are sent automatically.": "Bekijk een crashrapport of wekelijkse logs voordat ze automatisch worden verzonden.",
   "Every report requires approval.": "Elk rapport vereist goedkeuring.",
   "Local previews only open addresses on this computer.": "Lokale voorvertoningen openen alleen adressen op deze computer.",
+  "This page did not load. Check that its server is running, then reload.": "Deze pagina is niet geladen. Controleer of de server actief is en laad de pagina opnieuw.",
   "Phones and computers with access to {p0}. Revoked devices must pair again.": "Telefoons en computers met toegang tot {p0}. Ingetrokken apparaten moeten opnieuw koppelen.",
   "Local desktop": "Lokale desktop",
   "Manage devices": "Apparaten beheren",

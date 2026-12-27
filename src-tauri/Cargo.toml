@@ -175,7 +175,26 @@ objc2-app-kit = { version = "0.3", features = [
   "NSWorkspace",
   "objc2-core-foundation",
 ] }
-objc2-foundation = { version = "0.3", features = ["NSData", "NSGeometry", "NSError", "NSString"] }
+objc2-foundation = { version = "0.3", features = [
+  "NSData",
+  "NSGeometry",
+  "NSError",
+  "NSString",
+  "NSURL",
+  "NSURLRequest",
+] }
+# Already in the tree through wry; the local browser preview decides its own navigations.
+objc2-web-kit = { version = "0.3", default-features = false, features = [
+  "std",
+  "WKFrameInfo",
+  "WKNavigation",
+  "WKNavigationAction",
+  "WKNavigationDelegate",
+  "WKNavigationResponse",
+  "WKWebView",
+  "block2",
+  "objc2-app-kit",
+] }
 objc2-user-notifications = { version = "0.3.2", features = [
   "UNUserNotificationCenter",
   "UNNotification",

@@ -11779,6 +11779,7 @@
   "Set up host browser": "إعداد المتصفح bycoda",
   "Point at an element and click to select. Page actions are blocked. Use arrow keys and Enter on the preview; Escape cancels.": "أشر إلى عنصر وانقر لتحديده. إجراءات الصفحة محجوبة. استخدم مفاتيح الأسهم وEnter في المعاينة؛ وEscape للإلغاء.",
   "Local previews only open addresses on this computer.": "تفتح المعاينات المحلية العناوين الموجودة على هذا الحاسوب فقط.",
+  "This page did not load. Check that its server is running, then reload.": "لم يتم تحميل هذه الصفحة. تأكد من أن الخادم يعمل، ثم أعد التحميل.",
   "Browser unavailable": "المتصفح غير متاح",
   "Select an element in the host browser preview": "حدد عنصرًا في معاينة متصفح bycoda",
   "Remove a selection before capturing another element.": "أزِل تحديدًا قبل التقاط عنصر آخر.",

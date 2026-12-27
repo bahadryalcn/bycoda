@@ -124,6 +124,7 @@
   "Review a crash report or weekly logs before they are sent automatically.": "在自动发送前查看崩溃报告或每周日志。",
   "Every report requires approval.": "每份报告都需要批准。",
   "Local previews only open addresses on this computer.": "本地预览只能打开此计算机上的地址。",
+  "This page did not load. Check that its server is running, then reload.": "此页面未能加载。请确认其服务器正在运行，然后重新加载。",
   "Phones and computers with access to {p0}. Revoked devices must pair again.": "可访问 {p0} 的手机和计算机。访问权限被撤销的设备必须重新配对。",
   "Local desktop": "本地桌面",
   "Manage devices": "管理设备",

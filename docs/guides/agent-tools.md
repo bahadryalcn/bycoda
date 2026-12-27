@@ -377,7 +377,9 @@ direct local preview. Its keyboard, pointer, and scrolling go straight to the
 embedded browser. Use **Shared host browser** to open the current address in
 the Host when you need named viewports, element selection, recording, or a
 page the assistant can interact with. The shared browser opens its own page,
-with its own sign-in and form state. For a selected remote computer,
+with its own sign-in and form state. A link that asks for a new window opens
+in the same preview. Pages may embed frames from other sites, but the preview
+itself stays on this computer's addresses. For a selected remote computer,
 `localhost` always refers to that computer.
 
 The assistant can record the conversation's browser as a short WebM video. Starting a

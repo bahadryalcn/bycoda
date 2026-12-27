@@ -7,6 +7,7 @@ import { BrowserPanel } from "./BrowserPanel";
 import { shownImage, trackObjectUrls } from "../../shared/lib/imageBlob.test-support";
 import { toolPreferences } from "./model/toolPreferences";
 import { LocalBrowserSurface } from "./ui/LocalBrowserSurface";
+import { listenWindowAsync } from "../../platform/tauri/listenWindow";
 import {
   hostFeatureRequest,
   hostToolRequest,
@@ -134,6 +135,7 @@ it("delivers the latest native bounds if the slot moves during an in-flight layo
         visible: true,
         onLocation: vi.fn(),
         onBlocked: vi.fn(),
+        onLoadFailed: vi.fn(),
         onFailure: vi.fn(),
       }),
     ),
@@ -177,6 +179,27 @@ it("falls back to the shared Host when the local WebView cannot start", async ()
     expect.objectContaining({ url: address }),
   );
   expect(container.querySelector("[data-local-browser-preview]")).toBeNull();
+});
+
+it("says so when a local page did not load and keeps the preview open", async () => {
+  const address = "http://localhost:3000/";
+  vi.mocked(isTauri).mockReturnValue(true);
+  await act(async () =>
+    root.render(createElement(BrowserPanel, { cwd: "/project", initialUrl: address })),
+  );
+  const { id } = vi
+    .mocked(invoke)
+    .mock.calls.find(([command]) => command === "local_browser_preview_open")![1] as { id: string };
+  const failed = vi
+    .mocked(listenWindowAsync)
+    .mock.calls.findLast(([event]) => event === "local-browser-preview-failed")![1];
+  await act(async () => failed({ payload: "another preview" } as never));
+  expect(container.textContent).not.toContain("This page did not load");
+  await act(async () => failed({ payload: id } as never));
+  expect(container.textContent).toContain("This page did not load");
+  expect(container.querySelector("[data-local-browser-preview]")).not.toBeNull();
+  await act(async () => button("Reload").click());
+  expect(invoke).toHaveBeenLastCalledWith("local_browser_preview_navigate", { id, address });
 });
 
 it("opens localhost on the Host when development uses an imported profile", async () => {

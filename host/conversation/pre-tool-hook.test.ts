@@ -133,6 +133,10 @@ describe("evaluatePreToolUse", () => {
     "cargo test",
     "dotnet build",
     "maestro --version",
+    "xcrun simctl shutdown 22784484-A42E-4439-B5F3-5F5205614B22",
+    "xcrun simctl shutdown 22784484-A42E-4439-B5F3-5F5205614B22; xcrun simctl list devices booted",
+    'xcrun simctl shutdown "iPhone 17 Pro"',
+    "adb -s emulator-5554 emu kill",
   ])("allows ordinary coding, build, test, and non-UI device commands: %s", (command) => {
     expect(evaluatePreToolUse({ toolName: "Bash", command, runInBackground: true })).toEqual({
       action: "allow",
@@ -168,6 +172,9 @@ describe("evaluatePreToolUse", () => {
     "xcrun simctl appearance booted dark",
     "xcrun simctl privacy booted grant photos com.example.app",
     "xcrun simctl shutdown booted",
+    "xcrun simctl shutdown all",
+    "xcrun simctl shutdown",
+    "adb -s emulator-5554 emu kill; adb emu kill",
     "scrcpy",
     "scrcpy -s emulator-5554",
     "maestro test flow.yaml",
@@ -184,6 +191,7 @@ describe("evaluatePreToolUse", () => {
       expect(decision.reason).toContain("conversation:devices.capture");
       expect(decision.reason).toContain("devices.inspect");
       expect(decision.reason).toContain("devices.action");
+      expect(decision.reason).toContain("xcrun simctl shutdown <device id>");
     }
   });
 

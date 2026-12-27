@@ -2765,6 +2765,7 @@
   "Show what was sent and where.": "Tampilkan data yang dikirim dan tujuannya.",
   "Review a crash report or weekly logs before they are sent automatically.": "Tinjau laporan crash atau log mingguan sebelum dikirim otomatis.",
   "Local previews only open addresses on this computer.": "Pratinjau lokal hanya membuka alamat di komputer ini.",
+  "This page did not load. Check that its server is running, then reload.": "Halaman ini tidak dimuat. Pastikan servernya berjalan, lalu muat ulang.",
   "Phones and computers with access to {p0}. Revoked devices must pair again.": "Ponsel dan komputer yang memiliki akses ke {p0}. Perangkat yang dicabut aksesnya harus dipasangkan ulang.",
   "Local desktop": "Desktop lokal",
   "Manage devices": "Kelola perangkat",

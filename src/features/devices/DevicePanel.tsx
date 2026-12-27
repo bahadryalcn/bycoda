@@ -718,6 +718,7 @@ function DevicePanelSurface({
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
+    let listRefreshed = false;
     let refreshScheduled = false;
     let lastCaptureAt = -Infinity;
     const poll = async () => {
@@ -740,6 +741,10 @@ function DevicePanelSurface({
             setInspection(undefined);
             setSelectedNode("");
             failures = 0;
+            if (listRefreshed) {
+              listRefreshed = false;
+              setListAttempt((attempt) => attempt + 1);
+            }
             if (errorOperationRef.current === "capture") setError(undefined);
             setActionCompleted(false);
           }
@@ -749,6 +754,12 @@ function DevicePanelSurface({
             setLiveCaptureFailure({ deviceId: selected, cause });
             setFrameStale(true);
             failures++;
+            // The device may have been turned off or unplugged. Read the list once per run of
+            // failures, and again when the screen returns.
+            if (failures === 2 && !isTransientTransportError(cause)) {
+              listRefreshed = true;
+              setListAttempt((attempt) => attempt + 1);
+            }
           }
         }
       }
@@ -1077,11 +1088,18 @@ function DevicePanelSurface({
             }
           },
           (cause: unknown) => {
-            if (current) {
+            if (!current) return;
+            // A dropped connection does not end the lease; only its expiry does.
+            if (isTransientTransportError(cause) && lease.expiresAt > Date.now())
+              timer = setTimeout(renew, Math.min(5000, delay));
+            else {
               setControl(false);
               setControlLease(undefined);
               setInspection(undefined);
-              setDeviceNotice({ text: String(cause), error: true });
+              setDeviceNotice({
+                text: presentRemoteError(cause, { explicit: true }) ?? String(cause),
+                error: true,
+              });
             }
           },
         )
@@ -1839,9 +1857,8 @@ function DevicePanelSurface({
                       }
                       if (
                         typing &&
-                        device?.platform === "android" &&
-                        status?.platform === "win32" &&
-                        (event.key === "Backspace" || event.key === "Enter")
+                        (event.key === "Enter" ||
+                          (event.key === "Backspace" && device?.platform === "android"))
                       ) {
                         event.preventDefault();
                         event.stopPropagation();

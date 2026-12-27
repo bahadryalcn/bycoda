@@ -124,6 +124,7 @@
   "Review a crash report or weekly logs before they are sent automatically.": "Review a crash report or weekly logs before they are sent automatically.",
   "Every report requires approval.": "Every report requires approval.",
   "Local previews only open addresses on this computer.": "Local previews only open addresses on this computer.",
+  "This page did not load. Check that its server is running, then reload.": "This page did not load. Check that its server is running, then reload.",
   "Phones and computers with access to {p0}. Revoked devices must pair again.": "Phones and computers with access to {p0}. Revoked devices must pair again.",
   "Local desktop": "Local desktop",
   "Manage devices": "Manage devices",

@@ -124,6 +124,7 @@
   "Review a crash report or weekly logs before they are sent automatically.": "Przejrzyj raport o awarii albo cotygodniowe logi, zanim zostaną wysłane automatycznie.",
   "Every report requires approval.": "Każdy raport wymaga zatwierdzenia.",
   "Local previews only open addresses on this computer.": "Lokalne podglądy otwierają tylko adresy na tym komputerze.",
+  "This page did not load. Check that its server is running, then reload.": "Ta strona się nie wczytała. Sprawdź, czy jej serwer działa, a potem wczytaj ją ponownie.",
   "Phones and computers with access to {p0}. Revoked devices must pair again.": "Telefony i komputery z dostępem do {p0}. Cofnięte urządzenia muszą sparować się ponownie.",
   "Local desktop": "Lokalny desktop",
   "Manage devices": "Zarządzaj urządzeniami",
