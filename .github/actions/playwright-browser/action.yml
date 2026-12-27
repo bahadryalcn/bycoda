@@ -1,0 +1,72 @@
+name: Install the pinned Playwright browser
+description: >-
+  Restore the browser and, on Linux, its system packages from the cache that main saves.
+  A miss downloads them the way Playwright does. Run after setup-deps.
+inputs:
+  project:
+    description: Playwright browser to install (chromium or webkit).
+    default: chromium
+runs:
+  using: composite
+  steps:
+    - id: identity
+      shell: bash
+      # The runner image decides which system packages are missing, so it is part of their key.
+      run: |
+        version="$(node -p "require('@playwright/test/package.json').version")"
+        echo "browser=browser-${{ inputs.project }}-$RUNNER_OS-$RUNNER_ARCH-$version" >> "$GITHUB_OUTPUT"
+        echo "packages=browser-packages-${{ inputs.project }}-$RUNNER_ARCH-$ImageOS-$ImageVersion-$version" >> "$GITHUB_OUTPUT"
+    - id: browser
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: |
+          ~/.cache/ms-playwright
+          ~/Library/Caches/ms-playwright
+          ~/AppData/Local/ms-playwright
+        key: ${{ steps.identity.outputs.browser }}
+    - id: packages
+      if: runner.os == 'Linux'
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: ~/.cache/browser-packages
+        key: ${{ steps.identity.outputs.packages }}
+    - name: Install system packages
+      if: runner.os == 'Linux'
+      shell: bash
+      # The Ubuntu mirrors usually need 20 seconds, but some runners get 80 kB/s from them
+      # and wait 3 to 20 minutes, so the packages come from the cache when possible.
+      run: |
+        packages="$HOME/.cache/browser-packages"
+        if [ "${{ steps.packages.outputs.cache-hit }}" = true ]; then
+          if sudo dpkg --install "$packages"/*.deb; then exit 0; fi
+          echo "::warning title=Browser packages::The cached packages did not install; downloading them"
+        fi
+        # The regional EC2 mirrors are the slowest ones.
+        for file in /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do
+          if [ -f "$file" ]; then
+            sudo sed -i -E 's#https?://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g' "$file"
+          fi
+        done
+        sudo apt-get clean
+        pnpm exec playwright install-deps ${{ inputs.project }}
+        mkdir -p "$packages"
+        cp /var/cache/apt/archives/*.deb "$packages"/
+    - name: Install the browser
+      shell: bash
+      # Windows needs no system packages: --with-deps only installs the Media Foundation
+      # feature there (about 190 s), which headless screenshots never use.
+      run: pnpm exec playwright install ${{ inputs.project }}
+    # Only main saves: other refs cannot read a cache saved from a pull request.
+    - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      if: steps.browser.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+      with:
+        path: |
+          ~/.cache/ms-playwright
+          ~/Library/Caches/ms-playwright
+          ~/AppData/Local/ms-playwright
+        key: ${{ steps.identity.outputs.browser }}
+    - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      if: runner.os == 'Linux' && steps.packages.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
+      with:
+        path: ~/.cache/browser-packages
+        key: ${{ steps.identity.outputs.packages }}

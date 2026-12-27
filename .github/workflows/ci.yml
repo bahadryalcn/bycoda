@@ -178,39 +178,9 @@ jobs:
       - name: Resolve this shard's runtime requirements
         id: host-environment
         run: node scripts/checks/host-test-environment.mjs ${{ matrix.shard }} ${{ matrix.shard-count }}
-      - id: playwright
-        name: Read pinned Playwright version
-        if: steps.host-environment.outputs.chromium == 'true'
-        shell: bash
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - id: chromium-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        if: steps.host-environment.outputs.chromium == 'true'
-        with:
-          path: |
-            ~/.cache/ms-playwright
-            ~/Library/Caches/ms-playwright
-            ~/AppData/Local/ms-playwright
-          key: host-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
       - name: Install Chromium only for shards that exercise the real browser
         if: steps.host-environment.outputs.chromium == 'true'
-        shell: bash
-        # Windows skips --with-deps: it only installs the Media Foundation feature
-        # (about 190 s), which headless screenshots never use.
-        run: |
-          if [ "$RUNNER_OS" = Windows ]; then
-            pnpm exec playwright install chromium
-          else
-            pnpm exec playwright install --with-deps chromium
-          fi
-      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        if: steps.host-environment.outputs.chromium == 'true' && steps.chromium-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
-        with:
-          path: |
-            ~/.cache/ms-playwright
-            ~/Library/Caches/ms-playwright
-            ~/AppData/Local/ms-playwright
-          key: host-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+        uses: ./.github/actions/playwright-browser
       - name: Typecheck and build Host once for this shard
         run: pnpm run host:build
       - name: Run Host test shard
@@ -267,20 +237,7 @@ jobs:
       - uses: ./.github/actions/setup-deps
         with:
           node-version: "26.13.1"
-      - id: playwright
-        name: Read pinned web boot browser version
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - id: chromium-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: browser-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
-      - run: pnpm exec playwright install --with-deps chromium
-      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        if: steps.chromium-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
-        with:
-          path: ~/.cache/ms-playwright
-          key: browser-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      - uses: ./.github/actions/playwright-browser
       - name: Build and mount the actual production web entry (no Tauri mock)
         run: >-
           node scripts/checks/browser-built-boot.mjs --build
@@ -717,17 +674,8 @@ jobs:
       - name: Typecheck all maintained browser configs (normal tsrs)
         if: matrix.shard == 1
         run: pnpm exec tsrs --noEmit -p tests/browser/tsconfig.json
-      - id: playwright
-        name: Read pinned Playwright version
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      # Restore only: this job runs on pull requests, whose caches no other ref can
-      # read. Main saves the same key from the Web and Browser full jobs.
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: browser-chromium-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
       - name: Install the pinned Chromium runtime and Linux dependencies
-        run: pnpm exec playwright install --with-deps chromium
+        uses: ./.github/actions/playwright-browser
       - name: Exercise the isolated browser smoke fixture
         run: >-
           node scripts/checks/browser-tests.mjs --suite smoke --project chromium
@@ -787,28 +735,9 @@ jobs:
         run: |
           node scripts/checks/browser-test-inventory.mjs --check
           pnpm exec tsrs --noEmit -p tests/browser/tsconfig.json
-      - id: playwright
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-      - id: browser-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: ./.github/actions/playwright-browser
         with:
-          path: ~/.cache/ms-playwright
-          key: browser-${{ matrix.project }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
-      - name: Fetch system packages from the Azure Ubuntu mirror
-        # Runners bound to a regional EC2 mirror took 18 to 20 minutes to download WebKit's
-        # 137 MB of system packages; runners on the Azure mirror took under 30 seconds.
-        run: |
-          for file in /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do
-            if [ -f "$file" ]; then
-              sudo sed -i -E 's#https?://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g' "$file"
-            fi
-          done
-      - run: pnpm exec playwright install --with-deps ${{ matrix.project }}
-      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        if: steps.browser-cache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
-        with:
-          path: ~/.cache/ms-playwright
-          key: browser-${{ matrix.project }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+          project: ${{ matrix.project }}
       - name: Execute all assigned owners and deliberate alternate fixtures
         run: >-
           node scripts/checks/browser-tests.mjs --include-variants
