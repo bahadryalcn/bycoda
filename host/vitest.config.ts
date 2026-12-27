@@ -30,5 +30,6 @@ export default defineConfig({
     // Windows runner has needed 30s for a test that usually takes 15s.
     testTimeout: workers > 1 ? 120_000 : 30_000,
     hookTimeout: workers > 1 ? 120_000 : 30_000,
+    setupFiles: workers > 1 ? ["scripts/checks/vitest-ci-wait.mjs"] : [],
   },
 });
