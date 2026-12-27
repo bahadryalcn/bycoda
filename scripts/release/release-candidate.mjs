@@ -162,6 +162,37 @@ export function validateCandidate(value) {
   return value;
 }
 
+/**
+ * What a build is made from: commit, version and channel, without the CI receipt. The app of
+ * a version commit is compiled while CI still checks that commit, so the build identity
+ * cannot depend on a receipt that does not exist yet. Signing and publishing still need it.
+ */
+export function createReleaseSource({ repository, sha, version, channel }) {
+  if (!shaPattern.test(sha ?? "") || !/^[\w.-]+\/[\w.-]+$/.test(repository ?? ""))
+    throw new Error("Invalid source identity");
+  if (!CHANNELS.includes(channel)) throw new Error("Unknown release channel");
+  if (
+    !(channel === "stable" ? /^\d+\.\d+\.\d+$/ : /^\d+\.\d+\.\d+-[a-z]+\.\d+\.g[a-f0-9]{12}$/).test(
+      version ?? "",
+    )
+  )
+    throw new Error("Release source version does not match its channel");
+  const source = { kind: "release-source", repository, sha, version, channel };
+  return {
+    ...source,
+    digest: createHash("sha256").update(JSON.stringify(source)).digest("hex"),
+  };
+}
+/** Accepts a release source, or a full candidate, which must validate first. */
+export function releaseSourceOf(value) {
+  if (value?.kind !== "release-source") return createReleaseSource(validateCandidate(value));
+  const rebuilt = createReleaseSource(value);
+  if (JSON.stringify(value) !== JSON.stringify(rebuilt))
+    throw new Error("Release source differs from its digest");
+  return rebuilt;
+}
+export const releaseBuildId = (source) => `candidate-${source.digest.slice(0, 24)}`;
+
 export function selectNightlySource({
   repository,
   runs,

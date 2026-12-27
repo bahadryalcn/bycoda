@@ -227,21 +227,19 @@ test("desktop release workflow and packaging scripts forward all provider vars a
 
   const pkg = jobBlock("package");
   const validateStepIdx = pkg.indexOf("account-build-auth.mjs");
-  const signedBuildIdx = pkg.indexOf("Build signed updater package");
-  const unsignedBuildIdx = pkg.indexOf("Build unsigned nightly package");
+  const compileIdx = pkg.indexOf("Compile the desktop app");
+  const bundleIdx = pkg.indexOf("Bundle and sign the updater package");
   assert(validateStepIdx > 0, "package job must validate account build auth");
-  assert(validateStepIdx < signedBuildIdx, "validation must run before signed package build");
-  assert(signedBuildIdx < unsignedBuildIdx, "expected signed build before unsigned build");
+  assert(validateStepIdx < compileIdx, "validation must run before the app compiles");
+  assert(compileIdx < bundleIdx, "expected the app to compile before it is bundled");
 
-  const validateSection = pkg.slice(0, signedBuildIdx);
-  const signedSection = pkg.slice(signedBuildIdx, unsignedBuildIdx);
-  const unsignedSection = pkg.slice(unsignedBuildIdx);
+  const validateSection = pkg.slice(0, compileIdx);
+  const compileSection = pkg.slice(compileIdx, bundleIdx);
 
   for (const varName of DESKTOP_ACCOUNT_ENV_VARS) {
     const pattern = new RegExp(`${varName}:\\s*\\$\\{\\{\\s*vars\\.${varName}\\s*\\}\\}`);
     assert.match(validateSection, pattern, `validate step missing ${varName}`);
-    assert.match(signedSection, pattern, `signed build step missing ${varName}`);
-    assert.match(unsignedSection, pattern, `unsigned build step missing ${varName}`);
+    assert.match(compileSection, pattern, `compile step missing ${varName}`);
   }
 
   for (const scriptPath of [

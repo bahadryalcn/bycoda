@@ -1087,8 +1087,8 @@ lower counts pass and are reported as improvements.
 Wiring: `scripts/checks/check-staged.mjs` runs the ratchet over the staged text of `src/**`
 `.ts`/`.tsx`/`.css` files (the working tree supplies variable definitions), and
 `scripts/checks/check-local.mjs` (`pnpm check:changed`) runs it over changed `src` files with
-`--files`. The `web` CI job runs `pnpm run check:invariants` after the package boundary check,
-and `check:web` includes it. The whole-tree `check:ui-drift` gate runs in the CI repository-hygiene job and in
+`--files`. The `lint-baseline` CI job runs the code invariants with `pnpm lint:baseline --invariants`,
+and `check:web` includes them. The whole-tree `check:ui-drift` gate runs in the CI repository-hygiene job and in
 `pnpm check:preflight`. The check reads
 `node_modules/tailwindcss/theme.css`, so dependencies must be installed when it runs in CI.
 

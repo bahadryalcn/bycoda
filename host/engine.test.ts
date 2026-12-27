@@ -5863,13 +5863,19 @@ describe("headless session ownership", () => {
   it("keeps the checkout idle while a branch switch is in progress", async () => {
     const { engine, project, id, turns, waitForTurnStart } = await setup();
     let finishSwitch = () => {};
+    let entered = () => {};
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
     const switching = engine.withIdleProject(
       project.id,
       () =>
         new Promise<void>((resolve) => {
           finishSwitch = resolve;
+          entered();
         }),
     );
+    await started;
     await expect(
       engine.command({
         type: "send",

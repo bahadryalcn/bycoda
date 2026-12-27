@@ -147,9 +147,11 @@ previous batch is on screen, so the number of updates does not depend on the mac
 
 ```powershell
 node scripts/checks/browser-tests.mjs --suite render-budget --project chromium
+node scripts/checks/browser-tests.mjs --suite render-budget-tasks --project chromium
 ```
 
-It takes about 4 minutes and is not part of the `smoke` alias, but every non-variant suite
+`render-budget-tasks` holds the `tasksBoard` scenario and `render-budget` the others, so CI can run
+them on two runners. Together they take about 5 minutes. Neither is part of the `smoke` alias, but every non-variant suite
 belongs to `all`, so the sharded CI browser jobs run it. A failure names the scenario, phase,
 metric, measured value and bound (`streaming/run: Composer measured 40 > budget 12`); the
 test also attaches `render-counts.json` with every measured number. Find the cause with the

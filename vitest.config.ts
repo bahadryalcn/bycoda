@@ -35,6 +35,9 @@ export default defineConfig({
     // Each UI worker transforms the provider graph. CPU-count-sized pools on
     // large hosts starve polling and race tests while builds run alongside them.
     maxWorkers: 4,
+    // The first test of a file that imports its modules in the test body also pays for
+    // their transform. On a busy runner that alone can exceed the default 5s budget.
+    testTimeout: 15_000,
     setupFiles: ["tests/browser/support/happy-dom-setup.ts"],
     environment: "node",
     include: affected ?? ["src/**/*.test.ts", "src/**/*.test.tsx", "packages/**/*.test.ts"],

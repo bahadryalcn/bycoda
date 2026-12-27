@@ -255,7 +255,6 @@
     "src/features/sessions/ui/TranscriptPool.ttl.test.ts": 2,
     "src/features/sessions/ui/TranscriptVirtualRows.test.ts": 3,
     "src/features/sessions/ui/crewCodeArt.test.ts": 1,
-    "src/features/sessions/ui/presentationVisibility.test.ts": 1,
     "src/features/sessions/ui/useApprovalDecisionControl.source.test.ts": 2,
     "src/features/sessions/ui/useDelegatedMessage.test.ts": 1,
     "src/features/settings/model/keepAwake.test.ts": 1,

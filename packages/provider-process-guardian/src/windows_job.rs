@@ -79,6 +79,8 @@ const INITIAL_SNAPSHOT_MEMBERS: usize = 64;
 const MAX_SNAPSHOT_MEMBERS: usize = 65_536;
 /// Extra room asked for when growing, since members can start between queries.
 const SNAPSHOT_SLACK: usize = 32;
+/// How long a snapshot may count an exiting member that it no longer lists.
+const SNAPSHOT_SETTLE_WAIT: Duration = Duration::from_millis(500);
 /// Bounds the HANDLEs held for concurrently live captured members. An exited
 /// member that left the process list is retired to a count (see `Members`), so
 /// retained HANDLEs scale with live members, not with every lifetime the job held.
@@ -498,6 +500,7 @@ impl OwnedProcessJob {
         // The buffer holds the job's active processes, not its lifetime. It grows
         // when the job has more concurrent members than the current capacity.
         let mut capacity = INITIAL_SNAPSHOT_MEMBERS;
+        let started = Instant::now();
         let storage = loop {
             // usize storage provides the flexible-array structure's required alignment.
             let mut storage = vec![0usize; capacity + 1];
@@ -511,6 +514,17 @@ impl OwnedProcessJob {
                 )
             } != 0
             {
+                let list = unsafe { &*storage.as_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>() };
+                // An exiting member leaves the PID list just before the assigned
+                // count drops. That snapshot is unfinished, not lost coverage, so
+                // read it again. Once coverage is lost, waiting cannot restore it.
+                if list.NumberOfAssignedProcesses > list.NumberOfProcessIdsInList
+                    && !self.uncertain.load(Ordering::Acquire)
+                    && started.elapsed() < SNAPSHOT_SETTLE_WAIT
+                {
+                    std::thread::sleep(Duration::from_millis(1));
+                    continue;
+                }
                 break storage;
             }
             match unsafe { GetLastError() } {
