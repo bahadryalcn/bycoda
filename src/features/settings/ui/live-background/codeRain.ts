@@ -1,3 +1,4 @@
+import { tempo } from "./calmSignal";
 import { accentInk } from "./dotGrid";
 import type { LiveBackgroundPalette, LiveBackgroundScene } from "./types";
 
@@ -118,7 +119,7 @@ export function createCodeRainScene(palette: LiveBackgroundPalette): LiveBackgro
       const presence = clamp01(signal.presence);
       const energy = clamp01(signal.energy ?? 0);
       const dt = Number.isFinite(delta) ? Math.max(0, Math.min(delta, 0.1)) : 0;
-      clock += dt * presence * (1 + 0.2 * energy);
+      clock += dt * tempo(presence) * (1 + 0.2 * energy);
       for (let col = 0; col < heads.length; col++) {
         const period = columns[col * 3 + 1]!;
         heads[col] = (columns[col * 3]! + clock * SPEED * columns[col * 3 + 2]!) % period;

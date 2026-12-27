@@ -33,7 +33,7 @@ function corona(x: number, y: number): number {
 
 const glows = new Map<string, HTMLCanvasElement>();
 
-/** The corona is painted once per ink and only turned and scaled afterwards. */
+/** The corona is painted once per ink and only turned afterwards. */
 function glowFor(ink: string): HTMLCanvasElement | null {
   const known = glows.get(ink);
   if (known) return known;
@@ -84,13 +84,17 @@ export const eclipse: FullPanePattern = (
 
   const glow = glowFor(accent);
   if (glow) {
-    const reach = radius * GLOW_EXTENT * (1 + 0.012 * Math.sin(time * 0.31));
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(0.09 * Math.sin(time * 0.17));
-    ctx.globalAlpha = strength * (tile ? 0.95 : 0.6);
-    ctx.drawImage(glow, -reach, -reach, reach * 2, reach * 2);
-    ctx.restore();
+    const reach = radius * GLOW_EXTENT;
+    // Two coronas turn against each other, so streamers grow where they meet and thin out again.
+    for (const turn of [1, -1]) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(turn * time * 0.09);
+      const swell = 0.5 + 0.5 * Math.sin(time * 0.5 + turn);
+      ctx.globalAlpha = strength * (tile ? 0.62 : 0.4) * (0.75 + 0.25 * swell);
+      ctx.drawImage(glow, -reach, -reach, reach * 2, reach * 2);
+      ctx.restore();
+    }
   }
 
   ctx.globalCompositeOperation = "destination-out";
@@ -102,7 +106,7 @@ export const eclipse: FullPanePattern = (
   ctx.globalCompositeOperation = "source-over";
 
   // Light gathers along the limb toward the bead; the far side stays a bare hint.
-  const bead = -2.36 + 0.22 * Math.sin(time * 0.16);
+  const bead = -2.45 + 0.6 * Math.sin(time * 0.3);
   ctx.strokeStyle = content;
   ctx.lineWidth = 1;
   ctx.globalAlpha = strength * 0.16;

@@ -1,6 +1,7 @@
 import type { LiveBackground } from "../../model/liveBackground";
 import { createLiveBackgroundScene } from "./index";
 import { createShaderSurface } from "./shaderSurface";
+import type { RestStyle } from "./calmSignal";
 import type { LiveBackgroundPalette, LiveSignal } from "./types";
 
 export const isAmbientBackground = (
@@ -11,6 +12,20 @@ export const isAmbientBackground = (
   effect === "dark-veil" ||
   effect === "soft-aurora" ||
   effect === "floating-lines";
+
+/** Every scene lives between replies: shaders move by themselves, figures come and go, and all
+ * other artwork keeps drifting. */
+export function restStyle(effect: LiveBackground): RestStyle {
+  switch (effect) {
+    case "latent-face":
+    case "code-visage":
+    case "serene-face":
+    case "dot-mask":
+      return "return";
+    default:
+      return isAmbientBackground(effect) ? "clear" : "drift";
+  }
+}
 
 export type BackgroundRenderer = {
   resize(width: number, height: number, ratio: number): void;

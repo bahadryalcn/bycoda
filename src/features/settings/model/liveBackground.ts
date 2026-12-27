@@ -22,7 +22,7 @@ export const LIVE_BACKGROUNDS: readonly LiveBackground[] = APPEARANCE_CHOICES.li
 export type LiveBackgroundColor = (typeof APPEARANCE_CHOICES.tintSource)[number];
 export const LIVE_BACKGROUND_COLOR_DEFAULT: LiveBackgroundColor = "accent";
 
-/** The dot grid rests as a still pattern and ripples only while the AI replies. */
+/** The dot grid ripples softly at rest and brightly while the AI replies. */
 export const LIVE_BACKGROUND_DEFAULT: LiveBackground = "dot-grid";
 // Keep the old stored ID reversible; reads resolve it into the new collection.
 const LEGACY_LIVE_BACKGROUND_DEFAULT = "gradient-ascii";

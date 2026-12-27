@@ -1,4 +1,5 @@
 import type { EDGE_SCENES } from "../../model/themeRanges";
+import { tempo } from "./calmSignal";
 import { accentInk } from "./dotGrid";
 import { bloom } from "./edge/bloom";
 import { contour } from "./edge/contour";
@@ -89,9 +90,9 @@ export function createEdgeScene(
     draw(ctx, _time, delta, signal) {
       ctx.clearRect(0, 0, width, height);
       if (!width || !height) return;
-      // Integrate only while awake. The last frame stays put through rests and reduced motion.
+      // Slower between replies; presence 0 (reduced motion) holds the frame.
       const { presence, energy = 0 } = signal;
-      phase += Math.min(delta, 0.1) * presence * (0.8 + energy);
+      phase += Math.min(delta, 0.1) * tempo(presence) * (0.8 + energy);
       drawEdgePattern(
         ctx,
         scene,

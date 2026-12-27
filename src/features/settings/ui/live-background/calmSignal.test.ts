@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   CLOSED_SIGNAL,
   FADE_SECONDS,
+  REST_PRESENCE,
   REST_SECONDS,
   SHOW_SECONDS,
   createLiveSignalDriver,
@@ -94,6 +95,30 @@ describe("calm activity envelope", () => {
     const last = idle.findLastIndex(({ presence }) => presence > 0);
     expect(last * FRAME).toBeLessThan(SHOW_SECONDS[1] + FADE_SECONDS);
     expect(idle.slice(last + 1).every((signal) => signal.presence === 0)).toBe(true);
+  });
+
+  it("keeps a drifting scene present between replies and lifts it smoothly for output", () => {
+    const driver = createLiveSignalDriver("drift");
+    const idle = play(driver, 0, 30, () => [-1, -1]);
+    expect(idle.every(({ presence }) => presence === REST_PRESENCE)).toBe(true);
+    let previous = REST_PRESENCE;
+    for (const { presence } of play(driver, 30, 1, (t) => [Math.floor((t - 30) * 40), 0])) {
+      expect(presence).toBeGreaterThanOrEqual(previous);
+      expect(presence - previous).toBeLessThan(0.12);
+      previous = presence;
+    }
+    expect(previous).toBe(1);
+    const after = play(driver, 31, SHOW_SECONDS[1] + FADE_SECONDS, () => [-1, -1]);
+    expect(after.at(-1)).toEqual({ presence: REST_PRESENCE });
+  });
+
+  it("lets a figure come and go in an idle pane", () => {
+    const { shown, hidden } = runs(
+      play(createLiveSignalDriver("return"), 0, 90, () => [-1, -1]).slice(1),
+    );
+    expect(shown.length).toBeGreaterThanOrEqual(3);
+    expect(Math.max(...hidden)).toBeLessThanOrEqual(REST_SECONDS[1] + 0.1);
+    expect(Math.min(...shown)).toBeGreaterThanOrEqual(SHOW_SECONDS[0] - 0.1);
   });
 
   it("alternates between showing and resting through a long reply", () => {

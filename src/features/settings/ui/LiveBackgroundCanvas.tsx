@@ -19,12 +19,15 @@ import { readLivePalette } from "./live-background/palette";
 import {
   createBackgroundRenderer,
   isAmbientBackground,
+  restStyle,
   type BackgroundRenderer,
 } from "./live-background/renderer";
 
 const FRAME_INTERVAL = 1000 / 30;
 /** Ambient shaders drift less than a pixel per step at this rest cadence. */
 const AMBIENT_REST_INTERVAL = 1000 / 12;
+/** Canvas scenes have moving points between replies, which would step visibly any slower. */
+const SCENE_REST_INTERVAL = 1000 / 20;
 const MAX_PIXEL_RATIO = 1.5;
 // Full-pane scenes must not allocate a native-resolution 4K/8K drawing buffer.
 const MAX_BACKING_PIXELS = 2_500_000;
@@ -37,7 +40,7 @@ function pixelRatio(width: number, height: number): number {
 }
 /** A still frame for reduced motion still shows a populated scene. */
 const STILL_TIME = 12;
-/** Frames continue this long after the scene is hidden and no new work arrives. */
+/** The reply cadence continues this long after the scene fades and no new work arrives. */
 const SETTLE_SECONDS = 2;
 /** A provider may remain busy while waiting for a tool or approval. */
 const ACTIVITY_GRACE_SECONDS = 1.5;
@@ -59,9 +62,9 @@ function demoSpeechLength(time: number): number {
  *
  * `speech` is the length of the reply being streamed (-1 when idle). `activity` is everything
  * the running turn has streamed, including reasoning and tools (-1 when idle). New output brings
- * the scene in and adds bounded, eased motion energy; the signal driver then holds it on screen
- * for a while, so the loop keeps painting until it has faded even when output pauses. An
- * unchanged busy turn settles once the scene is hidden.
+ * the scene in and adds bounded, eased motion energy; the signal driver then holds it for a
+ * while. Between replies every scene keeps moving, slower and at a lower frame rate; only the
+ * visible active pane of a focused window paints.
  */
 export function LiveBackgroundCanvas({
   effect,
@@ -164,8 +167,8 @@ export function LiveBackgroundCanvas({
     if (still || effect === "none" || !canvas || !probe) return;
     let palette = readLivePalette(probe, color);
     let renderer: BackgroundRenderer | null = createBackgroundRenderer(effect, canvas, palette);
-    const ambient = () =>
-      isAmbientBackground(effect) && canvas.dataset.backgroundRenderer === "webgl";
+    const restInterval = () =>
+      canvas.dataset.backgroundRenderer === "webgl" ? AMBIENT_REST_INTERVAL : SCENE_REST_INTERVAL;
     let contextLost = false;
     let width = 0;
     let height = 0;
@@ -195,7 +198,7 @@ export function LiveBackgroundCanvas({
     // Keep the last painted frame while the window is hidden or minimized (or unfocused,
     // when "Pause backgrounds when unfocused" is on).
     let windowVisible = backgroundMotionVisible();
-    const signal = createLiveSignalDriver();
+    const signal = createLiveSignalDriver(restStyle(effect));
     // A scene on screen holds through output pauses and after the turn ends.
     const awake = () => busy() || (animate && signal.awake());
 
@@ -226,16 +229,15 @@ export function LiveBackgroundCanvas({
       paint(animate ? 0 : STILL_TIME);
     };
 
-    const settled = () => !ambient() && !awake() && idleFor >= SETTLE_SECONDS;
     const running = () =>
+      renderer !== null &&
       animate &&
       !contextLost &&
       windowVisible &&
       activeRef.current &&
       intersects &&
       width > 0 &&
-      height > 0 &&
-      !settled();
+      height > 0;
 
     const tick = (now: number) => {
       frame = 0;
@@ -247,16 +249,9 @@ export function LiveBackgroundCanvas({
       quietFor += delta;
       idleFor = awake() ? 0 : idleFor + delta;
       paint(delta);
-      // The last frame stays on screen; no frame is requested until work resumes.
-      if (settled()) {
-        last = 0;
-        nextDraw = 0;
-        return;
-      }
       // The scene is still moving at reply speed until it has faded and settled; dropping the
       // cadence as soon as output pauses would make it step visibly.
-      const resting = ambient() && idleFor >= SETTLE_SECONDS;
-      const interval = resting ? AMBIENT_REST_INTERVAL : FRAME_INTERVAL;
+      const interval = idleFor >= SETTLE_SECONDS ? restInterval() : FRAME_INTERVAL;
       // Keep a deadline instead of adding a whole interval after each vsync.
       // A timer sleeps between draws; only the due draw requests a browser frame.
       nextDraw = Math.max((nextDraw || now) + interval, now);

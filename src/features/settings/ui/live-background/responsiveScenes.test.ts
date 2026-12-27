@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { EDGE_SCENES } from "../../model/themeRanges";
+import { APPEARANCE_CHOICES, EDGE_SCENES } from "../../model/themeRanges";
+import { createLiveSignalDriver } from "./calmSignal";
 import { createCodeShadowScene } from "./codeShadow";
 import { createEdgeScene } from "./edgeScenes";
+import { createLiveBackgroundScene } from "./index";
 import { createMaskScene } from "./mask";
 import { createNeuralTreeScene } from "./neuralTree";
+import { restStyle } from "./renderer";
 import { createSilhouetteScene } from "./silhouette";
 import { createStillnessScene } from "./stillness";
 import { createThoughtWeaverScene } from "./thoughtWeaver";
@@ -45,8 +48,27 @@ const scenes = [
   ),
 ] as const;
 
+it.each(APPEARANCE_CHOICES.liveScene.filter((name) => name !== "none"))(
+  "%s keeps moving in an idle conversation",
+  (name) => {
+    const scene = createLiveBackgroundScene(name, palette);
+    scene.resize(1440, 900);
+    const driver = createLiveSignalDriver(restStyle(name));
+    const frame = (time: number) => {
+      const { context, calls } = recordingContext();
+      scene.draw(context, time, 0.05, driver.update(time, 0.05, -1));
+      return calls;
+    };
+    for (let i = 0; i < 40; i++) frame(i * 0.05);
+    const first = frame(2);
+    expect(first.length).toBeGreaterThan(5);
+    for (let i = 1; i < 20; i++) frame(2 + i * 0.05);
+    expect(frame(3)).not.toEqual(first);
+  },
+);
+
 describe.each(scenes)("%s conversation response", (name, createScene) => {
-  it("keeps idle artwork fixed regardless of elapsed time", () => {
+  it("holds its artwork for reduced motion regardless of elapsed time", () => {
     const scene = createScene(palette);
     scene.resize(1440, 900);
     const first = recordingContext();
@@ -102,7 +124,7 @@ describe.each([
     return total;
   };
 
-  it("appears only during a reply and leaves the pane empty at rest", () => {
+  it("leaves the pane empty while it is away", () => {
     const scene = createScene(palette);
     scene.resize(1440, 900);
     const initial = recordingContext();

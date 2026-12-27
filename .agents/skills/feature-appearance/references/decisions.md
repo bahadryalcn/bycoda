@@ -72,6 +72,12 @@ Owner quote, 2026-11-03; source: owner chat in the live background timing sessio
 
 This set the appear/hold/rest rhythm in `live-background/calmSignal.ts` (`SHOW_SECONDS`, `REST_SECONDS`) for every live scene. Reappearance needs new output from the running turn, and an idle pane stays at rest; both are implementation choices, not owner decisions.
 
+Owner quote, 2026-12-27; source: owner chat in the live background review session:
+
+> not all of the live backgrounds are live; please fix that and make them better (translated)
+
+This supersedes the still rest state of the earlier sections, including "a fixed composition at rest" for `dot-grid`. Scenes drift between replies, figures return without new output, and scenes whose motion was too small to notice gained more of it. Rest speed, frame rate and per-scene motion are implementation choices.
+
 ## Canvas first
 
 Owner decision, 2026-11-05 (rules audit, confirming the 2026-10-31 Pure canvas default and the 2026-11-04 chat corrections). Recorded decision text:

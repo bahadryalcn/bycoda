@@ -1,10 +1,10 @@
-import { calmStill, drawStill, fillFading, perSize, seeded } from "./still";
+import { calmStill, drawMist, drawStill, fillFading, perSize, seeded } from "./still";
 import { dot, type FullPanePattern, smoothstep, TAU } from "./types";
 
 /**
  * A clearing in a pine forest. Three depths of conifers frame both flanks, each lit at the crown
- * and lost in ground mist before the nearer trees begin. The trees stand still; a few fireflies
- * wander between them on slow curves, glowing the way one breathes.
+ * and lost in ground mist before the nearer trees begin. The trees stand still; mist passes
+ * through them and fireflies wander on slow curves, glowing the way one breathes.
  */
 interface Stand {
   /** Tree height as a fraction of the pane, at the edge and at the clearing. */
@@ -56,8 +56,14 @@ const TILE_STANDS: readonly Stand[] = [
     rim: 0.8,
   },
 ];
-const FIREFLIES = 9;
+const FIREFLIES = 16;
 const TILE_FIREFLIES = 3;
+/** Vertical place, size and phase of each bank of mist that crosses the forest. */
+const MIST = [
+  [0.56, 1, 0],
+  [0.7, 1.3, 2.4],
+  [0.84, 1.1, 4.3],
+] as const;
 
 /** One conifer, clockwise from the tip: sagging boughs that widen downward, never quite even. */
 function conifer(x: number, foot: number, tall: number, tiers: number, seed: number): number[] {
@@ -140,19 +146,28 @@ export const pines: FullPanePattern = (
     if (!tile) calmStill(target, width, height, 0.26);
   });
 
+  for (const [level, size, phase] of MIST) {
+    for (const side of [0.12, 0.88]) {
+      const x = width * (side + 0.16 * Math.sin(time * 0.24 + phase + side * 3));
+      const y = height * (level + 0.02 * Math.sin(time * 0.31 + phase));
+      const long = width * (tile ? 0.3 : 0.2) * size;
+      drawMist(ctx, x, y, long, height * 0.05 * size, tile ? 0.14 : 0.2);
+    }
+  }
+
   const scale = tile ? width / 120 : Math.max(0.8, Math.min(width / 1280, height / 800));
   const count = tile ? TILE_FIREFLIES : FIREFLIES;
   for (let k = 0; k < count; k++) {
     const home = 0.5 + (k % 2 ? 1 : -1) * (tile ? 0.3 : 0.27 + 0.19 * seeded(k + 2));
     const x =
       width * home +
-      width * 0.035 * Math.sin(time * 0.17 + k * 2.1) +
-      width * 0.015 * Math.sin(time * 0.31 + k * 4.4);
+      width * 0.045 * Math.sin(time * 0.34 + k * 2.1) +
+      width * 0.015 * Math.sin(time * 0.62 + k * 4.4);
     const y =
       height * (0.4 + (0.5 * ((k * 5) % count)) / count) +
-      height * 0.05 * Math.sin(time * 0.21 + k * 1.3) +
-      height * 0.02 * Math.cos(time * 0.37 + k * 2.9);
-    const pace = 0.5 + 0.12 * seeded(k);
+      height * 0.06 * Math.sin(time * 0.42 + k * 1.3) +
+      height * 0.02 * Math.cos(time * 0.74 + k * 2.9);
+    const pace = 0.8 + 0.2 * seeded(k);
     const breath = 0.3 + 0.7 * smoothstep(-1, 1, Math.sin(time * pace + k * (TAU / 3.3)));
     for (let ring = 5; ring >= 1; ring--) {
       dot(ctx, x, y, ring * (tile ? 1.7 : 3.2) * scale, accent, 0.055 * breath * strength);

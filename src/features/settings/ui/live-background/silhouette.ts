@@ -226,7 +226,7 @@ export function createSilhouetteScene(palette: LiveBackgroundPalette): LiveBackg
         for (let step = Infinity; end < height && step > 0.5; end += step)
           step = signedDistance([outline], x + line / 2, end);
         const flank = smoothstep(0.12, 0.42, Math.abs(x - width / 2) / width);
-        blinds.push([x, Math.min(height, end), (x > width / 2 ? 1 : 0.7) * (0.06 + 0.5 * flank)]);
+        blinds.push([x, Math.min(height, end), (x > width / 2 ? 1 : 0.7) * (0.12 + 0.88 * flank)]);
       }
     },
     draw(ctx, time, _delta, signal) {
@@ -240,8 +240,8 @@ export function createSilhouetteScene(palette: LiveBackgroundPalette): LiveBackg
       // Curtain of light behind the figure: fixed lines, only their brightness drifts.
       ctx.fillStyle = palette.content;
       blinds.forEach(([x, end, brightness], i) => {
-        const drift = 0.5 + 0.5 * Math.sin(i * 0.36 - time * 0.7);
-        ctx.globalAlpha = level * brightness * (0.25 + 0.75 * drift);
+        const drift = 0.5 + 0.5 * Math.sin(i * 0.36 - time * 1.1);
+        ctx.globalAlpha = level * brightness * (0.12 + 0.88 * drift);
         if (end < 1) return;
         if (curtainLine)
           ctx.drawImage(curtainLine, 0, 0, curtainLine.width, end * layerRatio, x, 0, line, end);
@@ -249,9 +249,9 @@ export function createSilhouetteScene(palette: LiveBackgroundPalette): LiveBackg
       });
 
       // The key light arrives after the ambient rim, then wanders between head and shoulder.
-      const wander = 0.5 + 0.5 * Math.sin(time * 0.4);
+      const wander = 0.5 + 0.5 * Math.sin(time * 0.8);
       const key = smoothstep(0.15, 1, presence);
-      const weights = [1, key * (0.3 + 0.7 * wander), key * (1 - 0.7 * wander)];
+      const weights = [1, key * (0.1 + 0.9 * wander), key * (1 - 0.9 * wander)];
       if (cached) {
         cached.forEach((layer, i) => {
           ctx.globalAlpha = level * weights[i]!;

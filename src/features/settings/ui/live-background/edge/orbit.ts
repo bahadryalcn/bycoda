@@ -66,7 +66,7 @@ export const orbit: FullPanePattern = (
     );
     ctx.fill();
 
-    const angle = start + time * speed * 1.5;
+    const angle = start + time * speed * 2.4;
     // Bodies grow slightly on the near side of their ring.
     const near = 0.82 + 0.26 * Math.sin(angle);
     const radius = body * near * bodyScale;

@@ -1,10 +1,12 @@
+import { maskInk } from "../../../../../shared/theme/palette";
 import { calmStill, drawStill, fillFading, perSize, seeded } from "./still";
 import { dot, type FullPanePattern, readingCalm, smoothstep, TAU } from "./types";
 
 /**
  * A city at night. Three planes of towers climb both flanks and drop to low roofs under the
  * conversation. Light catches the roofs and the walls that face the centre. Windows warm up and
- * go dark again over half a minute, and one aircraft crosses the sky without a blink.
+ * go dark again, a soft searchlight sweeps the sky over each flank, and one aircraft crosses it
+ * without a blink.
  */
 interface Plane {
   /** x, y pairs of the roofline, left to right. */
@@ -41,7 +43,15 @@ const TILE_PLANES: readonly PlaneStyle[] = [
 const MAX_WINDOWS = 330;
 const WINDOW_STRIDE = 6;
 /** Seconds of phase the aircraft needs for one crossing. */
-const FLIGHT = 120;
+const FLIGHT = 44;
+/** Searchlights: roof position across the pane, resting angle from vertical, sweep and phase. */
+const BEAMS = [
+  [0.13, 0.3, 0.34, 0],
+  [0.88, -0.34, 0.3, 2.2],
+] as const;
+/** Half the opening angle of a beam, drawn as nested slivers so its edge stays soft. */
+const BEAM_SPREAD = 0.075;
+const BEAM_LAYERS = 5;
 
 /** Roof corners from the left wall to the right wall, as width fraction and pixels above eaves. */
 function roof(kind: number, w: number, h: number, thin: number): number[] {
@@ -139,7 +149,7 @@ const city = perSize((width, height, tile): City => {
               wx,
               y + h * 0.22 + r * pitchY,
               seeded(pick * 991) * TAU,
-              0.1 + 0.1 * seeded(pick * 577),
+              0.24 + 0.24 * seeded(pick * 577),
               seeded(pick * 313) < 0.6 ? 1 : 0,
               (0.5 + (0.4 * p) / (styles.length - 1)) * readingCalm(wx, 0, width, height, 0.25),
             ],
@@ -192,6 +202,31 @@ export const skyline: FullPanePattern = (
     });
     if (!tile) calmStill(target, width, height, 0.3);
   });
+
+  for (const [u, lean, sweep, phase] of BEAMS) {
+    const x = u * width;
+    const y = roofAt(planes[0]!, x, 1);
+    const long = height * (tile ? 0.4 : 0.62);
+    const angle = lean + sweep * Math.sin(time * 0.32 + phase);
+    const light = ctx.createLinearGradient(
+      x,
+      y,
+      x + Math.sin(angle) * long,
+      y - Math.cos(angle) * long,
+    );
+    light.addColorStop(0, accent);
+    light.addColorStop(1, maskInk(0));
+    ctx.fillStyle = light;
+    ctx.globalAlpha = (tile ? 0.09 : 0.05) * strength;
+    for (let k = 1; k <= BEAM_LAYERS; k++) {
+      const half = (BEAM_SPREAD * k) / BEAM_LAYERS;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.sin(angle - half) * long, y - Math.cos(angle - half) * long);
+      ctx.lineTo(x + Math.sin(angle + half) * long, y - Math.cos(angle + half) * long);
+      ctx.fill();
+    }
+  }
 
   const paneW = (tile ? 2 : 2.6) * scale;
   const paneH = (tile ? 3 : 4) * scale;

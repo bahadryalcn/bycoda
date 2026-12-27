@@ -119,54 +119,47 @@ const render = (props: { active?: boolean; speech?: number; activity?: number } 
   );
 
 describe("live background frame loop", () => {
-  // perf P1: an idle (no reply streaming) pane must stop scheduling frames once settled.
-  it("schedules no frames for a visible pane with nothing happening", () => {
+  /** Frames asked for in two seconds of rest: the scene stays alive at 20 fps, never more. */
+  const expectRestCadence = () => {
+    const frames = runFor(2_000);
+    expect(frames).toBeGreaterThanOrEqual(30);
+    expect(frames).toBeLessThanOrEqual(42);
+  };
+
+  it("keeps an idle scene alive at the rest cadence", () => {
     render();
     runFor(5_000);
-    expect(runFor(2_000)).toBe(0);
+    expectRestCadence();
   });
 
-  // perf P1: the loop must stop again when a reply finishes.
-  it("stops scheduling frames after a streaming reply ends", () => {
+  // perf P1: the loop must slow down again when a reply finishes.
+  it("returns to the rest cadence after a streaming reply ends", () => {
     render({ speech: 120, activity: 120 });
     runFor(1_000);
     render({ speech: -1, activity: -1 });
     runFor(5_000);
-    expect(runFor(2_000)).toBe(0);
+    expectRestCadence();
   });
 
-  it("settles during a busy turn without new output and wakes for the next chunk", () => {
-    render({ speech: 40, activity: 80 });
+  it.each([
+    ["a busy turn without new output", { speech: 40, activity: 80 }, { speech: 60, activity: 100 }],
+    ["a waiting tool or approval", { speech: -1, activity: 80 }, { speech: -1, activity: 92 }],
+  ])("slows down during %s and speeds up for the next chunk", (_name, waiting, next) => {
+    render(waiting);
     runFor(5_000);
-    state.draw.mockClear();
-    expect(runFor(2_000)).toBe(0);
-    expect(state.draw).not.toHaveBeenCalled();
-    render({ speech: 60, activity: 100 });
-    expect(runFor(500)).toBeGreaterThan(0);
-    expect(state.draw).toHaveBeenCalled();
+    expectRestCadence();
+    render(next);
+    expect(runFor(1_000)).toBeGreaterThan(25);
   });
 
-  it("settles while a tool or approval waits without changing activity", () => {
-    render({ speech: -1, activity: 80 });
-    runFor(5_000);
-    state.draw.mockClear();
-    expect(runFor(2_000)).toBe(0);
-    expect(state.draw).not.toHaveBeenCalled();
-    render({ speech: -1, activity: 92 });
-    expect(runFor(500)).toBeGreaterThan(0);
-    expect(state.draw).toHaveBeenCalled();
-  });
-
-  it("keeps painting while a shown scene holds after output stops, then settles", () => {
+  it("keeps the reply cadence while a shown scene holds after output stops, then slows", () => {
     state.awake = true;
     render({ speech: 40, activity: 80 });
     runFor(5_000);
-    state.draw.mockClear();
-    expect(runFor(2_000)).toBeGreaterThan(0);
-    expect(state.draw.mock.calls.length).toBeGreaterThan(30);
+    expect(runFor(2_000)).toBeGreaterThan(50);
     state.awake = false;
     runFor(3_000);
-    expect(runFor(2_000)).toBe(0);
+    expectRestCadence();
   });
 
   it("keeps animating while a reply is streaming", () => {
@@ -178,7 +171,7 @@ describe("live background frame loop", () => {
     expect(state.draw.mock.calls.length).toBeGreaterThan(5);
   });
 
-  it("resumes drawing when work starts after the pane settled", () => {
+  it("draws when work starts after the pane rested", () => {
     render();
     runFor(5_000);
     state.draw.mockClear();

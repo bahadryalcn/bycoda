@@ -1,3 +1,4 @@
+import { tempo } from "./calmSignal";
 import type { LiveBackgroundPalette, LiveBackgroundScene } from "./types";
 import { themePalette } from "../../../../shared/theme/palette";
 
@@ -9,8 +10,8 @@ import { themePalette } from "../../../../shared/theme/palette";
  * from square tiles to ultrawide chat panes. On wide panes the cloth opens
  * richly along the left and right flanks while settling calmly behind the
  * central reading column. Resting artwork is painted once into an offscreen
- * layer; while the AI replies, two soft light shuttles glide along the ribbons
- * and draw a thread through them. The clock is integrated from
+ * layer; soft light shuttles glide along the ribbons and draw a thread through
+ * them, faster while the AI replies. The clock is integrated from
  * presence, so pausing never makes the shuttles jump.
  */
 
@@ -87,15 +88,19 @@ type Shuttle = { ribbon: number; start: number; rate: number; sway: number; leve
 
 /** Shuttles rest in balanced left and right flank positions with trails inside the frame. */
 const SHUTTLES: readonly Shuttle[] = [
-  { ribbon: 0, start: 0.88, rate: -0.03, sway: 0.7, level: 0.75 },
-  { ribbon: FRONT, start: 0.2, rate: 0.034, sway: 0.8, level: 0.9 },
+  { ribbon: 0, start: 0.88, rate: -0.052, sway: 0.7, level: 0.75 },
+  { ribbon: 0, start: 0.36, rate: -0.046, sway: 0.9, level: 0.6 },
+  { ribbon: 1, start: 0.1, rate: 0.044, sway: 0.75, level: 0.6 },
+  { ribbon: 1, start: 0.72, rate: 0.05, sway: 0.65, level: 0.7 },
+  { ribbon: FRONT, start: 0.2, rate: 0.058, sway: 0.8, level: 0.9 },
+  { ribbon: FRONT, start: 0.78, rate: 0.052, sway: 1, level: 0.75 },
 ];
 
 /** Fixed thread counts when drawn directly every frame (strictly bounded work). */
 const DIRECT = { warp: 8, samples: 48, weftStep: 1 };
 const BINS = 8;
 const TRAIL = 48;
-const TRAIL_SECONDS = 6;
+const TRAIL_SECONDS = 4;
 const MAX_CACHE_PIXELS = 4_200_000;
 const CENTER_BELL_SPREAD = 0.28;
 
@@ -440,7 +445,7 @@ export function createThoughtWeaverScene(palette: LiveBackgroundPalette): LiveBa
       const presence = Math.max(0, Math.min(1, signal.presence));
       const energy = Math.max(0, Math.min(1, signal.energy ?? 0));
       const dt = Number.isFinite(delta) ? Math.max(0, Math.min(0.1, delta)) : 0;
-      phase += dt * presence * (1 + energy * 0.3);
+      phase += dt * tempo(presence) * (1 + energy * 0.3);
 
       const layer = cachedLayer(ctx);
       if (layer) ctx.drawImage(layer, 0, 0, width, height);

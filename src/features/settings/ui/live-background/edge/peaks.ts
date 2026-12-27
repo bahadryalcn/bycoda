@@ -1,11 +1,11 @@
 import { maskInk } from "../../../../../shared/theme/palette";
-import { calmStill, drawStill, fillFading, perSize, seeded } from "./still";
-import { type FullPanePattern, smoothstep, TAU } from "./types";
+import { calmStill, drawMist, drawStill, fillFading, perSize, seeded } from "./still";
+import { type FullPanePattern, readingCalm, smoothstep } from "./types";
 
 /**
  * Mountain ridges, one behind another, with a low valley under the conversation. Each ridge is
  * lit along its crest and dissolves into mist before the next begins. The mountains stand still;
- * long banks of mist slide along their feet.
+ * moonlight slides along the crests and long banks of mist cross their feet.
  */
 interface RidgeStyle {
   /** Crest height as a fraction of the pane, at the edge and in the valley. */
@@ -32,8 +32,10 @@ const TILE_RIDGES: readonly RidgeStyle[] = [
 ];
 const SEGMENTS = 420;
 const OCTAVES = 5;
-/** Nested outlines per mist bank: enough for a soft edge without a blur. */
-const VEILS = 5;
+/** Moonlight on a crest: segments it covers on each side of its middle. */
+const GLINT_REACH = 50;
+/** Seconds of phase the light needs to cross the whole range. */
+const GLINT_SECONDS = 20;
 
 /** Sharp summits over open valleys: each octave adds straight-sided peaks half the size. */
 function relief(x: number, seed: number): number {
@@ -106,26 +108,36 @@ export const peaks: FullPanePattern = (
     if (!tile) calmStill(target, width, height, 0.24);
   });
 
-  // Banks of mist lie at the foot of each ridge, on alternating sides of the valley. They thin the
-  // rock instead of adding ink, so mist is dark at night and white on a light page.
-  ctx.globalCompositeOperation = "destination-out";
-  ctx.fillStyle = maskInk();
+  // Moonlight between clouds: each ridge catches it a little later than the one behind.
+  ctx.lineCap = "butt";
+  ctx.lineWidth = tile ? 1.4 : 1.8;
+  ridges.forEach(({ crest }, i) => {
+    const way = (time / GLINT_SECONDS + 0.3 + i * 0.13) % 1;
+    const middle = way * (SEGMENTS + 2 * GLINT_REACH) - GLINT_REACH;
+    const x = (middle / SEGMENTS) * width;
+    const reach = (GLINT_REACH / SEGMENTS) * width;
+    const light = ctx.createLinearGradient(x - reach, 0, x + reach, 0);
+    light.addColorStop(0, maskInk(0));
+    light.addColorStop(0.5, i % 2 ? content : accent);
+    light.addColorStop(1, maskInk(0));
+    ctx.strokeStyle = light;
+    ctx.globalAlpha = 0.85 * readingCalm(x, 0, width, height, 0.2) * strength;
+    ctx.beginPath();
+    const from = Math.max(0, Math.floor(middle - GLINT_REACH));
+    const to = Math.min(SEGMENTS, Math.ceil(middle + GLINT_REACH));
+    for (let s = from; s <= to; s++) ctx.lineTo((s / SEGMENTS) * width, crest[s]!);
+    ctx.stroke();
+  });
+
+  // Banks of mist cross the foot of each ridge, on alternating sides of the valley.
   for (let i = 0; i < ridges.length; i++) {
     const { crest } = ridges[i]!;
     const side = i % 2 ? 0.92 : 0.08;
-    const x = width * (side + 0.1 * Math.sin(time * 0.06 + i * 1.7));
+    const x = width * (side + 0.17 * Math.sin(time * 0.22 + i * 1.7));
     const foot = crest[Math.round(side * SEGMENTS)]!;
-    const y = foot + (height - foot) * 0.34 + height * 0.012 * Math.sin(time * 0.09 + i * 2.2);
+    const y = foot + (height - foot) * 0.34 + height * 0.02 * Math.sin(time * 0.3 + i * 2.2);
     const long = width * (tile ? 0.5 : 0.3);
     const thick = height * (tile ? 0.06 : 0.055);
-    ctx.globalAlpha = tile ? 0.15 : 0.2;
-    for (let k = 1; k <= VEILS; k++) {
-      const rx = long * (0.3 + (0.7 * k) / VEILS);
-      ctx.beginPath();
-      ctx.moveTo(x + rx, y);
-      ctx.ellipse(x, y, rx, (thick * k) / VEILS, 0, 0, TAU);
-      ctx.fill();
-    }
+    drawMist(ctx, x, y, long, thick, tile ? 0.15 : 0.26);
   }
-  ctx.globalCompositeOperation = "source-over";
 };

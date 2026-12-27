@@ -35,7 +35,7 @@ The language selector applies immediately. Reopen the flow from Settings → Hel
   Media shortcuts stay reachable until the user leaves the tool. Notes retains
   its existing enabled/disabled behavior.
 - Appearance starts in Dark mode on a pure black background with a dot grid that ripples
-  while a reply arrives, and with the agent crew off. It
+  softly, and more strongly while a reply arrives, and with the agent crew off. It
   applies Light, Dark or System mode immediately. Still previews show
   the original uncles and the Star Wars, Lord of the Rings and Matrix crews. Users
   can show or hide the crew or disable

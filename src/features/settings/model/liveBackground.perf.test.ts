@@ -6,8 +6,8 @@ import { LIVE_BACKGROUND_KEY, loadLiveBackground, saveLiveBackground } from "./l
 afterEach(() => localStorage.clear());
 
 describe("live background default", () => {
-  // perf P1: a fresh install must not default to a scene that keeps painting while idle.
-  it("rests as a still frame for a user who never chose a scene", () => {
+  // perf P1: a fresh install must not default to a scene that needs a GPU context.
+  it("uses an ordinary canvas scene for a user who never chose one", () => {
     localStorage.clear();
     expect(loadLiveBackground()).toBe("dot-grid");
     expect(isAmbientBackground(loadLiveBackground())).toBe(false);

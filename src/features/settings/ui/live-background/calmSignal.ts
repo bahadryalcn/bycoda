@@ -7,6 +7,13 @@ export const CLOSED_SIGNAL: LiveSignal = { presence: 0 };
 export const SHOW_SECONDS = [10, 15] as const;
 /** After fading out, a scene rests this long before new output may bring it back. */
 export const REST_SECONDS = [8, 16] as const;
+/** What a scene does between replies. `clear` leaves rest to a scene that moves by itself,
+ * `drift` keeps the artwork moving slowly, and `return` lets a figure come and go. */
+export type RestStyle = "clear" | "drift" | "return";
+/** Presence of a drifting scene between replies. */
+export const REST_PRESENCE = 0.35;
+/** Speed of a scene's own clock: slower at rest, full during output, stopped at presence 0. */
+export const tempo = (presence: number) => Math.sqrt(Math.max(0, Math.min(1, presence)));
 const RISE_SECONDS = 0.45;
 export const FADE_SECONDS = 1.2;
 
@@ -31,11 +38,12 @@ const ease = (value: number, target: number, dt: number, up: number, down: numbe
  * Presence follows an appear/hold/rest rhythm: the first output of a turn brings the scene in,
  * it stays for SHOW_SECONDS, fades out, rests for REST_SECONDS and returns with the next output
  * of the same turn. A new turn may bring it back at once. `energy` follows new output.
+ * With `return` the rhythm runs without output too; with `drift` rest is REST_PRESENCE.
  *
  * `now` is a wall clock in seconds. The canvas stops painting between bursts, so the rhythm
  * needs real elapsed time; without it the driver counts the deltas it is given.
  */
-export function createLiveSignalDriver() {
+export function createLiveSignalDriver(rest: RestStyle = "clear") {
   let progress = 0;
   let energy = 0;
   let previousText = -1;
@@ -79,7 +87,8 @@ export function createLiveSignalDriver() {
           restUntil = showUntil + FADE_SECONDS + span(REST_SECONDS, appearances, 2);
           appearances++;
         }
-        if (!showing && active && (growth > 0 || started) && clock >= restUntil) {
+        const wanted = rest === "return" || (active && (growth > 0 || started));
+        if (!showing && wanted && clock >= restUntil) {
           showing = true;
           showUntil = clock + span(SHOW_SECONDS, appearances, 1);
         }
@@ -94,12 +103,13 @@ export function createLiveSignalDriver() {
       }
       if (progress === 0) {
         energy = 0;
-        return { presence: 0 };
+        return { presence: rest === "drift" ? REST_PRESENCE : 0 };
       }
-      const presence = progress * progress * (3 - 2 * progress);
+      const eased = progress * progress * (3 - 2 * progress);
+      const presence = rest === "drift" ? REST_PRESENCE + (1 - REST_PRESENCE) * eased : eased;
       return energy > 0 ? { presence, energy } : { presence };
     },
-    /** True while a scene is visible or fading: the canvas must keep painting. */
+    /** True while a scene is shown or fading: the canvas keeps the full frame rate. */
     awake(): boolean {
       return showing || progress > 0;
     },

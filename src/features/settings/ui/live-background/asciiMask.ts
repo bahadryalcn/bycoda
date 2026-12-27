@@ -1,4 +1,5 @@
 import { CORE_RINGS, FLANK_RINGS, type CoreRing } from "./asciiMaskArt";
+import { tempo } from "./calmSignal";
 import { accentInk } from "./dotGrid";
 import type { LiveBackgroundPalette, LiveBackgroundScene } from "./types";
 
@@ -22,7 +23,9 @@ const STRIDE = 7;
 /** Light around a ring, in turns: soft leading edge, then a long decay behind it. */
 const LEAD = 0.07;
 const DECAY = 5.5;
-const BREATH_SECONDS = 8;
+const BREATH_SECONDS = 12;
+/** Multiplies the ring speeds: slower lights read as a still picture. */
+const PACE = 1.8;
 /** At rest the lights stay parked and dim, like a core on standby. */
 const REST_LIGHT = 0.35;
 
@@ -104,7 +107,7 @@ export function createAsciiMaskScene(palette: LiveBackgroundPalette): LiveBackgr
       const energy = clamp01(signal.energy ?? 0);
       const dt = Number.isFinite(delta) ? Math.max(0, Math.min(delta, 0.1)) : 0;
       // Integrated from presence, so a pause parks the lights instead of making them jump.
-      clock += dt * presence * (1 + 0.2 * energy);
+      clock += dt * PACE * tempo(presence) * (1 + 0.2 * energy);
       const breath = 0.5 - 0.5 * Math.cos((clock / BREATH_SECONDS) * Math.PI * 2);
       const level = (REST_LIGHT + (1 - REST_LIGHT) * presence) * ink.gain;
       rings.forEach((ring, index) => {

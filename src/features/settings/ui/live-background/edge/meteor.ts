@@ -24,12 +24,12 @@ type Trail = readonly [
 ];
 
 const PANE_TRAILS: readonly Trail[] = [
-  [0.13, 0.3, 0.44, 0.03, 1, 2.6],
-  [0.9, 0.26, 0.6, 0.026, 0.9, 2.3],
-  [0.84, 0.72, 0.36, 0.031, 1.1, 2.8],
-  [0.07, 0.74, 0.7, 0.028, 0.75, 2],
-  [0.24, 0.62, 0.16, 0.024, 0.6, 1.6],
-  [0.97, 0.5, 0.02, 0.027, 0.7, 1.8],
+  [0.13, 0.3, 0.44, 0.066, 1, 2.6],
+  [0.9, 0.26, 0.6, 0.057, 0.9, 2.3],
+  [0.84, 0.72, 0.36, 0.068, 1.1, 2.8],
+  [0.07, 0.74, 0.7, 0.062, 0.75, 2],
+  [0.24, 0.62, 0.16, 0.053, 0.6, 1.6],
+  [0.97, 0.5, 0.02, 0.059, 0.7, 1.8],
 ];
 const TILE_TRAILS: readonly Trail[] = [
   [0.4, 0.5, 0.5, 0.05, 1.05, 3],
@@ -55,7 +55,7 @@ function drawStars(
     const y = fract((i + 1) * R2_Y + 0.27) * height;
     // Cubing keeps most stars faint, so the few bright ones give the sky depth.
     const magnitude = fract(i * 0.618034) ** 3;
-    const breath = 0.88 + 0.12 * Math.sin(time * 0.5 + i * 2.4);
+    const breath = 0.72 + 0.28 * Math.sin(time * 0.9 + i * 2.4);
     const calm = readingCalm(x, y, width, height, 0.2);
     const radius = (tile ? 0.6 : 0.8) + magnitude * (tile ? 0.7 : 1.5);
     const ink = i % 6 === 0 ? accent : content;
@@ -82,7 +82,7 @@ export const meteor: FullPanePattern = (
 
   const minDim = Math.min(width, height);
   const reach = tile ? minDim * 0.72 : Math.min(minDim * 0.62, width * 0.7);
-  const travel = reach * (tile ? 0.5 : 1.1);
+  const travel = reach * (tile ? 0.5 : 1.5);
   const widthScale = tile ? 1 : Math.max(1.5, minDim / 520);
 
   for (const [ax, ay, start, rate, lengthFactor, trailWidth] of tile ? TILE_TRAILS : PANE_TRAILS) {

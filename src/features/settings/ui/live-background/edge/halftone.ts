@@ -102,7 +102,7 @@ export const halftone: FullPanePattern = (
 ) => {
   const { moon, field } = raster(width, height, tile);
   // The moon wanes from a half to a crescent and fills again.
-  const phase = 1.72 + 0.36 * Math.sin(time * 0.15 - 1);
+  const phase = 1.72 + 0.36 * Math.sin(time * 0.26 - 1);
   const lightX = SUN_X * Math.sin(phase);
   const lightY = SUN_Y * Math.sin(phase);
   const lightZ = Math.cos(phase);

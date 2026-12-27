@@ -29,7 +29,7 @@ const otherScenes = [
   "code-rain",
 ] as const;
 const effects = [...otherScenes, ...edgeScenes] as const;
-/** Code figures leave the pane untouched at rest and only appear while a reply streams. */
+/** Figures come and go; with reduced motion they stay away and leave the pane untouched. */
 const restsEmpty: readonly string[] = ["latent-face", "code-visage", "serene-face", "dot-mask"];
 const preferenceKey = "bycoda.liveBackground.v1";
 const ambientEffects = ["threads", "silk", "dark-veil", "soft-aurora", "floating-lines"];
@@ -83,11 +83,10 @@ for (const theme of ["dark", "light"]) {
       );
       const canvas = page.locator("[data-scene] canvas");
       await expect(canvas).toBeVisible();
-      if (restsEmpty.includes(effect)) {
-        await expect.poll(async () => (await pixels(canvas)).visible).toBe(0);
-      } else {
-        await expect.poll(async () => (await pixels(canvas)).visible).toBeGreaterThan(100);
-      }
+      await expect.poll(async () => (await pixels(canvas)).visible).toBeGreaterThan(100);
+      // Every scene is alive before any reply.
+      await pixels(canvas, true);
+      await expect.poll(async () => (await pixels(canvas)).changed).toBeGreaterThan(20);
       await page.getByRole("button", { name: "Pause", exact: true }).click();
       const idle = await pixels(canvas, true);
       await page

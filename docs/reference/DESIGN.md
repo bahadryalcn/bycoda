@@ -77,7 +77,7 @@ and a header that shows the current page. Keep empty-state actions and the save 
 the editor's content column so the next step and its result read together.
 
 Background tone offers Pure (the default) and Tinted. A new install starts in dark mode on
-the pure ground with the dot grid scene, which stays still until a reply streams, and
+the pure ground with the dot grid scene, which ripples softly until a reply streams, and
 without the agent crew. Under Pure, the window, rail, sidebars, chat, side
 panels, editor and terminal share one pure ground. Derived layers (surfaces, text,
 borders) keep their steps above that ground, and floating surfaces (menus, popovers,

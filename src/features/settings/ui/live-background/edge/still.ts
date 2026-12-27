@@ -1,5 +1,5 @@
 import { maskInk } from "../../../../../shared/theme/palette";
-import { smoothstep } from "./types";
+import { smoothstep, TAU } from "./types";
 
 /** Repeatable 0..1 noise, so a scene looks the same on every visit. */
 export function seeded(n: number): number {
@@ -58,6 +58,32 @@ export function drawStill(
   stills.set(key, still);
   ctx.globalAlpha = strength;
   ctx.drawImage(still, 0, 0, w / ratio, h / ratio);
+}
+
+/** Nested outlines per mist bank: enough for a soft edge without a blur. */
+const VEILS = 5;
+
+/** A bank of mist. It thins the artwork behind it instead of adding ink, so mist is dark at night
+ * and white on a light page. */
+export function drawMist(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  long: number,
+  thick: number,
+  opacity: number,
+) {
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.fillStyle = maskInk();
+  ctx.globalAlpha = opacity;
+  for (let k = 1; k <= VEILS; k++) {
+    const rx = long * (0.3 + (0.7 * k) / VEILS);
+    ctx.beginPath();
+    ctx.moveTo(x + rx, y);
+    ctx.ellipse(x, y, rx, (thick * k) / VEILS, 0, 0, TAU);
+    ctx.fill();
+  }
+  ctx.globalCompositeOperation = "source-over";
 }
 
 /** Hides what is behind the current path, then fills it with ink that fades from `top` down. */

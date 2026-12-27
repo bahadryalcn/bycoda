@@ -11,7 +11,7 @@ const scrimAt = (alpha: number) =>
  * A luminous dendrite rooted at the lower centre. Its boughs open low and sweep out to both
  * sides, so the crown fills the flanks and leaves the reading column open. The tree is grown
  * once per pane shape from gentle arcs. The resting artwork is painted once into an
- * offscreen layer; while the AI replies, a few soft lights travel from the trunk to the tips.
+ * offscreen layer; soft lights travel from the trunk to the tips, brighter while the AI replies.
  */
 
 type Rgb = readonly [number, number, number];
@@ -39,8 +39,8 @@ const FORKS: readonly (readonly number[])[] = [
   [0.42, 0.68],
 ];
 const WIDTH_LEVELS = 10;
-const ROUTE_COUNT = 6;
-const CYCLE_SECONDS = 15;
+const ROUTE_COUNT = 10;
+const CYCLE_SECONDS = 10;
 const TAIL_PARTS = 12;
 /** Resting layers larger than this are drawn directly instead of cached. */
 const MAX_CACHE_PIXELS = 4_200_000;

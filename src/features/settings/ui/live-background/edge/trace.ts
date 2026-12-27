@@ -245,8 +245,8 @@ const TILE_BOARD: Board = {
   ],
 };
 
-const PULSE_SPEED = 62;
-const PULSE_PERIOD = 19;
+const PULSE_SPEED = 105;
+const PULSE_PERIOD = 12;
 const PULSE_LAYERS = 9;
 
 /** Offsets a bus into mitred lanes, so the pitch stays equal through every bend. */
@@ -271,7 +271,7 @@ function routeBus(
       at: [],
       pad,
       weight,
-      carrier: lane === 1 && weight > 0.6,
+      carrier: lane % 2 === 1 || weight === 1,
     };
     let length = 0;
     for (let i = 0; i <= last; i++) {
@@ -433,7 +433,7 @@ export const trace: FullPanePattern = (
   ctx.lineWidth = tile ? 1.5 : 2;
   const tail = tile ? 26 : 130 * scale;
   const lead = tail * 0.22;
-  const speed = tile ? 16 : PULSE_SPEED * scale;
+  const speed = tile ? 26 : PULSE_SPEED * scale;
   let carrier = 0;
   for (const net of nets) {
     if (!net.carrier) continue;
