@@ -75,7 +75,10 @@ import {
   type CrewCapability,
   type CrewCandidate,
 } from "../../src/features/crews/model/crew";
-import type { HostModelCatalog } from "../../src/features/connections/model/protocol";
+import type {
+  HostModelCatalog,
+  RemoteProvider,
+} from "../../src/features/connections/model/protocol";
 import type { RuntimeMode } from "../../src/features/sessions/model/session";
 import { createDefaultCrew } from "../../src/features/crews/model/crewDefaults";
 import { applyCrewDefaults, crewDefaultsCurrent } from "./crew-defaults";
@@ -156,7 +159,11 @@ export class HostCrews {
     private engine: Pick<HostEngine, "command" | "updateSession"> &
       Partial<Pick<HostEngine, "withCommandAdmission" | "waitForRun">>,
     private tasks: HostTasks,
-    private models: (projectId: string) => Promise<HostModelCatalog>,
+    /** Waits for every provider, or only for those in `waitFor`. */
+    private models: (
+      projectId: string,
+      waitFor?: readonly RemoteProvider[],
+    ) => Promise<HostModelCatalog>,
     private now = Date.now,
     private probe?: (
       candidate: CrewCandidate,
@@ -274,9 +281,9 @@ export class HostCrews {
     await this.checkOperationAuthority();
     return this.engine.updateSession(...args);
   }
-  private async discover(projectId: string) {
+  private async discover(projectId: string, waitFor?: readonly RemoteProvider[]) {
     await this.store.db.checkAuthorization();
-    return this.models(projectId);
+    return this.models(projectId, waitFor);
   }
   private async probeCapability(candidate: CrewCandidate, capability: CrewCapability) {
     await this.store.db.checkAuthorization();
@@ -629,7 +636,7 @@ export class HostCrews {
   ) {
     return resolveCrewCandidate(
       this.store,
-      (id) => this.discover(id),
+      (id, waitFor) => this.discover(id, waitFor),
       !!this.probe,
       (candidate, capability) => this.probeCapability(candidate, capability),
       this.now,

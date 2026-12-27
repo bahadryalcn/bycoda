@@ -18,6 +18,9 @@ const HEAD_FAST_FALLBACK_ENV_VARS = [
   "GIT_CONFIG_NOSYSTEM",
   "GIT_CONFIG_COUNT",
   "GIT_CONFIG_PARAMETERS",
+  // `git config` alone reads this file, so its answers no longer hold for the other commands.
+  "GIT_CONFIG",
+  "GIT_REPLACE_REF_BASE",
 ] as const;
 
 export type FastGitToplevelResult =
@@ -42,7 +45,7 @@ async function isRegularFile(path: string): Promise<boolean> {
   return Boolean(meta && meta.isFile() && !meta.isSymbolicLink());
 }
 
-/** Whether the environment changes which Git config applies. */
+/** Whether the environment changes which Git config or replacement objects apply. */
 export const hasGitConfigEnv = () =>
   HEAD_FAST_FALLBACK_ENV_VARS.some((key) => Boolean(process.env[key]));
 

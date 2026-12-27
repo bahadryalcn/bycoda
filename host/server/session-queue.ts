@@ -189,7 +189,7 @@ export async function createSessionQueueRuntime(
     accounts: () => hostProviderAccounts(),
     limits: (target) =>
       readUsageLimits(hostUsageLimitsDeps(dependencies.engine.store.environmentId), target),
-    models: () => dependencies.models(),
+    models: (waitFor) => dependencies.models(undefined, false, false, { waitFor }),
     routing: () => hostModelRoutingService(dependencies.engine.store),
   });
   dependencies.engine.onSettled = async (id, outcome) => {
@@ -213,7 +213,11 @@ export async function createSessionQueueRuntime(
     });
   dependencies.engine.onUnblocked = () => queueDrainer.kickWaiting();
   dependencies.engine.currentTarget = (value) =>
-    currentChatTarget(dependencies.engine.store, () => dependencies.models(), value);
+    currentChatTarget(
+      dependencies.engine.store,
+      (waitFor) => dependencies.models(undefined, false, false, { waitFor }),
+      value,
+    );
   // The engine promotes steer rows from this queue; an owner edit or removal wakes it too.
   dependencies.engine.steerQueue = dependencies.sessionQueues;
   const drainerKick = dependencies.sessionQueues.onChange;

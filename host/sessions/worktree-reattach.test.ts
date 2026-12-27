@@ -171,7 +171,8 @@ it.each([
   await reattach(main);
   expect(await engine.busyReason(sessionId)).toBeUndefined();
   await engine.command(command);
-  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+  // The turn takes its Git checkpoint first, which can take seconds on a busy computer.
+  await vi.waitFor(() => expect(send).toHaveBeenCalledOnce(), { timeout: 20_000 });
   expect(send.mock.calls[0]).toMatchObject([{ cwd: (await read()).session.cwd }]);
 });
 

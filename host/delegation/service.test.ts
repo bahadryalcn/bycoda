@@ -80,6 +80,7 @@ class FakeHost {
       revision: 0,
       updatedAt: 0,
       session: {
+        id: sessionId,
         blocks: [],
         modelSettings: {},
         runtimeMode: "default",
@@ -258,6 +259,71 @@ const delegate = (requestId: string, extra: Record<string, unknown> = {}) =>
 
 const consult = (requestId: string, question = "Is this safe?") =>
   call("agents.consult", { requestId, question });
+
+describe("a provider that is slow or does not answer", () => {
+  const never = () => new Promise<never>(() => {});
+  /** Codex lists its models at once; Claude's list, sign-in and quota never answer. */
+  const withHangingClaude = () => {
+    const cache = new ModelCatalogCache(
+      ["claude", "codex"],
+      async () => "v1",
+      async (provider) => (provider === "claude" ? never() : catalog.models.codex!),
+    );
+    deps.models = (_projectId, waitFor) =>
+      cache.read(directory, false, false, { waitFor, waitMs: 60_000 });
+    deps.authStatus = async (provider) => (provider === "claude" ? never() : "signedIn");
+    deps.quota = {
+      warm: async (harness) => (harness === "claude" ? never() : undefined),
+      reading: () => ({ sampledAt: 0, unknown: true }) as never,
+    };
+    delegation = new ConversationDelegation(deps);
+  };
+
+  it("holds neither a turn start nor the tool list", async () => {
+    setup({ subagents: [claudeSonnet, codexSix], advisor: claudeSonnet });
+    withHangingClaude();
+    const { session } = await host.featureSession("parent");
+    for (const selection of [session.modelSettings[CROSS_SUBAGENTS_KEY]!, "auto"]) {
+      session.modelSettings[CROSS_SUBAGENTS_KEY] = selection;
+      expect(await delegation.availableCapabilitiesForSession(session, "p")).toEqual({
+        subagents: true,
+        advisor: true,
+        subagentsExhausted: false,
+        advisorExhausted: false,
+      });
+      expect(await delegation.delegateModelCount(parent)).toBe(2);
+    }
+  });
+
+  it("does not hold a subagent on another provider, not even behind its own start", async () => {
+    setup({ subagents: [claudeSonnet, codexSix] });
+    withHangingClaude();
+    const waiting = delegate("slow", { model: "claude:sonnet-5" });
+    waiting.catch(() => undefined);
+    expect(await delegate("fast", { model: "codex:gpt-6.1" })).toMatchObject({
+      status: "running",
+    });
+  });
+
+  it("does not hold the only subagent for the advisor's provider", async () => {
+    setup({ subagents: [codexSix], advisor: claudeSonnet });
+    withHangingClaude();
+    expect(await delegate("no-model")).toMatchObject({ status: "running" });
+  });
+
+  it("says that the list of the asked provider is still loading", async () => {
+    setup({ subagents: [claudeSonnet, codexSix] });
+    withHangingClaude();
+    const read = deps.models;
+    // The wait for the asked provider ends without its list.
+    deps.models = (projectId) => read(projectId, []);
+    deps.quota = undefined;
+    delegation = new ConversationDelegation(deps);
+    await expect(delegate("early", { model: "claude:sonnet-5" })).rejects.toThrow(
+      "The model list of claude is still loading",
+    );
+  });
+});
 
 it("does not re-read a waiting child while nothing changes", async () => {
   setup({ subagents: [codexSix], waitSecondMs: 100 });

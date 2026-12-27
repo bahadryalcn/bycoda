@@ -1140,7 +1140,12 @@ export class SessionFileRevert {
         prefetchedFiltered = Promise.resolve(new Set<string>());
         return;
       }
-      prefetchedFiltered = findGitFilteredPaths(cwd, candidates, attrAbort?.signal);
+      prefetchedFiltered = findGitFilteredPaths(
+        cwd,
+        candidates,
+        attrAbort?.signal,
+        snapshot.tracked,
+      );
       // Consume rejection if scanStat aborts or throws before awaiting `prefetchedFiltered`.
       void prefetchedFiltered.catch(() => undefined);
     };
@@ -1202,7 +1207,12 @@ export class SessionFileRevert {
             const remaining = cleanInBudget.flatMap(({ path }) =>
               prefetchedSubset?.has(path) ? [] : [path],
             );
-            for (const path of await findGitFilteredPaths(cwd, remaining, attrAbort?.signal))
+            for (const path of await findGitFilteredPaths(
+              cwd,
+              remaining,
+              attrAbort?.signal,
+              gitSnapshot.tracked,
+            ))
               filteredPaths.add(path);
           }
           for (const item of cleanInBudget) {

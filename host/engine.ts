@@ -88,6 +88,7 @@ import {
 } from "../src/features/inbox/public/inboxCard";
 import { readLinkedWorkItem } from "./sessions/linked-work-item";
 import {
+  agentMessageSources,
   cardContext,
   cardRequest,
   messageSkillText,
@@ -144,7 +145,11 @@ import { LeaseHeldError } from "./execution/lease-held";
 import { HostDomainRefusalError, refuseHost } from "./domains/context";
 import { createLogger } from "./diagnostics/logger";
 import { collectGitTimings, emptyGitTimings, gitTimingFields } from "./git/git-exec-pool";
-import { beginAgentStartup, markAgentStartup } from "../src/integrations/harness/core/agentStartup";
+import {
+  beginAgentStartup,
+  markAgentStartup,
+  timeAgentStartupWait,
+} from "../src/integrations/harness/core/agentStartup";
 import { CodexWriterRetirementRefusal } from "../src/integrations/harness/providers/codex/codex";
 import type {
   HarnessEvent,
@@ -811,7 +816,7 @@ export interface ManagedTurnHistoryAdapter {
 /** The folder a create asked for, or why it was refused, for the project folder it was checked in. */
 type CreationCheckout = { projectCwd: string } & ({ cwd: string } | { error: unknown });
 /** What a create prepares before it takes the writer. */
-type EarlyCreation =
+export type EarlyCreation =
   | { value: { workspaceId: string } | undefined; checkout?: CreationCheckout }
   | { error: unknown };
 type ContextualWorkspace = Awaited<
@@ -1247,7 +1252,14 @@ export class HostEngine {
   ) => Promise<RuntimeToolCapabilities>;
   /** The desktop part of the capabilities alone. The rest reads the model catalog, which starts CLIs. */
   desktopToolEnabled?: (session: Session) => Promise<boolean>;
-  private async turnHint(session: Session): Promise<{ hint: string; ownerInstructions: string }> {
+  /**
+   * `counted` is for a size estimate inside a transaction: it assumes every selected tool is
+   * available, because asking reads the model catalog, which starts CLIs for up to 30 seconds.
+   */
+  private async turnHint(
+    session: Session,
+    counted = false,
+  ): Promise<{ hint: string; ownerInstructions: string }> {
     // A delegated child never gets the owner's persona and style: it does not talk to the owner.
     const child = !!session.modelSettings?.[DELEGATION_PARENT_KEY];
     const delegation = decodeDelegationParent(session.modelSettings?.[DELEGATION_PARENT_KEY]);
@@ -1266,7 +1278,9 @@ export class HostEngine {
         session.modelSettings,
         session,
         true,
-        (role) => this.runtimeToolCapabilities?.(session, role) ?? Promise.resolve({}),
+        counted
+          ? undefined
+          : (role) => this.runtimeToolCapabilities?.(session, role) ?? Promise.resolve({}),
       ),
       bykitRole
         ? bykitHint(this.store, undefined, undefined, undefined, {
@@ -3053,6 +3067,15 @@ export class HostEngine {
     }
   }
 
+  /**
+   * For a caller that runs `command` inside its own transaction: the same preparation, done
+   * before that transaction and handed over as `early`.
+   */
+  async prepareCreate(raw: unknown): Promise<EarlyCreation | undefined> {
+    await this.ready;
+    return this.prepareCreationEarly(clientMessageCommand(raw));
+  }
+
   /** Runs git, so never call it while owning the writer. A refusal is kept for the command. */
   private async checkCreationCheckout(
     command: Pick<Extract<HostCommand, { type: "create" }>, "projectId" | "worktreeCwd">,
@@ -3097,7 +3120,8 @@ export class HostEngine {
    * set only by the command service: somebody else wrote the text an owner's client sends. Only
    * the owner's own text expands commands and acts on references, never another author's.
    * `early` is set only by this method, for the create inside a create with its first turn or
-   * inside a contextual command, and by `branchSession`, for the create inside a branch.
+   * inside a contextual command, by `branchSession`, for the create inside a branch, and by the
+   * command service, which prepares a create before its own transaction.
    */
   async command(
     raw: unknown,
@@ -4026,7 +4050,7 @@ export class HostEngine {
                       : projectChatCitationsForProvider(request);
                   handoffPromptPrepared = true;
                   // A handoff starts a new provider thread, so its hint is sent again.
-                  const { hint } = await this.turnHint(value.session);
+                  const { hint } = await this.turnHint(value.session, true);
                   const body = [rewindReplay, turnText].filter(Boolean).join("\n\n");
                   const codex = value.session.harness === "codex";
                   // The same wrapper as `handoffBlock`, so the budget counts all of it.
@@ -6533,7 +6557,7 @@ export class HostEngine {
             // runs. Nothing that can change the folder for this turn (the prompt, a compaction,
             // a crew) starts before this settles.
             const checkpointed = async () => {
-              await checkpointing;
+              await timeAgentStartupWait(session.id, "checkpointWaitMs", () => checkpointing);
               if (this.closing || active.cancelled || this.running.get(session.id) !== active)
                 throw new Error("Turn cancelled");
             };
@@ -6555,7 +6579,6 @@ export class HostEngine {
               await checkpointed();
               await admitSend();
               active.promptReleased = true;
-              markAgentStartup(session.id, "promptReleased");
             };
             if (this.closing || active.cancelled) throw new Error("Turn cancelled");
             // A stop forgets the provider's thread, also one for a rewind or clear that was then
@@ -6681,6 +6704,9 @@ export class HostEngine {
                   : { hint: "", ownerInstructions: "" };
               const hint = pendingRuntimeHint(session.id, thread, latestHint);
               const codex = session.harness === "codex";
+              const messageSources = codex
+                ? agentMessageSources(session.blocks, userBlockId, runId)
+                : undefined;
               // A goal gets replayed context as runtime instructions, so it stays first. Other
               // text gets a discussion's rules before all earlier context. A command goes out
               // without them, unless something is in front of it: then it does not run.
@@ -6727,9 +6753,13 @@ export class HostEngine {
                   markHint();
                   this.queueEvent(session.id, acceptReplay, active);
                 },
-                beforePrompt: releasePrompt,
+                beforePrompt: async () => {
+                  markAgentStartup(session.id, "sessionReady");
+                  await releasePrompt();
+                },
                 text,
                 skillText,
+                ...(messageSources ? { messageSources } : {}),
                 ...(launchInstructions !== undefined
                   ? { launchInstructions, launchInstructionsPending: deliversHint }
                   : {}),

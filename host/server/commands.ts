@@ -6,7 +6,7 @@ import { parseRemoteAttachments } from "../attachments/attachments";
 import { CREW_MANAGED_SESSION_MESSAGE, crewManagedSession } from "../crews/crew-managed-session";
 import { createCommandService } from "../domains/commands/service";
 import { HostDomainAuthorizationError } from "../domains/context";
-import { parseCommand } from "../engine";
+import { parseCommand, type EarlyCreation } from "../engine";
 import { writtenByAgent } from "../../src/features/sessions/model/agentText";
 import { onlyReportsWait } from "../sessions/rewind-queue";
 import { branchSession } from "../sessions/branch-session";
@@ -68,7 +68,7 @@ export function createCommandsRuntime(
     );
     if (!(await context.authorized())) throw new HostDomainAuthorizationError();
   };
-  const commandService = createCommandService<HostSession, SessionMessageAuthor>({
+  const commandService = createCommandService<HostSession, SessionMessageAuthor, EarlyCreation>({
     cards: { note: readNoteContext, handoff: readHandoffCard, inbox: readInboxCard },
     repository: {
       receiptStatus: (id, options) => dependencies.engine.store.receiptStatus(id, options),
@@ -99,6 +99,7 @@ export function createCommandsRuntime(
       validateQuestionAttachments: commandServiceValidation,
       attachmentRefs: parseRemoteAttachments,
       previewContextual: (command, value) => dependencies.engine.previewContextual(command, value),
+      prepareCreate: (command) => dependencies.engine.prepareCreate(command),
       command: (command, context, source) => {
         const original = context && { ...context, principalId: context.principalId };
         // Commands of this service count as an owner's client for Stop and late steers. That never
@@ -130,6 +131,7 @@ export function createCommandsRuntime(
             {
               ownerClient: true,
               ...(source?.agentText === false ? {} : { agentText: true as const }),
+              ...(source?.early ? { early: source.early } : {}),
             },
           );
         };

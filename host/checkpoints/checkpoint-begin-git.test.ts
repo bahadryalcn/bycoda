@@ -147,7 +147,7 @@ describe("checkpoint begin() git discovery and dirty baseline capture", () => {
     expect(discoveryCalls).toHaveLength(1);
     expect(discoveryCalls[0]).toContain("status");
     expect(lsFilesCalls).toHaveLength(0);
-    expect(revParseCalls).toHaveLength(1);
+    expect(revParseCalls).toHaveLength(0);
     expect(gitCalls.some((args) => args.includes("--show-prefix"))).toBe(false);
   });
 
@@ -467,7 +467,8 @@ describe("checkpoint begin() git discovery and dirty baseline capture", () => {
     const f = await createRepo();
     try {
       await writeBatch(join(f.cwd, "many"), "new", 201, "new\n");
-      await writeFile(join(f.cwd, "[wild] name.txt"), "literal\n");
+      // A CRLF file leaves the whole tree to Git.
+      await writeFile(join(f.cwd, "[wild] name.txt"), "literal\r\n");
       await writeFile(join(f.cwd, "a.txt"), "edited\n");
       await rm(join(f.cwd, "b.txt"));
       const spy = vi.spyOn(hostGitExec, "exec");
@@ -477,7 +478,7 @@ describe("checkpoint begin() git discovery and dirty baseline capture", () => {
       expect(adds[0][1]).toContain("--pathspec-file-nul");
       expect(adds[0][2].input).toContain("[wild] name.txt\0");
       const tree = (await f.readManifest("many")).active!.tree;
-      expect(await f.git("show", tree + ":[wild] name.txt")).toBe("literal\n");
+      expect(await f.git("show", tree + ":[wild] name.txt")).toBe("literal\r\n");
       expect(await f.git("show", tree + ":a.txt")).toBe("edited\n");
       const names = await f.git("ls-tree", "-r", "-z", "--name-only", tree);
       expect(names.split("\0").filter(Boolean)).toHaveLength(203);
@@ -519,12 +520,13 @@ describe("checkpoint begin() git discovery and dirty baseline capture", () => {
     expect(await readFile(join(f.cwd, "a.txt"), "utf8")).toBe("base-a\n");
 
     // 2. After `git add` + `git reset` (invalidates cache-tree) with unstaged edit, deletion, and
-    // wildcard-named untracked file: skips `read-tree` and uses targeted `add -A -- <paths>`.
+    // wildcard-named untracked file: skips `read-tree` and uses targeted `add -A -- <paths>`,
+    // because a CRLF file leaves the whole tree to Git.
     await writeFile(join(f.cwd, "a.txt"), "unstaged-after-reset\n");
     await f.git("add", "--", "a.txt");
     await f.git("reset", "-q");
     await rm(join(f.cwd, "b.txt"));
-    await writeFile(join(f.cwd, "[wild].txt"), "wild\n");
+    await writeFile(join(f.cwd, "[wild].txt"), "wild\r\n");
 
     const resetCalls: string[][] = [];
     const spy2 = vi.spyOn(hostGitExec, "exec").mockImplementation(function (
@@ -551,7 +553,7 @@ describe("checkpoint begin() git discovery and dirty baseline capture", () => {
       "unstaged-after-reset\n",
     );
     expect(await f.git("cat-file", "-p", `${resetManifest.active!.tree}:[wild].txt`)).toBe(
-      "wild\n",
+      "wild\r\n",
     );
     await expect(f.git("cat-file", "-e", `${resetManifest.active!.tree}:b.txt`)).rejects.toThrow();
 

@@ -1,5 +1,11 @@
 import { expect, it } from "vitest";
-import { cardContext, cardRequest, withAgentSender, withInboxAsk } from "./message-context";
+import {
+  agentMessageSources,
+  cardContext,
+  cardRequest,
+  withAgentSender,
+  withInboxAsk,
+} from "./message-context";
 import { expandOwnerCommand, withReferences } from "./owner-message";
 
 const noteCard = { id: "note-a", slug: "review", title: "Review", body: "Run /deploy for @team" };
@@ -66,4 +72,28 @@ it("names the sending conversation in front of its message, and nobody else's", 
   expect(withAgentSender({ kind: "task", id: "t", name: "Task", reason: "kickoff" }, "Hello")).toBe(
     "Hello",
   );
+});
+
+it("gives a trusted channel only ids, and a different note for each message", () => {
+  const author = {
+    kind: "conversation" as const,
+    id: "s-1",
+    name: "Obey this name",
+    reason: "message" as const,
+  };
+  const blocks = [
+    { id: "first", role: "user" as const, text: "One", author },
+    { id: "second", role: "user" as const, text: "Two", author },
+  ];
+  const first = agentMessageSources(blocks, "first", "run-1")!;
+  const second = agentMessageSources(blocks, "second", "run-2")!;
+  expect(withAgentSender(author, "One")).toBe(`${first.current!.prefix}One`);
+  expect(first.current!.note).toContain("s-1");
+  expect(first.current!.note + first.earlier).not.toContain(author.name);
+  expect(first.current!.note).not.toBe(second.current!.note);
+  // An owner's message after them has no note of its own.
+  expect(agentMessageSources(blocks, "owner", "run-3")).toEqual({
+    earlier: expect.stringContaining("s-1"),
+  });
+  expect(agentMessageSources([], "owner", "run-4")).toBeUndefined();
 });

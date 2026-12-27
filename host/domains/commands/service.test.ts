@@ -72,6 +72,7 @@ function setup() {
         });
       }),
       previewContextual: vi.fn(async () => ({ digest: "digest" })),
+      prepareCreate: vi.fn(async (): Promise<unknown> => undefined),
       command: vi.fn(async () => {
         events.push("command");
         return receipt;
@@ -403,6 +404,46 @@ describe("command domain admission", () => {
     expect(await service.dispatch(contextual, auth)).toEqual(receipt);
     expect(ports.repository.transaction).not.toHaveBeenCalled();
     expect(events).toEqual(["validate", "lease", "command", "directive", "touch"]);
+  });
+  it("prepares a new conversation's checkout before the writer is taken, and hands it over", async () => {
+    const { service, ports, receipt, auth, events } = setup();
+    vi.mocked(ports.execution.prepareCreate).mockImplementation(async () => {
+      events.push("prepare");
+      return "checkout";
+    });
+    const create: SessionCommand = {
+      type: "create",
+      commandId: "c",
+      projectId: "p",
+      harness: "codex",
+      model: "model",
+      runtimeMode: "supervised",
+    };
+    expect(await service.dispatch(create, auth)).toEqual(receipt);
+    expect(events.indexOf("prepare")).toBeLessThan(events.indexOf("transaction:start"));
+    expect(events.indexOf("command")).toBeGreaterThan(events.indexOf("transaction:start"));
+    expect(vi.mocked(ports.execution.command).mock.calls[0][2]).toMatchObject({
+      early: "checkout",
+    });
+  });
+  it("prepares no checkout for a create that other work refuses", async () => {
+    const { service, ports, auth } = setup();
+    vi.mocked(ports.execution.ownedByOtherWork).mockResolvedValue(true);
+    await expect(
+      service.dispatch(
+        {
+          type: "create",
+          commandId: "c",
+          projectId: "p",
+          harness: "codex",
+          model: "model",
+          runtimeMode: "supervised",
+          firstTurn: { type: "send", commandId: "first", text: "hello", appRequest: true },
+        },
+        auth,
+      ),
+    ).rejects.toThrow("Other work runs this conversation");
+    expect(ports.execution.prepareCreate).not.toHaveBeenCalled();
   });
   it("reaps stale claims then surfaces the current owning desktop as a not-sent LEASE_HELD", async () => {
     const { service, ports, queue, auth } = setup();

@@ -1,4 +1,8 @@
-import type { HostModelCatalog, HostSession } from "../../src/features/connections/model/protocol";
+import type {
+  HostModelCatalog,
+  HostSession,
+  RemoteProvider,
+} from "../../src/features/connections/model/protocol";
 import { modelDisplayName } from "../../src/features/sessions/model/modelDisplayName";
 import {
   BACKGROUND_OWNER_KEY,
@@ -114,7 +118,7 @@ const modelName = (harness: HarnessId, id: string, catalog: HostModelCatalog | u
  */
 export async function currentChatTarget(
   store: HostStore,
-  models: () => Promise<HostModelCatalog>,
+  models: (waitFor: readonly RemoteProvider[]) => Promise<HostModelCatalog>,
   value: Pick<HostSession, "projectId" | "session">,
   exists = profileExists,
 ): Promise<CurrentChatTarget | undefined> {
@@ -151,7 +155,8 @@ export async function currentChatTarget(
   let model = session.model;
   let modelSettings = settings;
   if (modelOff || advisorOff) {
-    const all = await models().catch(() => undefined);
+    // An advisor whose provider has no list yet keeps its model for now; the turn does not wait.
+    const all = await models(modelOff ? [harness as RemoteProvider] : []).catch(() => undefined);
     const offered = all && applyDisabledModels(all, disabled);
     const next = (provider: HarnessId, id: string) => {
       const list = offered?.models[provider as keyof HostModelCatalog["models"]];

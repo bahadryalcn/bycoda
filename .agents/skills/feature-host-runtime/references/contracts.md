@@ -62,10 +62,12 @@ Read for the affected authority, persistence or delivery boundary;
 ## Process creation and agent start
 
 - Workers create Host processes through `host/execution/launch-queue.ts`. Give a new one `launchWorkerData`: on Windows two threads that create a process at the same moment leak pipes into each other's children, and a finished Git command then waits for a long-lived agent. The lock costs a dead worker's peers one bounded wait, never the launch.
-- `urgent` is for what a turn or a kill waits for and waits for at most the launch in progress. `background` is for what nobody waits for. Lower priorities keep moving.
+- `urgent` is for what a turn or a kill waits for and waits for at most the launch in progress. `background` is for what nobody waits for. Lower priorities keep moving. A provider process without a chat (model probe, title, other text job) is `normal`, so it never goes before a turn's agent.
 - The checkpoint runs beside the agent's start. A provider with `awaitsBeforePrompt` opens its process meanwhile and awaits `beforePrompt` right before it sends the prompt; any other provider, and a thread with an active goal, starts after the checkpoint. Compaction and crews wait too. The agent's own start hooks and MCP servers can therefore run before the baseline is complete. A stop or failure in between closes the process and sends nothing.
 - `providerEntered` means that a process may run and needs a stop. `promptReleased` means that the agent may have got work: only that decides whether the message, its handoff context and the folder count as used. The admission checks run before the process starts and again before the prompt.
-- One info line, `agent start`, reports the stages of every new agent process (`src/integrations/harness/core/agentStartup.ts`).
+- One info line, `agent start`, reports the stages of every new agent process (`src/integrations/harness/core/agentStartup.ts`). A wait has its own name (`timeAgentStartupWait`) and counts in no stage; time a new wait on that path the same way.
+- A turn start and a tool list never wait for a provider. Whatever starts or runs an agent reads the model catalog with `waitFor`, which names only the provider that agent runs on. Quota and sign-in of other providers come from the last known answer; the agents action checks the chosen one again.
+- A checkpoint begins with one Git process, `git status`. `host/checkpoints/checkpoint-tree.ts` stores the changed files and trees itself, but only after it rebuilt `HEAD`'s tree id from the index. Whatever it cannot store exactly like Git (converted line endings, content attributes, links, staged or sparse state) goes to `git add` and `git write-tree`. Add new cases to that list, never an approximation.
 
 ## Liveness, subscription lane and queue claims
 

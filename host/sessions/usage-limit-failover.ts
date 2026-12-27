@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import type { HostModelCatalog, HostSession } from "../../src/features/connections/model/protocol";
+import type {
+  HostModelCatalog,
+  HostSession,
+  RemoteProvider,
+} from "../../src/features/connections/model/protocol";
 import { carryModelSettings } from "../../src/features/connections/model/remoteModels";
 import type { UsageLimit } from "../../src/features/sessions/model/session";
 import { lastTurnHasSubagentMessage } from "../../src/features/sessions/model/subagentRelayText";
@@ -39,7 +43,8 @@ export type UsageLimitFailoverPorts = {
   workRecords(id: string): Promise<unknown[]>;
   accounts(): Promise<HostProviderAccountCatalog>;
   limits(target: QuotaTarget): Promise<UsageLimitsReport>;
-  models(): Promise<HostModelCatalog>;
+  /** Every known model list, after waiting for those in `waitFor`. */
+  models(waitFor: readonly RemoteProvider[]): Promise<HostModelCatalog>;
   routing(): ModelRoutingService;
 };
 
@@ -292,10 +297,7 @@ export function createUsageLimitFailover(ports: UsageLimitFailoverPorts) {
       return;
     }
     const isLimited = (key: string) => limited.has(key, Date.now());
-    const [accounts, catalog] = await Promise.all([
-      ports.accounts(),
-      ports.models().catch(() => undefined),
-    ]);
+    const accounts = await ports.accounts();
     const wait = (why: string) =>
       whileLimited(id, limit, async (current) => {
         await note(current, `${why} Waiting for the usage limit to reset.`);
@@ -306,6 +308,7 @@ export function createUsageLimitFailover(ports: UsageLimitFailoverPorts) {
         : await orderTarget(value, ports, isLimited);
     const { target } = pick;
     if (!target) return await wait(pick.why);
+    const catalog = await ports.models([target.harness as RemoteProvider]).catch(() => undefined);
     const label = targetLabel(target, accounts, catalog);
     const modelSettings = targetSettings(target, value, catalog);
     if (!modelSettings) return await wait(`${label} is not available now.`);

@@ -18,8 +18,12 @@ import { modelsFromHermesSession } from "./hermesProtocol";
 const retirements = createProviderRetirementLedger("hermes.catalog", killChild);
 
 const PROBE_ID = "bycoda-hermes-probe";
-const DISCOVERY_TIMEOUT_MS = 30_000;
-const REQUEST_TIMEOUT_MS = 20_000;
+/**
+ * Hermes loads every plugin and asks each signed-in provider for its models before it answers
+ * `session/new`: about 30 s, and 79 s measured on a busy PC. Nothing waits for this list, so the
+ * limit only has to end a probe that hangs.
+ */
+const DISCOVERY_TIMEOUT_MS = 180_000;
 
 let inflight: Promise<void> | null = null;
 
@@ -79,12 +83,12 @@ export async function discoverHermesModels(workingDirectory?: string): Promise<A
               },
               clientInfo: { name: "bycoda", version: "0.1.0" },
             },
-            REQUEST_TIMEOUT_MS,
+            DISCOVERY_TIMEOUT_MS,
           );
           const created = await acp.request<unknown>(
             "session/new",
             { cwd, mcpServers: [] },
-            REQUEST_TIMEOUT_MS,
+            DISCOVERY_TIMEOUT_MS,
           );
           return modelsFromHermesSession(created);
         },

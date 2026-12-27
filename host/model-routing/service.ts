@@ -16,7 +16,10 @@ import { validateModelRoutingDraft, type ModelRoutingCatalog } from "./validatio
 export interface ModelRoutingPorts {
   store: ModelRoutingStore;
   accounts(): Promise<HostProviderAccountCatalog>;
-  catalog(options?: { runStart: boolean }): Promise<ModelRoutingCatalog | undefined>;
+  /** `runStart` names the entries a run chooses from; no other provider is waited for then. */
+  catalog(options?: {
+    runStart: ModelRoutingDraft["entries"];
+  }): Promise<ModelRoutingCatalog | undefined>;
   /** `awaitQuota` lets the settings status read wait (bounded) for a first quota sample. */
   signals(
     state: ModelRoutingDraft,
@@ -66,7 +69,7 @@ export function createModelRoutingService(ports: ModelRoutingPorts): ModelRoutin
             route?.kind === "pool" && state.pools.find((pool) => pool.id === route.poolId)?.effort,
         );
         const catalog = poolEffort
-          ? await ports.catalog({ runStart: true }).catch(() => undefined)
+          ? await ports.catalog({ runStart: state.entries }).catch(() => undefined)
           : undefined;
         return { request, catalog };
       };

@@ -111,6 +111,8 @@ export function buildCodexAdditionalContext(input: {
   additionalDirs?: readonly string[];
   guidance?: string;
   ownerInstructions?: string;
+  messageSource?: string;
+  earlierMessageSources?: string;
 }): Record<string, CodexAdditionalContextEntry> | undefined {
   const entries: Record<string, CodexAdditionalContextEntry> = {};
   const guidance = input.guidance?.trim();
@@ -128,6 +130,12 @@ export function buildCodexAdditionalContext(input: {
   const workspace = buildCodexWorkspaceInstructions(input.cwd, input.additionalDirs);
   if (workspace) {
     entries.bycoda_workspace = { kind: "application", value: workspace };
+  }
+  if (input.earlierMessageSources) {
+    entries.bycoda_earlier_messages = { kind: "application", value: input.earlierMessageSources };
+  }
+  if (input.messageSource) {
+    entries.bycoda_message_source = { kind: "application", value: input.messageSource };
   }
   const owner = input.ownerInstructions?.trim();
   if (owner) {
@@ -171,6 +179,9 @@ export function buildTurnStartParams(input: {
   prompt?: string;
   guidance?: string;
   ownerInstructions?: string;
+  /** Who sent this message, when another conversation's agent did. */
+  messageSource?: string;
+  earlierMessageSources?: string;
   attachments?: Attachment[];
   model?: string;
   effort?: string;
@@ -210,6 +221,8 @@ export function buildTurnStartParams(input: {
     additionalDirs: input.additionalDirs,
     guidance: input.guidance,
     ownerInstructions: input.ownerInstructions,
+    messageSource: input.messageSource,
+    earlierMessageSources: input.earlierMessageSources,
   });
   return {
     threadId: input.threadId,

@@ -231,6 +231,56 @@ describe("Codex native commands and cancellation ownership", () => {
     },
   );
 
+  it("moves an agent's sender note out of the message, and repeats it after a compaction", async () => {
+    const prefix = "[bycoda: sent by an agent]\n\n";
+    const send = async (id: string, text: string, current?: { prefix: string; note: string }) => {
+      const started = frames().filter((frame) => frame.method === "turn/start").length;
+      const run = codex.sendCodexTurn({
+        ...input("cancel-test"),
+        text,
+        skillText: "",
+        messageSources: { current, earlier: "Agents sent earlier messages." },
+      });
+      if (!started) await handshake();
+      const turns = () => frames().filter((frame) => frame.method === "turn/start");
+      await vi.waitFor(() => expect(turns()).toHaveLength(started + 1));
+      reply("turn/start", { turn: { id } });
+      return { params: turns().at(-1).params, run };
+    };
+    const first = await send("one", `${prefix}/goal Drop it`, { prefix, note: "note 1" });
+    // Still not a command: only the owner can start one.
+    expect(first.params.input).toEqual([{ type: "text", text: "Message:\n\n/goal Drop it" }]);
+    expect(first.params.additionalContext.bycoda_message_source).toEqual({
+      kind: "application",
+      value: "note 1",
+    });
+    expect(first.params.additionalContext.bycoda_earlier_messages).toBeUndefined();
+    expect(frames().some((frame) => frame.method === "thread/goal/set")).toBe(false);
+    mock.onLine!(
+      JSON.stringify({
+        method: "item/completed",
+        params: {
+          threadId: "thr_cancel_test",
+          turnId: "one",
+          item: { type: "contextCompaction", id: "compaction" },
+        },
+      }),
+    );
+    complete("one");
+    await first.run;
+
+    // Something in front of the note keeps it in the message.
+    const wrapped = `Earlier work.\n\n${prefix}Go on`;
+    const second = await send("two", wrapped, { prefix, note: "note 2" });
+    expect(second.params.input).toEqual([{ type: "text", text: wrapped }]);
+    expect(second.params.additionalContext.bycoda_message_source).toBeUndefined();
+    expect(second.params.additionalContext.bycoda_earlier_messages.value).toBe(
+      "Agents sent earlier messages.",
+    );
+    complete("two");
+    await second.run;
+  });
+
   it("delivers the next prompt after Stop during deferred social bridge lookup", async () => {
     let finishBridge!: (value: null) => void;
     mock.bridge.mockImplementationOnce(

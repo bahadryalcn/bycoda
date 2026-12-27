@@ -10,6 +10,8 @@ type Entry = {
   binaries?: string;
   probed: number;
   running?: Promise<void>;
+  /** Shared discoveries this folder waits for, beside `running`. */
+  shared: Map<RemoteProvider, Promise<void>>;
   pending: Set<RemoteProvider>;
   providerWaiters: Map<RemoteProvider, Set<() => void>>;
   failures: Partial<Record<RemoteProvider, { attempts: number; retryAt: number }>>;
@@ -30,6 +32,13 @@ export type ModelCatalogReadOptions = {
   provider?: RemoteProvider;
   /** When `provider` already lists this model id, return immediately without waiting. */
   model?: string;
+  /**
+   * Wait only for these providers, and only for one that has no list yet; `[]` waits for none.
+   * Whatever starts or runs an agent reads this way: another provider can be slow or broken.
+   */
+  waitFor?: readonly RemoteProvider[];
+  /** The longest that `waitFor` waits. Without it, a provider's own discovery limit decides. */
+  waitMs?: number;
 };
 /** A provider whose last discovery failed or returned a stand-in, with its backoff over. */
 const due = (entry: Entry, provider: RemoteProvider, now: number) =>
@@ -45,10 +54,47 @@ const PREVIEW_WAIT_MS = 150;
 // starts at once held a turn's own git commands for seconds. A new folder shows known lists
 // meanwhile, so the background work can take turns.
 const MAX_DISCOVERIES = 3;
+// A provider may take minutes to list its models. A read of every provider answers without it then,
+// and names it in `pending`.
+const FULL_WAIT_MS = 20_000;
 const RETRY_MS = 30_000;
 const MAX_ENTRIES = 32;
 const MAX_BYTES = 8 * 1024 * 1024;
 const IDLE_MS = 30 * 60_000;
+/** The backoff doubles this often: up to 8 minutes, and up to an hour for a shared discovery. */
+const RETRY_DOUBLINGS = 4;
+const SHARED_RETRY_DOUBLINGS = 7;
+const retryAfter = (attempts: number, doublings: number) =>
+  Date.now() + Math.min(MAX_AGE_MS, RETRY_MS * 2 ** Math.min(attempts - 1, doublings));
+
+/**
+ * The one discovery of a provider whose list is the same in every folder. A folder's own refresh
+ * ends without it, so it never holds back a retry of the others.
+ */
+type SharedDiscovery = {
+  binaries: string;
+  running?: Promise<DiscoveredModels>;
+  models?: AgentModel[];
+  at: number;
+  error?: unknown;
+  attempts: number;
+  retryAt: number;
+};
+
+/** Waits for `work`, at most `ms`. */
+async function atMost(work: Promise<unknown> | undefined, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      work,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** Share discovery across callers and publish each provider independently. */
 export class ModelCatalogCache {
@@ -56,6 +102,7 @@ export class ModelCatalogCache {
   private codexIdentity?: string | null;
   private discoveries = 0;
   private readonly waitingDiscoveries: { awaited: () => boolean; start: () => void }[] = [];
+  private readonly shared = new Map<RemoteProvider, SharedDiscovery>();
 
   constructor(
     private readonly providers: RemoteProvider[],
@@ -67,6 +114,8 @@ export class ModelCatalogCache {
       store: CodexCatalogStore;
       identity(): Promise<string | null>;
     },
+    /** Providers that list the same models in every folder, so one discovery serves them all. */
+    private readonly folderIndependent: ReadonlySet<RemoteProvider> = new Set(),
   ) {}
 
   // A subscriber reloads by reading, and every read revalidates in the background, so an
@@ -83,6 +132,10 @@ export class ModelCatalogCache {
   clear() {
     for (const entry of this.entries.values()) clearTimeout(entry.wake);
     this.entries.clear();
+    // A list that depends on no folder does not depend on the changed settings either. It takes
+    // long to read, so only a failure is forgotten, and a running discovery is joined.
+    for (const [provider, { running, models }] of this.shared)
+      if (!running && !models) this.shared.delete(provider);
     this.notify();
   }
 
@@ -91,7 +144,9 @@ export class ModelCatalogCache {
   private scheduleWake(entry: Entry) {
     clearTimeout(entry.wake);
     const times = [
-      ...Object.values(entry.failures).map((failure) => failure.retryAt),
+      ...this.providers.flatMap((provider) =>
+        entry.shared.has(provider) ? [] : (entry.failures[provider]?.retryAt ?? []),
+      ),
       ...(entry.fingerprintRetryAt ? [entry.fingerprintRetryAt] : []),
     ];
     if (!times.length) return;
@@ -99,19 +154,70 @@ export class ModelCatalogCache {
     entry.wake.unref?.();
   }
 
-  /** Runs one discovery within the Host-wide limit; one a caller waits for goes first. */
+  /** Runs one discovery within the Host-wide limit, or at once when a caller waits for it. */
   private async limited<T>(awaited: () => boolean, work: () => Promise<T>): Promise<T> {
-    if (this.discoveries < MAX_DISCOVERIES) this.discoveries++;
+    if (this.discoveries < MAX_DISCOVERIES || awaited()) this.discoveries++;
     else await new Promise<void>((start) => this.waitingDiscoveries.push({ awaited, start }));
     try {
       return await work();
     } finally {
-      // A finished discovery hands its place on, so the count changes only when nobody waits.
-      const index = this.waitingDiscoveries.findIndex((waiting) => waiting.awaited());
-      const [next] = this.waitingDiscoveries.splice(Math.max(index, 0), 1);
-      if (next) next.start();
-      else this.discoveries--;
+      this.discoveries--;
+      this.startWaiting();
     }
+  }
+
+  /** Starts what fits the limit. An awaited discovery never waits for a slow one of another provider. */
+  private startWaiting() {
+    const awaited = this.waitingDiscoveries.filter((waiting) => waiting.awaited());
+    const others = this.waitingDiscoveries.filter((waiting) => !awaited.includes(waiting));
+    for (const waiting of [...awaited, ...others]) {
+      if (!awaited.includes(waiting) && this.discoveries >= MAX_DISCOVERIES) return;
+      this.waitingDiscoveries.splice(this.waitingDiscoveries.indexOf(waiting), 1);
+      this.discoveries++;
+      waiting.start();
+    }
+  }
+
+  /** Joins the running discovery, or answers from the last one until its age or backoff is over. */
+  private discoverShared(
+    provider: RemoteProvider,
+    cwd: string,
+    binaries: string,
+    force: boolean,
+  ): Promise<DiscoveredModels> {
+    const last = this.shared.get(provider);
+    if (last?.running) return last.running;
+    const known = last?.binaries === binaries && !force ? last : undefined;
+    if (known?.models && Date.now() - known.at < MAX_AGE_MS) return Promise.resolve(known.models);
+    if (known && known.retryAt > Date.now()) return Promise.reject(known.error);
+    const next: SharedDiscovery = {
+      binaries,
+      at: 0,
+      attempts: known?.attempts ?? 0,
+      retryAt: 0,
+    };
+    this.shared.set(provider, next);
+    next.running = this.limited(
+      () => [...this.entries.values()].some((entry) => entry.providerWaiters.has(provider)),
+      () => this.discover(provider, cwd),
+    )
+      .then(
+        (discovered) => {
+          next.attempts = 0;
+          next.at = Date.now();
+          if (Array.isArray(discovered)) next.models = discovered;
+          return discovered;
+        },
+        (error: unknown) => {
+          next.error = error;
+          next.retryAt = retryAfter(++next.attempts, SHARED_RETRY_DOUBLINGS);
+          throw error;
+        },
+      )
+      .finally(() => {
+        next.running = undefined;
+      });
+    return next.running;
   }
 
   private resolveProviderWaiters(entry: Entry, provider?: RemoteProvider) {
@@ -129,7 +235,7 @@ export class ModelCatalogCache {
   }
 
   private waitForProvider(entry: Entry, provider: RemoteProvider): Promise<void> {
-    if (!entry.running || !entry.pending.has(provider)) return Promise.resolve();
+    if (!entry.pending.has(provider)) return Promise.resolve();
     return new Promise<void>((resolve) => {
       let waiters = entry.providerWaiters.get(provider);
       if (!waiters) {
@@ -137,6 +243,7 @@ export class ModelCatalogCache {
         entry.providerWaiters.set(provider, waiters);
       }
       waiters.add(resolve);
+      this.startWaiting();
     });
   }
 
@@ -172,6 +279,7 @@ export class ModelCatalogCache {
         accessed: Date.now(),
         readers: 0,
         weight: 0,
+        shared: new Map(),
       };
       this.entries.set(cwd, entry);
     }
@@ -189,11 +297,16 @@ export class ModelCatalogCache {
         current.pending = new Set(
           current.probed === 0 || now - current.probed >= MAX_AGE_MS
             ? this.providers
-            : this.providers.filter((provider) => due(current, provider, now)),
+            : this.providers.filter(
+                (provider) => current.shared.has(provider) || due(current, provider, now),
+              ),
         );
         current.running = this.refresh(cwd, current, force, identity).finally(() => {
-          current.pending.clear();
-          this.resolveProviderWaiters(current);
+          for (const provider of this.providers)
+            if (!current.shared.has(provider)) {
+              current.pending.delete(provider);
+              this.resolveProviderWaiters(current, provider);
+            }
           current.running = undefined;
           current.weight = Buffer.byteLength(JSON.stringify(current.value));
           if (this.entries.get(cwd) === current) this.scheduleWake(current);
@@ -209,24 +322,24 @@ export class ModelCatalogCache {
         !!targetProvider &&
         !!targetModel &&
         !!entry.value.models[targetProvider]?.some((candidate) => candidate.id === targetModel);
-      if (targetProvider) {
+      if (options?.waitFor) {
+        const current = entry;
+        const missing = options.waitFor.filter(
+          (provider) => !current.value.models[provider]?.length && current.pending.has(provider),
+        );
+        const waiting = Promise.all(
+          missing.map((provider) => this.waitForProvider(current, provider)),
+        );
+        if (missing.length)
+          await (options.waitMs === undefined ? waiting : atMost(waiting, options.waitMs));
+      } else if (targetProvider) {
         if (!hasTargetModel && entry.pending.has(targetProvider)) {
           await this.waitForProvider(entry, targetProvider);
         }
       } else if (progressive && !(this.codex && entry.value.models.codex?.length)) {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        try {
-          await Promise.race([
-            entry.running,
-            new Promise<void>((resolve) => {
-              timer = setTimeout(resolve, PREVIEW_WAIT_MS);
-            }),
-          ]);
-        } finally {
-          clearTimeout(timer);
-        }
+        await atMost(this.settled(entry), PREVIEW_WAIT_MS);
       } else if (!progressive) {
-        await entry.running;
+        await atMost(this.settled(entry), FULL_WAIT_MS);
       }
       const identityChanged = this.codex && identity !== (await this.codex.identity());
       const models = { ...entry.value.models, ...(identityChanged ? { codex: [] } : {}) };
@@ -246,13 +359,19 @@ export class ModelCatalogCache {
     const now = Date.now();
     let bytes = [...this.entries.values()].reduce((total, entry) => total + entry.weight, 0);
     for (const [cwd, entry] of this.entries) {
-      if (entry.running || entry.readers) continue;
+      if (entry.running || entry.shared.size || entry.readers) continue;
       if (now - entry.accessed < IDLE_MS && this.entries.size <= MAX_ENTRIES && bytes <= MAX_BYTES)
         continue;
       clearTimeout(entry.wake);
       this.entries.delete(cwd);
       bytes -= entry.weight;
     }
+  }
+
+  /** Resolves when no discovery for this folder runs. */
+  private async settled(entry: Entry): Promise<void> {
+    await entry.running;
+    await Promise.all(entry.shared.values());
   }
 
   private async refresh(cwd: string, entry: Entry, force: boolean, identity?: string | null) {
@@ -263,7 +382,9 @@ export class ModelCatalogCache {
       const fresh = !force && entry.binaries === binaries && Date.now() - entry.probed < MAX_AGE_MS;
       // Healthy providers keep their cached result when another provider fails.
       const providers = fresh
-        ? this.providers.filter((provider) => due(entry, provider, Date.now()))
+        ? this.providers.filter(
+            (provider) => entry.shared.has(provider) || due(entry, provider, Date.now()),
+          )
         : this.providers;
       entry.pending = new Set(providers);
       for (const provider of this.providers) {
@@ -278,40 +399,59 @@ export class ModelCatalogCache {
         const attempts = (entry.failures[provider]?.attempts ?? 0) + 1;
         entry.failures[provider] = {
           attempts,
-          retryAt: Date.now() + Math.min(MAX_AGE_MS, RETRY_MS * 2 ** Math.min(attempts - 1, 4)),
+          retryAt: Math.max(
+            retryAfter(attempts, RETRY_DOUBLINGS),
+            this.shared.get(provider)?.retryAt ?? 0,
+          ),
         };
       };
+      const land = async (provider: RemoteProvider, discovery: Promise<DiscoveredModels>) => {
+        try {
+          const discovered = await discovery;
+          const models = Array.isArray(discovered) ? discovered : discovered.models;
+          if (provider === "codex" && this.codex) {
+            if (identity !== (await this.codex.identity()) || this.entries.get(cwd) !== entry) {
+              entry.value.models.codex = [];
+              return;
+            }
+            entry.value.models.codex = models;
+            if (identity) {
+              await this.codex.store.write(cwd, identity, models).catch(() => {
+                // The in-memory catalog still serves the successful result.
+              });
+            }
+          } else entry.value.models[provider] = models;
+          delete entry.value.errors[provider];
+          if (Array.isArray(discovered)) delete entry.failures[provider];
+          else backoff(provider);
+        } catch (error) {
+          entry.value.errors[provider] = error instanceof Error ? error.message : String(error);
+          backoff(provider);
+        } finally {
+          entry.shared.delete(provider);
+          entry.pending.delete(provider);
+          this.resolveProviderWaiters(entry, provider);
+          this.notify(entry);
+        }
+      };
       await Promise.all(
-        providers.map(async (provider) => {
-          try {
-            const discovered = await this.limited(
-              () => entry.providerWaiters.has(provider),
-              () => this.discover(provider, cwd),
+        providers.map((provider) => {
+          if (!this.folderIndependent.has(provider))
+            return land(
+              provider,
+              this.limited(
+                () => entry.providerWaiters.has(provider),
+                () => this.discover(provider, cwd),
+              ),
             );
-            const models = Array.isArray(discovered) ? discovered : discovered.models;
-            if (provider === "codex" && this.codex) {
-              if (identity !== (await this.codex.identity()) || this.entries.get(cwd) !== entry) {
-                entry.value.models.codex = [];
-                return;
-              }
-              entry.value.models.codex = models;
-              if (identity) {
-                await this.codex.store.write(cwd, identity, models).catch(() => {
-                  // The in-memory catalog still serves the successful result.
-                });
-              }
-            } else entry.value.models[provider] = models;
-            delete entry.value.errors[provider];
-            if (Array.isArray(discovered)) delete entry.failures[provider];
-            else backoff(provider);
-          } catch (error) {
-            entry.value.errors[provider] = error instanceof Error ? error.message : String(error);
-            backoff(provider);
-          } finally {
-            entry.pending.delete(provider);
-            this.resolveProviderWaiters(entry, provider);
-            this.notify(entry);
-          }
+          if (entry.shared.has(provider)) return undefined;
+          const shared = land(provider, this.discoverShared(provider, cwd, binaries, force)).then(
+            () => {
+              if (this.entries.get(cwd) === entry && !entry.running) this.scheduleWake(entry);
+            },
+          );
+          entry.shared.set(provider, shared);
+          return undefined;
         }),
       );
     } catch (error) {

@@ -1,6 +1,8 @@
-import { mkdir, open, rename, rm, stat } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, rename, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { promisify } from "node:util";
+import { inflate } from "node:zlib";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import {
   hasGitConfigEnv,
@@ -23,6 +25,7 @@ import {
  */
 
 const MAX_CONFIG_BYTES = 1024 * 1024;
+const MAX_COMMIT_BYTES = 1024 * 1024;
 const REPOSITORY_LIMIT = 64;
 const COMMIT_LIMIT = 256;
 /** Bounds how long a change in a file the signature does not cover (system, includes) is missed. */
@@ -30,6 +33,8 @@ const CONFIG_TTL_MS = 10 * 60_000;
 const OID_RE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 
 const configs = new Map<string, { signature: string; readAt: number; config: SnapshotConfig }>();
+/** Callers that start together share one process. */
+const configReads = new Map<string, Promise<SnapshotConfig>>();
 /** A commit never changes its tree, so this needs no invalidation. */
 const commitTrees = new Map<string, string>();
 
@@ -69,23 +74,63 @@ export async function snapshotConfig(cwd: string, runGit: SnapshotGit): Promise<
   const known = configs.get(layout.gitdir);
   if (known?.signature === signature && elapsedSince(known.readAt) < CONFIG_TTL_MS)
     return known.config;
+  const key = `${layout.gitdir}\0${signature}`;
+  const running = configReads.get(key);
+  if (running) return running;
   const readAt = monotonicNow();
-  const config = await readSnapshotConfig(cwd, runGit);
-  remember(configs, layout.gitdir, { signature, readAt, config }, REPOSITORY_LIMIT);
-  return config;
+  const read = readSnapshotConfig(cwd, runGit)
+    .then((config) => {
+      // The signature does not cover included files or the condition that includes them.
+      if (!config.includes)
+        remember(configs, layout.gitdir, { signature, readAt, config }, REPOSITORY_LIMIT);
+      return config;
+    })
+    .finally(() => configReads.delete(key));
+  configReads.set(key, read);
+  return read;
+}
+
+/** Whether `git replace` was used here: it can give a commit another tree at any time. */
+async function hasReplacements(commonDir: string): Promise<boolean> {
+  const packed = await readFile(join(commonDir, "packed-refs"), "utf8").catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return "";
+      throw error;
+    },
+  );
+  return (
+    packed.includes(" refs/replace/") ||
+    (await fileSignature(join(commonDir, "refs", "replace"))) !== "-"
+  );
+}
+
+/** The tree of a commit that Git has not packed yet, as every new one is. */
+async function looseCommitTree(commonDir: string, oid: string): Promise<string | undefined> {
+  const path = join(commonDir, "objects", oid.slice(0, 2), oid.slice(2));
+  if ((await lstat(path)).size > MAX_COMMIT_BYTES) return undefined;
+  const commit = (
+    await promisify(inflate)(await readFile(path), { maxOutputLength: MAX_COMMIT_BYTES })
+  ).toString("latin1");
+  return /^commit \d+\0tree ([0-9a-f]{40})\n/.exec(commit)?.[1];
 }
 
 /**
- * `probeSnapshotRepo` without a process while `HEAD` is a commit seen before. Callers run
- * `git status` or `git add` for the same checkpoint, so Git still judges the folder's ownership.
+ * `probeSnapshotRepo` without a process while `HEAD` is a commit seen before or a new one. Callers
+ * run `git status` or `git add` for the same checkpoint, so Git still judges the folder's ownership.
  */
 export async function snapshotRepo(cwd: string, runGit: SnapshotGit): Promise<SnapshotRepoProbe> {
   const layout = process.env.GIT_INDEX_FILE ? undefined : await resolveStandardGitLayout(cwd);
   if (layout?.kind !== "root") return probeSnapshotRepo(cwd, runGit);
+  if (await hasReplacements(layout.commonDir).catch(() => true))
+    return probeSnapshotRepo(cwd, runGit);
   const headOid = await resolveGitHeadFast(cwd);
-  const headTreeOid = headOid && commitTrees.get(`${layout.commonDir}\0${headOid}`);
-  if (headTreeOid)
+  const known = headOid && commitTrees.get(`${layout.commonDir}\0${headOid}`);
+  const headTreeOid =
+    known || (headOid && (await looseCommitTree(layout.commonDir, headOid).catch(() => undefined)));
+  if (headTreeOid) {
+    if (!known) remember(commitTrees, `${layout.commonDir}\0${headOid}`, headTreeOid, COMMIT_LIMIT);
     return { hasHead: true, headOid, headTreeOid, realIndexPath: join(layout.gitdir, "index") };
+  }
   const probe = await probeSnapshotRepo(cwd, runGit);
   if (probe.hasHead)
     remember(commitTrees, `${layout.commonDir}\0${probe.headOid}`, probe.headTreeOid, COMMIT_LIMIT);

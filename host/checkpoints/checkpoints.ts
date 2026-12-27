@@ -43,6 +43,7 @@ import { readCheckpointBeforeBlobs, type CheckpointBlobTarget } from "./checkpoi
 import { diffLineStats } from "./checkpoint-diff-stats";
 import { resolveGitHeadFast, resolveGitToplevelFast } from "./checkpoint-git-root";
 import { snapshotConfig, snapshotRepo, writeCheckpointRef } from "./checkpoint-git-files";
+import { writeCheckoutTree } from "./checkpoint-tree";
 import {
   copySeededIndexDetailed,
   verifyCleanIndexUnchanged,
@@ -125,7 +126,7 @@ const ADD_ARGV_MAX_CHARS = 6_000;
 const RETIRE_PATHSPEC_MAX_PATHS = 100;
 const RETIRE_PATHSPEC_MAX_CHARS = 6_000;
 const RETIRE_SCOPED_MAX_BATCHES = 2;
-const DIRTY_ROOT_LIMIT = 64;
+const GIT_ADD_ROOT_LIMIT = 64;
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const TOO_LARGE = "Checkpoint file is too large";
 const checkpointLog = createLogger("host.checkpoints");
@@ -491,8 +492,8 @@ async function hasGit(cwd: string) {
  * cover capture/undo races without holding independent repositories. */
 export class HostCheckpoints {
   private sessionTails = new Map<string, Promise<unknown>>();
-  /** Checkouts whose last turn began with changed files. */
-  private readonly dirtyRoots = new Set<string>();
+  /** Checkouts whose last turn began with changes that only `git add` could store. */
+  private readonly gitAddRoots = new Set<string>();
   private queuedStatuses = new Map<
     string,
     {
@@ -1809,6 +1810,37 @@ export class HostCheckpoints {
       return probe.headTreeOid;
     }
 
+    if (
+      isRootWithoutExcludes &&
+      probe?.hasHead &&
+      !config.splitIndex &&
+      !status!.hasStagedChanges &&
+      !status!.hasTrailingSlashEntry &&
+      status!.indexSigBefore !== undefined &&
+      status!.paths.length > 0 &&
+      status!.paths.length <= MAX_FILES
+    ) {
+      const tree = await writeCheckoutTree({
+        cwd,
+        headTreeOid: probe.headTreeOid,
+        realIndexPath: probe.realIndexPath,
+        config,
+        indexSig: status!.indexSigBefore,
+        paths: status!.paths,
+      }).catch(() => undefined);
+      if (tree) {
+        this.gitAddRoots.delete(cwd);
+        await writeCheckpointRef(cwd, refName, tree, git);
+        return tree;
+      }
+    }
+    // The next turn here starts Git's own add early, beside its status.
+    if (status?.paths.length) {
+      this.gitAddRoots.add(cwd);
+      if (this.gitAddRoots.size > GIT_ADD_ROOT_LIMIT)
+        this.gitAddRoots.delete(this.gitAddRoots.values().next().value!);
+    } else if (status) this.gitAddRoots.delete(cwd);
+
     const addedIndex = await precomputed?.addedIndex;
     if (addedIndex) {
       const tree = (await git(cwd, ["write-tree"], addedIndex)).toString().trim();
@@ -1970,7 +2002,7 @@ export class HostCheckpoints {
         const reuseOut: FileRevertBeginReuse = {};
         // A folder without changes needs no `add` at all, so only start early where the last
         // turn found some.
-        if (this.dirtyRoots.has(cwd)) {
+        if (this.gitAddRoots.has(cwd)) {
           addedIndex = Promise.all([configPromise, probePromise]).then(([config, probe]) =>
             config.ok && probe.ok
               ? this.addBesideStatus(cwd, session, {
@@ -2136,10 +2168,6 @@ export class HostCheckpoints {
           if (snapshotSettled.status === "rejected") throw snapshotSettled.reason;
 
           const baseline = baselineSettled.value;
-          this.dirtyRoots.delete(cwd);
-          if (reuseOut.gitStatus?.paths.length) this.dirtyRoots.add(cwd);
-          if (this.dirtyRoots.size > DIRTY_ROOT_LIMIT)
-            this.dirtyRoots.delete(this.dirtyRoots.values().next().value!);
           record.active!.dirty = baseline.dirty;
           record.active!.modes = baseline.modes;
           if (baseline.reason) {

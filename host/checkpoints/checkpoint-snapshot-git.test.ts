@@ -122,16 +122,21 @@ describe("checkpoint snapshot Git helper", () => {
     expect(
       parseSnapshotConfig(
         Buffer.from(
-          "core.sparsecheckout\ntrue\0core.splitindex\ntrue\0core.sparsecheckout\nfalse\0",
+          "core.sparsecheckout\nwrong\0core.splitindex\0core.sparsecheckout\nno\0core.filemode\nfalse\0",
         ),
       ),
-    ).toEqual({ sparseCheckout: false, splitIndex: true });
+    ).toEqual({
+      sparseCheckout: false,
+      splitIndex: true,
+      fileMode: false,
+      customAttributes: false,
+    });
 
     const calls: string[][] = [];
     const fallbackRunner: SnapshotGit = async (_cwd, args) => {
       calls.push(args);
       if (args.includes("--get-regexp")) {
-        throw Object.assign(new Error("bad boolean"), { code: 128 });
+        throw Object.assign(new Error("not supported"), { code: 128 });
       }
       if (args.includes("core.sparseCheckout")) return Buffer.from("true\n");
       return Buffer.from("false\n");
@@ -139,6 +144,7 @@ describe("checkpoint snapshot Git helper", () => {
     await expect(readSnapshotConfig("/repo", fallbackRunner)).resolves.toEqual({
       sparseCheckout: true,
       splitIndex: false,
+      customAttributes: true,
     });
     expect(calls).toHaveLength(3);
 
@@ -250,11 +256,12 @@ describe("checkpoint snapshot Git helper", () => {
     const tree = await f.snapshot(f.cwd, "session", "t1", "before");
     const commands = spy.mock.calls.map(([, args]) => args);
 
-    expect(commands).toHaveLength(4);
+    expect(commands).toHaveLength(3);
     expect(commands.some((args) => args.includes("ls-files"))).toBe(false);
     expect(commands.some((args) => args.includes("read-tree"))).toBe(false);
     expect(commands.filter((args) => args.includes("config"))).toHaveLength(1);
-    expect(commands.filter((args) => args.includes("rev-parse"))).toHaveLength(1);
+    // A new commit is read from its own file.
+    expect(commands.filter((args) => args.includes("rev-parse"))).toHaveLength(0);
 
     const expected = await referenceTree(f.cwd, f.dir, true);
     expect(tree).toBe(expected);

@@ -28,8 +28,8 @@ export function createCrewsRuntime(
     dependencies.engine.store,
     dependencies.engine,
     dependencies.tasks,
-    async (projectId) => {
-      const catalog = await dependencies.models(projectId);
+    async (projectId, waitFor) => {
+      const catalog = await dependencies.models(projectId, false, false, waitFor && { waitFor });
       // An unreadable provider list keeps every provider, like model routing.
       const off = await readDisabledProviders(dependencies.engine.store).catch(() => undefined);
       if (!off?.length) return catalog;

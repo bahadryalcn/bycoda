@@ -34,6 +34,7 @@ import {
   EFFORT_LEVELS,
   decodeAdvisor,
   decodeDelegationParent,
+  decodeSubagents,
   nativeAdvisor,
   delegateRefKey,
   type DelegateModelRef,
@@ -73,7 +74,14 @@ import {
   delegationReplyCommandId,
 } from "./communication";
 import { agentMessageDelivery, inspectAgentSession } from "./message-delivery";
-import { limitedDelegates, usageLimitMessage, type DelegationQuota } from "./usage-limits";
+import {
+  QUOTA_WAIT_MS,
+  limitedDelegates,
+  usageLimitMessage,
+  type DelegationQuota,
+} from "./usage-limits";
+import { KnownSignIns } from "./known-sign-ins";
+import { timeAgentStartupWait } from "../../src/integrations/harness/core/agentStartup";
 
 /** The Host catalog plus the providers the owner turned off, which are never offered or resolved. */
 export type DelegationCatalog = HostModelCatalog & { disabledProviders?: readonly string[] };
@@ -85,7 +93,11 @@ export type DelegationDependencies = {
   featureSession: (
     sessionId: string,
   ) => Promise<Pick<HostSession, "projectId" | "session" | "runId">>;
-  models: (projectId: string) => Promise<DelegationCatalog>;
+  /**
+   * Every known model list. Waits only for a provider in `waitFor` that has no list yet, so one
+   * slow provider never delays an agent that runs on another.
+   */
+  models: (projectId: string, waitFor: readonly RemoteProvider[]) => Promise<DelegationCatalog>;
   providers: readonly RemoteProvider[];
   defaultAccounts?: () => Promise<Partial<Record<RemoteProvider, string>>>;
   /**
@@ -167,6 +179,9 @@ const WAIT_SAFETY_RECHECK_MS = 5000;
 const RESUME_RETRY_MS = 30_000;
 /** Start attempts after which a queued launch that keeps failing is closed as failed. */
 const RESUME_ATTEMPTS = 5;
+/** Longest `agents.options` waits for the account state of a provider the owner did not name. */
+const OTHER_PROVIDER_WAIT_MS = 1_000;
+const noWait = () => 0;
 
 /** Subagents one caller may run at once: fewer for a subagent's own (grandchildren). */
 const subagentLimit = (depth: 0 | 1) =>
@@ -179,13 +194,18 @@ const subagentLimit = (depth: 0 | 1) =>
 export class ConversationDelegation {
   readonly store: DelegationStore;
   readonly communication: AgentCommunication;
-  private chain: Promise<unknown> = Promise.resolve();
+  /** One queue per parent: another conversation's provider can be slow or hang. */
+  private readonly chains = new Map<string, Promise<unknown>>();
+  private readonly signIns: KnownSignIns;
   private readonly continuations = new Map<string, Promise<void>>();
   /** Failed queued-launch starts since this Host started; a restart grants a fresh budget. */
   private readonly resumeFailures = new Map<string, { attempts: number; retryAt: number }>();
 
   constructor(private readonly deps: DelegationDependencies) {
     this.store = new DelegationStore(deps.directory);
+    this.signIns = new KnownSignIns((provider, account) =>
+      deps.authStatus(provider as RemoteProvider, account),
+    );
     this.communication = new AgentCommunication({
       directory: deps.directory,
       records: this.store,
@@ -298,7 +318,7 @@ export class ConversationDelegation {
         }
         this.resumeFailures.delete(record.runId);
         // Serialized and re-read: an agents.wait may have started the row meanwhile.
-        await this.serial(async () => {
+        await this.serial(record.parentSessionId, async () => {
           const current = await this.store.find(record.runId);
           if (current?.pending && !current.childSessionId && current.finishedAt === undefined)
             await this.cancelPending(current, failed);
@@ -475,7 +495,28 @@ export class ConversationDelegation {
     );
   }
 
-  private async selected(session: Session, catalog: DelegationCatalog, projectId: string) {
+  /** The providers its own settings name, for one kind or both; Automatic names only its own. */
+  private namedProviders(session: Session, kind?: DelegationKind): RemoteProvider[] {
+    const { [CROSS_SUBAGENTS_KEY]: subagents, [CROSS_ADVISOR_KEY]: advisor } =
+      session.modelSettings;
+    const named = [
+      ...(kind === "advisor"
+        ? []
+        : subagents === AUTOMATIC_SUBAGENTS
+          ? [session.harness]
+          : decodeSubagents(subagents).map((ref) => ref.harness)),
+      kind === "subagent" ? undefined : decodeAdvisor(advisor)?.harness,
+    ];
+    return this.deps.providers.filter((provider) => named.includes(provider));
+  }
+
+  /** `waitMs` is how long to wait for a provider's sign-in and quota; 0 takes what is known. */
+  private async selected(
+    session: Session,
+    catalog: DelegationCatalog,
+    projectId: string,
+    waitMs: (harness: string) => number,
+  ) {
     const providers = this.deps.providers.filter(
       (provider) => !catalog.disabledProviders?.includes(provider),
     );
@@ -499,7 +540,7 @@ export class ConversationDelegation {
             provider === session.harness
               ? (session.providerAccountId ?? "default")
               : (defaultAccounts[provider] ?? "default");
-          if ((await this.deps.authStatus(provider, account)) === "signedOut")
+          if ((await this.signIns.read(provider, account, waitMs(provider))) === "signedOut")
             signedOutAccounts.add(`${provider}:${account}`);
         }),
       );
@@ -535,10 +576,11 @@ export class ConversationDelegation {
     const allowedAdvisor =
       savedAdvisor && (await this.currentRef(savedAdvisor, session, catalog, projectId));
     // A spent account is not offered; the owner's selection itself stays unchanged.
-    const limitedSubagents = await limitedDelegates(this.deps.quota, allowed);
+    const limitedSubagents = await limitedDelegates(this.deps.quota, allowed, waitMs);
     const [limitedAdvisor] = await limitedDelegates(
       this.deps.quota,
       allowedAdvisor ? [allowedAdvisor] : [],
+      waitMs,
     );
     const spent = new Set(limitedSubagents.map((entry) => delegateRefKey(entry.ref)));
     const subagents = allowed.filter((ref) => !spent.has(delegateRefKey(ref)));
@@ -583,8 +625,25 @@ export class ConversationDelegation {
 
   async delegateModelCount(caller: AgentsCaller) {
     const own = await this.caller(caller);
-    const catalog = await this.deps.models(caller.projectId);
-    return (await this.selected(own.session, catalog, caller.projectId)).subagents.length;
+    const catalog = await this.deps.models(caller.projectId, []);
+    const { subagents } = await this.selected(own.session, catalog, caller.projectId, noWait);
+    // The agent reads this once, and lists that still load only add models to choose from.
+    return this.stillLoading(own.session, catalog)
+      ? Math.max(2, subagents.length)
+      : subagents.length;
+  }
+
+  /** Automatic can still gain models from a provider that has not listed its own yet. */
+  private stillLoading(session: Session, catalog: DelegationCatalog) {
+    return (
+      session.modelSettings[CROSS_SUBAGENTS_KEY] === AUTOMATIC_SUBAGENTS &&
+      !!catalog.pending?.some(
+        (provider) =>
+          this.deps.providers.includes(provider) &&
+          !catalog.disabledProviders?.includes(provider) &&
+          !catalog.models[provider]?.length,
+      )
+    );
   }
 
   /** Whether any selected subagent or advisor currently has usable quota, and whether any configured targets are exhausted. */
@@ -593,17 +652,24 @@ export class ConversationDelegation {
     return await this.availableCapabilitiesForSession(own.session, caller.projectId);
   }
 
-  /** Same capability check when the caller already holds the session snapshot. */
+  /**
+   * Same capability check when the caller already holds the session snapshot. Every turn start and
+   * tool list asks this, so it answers from what is known and waits for no provider; the agents
+   * action itself checks the chosen model again.
+   */
   async availableCapabilitiesForSession(
     session: Session,
     projectId: string,
   ): Promise<AgentQuotaCapabilities> {
-    const catalog = await this.deps.models(projectId);
-    const { subagents, limitedSubagents, advisor, limitedAdvisor } = await this.selected(
-      session,
-      catalog,
-      projectId,
+    const catalog = await timeAgentStartupWait(session.id, "modelListMs", () =>
+      this.deps.models(projectId, []),
     );
+    const { subagents, limitedSubagents, advisor, limitedAdvisor } = await timeAgentStartupWait(
+      session.id,
+      "helperAccountsMs",
+      () => this.selected(session, catalog, projectId, noWait),
+    );
+    const hasSubagents = subagents.length > 0 || this.stillLoading(session, catalog);
     const native = nativeAdvisor(session.harness, session.modelSettings, session.providerAccountId);
     let hasAdvisor = Boolean(advisor);
     let nativeAdvisorExhausted = false;
@@ -613,14 +679,14 @@ export class ConversationDelegation {
         model: native.model,
         ...(session.providerAccountId ? { providerAccountId: session.providerAccountId } : {}),
       };
-      const [limitedNative] = await limitedDelegates(this.deps.quota, [nativeRef]);
+      const [limitedNative] = await limitedDelegates(this.deps.quota, [nativeRef], noWait);
       hasAdvisor = !limitedNative;
       nativeAdvisorExhausted = Boolean(limitedNative);
     }
     return {
-      subagents: subagents.length > 0,
+      subagents: hasSubagents,
       advisor: hasAdvisor,
-      subagentsExhausted: subagents.length === 0 && limitedSubagents.length > 0,
+      subagentsExhausted: !hasSubagents && limitedSubagents.length > 0,
       advisorExhausted: !hasAdvisor && (Boolean(limitedAdvisor) || nativeAdvisorExhausted),
     };
   }
@@ -633,11 +699,14 @@ export class ConversationDelegation {
 
   private async options(caller: AgentsCaller) {
     const own = await this.caller(caller);
-    const catalog = await this.deps.models(caller.projectId);
+    const named = this.namedProviders(own.session);
+    const catalog = await this.deps.models(caller.projectId, named);
     const { subagents, advisor, automatic } = await this.selected(
       own.session,
       catalog,
       caller.projectId,
+      (harness) =>
+        named.some((provider) => provider === harness) ? QUOTA_WAIT_MS : OTHER_PROVIDER_WAIT_MS,
     );
     const running = await this.runningCounts(caller.sessionId);
     const describe = (ref: DelegateModelRef) => {
@@ -717,7 +786,14 @@ export class ConversationDelegation {
         ]),
       )
       .digest("hex");
-    return await this.serial(async () => {
+    // Only the provider that will run this child is worth waiting for, and outside the queue, so a
+    // sibling on another provider starts meanwhile.
+    const asked =
+      kind === "subagent" && typeof args.model === "string" ? args.model.split(":")[0] : undefined;
+    const target = this.deps.providers.filter((provider) => provider === asked);
+    const waitFor = target.length ? target : this.namedProviders(own.session, kind);
+    await this.deps.models(caller.projectId, waitFor);
+    return await this.serial(caller.sessionId, async () => {
       const existing = await this.store.findByRequestKey(requestKey);
       if (existing) {
         if (existing.requestKey !== requestKey || existing.payloadHash !== payloadHash)
@@ -750,11 +826,23 @@ export class ConversationDelegation {
           existing,
           "Queued delegation caller configuration changed. Submit a new request.",
         );
-      const catalog = await this.deps.models(caller.projectId);
+      const catalog = await this.deps.models(caller.projectId, []);
+      /** The refusal, or that the provider's list is still on its way: some take over a minute. */
+      const refusal = (harnesses: readonly string[], message: string) => {
+        const loading = catalog.pending?.find(
+          (provider) => harnesses.includes(provider) && !catalog.models[provider]?.length,
+        );
+        return new Error(
+          loading
+            ? `The model list of ${loading} is still loading. Try again in a minute.`
+            : message,
+        );
+      };
       const { subagents, savedAs, advisor, limitedSubagents, limitedAdvisor } = await this.selected(
         own.session,
         catalog,
         caller.projectId,
+        (harness) => (waitFor.some((provider) => provider === harness) ? QUOTA_WAIT_MS : 0),
       );
       const wanted =
         kind === "subagent" && typeof args.model === "string"
@@ -775,7 +863,7 @@ export class ConversationDelegation {
       if (requestedLimit) throw new Error(usageLimitMessage(requestedLimit));
       if (!candidates.length) {
         if (limited.length) throw new Error(usageLimitMessage(limited[0]!));
-        throw new Error(`No ${kind} model is selected for this conversation.`);
+        throw refusal(waitFor, `No ${kind} model is selected for this conversation.`);
       }
       let ref = existing?.pending ? existing.model : candidates[0]!;
       if (
@@ -794,11 +882,15 @@ export class ConversationDelegation {
           );
         const match = candidates.find((candidate) => delegateRefKey(candidate) === wanted);
         if (!match)
-          throw new Error(`Field model is not one of the selected subagent models. ${choices}`);
+          throw refusal(
+            target,
+            `Field model is not one of the selected subagent models. ${choices}`,
+          );
         ref = match;
       }
       const model = this.resolve(ref, catalog);
-      if (!model) throw new Error("The selected model is unavailable. Choose another model.");
+      if (!model)
+        throw refusal([ref.harness], "The selected model is unavailable. Choose another model.");
       await this.verifyAccount(ref, own.session, caller.projectId);
       if (args.files !== undefined && typeof args.files !== "boolean")
         throw new Error("Field files must be a boolean.");
@@ -988,7 +1080,7 @@ export class ConversationDelegation {
         );
       });
     if (ref.harness === "claude" || ref.harness === "codex") {
-      const status = await this.deps.authStatus(ref.harness, ref.providerAccountId);
+      const status = await this.signIns.check(ref.harness, ref.providerAccountId, QUOTA_WAIT_MS);
       if (status === "signedOut")
         throw new Error(
           `The selected ${ref.harness} account (${ref.providerAccountId ?? "default"}) is signed out or its sign-in expired. Sign in again before delegating.`,
@@ -1083,7 +1175,9 @@ export class ConversationDelegation {
         ]),
       )
       .digest("hex");
-    return await this.serial(async () => {
+    const replyTo = await this.store.find(args.runId);
+    if (replyTo) await this.deps.models(caller.projectId, [replyTo.model.harness]);
+    return await this.serial(caller.sessionId, async () => {
       let record = await this.follow(await this.owned(args.runId, caller));
       const existing = await this.store.findByRequestKey(requestKey);
       if (existing) {
@@ -1109,7 +1203,7 @@ export class ConversationDelegation {
         throw new Error(
           "Unattended Work parents must wait for child results; background completion is for interactive conversations.",
         );
-      const catalog = await this.deps.models(caller.projectId);
+      const catalog = await this.deps.models(caller.projectId, []);
       // The recorded model or account can be gone since the run; the child then continues on the
       // current one, with a handoff when its account changed.
       const target = await this.currentRef(record.model, own.session, catalog, caller.projectId);
@@ -1526,9 +1620,14 @@ export class ConversationDelegation {
     };
   }
 
-  private serial<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.chain.then(work);
-    this.chain = next.catch(() => undefined);
+  private serial<T>(parentSessionId: string, work: () => Promise<T>): Promise<T> {
+    const next = (this.chains.get(parentSessionId) ?? Promise.resolve()).then(work);
+    const tail = next
+      .catch(() => undefined)
+      .finally(() => {
+        if (this.chains.get(parentSessionId) === tail) this.chains.delete(parentSessionId);
+      });
+    this.chains.set(parentSessionId, tail);
     return next;
   }
 }

@@ -8,6 +8,7 @@ import {
   type OffloadedChild,
   type SpawnIdentity,
 } from "./execution/spawn-worker.ts";
+import type { LaunchPriority } from "./execution/launch-queue";
 import type { GuardianProviderChild } from "./providers/provider-child";
 
 /** Unblock the JS guard's watchdog read after it observes its own provider exit. */
@@ -61,6 +62,8 @@ export type GuardianLaunch = {
   cwd: string;
   env: NodeJS.ProcessEnv;
   buildReceipt?: { nonce: string; path: string };
+  /** Defaults to `urgent`; see `launch-queue.ts`. */
+  priority?: LaunchPriority;
 };
 
 export class ProviderGuardianError extends Error {
@@ -145,7 +148,7 @@ export class NativeGuardianChild extends EventEmitter implements GuardianProvide
     // Spawn off the Host event loop so parallel provider discovery/startup never stalls ticks on Windows.
     this.raw = spawnOffMainThread(executable, ["--provider-process-guardian"], {
       identity,
-      priority: "urgent",
+      priority: launch.priority ?? "urgent",
       cwd: launch.cwd,
       env: Object.fromEntries(
         Object.entries(process.env).filter(

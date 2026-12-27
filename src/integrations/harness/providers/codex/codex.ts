@@ -66,6 +66,7 @@ import { announceSlowProviderStartup } from "../../core/providerStartupStatus";
 import { turnFinishedFollowUpText } from "../../core/providerNotices";
 import { forgetSessionCommands, reportSessionCommands } from "../../core/reportedCommands";
 import { skillDisabled, skillPathKey } from "../../core/skillPolicy";
+import { withoutOutsideCommand } from "../../core/ownerText";
 import {
   asRecord,
   buildThreadStartParams,
@@ -1507,13 +1508,21 @@ async function startParentTurn(
     [pendingLaunchGuidance, input.runtimeInstructions].filter(Boolean).join("\n\n").trim() ||
     undefined;
   const ownerInstructions = input.ownerInstructions?.trim() || undefined;
+  // Anything in front of the note, like a handoff or replay, keeps it next to its message.
+  const source = replay ? undefined : input.messageSources?.current;
+  const moved = source && input.text.startsWith(source.prefix) ? source : undefined;
+  const text = moved
+    ? withoutOutsideCommand(input.text.slice(moved.prefix.length), input.skillText ?? "")
+    : input.text;
   const params = buildTurnStartParams({
     threadId: live.threadId,
     cwd: live.cwd,
     ...codexMode(input),
-    prompt: [replay, input.text].filter(Boolean).join("\n\n").trim() || undefined,
+    prompt: [replay, text].filter(Boolean).join("\n\n").trim() || undefined,
     guidance,
     ownerInstructions,
+    messageSource: moved?.note,
+    earlierMessageSources: live.compacted ? input.messageSources?.earlier : undefined,
     attachments: input.attachments,
     skills: live.skills,
     skillText: input.skillText,

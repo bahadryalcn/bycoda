@@ -262,6 +262,78 @@ it("gives a store without a registered service a store-only one instead of faili
   ]);
 });
 
+it("run start waits only for the providers in the list", async () => {
+  const catalog = vi.fn(async (_waitFor?: readonly string[]) => ({
+    models: { codex: [{ id: "codex:x" }] },
+    pending: ["hermes"],
+  }));
+  createHostModelRoutingService({
+    store: {} as never,
+    catalog,
+    command: async () => "cli",
+    readLimits: vi.fn(),
+  });
+  const ports = vi.mocked(createModelRoutingService).mock.calls.at(-1)![0] as ModelRoutingPorts;
+  const entry = (harness: "codex" | "hermes") => ({
+    id: harness,
+    harness,
+    model: `${harness}:x`,
+    modelSettings: {},
+    unknownLimit: "use" as const,
+  });
+  const codexOnly = { ...EMPTY_MODEL_ROUTING, entries: [entry("codex")] };
+  expect((await ports.signals(codexOnly)).available(entry("codex"))).toBe(true);
+  await ports.signals(codexOnly);
+  expect(catalog.mock.calls.map(([waitFor]) => waitFor)).toEqual([["codex"]]);
+  // A list that now names the pending provider reads again instead of calling it missing.
+  await ports.signals({ ...EMPTY_MODEL_ROUTING, entries: [entry("codex"), entry("hermes")] });
+  expect(catalog.mock.calls.at(-1)?.[0]).toEqual(["codex", "hermes"]);
+});
+
+it("uses the other entries while a listed provider still reads its models, and waits for it once", async () => {
+  vi.useFakeTimers();
+  try {
+    let loading = true;
+    const lists = { codex: [{ id: "codex:x" }], hermes: [{ id: "hermes:x" }] };
+    const catalog = vi.fn(async (_waitFor?: readonly string[], waitMs = 180_000) => {
+      if (!loading) return { models: lists };
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      return { models: { codex: lists.codex }, pending: ["hermes"] };
+    });
+    createHostModelRoutingService({
+      store: {} as never,
+      catalog,
+      command: async () => "cli",
+      readLimits: vi.fn(),
+    });
+    const ports = vi.mocked(createModelRoutingService).mock.calls.at(-1)![0] as ModelRoutingPorts;
+    const entry = (harness: "codex" | "hermes") => ({
+      id: harness,
+      harness,
+      model: `${harness}:x`,
+      modelSettings: {},
+      unknownLimit: "use" as const,
+    });
+    const state = { ...EMPTY_MODEL_ROUTING, entries: [entry("codex"), entry("hermes")] };
+    const first = ports.signals(state);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect((await first).available(entry("codex"))).toBe(true);
+    expect((await first).available(entry("hermes"))).toBe(false);
+    const second = vi.fn();
+    void ports.signals(state).then(second);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(second).toHaveBeenCalled();
+    // The late list is used without waiting for the catalog to grow old.
+    loading = false;
+    await vi.advanceTimersByTimeAsync(2_000);
+    await ports.signals(state);
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await ports.signals(state)).available(entry("hermes"))).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("run-start signals reuse the last catalog and bound a slow first account probe", async () => {
   vi.useFakeTimers();
   try {

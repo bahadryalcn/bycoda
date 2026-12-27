@@ -149,7 +149,10 @@ export function createGitRuntime(
         { ...params, preferred, choice },
         {
           authorize,
-          catalog: async (harness) => (await dependencies.catalogs.read(cwd)).models[harness] ?? [],
+          catalog: async (harness) =>
+            (await dependencies.catalogs.read(cwd, false, false, { waitFor: [harness] })).models[
+              harness
+            ] ?? [],
           context: async (kind) =>
             (await dependencies.workspace.run(
               kind === "commit" ? "git_staged_context" : "git_range_context",

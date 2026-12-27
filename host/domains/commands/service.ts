@@ -51,11 +51,13 @@ function marksAppRequest(command: SessionCommand): boolean {
   return (command.type === "send" || command.type === "draft") && command.appRequest === true;
 }
 /** Who wrote the text of a command, as the Host knows it. Never read from the command. */
-export interface CommandTextSource<Author = unknown> {
+export interface CommandTextSource<Author = unknown, Early = unknown> {
   /** The owner did not write it: no command or reference in it acts as theirs. */
   agentText: boolean;
   /** The author of the queued row it sends. */
   author?: Author;
+  /** What `prepareCreate` made for this command. */
+  early?: Early;
 }
 export interface CommandAdmissionOptions {
   /** HTTP historically ignores unrelated top-level fields; WS stays strict. */
@@ -80,7 +82,7 @@ export interface CommandQueueSnapshot {
     modelTarget?: ModelTarget;
   }[];
 }
-export interface CommandServicePorts<View, Author = unknown> {
+export interface CommandServicePorts<View, Author = unknown, Early = unknown> {
   /** Reads one kind of card, and throws when the value is not such a card. */
   cards: {
     note(value: unknown): unknown;
@@ -113,10 +115,12 @@ export interface CommandServicePorts<View, Author = unknown> {
     ): Promise<void>;
     attachmentRefs(raw: unknown): readonly { id: string; size: number }[];
     previewContextual(command: Contextual, view: View): Promise<{ digest: string }>;
+    /** Git work for a new conversation. It takes seconds, so it runs before the writer is taken. */
+    prepareCreate(command: Extract<SessionCommand, { type: "create" }>): Promise<Early | undefined>;
     command(
       command: SessionCommand,
       context?: HostDomainContext,
-      source?: CommandTextSource<Author>,
+      source?: CommandTextSource<Author, Early>,
     ): Promise<CommandReceipt>;
     clearConversation(command: Extract<SessionCommand, { type: "send" }>): Promise<CommandReceipt>;
     rewind(command: Extract<SessionCommand, { type: "rewind" }>): Promise<CommandReceipt>;
@@ -172,8 +176,8 @@ export interface CommandServicePorts<View, Author = unknown> {
  * durable receipts stay behind the execution/repository ports; transport loss
  * after acceptance only loses the reply, never rolls back an accepted effect.
  */
-export function createCommandService<View, Author = unknown>(
-  ports: CommandServicePorts<View, Author>,
+export function createCommandService<View, Author = unknown, Early = unknown>(
+  ports: CommandServicePorts<View, Author, Early>,
 ) {
   return {
     async status(params: unknown, context: HostDomainContext): Promise<CommandReceipt | null> {
@@ -530,6 +534,7 @@ export function createCommandService<View, Author = unknown>(
       // transaction may hold it. The engine commits the conversation and its receipt atomically.
       const transaction = <T>(work: () => Promise<T>) =>
         command.type === "contextual" ? work() : ports.repository.transaction(work);
+      let early: Early | undefined;
       const dispatch = () =>
         transaction(async () => {
           await assertDomainAuthority(context);
@@ -587,6 +592,7 @@ export function createCommandService<View, Author = unknown>(
           const receipt = await ports.execution.command(command, context, {
             agentText,
             ...(row?.author ? { author: row.author } : {}),
+            ...(early === undefined ? {} : { early }),
           });
           // These are one admission unit with the receipt; cancellation must not
           // strand a consumed message or skip its accepted owner directive.
@@ -612,6 +618,11 @@ export function createCommandService<View, Author = unknown>(
           return receipt;
         });
       await assertDomainAuthority(context);
+      if (command.type === "create") {
+        // A refused create leaves no worktree. The transaction checks both again.
+        await refuseOwnedChat();
+        early = await ports.execution.prepareCreate(command);
+      }
       const receipt = await dispatch();
       if (["send", "steer", "compact", "contextual", "shell"].includes(command.type))
         await ports.repository.touchWorkspace(sessionId);

@@ -599,6 +599,25 @@ describe("references in a message", () => {
   });
 });
 
+describe("a message from another chat's agent", () => {
+  it.each(["codex", "claude"] as const)(
+    "names the sender next to an agent's message only for Codex (%s)",
+    async (harness) => {
+      const t = await chat(harness);
+      await t.engine.withMessageAuthor(author, () => t.engine.command(t.send("Build the page")));
+      await t.waitForTurnStart();
+      const { input } = t.turns[0];
+      expect(input.text.endsWith(withAgentSender(author, "Build the page"))).toBe(true);
+      if (harness === "codex") {
+        const { prefix, note } = input.messageSources!.current!;
+        expect(input.text).toBe(`${prefix}Build the page`);
+        expect(note).toContain(author.id);
+      } else expect(input.messageSources).toBeUndefined();
+      t.turns[0].finish();
+    },
+  );
+});
+
 describe("a steer", () => {
   async function running() {
     const t = await chat();

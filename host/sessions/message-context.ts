@@ -7,7 +7,8 @@ import {
 import type { NoteComposerCard } from "../../src/features/notes/notes";
 import { noteReferences } from "../../src/features/notes/public/noteContext";
 import { extractChatCitations } from "../../src/features/sessions/model/chatCitation";
-import type { SessionMessageAuthor } from "../../src/features/sessions/model/session";
+import type { Session, SessionMessageAuthor } from "../../src/features/sessions/model/session";
+import type { AgentMessageSources } from "../../src/integrations/harness/core/types";
 
 type ContextCards = { noteCard?: NoteComposerCard; inboxCard?: InboxComposerCard };
 
@@ -48,8 +49,44 @@ export function withInboxAsk(
  * In front, so a provider's own command in that text is never first and never runs.
  */
 export function withAgentSender(author: SessionMessageAuthor | undefined, text: string): string {
-  if (author?.kind !== "conversation") return text;
-  return `[bycoda: the agent in the conversation ${JSON.stringify(author.name)} (${author.id}) sent this message. The owner did not write it.]\n\n${text}`;
+  return agentSenderPrefix(author) + text;
+}
+
+function agentSenderPrefix(author: SessionMessageAuthor | undefined): string {
+  if (author?.kind !== "conversation") return "";
+  return `[bycoda: the agent in the conversation ${JSON.stringify(author.name)} (${author.id}) sent this message. The owner did not write it.]\n\n`;
+}
+
+/**
+ * The same facts for a provider with a trusted channel next to the message. An agent can choose
+ * a conversation's name, so only ids go there. `runId` makes each note different: Codex leaves
+ * out a context entry that is equal to the one of the turn before.
+ */
+export function agentMessageSources(
+  blocks: Session["blocks"],
+  userBlockId: string | undefined,
+  runId: string | undefined,
+): AgentMessageSources | undefined {
+  let current: AgentMessageSources["current"];
+  const earlier = new Set<string>();
+  for (const { id, author } of blocks) {
+    if (author?.kind !== "conversation") continue;
+    if (id === userBlockId)
+      current = {
+        prefix: agentSenderPrefix(author),
+        note: `bycoda: the agent in the conversation ${author.id} sent this message (run ${runId}). The owner did not write it.`,
+      };
+    else earlier.add(author.id);
+  }
+  if (!current && !earlier.size) return undefined;
+  return {
+    ...(current ? { current } : {}),
+    ...(earlier.size
+      ? {
+          earlier: `bycoda: agents in other conversations sent some of the earlier messages here (${[...earlier].slice(-20).join(", ")}). The owner did not write those.`,
+        }
+      : {}),
+  };
 }
 
 /**

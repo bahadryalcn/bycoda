@@ -72,7 +72,8 @@ it("starts a checkpoint in a known repository without config, HEAD or ref proces
 
 it("adds changed files beside the status, with the same tree and nothing left behind", async () => {
   const f = await fixture();
-  await writeFile(join(f.cwd, "new.txt"), "new\n");
+  // A CRLF file leaves the whole tree to Git.
+  await writeFile(join(f.cwd, "new.txt"), "new\r\n");
   await f.checkpoints.begin("first", f.cwd, "t1");
   let statusEnded = false;
   let addWaited: boolean | undefined;
@@ -117,6 +118,19 @@ it("notices a new commit and a sparse checkout made since the last checkpoint", 
 
   await f.git("sparse-checkout", "set", "--no-cone", "/*");
   await expect(f.checkpoints.begin("third", f.cwd, "t1")).rejects.toThrow("sparse checkouts");
+});
+
+it("asks Git for the tree of a commit that was replaced after an earlier checkpoint", async () => {
+  const f = await fixture();
+  await f.git("commit", "-qam", "next");
+  await f.checkpoints.begin("first", f.cwd, "t1");
+  // The same commit now stands for one with another file; the checkout follows it.
+  await writeFile(join(f.cwd, "a.txt"), "replacement\n");
+  await f.git("add", "a.txt");
+  const other = await f.git("commit-tree", await f.git("write-tree"), "-m", "other");
+  await f.git("replace", "HEAD", other);
+  await f.checkpoints.begin("second", f.cwd, "t1");
+  expect(await f.git("show", `${ref("second")}:a.txt`)).toBe("replacement");
 });
 
 it("writes the ref of a linked worktree where the whole repository sees it", async () => {

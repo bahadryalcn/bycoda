@@ -5,8 +5,8 @@ import {
   type DelegateModelRef,
 } from "../../src/shared/model/host-contracts/delegation";
 
-/** Longest one agents call waits for a first quota sample; a slow read counts as unknown. */
-const QUOTA_WAIT_MS = 5_000;
+/** Longest one agents call waits for a selected provider's quota or sign-in; slower is unknown. */
+export const QUOTA_WAIT_MS = 5_000;
 
 /** The Host's quota view (the same samples behind model-order skipping and the usage pages). */
 export type DelegationQuota = Pick<AssistantQuotaReader, "warm" | "reading">;
@@ -18,10 +18,12 @@ export type LimitedDelegate = { ref: DelegateModelRef; resetsAt?: number };
  * The refs whose account has no quota left right now. Unknown usage (no sample, stale, failed
  * read, provider without quota data) is never exhausted, and a window whose reset time has
  * passed counts as open again, so an account returns without any state to clear.
+ * `waitMs` is how long to wait for a provider's first sample; with 0 it is only requested.
  */
 export async function limitedDelegates(
   quota: DelegationQuota | undefined,
   refs: readonly DelegateModelRef[],
+  waitMs: (harness: string) => number = () => QUOTA_WAIT_MS,
   now = Date.now(),
 ): Promise<LimitedDelegate[]> {
   if (!quota || !refs.length) return [];
@@ -31,9 +33,11 @@ export async function limitedDelegates(
     targets.set(`${ref.harness}:${accountId}`, { harness: ref.harness, accountId });
   }
   await Promise.all(
-    [...targets.values()].map(({ harness, accountId }) =>
-      quota.warm(harness, QUOTA_WAIT_MS, accountId).catch(() => undefined),
-    ),
+    [...targets.values()].map(({ harness, accountId }) => {
+      const wait = waitMs(harness);
+      const warmed = quota.warm(harness, wait, accountId).catch(() => undefined);
+      return wait > 0 ? warmed : undefined;
+    }),
   );
   return refs.flatMap((ref) => {
     const reading = quota.reading(ref.harness, ref.providerAccountId, ref.model);

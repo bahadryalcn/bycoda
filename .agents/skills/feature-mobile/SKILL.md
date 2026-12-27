@@ -40,7 +40,7 @@ The mobile app is a separate nested repository under mobile/. Inspect its own ru
 - Mobile PTY close errors retain the current lease until exact native process exit is confirmed. Keep process exit, output drain, replay gaps and unknown input distinct; old expired request IDs never start another effect within that runtime.
 - Native preview/sandbox/device effects require their own contracts and device checks. Unsupported inline visuals retain ordinary tool/source fallback.
 - Backgrounding keeps Host sockets for a five-minute grace owned by the app runtime; the grace compares wall-clock time on return because the OS may freeze timers. App lock closes sockets immediately and never inherits the grace.
-- A computer may keep several paired routes (local network, Tailscale). Pairing again adds a route; route selection only switches the active saved route, prefers the local network, and never replays in-flight work. The paired local WSS bootstrap applies only on the local-network route.
+- A computer may keep several paired routes (local network, Tailscale). Pairing again adds a route; route selection only switches the active saved route, prefers the local network, and never replays in-flight work. A route change keeps the proof, lists and conversations of the computer, and a route left because it failed is taken back only after a wait or a network change. The paired local WSS bootstrap applies only on the local-network route.
 - Host compatibility is the shared protocol version, not the provider or capability list. Unknown providers are dropped from the offer, never fatal; a version mismatch names the side to update. Additive Host changes must not bump the version.
 
 ## Focused checks

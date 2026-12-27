@@ -280,12 +280,17 @@ export function spawnOffMainThread(
 }
 
 /** fd 3 is the guard's private liveness pipe. Only the worker owns its Host end. */
-export function spawnWindowsProviderGuard(args: string[], cwd: string, env: NodeJS.ProcessEnv) {
+export function spawnWindowsProviderGuard(
+  args: string[],
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  priority: LaunchPriority = "urgent",
+) {
   const child = startWorkerChild(process.execPath, args, {
     cwd,
     env,
     watchdog: true,
-    priority: "urgent",
+    priority,
   });
   const retirement = new Promise<void>((resolve, reject) => {
     child.once("workerLost", reject);

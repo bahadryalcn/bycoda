@@ -7,6 +7,7 @@ import {
 import { NATIVE_SERVICE_UPLOAD_METHODS } from "../../src/shared/model/host-contracts/native-service-upload";
 import { NATIVE_SERVICE_METHODS } from "../../src/shared/model/host-contracts/native-services";
 import { NATIVE_WORKSPACE_METHODS } from "../../src/shared/model/host-contracts/native-workspaces";
+import type { RemoteProvider } from "../../src/features/connections/model/protocol";
 import { desktopHelperDomain } from "../desktop-helper-domain";
 import { desktopControlDomain } from "../desktop/desktop-control-domain";
 import { assistantDomain } from "../domains/assistant/service";
@@ -84,7 +85,13 @@ export function createRegistryRuntime(
 ) {
   const modelRouting = createHostModelRoutingService({
     store: dependencies.engine.store,
-    catalog: () => dependencies.models(),
+    catalog: (waitFor, waitMs) =>
+      dependencies.models(
+        undefined,
+        false,
+        false,
+        waitFor && { waitFor: waitFor as readonly RemoteProvider[], waitMs },
+      ),
     readLimits: (target) =>
       readUsageLimits(hostUsageLimitsDeps(dependencies.engine.store.environmentId), target),
     command: async (provider) => (await resolveBinary[provider]()).path,

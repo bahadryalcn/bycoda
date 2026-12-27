@@ -59,6 +59,10 @@ import { hostUsageLimitsDeps } from "./usage-limits-deps";
 import { WorkspaceCommands } from "../workspaces/workspace-commands";
 import type { ServerBindings } from "./bindings";
 import { discoverHostModels, providerBinaries } from "./support";
+
+/** Longest an agents call waits for the model list of a provider it names. */
+const SELECTED_PROVIDER_WAIT_MS = 20_000;
+
 export function createProjectsRuntime(
   dependencies: Pick<
     ServerBindings,
@@ -120,6 +124,8 @@ export function createProjectsRuntime(
           identity: codexCatalogIdentity,
         }
       : undefined,
+    // Hermes lists the models of its own sign-ins, never of the folder, and takes long to do so.
+    new Set(["hermes"]),
   );
   const transfers = new SyncTransfers();
   const signal = dependencies.engine.store.changes;
@@ -221,7 +227,8 @@ export function createProjectsRuntime(
       runGuide(input, {
         providers: dependencies.providers,
         disabledProviders: () => readDisabledProviders(store),
-        catalog: async (harness, cwd) => (await catalogs.read(cwd)).models[harness] ?? [],
+        catalog: async (harness, cwd) =>
+          (await catalogs.read(cwd, false, false, { waitFor: [harness] })).models[harness] ?? [],
       }),
   });
   const pullRequestWatches = new PullRequestWatchEngine({
@@ -264,9 +271,9 @@ export function createProjectsRuntime(
       console.info(`Subagent notice queued for ${sessionId} (${author.reason})`);
       watchNotice(sessionId);
     },
-    models: async (projectId) => ({
+    models: async (projectId, waitFor) => ({
       ...applyDisabledModels(
-        await models(projectId),
+        await models(projectId, false, false, { waitFor, waitMs: SELECTED_PROVIDER_WAIT_MS }),
         await readDisabledModels(dependencies.engine.store),
       ),
       // An unreadable provider list keeps every provider, like model routing.

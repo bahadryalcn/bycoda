@@ -1089,6 +1089,8 @@ export class HostChildBackend implements ChildBackend {
         if (Object.keys(scoped).length) target.set(id, scoped);
       }
       const guardian = await prepareProviderGuardian(this.guardianDirectory);
+      // A turn's agent goes before the model probes and text jobs of any provider.
+      const priority = sessionless ? "normal" : "urgent";
       let workerGuard: ReturnType<typeof spawnWindowsProviderGuard> | undefined;
       const plainSpawn = () => {
         const args = [
@@ -1098,7 +1100,7 @@ export class HostChildBackend implements ChildBackend {
         ];
         const guardEnv = { ...env, BYCODA_HOST: "1" };
         if (process.platform === "win32") {
-          workerGuard = spawnWindowsProviderGuard(args, cwd!, guardEnv);
+          workerGuard = spawnWindowsProviderGuard(args, cwd!, guardEnv, priority);
           return workerGuard;
         }
         return spawn(process.execPath, args, {
@@ -1127,6 +1129,7 @@ export class HostChildBackend implements ChildBackend {
                 args: launch.args,
                 cwd,
                 env: { ...env, BYCODA_HOST: "1" },
+                priority,
               },
               restrict,
               check,

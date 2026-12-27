@@ -1,7 +1,10 @@
 import { readCrewRun } from "./crew-scheduler-projection";
 import type { CrewRun } from "../../src/features/crews/model/crew";
 import type { HostStore } from "../store";
-import type { HostModelCatalog } from "../../src/features/connections/model/protocol";
+import type {
+  HostModelCatalog,
+  RemoteProvider,
+} from "../../src/features/connections/model/protocol";
 import {
   selectCrewCandidate,
   type CrewDefinition,
@@ -35,7 +38,8 @@ export class CrewRoutingWait extends Error {
 
 export async function resolveCrewCandidate(
   store: HostStore,
-  discover: (projectId: string) => Promise<HostModelCatalog>,
+  /** Every known model list, after waiting for those in `waitFor`. */
+  discover: (projectId: string, waitFor: readonly RemoteProvider[]) => Promise<HostModelCatalog>,
   probe: boolean,
   probeCapability: (
     candidate: CrewCandidate,
@@ -51,7 +55,6 @@ export async function resolveCrewCandidate(
   const original = definition.agents.find((a) => a.id === memberId);
   const agent = original && structuredClone(original);
   if (!agent) throw new Error("Unknown crew member");
-  const catalog = await discover(projectId);
   const same = (left: CrewCandidate, right: ModelRoutingTarget) =>
     left.harness === right.harness &&
     left.model === right.model &&
@@ -135,6 +138,8 @@ export async function resolveCrewCandidate(
           candidates.find((candidate) => same(candidate, resolution.target))?.capabilities ?? {},
       }
     : fixed;
+  // Read last: only the provider that will run this member is worth waiting for.
+  const catalog = await discover(projectId, [concrete.harness as RemoteProvider]);
   return selectCrewCandidate(
     { ...agent, selection: "fixed", candidates: [concrete] },
     definition.policy,

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { lstat, open, readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { hostGitExec } from "../git/git-exec-pool";
+import { contentAttributesMayApply } from "../checkpoints/checkpoint-git-attributes";
 
 /** Read-only Git probes must never take or contend on `.git/index.lock`. */
 export const GIT_READ_ENV: Readonly<Record<string, string>> = {
@@ -475,15 +476,21 @@ export async function readGitWorkspaceSnapshot(
  * or `working-tree-encoding` Git attribute. Such files are read eagerly from disk rather than
  * relying on raw Git blob reconstruction.
  */
+/**
+ * The paths whose stored bytes can differ from the file's. With `tracked`, the paths of the index,
+ * no process runs when no attributes file asks for that.
+ */
 export async function findGitFilteredPaths(
   cwd: string,
   cleanPaths: readonly string[],
   signal?: AbortSignal,
+  tracked?: { has(path: string): boolean },
 ): Promise<Set<string>> {
   const filtered = new Set<string>();
   // Git also sees ignored .gitattributes files, configured attributes and index fallbacks.
   // A clean filter can change bytes without changing their length.
   if (!cleanPaths.length) return filtered;
+  if (tracked && !(await contentAttributesMayApply(cwd, cleanPaths, tracked))) return filtered;
 
   for (let start = 0; start < cleanPaths.length;) {
     signal?.throwIfAborted();

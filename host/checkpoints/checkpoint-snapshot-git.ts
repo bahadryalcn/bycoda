@@ -13,6 +13,12 @@ export type SnapshotGit = (
 export type SnapshotConfig = {
   sparseCheckout: boolean;
   splitIndex: boolean;
+  /** Whether Git takes the executable bit from the file; undefined when Git could not say. */
+  fileMode?: boolean;
+  /** The configuration moves the attributes to another file or tree, or this is not known. */
+  customAttributes: boolean;
+  /** Other files take part, some only on a certain branch: the settings hold for this moment. */
+  includes?: true;
 };
 
 export type SnapshotRepoProbe =
@@ -64,23 +70,37 @@ function isPoolCancellation(error: unknown): boolean {
   );
 }
 
-/** Parses `git config -z --bool --get-regexp` output; later entries override earlier ones. */
+/** Git's boolean words; undefined for anything else. A key without a value is true. */
+function configBoolean(value: string | undefined): boolean | undefined {
+  const word = value?.trim().toLowerCase();
+  if (word === undefined || /^(?:true|yes|on)$/.test(word)) return true;
+  if (/^(?:false|no|off|)$/.test(word)) return false;
+  return /^[+-]?\d+$/.test(word) ? Number(word) !== 0 : undefined;
+}
+
+/** Parses `git config -z --get-regexp` output; later entries override earlier ones. */
 export function parseSnapshotConfig(stdout: Buffer): SnapshotConfig {
-  let sparseCheckout = false;
-  let splitIndex = false;
+  const config: SnapshotConfig = {
+    sparseCheckout: false,
+    splitIndex: false,
+    fileMode: true,
+    customAttributes: false,
+  };
   for (const record of stdout.toString("utf8").split("\0")) {
     if (!record) continue;
     const sep = record.indexOf("\n");
-    if (sep < 0) continue;
-    const key = record.slice(0, sep).toLowerCase();
-    const value = record.slice(sep + 1).trim();
-    if (key === "core.sparsecheckout") sparseCheckout = value === "true";
-    else if (key === "core.splitindex") splitIndex = value === "true";
+    const key = (sep < 0 ? record : record.slice(0, sep)).toLowerCase();
+    const value = configBoolean(sep < 0 ? undefined : record.slice(sep + 1));
+    if (key === "core.sparsecheckout") config.sparseCheckout = value ?? false;
+    else if (key === "core.splitindex") config.splitIndex = value ?? false;
+    else if (key === "core.filemode") config.fileMode = value;
+    else if (key === "core.attributesfile" || key === "attr.tree") config.customAttributes = true;
+    else if (key.startsWith("include")) config.includes = true;
   }
-  return { sparseCheckout, splitIndex };
+  return config;
 }
 
-/** Reads `core.sparseCheckout` and `core.splitIndex` in one Git call with safe fallback. */
+/** Reads the settings a checkpoint depends on in one Git call with safe fallback. */
 export async function readSnapshotConfig(
   cwd: string,
   runGit: SnapshotGit,
@@ -89,16 +109,14 @@ export async function readSnapshotConfig(
     const out = await runGit(cwd, [
       "config",
       "-z",
-      "--bool",
       "--get-regexp",
-      "^core\\.(sparsecheckout|splitindex)$",
+      "^(core\\.(sparsecheckout|splitindex|filemode|attributesfile)|attr\\.tree|include(if\\..*)?\\.path)$",
     ]);
     return parseSnapshotConfig(out);
   } catch (error) {
-    if (isGitExitNo(error)) return { sparseCheckout: false, splitIndex: false };
+    if (isGitExitNo(error)) return parseSnapshotConfig(Buffer.alloc(0));
     if (isPoolCancellation(error)) throw error;
-    // An overridden earlier config layer may hold a non-boolean value that --get-regexp rejects;
-    // fall back to per-key --bool lookups so the winning value still governs each setting.
+    // A Git that cannot answer this gets the two questions that decide whether a checkpoint works.
     const [sparseOut, splitOut] = await Promise.all([
       runGit(cwd, ["config", "--bool", "core.sparseCheckout"]).catch(() => Buffer.alloc(0)),
       runGit(cwd, ["config", "--bool", "core.splitIndex"]).catch(() => Buffer.alloc(0)),
@@ -106,6 +124,7 @@ export async function readSnapshotConfig(
     return {
       sparseCheckout: sparseOut.toString().trim() === "true",
       splitIndex: splitOut.toString().trim() === "true",
+      customAttributes: true,
     };
   }
 }
@@ -116,7 +135,7 @@ function isOwnershipRefusal(error: unknown): boolean {
   return message.includes("dubious ownership") || stderr.includes("dubious ownership");
 }
 
-function indexSignature(meta: {
+export function indexSignature(meta: {
   dev: bigint;
   ino: bigint;
   size: bigint;

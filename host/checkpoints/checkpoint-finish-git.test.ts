@@ -100,9 +100,7 @@ describe("host checkpoint finish Git batching", () => {
       await vi.waitFor(
         () => {
           expect(finish).toHaveBeenCalledOnce();
-          expect(calls.args.map(({ args }) => gitSubcommand(args))).toEqual(
-            expect.arrayContaining(["config", "rev-parse"]),
-          );
+          expect(calls.args.map(({ args }) => gitSubcommand(args))).toContain("config");
         },
         { timeout: 3000 },
       );

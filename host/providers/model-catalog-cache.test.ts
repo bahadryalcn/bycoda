@@ -120,7 +120,7 @@ it("publishes a fast provider within 150ms while sharing a slow discovery across
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it("starts a few provider CLIs at a time across folders, an awaited one first", async () => {
+it("starts a few provider CLIs at a time across folders, and an awaited one at once", async () => {
   const started: string[] = [];
   const finish = new Map<string, () => void>();
   const cache = new ModelCatalogCache(
@@ -137,19 +137,177 @@ it("starts a few provider CLIs at a time across folders, an awaited one first", 
   const second = cache.read("/b");
   await vi.waitFor(() => expect(started).toHaveLength(3));
   const awaited = cache.read("/b", false, false, { provider: "opencode" });
-  await new Promise((resolve) => setImmediate(resolve));
-  expect(started).toHaveLength(3);
-  finish.get(started[0])!();
   await vi.waitFor(() => expect(started).toHaveLength(4));
   expect(started[3]).toBe("/b:opencode");
   finish.get("/b:opencode")!();
   expect((await awaited).models.opencode).toEqual([model("opencode:one")]);
+  // Its end frees no place for the others: three slow ones still run.
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(started).toHaveLength(4);
+  finish.get(started[0])!();
   for (let index = 0; index < 10; index++) {
     await vi.waitFor(() => expect(started.length).toBeGreaterThan(index));
     finish.get(started[index])!();
   }
   await Promise.all([first, second]);
   expect(new Set(started).size).toBe(10);
+});
+
+it("waits only for the providers a reader names, whatever another one does", async () => {
+  const claude = deferred();
+  const cache = new ModelCatalogCache(
+    ["claude", "hermes"],
+    async () => "v1",
+    (provider) => (provider === "claude" ? claude.promise : new Promise(() => {})),
+  );
+  expect(await cache.read("/p", false, false, { waitFor: [] })).toEqual({
+    models: {},
+    errors: {},
+    pending: ["claude", "hermes"],
+  });
+  const own = cache.read("/p", false, false, { waitFor: ["claude"] });
+  claude.resolve([model("claude:a")]);
+  expect(await own).toMatchObject({
+    models: { claude: [model("claude:a")] },
+    pending: ["hermes"],
+  });
+  // A limited wait for the hanging one ends too.
+  const limited = await cache.read("/p", false, false, { waitFor: ["hermes"], waitMs: 5 });
+  expect(limited.models.claude).toEqual([model("claude:a")]);
+});
+
+it("answers a read of every provider without one that needs minutes, and shows it later", async () => {
+  vi.useFakeTimers();
+  const slow = deferred();
+  const cache = new ModelCatalogCache(
+    ["claude", "hermes"],
+    async () => "v1",
+    (provider) => (provider === "claude" ? Promise.resolve([model("claude:a")]) : slow.promise),
+  );
+  const read = cache.read("/p");
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(await read).toMatchObject({
+    models: { claude: [model("claude:a")] },
+    pending: ["hermes"],
+  });
+  slow.resolve([model("hermes:a")]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect((await cache.read("/p")).models.hermes).toEqual([model("hermes:a")]);
+});
+
+it("retries a failed provider while a folder-independent one still answers", async () => {
+  vi.useFakeTimers();
+  const slow = deferred();
+  const claude = vi
+    .fn<() => Promise<AgentModel[]>>()
+    .mockRejectedValueOnce(new Error("busy"))
+    .mockResolvedValue([model("claude:a")]);
+  const onChange = vi.fn();
+  const cache = new ModelCatalogCache(
+    ["claude", "hermes"],
+    async () => "v1",
+    (provider) => (provider === "claude" ? claude() : slow.promise),
+    onChange,
+    undefined,
+    new Set(["hermes"]),
+  );
+  const first = await cache.read("/p", false, false, { waitFor: ["claude"] });
+  expect(first).toMatchObject({ errors: { claude: "busy" }, pending: ["hermes"] });
+  await vi.advanceTimersByTimeAsync(31_000);
+  const retried = await cache.read("/p", false, false, { waitFor: ["claude"] });
+  expect(retried).toMatchObject({
+    models: { claude: [model("claude:a")] },
+    pending: ["hermes"],
+  });
+  // Nothing is due while the slow one runs, so subscribers are not woken over and over.
+  onChange.mockClear();
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(onChange).not.toHaveBeenCalled();
+  slow.resolve([model("hermes:a")]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(onChange).toHaveBeenCalled();
+  const last = await cache.read("/p");
+  expect(last.models.hermes).toEqual([model("hermes:a")]);
+  expect(last.pending).toBeUndefined();
+});
+
+it("asks a folder-independent provider once for every folder, and shares its failure", async () => {
+  vi.useFakeTimers();
+  const first = deferred();
+  const discover = vi.fn<(provider: string, cwd: string) => Promise<AgentModel[]>>(
+    () => first.promise,
+  );
+  const cache = new ModelCatalogCache(
+    ["hermes"],
+    async () => "v1",
+    discover,
+    undefined,
+    undefined,
+    new Set(["hermes"]),
+  );
+  const reads = ["/a", "/b", "/c"].map((cwd) => cache.read(cwd));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(discover).toHaveBeenCalledTimes(1);
+  first.reject(new Error("no answer"));
+  for (const read of await Promise.all(reads)) expect(read.errors.hermes).toBe("no answer");
+  // A folder read for the first time neither starts another try nor hides the reason.
+  expect((await cache.read("/d")).errors.hermes).toBe("no answer");
+  expect(discover).toHaveBeenCalledTimes(1);
+  // An owner's refresh tries at once.
+  discover.mockResolvedValue([model("hermes:a")]);
+  expect((await cache.read("/a", false, true)).models.hermes).toEqual([model("hermes:a")]);
+  expect(discover).toHaveBeenCalledTimes(2);
+  expect((await cache.read("/e")).models.hermes).toEqual([model("hermes:a")]);
+  expect(discover).toHaveBeenCalledTimes(2);
+});
+
+it("keeps a folder-independent discovery and its list when the settings of another change", async () => {
+  vi.useFakeTimers();
+  const slow = deferred();
+  const discover = vi.fn<(provider: string, cwd: string) => Promise<AgentModel[]>>(
+    () => slow.promise,
+  );
+  const cache = new ModelCatalogCache(
+    ["hermes"],
+    async () => "v1",
+    discover,
+    undefined,
+    undefined,
+    new Set(["hermes"]),
+  );
+  const before = cache.read("/p");
+  await vi.advanceTimersByTimeAsync(0);
+  cache.clear();
+  const after = cache.read("/p");
+  await vi.advanceTimersByTimeAsync(0);
+  slow.resolve([model("hermes:a")]);
+  expect((await after).models.hermes).toEqual([model("hermes:a")]);
+  await before;
+  cache.clear();
+  expect((await cache.read("/p")).models.hermes).toEqual([model("hermes:a")]);
+  expect(discover).toHaveBeenCalledTimes(1);
+});
+
+it("tries a folder-independent provider that keeps failing ever less often", async () => {
+  vi.useFakeTimers();
+  const discover = vi.fn(async (): Promise<AgentModel[]> => {
+    throw new Error("no answer");
+  });
+  const cache = new ModelCatalogCache(
+    ["hermes"],
+    async () => "v1",
+    discover,
+    undefined,
+    undefined,
+    new Set(["hermes"]),
+  );
+  for (let minute = 0; minute < 12 * 60; minute++) {
+    await cache.read(`/folder-${minute % 6}`);
+    await vi.advanceTimersByTimeAsync(60_000);
+  }
+  // Twelve hours of six folders in use: growing pauses, then about one try an hour.
+  expect(discover.mock.calls.length).toBeLessThan(30);
+  expect(discover.mock.calls.length).toBeGreaterThan(10);
 });
 
 it("bounds the initial binary lookup too, without starting duplicate work", async () => {

@@ -298,8 +298,18 @@ export type HarnessSessionInput = {
   onEvent: (event: HarnessEvent) => void;
 };
 
+/** Which messages other conversations' agents sent. The Host writes every word of it. */
+export type AgentMessageSources = {
+  /** `prefix` is what `text` starts with; `note` says the same outside the message. */
+  current?: { prefix: string; note: string };
+  /** For the first turn after a compaction, which can drop the notes of earlier turns. */
+  earlier?: string;
+};
+
 export type SendTurnInput = HarnessSessionInput & {
   text: string;
+  /** Codex only: it takes the note about the sender as application context. */
+  messageSources?: AgentMessageSources;
   /** Bounded prior replies captured by the Host for a tool-free delegated turn. */
   chatOnlyHistory?: string;
   /** Saved Bycoda context for a private provider process that cannot resume on disk. */

@@ -25,6 +25,8 @@ import type { ModelRoutingCatalog } from "./validation";
 
 const RUN_START_PROBE_WAIT_MS = 1_000;
 const RUN_START_CATALOG_WAIT_MS = 2_000;
+/** A little less, so that a list is there for the fast providers when a slow one is not. */
+const RUN_START_PROVIDER_WAIT_MS = 1_500;
 const STATUS_AUTH_WAIT_MS = 2_000;
 const CATALOG_FRESH_MS = 30_000;
 
@@ -58,12 +60,18 @@ export function hostModelRoutingService(store: ModelRoutingStore): ModelRoutingS
 /** Composition ports use the same Host catalog, CLI paths and quota APIs as existing callers. */
 export function createHostModelRoutingService(ports: {
   store: ModelRoutingStore;
-  catalog(): Promise<ModelRoutingCatalog>;
+  /**
+   * Every known model list, after waiting for every provider or only for those in `waitFor`.
+   * `pending` names those that did not answer within `waitMs`.
+   */
+  catalog(
+    waitFor?: readonly string[],
+    waitMs?: number,
+  ): Promise<ModelRoutingCatalog & { pending?: readonly string[] }>;
   readLimits(target: QuotaTarget): Promise<UsageLimitsReport>;
   command(provider: "claude" | "codex"): Promise<string>;
 }): ModelRoutingService {
   const quota = new AssistantQuotaReader({ readLimits: ports.readLimits });
-  const catalog = () => ports.catalog().catch(() => undefined);
   const authProbes = new Map<string, ReturnType<typeof providerAuthStatus>>();
   const probeAuth = (provider: "claude" | "codex", id: string) => {
     const key = `${provider}\n${id}`;
@@ -84,22 +92,52 @@ export function createHostModelRoutingService(ports: {
   });
   // Stale-while-revalidate for run start: the last catalog answers at once while one refresh
   // runs behind it. Only the very first read (nothing known yet) waits, with a deadline.
-  const lastKnown: { value?: ModelRoutingCatalog; at?: number } = {};
-  let refreshing: Promise<void> | undefined;
-  const refreshCatalog = () =>
-    (refreshing ??= catalog()
+  // A read waits only for the providers in the list: another one can be slow or broken.
+  const lastKnown: { value?: Awaited<ReturnType<typeof ports.catalog>>; at?: number } = {};
+  /** Providers without a list that a read has waited for: no other run start waits again. */
+  const awaited = new Set<string>();
+  const refreshing = new Map<string, Promise<void>>();
+  const refreshCatalog = (providers: readonly string[]) => {
+    const key = providers.join("\n");
+    const running = refreshing.get(key);
+    if (running) return running;
+    const refresh = ports
+      .catalog(providers, RUN_START_PROVIDER_WAIT_MS)
+      .catch(() => undefined)
       .then((value) => {
         // A failed read (undefined) never replaces a known catalog.
-        if (value) Object.assign(lastKnown, { value, at: monotonicNow() });
+        if (!value) return;
+        const models = { ...value.models };
+        // Nor does a list that is only being read again.
+        for (const provider of value.pending ?? [])
+          if (!models[provider]?.length && lastKnown.value?.models[provider])
+            models[provider] = lastKnown.value.models[provider];
+        Object.assign(lastKnown, { value: { ...value, models }, at: monotonicNow() });
+        for (const provider of providers) awaited.add(provider);
       })
       .finally(() => {
-        refreshing = undefined;
-      }));
-  const readCatalog = async (fresh: boolean) => {
-    if (!fresh && lastKnown.at !== undefined && elapsedSince(lastKnown.at) < CATALOG_FRESH_MS)
+        refreshing.delete(key);
+      });
+    refreshing.set(key, refresh);
+    return refresh;
+  };
+  const readCatalog = async (entries: ModelRoutingDraft["entries"], fresh: boolean) => {
+    const providers = [...new Set(entries.map((entry) => entry.harness))].sort();
+    const missing = providers.filter(
+      (provider) =>
+        lastKnown.value?.pending?.includes(provider) && !lastKnown.value.models[provider]?.length,
+    );
+    const usable =
+      !fresh && !!lastKnown.value && missing.every((provider) => awaited.has(provider));
+    if (
+      usable &&
+      !missing.length &&
+      lastKnown.at !== undefined &&
+      elapsedSince(lastKnown.at) < CATALOG_FRESH_MS
+    )
       return lastKnown.value;
-    const pending = refreshCatalog();
-    if (!fresh && lastKnown.value) return lastKnown.value;
+    const pending = refreshCatalog(providers);
+    if (usable) return lastKnown.value;
     await withTimeout(pending, RUN_START_CATALOG_WAIT_MS, "Model routing catalog").catch(
       () => undefined,
     );
@@ -149,14 +187,15 @@ export function createHostModelRoutingService(ports: {
     store: ports.store,
     accounts: () => hostProviderAccounts(),
     // Run-start effort and availability share one bounded fetch. Saves validate live data.
-    catalog: (options) => (options?.runStart ? readCatalog(false) : catalog()),
+    catalog: (options) =>
+      options ? readCatalog(options.runStart, false) : ports.catalog().catch(() => undefined),
     async signals(state, options) {
       const fresh = options?.awaitQuota === true;
       const accountsRead = hostProviderAccounts();
       const stylesRead = readProviderAccountStyles(ports.store).catch(() => ({}));
       const authRead = accountsRead.then((accounts) => readAuth(state.entries, accounts, fresh));
       const [models, disabled, rawAccounts, styles, providersOff, auth] = await Promise.all([
-        readCatalog(fresh),
+        readCatalog(state.entries, fresh),
         readDisabledModels(ports.store),
         accountsRead,
         stylesRead,
