@@ -38,7 +38,8 @@ runs:
       run: |
         packages="$HOME/.cache/browser-packages"
         if [ "${{ steps.packages.outputs.cache-hit }}" = true ]; then
-          if sudo dpkg --install "$packages"/*.deb; then exit 0; fi
+          # apt orders packages that replace a version of the runner image; dpkg does not.
+          if sudo apt-get install --yes --no-install-recommends "$packages"/*.deb; then exit 0; fi
           echo "::warning title=Browser packages::The cached packages did not install; downloading them"
         fi
         # The regional EC2 mirrors are the slowest ones.
