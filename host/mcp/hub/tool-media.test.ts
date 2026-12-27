@@ -11,7 +11,7 @@ import { callResult } from "./tool-results";
 import { appToolResult } from "./app-resource";
 import { readMedia, type MediaAnalysis } from "./tool-media";
 import { resolveMedia } from "./plan-media-cache";
-import { MAX_ANALYSIS_TEXT_GRAPHEMES } from "./tool-analysis";
+import { extractPdfDocument, MAX_ANALYSIS_TEXT_GRAPHEMES } from "./tool-analysis";
 import {
   findExecutableOnPath,
   runGuardedProcess,
@@ -333,7 +333,11 @@ describe("opt-in local media and document analysis", () => {
         },
       },
     ];
-    const media = await readMedia(content, "document");
+    // The product stops after 15s; loading the PDF reader alone has taken that long on a busy
+    // Windows runner, and this test is about what is extracted.
+    const media = await readMedia(content, "document", {
+      pdf: (bytes) => extractPdfDocument(bytes, 60_000),
+    });
     expect(media).toHaveLength(4);
     for (const item of media) {
       expect(item.part).toBeUndefined();

@@ -26,7 +26,9 @@ export default defineConfig({
     ...(workers > 1 ? { maxWorkers: workers } : { fileParallelism: false }),
     // Competing processes can exceed the default 5s budget on every platform,
     // leaving them alive when teardown tries to remove their directories.
-    testTimeout: 30_000,
-    hookTimeout: 30_000,
+    // On CI the limit only has to end a hang: files share the cores there, and a slow
+    // Windows runner has needed 30s for a test that usually takes 15s.
+    testTimeout: workers > 1 ? 120_000 : 30_000,
+    hookTimeout: workers > 1 ? 120_000 : 30_000,
   },
 });
