@@ -1086,3 +1086,13 @@ Test immediate reattachment and late open replies with all slots occupied.
 - **Rule:** Allow for the scrollbar and for half pixels in layout checks, measure each phase of a
   benchmark on its own, and match the statements that a polling check is about. Read the
   scheduled run's failures; a green push does not cover them.
+
+### A process that was exiting made the Windows job lose its proof
+
+- **What happened:** `exited_members_release_their_handles_and_retirement_stays_verified` failed
+  now and then with `member capture incomplete before resume`. While a member exits, Windows still
+  counts it as assigned but no longer lists its PID. The supervisor took that short state for a
+  lost member for the rest of the job, and a real start could be refused for the same reason.
+  Pinning the test to two cores failed 2 of 25 runs.
+- **Rule:** Read a snapshot whose counts disagree again, within a bound, before calling it lost
+  coverage. Reproduce a flaky process test on two cores before changing the test.
