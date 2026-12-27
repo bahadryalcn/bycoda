@@ -460,7 +460,7 @@ checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 
 [[package]]
 name = "bycoda"
-version = "0.7.99"
+version = "0.7.100"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -487,6 +487,7 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-user-notifications",
+ "objc2-web-kit",
  "open",
  "png",
  "portable-pty",

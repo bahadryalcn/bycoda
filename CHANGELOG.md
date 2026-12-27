@@ -5,11 +5,27 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.100]
+
+### Added
+
+- Social can be run from a conversation: link accounts, turn on bots and automatic publishing, post a file by its path, cut clips, make preview links, and import or export contacts. Changes that only you may make appear as one question in the desktop app.
+- An agent can close the one simulator or emulator it names when it is done. Closing all devices at once stays blocked.
 
 ### Changed
 
 - The Host bundles Bykit 0.4.36.
+- Agents start sooner: most checkpoints of a folder with changes no longer start Git processes, and the agent of your message opens before background model-list checks.
+- An agent's message to a Codex conversation carries its "not written by the owner" note beside the text instead of inside it.
+
+### Fixed
+
+- Session lists no longer wait on every device while the Host reads a model list after a model change or prepares a worktree for a new conversation.
+- The Hermes model list appears even when Hermes needs more than 30 seconds to answer.
+- The local browser preview on macOS starts below the title bar, reports a page that did not load, allows embedded frames, and no longer closes the app when the first load failed.
+- Links that ask for a new window open in the same local browser preview.
+- Enter in the Devices panel is sent as a key on iOS and on devices attached to a Mac, instead of tapping the middle of the screen. Backspace works on Android from every computer.
+- The Devices panel keeps control through a short connection loss and notices a device that was closed elsewhere.
 
 ## [0.7.99]
 
