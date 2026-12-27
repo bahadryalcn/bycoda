@@ -9,6 +9,7 @@ import { sameDesktopApp } from "./desktop-control-permission";
 import { computeSnapBounds, foldOcrText } from "./bypilot-windows";
 import { findResultSchema } from "./desktop-snapshot-pages";
 import { documentText, writeDocument, writeModes } from "./rich-text/write";
+import { isRedacted } from "./privacy/text";
 
 const label = z.string().trim().min(1).max(200);
 const target = { app: label, title: label.optional() };
@@ -280,6 +281,9 @@ export async function runWorkflowStep(
   const original = await field();
   if (step.mode !== "replace" && original.value === null)
     throw new Error("Cannot append without reading the current field value.");
+  // A masked value is not what the app holds. Writing it back would destroy the owner's text.
+  if (isRedacted(line) || (step.mode !== "replace" && isRedacted(original.value ?? "")))
+    throw new Error("The source or destination holds private text, so it was not transferred.");
   if (
     !isSame(await resolve({ app: step.sourceApp, title: step.sourceTitle }), source) ||
     (await fresh(source)).title !== source.title ||

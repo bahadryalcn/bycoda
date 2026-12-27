@@ -4100,6 +4100,30 @@ describe("handoff context capacity", () => {
       );
     };
 
+    it("keeps the earlier context after a Stop while the opened process waits to send", async () => {
+      const { engine, store, provider, id } = await seedHandoff(16_384);
+      let release!: () => void;
+      const hold = new Promise<void>((resolve) => (release = resolve));
+      vi.spyOn(engine.checkpoints, "beginFilesTurn").mockImplementation(() => hold);
+      const finish = vi.spyOn(engine.checkpoints, "finishFilesTurn");
+      provider.awaitsBeforePrompt = true;
+      const entered = vi.fn();
+      provider.send = vi.fn(async (input) => {
+        entered();
+        await input.beforePrompt?.();
+      });
+      const { runId } = await engine.command(send(id, "first"));
+      await vi.waitFor(() => expect(entered).toHaveBeenCalledOnce());
+      await engine.command({ type: "cancel", commandId: "stop", sessionId: id, runId });
+      release();
+      await engine.waitForRun(id, runId);
+      const { handoff, notices } = await saved(store, id);
+      expect(handoff).toMatchObject({ pending: true });
+      expect(notices).toHaveLength(0);
+      // Nothing to look for in the folder: the agent got no work.
+      expect(finish.mock.calls.at(-1)?.[4]).toBe(true);
+    });
+
     it("sends the earlier context once after a Stop during the work item read", async () => {
       const { engine, store, provider, turns, id, waitForTurnStart } = await seedHandoff(16_384);
       let hang = true;
@@ -5839,13 +5863,19 @@ describe("headless session ownership", () => {
   it("keeps the checkout idle while a branch switch is in progress", async () => {
     const { engine, project, id, turns, waitForTurnStart } = await setup();
     let finishSwitch = () => {};
+    let entered = () => {};
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
     const switching = engine.withIdleProject(
       project.id,
       () =>
         new Promise<void>((resolve) => {
           finishSwitch = resolve;
+          entered();
         }),
     );
+    await started;
     await expect(
       engine.command({
         type: "send",

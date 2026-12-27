@@ -59,6 +59,14 @@ Read for the affected authority, persistence or delivery boundary;
 
 - Snapshot/unit evidence does not prove crash/power-loss durability, all-actor closure, native sandbox enforcement or installed source inclusion.
 
+## Process creation and agent start
+
+- Workers create Host processes through `host/execution/launch-queue.ts`. Give a new one `launchWorkerData`: on Windows two threads that create a process at the same moment leak pipes into each other's children, and a finished Git command then waits for a long-lived agent. The lock costs a dead worker's peers one bounded wait, never the launch.
+- `urgent` is for what a turn or a kill waits for and waits for at most the launch in progress. `background` is for what nobody waits for. Lower priorities keep moving.
+- The checkpoint runs beside the agent's start. A provider with `awaitsBeforePrompt` opens its process meanwhile and awaits `beforePrompt` right before it sends the prompt; any other provider, and a thread with an active goal, starts after the checkpoint. Compaction and crews wait too. The agent's own start hooks and MCP servers can therefore run before the baseline is complete. A stop or failure in between closes the process and sends nothing.
+- `providerEntered` means that a process may run and needs a stop. `promptReleased` means that the agent may have got work: only that decides whether the message, its handoff context and the folder count as used. The admission checks run before the process starts and again before the prompt.
+- One info line, `agent start`, reports the stages of every new agent process (`src/integrations/harness/core/agentStartup.ts`).
+
 ## Liveness, subscription lane and queue claims
 
 - Desktop window liveness (`DesktopLive`, the desktop relay) ages heartbeats on `AwakeClock`, which skips Host machine sleep; it grants no authority, and a window silent a full window after waking still expires.

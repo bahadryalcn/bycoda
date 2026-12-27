@@ -8,10 +8,10 @@ test("Usage keeps all measured providers visible and loads session details in Pr
   await page.goto("/tests/browser/settings/settings.html?section=usage&activity=1&ledger&lang=en");
   const shares = page.locator(".usage-provider-shares");
   await expect(shares.locator(".usage-share-row")).toHaveCount(6);
-  await expect(page.locator(".usage-provider-legend button")).toHaveCount(6);
-  await page.locator(".usage-metric-tile").filter({ hasText: "Estimated cost" }).click();
-  await expect(shares).toContainText("Unavailable");
+  // Charts start with the cost: a provider without a price stays listed and says why.
+  await expect(shares).toContainText("No list price");
   await page.locator(".usage-metric-tile").filter({ hasText: "Total tokens" }).click();
+  await expect(page.locator(".usage-provider-legend button")).toHaveCount(6);
   await expect(shares).toContainText("Antigravity");
   await expect(shares).toContainText("OpenCode");
   expect(

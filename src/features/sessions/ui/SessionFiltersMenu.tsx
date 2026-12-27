@@ -2,6 +2,7 @@ import { t, useT } from "../../../shared/i18n";
 import type { DropdownMenuAction, DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
 import {
   DEFAULT_SESSION_SIDEBAR_FILTERS,
+  GLOBAL_SESSION_GROUPINGS,
   hasActiveSessionFilters,
   type GlobalSessionListView,
   type SessionSidebarFilters,
@@ -9,7 +10,7 @@ import {
 } from "../model/sessionFilters";
 import { HARNESS_TITLE, type HarnessId } from "../model/session";
 import { HarnessIcon } from "./HarnessIcon";
-import { ArrowDown, CircleDot, FolderTree } from "../../../shared/ui/icons";
+import { ArrowDown, Calendar, CircleDot, FolderTree } from "../../../shared/ui/icons";
 import { useAssistantIdentity } from "../../assistant/model/assistantClient";
 import {
   type SessionListDisplay,
@@ -230,7 +231,7 @@ export function useSessionLayoutItems({
   const grouping = [
     { id: "project", label: t("Project"), icon: <FolderTree className="icon-xs" /> },
     { id: "state", label: t("Status"), icon: <CircleDot className="icon-xs" /> },
-    { id: "none", label: t("No grouping"), icon: undefined },
+    { id: "date", label: t("Date"), icon: <Calendar className="icon-xs" /> },
   ] as const;
   const sorts = [
     { id: "newest", label: t("Newest first") },
@@ -247,8 +248,7 @@ export function useSessionLayoutItems({
             id,
             label,
             icon,
-            checked: organization.view.groupBy === id,
-            selectionRole: "radio",
+            checked: organization.view.groupBy.includes(id),
             closeOnSelect: false,
           })),
         },
@@ -280,6 +280,17 @@ export function useSessionLayoutItems({
       closeOnSelect: false,
     })),
     { kind: "sep" },
+    ...(organization?.view.groupBy[0] === "state"
+      ? [
+          {
+            kind: "item" as const,
+            id: "stateHeaders",
+            label: t("Section headers"),
+            checked: !organization.view.hideStateHeaders,
+            closeOnSelect: false,
+          },
+        ]
+      : []),
     ...fields.map(({ id, label }): DropdownMenuAction => ({
       kind: "item",
       id,
@@ -299,11 +310,24 @@ export function useSessionLayoutItems({
       const group = grouping.find((option) => option.id === id);
       const sort = sorts.find((option) => option.id === id);
       if (group) {
-        organization.onChange({ ...organization.view, groupBy: group.id });
+        const picked = organization.view.groupBy;
+        organization.onChange({
+          ...organization.view,
+          groupBy: GLOBAL_SESSION_GROUPINGS.filter(
+            (id) => picked.includes(id) !== (id === group.id),
+          ),
+        });
         return true;
       }
       if (sort) {
         organization.onChange({ ...organization.view, sort: sort.id });
+        return true;
+      }
+      if (id === "stateHeaders") {
+        organization.onChange({
+          ...organization.view,
+          hideStateHeaders: !organization.view.hideStateHeaders,
+        });
         return true;
       }
     }

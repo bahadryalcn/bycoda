@@ -206,9 +206,12 @@ export function settingsHostUnavailableMessage(entry: SettingsHostEntry): string
     case "pair-again":
       return entry.isLocal
         ? t("This computer's connection to its Host was revoked.")
-        : t("{p0} no longer accepts this computer. Pair it again from Settings → Connections.", {
-            p0: entry.name,
-          });
+        : t(
+            "{p0} no longer accepts this computer. Pair it again from Settings → Devices & sharing.",
+            {
+              p0: entry.name,
+            },
+          );
     case "update-needed":
       return t("{p0} needs a Host update.", { p0: entry.name });
     case "offline":

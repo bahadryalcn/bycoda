@@ -84,7 +84,7 @@ describe("checkpoint nested wait, stage timings, token reuse and large-manifest 
     try {
       const read = () => checkpoints.status("same", dir, 1);
       const first = read();
-      const write = checkpoints["serializeSession"]("same", async () => {
+      const write = checkpoints["serializeSession"]("same", undefined, async () => {
         order.push("write");
       });
       const second = read();

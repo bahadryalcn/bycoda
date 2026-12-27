@@ -6,7 +6,15 @@ import type { DropdownMenuAction, DropdownMenuItem } from "../../shared/ui/Dropd
 import { Popover, type PopoverAnchor } from "../../shared/ui/Popover";
 import { SegmentedControl } from "../../shared/ui/SegmentedControl";
 import { Text } from "../../shared/ui/Text";
-import { Bot, CheckCircle, GitBranch, ListFilter, ShieldCheck, Zap } from "../../shared/ui/icons";
+import {
+  Bot,
+  CheckCircle,
+  GitBranch,
+  ListFilter,
+  ListTree,
+  ShieldCheck,
+  Zap,
+} from "../../shared/ui/icons";
 import { HarnessIcon } from "../../features/sessions/ui/HarnessIcon";
 import type { HarnessId } from "../../features/sessions/model/session";
 import type { SessionMenuSection } from "../../features/sessions/ui/SessionFiltersMenu";
@@ -45,6 +53,7 @@ const STATUS_ICONS: Record<string, typeof Zap> = {
 
 const DENSITY_IDS = ["compact", "standard", "detailed"] as const;
 const FIELD_ICONS: Record<string, ReactNode> = {
+  stateHeaders: <ListTree aria-hidden className="icon-xs" strokeWidth={1.5} />,
   showModel: <Bot aria-hidden className="icon-xs" strokeWidth={1.5} />,
   showBranch: <GitBranch aria-hidden className="icon-xs" strokeWidth={1.5} />,
 };
@@ -101,6 +110,7 @@ export function SidebarViewPopover({
   );
   const density = densityRows.find((item) => item.checked)?.id ?? "standard";
   const fieldRows = layoutRows.filter((item) => item.id in FIELD_ICONS);
+  const groupingRows = groupItems(layout.items, "grouping");
   const showRows = groupItems(filters.items, "show");
   const statusRows = groupItems(filters.items, "status");
   const timeRows = groupItems(filters.items, "time");
@@ -213,7 +223,13 @@ export function SidebarViewPopover({
         ) : null}
 
         <section className="flex flex-col gap-2" aria-label={t("Layout")}>
-          {grouping ? choice(grouping) : null}
+          {groupingRows.length > 0 ? (
+            <ViewRow label={t("Group by")} group>
+              {groupingRows.map((item) => chip(item, item.icon, { onPick: pickLayout }))}
+            </ViewRow>
+          ) : grouping ? (
+            choice(grouping)
+          ) : null}
           {sort ? choice(sort) : null}
           {densityRows.length > 0
             ? choice({

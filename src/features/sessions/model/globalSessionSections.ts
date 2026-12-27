@@ -2,15 +2,20 @@ import type { SessionSummary } from "../data/sessionStore";
 import { projectKey } from "../../../shared/lib/paths";
 import { createStoredSetting } from "../../../shared/lib/storedSetting";
 import { isProjectlessCwd } from "./recentSessions";
-import type { GlobalSessionListView, SessionTimeFilter } from "./sessionFilters";
+import {
+  GLOBAL_SESSION_GROUPINGS,
+  type GlobalSessionListView,
+  type SessionTimeFilter,
+} from "./sessionFilters";
+import { ACTION_LIFT_WINDOW_MS } from "./sessionStatusOrder";
 
 /** Group key of projectless sessions when Last sessions groups by project. */
 export const PROJECTLESS_GROUP_KEY = "~";
 
 /**
  * One block of the All sessions list, in display order: Pinned first, then the view's active
- * groups (Inbox, projects with No project last, or states), then Working (Inbox mode), Snoozed
- * reminders and the Settled shelf.
+ * groups (Inbox, projects with No project last, states, or current work and days), then Working
+ * (Inbox mode), Snoozed reminders and the Settled shelf.
  */
 export type GlobalSessionSection =
   | { kind: "pinned"; sessions: SessionSummary[] }
@@ -28,12 +33,14 @@ export type GlobalSessionSection =
 
 /** Optional lifecycle shelves and inbox ordering for All sessions. */
 export type GlobalSessionSectionOptions = {
-  /** Background-running or waiting sessions separated into the Working shelf in Inbox (`groupBy: "none"`) mode. */
+  /** Background-running or waiting sessions separated into the Working shelf in Inbox (no grouping) mode. */
   isWorking?: (session: SessionSummary) => boolean;
   /** Sessions with an active upcoming reminder separated into the Snoozed shelf. */
   isSnoozed?: (session: SessionSummary) => boolean;
-  /** Action-priority comparator applied to active rows in Inbox (`groupBy: "none"`) newest-first mode. */
+  /** Action-priority comparator for newest-first Inbox rows and the current rows above the days. */
   sortActive?: (a: SessionSummary, b: SessionSummary) => number;
+  /** Wall clock that decides Today and Yesterday when grouping by date. */
+  now?: number;
 };
 
 /** What the paged catalog knows beyond the loaded rows: every group's size and age. */
@@ -43,6 +50,41 @@ export type GlobalSessionCatalogTotals = {
 };
 
 const activityAt = (session: SessionSummary) => session.lastActivityAt ?? session.updatedAt;
+
+/** Date-grouping key of the rows that need the owner or still run. */
+const CURRENT_GROUP_KEY = "current";
+const DATE_GROUP_ORDER: readonly string[] = ["today", "yesterday", "older"];
+
+const dateGroupOrder = (view: GlobalSessionListView): string[] => [
+  CURRENT_GROUP_KEY,
+  ...(view.sort === "oldest" ? [...DATE_GROUP_ORDER].reverse() : DATE_GROUP_ORDER),
+];
+const RUNNING_STATES: ReadonlySet<string> = new Set(["input", "retrying", "working", "waiting"]);
+const PROBLEM_STATES: ReadonlySet<string> = new Set(["failed", "usage-limited", "interrupted"]);
+
+/**
+ * Current work leads whatever its age; an old problem falls back to its day, as in the Inbox.
+ * Grouped by status as well, the status already says what is current, so only the day counts.
+ */
+function dateGroupKey(
+  session: SessionSummary,
+  view: GlobalSessionListView,
+  state: string,
+  now: number,
+): string {
+  const at = activityAt(session);
+  if (
+    !view.groupBy.includes("state") &&
+    (RUNNING_STATES.has(state) || (PROBLEM_STATES.has(state) && at >= now - ACTION_LIFT_WINDOW_MS))
+  )
+    return CURRENT_GROUP_KEY;
+  const dayStart = new Date(now);
+  dayStart.setHours(0, 0, 0, 0);
+  if (at >= dayStart.getTime()) return "today";
+  // Calendar days: a daylight-saving change makes yesterday 23 or 25 hours long.
+  dayStart.setDate(dayStart.getDate() - 1);
+  return at >= dayStart.getTime() ? "yesterday" : "older";
+}
 
 /** Actionable states lead when grouping by state so Idle never buries active or draft work. */
 const STATE_GROUP_ORDER: readonly string[] = [
@@ -66,6 +108,24 @@ function stateGroupRank(state: string): number {
 }
 
 /**
+ * Place of a row inside its section by the groupings after the first: rows sort by it, and rows
+ * that share it form one block.
+ */
+export function globalSessionBlock(
+  session: SessionSummary,
+  view: GlobalSessionListView,
+  state: string,
+  now: number,
+): number {
+  const inner = view.groupBy.slice(1);
+  const days = dateGroupOrder(view);
+  return (
+    (inner.includes("state") ? stateGroupRank(state) * days.length : 0) +
+    (inner.includes("date") ? days.indexOf(dateGroupKey(session, view, state, now)) : 0)
+  );
+}
+
+/**
  * Splits the listed sessions like the project list does: pinned sessions keep their own block
  * whatever their group or settle state, and settled sessions move to the shelf at the end.
  * Without `isSettled` (the Settled filter lists only settled sessions) there is no shelf.
@@ -82,6 +142,8 @@ export function buildGlobalSessionSections(
     view.sort === "oldest"
       ? [...sessions].sort((a, b) => activityAt(a) - activityAt(b))
       : [...sessions];
+  const grouping = view.groupBy[0];
+  const now = options?.now ?? 0;
   const pinned: SessionSummary[] = [];
   const working: SessionSummary[] = [];
   const reminders: SessionSummary[] = [];
@@ -100,15 +162,16 @@ export function buildGlobalSessionSections(
       reminders.push(session);
       continue;
     }
-    if (view.groupBy === "none" && options?.isWorking?.(session)) {
+    if (!grouping && options?.isWorking?.(session)) {
       working.push(session);
       continue;
     }
-    const key =
-      view.groupBy === "none"
-        ? ""
-        : view.groupBy === "state"
-          ? stateOf(session)
+    const key = !grouping
+      ? ""
+      : grouping === "state"
+        ? stateOf(session)
+        : grouping === "date"
+          ? dateGroupKey(session, view, stateOf(session), now)
           : isProjectlessCwd(session.cwd)
             ? PROJECTLESS_GROUP_KEY
             : projectKey(session.cwd);
@@ -116,13 +179,16 @@ export function buildGlobalSessionSections(
     if (group) group.push(session);
     else groups.set(key, [session]);
   }
-  if (view.groupBy === "none" && view.sort === "newest" && options?.sortActive) {
-    const active = groups.get("");
-    if (active) active.sort(options.sortActive);
+  if ((!grouping || grouping === "date") && view.sort === "newest" && options?.sortActive)
+    groups.get(grouping ? CURRENT_GROUP_KEY : "")?.sort(options.sortActive);
+  if (view.groupBy.length > 1) {
+    const block = (session: SessionSummary) =>
+      globalSessionBlock(session, view, stateOf(session), now);
+    for (const group of groups.values()) group.sort((a, b) => block(a) - block(b));
   }
   const totals = new Map(catalog?.projects.map((project) => [project.key, project]));
   let groupOrder = [...groups.keys()];
-  if (view.groupBy === "project" && catalog) {
+  if (grouping === "project" && catalog) {
     // Projects with unloaded history still get their header; the newest activity leads.
     for (const project of catalog.projects)
       if (!groups.has(project.key)) groups.set(project.key, []);
@@ -135,10 +201,11 @@ export function buildGlobalSessionSections(
       view.sort === "oldest" ? latest(a) - latest(b) : latest(b) - latest(a),
     );
   }
-  if (view.groupBy === "state") {
+  if (grouping === "state") {
     groupOrder.sort((a, b) => stateGroupRank(a) - stateGroupRank(b));
   }
-  if (view.groupBy === "project") {
+  if (grouping === "date") groupOrder = dateGroupOrder(view).filter((key) => groups.has(key));
+  if (grouping === "project") {
     groupOrder = groupOrder.filter((key) => key !== PROJECTLESS_GROUP_KEY);
     if (groups.has(PROJECTLESS_GROUP_KEY)) groupOrder.push(PROJECTLESS_GROUP_KEY);
   }
@@ -191,11 +258,16 @@ export function globalSessionQuerySince(time: SessionTimeFilter, now: number): n
   return Math.floor((now - days * DAY_MS) / HOUR_MS) * HOUR_MS;
 }
 
-/** Collapse key of a section; only the ungrouped Inbox rows cannot collapse. */
+/** Days, and status on request, list rows without headers: only Snoozed and Settled keep one. */
+export const hidesHeaders = (view: GlobalSessionListView) =>
+  view.groupBy[0] === "date" || (view.groupBy[0] === "state" && view.hideStateHeaders === true);
+
+/** Collapse key of a section; null for rows listed without a header, which cannot collapse. */
 export function globalSectionCollapseKey(
   section: GlobalSessionSection,
   view: GlobalSessionListView,
 ): string | null {
+  if (hidesHeaders(view) && (section.kind === "pinned" || section.kind === "group")) return null;
   if (
     section.kind === "pinned" ||
     section.kind === "working" ||
@@ -203,7 +275,7 @@ export function globalSectionCollapseKey(
     section.kind === "settled"
   )
     return section.kind;
-  return view.groupBy === "none" ? null : `${view.groupBy}:${section.key}`;
+  return view.groupBy.length ? `${view.groupBy[0]}:${section.key}` : null;
 }
 
 /** States that need no attention: their groups collapse completely. */
@@ -211,7 +283,8 @@ const QUIET_STATES: ReadonlySet<string> = new Set(["idle", "done", "draft"]);
 
 /** Active, warning and failed groups keep their newest session in view while collapsed. */
 function keepsNewestInView(section: GlobalSessionSection, view: GlobalSessionListView): boolean {
-  if (section.kind === "group") return view.groupBy === "state" && !QUIET_STATES.has(section.key);
+  if (section.kind === "group")
+    return view.groupBy[0] === "state" && !QUIET_STATES.has(section.key);
   return section.kind === "working";
 }
 
@@ -248,12 +321,10 @@ export type GlobalSessionListPrefs = {
 };
 
 export const DEFAULT_GLOBAL_SESSION_LIST_PREFS: GlobalSessionListPrefs = {
-  view: { groupBy: "none", sort: "newest" },
+  view: { groupBy: [], sort: "newest" },
   collapsed: [],
   scopedProjects: [],
 };
-
-const GROUP_BY = new Set<GlobalSessionListView["groupBy"]>(["none", "project", "state"]);
 
 export function parseGlobalSessionListPrefs(raw: string): GlobalSessionListPrefs {
   const value = JSON.parse(raw) as Partial<{
@@ -264,8 +335,11 @@ export function parseGlobalSessionListPrefs(raw: string): GlobalSessionListPrefs
   const groupBy = value?.view?.groupBy;
   return {
     view: {
-      groupBy: groupBy && GROUP_BY.has(groupBy) ? groupBy : "none",
+      groupBy: Array.isArray(groupBy)
+        ? GLOBAL_SESSION_GROUPINGS.filter((grouping) => groupBy.includes(grouping))
+        : [],
       sort: value?.view?.sort === "oldest" ? "oldest" : "newest",
+      ...(value?.view?.hideStateHeaders === true ? { hideStateHeaders: true } : {}),
     },
     collapsed: Array.isArray(value?.collapsed)
       ? value.collapsed.filter((key): key is string => typeof key === "string")

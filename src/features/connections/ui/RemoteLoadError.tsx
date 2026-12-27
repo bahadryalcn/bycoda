@@ -108,7 +108,7 @@ export function RemoteLoadError({
         }
       : failure.kind === "identity"
         ? // Reconnecting cannot clear a changed identity: only the owner re-pairs the machine.
-          { label: t("Review in Connections"), onClick: openConnections }
+          { label: t("Review in Settings → Devices & sharing"), onClick: openConnections }
         : failure.kind === "other" && onRetry
           ? { label: t("Retry"), onClick: onRetry }
           : undefined;

@@ -5,6 +5,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { repositoryRoot } from "./ci-changes.mjs";
 import { hostMatrix, jobs } from "./ci-results.mjs";
+import { hostRunnerCores } from "./vitest-ci-sequencer.mjs";
 
 // Runner labels come from the Host matrix, so a renamed image needs no edit here.
 // Shard counts come from the run itself: it may predate the current matrix.
@@ -116,10 +117,12 @@ export function buildTimings({
           times.push(duration);
           samples[group].set(key, times);
         }
-        // Host files run one at a time, so the time between them is what each file
-        // costs to load. Web files overlap, which makes the same sum meaningless.
+        // A Host shard keeps every core busy until its last files, so the core time
+        // outside the tests is what each file costs to load. Web tests wait for each
+        // other's module transforms, which makes the same sum meaningless.
         if (group !== "web" && Number.isFinite(report.startTime)) {
-          const overhead = (endedAt - report.startTime - testMs) / report.testResults.length;
+          const coreMs = (endedAt - report.startTime) * hostRunnerCores[group];
+          const overhead = (coreMs - testMs) / report.testResults.length;
           (overheads[group] ??= []).push(Math.max(0, overhead));
         }
       }

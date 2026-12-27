@@ -157,8 +157,8 @@ the original request after an uncertain reply before starting another connection
 the public installation identity; it does not enroll it or grant access. Headless
 access needs a separate owner decision.
 
-Task observation has separate, default-off completion and needs-input settings
-under **Settings > Notifications**. They apply only to explicitly supervised projects.
+In **Room > Settings > Work > Notifications**, **Task done** and **Needs input**
+are off by default. They apply only to explicitly supervised projects.
 Preferences can be saved while the source is unavailable; notifications wait
 until this Host can verify the source and transfer an exact notification to its
 native owner. Native acceptance and actual notification display are separate.
@@ -231,7 +231,7 @@ permissions. Voice setup covers the provider, speaker, microphone and review.
 Choose **Work and ask** for supervised jobs, or **Full access** to let the
 assistant manage work without routine job and plan approvals. Both choices use
 your existing worker or the available default model. Manage models in
-**Settings > Models > Automatic models**. Add rules in **Memory**.
+**Settings > Accounts and defaults > Automatic models**. Add rules in **Memory**.
 
 Voice has **Global** and **Project** scope. New voice configurations start in
 Global; an existing explicit scope is retained. Moving between projects or app
@@ -315,7 +315,7 @@ again restores **Save**. Each section retains its own version and permission che
 Changing sections does not save drafts. Search
 projects by name or folder path. **Computer use** shows the on/off switch.
 Turning it on applies with **Save**; turning it off stops computer use immediately.
-**Open settings** opens **Settings > Tools > Computer use**. On Windows, drag
+**Open settings** opens **Settings > Computer use**. On Windows, drag
 providers into priority order and save. Sessions and voice share this choice.
 In Room, open **Advanced helper settings** to review approved apps and check
 the helper file and its checksum. Physical input appears there for custom grants.
@@ -707,7 +707,7 @@ the display lit or change the power plan. Unsupported or failed requests are
 shown explicitly.
 
 The assistant's daily token budget controls its own scheduling. The limits in
-**Settings > Models > Automatic models** apply to model routing across background
+**Settings > Accounts and defaults > Automatic models** apply to model routing across background
 work. Both apply when the assistant starts work. At 80% of the assistant's daily
 budget, the supervisor switches to
 reporting and no new job starts, while children already dispatched keep working;
@@ -726,7 +726,7 @@ unavailable. This breakdown does not claim cache measurements for the separate
 Chief or conversational utility calls.
 
 Configure separate assistant planning, Chief and reply roles in **Settings >
-Models > Automatic models > Who uses what**. Worker permissions and independent review retain
+Accounts and defaults > Automatic models > Jobs**. Worker permissions and independent review retain
 their existing settings.
 
 Advanced context settings separately control when workers compact their context
@@ -744,9 +744,9 @@ limit. Chief context renews at the local briefing time and earlier when it reach
 
 ### Shared model routing
 
-Manage models in **Settings > Models > Automatic models**, using **All models** for priority,
-accounts, quota reserves, **Groups** for named subsets, and **Who uses what** for Worker,
-Planning, Chief and Reply roles. Room settings link there; the separate assistant
+Manage models in **Settings > Accounts and defaults > Automatic models**, using **Models & order** for priority,
+accounts and quota reserves, **Groups** for named subsets, and **Jobs > Assistant and voice** for
+Assistant worker, Assistant planning, Assistant chief and Assistant reply. Room settings link there; the separate assistant
 pool editor is removed. Assistant jobs follow the assistant worker role.
 
 New work resolves its model at run start. Running sessions keep their model;
@@ -798,7 +798,7 @@ Restart preserves pending transition identities. An automation
 started by an event still reports its failure, but that failure does not emit another
 automation event, preventing recursive failure loops.
 
-**Settings > Work > Ready for 24/7** lists what keeps the assistant working
+**Room > Settings > Work > Ready for 24/7** lists what keeps the assistant working
 when you are away. It reads saved settings. Open an incomplete item to review
 the relevant control.
 

@@ -4,7 +4,6 @@ import {
   coalesceNotifications,
   createNotificationBatcher,
   decideNotification,
-  enteredBackgroundFinish,
   flashFor,
   lastLine,
   lockedNotificationText,
@@ -245,17 +244,6 @@ describe("state transitions", () => {
       ],
     };
     expect(sessionPhase(asking)).toBe("needs-input");
-  });
-
-  it("counts only entering background-only as a finish", () => {
-    expect(enteredBackgroundFinish("working", "background")).toBe(true);
-    expect(enteredBackgroundFinish("waiting", "background")).toBe(true);
-    expect(enteredBackgroundFinish(undefined, "background")).toBe(true);
-    expect(enteredBackgroundFinish("background", "background")).toBe(false);
-    expect(enteredBackgroundFinish("working", "waiting")).toBe(false);
-    expect(enteredBackgroundFinish("working", "needs-input")).toBe(false);
-    expect(enteredBackgroundFinish("background", "idle")).toBe(false);
-    expect(enteredBackgroundFinish("needs-input", "working")).toBe(false);
   });
 });
 

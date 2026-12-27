@@ -129,7 +129,7 @@ export function SessionGroupListRow({
   renderName,
   label,
   icon,
-  cardFrame,
+  section = false,
   total,
   onToggle,
   onArchiveAll,
@@ -140,8 +140,8 @@ export function SessionGroupListRow({
   label?: string;
   /** Leading mark of a `state` group. */
   icon?: ReactNode;
-  /** The frame of the section card this row heads (All sessions by status). */
-  cardFrame?: ReactNode;
+  /** All sessions by status: a plain section header, told apart by its hairline. */
+  section?: boolean;
   /** The group's full size when only part of it is loaded. */
   total?: number;
   virtual: SessionListVirtualProps;
@@ -163,7 +163,6 @@ export function SessionGroupListRow({
   const reminders = entry.kind === "reminders";
   const working = entry.kind === "working";
   const state = entry.kind === "state";
-  const card = cardFrame != null;
   const name =
     label ??
     (reminders
@@ -218,19 +217,18 @@ export function SessionGroupListRow({
       data-working-sessions={working ? "" : undefined}
       data-reminder-sessions={reminders ? "" : undefined}
       data-settled-sessions={entry.kind === "settled" ? "" : undefined}
-      data-section-divided={card ? undefined : ""}
+      data-section-divided={section ? undefined : ""}
       data-section-collapsed={expanded ? undefined : ""}
-      className={`${virtual.className ?? "relative"} ${card ? "" : styles.folder}`}
+      className={`${virtual.className ?? "relative"} ${section ? "" : styles.folder}`}
       style={virtual.style}
     >
-      {cardFrame}
       <div {...surfaceAttributes({ radius: "row" }, "overflow-hidden")}>
         <FolderRow
           folder={folder}
           nameNode={renderName(name)}
           sessions={sessions}
           total={total}
-          card={card}
+          section={section}
           expanded={expanded}
           // A state group's name and icon already say what its sessions share.
           busy={!working && !state && sessions.some((session) => busyIds.has(session.id))}

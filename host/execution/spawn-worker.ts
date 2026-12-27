@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { finished, PassThrough, Writable } from "node:stream";
 import { MessageChannel, SHARE_ENV, Worker } from "node:worker_threads";
+import { LAUNCH_QUEUE_SOURCE, launchWorkerData, type LaunchPriority } from "./launch-queue.ts";
 
 export type SpawnIdentity = {
   executable: string;
@@ -28,6 +29,8 @@ export type OffloadedSpawnOptions = {
    * the serving worker must not wait for each other.
    */
   ipc?: boolean;
+  /** Which launch goes first when several wait for the worker. Defaults to `normal`. */
+  priority?: LaunchPriority;
 };
 
 export type SpawnLikeChild = Pick<EventEmitter, "on" | "once"> & {
@@ -39,6 +42,9 @@ export type SpawnLikeChild = Pick<EventEmitter, "on" | "once"> & {
   kill(signal?: NodeJS.Signals): boolean;
 };
 
+/** `waitMs`: handed to the worker, not yet started. `launchMs`: the system creating the process. */
+export type LaunchTiming = { waitMs: number; launchMs: number };
+
 export type OffloadedChild = SpawnLikeChild &
   Pick<EventEmitter, "off"> & {
     /** Settles after the worker has finished using the executable and its open descriptor. */
@@ -46,6 +52,8 @@ export type OffloadedChild = SpawnLikeChild &
     /** Until the worker reports the start. `pid` stays undefined when the start failed. */
     readonly launching: boolean;
     readonly pid: number | undefined;
+    /** How long the launch waited for the worker, and how long the system took to create it. */
+    readonly launchTiming: LaunchTiming | undefined;
     /** With `ipc`. The callback reports whether the child's channel took the message. */
     send(message: unknown, callback?: (error: Error | null) => void): void;
     /** Whether this child keeps the calling thread alive. */
@@ -54,19 +62,34 @@ export type OffloadedChild = SpawnLikeChild &
   };
 
 // One private channel per child. The serving Host embeds this in its existing command worker,
-// so long-lived helpers and short probes cannot inherit each other's pipes during Windows spawn.
-export const SPAWN_WORKER_SOURCE = `
+// and `launchWorkerData` keeps a second worker from creating a process at the same moment, so
+// long-lived helpers and short probes cannot inherit each other's pipes during Windows spawn.
+export const SPAWN_WORKER_SOURCE = `const { workerData } = require("node:worker_threads");
+${LAUNCH_QUEUE_SOURCE}
+// Ends a Windows process tree. Without pipes of its own: a process that another thread creates
+// now could hold them open, and the end would then be noticed only at the deadline.
+function killWindowsTree(pid, done) {
+  const { spawn } = require("node:child_process");
+  const killer = spawn("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore", timeout: 5000 });
+  let ended = false;
+  const end = () => { if (!ended) { ended = true; done(); } };
+  killer.once("error", end);
+  killer.once("close", end);
+}
 (() => {
   const { parentPort } = require("node:worker_threads");
-  const { spawn, execFile, execFileSync } = require("node:child_process");
+  const { spawn, execFileSync } = require("node:child_process");
   const { lstatSync, fstatSync } = require("node:fs");
   const children = new Set();
+  const waiting = new Map();
+  let closed = false;
   const identity = s => [s.dev, s.ino, s.mode, s.size, s.mtimeMs, s.ctimeMs].join(":");
   const failure = error => ({ message: error.message, code: error.code, errno: error.errno, syscall: error.syscall });
-  function start({ port, file, args, options, cancelled }) {
-    let child;
+  const ms = (from, to) => Number(to - from) / 1e6;
+  function start({ port, file, args, options, cancelled, sentAt }) {
+    let child, launchTiming;
     try {
-      if (Atomics.load(cancelled, 0)) {
+      if (closed || Atomics.load(cancelled, 0)) {
         port.postMessage({ type: "close", code: null, signal: "SIGTERM" });
         port.close();
         return;
@@ -77,6 +100,7 @@ export const SPAWN_WORKER_SOURCE = `
         identity(lstatSync(check.manifestPath)) !== check.manifest)) {
         throw new Error("Provider guardian changed before launch");
       }
+      const startedAt = process.hrtime.bigint();
       child = spawn(file, args, {
         cwd: options.cwd, env: options.env, shell: false,
         windowsHide: options.windowsHide ?? true, detached: options.detached ?? false,
@@ -85,6 +109,7 @@ export const SPAWN_WORKER_SOURCE = `
           ...(options.watchdog ? ["pipe", "ipc"] : options.ipc ? ["ipc"] : [])],
         serialization: options.watchdog ? "json" : "advanced",
       });
+      launchTiming = { waitMs: ms(sentAt, startedAt), launchMs: ms(startedAt, process.hrtime.bigint()) };
     } catch (error) {
       port.postMessage({ type: "error", error: failure(error) });
       port.postMessage({ type: "close", code: null, signal: null });
@@ -92,7 +117,7 @@ export const SPAWN_WORKER_SOURCE = `
       return;
     }
     const watchdog = options.watchdog && child.stdio[3];
-    const spawned = () => port.postMessage({ type: "spawned", pid: child.pid });
+    const spawned = () => port.postMessage({ type: "spawned", pid: child.pid, launchTiming });
     if (options.watchdog) {
       child.once("spawn", spawned);
       watchdog?.on("error", () => watchdog.destroy());
@@ -109,11 +134,10 @@ export const SPAWN_WORKER_SOURCE = `
       if (watchdog) return watchdog.destroy();
       if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
       if (process.platform === "win32" && options.killTreeOnKill) {
-        const args = ["/PID", String(child.pid), "/T", "/F"];
         try {
-          if (sync) execFileSync("taskkill", args, { windowsHide: true, stdio: "ignore", timeout: 2000 });
+          if (sync) execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore", timeout: 2000 });
           // Cutting taskkill short on a busy PC would end only the leader and orphan its children.
-          else execFile("taskkill", args, { windowsHide: true, timeout: 5000 }, () => child.kill(signal));
+          else killWindowsTree(child.pid, () => child.kill(signal));
           return;
         } catch {}
       }
@@ -187,9 +211,19 @@ export const SPAWN_WORKER_SOURCE = `
     port.on("close", () => { if (children.has(stop)) stop(false); });
   }
   parentPort.on("message", message => {
-    if (message.type === "spawn") start(message);
+    if (message.type === "spawn") {
+      const launch = () => { waiting.delete(message.id); start(message); };
+      waiting.set(message.id, launch);
+      launchQueue.add(message.options.priority ?? "normal", launch);
+    }
+    // A child killed before its turn came: report that now.
+    if (message.type === "cancelSpawn" && waiting.has(message.id)) launchQueue.runNow(waiting.get(message.id));
     if (message.type === "shutdown") parentPort.close();
-    if (message.type === "close") for (const stop of children) stop(false);
+    if (message.type === "close") {
+      closed = true;
+      launchQueue.flush();
+      for (const stop of children) stop(false);
+    }
   });
   const drain = () => { for (const stop of children) stop(true); };
   process.on("uncaughtExceptionMonitor", drain);
@@ -197,6 +231,7 @@ export const SPAWN_WORKER_SOURCE = `
 })();
 `;
 
+let launchId = 0;
 let servingWorker: (() => Worker) | undefined;
 let standalone: Worker | undefined;
 
@@ -209,7 +244,12 @@ function processWorker(own?: boolean) {
   // Children with a message channel, native build scripts and isolated tests, which run
   // without the Host command pool.
   if (standalone) return standalone;
-  const worker = new Worker(SPAWN_WORKER_SOURCE, { eval: true, execArgv: [], env: SHARE_ENV });
+  const worker = new Worker(SPAWN_WORKER_SOURCE, {
+    eval: true,
+    execArgv: [],
+    env: SHARE_ENV,
+    workerData: launchWorkerData,
+  });
   worker.on("error", () => {
     /* Channel closure reports failure to each caller. */
   });
@@ -241,7 +281,12 @@ export function spawnOffMainThread(
 
 /** fd 3 is the guard's private liveness pipe. Only the worker owns its Host end. */
 export function spawnWindowsProviderGuard(args: string[], cwd: string, env: NodeJS.ProcessEnv) {
-  const child = startWorkerChild(process.execPath, args, { cwd, env, watchdog: true });
+  const child = startWorkerChild(process.execPath, args, {
+    cwd,
+    env,
+    watchdog: true,
+    priority: "urgent",
+  });
   const retirement = new Promise<void>((resolve, reject) => {
     child.once("workerLost", reject);
     child.once("close", () => resolve());
@@ -262,6 +307,7 @@ function startWorkerChild(
   const worker = processWorker(options.ipc || options.watchdog);
   const { port1: port, port2 } = new MessageChannel();
   const cancelled = new Int32Array(new SharedArrayBuffer(4));
+  const spawnId = ++launchId;
   let spawned!: () => void;
   const processSpawned = new Promise<void>((resolve) => {
     spawned = resolve;
@@ -302,6 +348,7 @@ function startWorkerChild(
     processSpawned,
     launching: true as boolean,
     pid: undefined as number | undefined,
+    launchTiming: undefined as LaunchTiming | undefined,
     send(message: unknown, callback?: (error: Error | null) => void) {
       if (closed) {
         callback?.(new Error("Child process is closed."));
@@ -316,6 +363,7 @@ function startWorkerChild(
       if (closed) return false;
       Atomics.store(cancelled, 0, 1);
       port.postMessage({ type: "kill", signal });
+      if (handle.launching) worker.postMessage({ type: "cancelSpawn", id: spawnId });
       return handle.exitCode === null && handle.signalCode === null;
     },
   });
@@ -353,6 +401,7 @@ function startWorkerChild(
       case "spawned":
         handle.launching = false;
         handle.pid = message.pid;
+        handle.launchTiming = message.launchTiming;
         spawned();
         if (options.watchdog) child.emit("spawn");
         break;
@@ -409,7 +458,19 @@ function startWorkerChild(
     }
   });
   try {
-    worker.postMessage({ type: "spawn", file, args, options, cancelled, port: port2 }, [port2]);
+    worker.postMessage(
+      {
+        type: "spawn",
+        id: spawnId,
+        file,
+        args,
+        options,
+        cancelled,
+        sentAt: process.hrtime.bigint(),
+        port: port2,
+      },
+      [port2],
+    );
   } catch (error) {
     closed = true;
     port.close();

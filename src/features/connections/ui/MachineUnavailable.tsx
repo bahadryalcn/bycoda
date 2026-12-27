@@ -48,12 +48,16 @@ function reasonText(reason: MachineUnavailableReason, networkDown: boolean): str
   switch (reason) {
     case "not-added":
       return t(
-        "This computer doesn’t have this project’s machine yet. Add it in Connections to open the project.",
+        "This computer doesn’t have this project’s machine yet. Add it in Settings → Devices & sharing to open the project.",
       );
     case "pairing-refused":
-      return t("The machine no longer accepts this computer. Pair them again in Connections.");
+      return t(
+        "The machine no longer accepts this computer. Pair them again in Settings → Devices & sharing.",
+      );
     case "needs-sign-in":
-      return t("The machine needs you to sign in again. Open Connections to reconnect.");
+      return t(
+        "The machine needs you to sign in again. Open Settings → Devices & sharing to reconnect.",
+      );
     case "offline":
       return networkDown
         ? t("This computer has no network connection. bycoda reconnects when it is back.")
@@ -61,7 +65,9 @@ function reasonText(reason: MachineUnavailableReason, networkDown: boolean): str
             "The machine doesn’t answer on its home-network address or through Tailscale. It may be asleep or off, or Tailscale may be disconnected. bycoda keeps trying.",
           );
     case "turned-off":
-      return t("The machine is turned off on this computer. Turn it on in Connections.");
+      return t(
+        "The machine is turned off on this computer. Turn it on in Settings → Devices & sharing.",
+      );
   }
 }
 

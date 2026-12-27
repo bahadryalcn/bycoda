@@ -124,6 +124,7 @@ function environmentRuntime() {
     projects: [{ id: "a", cwd: "/a", name: "A", registered: true }] as DirectoryProject[],
     privacyReady: true,
     sessions: [] as { id: string; title: string }[],
+    settled: new Set<string>(),
     sessionProjects: new Map<string, string>(),
     /** The fresh desktop snapshots; moves only when one ages out or arrives. */
     freshClients: '["desktop"]',
@@ -174,6 +175,7 @@ function environmentRuntime() {
     subscribeAuthorityChanges: () => () => undefined,
     subscribeAuthorizationChanges: () => () => undefined,
   };
+  const lifecycleStore: { onSettledChange?: () => void } = {};
   const rings = new PullRequestRefreshRings({ streamId: "stream-1", now: () => 5 });
   const pullRequests: {
     onRefresh?: (projectId: string) => void;
@@ -202,6 +204,13 @@ function environmentRuntime() {
       etag: state.sessions.map((session) => session.title).join(),
       list: state.sessions,
     }),
+    projectSessionRows: async (_projectId: string, rows: string) => {
+      const list = state.sessions.filter(
+        (session) => state.settled.has(session.id) === (rows === "settled"),
+      );
+      return { etag: list.map((session) => session.id).join(), list };
+    },
+    accountPlatform: { lifecycleStore },
     desktop: { live },
     sessionRead: async (_id: unknown, run: () => unknown) => await run(),
     signal: { notify: () => undefined },
@@ -236,7 +245,7 @@ function environmentRuntime() {
     });
     opened.activate();
   };
-  return { runtime, state, live, events, open, rings, pullRequests };
+  return { runtime, state, live, events, open, rings, pullRequests, lifecycleStore };
 }
 
 it("publishes the whole project directory on the environment stream and keeps the legacy projects field", async () => {
@@ -598,6 +607,39 @@ it("streams a project's pull request refresh ring and reloads it when that proje
     runtime.subscriptionHub.close();
     runtime.unsubscribeChanges();
     expect(pullRequests.onRefresh).toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("streams the active rows and drops one when only its lifecycle changes", async () => {
+  vi.useFakeTimers();
+  try {
+    const { runtime, state, events, open, lifecycleStore } = environmentRuntime();
+    state.sessions = [
+      { id: "s1", title: "One" },
+      { id: "s2", title: "Two" },
+    ];
+    const target = { kind: "project", projectId: "a", delta: true } as const;
+    open("active", undefined, { ...target, rows: "active" });
+    open("all", undefined, target);
+    await vi.advanceTimersByTimeAsync(500);
+    const of = (id: string) => events.filter((event) => event.subscriptionId === id);
+    expect(of("active")[0]!.data.sessions).toHaveLength(2);
+
+    state.settled.add("s1");
+    lifecycleStore.onSettledChange!();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(of("active").at(-1)).toMatchObject({ kind: "delta", data: { removed: ["s1"] } });
+    expect(of("all")).toHaveLength(1);
+
+    // Privacy changes name only the project and must reach both streams.
+    runtime.subscriptionHub.resnapshot({ kind: "project", projectId: "a" });
+    expect(of("active").at(-1)!.kind).toBe("resync-required");
+    expect(of("all").at(-1)!.kind).toBe("resync-required");
+    runtime.subscriptionHub.close();
+    runtime.unsubscribeChanges();
+    expect(lifecycleStore.onSettledChange).toBeUndefined();
   } finally {
     vi.useRealTimers();
   }

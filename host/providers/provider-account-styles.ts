@@ -121,6 +121,28 @@ export async function saveProviderAccountStyles(
   });
 }
 
+/**
+ * Points every duplicate sign-in at the profile the owner keeps. A named profile the owner keeps
+ * is never a duplicate itself; a leftover folder of a removed account is.
+ */
+function withKeptOriginals<T extends { id: string; duplicateOf?: string }>(
+  accounts: readonly T[],
+  kept: Record<string, unknown>,
+): T[] {
+  const originals = new Map<string, string>();
+  for (const { id, duplicateOf } of accounts)
+    if (id !== "default" && kept[id]) {
+      const group = duplicateOf ?? id;
+      if (!originals.has(group)) originals.set(group, id);
+    }
+  return accounts.map((account) => {
+    const { duplicateOf, ...own } = account;
+    if (account.id !== "default" && kept[account.id]) return duplicateOf ? (own as T) : account;
+    const original = originals.get(duplicateOf ?? account.id);
+    return original && original !== account.id ? { ...account, duplicateOf: original } : account;
+  });
+}
+
 /** The catalog with the owner's names and colours applied; unstyled accounts keep the Host's. */
 export function applyProviderAccountStyles<
   T extends Partial<
@@ -141,7 +163,7 @@ export function applyProviderAccountStyles<
   for (const provider of PROFILE_STYLE_PROVIDERS) {
     const accounts = catalog[provider];
     if (!accounts) continue;
-    result[provider] = accounts.map((account) => {
+    result[provider] = withKeptOriginals(accounts, styles[provider] ?? {}).map((account) => {
       const style = styles[provider]?.[account.id];
       if (!style) {
         const aliasId = account.id === "default" ? account.duplicateOf : undefined;

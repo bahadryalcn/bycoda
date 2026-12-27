@@ -2028,6 +2028,7 @@ function SidebarComponent({
       isWorking: isGlobalSessionWorking,
       isSnoozed: isGlobalSessionSnoozed,
       sortActive: compareGlobalActive,
+      now,
     },
   );
   const globalPaging = lastSessionsData?.catalog;
@@ -3959,18 +3960,9 @@ function SidebarComponent({
   const organizeLabel = lastSessionsOpen
     ? t("Organize workspace with AI")
     : t("Organize sessions with AI");
-  const viewGrouping: SidebarViewChoice | undefined = lastSessionsOpen
-    ? {
-        label: t("Group by"),
-        value: globalListView.groupBy,
-        options: [
-          { value: "project", label: t("Project") },
-          { value: "state", label: t("Status") },
-          { value: "none", label: t("None") },
-        ],
-        onChange: (value) => void layoutOptions.pick(value),
-      }
-    : organizable
+  // All sessions combines its groupings; they come with the layout options.
+  const viewGrouping: SidebarViewChoice | undefined =
+    !lastSessionsOpen && organizable
       ? {
           label: t("Group by"),
           value: showSessionFolders ? "project" : "none",
@@ -4528,7 +4520,8 @@ function SidebarComponent({
                         <SessionCard
                           session={session}
                           inPinnedSection={inPinnedSection}
-                          sectionCard={placement.card}
+                          sectioned={placement.sectioned}
+                          doneAsDot={placement.doneAsDot}
                           sectionPeek={placement.peek}
                           sectionState={placement.headerState}
                           jumpHint={jumpHint}
@@ -6004,7 +5997,8 @@ const SessionCard = memo(function SessionCard({
   showModel,
   showBranch,
   inPinnedSection = false,
-  sectionCard = false,
+  sectioned = false,
+  doneAsDot = false,
   sectionPeek = false,
   sectionState,
   onPin,
@@ -6061,9 +6055,11 @@ const SessionCard = memo(function SessionCard({
   showBranch: boolean;
   /** Listed directly under the Pinned header, which already says it is pinned. */
   inPinnedSection?: boolean;
-  /** Inside a status section card: the row drops its second time, computer mark and earlier
+  /** In a status or date section: the row drops its second time, computer mark and earlier
    *  providers. Its details still list them. */
-  sectionCard?: boolean;
+  sectioned?: boolean;
+  /** Grouped by date: finished shows as a dot beside the time. */
+  doneAsDot?: boolean;
   /** The one session a collapsed section keeps in view: project, title and time only. */
   sectionPeek?: boolean;
   /** The state the section header names, so the row does not repeat it. */
@@ -6226,6 +6222,7 @@ const SessionCard = memo(function SessionCard({
     <SessionRowStatus
       kind={statusKind}
       named={statusNamed}
+      doneAsDot={doneAsDot}
       startedAt={startedAt}
       wait={wait}
       needsInputLabel={
@@ -6773,14 +6770,14 @@ const SessionCard = memo(function SessionCard({
         <MachineIcon className="icon-xs shrink-0" strokeWidth={1.5} aria-hidden="true" />
       </Text>
     ) : null;
-  const rowMachineMark = sectionCard || sectionPeek ? null : machineMark;
+  const rowMachineMark = sectioned || sectionPeek ? null : machineMark;
   const providerMarks =
     showModel && !sectionPeek ? (
       <span data-session-row-model className="flex shrink-0">
         {/* A one-line row leads with the current provider only; its details list the earlier ones. */}
         <SessionProviderMarks
           history={providerHistory}
-          maximum={compact || sectionCard ? 1 : detailed ? 6 : 4}
+          maximum={compact || sectioned ? 1 : detailed ? 6 : 4}
         />
       </span>
     ) : null;
@@ -6965,7 +6962,7 @@ const SessionCard = memo(function SessionCard({
   );
   const hasLeftMeta = Boolean(branchLabel || rowMachineMark || appearance.value?.tag);
   const activityLabel =
-    projectLine && detailed && activityText && !sectionCard ? (
+    projectLine && detailed && activityText && !sectioned ? (
       <Text data-session-row-activity size="caption" tone="muted" className="shrink-0 tabular-nums">
         {activityText}
       </Text>

@@ -298,7 +298,9 @@ it("keeps an unavailable remote project selected and permits choosing a local pr
       }),
     ),
   );
-  expect(container.textContent).toContain("This computer is no longer available in Connections.");
+  expect(container.textContent).toContain(
+    "This computer is no longer available in Settings → Devices & sharing.",
+  );
   expect(addServerButton()).toBeNull();
   expect(invoke).not.toHaveBeenCalled();
   const picker = container.querySelector<HTMLButtonElement>(

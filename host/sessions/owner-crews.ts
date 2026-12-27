@@ -171,6 +171,12 @@ export function createOwnerCrews(ports: {
         continue;
       }
       const prompt = plan.request;
+      if (plan.targets.length)
+        try {
+          await session.beforeWork?.();
+        } catch {
+          return notes.join("\n");
+        }
       for (const target of plan.targets) {
         // The owner may stop the turn while an earlier target starts.
         if (!session.isCurrent()) return notes.join("\n");

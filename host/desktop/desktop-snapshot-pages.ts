@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { maskFields } from "./privacy/text";
 
 export const SNAPSHOT_PAGE_DEFAULT_CHARS = 30000;
 export const SNAPSHOT_PAGE_MAX_CHARS = 40000;
@@ -23,7 +24,7 @@ export function renderSnapshotTree(
     lines.push(`${" ".repeat(depth)}${JSON.stringify(rest)}`);
     if (Array.isArray(children)) for (const child of children) walk(child, depth + 1);
   };
-  walk(tree, 0);
+  walk(maskFields(tree), 0);
   return { text: lines.join("\n"), refs };
 }
 
@@ -60,7 +61,7 @@ export function pageSnapshotText(
 
 export const observedSnapshotSchema = z.object({
   app: z.string(),
-  window: z.object({ id: z.string() }),
+  window: z.object({ id: z.string(), title: z.string().optional() }),
   snapshot_id: z.string().max(100),
   complete: z.boolean(),
   tree: z.unknown(),

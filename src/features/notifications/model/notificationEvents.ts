@@ -14,7 +14,7 @@ export const NOTIFICATION_EVENT_SETTINGS: ReadonlyArray<{
       return t("Agent finished");
     },
     get description() {
-      return t("A turn ended, or only background commands are left running.");
+      return t("A turn finished.");
     },
   },
   {

@@ -5,8 +5,15 @@ import { subscribePreferenceChanges } from "../../../shared/lib/storedSetting";
 
 export type SessionTimeFilter = "all" | "today" | "7d" | "30d";
 
+/** Combinable groupings, outermost first; a view lists its picks in this order. */
+export const GLOBAL_SESSION_GROUPINGS = ["project", "state", "date"] as const;
+export type GlobalSessionGrouping = (typeof GLOBAL_SESSION_GROUPINGS)[number];
+
 export type GlobalSessionListView = {
-  groupBy: "none" | "project" | "state";
+  /** Empty is the Inbox. The first grouping makes the sections; the others order their rows. */
+  groupBy: readonly GlobalSessionGrouping[];
+  /** Status outermost: one list in status order without headers, where each row names its state. */
+  hideStateHeaders?: boolean;
   sort: "newest" | "oldest";
 };
 

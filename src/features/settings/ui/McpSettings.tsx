@@ -179,9 +179,9 @@ export function McpSettings({
   const machineName = machine?.name ?? t("This computer");
   const targetUnavailableTitle =
     needsRemote && !machine
-      ? t("This computer is no longer available in Connections.")
+      ? t("This computer is no longer available in Settings → Devices & sharing.")
       : source && !globalOnly && !projectRecord
-        ? t("Open this project from Connections to manage its MCP servers.")
+        ? t("Open this project from Settings → Devices & sharing to manage its MCP servers.")
         : "";
   const targetCwd = globalOnly ? "~" : (source?.hostPath ?? project);
   const remoteMachineId = remote?.machineId;

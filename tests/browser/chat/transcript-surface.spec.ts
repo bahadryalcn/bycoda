@@ -621,6 +621,25 @@ for (const theme of ["light", "dark"] as const) {
   });
 }
 
+for (const theme of ["light", "dark"] as const)
+  for (const width of [1280, 800])
+    test(`a provider switch names the model that continued ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await open(page, { scene: "switch", theme });
+      const codex = page.getByRole("separator", { name: /^Continued with Codex, .*6\.1-Sol$/ });
+      const claude = page.getByRole("separator", { name: "Continued with Claude Code, Opus 5.5" });
+      // The first turns are not mounted until the reader scrolls up to them.
+      await page.mouse.move(width / 2, 400);
+      await expect(async () => {
+        await page.mouse.wheel(0, -1200);
+        await expect(codex).toBeInViewport({ timeout: 500 });
+      }).toPass({ timeout: 15_000 });
+      await expect(claude).toBeVisible();
+      await page.screenshot({
+        path: `temp/verification/model-picker-fixes/divider-${theme}-${width}.png`,
+      });
+    });
+
 async function resolveColor(page: Page, css: string): Promise<Rgba> {
   return page.evaluate((value) => {
     const canvas = document.createElement("canvas");
@@ -980,6 +999,9 @@ test.describe("surface modes", () => {
         await userActionButton.focus();
         const replyRow = turn.locator("[data-transcript-actions-row]").first();
         await scrollToAsReader(page, replyRow, true);
+        const receipt = turn.locator("[data-transcript-receipt]").first();
+        await expect(receipt.locator("time")).toBeVisible();
+        await expect(receipt).not.toContainText("Opus 5.5");
         const metrics = await turn.evaluate((root) => {
           const svgs = [
             ...root.querySelectorAll(".user-message-actions button svg"),

@@ -70,11 +70,29 @@ export function withAutoCompactToggle(model: AgentModel): AgentModel {
  * Providers whose adapter applies a window to one session only: Codex as a per-thread config
  * override, Antigravity as the launch environment of its own `agy acp` child.
  */
-const AUTO_COMPACT_WINDOW_HARNESSES: readonly string[] = ["codex", "antigravity"];
+const NATIVE_WINDOW_HARNESSES: readonly string[] = ["codex", "antigravity"];
 
-/** Only expose native controls with a session-scoped transport in the adapter. */
+/**
+ * Providers without a window of their own per session but with a compact command: the Host runs
+ * that command before the next message once the conversation reaches the chosen window.
+ */
+const HOST_WINDOW_HARNESSES: readonly string[] = ["grok", "opencode", "pi", "omp"];
+
+/** The window the Host itself must apply; undefined while the provider decides. */
+export function hostCompactWindow(session: {
+  harness: string;
+  modelSettings?: Record<string, string>;
+}): number | undefined {
+  const { harness, modelSettings } = session;
+  if (!HOST_WINDOW_HARNESSES.includes(harness) || modelSettings?.autoCompact === "off")
+    return undefined;
+  const window = Number(modelSettings?.autoCompactWindow);
+  return window > 0 ? window : undefined;
+}
+
+/** Offer the window where the provider applies it to one session or the Host can. */
 export function withAutoCompactSettings(model: AgentModel): AgentModel {
-  if (!AUTO_COMPACT_WINDOW_HARNESSES.includes(model.harness)) return model;
+  if (![...NATIVE_WINDOW_HARNESSES, ...HOST_WINDOW_HARNESSES].includes(model.harness)) return model;
   const windows = AUTO_COMPACT_WINDOWS.filter(
     (tokens) => !model.contextWindow || tokens <= model.contextWindow,
   );
@@ -97,4 +115,12 @@ export function withAutoCompactSettings(model: AgentModel): AgentModel {
   };
   if (model.settings?.some((extra) => extra.id === setting.id)) return model;
   return { ...model, settings: [...(model.settings ?? []), setting] };
+}
+
+/** Definition of a saved compaction setting while the catalog cannot describe the model. */
+export function knownCompactSetting(id: string): ModelSetting | undefined {
+  const base: AgentModel = { id: "", name: "", harness: "codex" };
+  return [withAutoCompactToggle(base), withAutoCompactSettings(base)]
+    .flatMap((model) => model.settings ?? [])
+    .find((setting) => setting.id === id);
 }

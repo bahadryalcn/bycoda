@@ -250,7 +250,7 @@ describe("checkpoint snapshot Git helper", () => {
     const tree = await f.snapshot(f.cwd, "session", "t1", "before");
     const commands = spy.mock.calls.map(([, args]) => args);
 
-    expect(commands).toHaveLength(5);
+    expect(commands).toHaveLength(4);
     expect(commands.some((args) => args.includes("ls-files"))).toBe(false);
     expect(commands.some((args) => args.includes("read-tree"))).toBe(false);
     expect(commands.filter((args) => args.includes("config"))).toHaveLength(1);

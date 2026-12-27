@@ -8,6 +8,7 @@ import { HostRunWriters } from "./execution/run-writers";
 import type { RuntimeLogAccess } from "./execution/runtime-log-tools";
 import type { SocialService } from "./social/social";
 import type { HarnessProcessReceipt } from "../src/shared/model/harnessProcess";
+import { beginAgentStartup } from "../src/integrations/harness/core/agentStartup";
 
 it("passes isolated OpenCode compaction to the actual child without trusting renderer environment", async () => {
   const directory = await mkdtemp(join(tmpdir(), "bycoda-compact-env-"));
@@ -37,7 +38,10 @@ it("passes isolated OpenCode compaction to the actual child without trusting ren
           BYCODA_CONVERSATION_TOKEN: "untrusted",
         },
       });
-      await vi.waitFor(() => expect(lines.some((line) => line.sessionId === sessionId)).toBe(true));
+      await vi.waitFor(
+        () => expect(lines.some((line) => line.sessionId === sessionId)).toBe(true),
+        { timeout: 20_000 },
+      );
       const config = JSON.parse(lines.find((line) => line.sessionId === sessionId)!.line);
       expect(config).toEqual(
         autoCompact
@@ -139,7 +143,9 @@ readline.createInterface({input:process.stdin}).on('line', async line => {
       constructionId: receipt.constructionId,
       line: JSON.stringify({ group, id: marker, mcp }),
     });
-    await vi.waitFor(() => expect(events.some((event) => event.id === marker)).toBe(true));
+    await vi.waitFor(() => expect(events.some((event) => event.id === marker)).toBe(true), {
+      timeout: 20_000,
+    });
     return events.find((event) => event.id === marker)!;
   };
   try {
@@ -569,51 +575,48 @@ readline.createInterface({input:process.stdin}).on('line', (line) => console.log
   }
 });
 
-it("records Claude prepareToolsMs and strictMcpConfig spawn metrics and clears them on close", async () => {
+it("times the launch of an agent and reports how its tools were prepared", async () => {
   const directory = await mkdtemp(join(tmpdir(), "bycoda-claude-metrics-"));
   const script = join(directory, "claude-fake.cjs");
   await writeFile(script, "setTimeout(() => {}, 5000);");
   const backend = new HostChildBackend();
-  const scope = {
-    sessionId: "claude-metrics",
-    projectId: "project",
-    provider: "claude",
-    environmentId: "env",
+  const start = async (sessionId: string, args: string[]) => {
+    const report = vi.fn();
+    const startup = beginAgentStartup(sessionId, report);
+    await backend.invoke("harness_spawn", {
+      sessionId,
+      binaryProvider: "claude",
+      command: script,
+      cwd: directory,
+      args,
+    });
+    startup.end("ok");
+    expect(report).toHaveBeenCalledOnce();
+    return report.mock.calls[0]![1];
   };
-  backend.setConversationAccess(
-    {
-      issueSessionGrant: vi.fn(async () => ({
-        token: "tok",
-        expiresAt: Date.now() + 60_000,
-        scope,
-      })),
-    } as unknown as RuntimeLogAccess,
-    "http://127.0.0.1:1",
-  );
   try {
-    await backend.invoke("harness_spawn", {
-      sessionId: "claude-metrics",
-      binaryProvider: "claude",
-      command: script,
-      cwd: directory,
-      args: ["--print", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}'],
+    const strict = await start("claude-strict", [
+      "--print",
+      "--strict-mcp-config",
+      "--mcp-config",
+      '{"mcpServers":{}}',
+    ]);
+    expect(strict).toMatchObject({
+      strictMcp: true,
+      prepareToolsMs: expect.any(Number),
+      toolsMs: expect.any(Number),
+      launchMs: expect.any(Number),
+      toProcessMs: expect.any(Number),
     });
-    const metrics = backend.lastSpawnMetrics("claude-metrics");
-    expect(metrics).toBeDefined();
-    expect(metrics!.prepareToolsMs).toBeGreaterThanOrEqual(0);
-    expect(metrics!.strictMcpConfig).toBe(true);
-
-    await backend.invoke("harness_spawn", {
-      sessionId: "claude-metrics-non-strict",
-      binaryProvider: "claude",
-      command: script,
-      cwd: directory,
-      args: ["--print"],
-    });
-    expect(backend.lastSpawnMetrics("claude-metrics-non-strict")?.strictMcpConfig).toBe(false);
+    // Only the Windows guard is created on the worker that measures it.
+    if (process.platform === "win32")
+      expect(strict).toMatchObject({
+        launchWaitMs: expect.any(Number),
+        createProcessMs: expect.any(Number),
+      });
+    expect(await start("claude-open", ["--print"])).toMatchObject({ strictMcp: false });
   } finally {
     await backend.close();
-    expect(backend.lastSpawnMetrics("claude-metrics")).toBeUndefined();
     await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });

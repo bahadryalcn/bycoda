@@ -6,7 +6,7 @@ delayed, quiet loading indicator; storage failures remain visible with **Retry**
 
 ## Connection setup
 
-Settings search finds **Phone**, **Sharing** and **Connection recovery** and opens the matching Connections tab. Renaming a machine saves its name without reconnecting; changing its address saves and reconnects. Address read or check failures offer **Retry**, keeping the last loaded addresses visible. Unsupported older desktops retain their saved alternate address.
+In **Settings > Devices & sharing > Access**, use **Allow my phones to connect**, **Share a link** or **Reconnect automatically**. Settings search opens this tab for all three controls. Renaming a machine saves its name without reconnecting; changing its address saves and reconnects. Address read or check failures offer **Retry**, keeping the last loaded addresses visible. Unsupported older desktops retain their saved alternate address.
 
 Sharing keeps a separate in-memory draft for each computer. A failed ngrok token save keeps the typed token for retry; an acknowledged save clears only that submitted token. Switching computers closes an open pairing view. Tokens are never saved in browser storage.
 
@@ -90,8 +90,9 @@ Each service supplies work items or conversations you can reply to:
 | Email (several accounts)                   | Mail tab   | Enter your address, then sign in with Google or Microsoft, or use your provider's password or app password |
 | Slack                                      | Slack tab  | Sign in with Slack in your browser; a bot token is the fallback                                            |
 
-Discord and Microsoft Teams are temporarily unavailable for new
-connections. Accounts connected earlier keep their own Inbox tab.
+Every messaging service is off until you turn it on in **Settings → Experimentals**.
+Each connected service gets its own Inbox tab. Discord connects with a bot token.
+Microsoft Teams connects with a work or school account.
 
 ## Social Media
 
@@ -201,14 +202,14 @@ are plain text. If delivery is uncertain, check the reply status before retrying
 The phone keeps recent results in memory. A fresh read or reply needs the computer
 online. Attachment names and sizes are available without downloading files.
 
-## Discord (temporarily unavailable)
+## Discord (experimental)
 
 Discord connects with a bot token only, because Discord does not let apps read a
 user's own messages. Discord shows the channels you list; enable the bot's Message
 Content intent so message text is visible. Replies post as the bot and never mention
 anyone automatically.
 
-## Microsoft Teams (temporarily unavailable)
+## Microsoft Teams (experimental)
 
 Microsoft sign-in shows a code. Open the sign-in page, enter the code and approve.
 It needs a Microsoft app registration; if the card says one is missing, add the client

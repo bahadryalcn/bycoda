@@ -105,7 +105,7 @@ export function remoteOnlyProjectHint(
       p1: match.target.name,
     });
   return translate(
-    "{p0} is on a machine that is not connected to this one. Add that machine under Machines to open it.",
+    "{p0} is on a machine that is not connected to this one. Add that machine under Settings → Devices & sharing to open it.",
     { p0: project.path },
   );
 }

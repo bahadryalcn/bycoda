@@ -14,6 +14,7 @@ import { readHostAccess } from "../security/access/access-center";
 import { inlineSessionSync } from "../sessions/inlineSessionSync";
 import { previewRewindHistory } from "../sessions/transcriptPage";
 import { RemoteChanges } from "../workspaces/remoteChanges";
+import { SessionRowsSchema } from "../../src/shared/model/host-contracts/session-rows";
 import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 import { saveDisabledModels } from "../providers/disabled-models";
@@ -489,6 +490,7 @@ export async function handleDevicesRpc(
           projects: Array.isArray(request.params.projects)
             ? (request.params.projects as { projectId: string; known?: string }[])
             : [],
+          rows: SessionRowsSchema.optional().parse(request.params.rows),
           tasksKnown:
             typeof request.params.tasksKnown === "string" ? request.params.tasksKnown : undefined,
           git: gitInput,

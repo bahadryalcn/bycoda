@@ -9,6 +9,13 @@ import {
 } from "../host-notes-admission.js";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { parseProcessJson } from "../parse-process-json.mjs";
+import {
+  parseTreeTermination,
+  windowsListenerRows,
+  windowsTreeTerminationScript,
+  type TreeTermination,
+  type TreeTerminationResult,
+} from "./windows-tree-termination";
 import { readFile, readdir, readlink } from "node:fs/promises";
 import { basename } from "node:path";
 import { powershellArgs, powershellEnvironment, powershellErrorText } from "../windows";
@@ -28,6 +35,8 @@ export interface ProcessDiscovery {
   processes(): Promise<DevProcess[]>;
   identity(pid: number): Promise<DevProcess | undefined>;
   signal(identity: DevProcessIdentity, force: boolean): Promise<void>;
+  /** Ends processes the Host started in one step. Windows only; elsewhere `signal` is cheap. */
+  terminateTree?(request: TreeTermination): Promise<TreeTerminationResult>;
 }
 type CommandOptions = {
   windowsHide: true;
@@ -48,6 +57,8 @@ export type DiscoveryFileSystem = {
 type Listener = { pid: number; address: string; port: number };
 type ProcSocket = { address: string; port: number; inode: string };
 const COMMAND_TIMEOUT = 8_000;
+/** A stop cut short leaves the caller guessing, so a busy PC gets longer than a scan. */
+const TERMINATE_TIMEOUT = 15_000;
 const OUTPUT_LIMIT = 2 * 1024 * 1024;
 const SCAN_TIMEOUT = 15_000;
 const MAX_PROCESSES = 16_384;
@@ -103,7 +114,7 @@ const windowsProcessRows = `$ErrorActionPreference='Stop';$rows=@(Get-CimInstanc
 // listener and process scans, so a refresh spawns PowerShell and walks CIM once.
 const windowsSnapshotScript = `
 $ErrorActionPreference='Stop'
-$tcp=@(Get-NetTCPConnection -State Listen -ErrorAction Stop)
+${windowsListenerRows}
 # GetProcessById in Windows PowerShell repeatedly walks the process table.
 $byId=@{}
 foreach($native in [System.Diagnostics.Process]::GetProcesses()){$byId[$native.Id]=$native}
@@ -385,6 +396,7 @@ export class DevServerDiscovery implements ProcessDiscovery {
   private readonly commandTimeoutMs: number;
   private readonly windowsBirths?: WindowsBirthLookup;
   private readonly windowsListeners?: () => Listener[];
+  readonly terminateTree?: ProcessDiscovery["terminateTree"];
   private windowsBirthBatch?: WindowsBirthBatch;
   private listenerCache?: { time: number; value: DiscoveredDevProcess[] };
   private listenerFlight?: Promise<DiscoveredDevProcess[]>;
@@ -412,6 +424,8 @@ export class DevServerDiscovery implements ProcessDiscovery {
     this.cacheMs = options.cacheMs ?? 1_000;
     this.commandTimeoutMs = options.commandTimeoutMs ?? COMMAND_TIMEOUT;
     this.windowsListeners = options.windowsListeners;
+    if (this.platform === "win32")
+      this.terminateTree = (request) => this.terminateWindowsTree(request);
     if (options.windowsBirths) this.windowsBirths = options.windowsBirths;
     else if (this.platform === "win32" && process.platform === "win32" && !options.command) {
       try {
@@ -423,7 +437,11 @@ export class DevServerDiscovery implements ProcessDiscovery {
     }
     if (this.windowsBirths) this.windowsBirthBatch = new WindowsBirthBatch(this.windowsBirths);
   }
-  private run(executable: string, args: string[]): Promise<string> {
+  private run(
+    executable: string,
+    args: string[],
+    timeoutMs = this.commandTimeoutMs,
+  ): Promise<string> {
     const env = { ...process.env, LC_ALL: "C.UTF-8", LANG: "C" };
     return new Promise((resolve, reject) => {
       const start = () => {
@@ -433,7 +451,7 @@ export class DevServerDiscovery implements ProcessDiscovery {
           .then(() =>
             this.command(executable, args, {
               windowsHide: true,
-              timeout: this.commandTimeoutMs,
+              timeout: timeoutMs,
               maxBuffer: OUTPUT_LIMIT,
               env: this.platform === "win32" ? powershellEnvironment(env) : env,
             }),
@@ -456,7 +474,7 @@ export class DevServerDiscovery implements ProcessDiscovery {
       } else this.commandQueue.push(start);
     });
   }
-  private powershell(script: string): Promise<string> {
+  private powershell(script: string, timeoutMs?: number): Promise<string> {
     return this.run(
       "powershell.exe",
       powershellArgs(`
@@ -469,6 +487,7 @@ ${script}
   exit 1
 }
 `),
+      timeoutMs,
     );
   }
   invalidate(): void {
@@ -563,10 +582,12 @@ ${script}
         );
         return previous ?? { pid, startedAt, name: "Unknown process" };
       }
+      // The start time comes from an open handle, the same source `signal` checks. A CIM query
+      // for the name and command took three times as long; scans supply those.
       const rows = jsonProcesses(
         parseProcessJson(
           await this.powershell(
-            `$ErrorActionPreference='Stop';$rows=@(Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}' | ForEach-Object {$p=$_;$native=$null;try{$native=[System.Diagnostics.Process]::GetProcessById([int]$p.ProcessId)}catch{};${psBirth};${psProcessProjection}});ConvertTo-Json -InputObject $rows -Compress -Depth 4`,
+            `$ErrorActionPreference='Stop';$rows=@();$target=$null;try{$target=[System.Diagnostics.Process]::GetProcessById(${pid})}catch [System.ArgumentException]{};if($null -ne $target){$birth='';$gone=$false;try{$null=$target.Handle;$birth=$target.StartTime.ToUniversalTime().Ticks.ToString()}catch{};try{$gone=$target.HasExited}catch{};if(-not $gone){$rows=@(@{pid=${pid};name=$target.ProcessName+'.exe';startedAt=$birth})};$target.Dispose()};ConvertTo-Json -InputObject $rows -Compress -Depth 4`,
           ),
         ),
       );
@@ -650,6 +671,13 @@ kill -"$sig" "$pid" 2>/dev/null || [ ! -e "/proc/$pid" ]`,
         force ? "9" : "15",
       ]);
     } else throw new Error(`Process signaling is unsupported on ${this.platform}`);
+  }
+  private async terminateWindowsTree(request: TreeTermination): Promise<TreeTerminationResult> {
+    const script = windowsTreeTerminationScript(request, process.pid);
+    this.invalidate();
+    return parseTreeTermination(
+      await this.powershell(script, Math.max(TERMINATE_TIMEOUT, this.commandTimeoutMs)),
+    );
   }
   private async scanProcesses(): Promise<DevProcess[]> {
     if (this.platform === "win32")

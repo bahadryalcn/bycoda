@@ -6,7 +6,7 @@ import { classifyRemoteError } from "../../connections/public/remoteFailure";
 export function machineFailure(machine: { name: string; cwd: string }, error: unknown): string {
   const failure = classifyRemoteError(error);
   const outdated = t(
-    "{p0}'s {p1} Host needs updating to list skills. Update it in Machines settings.",
+    "{p0}'s {p1} Host needs updating to list skills. Update it in Settings → Devices & sharing.",
     {
       p0: machine.name,
       p1: PRODUCT_IDENTITY.displayName,

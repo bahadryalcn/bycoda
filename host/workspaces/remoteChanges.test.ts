@@ -534,3 +534,31 @@ it("wakes a long poll when a requested git etag changes", async () => {
     vi.useRealTimers();
   }
 });
+
+it("keeps list baselines for more projects than one request may ask for", async () => {
+  const changes = new RemoteChanges();
+  const ids = Array.from({ length: 44 }, (_, index) => `p${index}`);
+  let version = 1;
+  const readProject = async (id: string) => ({
+    etag: `${id}.${version}`,
+    sessions: [{ id: `${id}-s`, revision: version } as HostSessionSummary],
+  });
+  const poll = (batch: string[], known?: number) =>
+    changes.read(
+      {
+        instanceId: changes.instanceId,
+        sessions: [],
+        projects: batch.map((projectId) => ({
+          projectId,
+          ...(known ? { known: `${projectId}.${known}` } : {}),
+        })),
+      },
+      () => undefined,
+      readProject,
+    );
+  await poll(ids.slice(0, 32));
+  await poll(ids.slice(32));
+  version = 2;
+  const next = await poll(ids.slice(0, 32), 1);
+  expect(next.projects.every((project) => project.upserts?.length === 1)).toBe(true);
+});

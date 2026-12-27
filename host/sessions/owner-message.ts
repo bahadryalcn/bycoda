@@ -42,7 +42,14 @@ export function expandOwnerCommand(text: string, intent?: string, harness?: Harn
 const prose = (text: string) => extractChatCitations(text).text;
 
 /** The chat whose message names crews. Once `isCurrent` is false, nothing more may start. */
-export type CrewChat = { id: string; projectId: string; cwd: string; isCurrent(): boolean };
+export type CrewChat = {
+  id: string;
+  projectId: string;
+  cwd: string;
+  isCurrent(): boolean;
+  /** Settles when a crew may change the folder; rejects when the message was stopped. */
+  beforeWork?(): Promise<void>;
+};
 
 /**
  * Acts on what the owner's text refers to. Each call returns context for after the message, or

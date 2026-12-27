@@ -118,7 +118,11 @@ export function SmartSetupAction({
     onEdit((draft) => {
       if (failure) throw failure;
       if (!proposal)
-        throw new Error("No available provider models found. Check Providers and try again.");
+        throw new Error(
+          t(
+            "No available provider models found. Check Settings → Accounts and defaults → Providers and try again.",
+          ),
+        );
       return applySmartSetup(draft, proposal.candidates, proposal.plan, source);
     }),
   );

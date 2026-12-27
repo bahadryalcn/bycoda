@@ -1,6 +1,7 @@
 /** Public sessions contract; exports stay explicit to preserve load isolation. */
 export {
   MODELS,
+  knownCompactSetting,
   catalogModelsFor,
   defaultModelId,
   defaultModelSettings,

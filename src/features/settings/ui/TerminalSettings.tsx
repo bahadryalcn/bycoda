@@ -394,7 +394,7 @@ function RemoteMachineShellState({ machine }: { machine: RemoteMachine }) {
           >
             {requiresUpdate
               ? t(
-                  "Update bycoda Host in Machines settings to use this on projects on another machine.",
+                  "Update bycoda Host in Settings → Devices & sharing to use this on projects on another machine.",
                 )
               : needsRead
                 ? t("Could not confirm the remote shell change.")

@@ -114,7 +114,7 @@ events continue to receive right-clicks.
 While a terminal has focus, plain Ctrl+letter chords (Ctrl+W, D, T, N, B, P, O, J,
 K and the rest) go to the shell instead of the app's default shortcuts. Ctrl+Shift
 chords, Ctrl+Tab, Ctrl+Alt+arrows, zoom, full screen and Escape keep working.
-Shortcuts you record in Keybindings can still run app commands while the terminal
+Shortcuts you record in Settings > Shortcuts can still run app commands while the terminal
 has focus. Characters typed with macOS Option or AltGr take priority over
 workspace shortcuts while you type in the terminal.
 

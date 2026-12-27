@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { HostRpcMethodDefinition } from "./methods";
 import { IdentifierSchema } from "./schemas";
+import { SESSION_ROWS_CAPABILITY } from "./session-rows";
 
 const SessionIdParams = z.strictObject({ sessionId: IdentifierSchema });
 export const SessionLifecycleRecordSchema = z.strictObject({
@@ -35,6 +36,14 @@ const SessionTaskLinkSchema = z.strictObject({
   linkedAt: z.number(),
 });
 
+/** Session ids by state, and just the etag while the caller's copy is current. */
+const SessionLifecycleStatesSchema = z.strictObject({
+  etag: z.string(),
+  states: z
+    .strictObject({ settled: z.array(z.string()), settling: z.array(z.string()) })
+    .optional(),
+});
+
 export const SESSION_LIFECYCLE_RPC = {
   "sessions.lifecycle.get": {
     params: SessionIdParams,
@@ -47,6 +56,12 @@ export const SESSION_LIFECYCLE_RPC = {
       records: z.array(SessionLifecycleRecordSchema),
       autoSettle: AutoSettleSettingsSchema,
     }),
+    query: true,
+  },
+  /** What a list shows; `known` is the etag of the answer the caller already holds. */
+  "sessions.lifecycle.states": {
+    params: z.strictObject({ known: z.string().max(200).optional() }),
+    result: SessionLifecycleStatesSchema,
     query: true,
   },
   "sessions.lifecycle.settle": {
@@ -99,11 +114,17 @@ export function sessionLifecycleMethods(
 ) {
   const operation = (method: SessionLifecycleMethod): HostRpcMethodDefinition => {
     const schema = SESSION_LIFECYCLE_RPC[method];
-    return workflow("sessions.lifecycle.v2", schema.params, schema.result, schema.query);
+    return workflow(
+      method === "sessions.lifecycle.states" ? SESSION_ROWS_CAPABILITY : "sessions.lifecycle.v2",
+      schema.params,
+      schema.result,
+      schema.query,
+    );
   };
   return {
     "sessions.lifecycle.get": operation("sessions.lifecycle.get"),
     "sessions.lifecycle.list": operation("sessions.lifecycle.list"),
+    "sessions.lifecycle.states": operation("sessions.lifecycle.states"),
     "sessions.lifecycle.settle": operation("sessions.lifecycle.settle"),
     "sessions.lifecycle.unsettle": operation("sessions.lifecycle.unsettle"),
     "sessions.lifecycle.configure": operation("sessions.lifecycle.configure"),

@@ -153,7 +153,7 @@ function MachineUpdateDialog({
                   openSettingsSection("connections");
                 }}
               >
-                {t("Open Machines")}
+                {t("Open {p0}", { p0: t("Devices & sharing") })}
               </Button>
             )}
           </ModalActions>

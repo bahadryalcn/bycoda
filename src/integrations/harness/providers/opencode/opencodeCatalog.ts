@@ -143,15 +143,7 @@ export function parseV2Catalog(
         ? rawId.slice(providerID.length + 1)
         : rawId;
     if (!providerID || !modelID || model?.enabled === false) continue;
-    let provider = providers.get(providerID);
-    if (!provider) {
-      provider = {
-        id: providerID,
-        name: providerNames.get(providerID) ?? openCodeProviderName(providerID),
-        models: {},
-      };
-      providers.set(providerID, provider);
-    }
+    const provider = providerEntry(providers, providerID, providerNames.get(providerID));
     const variants = Array.isArray(model.variants)
       ? Object.fromEntries(
           model.variants.flatMap((variant) => {
@@ -198,89 +190,49 @@ export function parseModelsCliOutput(stdout: string): {
   providers: Map<string, ParsedProvider>;
   connected: string[];
 } {
+  // Each "provider/model" line is followed by that model's JSON; text before the first is noise.
+  const listed: { slug: string; json: string[] }[] = [];
+  for (const line of stdout.split("\n")) {
+    const slug = line.trimStart().startsWith("{") ? undefined : SLUG_LINE_RE.exec(line)?.[1];
+    if (slug) listed.push({ slug, json: [] });
+    else listed[listed.length - 1]?.json.push(line);
+  }
   const providers = new Map<string, ParsedProvider>();
-  const lines = stdout.split("\n");
-  let currentSlug: string | null = null;
-  const jsonLines: string[] = [];
-
-  const flushModel = () => {
-    if (currentSlug === null || jsonLines.length === 0) {
-      currentSlug = null;
-      jsonLines.length = 0;
-      return;
-    }
-    const jsonStr = jsonLines.join("\n").trim();
-    if (jsonStr.length > 0) {
-      try {
-        const model = JSON.parse(jsonStr) as OpenCodeModelJson;
-        const separator = currentSlug.indexOf("/");
-        if (separator > 0) {
-          const providerID = currentSlug.slice(0, separator);
-          const modelID = currentSlug.slice(separator + 1);
-          let provider = providers.get(providerID);
-          if (!provider) {
-            provider = {
-              id: providerID,
-              name: openCodeProviderName(providerID),
-              models: {},
-            };
-            providers.set(providerID, provider);
-          }
-          provider.models[modelID] = model;
-        }
-      } catch {
-        // Skip unparseable model JSON
-      }
-    }
-    currentSlug = null;
-    jsonLines.length = 0;
-  };
-
-  for (const line of lines) {
-    const slugMatch = line.trimStart().startsWith("{") ? null : SLUG_LINE_RE.exec(line);
-    if (slugMatch) {
-      flushModel();
-      currentSlug = slugMatch[1]!;
-    } else if (currentSlug !== null) {
-      jsonLines.push(line);
+  for (const { slug, json } of listed) {
+    const model = parseModelJson(json.join("\n"));
+    const slash = slug.indexOf("/");
+    if (model && slash > 0) {
+      providerEntry(providers, slug.slice(0, slash)).models[slug.slice(slash + 1)] = model;
     }
   }
-  flushModel();
   return { providers, connected: [...providers.keys()] };
 }
 
-export function parseAgentListCliOutput(stdout: string): OpenCodeAgent[] {
-  const agents: OpenCodeAgent[] = [];
-  const lines = stdout.split("\n");
-  let currentHeader: { name: string; mode: string } | null = null;
-  const blockLines: string[] = [];
-
-  const flushAgent = () => {
-    if (currentHeader === null) {
-      currentHeader = null;
-      blockLines.length = 0;
-      return;
-    }
-    agents.push({
-      name: currentHeader.name,
-      mode: currentHeader.mode,
-      hidden: KNOWN_HIDDEN_AGENTS.has(currentHeader.name),
-    });
-    currentHeader = null;
-    blockLines.length = 0;
-  };
-
-  for (const line of lines) {
-    const match = AGENT_HEADER_RE.exec(line);
-    if (match) {
-      flushAgent();
-      currentHeader = { name: match[1]!, mode: match[2]! };
-    } else if (currentHeader !== null) {
-      blockLines.push(line);
-    }
+function parseModelJson(json: string): OpenCodeModelJson | null {
+  try {
+    return asRecord(JSON.parse(json));
+  } catch {
+    return null;
   }
-  flushAgent();
-  return agents;
+}
+
+/** The catalog entry of a provider, added empty on first use. */
+function providerEntry(
+  providers: Map<string, ParsedProvider>,
+  id: string,
+  name = openCodeProviderName(id),
+): ParsedProvider {
+  const entry = providers.get(id) ?? { id, name, models: {} };
+  providers.set(id, entry);
+  return entry;
+}
+
+export function parseAgentListCliOutput(stdout: string): OpenCodeAgent[] {
+  // Only the "name (mode)" lines matter; the permission details under them are skipped.
+  return stdout.split("\n").flatMap((line) => {
+    const [, name, mode] = AGENT_HEADER_RE.exec(line) ?? [];
+    return name && mode ? [{ name, mode, hidden: KNOWN_HIDDEN_AGENTS.has(name) }] : [];
+  });
 }
 
 export function flattenOpenCodeModels(

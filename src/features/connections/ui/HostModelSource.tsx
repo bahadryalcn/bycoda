@@ -1,5 +1,5 @@
 import { useMemo, useRef, type ReactNode } from "react";
-import { modelDisplayName } from "../../sessions/public/modelDisplayName";
+import { modelDisplayName, modelNameBesideIcon } from "../../sessions/public/modelDisplayName";
 import { useQuery } from "@tanstack/react-query";
 import { machineProjects } from "../../automations/model/machineSnapshot";
 import { pathKey } from "../../../shared/lib/paths";
@@ -66,7 +66,9 @@ export function hostModelSource(
         ...(controls.model ?? {
           id: model,
           harness,
-          name: model ? modelDisplayName(model, harness) : t("Loading models…"),
+          name: model
+            ? modelNameBesideIcon(modelDisplayName(model, harness))
+            : t("Loading models…"),
           nativeId: model.replace(/^[a-z]+:/, ""),
         }),
         settings: controls.settings,

@@ -166,33 +166,26 @@ function dropOldest<K>(collection: Map<K, unknown> | Set<K>, limit: number): voi
   if (!oldest.done) collection.delete(oldest.value);
 }
 
+const WRAPPED_ERROR_FIELDS = ["cause", "body", "error", "data"];
+const MAX_WRAPPED_ERRORS = 32;
+
+/** Whether an error, or one it wraps, says "not found". An HTTP status settles its own branch. */
 export function isOpenCodeNotFound(cause: unknown): boolean {
-  const seen = new Set<object>();
-  const queue: unknown[] = [cause];
-  for (let steps = 0; queue.length > 0 && steps < 32; steps += 1) {
-    const node = queue.shift();
-    if (node === null || typeof node !== "object" || seen.has(node)) continue;
-    seen.add(node);
-    const record = node as Record<string, unknown>;
-    const response = record.response;
-    const statuses = [
-      record.status,
-      record.statusCode,
-      response !== null && typeof response === "object"
-        ? (response as { status?: unknown }).status
-        : undefined,
-    ].filter((status): status is number => typeof status === "number");
-    if (statuses.includes(404)) return true;
-    if (statuses.length > 0) continue;
-    const name = record.name;
-    if (typeof name === "string" && name.toLowerCase() === "notfounderror") {
-      return true;
-    }
-    for (const key of ["cause", "body", "error", "data"] as const) {
-      if (record[key] !== undefined) queue.push(record[key]);
-    }
-  }
-  return false;
+  const visited = new Set<unknown>();
+  const says404 = (value: unknown): boolean => {
+    if (typeof value !== "object" || value === null) return false;
+    if (visited.has(value) || visited.size >= MAX_WRAPPED_ERRORS) return false;
+    visited.add(value);
+    const error = value as Record<string, unknown>;
+    const response = error.response as { status?: unknown } | null | undefined;
+    const codes = [error.status, error.statusCode, response?.status].filter(
+      (code) => typeof code === "number",
+    );
+    if (codes.length > 0) return codes.includes(404);
+    if (typeof error.name === "string" && /^notfounderror$/i.test(error.name)) return true;
+    return WRAPPED_ERROR_FIELDS.some((field) => says404(error[field]));
+  };
+  return says404(cause);
 }
 
 export function buildOpenCodePermissionRules(
@@ -303,43 +296,24 @@ export function toOpenCodePromptParts(
   ];
 }
 
+/**
+ * OpenCode resends the whole text of a part. Returns the text to keep and what is new in it;
+ * a shorter copy of text already known is stale and changes nothing.
+ */
 export function mergeOpenCodeAssistantText(
   previousText: string | undefined,
   nextText: string,
 ): { latestText: string; deltaToEmit: string } {
-  const latestText =
-    previousText && previousText.length > nextText.length && previousText.startsWith(nextText)
-      ? previousText
-      : nextText;
-  return {
-    latestText,
-    deltaToEmit: latestText.slice(commonPrefixLength(previousText ?? "", latestText)),
-  };
-}
-
-export function appendOpenCodeAssistantTextDelta(
-  previousText: string,
-  delta: string,
-): { nextText: string; deltaToEmit: string } {
-  return { nextText: previousText + delta, deltaToEmit: delta };
-}
-
-function commonPrefixLength(left: string, right: string): number {
-  let index = 0;
-  while (index < left.length && index < right.length && left[index] === right[index]) {
-    index += 1;
-  }
-  return index;
+  const known = previousText ?? "";
+  if (known.startsWith(nextText)) return { latestText: known, deltaToEmit: "" };
+  let kept = 0;
+  while (kept < known.length && known[kept] === nextText[kept]) kept += 1;
+  return { latestText: nextText, deltaToEmit: nextText.slice(kept) };
 }
 
 export function titleCaseSlug(value: string): string {
-  const segments: string[] = [];
-  for (const segment of value.split(/[-_/]+/)) {
-    if (segment.length > 0) {
-      segments.push(segment.charAt(0).toUpperCase() + segment.slice(1));
-    }
-  }
-  return segments.join(" ");
+  const words = value.split(/[-_/]+/).filter(Boolean);
+  return words.map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }
 
 export function inferDefaultVariant(providerID: string, variants: string[]): string | undefined {
@@ -399,38 +373,19 @@ export function inferDefaultAgent(agents: Array<{ name: string }>): string | und
   return agents.find((agent) => agent.name === "build")?.name ?? agents[0]?.name;
 }
 
+/** The card kind for each family of tool names. The first match wins. */
+const TOOL_KINDS: readonly (readonly [kind: string, name: RegExp])[] = [
+  ["shell", /shell|bash|command/i],
+  ["edit", /edit|patch|write/i],
+  ["read", /read/i],
+  ["search", /search|find|glob|grep/i],
+  ["skill", /^skills?$/i],
+  ["agent", /^(?:(?:sub)?agent|task)$/i],
+];
+
 export function toolKindFromName(toolName: string): string {
-  const normalized = toolName.toLowerCase();
   if (isTaskListToolName(toolName)) return "tasks";
-  if (
-    normalized.includes("bash") ||
-    normalized.includes("command") ||
-    normalized.includes("shell")
-  ) {
-    return "shell";
-  }
-  if (
-    normalized.includes("edit") ||
-    normalized.includes("write") ||
-    normalized.includes("patch") ||
-    normalized.includes("multiedit")
-  ) {
-    return "edit";
-  }
-  if (normalized.includes("read")) return "read";
-  if (
-    normalized.includes("grep") ||
-    normalized.includes("glob") ||
-    normalized.includes("search") ||
-    normalized.includes("find")
-  ) {
-    return "search";
-  }
-  if (normalized === "skill" || normalized === "skills") return "skill";
-  if (normalized === "agent" || normalized === "task" || normalized === "subagent") {
-    return "agent";
-  }
-  return toolName;
+  return TOOL_KINDS.find(([, name]) => name.test(toolName))?.[0] ?? toolName;
 }
 
 export function previewFromToolPart(part: OpenCodePart): ToolPreview | undefined {

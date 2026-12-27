@@ -1408,7 +1408,13 @@ export async function dispatchConversationTools(
           };
         } else {
           let details: DevServerDetails | undefined;
-          if (action !== "devServers.start") {
+          // A server the Host started has its project on record; proving it with a scan of every
+          // process delayed each stop. openExternal still needs the current endpoints.
+          if (
+            action === "devServers.openExternal" ||
+            (action !== "devServers.start" &&
+              dependencies.devServers.managedProjectId(args.id) !== projectId)
+          ) {
             details = (await dependencies.devServers.handle(
               "devServers.details",
               { ...args, projectId },

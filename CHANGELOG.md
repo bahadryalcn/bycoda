@@ -5,7 +5,63 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.99]
+
+### Added
+
+- The Guide wiki has articles about Computer use and about ByWire, Bykit and ByPilot.
+- All sessions by Status can hide its section headers: one list in the same order, with the status on each conversation.
+- All sessions can group by Date: conversations that need you or are running come first, then today's, yesterday's and older ones.
+- Project, Status and Date grouping can be on together in All sessions: the first makes the sections, the others order the conversations inside.
+- **Auto-compact window** is available for Grok, OpenCode, Pi and omp. When the conversation reaches the chosen size, it is compacted before your next message.
+
+### Changed
+
+- All sessions by Status is one continuous list: thin lines part the sections instead of cards and gaps.
+- The model picker is smaller, and its **Settings** and **Agents** tabs share one flat layout.
+- The Guide wiki is rewritten to match the current app, with the same text in the app, at bycoda.codes/guide and at account.bycoda.codes/guide.
+- Agents start sooner on a busy computer: the agent opens while the checkpoint is still being saved, and your message is sent when the checkpoint is ready.
+- The Inbox refreshes projects you are not looking at less often in the background. Opening the Inbox refreshes all of them.
+
+### Fixed
+
+- On Windows, a new message no longer waits up to 15 seconds for a Git command that has already finished.
+- On Windows, starting an agent no longer fails now and then because another of its processes is closing at that moment.
+- Guide cards, tours and help messages name the current Settings pages.
+- The account chooser in the model picker is above the models again.
+- The **Agents** tab of the model picker has the same background as the rest of the picker, and a long subagent list folds instead of scrolling inside the tab.
+- Models show readable names, such as "Opus 5.6", even before the model list has loaded.
+- Changing provider in a conversation marks the switch with the provider's logo and the model name.
+- The model picker no longer lists the internal `startedBy` value as a setting.
+- Claude account folders that share one sign-in appear as one account.
+
+## [0.7.98]
+
+### Added
+
+- Computer use on Windows and macOS covers card numbers, keys, tokens and passwords it recognizes in pictures and on-screen text before the assistant sees them, and does not read windows of known password managers. If this cannot run, the picture is not shared.
+- Press Esc twice quickly to cancel the desktop work the assistant is doing, without turning Computer use off. While you move the mouse, its next click or key waits until you rest.
+- Short voice commands in English and Turkish, such as "Open Calendar", "Scroll down" or "Sesi kıs", run at once instead of waiting for the assistant's reply. With Full access, an app named at the start of a longer request can open while you are still speaking.
+
+### Changed
+
+- **Agent finished** is announced once, when the turn ends. It no longer appears while background commands are still running.
+
+### Fixed
+
+- Cards, fields and menus no longer look strongly colored on a black or nearly black background. With the **Pure** background they lift from neutral black.
+
+## [0.7.97]
+
+### Changed
+
+- When a dev server's port is already taken, the agent is told which free port to use and how to write the start command for your shell, so it no longer needs an extra turn to find out. bycoda does not close the other program or change the port by itself.
+
+### Fixed
+
+- Stopping a dev server that bycoda started ends it with all its child processes in one step on Windows, usually in a few seconds. Before, it could take over 15 seconds and still leave the server running. A server bycoda did not start is still closed by force only after you or the agent explicitly ask for it.
+- When a dev server fails because a port is in use, the error names the port that collided instead of the one you expected.
+- A Claude conversation no longer stops when a background command finishes while Claude is writing its reply. Before, the turn ended at that reply and the promised next step never ran until you sent a message.
 
 ### Changed
 

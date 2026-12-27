@@ -317,6 +317,11 @@ export type SendTurnInput = HarnessSessionInput & {
    * it is not set, all of `text` counts as theirs.
    */
   skillText?: string;
+  /**
+   * Awaited when the provider is ready, before anything of this turn is written to it. Rejects
+   * when the turn was cancelled meanwhile. The turn's file checkpoint completes here.
+   */
+  beforePrompt?: () => Promise<void>;
   /** Called once the provider has accepted the user turn. */
   onAccepted?: () => void;
 };

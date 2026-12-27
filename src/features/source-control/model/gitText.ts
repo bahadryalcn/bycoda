@@ -11,35 +11,43 @@ export type PrContent = {
   body: string;
 };
 
+const SUBJECT_LIMIT = 72;
+const BRANCH_LIMIT = 64;
+
+/** One text request: what to write, the reply fields, the house style and the material to use. */
+function gitPrompt(request: {
+  task: string;
+  fields: Record<string, string>;
+  material: Record<string, string>;
+}): string {
+  const fields = Object.entries(request.fields).map(([name, rule]) => `* "${name}": ${rule}`);
+  const material = Object.entries(request.material).map(
+    ([heading, content]) => `### ${heading}\n${content}`,
+  );
+  return [
+    request.task,
+    `Answer from the material below without using tools. Send back a single JSON object, with no text around it, holding these string fields:\n${fields.join("\n")}`,
+    ...material,
+  ].join("\n\n");
+}
+
 export function buildCommitMessagePrompt(input: {
   branch: string | null;
   stagedSummary: string;
   stagedPatch: string;
-  includeBranch?: boolean;
 }): string {
-  const wantsBranch = input.includeBranch === true;
-  return [
-    "You write concise git commit messages.",
-    wantsBranch
-      ? "Return a JSON object with keys: subject, body, branch."
-      : "Return a JSON object with keys: subject, body.",
-    "Do not call tools. Reply with JSON only.",
-    "Rules:",
-    "- subject must be imperative, <= 72 chars, and no trailing period",
-    "- body can be empty string or short bullet points",
-    ...(wantsBranch
-      ? ["- branch must be a short semantic git branch fragment for this change"]
-      : []),
-    "- capture the primary user-visible or developer-visible change",
-    "",
-    `Branch: ${input.branch ?? "(detached)"}`,
-    "",
-    "Staged files:",
-    limitSection(input.stagedSummary, 6_000),
-    "",
-    "Staged patch:",
-    limitSection(input.stagedPatch, 40_000),
-  ].join("\n");
+  return gitPrompt({
+    task: "Write the Git commit message for the staged changes.",
+    fields: {
+      subject: `what the commit does, phrased as a command ("Add", "Fix"), at most ${SUBJECT_LIMIT} characters, without a period at the end. Lead with the change a user or developer would notice most.`,
+      body: "a few brief bullets when the subject alone is not enough, otherwise an empty string.",
+    },
+    material: {
+      "Current branch": input.branch ?? "none, HEAD is detached",
+      "Changed files": limitSection(input.stagedSummary, 6_000),
+      Changes: limitSection(input.stagedPatch, 40_000),
+    },
+  });
 }
 
 export function buildPrContentPrompt(input: {
@@ -49,43 +57,29 @@ export function buildPrContentPrompt(input: {
   diffSummary: string;
   diffPatch: string;
 }): string {
-  return [
-    "You write source control change request content.",
-    "Return a JSON object with keys: title, body.",
-    "Do not call tools. Reply with JSON only.",
-    "Rules:",
-    "- title should be concise and specific",
-    "- body must be markdown and include headings '## Summary' and '## Testing'",
-    "- under Summary, provide short bullet points",
-    "- under Testing, include bullet points with concrete checks or 'Not run' where appropriate",
-    "",
-    `Base branch: ${input.baseBranch}`,
-    `Head branch: ${input.headBranch}`,
-    "",
-    "Commits:",
-    limitSection(input.commitSummary, 12_000),
-    "",
-    "Diff stat:",
-    limitSection(input.diffSummary, 12_000),
-    "",
-    "Diff patch:",
-    limitSection(input.diffPatch, 40_000),
-  ].join("\n");
+  return gitPrompt({
+    task: `Write the title and description of a pull request that merges ${input.headBranch} into ${input.baseBranch}.`,
+    fields: {
+      title: "one short line that names this change and no other.",
+      body: 'Markdown with two sections. "## Summary" lists what changed in brief bullets. "## Testing" lists the checks that were really run, or says "Not run".',
+    },
+    material: {
+      "Commits on the branch": limitSection(input.commitSummary, 12_000),
+      "Changed files": limitSection(input.diffSummary, 12_000),
+      Changes: limitSection(input.diffPatch, 40_000),
+    },
+  });
 }
 
 export function buildBranchNamePrompt(message: string): string {
-  return [
-    "You generate concise git branch names.",
-    "Return a JSON object with key: branch.",
-    "Do not call tools. Reply with JSON only.",
-    "Rules:",
-    "- Branch should describe the requested work from the user message.",
-    "- Keep it short and specific (2-6 words).",
-    "- Use plain words only, no issue prefixes and no punctuation-heavy text.",
-    "",
-    "User message:",
-    limitSection(message, 8_000),
-  ].join("\n");
+  return gitPrompt({
+    task: "Name the Git branch for the work requested below.",
+    fields: {
+      branch:
+        "two to six everyday words joined with hyphens that say what the work is, without ticket numbers or other punctuation.",
+    },
+    material: { Request: limitSection(message, 8_000) },
+  });
 }
 
 export function parseCommitMessage(raw: string): CommitMessage | null {
@@ -94,20 +88,16 @@ export function parseCommitMessage(raw: string): CommitMessage | null {
   const subject = sanitizeCommitSubject(
     stringField(rec, "subject") || stringField(rec, "title") || stringField(rec, "message"),
   );
-  if (!subject) return null;
-  return { subject, body: commitBody(rec) };
+  return subject ? { subject, body: commitBody(rec.body) } : null;
 }
 
-function commitBody(rec: Record<string, unknown>): string {
-  const value = rec.body;
-  if (typeof value === "string") return value.trim();
-  if (Array.isArray(value)) {
-    return value
-      .flatMap((item) => (typeof item === "string" ? [item] : []))
-      .join("\n")
-      .trim();
-  }
-  return "";
+/** Models sometimes send the bullets as an array instead of one string. */
+function commitBody(value: unknown): string {
+  const lines = Array.isArray(value) ? value : [value];
+  return lines
+    .filter((line) => typeof line === "string")
+    .join("\n")
+    .trim();
 }
 
 export function formatCommitMessage(message: CommitMessage): string {
@@ -116,43 +106,31 @@ export function formatCommitMessage(message: CommitMessage): string {
 
 export function parsePrContent(raw: string): PrContent | null {
   const rec = parseJsonObject(raw);
-  if (!rec) return null;
-  const title = sanitizePrTitle(stringField(rec, "title"));
-  const body = stringField(rec, "body").trim();
-  if (!title) return null;
-  return { title, body };
+  const title = rec ? sanitizePrTitle(stringField(rec, "title")) : "";
+  return rec && title ? { title, body: stringField(rec, "body").trim() } : null;
 }
 
 export function parseBranchName(raw: string): string | null {
   const rec = parseJsonObject(raw);
-  const branch = sanitizeBranchFragment(rec ? stringField(rec, "branch") : raw);
-  return branch || null;
+  return sanitizeBranchFragment(rec ? stringField(rec, "branch") : raw) || null;
 }
 
 export function sanitizeCommitSubject(raw: string): string {
-  const singleLine = raw.trim().split(/\r?\n/g)[0]?.trim() ?? "";
-  const withoutTrailingPeriod = singleLine.replace(/[.]+$/g, "").trim();
-  if (!withoutTrailingPeriod) return "";
-  if (withoutTrailingPeriod.length <= 72) return withoutTrailingPeriod;
-  return truncateCodeUnits(withoutTrailingPeriod, 72).trimEnd();
+  const subject = sanitizePrTitle(raw).replace(/\.+$/, "").trimEnd();
+  return truncateCodeUnits(subject, SUBJECT_LIMIT).trimEnd();
 }
 
+/** The first line that has text, without the space around it. */
 export function sanitizePrTitle(raw: string): string {
-  return raw.trim().split(/\r?\n/g)[0]?.trim() ?? "";
+  return /\S.*/.exec(raw)?.[0].trimEnd() ?? "";
 }
 
 export function sanitizeBranchFragment(raw: string): string {
-  const normalized = raw
-    .trim()
+  const trimEdges = (name: string) => name.replace(/^[/_-]+|[/_-]+$/g, "");
+  const name = raw
     .toLowerCase()
     .replace(/['"`]/g, "")
-    .replace(/^[./\s_-]+|[./\s_-]+$/g, "");
-  const fragment = normalized
     .replace(/[^a-z0-9/_-]+/g, "-")
-    .replace(/\/+/g, "/")
-    .replace(/-+/g, "-")
-    .replace(/^[./_-]+|[./_-]+$/g, "")
-    .slice(0, 64)
-    .replace(/[./_-]+$/g, "");
-  return fragment;
+    .replace(/([/-])\1+/g, "$1");
+  return trimEdges(trimEdges(name).slice(0, BRANCH_LIMIT));
 }

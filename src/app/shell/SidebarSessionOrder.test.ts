@@ -532,7 +532,7 @@ it("keeps stopped rows in recency order and avoids selection-induced reorder or 
 
   // Status grouping: selecting Stopped, Draft or Done never regroups the row.
   globalSessionListPrefs.save({
-    view: { groupBy: "state", sort: "newest" },
+    view: { groupBy: ["state"], sort: "newest" },
     collapsed: [],
     scopedProjects: [],
   });

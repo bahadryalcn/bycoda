@@ -7,6 +7,7 @@ import type {
   AgentModel,
   LinkedWorkItem,
 } from "../../sessions";
+import type { SessionRows } from "../../../shared/model/host-contracts/session-rows";
 import type { BuildIdentity, WorkspaceCapability } from "../../workspaces/model/contracts";
 export type {
   ManagedWorkspace,
@@ -534,6 +535,8 @@ export type MachineChangesRequest = {
   instanceId?: string;
   sessions: { sessionId: string; revision: number; sourceEpoch?: string }[];
   projects: { projectId: string; known?: string }[];
+  /** One half of every asked project's list (`sessions.settledRows.v1`); omitted means all rows. */
+  rows?: SessionRows;
   /** Checkouts (host paths) whose `.git` the host watches; hosts with `git.watch`. */
   git?: { cwd: string; known?: string }[];
   waitMs?: number;

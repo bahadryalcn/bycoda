@@ -1342,7 +1342,7 @@ export function ModelPicker({
                         size="caption"
                         tone="secondary"
                         text={t(
-                          "No available provider models found. Check Providers and try again.",
+                          "No available provider models found. Check Settings → Accounts and defaults → Providers and try again.",
                         )}
                       />
                     ),

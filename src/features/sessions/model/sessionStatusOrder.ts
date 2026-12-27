@@ -1,7 +1,7 @@
 import type { SessionSummary } from "../data/sessionStore";
 
 /** Failures, interruptions and drafts older than this keep their recency place, so forgotten rows do not crowd the top. */
-const ACTION_LIFT_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
+export const ACTION_LIFT_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
 
 /**
  * Actionable status leads: input, then failed or interrupted, then unseen finished,

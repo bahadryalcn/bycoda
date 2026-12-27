@@ -54,6 +54,16 @@ beforeEach(() => {
   supports.mockReturnValue(true);
 });
 
+it("gives the local reply model the early receipt without rewriting owner speech", async () => {
+  run.mockResolvedValueOnce('{"type":"reply","text":"Bugün toplantı yok."}');
+  const transcript = "Takvim'i aç ve bugünü oku";
+  const desktopReceipt = "Calendar already opened. Do not repeat.";
+  await converseWithAssistant(input({ transcript, desktopReceipt }));
+  const prompt = run.mock.calls[0][0].prompt;
+  expect(prompt).toContain(desktopReceipt);
+  expect(prompt).toContain("CURRENT USER SPEECH: " + JSON.stringify(transcript));
+});
+
 it("bounds a never-settling tool and preserves uncertainty without a second effect", async () => {
   vi.useFakeTimers();
   try {

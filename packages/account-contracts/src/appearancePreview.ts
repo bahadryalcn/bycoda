@@ -181,7 +181,10 @@ function miniaturePalette(
   const { hue, saturation } = safe;
   const ground = hsl(hue, saturation * (light ? 0.2 : 1), light ? 98.6 : safe.darkLightness);
   const canvas = safe.canvasBackground === "tinted" ? ground : light ? WHITE : BLACK;
-  const layerBase = light ? ground : hsl(hue, saturation, Math.max(safe.darkLightness, 4));
+  const depth = safe.canvasBackground === "tinted" ? safe.darkLightness : 0;
+  const layerBase = light
+    ? ground
+    : hsl(hue, saturation * Math.min(1, depth / 4), Math.max(depth, 4));
   const neutral = hsl(0, 0, light ? 13 : 92);
   const themeInk = hsl(hue, saturation * (light ? 0.35 : 1), light ? 13 : 92);
   const textColor = safe.textColor;

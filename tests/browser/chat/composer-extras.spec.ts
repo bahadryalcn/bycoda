@@ -303,8 +303,8 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await page.screenshot({
       path: `temp/verification/2026-11-13-ui-coherence/models/agents-${theme}-${width}.png`,
     });
-    // The account sits with the selected model's other settings.
-    await panel.locator("[data-model-settings] [role=tab]").first().click();
+    // The account sits above the models, outside the settings column.
+    await expect(panel.locator("[data-model-settings] [data-model-account-menu]")).toHaveCount(0);
     await panel.locator("[data-model-account-menu]").click();
     const accounts = panel.locator("[data-model-account-list]");
     await expect(accounts).toBeVisible();
@@ -1067,6 +1067,21 @@ async function useTextActionProvider(page: import("@playwright/test").Page, harn
   }, harness);
 }
 
+/**
+ * The composer swaps its textarea for the rich editor when it is measured while the draft
+ * has a chip, and keeps it afterwards. Whether that happens to a typed /plan depends on
+ * timing, so read the draft from whichever one is shown.
+ */
+async function expectDraft(input: Locator, text: string) {
+  await expect
+    .poll(() =>
+      input.evaluate((field) =>
+        field instanceof HTMLTextAreaElement ? field.value : field.textContent,
+      ),
+    )
+    .toBe(text);
+}
+
 async function initializeChatLayout(page: import("@playwright/test").Page) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addInitScript(() => {
@@ -1294,7 +1309,7 @@ test("chat busy actions explain steering and queuing without losing the draft", 
   await input.fill("Keep my work");
   await page.getByRole("button", { name: "Toggle disabled", exact: true }).click();
   await expect(stop).toBeEnabled();
-  await expect(input).toHaveValue("Keep my work");
+  await expectDraft(input, "Keep my work");
   await stop.click();
   await page.getByRole("button", { name: "Toggle disabled", exact: true }).click();
   // The fixture transcript is at its end, so the finished turn has nothing unseen to report:
@@ -1302,7 +1317,7 @@ test("chat busy actions explain steering and queuing without losing the draft", 
   await expect(page.locator("[data-activity-dock]")).toHaveCount(0);
   await input.fill("My next request");
   await page.getByRole("button", { name: "Toggle disabled", exact: true }).click();
-  await expect(input).toHaveValue("My next request");
+  await expectDraft(input, "My next request");
   await expect(input).toBeDisabled();
 });
 
@@ -2047,9 +2062,9 @@ test("model panel stays inside the viewport", async ({ page }, testInfo) => {
     name: "Model and settings",
     exact: true,
   });
-  await expect(panel).toHaveCSS("--layout-height", "480px");
-  await expect.poll(async () => (await panel.boundingBox())?.height).toBeGreaterThanOrEqual(470);
-  expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(480);
+  await expect(panel).toHaveCSS("--layout-height", "420px");
+  await expect.poll(async () => (await panel.boundingBox())?.height).toBeGreaterThanOrEqual(410);
+  expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(420);
   for (const viewport of [
     { width: 661, height: 761 },
     { width: 320, height: 480 },

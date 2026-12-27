@@ -24,7 +24,7 @@ separate family.
 
 ## Custom chat backgrounds
 
-Settings > Appearance > Backgrounds > Chat background accepts local PNG, JPEG,
+Settings > Appearance > Background > Chat background accepts local PNG, JPEG,
 GIF and WebP images, muted looping MP4/WebM videos, and self-contained UTF-8 HTML
 scenes with inline CSS and JavaScript. Image limit: 25 MiB; video: 100 MiB; HTML:
 2 MiB. Media codec support follows the desktop WebView. Files stay on this
@@ -176,10 +176,10 @@ runtime; background reads return the authored source and runtime for revisions.
 
 The title-bar application menu keeps session creation, search, Inbox and Notes
 in the main list. Tab closing, view and zoom controls, and terminal actions have
-their own submenus. Use Settings > General for updates, the guide and the tour,
-or Settings > Workspace for Autosave. Inbox opens with Ctrl+Shift+I (⌘⇧I on
+their own submenus. Use Settings > General for updates, Settings > Help and About for the guide and tour,
+or Settings > Files and folders > Editor for Autosave. Inbox opens with Ctrl+Shift+I (⌘⇧I on
 Mac) and Notes with Ctrl+Shift+L (⌘⇧L on Mac). The menu shows the active
-shortcuts from Settings > Keybindings.
+shortcuts from Settings > Shortcuts.
 
 Select a conversation tab above Inbox to open it. Use the title-bar Back button
 to return to your Inbox selection and filters. The open conversation tabs follow
@@ -262,7 +262,7 @@ workspace footer. This device keeps the latest 100 entries across restarts. The 
 keeps plain-text summaries, not interactive controls or secret inputs. Provider
 update notices include the offered versions; closing a notice leaves an update
 running. Completion or failure appears separately and enters the same log. Open
-Settings > Providers to inspect progress or retry an update.
+Settings > Accounts and defaults > Providers to inspect progress or retry an update.
 
 Closing the active conversation tab selects a neighboring tab in the same project
 and worktree. Closing a background tab keeps the current selection.
@@ -306,8 +306,8 @@ Settings search opens the matching page and focuses an available control. When a
 setting is unavailable, search focuses its row so its label and disabled reason
 remain accessible. Restore default stays disabled while its row is unavailable
 or waiting for an operation; the current custom value is kept.
-Search Phone or Sharing to open those Connections tabs; automatic reconnect
-continues to open its Machines setting.
+Search for **Allow my phones to connect**, **Share a link** or **Reconnect automatically**
+to open the matching control in **Devices & sharing > Access**.
 
 A setting that differs from its default shows a Restore default icon beside its
 title; the icon disappears once the default is back. Rows without a meaningful
@@ -362,7 +362,7 @@ also while a dialog is open; press it again to reach the next popup. Focus lands
 card's conversation button, so nothing is allowed or denied until you press **Allow** or
 **Deny** yourself. Tab moves through the popup controls, Escape returns focus to where you
 were without closing the dialog, and Tab past the last control returns to the dialog. The
-shortcut can be changed in **Settings > Keybindings** (App: Focus Approval Requests).
+shortcut can be changed in **Settings > Shortcuts > App > Focus Approval Requests**.
 
 Dragging the project rail much narrower than its minimum width switches to the compact rail when the compact rail is enabled; reopening the full rail restores its previous width.
 The compact rail keeps its width and uses standard-sized navigation targets and icons.
@@ -457,12 +457,12 @@ shortcuts in that menu: **Changes** opens the existing Git overview, and **Lock 
 retains the same lock action. Appearance exposes background controls
 directly below the compact icon picker.
 
-In Settings > Appearance > Interface > Chat messages, set the background opacity
-of your messages and AI replies independently. Zero leaves the text on the chat
+In Settings > Appearance > Chat, adjust **Text and messages > Your message opacity**
+and **Reading surface > Surface opacity** independently. Zero leaves the text on the chat
 canvas. Both use the selected theme color or a neutral tone. The preview updates
 as you move a slider.
 
-In Settings > Appearance > Background > Image, the Library keeps previously used
+In Settings > Appearance > Background > Chat background, the Library keeps previously used
 images. A failed library read shows Retry instead of an empty library; any loaded
 images remain visible. Image apply and delete controls wait while a background
 change is pending. Saved-look name dialogs retain the name after a failed save,
@@ -534,10 +534,10 @@ row; project and activity stay visible. Enter saves, Escape cancels, and a faile
 save retains the draft for retry.
 
 Choose **Regenerate title**, immediately below Rename, to create a title from the
-saved conversation without sending a new turn. **Settings > Chat > Conversation
-titles** selects its model and account. Automatic chooses an enabled lightweight
-model from the conversation provider, preferring Haiku, Terra or Flash. If no
-lightweight model is available, choose one explicitly. Failed generation keeps the
+saved conversation without sending a new turn. Choose the model in **Settings >
+Accounts and defaults > Automatic models > Jobs > Helper models > Title**.
+If no routing choice resolves, bycoda tries an enabled lightweight model from the
+conversation provider. Failed generation keeps the
 current title and offers Retry; a concurrent manual rename is preserved.
 
 Activity lists sessions by turn start time, newest first when known. Each row has
@@ -787,11 +787,16 @@ conversations first, **Working** for background-running or waiting conversations
 **Snoozed** for upcoming reminders, and **Settled**). **Filter sessions** narrows by
 status, provider, or time range (**Today**, **Last 7 days**, **Last 30 days**, **All time**).
 Use the project-scope filter bar above the list to focus on one or more projects without
-leaving All sessions. **View** controls grouping (**No grouping**, **Project**, or
-**Status**) and sort order. By **Status**, each status is a card with an icon and a count.
-Collapsing a card that is active, needs you or failed keeps its newest conversation in
+leaving All sessions. **View** controls grouping (**Project**, **Status** and **Date**) and
+sort order. Turn on several groupings to combine them: the first of Project, Status and Date
+makes the sections and the others order the conversations inside; with none on, the list
+keeps its Inbox order. By **Status**, each status is a section with an icon and a count.
+Collapsing a section that is active, needs you or failed keeps its newest conversation in
 view; **Pinned**, **Snoozed**, **Settled**, **Idle**, **Done** and **Draft** collapse
-completely. The **Activity** summary below the list is hidden while All sessions is open. Bycoda remembers the sort order, grouping, project scope and
+completely. Turn off **Section headers** in **View** to get the same order as one list, where
+each conversation shows its own status. By **Date**, conversations that need you, are running or failed in the last
+three days come first; today's, yesterday's and older ones follow, set apart by space. A green
+dot marks a finished conversation you have not opened yet. The **Activity** summary below the list is hidden while All sessions is open. Bycoda remembers the sort order, grouping, project scope and
 collapsed sections.
 
 Active conversations load without per-project scroll spinners; only the **Settled** shelf
@@ -828,7 +833,7 @@ conversation is deleted. Choose **No project** in the rail to browse these
 conversations or start another one. Drag **No project** to move it independently,
 or use **Alt+Up** and **Alt+Down**. Switching projects keeps your collapsed rail
 sections and groups closed. Older projectless conversations keep the folder
-configured under **Settings → General**. Choosing a project from the rail returns
+configured under **Settings → Files and folders → Folders → Folder for sessions without a project**. Choosing a project from the rail returns
 to its own conversation list. The
 combined list does not make unrelated repositories share Git operations. The time
 filter can narrow the list to Today, Last 7 days, or Last 30 days; Clear restores All time. The list uses
@@ -840,7 +845,7 @@ session's owning Host. Open the **Settled** filter to find those sessions and
 bring them back with **Un-settle**. Use the project view to pin conversations or
 act on several at once.
 
-In **Settings > Archive**, project archive and restore keep the source entry until
+In **Settings > Archive settings**, project archive and restore keep the source entry until
 the destination is saved. Storage errors leave the project reachable for retry;
 failed deletion also retains an archived target. Restore and Delete recheck the
 stored target and group lock immediately before acting. While a conversation is
@@ -870,11 +875,8 @@ waiting conversations never settle automatically, and pinned, foldered or
 reminder conversations stay where you placed them. Settling applies to
 conversations on their owning Host. Archive and tasks are separate actions.
 
-To keep the shelf short, Settings → Session list → **Archive settled after**
-archives conversations that stayed settled for 7, 14, 30 or 90 days. It is off
-by default; pinned, running and waiting conversations stay, and archived ones
-can be restored from Archive. The **Settled** group's menu (right-click its
-header or use its more button) offers **Archive all** and **Delete all** for the
+To keep the shelf short, use the **Settled** group's menu (right-click its
+header or use its more button). It offers **Archive all** and **Delete all** for the
 conversations listed in it. Delete all asks for confirmation and cannot be
 undone; nothing is deleted automatically.
 
@@ -883,7 +885,7 @@ shortening them only when adjacent controls need the room. Conversation search o
 remaining header space. While search is open, selection and filter buttons yield
 their space to the query; they return when search closes, retaining their state.
 
-Settings → Keybindings includes **Stop computer use**, with the default global
+Settings → Shortcuts → App includes **Stop computer use**, with the default global
 shortcut **Ctrl+Alt+Esc** (Control+Option+Esc on macOS). It stops computer control
 on this computer even while another app has focus. You can change or disable
 the binding; a rejected replacement retains the previous native binding.
@@ -1073,7 +1075,7 @@ date chosen for one selection cannot mute a different selection.
 The Notifications permission row keeps the last OS result when you return to Settings.
 It checks again when the app regains focus or you review access.
 
-In **Settings > Keybindings**, click a binding to record keys. Tab and Shift+Tab
+In **Settings > Shortcuts**, click a binding to record keys. Tab and Shift+Tab
 cancel capture and move focus in their usual direction. Escape cancels capture;
 switching away from the window also cancels it. Conflicts keep the previous
 binding. Reset restores the default; Delete or Backspace alone disables a binding.
@@ -1208,9 +1210,10 @@ while it is still blank (no title, text, tags or linked session) is removed with
 
 ## Models and providers
 
-**Settings > Models** has three tabs: **Background work** (Who uses what, All models,
-Groups and Work limits), **Defaults** (chat and subagent defaults) and **Providers** (provider list and
-detail, with CLI versions in each header). Decision models have their own page. The Grok account row
+**Settings > Accounts and defaults** has three tabs: **Providers** (provider list and
+detail, with CLI versions in each header), **Defaults** (chat and subagent defaults) and
+**Automatic models** (Jobs, Models & order, Groups and Limits). Decision models are under
+**Settings > Decision support**. The Grok account row
 reports the local Grok Build CLI sign-in. See [Models](models.md) for selection,
 inheritance and running-session behavior.
 

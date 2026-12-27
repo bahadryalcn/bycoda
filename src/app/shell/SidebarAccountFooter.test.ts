@@ -62,6 +62,7 @@ it("keeps Settings without account or repository promotion in the footer", async
   const onOpenSettings = vi.fn();
   await render({ onOpenSettings });
   expect(byLabel("Account: Guest. Away")).toBeNull();
+  expect(container.querySelector('[data-usage-guide="rail-settings"]')).toBe(byLabel("Settings"));
   await act(async () => byLabel("Settings")!.click());
   expect(onOpenSettings).toHaveBeenCalledOnce();
   expect(byLabel("Send feedback")).toBeNull();

@@ -156,7 +156,7 @@ test("Windows package and warm jobs require isolation, clean checkouts and nonca
     assert(heavy.indexOf("-Purpose package") < heavy.indexOf("uses: dtolnay/rust-toolchain@"));
     assert.match(
       heavy,
-      /uses: Swatinem\/rust-cache@[^\r\n]+\r?\n\s+if: matrix\.platform != 'windows[^']*' \|\| needs\.windows-route\.outputs\.windows_self_hosted != 'true'/,
+      /uses: Swatinem\/rust-cache@[^\r\n]+\r?\n\s+if: \(?matrix\.platform != 'windows[^']*' \|\| needs\.windows-route\.outputs\.windows_self_hosted != 'true'/,
     );
     assert(
       !/clean: false|ACTIONS_RUNNER_HOOK_JOB_STARTED:|windows-runner\.ps1[^\r\n]+-(?:Register|Run)|continue-on-error:/.test(
@@ -213,18 +213,49 @@ test("routing preserves signed-tag, immutable-source and actual native-smoke pub
   assert.match(heavy, /cargo_target=\(--cargo-target-dir "\$CARGO_TARGET_DIR"\)/);
   assert.match(
     heavy,
-    /if: inputs\.channel == 'stable' \|\| inputs\.channel == 'preview'\r?\n[\s\S]*?TAURI_SIGNING_PRIVATE_KEY: \$\{\{ secrets\.TAURI_SIGNING_PRIVATE_KEY \}\}/,
+    /if: \(inputs\.channel == 'stable' \|\| inputs\.channel == 'preview'\) && inputs\.compile != 'only'\r?\n\s+env:\r?\n\s+TAURI_SIGNING_PRIVATE_KEY: \$\{\{ secrets\.TAURI_SIGNING_PRIVATE_KEY \}\}/,
   );
   assert.match(
     heavy,
-    /if: inputs\.channel != 'stable' && inputs\.channel != 'preview'\r?\n(?:[ \t]+(?!run:)[^\r\n]*\r?\n)*?[ \t]+run: pnpm exec tauri build/,
+    /if: inputs\.channel != 'stable' && inputs\.channel != 'preview'\r?\n[ \t]+run: pnpm exec tauri bundle/,
   );
   assert(heavy.indexOf("package-smoke.mjs") < heavy.indexOf("package-manifest.mjs attach-smoke"));
   assert(
     heavy.indexOf("package-manifest.mjs attach-smoke") <
-      heavy.indexOf("uses: actions/upload-artifact@"),
+      heavy.indexOf("name: Retain package and failed smoke evidence for review"),
   );
   assert.match(heavy, /\.json\.evidence\/\*\*/);
+});
+
+test("an app compiled before CI finished stays unsigned until the checked release takes it", () => {
+  const workflow = (name) =>
+    readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), "utf8");
+  const signing =
+    /TAURI_SIGNING|APPLE_(?:CERTIFICATE|ID|PASSWORD|TEAM_ID|API_)|WINDOWS_SIGNING_CERT/;
+  const compile = job(workflow("release-prebuild.yml"), "compile");
+  assert.match(compile, /compile: only/);
+  assert.doesNotMatch(compile, signing);
+  assert.doesNotMatch(workflow("release-prebuild.yml"), /: write/);
+
+  const heavy = job(desktop, "package");
+  const step = (name) => {
+    const block = new RegExp(`- name: ${name}\\r?\\n([\\s\\S]*?)(?=\\n      - |$)`).exec(heavy);
+    assert(block, `Missing step: ${name}`);
+    return block[1];
+  };
+  assert.doesNotMatch(step("Compile the desktop app"), signing);
+  for (const name of [
+    "Configure optional macOS Developer ID signing and notarization",
+    "Configure optional Windows application and installer Authenticode",
+    "Bundle and sign the updater package",
+  ])
+    assert.match(step(name), /if: .*inputs\.compile != 'only'/, name);
+
+  // The release reaches the compiled app only behind its own CI receipt.
+  const release = workflow("release.yml");
+  assert.match(job(release, "prebuilt"), /needs: source-check/);
+  assert.match(job(release, "build"), /needs: \[draft, prebuilt\]/);
+  assert.match(heavy, /COMPILE==='only'\?releaseSourceOf\(file\):validateCandidate\(file\)/);
 });
 
 test("portable Windows Host archives receive source-bound launchers from an admitted Windows build", () => {

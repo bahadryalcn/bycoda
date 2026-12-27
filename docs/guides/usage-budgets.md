@@ -1,7 +1,7 @@
 # Usage budgets
 
 Open **Settings > Usage & limits** for usage reports, provider quotas and local
-budgets. This page sits beside Providers in the Agents group. The usage summary
+budgets. This page sits in the Models group with Accounts and defaults. The usage summary
 in the sidebar and existing provider-usage links open it directly.
 
 **Overview** shows active time, provider shares and model totals. A saved summary can
@@ -16,7 +16,7 @@ computer, so only their agent time in bycoda is known. Chart steps follow the pe
 length until you choose one. Cost estimates use built-in prices until the model
 price list arrives. The information button explains coverage and missing prices.
 
-With other machines saved under **Connections > Computers**, Usage also reads their
+With other machines saved under **Devices & sharing > Devices**, Usage also reads their
 provider logs through each machine's Host and adds them to every figure. The **Machine**
 menu next to the date range shows all machines, this computer or one machine, and
 **Group by > Machine** splits charts per machine. Each machine's accounts are named
@@ -61,12 +61,12 @@ When Claude Code exits at a refused usage window before finishing the turn, the
 conversation shows the same usage-limit notice instead of a crash. Other unexpected
 exits name the exit code and Claude's last error lines.
 
-**Settings > Chat > Advanced conversation settings > At usage limit, continue on**
+**Settings > Chat > Limits > At usage limit, continue on**
 decides what a conversation does when its provider stops it at a usage limit.
 **Off** (the default) keeps the limit notice and waits. **Another account** keeps the
 model and switches to the next signed-in account of the same provider whose quota
 still reads fine. **Model order** switches to the first entry of the Host's model
-order (Settings > Models) that is not skipped and is not on the limited account. The
+order (Settings > Accounts and defaults > Automatic models > Models & order) that is not skipped and is not on the limited account. The
 switch appears in the conversation and Continue is sent on the new target. When
 nothing is available, the notice stays and **Resume at reset** still applies. The
 conversation says why: no quota left, an empty model order, only accounts of the other

@@ -637,6 +637,15 @@ export type DesktopApprovalOperation =
       enabled?: boolean;
     };
 export type DesktopToolAuthorization = () => boolean | Promise<boolean>;
+/** Voice starts one app step while the owner still speaks. This request prefix only restricts:
+ * such a step never opens an approval dialog and is refused where one would be needed. */
+export const VOICE_EARLY_REQUEST_PREFIX = "voice-early-";
+const earlyStartRefused = () =>
+  new VoiceToolError(
+    "APP_NOT_APPROVED",
+    "This step needs the owner's approval, so it did not start early; nothing was dispatched.",
+    true,
+  );
 /** A coding session, a project assistant thread, or a Global assistant thread (no project, no
  * working copy). Desktop control acts on owner-approved apps, never on a project folder. */
 export type DesktopConversationSubject = RuntimeLogSubjectPrincipal | GlobalManagementPrincipal;
@@ -699,7 +708,9 @@ export class ConversationDesktopControlTools {
     principal: DesktopConversationSubject,
     cwd: string | undefined,
     authorized: DesktopToolAuthorization,
-  ): Promise<DesktopControlResponse & { allowedApps?: string[] }> {
+  ): Promise<
+    DesktopControlResponse & { allowedApps?: string[]; allowEarlyStart?: boolean; masked?: false }
+  > {
     if (!isDesktopControlConversationTool(action))
       throw new Error(
         `Unknown desktop conversation tool. Allowed actions: ${Object.keys(DESKTOP_CONTROL_CONVERSATION_TOOLS).join(", ")}.`,
@@ -781,10 +792,16 @@ export class ConversationDesktopControlTools {
             }
           : undefined,
         allowedApps: response.configuration?.allowedApps ?? [],
+        allowEarlyStart: response.configuration?.permissionMode === "full",
       };
     }
+    const early =
+      (input.op === "launch" || input.op === "window") &&
+      input.requestId.startsWith(VOICE_EARLY_REQUEST_PREFIX);
+    if (early && (await this.ports.desktop.permission?.())?.mode !== "full")
+      throw earlyStartRefused();
     if ("app" in input && typeof input.app === "string")
-      await this.approveApp(input.app, principal, cwd, authorized);
+      await this.approveApp(input.app, principal, cwd, authorized, early);
     if (input.op === "screenshot") {
       const scope = input.scope ?? "window";
       if (scope === "window" && (!input.app || !input.windowId))
@@ -841,6 +858,9 @@ export class ConversationDesktopControlTools {
     ) {
       const response = await this.ports.desktop.request(input, captured, authorized);
       await requireAuthority();
+      // Linux has no native OCR to find secrets in an image. Say so instead of implying safety.
+      if (response.screenshot && (this.ports.platform ?? process.platform) === "linux")
+        return { ...response, masked: false };
       return response;
     }
     if (input.op === "wait") {
@@ -1103,6 +1123,7 @@ export class ConversationDesktopControlTools {
       );
     let approved = false;
     if (gate.ask) {
+      if (early) throw earlyStartRefused();
       if (!this.ports.approveOperation)
         throw new Error("Exact owner approval is unavailable for this captured conversation.");
       const response = await this.ports.approveOperation(
@@ -1149,9 +1170,12 @@ export class ConversationDesktopControlTools {
     principal: DesktopConversationSubject,
     cwd: string | undefined,
     authorized: DesktopToolAuthorization,
+    early = false,
   ) {
     const { appAllowed, allowApp } = this.ports.desktop;
     if (!appAllowed || !allowApp || (await appAllowed.call(this.ports.desktop, app))) return;
+    // The mode was lowered after the first check.
+    if (early) throw earlyStartRefused();
     if (!isPlainDesktopAppName(app)) throw new Error("Desktop app names must be plain names.");
     await this.presence();
     const approve = this.ports.approveOperation;

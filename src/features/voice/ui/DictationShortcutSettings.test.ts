@@ -198,7 +198,7 @@ it("warns when Windows scope is on while the dictation shortcut is disabled", as
 
   expect(row("dictation-key")?.textContent).toContain("Disabled");
   expect(row("dictation-global")?.textContent).toContain(
-    "Assign a dictation shortcut in Keybindings to use dictation outside bycoda.",
+    "Assign a dictation shortcut in Settings → Shortcuts to use dictation outside bycoda.",
   );
 });
 

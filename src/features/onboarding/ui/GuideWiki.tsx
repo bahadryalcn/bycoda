@@ -77,7 +77,7 @@ export function GuideWiki({
         {groups
           .filter((group) => group.articles.length > 0)
           .map((group) => (
-            <div key={group.id} className="guide-hub-group" lang="en">
+            <div key={group.id} className="guide-hub-group guide-hub-wiki-group" lang="en">
               <SectionLabel as="h3" className="guide-hub-group-title">
                 {group.title}
               </SectionLabel>
@@ -85,7 +85,7 @@ export function GuideWiki({
                 <Button
                   key={article.id}
                   variant="item"
-                  truncate
+                  lines={2}
                   tooltipWhen="overflow"
                   aria-current={article.id === active?.id ? "page" : undefined}
                   selected={article.id === active?.id}

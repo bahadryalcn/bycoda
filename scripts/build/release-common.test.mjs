@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, symlinkSyn
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { captureBuildIdentity } from "./build-info.mjs";
-import { createCandidate } from "../release/release-candidate.mjs";
+import { createCandidate, releaseBuildId, releaseSourceOf } from "../release/release-candidate.mjs";
 import {
   consumeCommonArtifact,
   stageCommonArtifact,
@@ -44,7 +44,7 @@ async function fixture(t) {
   const identity = await captureBuildIdentity({
     sourceRoot: root,
     frozenRoot: root,
-    buildId: `candidate-${candidate.receiptSha256.slice(0, 24)}`,
+    buildId: releaseBuildId(releaseSourceOf(candidate)),
     version: candidate.version,
     channel: candidate.channel,
     mode: "release-candidate",

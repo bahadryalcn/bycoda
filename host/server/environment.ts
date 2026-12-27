@@ -15,6 +15,7 @@ import {
 } from "../../src/features/connections/model/protocol";
 import { DEVICE_PROOF_CAPABILITY } from "../../src/integrations/device-proof";
 import { PROJECTLESS_SESSIONS_CAPABILITY } from "../../src/shared/model/host-contracts/projectless-sessions";
+import { SESSION_ROWS_CAPABILITY } from "../../src/shared/model/host-contracts/session-rows";
 import { PROJECTS_CLONE_JOBS_CAPABILITY } from "../../src/shared/model/host-contracts/projects";
 import { createEnvironmentService } from "../domains/environment/service";
 import { reachableAddresses } from "../mobile/mobile-lan";
@@ -175,6 +176,7 @@ export function createEnvironmentRuntime(
         "transport.ws.sessions.tail.v1",
         STREAM_REWIND_KEPT_CAPABILITY,
         "transport.ws.projects.delta.v1",
+        SESSION_ROWS_CAPABILITY,
         "sessions.approvalOccurrence.v1",
         "sessions.approvalGrants.v1",
         "sessions.desktopControlReceipts.v1",

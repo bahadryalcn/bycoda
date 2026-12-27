@@ -3,6 +3,7 @@ import { Text, type TextTone } from "../../../shared/ui/Text";
 import type { ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
 import { Spinner } from "../../../shared/ui/Spinner";
+import { StatusDot } from "../../../shared/ui/StatusDot";
 import { Check, CircleAlert, Pause, PenLine } from "../../../shared/ui/icons";
 import type { SessionTurnStatus } from "../model/sessionIssue";
 import { waitStillWorking, type SessionWait } from "../model/sessionWait";
@@ -79,6 +80,7 @@ export function SessionRowStatus({
   needsInputLabel,
   time,
   named = false,
+  doneAsDot = false,
 }: {
   kind: SessionRowStatusKind;
   startedAt?: number;
@@ -89,11 +91,25 @@ export function SessionRowStatus({
   time: ReactNode;
   /** The section header already names this state: show only when, not what. */
   named?: boolean;
+  /** Grouped by date: a finished, unseen row keeps its time and gets a dot instead of a word. */
+  doneAsDot?: boolean;
 }) {
   const t = useT();
   if (kind === "idle" || (named && !LIVE_KINDS.has(kind))) {
     return (
       <Text size="caption" tone="muted" className="shrink-0 tabular-nums">
+        {time}
+      </Text>
+    );
+  }
+  if (kind === "done" && doneAsDot) {
+    return (
+      <Text
+        size="caption"
+        tone="muted"
+        className="inline-flex shrink-0 items-center gap-1.5 tabular-nums"
+      >
+        <StatusDot tone="success" label={t("Done")} />
         {time}
       </Text>
     );

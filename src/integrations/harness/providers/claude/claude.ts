@@ -66,14 +66,13 @@ import type {
 } from "../../../../features/sessions/model/session";
 import { loadClaudeHooks } from "../../../../features/settings/model/claudeHooksSetting";
 import {
-  lastChildSpawnMetrics,
   resolveClaudeBinary,
   spawnChild,
   watchChild,
   writeChild,
   readHarnessTaskOutput,
 } from "../../core/child";
-import { elapsedSince, monotonicNow } from "../../../../shared/lib/time/timestamps";
+import { markAgentStartup } from "../../core/agentStartup";
 import {
   loadClaudeWorkflowArtifacts,
   workflowReference,
@@ -305,6 +304,11 @@ type Live = {
   stoppedCalls: Set<string>;
   /** A task finished after Claude yielded; its follow-up turn is on the way. */
   awaitingResume: ReturnType<typeof setTimeout> | null;
+  /**
+   * A task finished while Claude was still working and Claude has not read its notification yet.
+   * It reads it with its next tool result, or, when it replies without one, in a follow-up turn.
+   */
+  unreadTaskNotice: boolean;
   /** Last background list sent to the UI, to skip repeats. */
   backgroundKey: string;
   /** Finished-subagent notes held until Claude picks the thread back up. */
@@ -338,15 +342,6 @@ type Live = {
   pendingAssistantBoundary: boolean;
   manualCompaction: boolean;
   compactionConfirmed: boolean;
-  /** Recorded once per Claude process launch and flushed as one debug line on first turn send. */
-  pendingStartupLog?: {
-    bridgeLookupMs: number;
-    prepareToolsMs: number;
-    spawnMs: number;
-    initializeMs: number;
-    strictMcpConfig: boolean;
-    initializedAt: number;
-  };
 };
 
 type Resume = {
@@ -415,6 +410,9 @@ export async function sendClaudeTurn(input: SendTurnInput): Promise<void> {
         let live: Live;
         try {
           live = await ensureLive(input);
+          await input.beforePrompt?.();
+          // It can exit during that wait, when no turn is there to report it.
+          if (live.exitError) throw live.exitError;
         } catch (error) {
           cancelledThreads.delete(input.sessionId);
           throw error;
@@ -966,6 +964,7 @@ function newLiveState(input: {
     stoppedTasks: new Set(),
     stoppedCalls: new Set(),
     awaitingResume: null,
+    unreadTaskNotice: false,
     backgroundKey: "",
     taskNotes: [],
     claudeTasks: input.claudeTasks ?? new Map(),
@@ -1002,9 +1001,7 @@ async function ensureLive(input: HarnessSessionInput, initRetried = false): Prom
   assertProviderOperation(input.operationContext);
   const bykitHook = await bykitHookCommand(input);
   assertProviderOperation(input.operationContext);
-  const bridgeLookupStart = monotonicNow();
   const bridge = await conversationToolsBridge(input.sessionId);
-  const bridgeLookupMs = Math.round(elapsedSince(bridgeLookupStart));
   const bycodaHook = bycodaPreToolHookCommand(input, bridge);
   const mcpGeneration = bridge?.externalMcp?.generation;
   assertProviderOperation(input.operationContext);
@@ -1175,7 +1172,6 @@ async function ensureLive(input: HarnessSessionInput, initRetried = false): Prom
 
     liveByThread.set(input.sessionId, live);
 
-    const spawnStart = monotonicNow();
     await spawnChild(
       handle,
       path,
@@ -1193,35 +1189,22 @@ async function ensureLive(input: HarnessSessionInput, initRetried = false): Prom
       undefined,
       bycodaMcpOnly(input.modelSettings),
     );
-    const spawnMs = Math.round(elapsedSince(spawnStart));
     if (live.exitError) throw live.exitError;
     const writer = await captureByteTurnWriter(
       handle,
       input.nativeControlTurn,
       input.operationContext,
     )();
-    const initializeStart = monotonicNow();
     await writeJson(
       live,
       buildControlRequest(nextControlId(live), { subtype: "initialize" }),
       writer,
     );
     await waitForInit(live, INIT_TIMEOUT_MS);
-    const initializeMs = Math.round(elapsedSince(initializeStart));
     if (live.exitError) throw live.exitError;
     if (startingByThread.get(input.sessionId) !== startup)
       throw new Error("Provider startup cancelled");
-    const backendMetrics = lastChildSpawnMetrics?.(input.sessionId);
-    live.pendingStartupLog = {
-      bridgeLookupMs,
-      prepareToolsMs: backendMetrics?.prepareToolsMs ?? 0,
-      spawnMs,
-      initializeMs,
-      strictMcpConfig:
-        backendMetrics?.strictMcpConfig ??
-        (bycodaMcpOnly(input.modelSettings) || !!bridge?.externalMcp),
-      initializedAt: monotonicNow(),
-    };
+    markAgentStartup(input.sessionId, "initialized");
     clearStartupNotice();
     live.onEvent({ type: "session.started" });
     return live;
@@ -1306,6 +1289,7 @@ async function runTurn(live: Live, input: SendTurnInput, writer: ByteTurnWriter)
   live.stoppedTasks.clear();
   live.stoppedCalls.clear();
   clearAwaitingResume(live);
+  live.unreadTaskNotice = false;
   live.backgroundKey = "";
   live.taskNotes = [];
   live.turnResultSeen = false;
@@ -1325,14 +1309,6 @@ async function runTurn(live: Live, input: SendTurnInput, writer: ByteTurnWriter)
     try {
       await writeJson(live, message, writer);
       live.privateDelegateReplayPending = false;
-      if (live.pendingStartupLog) {
-        const timing = live.pendingStartupLog;
-        live.pendingStartupLog = undefined;
-        const firstTurnSendMs = Math.round(elapsedSince(timing.initializedAt));
-        console.debug(
-          `[claude startup] session=${input.sessionId} bridgeLookupMs=${timing.bridgeLookupMs} prepareToolsMs=${timing.prepareToolsMs} spawnMs=${timing.spawnMs} initializeMs=${timing.initializeMs} firstTurnSendMs=${firstTurnSendMs} strictMcpConfig=${timing.strictMcpConfig}`,
-        );
-      }
     } catch (error) {
       live.queryFence.writeFailed(queryGeneration);
       throw error;
@@ -1835,8 +1811,10 @@ function handleUser(live: Live, rec: Record<string, unknown>): void {
   ) {
     watchWorkflow(live, workflow);
   }
-  for (const result of toolResultsFromUserMessage(rec))
-    applyToolResult(live, rec, workflow, result);
+  const results = toolResultsFromUserMessage(rec);
+  // The request that carries these results also carries every queued notification.
+  if (results.length) live.unreadTaskNotice = false;
+  for (const result of results) applyToolResult(live, rec, workflow, result);
 }
 
 function applyToolResult(
@@ -2017,6 +1995,7 @@ function handleResult(live: Live, rec: Record<string, unknown>): void {
     live.onEvent({ type: "usage.limited", ...usageLimit });
   }
   live.turnResultSeen = true;
+  if (live.unreadTaskNotice) holdForFollowUp(live);
   maybeFinishTurn(live);
   showBackgroundRows(live);
   syncBackgroundWait(live);
@@ -2741,23 +2720,30 @@ function completeAgentTask(live: Live, taskId: string, status: string, detail?: 
 }
 
 /**
- * A task is done. If Claude had already yielded, the notification about it
- * starts a follow-up turn, so hold the Bycoda turn open for that too rather
- * than settling in the gap between the two.
+ * A task is done and Claude gets a notification about it. If Claude had already
+ * yielded, that starts a follow-up turn, so hold the Bycoda turn open for it
+ * rather than settling in the gap between the two. While Claude still works,
+ * its result decides whether the notification was read.
  */
 function finishBackgroundTask(live: Live, taskId: string): void {
   if (!live.backgroundTasks.delete(taskId)) return;
-  if (live.turnResultSeen && live.activeTurn && !live.awaitingResume) {
-    live.awaitingResume = scheduleNativeOutputCallback(() => {
-      live.awaitingResume = null;
-      // Grace expired: stop waiting and clear the fence so the next message is admitted.
-      live.queryFence.settle();
-      maybeFinishTurn(live);
-      syncBackgroundWait(live);
-    }, RESUME_GRACE_MS);
-  }
+  if (live.turnResultSeen) holdForFollowUp(live);
+  else live.unreadTaskNotice = true;
   maybeFinishTurn(live);
   syncBackgroundWait(live);
+}
+
+/** Keeps the Bycoda turn open until the follow-up turn starts or the grace runs out. */
+function holdForFollowUp(live: Live): void {
+  live.unreadTaskNotice = false;
+  if (!live.activeTurn || live.awaitingResume) return;
+  live.awaitingResume = scheduleNativeOutputCallback(() => {
+    live.awaitingResume = null;
+    // Grace expired: stop waiting and clear the fence so the next message is admitted.
+    live.queryFence.settle();
+    maybeFinishTurn(live);
+    syncBackgroundWait(live);
+  }, RESUME_GRACE_MS);
 }
 
 /**

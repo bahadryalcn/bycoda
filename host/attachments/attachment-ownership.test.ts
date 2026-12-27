@@ -206,7 +206,12 @@ it("never reclaims unknown files or uploads used by legacy clients", async () =>
   for (const id of ids) expect(existsSync(attachmentPath(store, id))).toBe(true);
 });
 it("waits out start-up, runs hourly collection, then removes its timers on close", async () => {
-  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+  // The faked clock also follows real time: a scan slower than one slice pauses on a timer,
+  // and nothing else would fire it.
+  vi.useFakeTimers({
+    toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"],
+    shouldAdvanceTime: true,
+  });
   const { ownership, clock, upload, store } = setup();
   await upload(ids[0], "partial", false);
   clock.now += ATTACHMENT_GRACE_MS + 10000;
@@ -387,10 +392,17 @@ it("defers reclamation when a new reference writer is queued behind the inventor
       );
     return original(sql);
   });
+  // The writer commits before the scan reaches the next table, however slow the writer thread is.
+  const readScope = store.db.readScope.bind(store.db);
+  const reading = vi.spyOn(store.db, "readScope").mockImplementation(async (work) => {
+    await queued;
+    return readScope(work);
+  });
   try {
     expect(await ownership.collect()).toEqual([]);
   } finally {
     scanning.mockRestore();
+    reading.mockRestore();
     await queued;
   }
   expect(queued).toBeDefined();

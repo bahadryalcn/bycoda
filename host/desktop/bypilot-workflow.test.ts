@@ -162,6 +162,10 @@ it("transfers a unique source line only to a freshly resolved field and verifies
   expect((await runWorkflowStep(step, "transfer2", call, "win32")).verified).toBe(true);
   expect(content).toBe("Draft\nToplam 124,30");
   expect(effects).toBe(1);
+  // The app holds the real text behind a masked value. Appending would overwrite it.
+  content = "[redacted:password]";
+  await expect(runWorkflowStep(step, "private", call, "win32")).rejects.toThrow("private text");
+  expect(effects).toBe(1);
 });
 
 it("persists verified routines by conversation, re-resolves windows, journals retries and counts failures", async () => {

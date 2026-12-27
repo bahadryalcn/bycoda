@@ -51,6 +51,7 @@ export function createSubscriptionsRuntime(
     | "hostNotes"
     | "projectsService"
     | "projectSessionList"
+    | "projectSessionRows"
     | "pullRequestWatches"
     | "pullRequests"
     | "desktop"
@@ -250,12 +251,14 @@ export function createSubscriptionsRuntime(
               target.projectId,
               dependencies.engine.store.projectVersion(target.projectId),
             );
-            const current = await dependencies.projectSessionList(target.projectId);
+            const current = await (target.rows
+              ? dependencies.projectSessionRows(target.projectId, target.rows)
+              : dependencies.projectSessionList(target.projectId));
             if (target.delta !== true) value = { etag: current.etag, sessions: current.list };
             else {
               signal.throwIfAborted();
               const read = projectDeltas.encode(
-                projectStreamKey(principalId, target.projectId),
+                projectStreamKey(principalId, target.projectId, target.rows),
                 current,
                 context.revision,
                 context.forceSnapshot,
@@ -469,6 +472,9 @@ export function createSubscriptionsRuntime(
     for (const target of subscriptionHub.targets())
       if (target.kind === "project") subscriptionHub.invalidate(target);
   };
+  // Settling is not a session save: a stream of the active rows learns of it here.
+  const lifecycleStore = dependencies.accountPlatform?.lifecycleStore;
+  if (lifecycleStore) lifecycleStore.onSettledChange = refreshProjectStreams;
   const previousWatchChange = dependencies.pullRequestWatches.onChange;
   dependencies.pullRequestWatches.onChange = () => {
     previousWatchChange?.();
@@ -486,6 +492,7 @@ export function createSubscriptionsRuntime(
     unsubscribeLiveChanges();
     unsubscribeDelegationMessages();
     unsubscribeBranchChanges();
+    if (lifecycleStore) lifecycleStore.onSettledChange = undefined;
     dependencies.pullRequestWatches.onChange = previousWatchChange;
     dependencies.pullRequests.onRefresh = previousPullRequestRefresh;
     clearInterval(agingTimer);

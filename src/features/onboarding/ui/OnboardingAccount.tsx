@@ -25,7 +25,7 @@ export function OnboardingAccount() {
         {state.phase === "starting" ? <LoadingText>{t("Loading account…")}</LoadingText> : null}
         {state.phase === "signed-in" ? (
           <Alert tone="success">
-            {t("Signed in as {p0}. Your stats now sync across your devices.", {
+            {t("Signed in as {p0}", {
               p0: state.context.user.displayName || state.context.user.email,
             })}
           </Alert>
@@ -44,9 +44,7 @@ export function OnboardingAccount() {
         {signedOut ? (
           <>
             <Text as="p" size="caption" tone="muted" leading="normal" className="onboarding-note">
-              {t(
-                "An account is optional and only syncs your stats across devices. Your sessions, projects and settings stay on this computer either way. You can sign in later in Settings → Account.",
-              )}
+              {t("An account is optional. You can sign in later in Settings → Account.")}
             </Text>
             {failure ? (
               <ErrorNotice

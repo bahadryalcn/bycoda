@@ -183,6 +183,7 @@ export interface ServerBindings {
   models: ReturnType<typeof createProjectsRuntime>["models"];
   commandService: ReturnType<typeof createCommandsRuntime>["commandService"];
   projectSessionList: Awaited<ReturnType<typeof createSessionListRuntime>>["projectSessionList"];
+  projectSessionRows: Awaited<ReturnType<typeof createSessionListRuntime>>["projectSessionRows"];
   social: Awaited<ReturnType<typeof createSocialRuntime>>["social"];
   tunnelsOverride: ExternalTunnels | undefined;
   conversationAccess: RuntimeLogAccess;

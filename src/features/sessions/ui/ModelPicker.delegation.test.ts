@@ -315,7 +315,7 @@ describe("cross-provider delegation rows", () => {
       // Switching to Agents tab shows the exhausted Codex subagent pinned first (above Claude).
       await showAgents();
       const subagentRows = Array.from(
-        document.querySelectorAll('[data-setting-id="crossSubagents"] [role="group"] > span'),
+        document.querySelectorAll('[data-setting-id="crossSubagents"] [data-picked-model]'),
       );
       expect(subagentRows[0]?.getAttribute("data-delegation-limited")).toBe("true");
       expect(subagentRows[1]?.getAttribute("data-delegation-limited")).toBeNull();

@@ -623,7 +623,8 @@ const child = (index: number, title: string, patch: Partial<Session>, tools: Blo
 
 // streaming=1 marks the last block as the streaming reply of a busy session.
 const streaming = q.get("streaming") === "1";
-// scene=switch shows the model switch row: one switch, an account swap, effort, several hops.
+// scene=switch shows two provider switches, then the model switch row: one switch, an account swap,
+// effort, several hops.
 const switchStep = (
   model: string,
   accountId: string | undefined,
@@ -650,7 +651,29 @@ if (q.get("scene") === "switch") {
 }
 const labels = { default: "Personal", a2: "Work", a3: "Team" };
 const switchBlocks: Block[] = [
-  { id: "su", role: "user", text: "Switch models between turns." },
+  { id: "sp1", role: "user", text: "Start with Claude Code.", turnModel },
+  { id: "sp2", role: "assistant", text: "Started." },
+  {
+    id: "sh1",
+    role: "handoff",
+    text: "Handoff",
+    handoff: { from: "claude", to: "codex", status: "ready" },
+  },
+  {
+    id: "sp3",
+    role: "user",
+    text: "Go on with Codex.",
+    // Sent before the model list loaded, so only the raw id was recorded.
+    turnModel: { harness: "codex", id: "codex:gpt-6.1-sol", name: "gpt-6.1-sol" },
+  },
+  { id: "sp4", role: "assistant", text: "Continued." },
+  {
+    id: "sh2",
+    role: "handoff",
+    text: "Handoff",
+    handoff: { from: "codex", to: "claude", status: "ready" },
+  },
+  { id: "su", role: "user", text: "Switch models between turns.", turnModel },
   { id: "sa", role: "assistant", text: "Here is a reply before the first switch." },
   {
     id: "sw1",

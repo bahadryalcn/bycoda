@@ -121,7 +121,7 @@ it("keeps the side panel compact and offers Manage connections on the page", asy
   expect(notice()?.querySelector("img")).toBeNull();
   expect(notice()?.querySelector('[role="img"][aria-label="Help"]')).not.toBeNull();
   expect(labels()).toEqual([]);
-  expect(notice()?.textContent).not.toContain("Add it in Connections");
+  expect(notice()?.textContent).not.toContain("Add it in Settings → Devices & sharing");
 
   await render("page");
   expect(notice()?.querySelector("img")).not.toBeNull();

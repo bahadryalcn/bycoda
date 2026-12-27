@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SessionRowsSchema } from "./session-rows";
 import { HOST_SCHEMA_VERSION, WS_WIRE_VERSION, WS_LIMITS } from "./policy";
 
 export type JsonPrimitive = null | boolean | string | number;
@@ -87,6 +88,8 @@ export const SubscriptionTargetSchema = z.discriminatedUnion("kind", [
     projectId: IdentifierSchema,
     /** Hosts advertising `transport.ws.projects.delta.v1`: changed rows against the last list. */
     delta: z.literal(true).optional(),
+    /** Hosts advertising `sessions.settledRows.v1`: one half of the list, not all of it. */
+    rows: SessionRowsSchema.optional(),
   }),
   /** Model catalog as `models.list` returns it (capability `models.catalog.stream.v1`). */
   z.strictObject({ kind: z.literal("models"), projectId: IdentifierSchema.optional() }),

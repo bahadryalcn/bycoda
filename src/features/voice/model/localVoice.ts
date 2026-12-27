@@ -15,6 +15,7 @@ import {
 import { errorText } from "../../../shared/lib/errors";
 import { removeSpeechFillers, speechTranscript } from "./voiceTranscript";
 import type { TranscriptUtterance } from "./liveTranscript";
+import type { VoiceInstantTurn } from "./voiceInstantTurn";
 import { MICROPHONE_KEPT_NOTICE, openVoiceMicrophone, swapMicrophone } from "./microphoneSwap";
 import { silenceCaptureAudioOutput, stopMicrophone } from "./microphoneAccess";
 import { VOICE_MICROPHONE_STEP_MS, voiceConnectionStep } from "./voiceConnectionStep";
@@ -24,7 +25,7 @@ import { renderSystemSpeech, shouldRenderSystemSpeech } from "./systemSpeechRend
 import { isEchoOfSpeech } from "./localVoiceEcho";
 import { joinTranscripts, splitForRecognition } from "./localVoiceSegments";
 
-export type SpeechBinding = { sessionId?: string; sequence: number };
+export type SpeechBinding = { sessionId?: string; sequence: number; instant?: VoiceInstantTurn };
 type Callbacks = {
   /** Snapshot the target at onset without cancelling the current reply. */
   start: () => SpeechBinding;
@@ -113,7 +114,7 @@ export class LocalVoice {
   private capturePaused = false;
   private pushToTalkActive = false;
   private requests = 0;
-  /** A recognition for display only. It never decides or delays what counts as speech. */
+  /** Preview never decides or delays what counts as accepted speech. */
   private previewing?: Promise<void>;
   private previewed = 0;
   private partialId = crypto.randomUUID();
@@ -408,6 +409,20 @@ export class LocalVoice {
           this.hasPartial = true;
           this.lastPartialText = text;
           this.callbacks.partial?.({ id, source: "microphone", text, final: false });
+          if (binding && !this.overlapped.has(binding))
+            binding.instant?.partial(
+              text,
+              () =>
+                !this.closed &&
+                !this.muted &&
+                !this.capturePaused &&
+                !this.pushToTalkActive &&
+                !this.conversation.manualTurnEnd &&
+                !this.playbackActive &&
+                !this.overlapped.has(binding) &&
+                binding === this.binding &&
+                epoch === this.speechEpoch,
+            );
         },
         // The finished turn is recognized again and reports its own problem.
         () => {},

@@ -41,6 +41,7 @@ export type VoiceAssistantInput = {
   /** Provider/account configuration, not permission to mutate this session. */
   session: Session;
   transcript: string;
+  desktopReceipt?: string;
   context: unknown;
   history?: readonly { role: string; text: string }[];
   signal: AbortSignal;
@@ -224,7 +225,9 @@ export async function converseWithAssistant(
     throw new Error("Voice tool calls must be limited to 1–20 per spoken turn.");
   const selected = await voiceRequest(input.session, input.transcript, "workspace");
   input.signal.throwIfAborted();
-  const observations: unknown[] = [];
+  const observations: unknown[] = input.desktopReceipt
+    ? [{ desktopReceipt: input.desktopReceipt }]
+    : [];
   try {
     return await runTurn(input, observations, limit, selected);
   } catch (error) {

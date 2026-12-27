@@ -89,11 +89,13 @@ function streamResource(target: HostStreamTarget): string {
     tail: _tail,
     delta: _delta,
     rewindKept: _rewindKept,
+    rows: _rows,
     ...resource
   } = target as HostStreamTarget & {
     tail?: true;
     delta?: true;
     rewindKept?: true;
+    rows?: string;
   };
   return JSON.stringify(resource);
 }

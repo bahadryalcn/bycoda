@@ -323,7 +323,9 @@ export function GitGraphWorkspace({
   const tracking = index.data?.upstream ? index.data : null;
   const canPublish = Boolean(index.data?.remote && index.data.branch && !tracking);
   const hostReason = !supported
-    ? t("Update bycoda Host in Machines settings to use this on projects on another machine.")
+    ? t(
+        "Update bycoda Host in Settings → Devices & sharing to use this on projects on another machine.",
+      )
     : busy
       ? t("Wait for the current operation to finish")
       : undefined;

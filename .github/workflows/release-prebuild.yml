@@ -1,0 +1,66 @@
+name: Release prebuild
+
+# While the version on main has no release tag, any commit there may be the one that is
+# released, also a fix after the version commit. Compiling the optimized app is the longest
+# part of that release, so it starts here, next to CI. The result is unsigned
+# and is used only by release.yml for the tag of exactly this commit: that run still requires
+# the green CI, verifies the compiled bytes, signs them and tests the packages. Nothing
+# depends on this workflow: without it the release compiles the app itself.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-prebuild-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.source.outputs.version }}
+      unreleased: ${{ steps.tag.outputs.unreleased }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "26.13.1"
+      - id: source
+        run: node scripts/release/prebuilt-app.mjs source temp/test-results/release-candidate/candidate.json
+      - id: tag
+        name: Continue only for a version that has no release tag yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.source.outputs.version }}
+        run: |
+          tags="$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/v${VERSION}" --jq '.[].ref')"
+          if grep -qxF "refs/tags/v${VERSION}" <<< "$tags"; then unreleased=false; else unreleased=true; fi
+          echo "unreleased=${unreleased}" >> "$GITHUB_OUTPUT"
+      - if: steps.tag.outputs.unreleased == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-candidate-${{ github.sha }}
+          path: temp/test-results/release-candidate/candidate.json
+          if-no-files-found: error
+          retention-days: 14
+
+  compile:
+    needs: source
+    if: needs.source.outputs.unreleased == 'true'
+    uses: ./.github/workflows/desktop-package.yml
+    with:
+      expected-sha: ${{ github.sha }}
+      version: ${{ needs.source.outputs.version }}
+      compile: only
+    secrets:
+      # Compiled into the app. No updater key, certificate or notarization secret is passed.
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      BYCODA_GOOGLE_CLIENT_ID: ${{ secrets.BYCODA_GOOGLE_CLIENT_ID }}
+      BYCODA_GOOGLE_CLIENT_SECRET: ${{ secrets.BYCODA_GOOGLE_CLIENT_SECRET }}
+      BYCODA_SLACK_CLIENT_ID: ${{ secrets.BYCODA_SLACK_CLIENT_ID }}
+      BYCODA_MICROSOFT_CLIENT_ID: ${{ secrets.BYCODA_MICROSOFT_CLIENT_ID }}

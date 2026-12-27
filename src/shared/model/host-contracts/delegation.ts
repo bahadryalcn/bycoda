@@ -54,6 +54,7 @@ const RESERVED_KEYS = new Set<string>([
   CREW_MEMBER_KEY,
   CREW_TOOLS_KEY,
   BACKGROUND_OWNER_KEY,
+  STARTED_BY_KEY,
   IMAGE_MODELS_KEY,
 ]);
 
@@ -392,6 +393,8 @@ export function carryCrossDelegation(
   if (parent) into[DELEGATION_PARENT_KEY] = JSON.stringify(parent);
   const owner = decodeBackgroundOwner(from[BACKGROUND_OWNER_KEY]);
   if (owner) into[BACKGROUND_OWNER_KEY] = JSON.stringify(owner);
+  const starter = from[STARTED_BY_KEY];
+  if (starter && starter.length <= 200) into[STARTED_BY_KEY] = starter;
   if (from[DELEGATION_CHAT_ONLY_KEY] === "on") into[DELEGATION_CHAT_ONLY_KEY] = "on";
   const images = encodeImageModels(decodeImageModels(from[IMAGE_MODELS_KEY]));
   if (images) into[IMAGE_MODELS_KEY] = images;

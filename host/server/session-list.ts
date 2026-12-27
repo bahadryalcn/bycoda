@@ -5,7 +5,20 @@ import { crewSessionRuns } from "../crews/crew-managed-session";
 import { branchCache } from "../git/git-actions";
 import { isProjectlessScope, PROJECTLESS_SCOPE } from "../sessions/projectless-scope";
 import { withSessionWaits } from "../sessions/session-waits";
+import type { SessionRows } from "../../src/shared/model/host-contracts/session-rows";
 import type { ServerBindings } from "./bindings";
+
+const NONE_SETTLED: ReadonlySet<string> = new Set();
+
+/** A settled or archived row that nothing keeps in front of the owner. */
+const restingRow = (row: HostSessionSummary, settled: ReadonlySet<string>) =>
+  (!!row.archived || settled.has(row.id)) &&
+  !row.pinned &&
+  row.status !== "running" &&
+  !row.needsInput &&
+  !row.unsentDraft &&
+  !row.waiting;
+
 export async function createSessionListRuntime(
   dependencies: Pick<
     ServerBindings,
@@ -49,6 +62,9 @@ export async function createSessionListRuntime(
     },
     get projectSessionList() {
       return projectSessionList;
+    },
+    get projectSessionRows() {
+      return projectSessionRows;
     },
     get projectChangeSnapshot() {
       return projectChangeSnapshot;
@@ -516,8 +532,51 @@ export async function createSessionListRuntime(
     object,
     Map<string | undefined, { list: HostSessionSummary[]; etag: string }>
   >();
-  const projectChangeSnapshot = async (projectId: string) => {
-    const { list, etag } = await projectSessionList(projectId);
+  /** The settled ids, or none while the account platform boots or its file cannot be read. */
+  const settledSessionIds = async (): Promise<ReadonlySet<string>> => {
+    try {
+      return (await dependencies.accountPlatform.lifecycleStore.states()).settled;
+    } catch {
+      return NONE_SETTLED;
+    }
+  };
+  /**
+   * One half of `projectSessionList`. Each half's etag covers only its own rows, so a running
+   * session never makes a client read the settled ones again.
+   */
+  const projectSessionRows = async (projectId: string, rows: SessionRows) => {
+    const settled = await settledSessionIds();
+    const result = await allProjectSessions(projectId);
+    let halves = splitLists.get(result);
+    if (halves?.settled !== settled) {
+      const half = (name: SessionRows) => {
+        const list = result.list.filter(
+          (row) => !row.delegationParent && restingRow(row, settled) === (name === "settled"),
+        );
+        const etag = createHash("sha256")
+          .update(sessionListEpoch)
+          .update("\0")
+          .update(JSON.stringify([projectId, name, list.map(rowVersion)]))
+          .digest("base64url");
+        return { list, etag };
+      };
+      halves = { settled, rows: { active: half("active"), settled: half("settled") } };
+      splitLists.set(result, halves);
+    }
+    const { list, etag } = halves!.rows[rows];
+    return { list: list.slice(), etag };
+  };
+  const splitLists = new WeakMap<
+    object,
+    {
+      settled: ReadonlySet<string>;
+      rows: Record<SessionRows, { list: HostSessionSummary[]; etag: string }>;
+    }
+  >();
+  const projectChangeSnapshot = async (projectId: string, rows?: SessionRows) => {
+    const { list, etag } = await (rows
+      ? projectSessionRows(projectId, rows)
+      : projectSessionList(projectId));
     return { etag, sessions: list };
   };
   return {
@@ -533,6 +592,7 @@ export async function createSessionListRuntime(
     PROJECT_LIST_SAFETY_MS,
     taskChangeEtag,
     projectSessionList,
+    projectSessionRows,
     projectChangeSnapshot,
     unsubscribeCrewRuns,
   };

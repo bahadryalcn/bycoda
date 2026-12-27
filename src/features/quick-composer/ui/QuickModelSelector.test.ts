@@ -95,7 +95,8 @@ it("browses one provider at a time and selects a model without closing settings"
   expect(container.querySelector('[role="listbox"]')?.textContent).toContain("Test Grok");
   expect(container.querySelector('[role="listbox"]')?.textContent).not.toContain("Test Claude");
   act(() => container.querySelector<HTMLButtonElement>('[role="option"]')!.click());
-  expect(onChange).toHaveBeenCalledWith(grok);
+  // The catalog adds the settings Bycoda manages for the provider.
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining(grok));
   expect(onClose).not.toHaveBeenCalled();
 });
 

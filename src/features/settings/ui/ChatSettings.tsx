@@ -297,7 +297,7 @@ export function ChatPage() {
               </p>
               <p>
                 {t(
-                  "Another account keeps the model and moves to the next signed-in account of the same provider that still has quota. Model order uses the first eligible model in Settings → Models, skipping the limited account.",
+                  "Another account keeps the model and moves to the next signed-in account of the same provider that still has quota. Model order uses the first eligible model in Settings → Accounts and defaults → Automatic models, skipping the limited account.",
                 )}
               </p>
               <p>

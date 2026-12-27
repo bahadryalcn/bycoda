@@ -665,28 +665,6 @@ export async function notifyReminder(reminder: DueReminder): Promise<boolean> {
   return deliver(isProjectLocked(reminder.cwd) ? maskLockedNotification(payload) : payload);
 }
 
-/** Turns announced while their background commands still ran, by turn. */
-const announcedEarly = new Map<string, string>();
-
-/**
- * The agent is done and only background commands keep the turn open. Announced
- * once per turn; the eventual turn end then stays quiet.
- */
-export async function announceBackgroundFinish(
-  session: Session,
-  sessionVisible: boolean,
-): Promise<void> {
-  const key = turnKey(session);
-  if (announcedEarly.get(session.id) === key) return;
-  announcedEarly.set(session.id, key);
-  await announceFinished(session, sessionVisible);
-}
-
-/**
- * Called when a turn ends. One policy decision covers both the OS banner and
- * its in-app sound fallback. A failure or usage limit gets its own banner; a
- * stop the user asked for gets none.
- */
 const announcedIssues = new Map<
   string,
   { turn: string; issue: string; errors: Set<string>; summaryOnly: boolean }
@@ -731,14 +709,12 @@ export async function announceSessionFinished(
 ): Promise<void> {
   if (session.inboxAsk) return;
   const outcome = turnOutcome(session);
-  const early = announcedEarly.get(session.id) === turnKey(session);
-  announcedEarly.delete(session.id);
   if (outcome === "interrupted") return;
   if (outcome === "failed" || outcome === "usage-limited") {
     await announceSessionIssue(session, outcome, sessionVisible);
     return;
   }
-  if (!early) await announceFinished(session, sessionVisible);
+  await announceFinished(session, sessionVisible);
 }
 
 async function announceFinished(session: Session, sessionVisible: boolean): Promise<void> {

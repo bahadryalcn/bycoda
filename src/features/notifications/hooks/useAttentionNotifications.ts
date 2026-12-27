@@ -8,7 +8,6 @@ import {
   unseenFinishedSnapshot,
 } from "../../sessions/public/unseenFinished";
 import {
-  enteredBackgroundFinish,
   flashFor,
   sessionPhase,
   taskbarAttention,
@@ -18,7 +17,6 @@ import {
 import { attentionRulesFor, subscribeAttentionRules } from "../model/attentionRules";
 import { socialWaitingCount, subscribeSocialWaiting } from "../model/socialWaiting";
 import {
-  announceBackgroundFinish,
   announceSessionFinished,
   announceSessionIssue,
   isWindowFocused,
@@ -28,7 +26,6 @@ import {
 /**
  * Turn-end announcements for Host-owned sessions and the taskbar:
  * - a turn that ended normally (the finish banner, sound and notification-center row),
- * - an agent that finished while background commands keep the turn open, and
  * - the taskbar badge/flash for sessions that want the user.
  */
 export function useAttentionNotifications(
@@ -64,13 +61,6 @@ export function useAttentionNotifications(
       );
       const phase = sessionPhase(session, delegatedRunning);
       next.set(session.id, phase);
-      if (
-        !issue &&
-        previous.has(session.id) &&
-        enteredBackgroundFinish(previous.get(session.id), phase)
-      ) {
-        void announceBackgroundFinish(session, session.id === activeSessionId);
-      }
       // A turn that was open in the previous render and is now idle ended normally here; issues
       // (failed, usage limit, retry, stop) are announced above.
       const before = previous.get(session.id);

@@ -78,7 +78,10 @@ test("View panel stays compact in both views, themes and widths", async ({ page 
         await page.goto(`/tests/browser/sessions/session-row-layout.html?${view.query}&${theme}`);
         await page.getByRole("button", { name: "View", exact: true }).click();
         const panel = page.getByRole("dialog", { name: "View", exact: true });
-        await expect(panel.getByRole("radiogroup", { name: "Group by" })).toBeVisible();
+        // Folders are one choice; the All sessions groupings combine.
+        await expect(
+          panel.getByRole(view.name === "project" ? "radiogroup" : "group", { name: "Group by" }),
+        ).toBeVisible();
         const shoot = async (state: string) => {
           const metrics = await panel.evaluate((el) => {
             const groupRows = [...el.querySelectorAll('[role="group"]')].map((group) => {
@@ -1911,10 +1914,9 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     const rows = list.locator("[data-session-card]");
     const view = page.getByRole("button", { name: "View", exact: true });
     const menu = page.getByRole("dialog", { name: "View", exact: true });
-    const grouping = menu.getByRole("radiogroup", { name: "Group by", exact: true });
-    const project = grouping.getByRole("radio", { name: "Project", exact: true });
-    const state = grouping.getByRole("radio", { name: "Status", exact: true });
-    const none = grouping.getByRole("radio", { name: "None", exact: true });
+    const grouping = menu.getByRole("group", { name: "Group by", exact: true });
+    const project = grouping.getByRole("button", { name: "Project", exact: true });
+    const state = grouping.getByRole("button", { name: "Status", exact: true });
     const sort = menu.getByRole("radiogroup", { name: "Sort", exact: true });
     const screenshot = (mode: string) =>
       page.screenshot({
@@ -1938,19 +1940,23 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
         exact: true,
       }),
     ).toBeChecked();
-    await expect(none).toBeChecked();
+    for (const option of [project, state])
+      await expect(option).toHaveAttribute("aria-pressed", "false");
     const hasScroll = await menu.evaluate((el) => el.scrollHeight > el.clientHeight + 1);
     expect(hasScroll).toBe(false);
     await screenshot("filters");
     // Inbox (no grouping) is the default; switching to Project folds each project under its header.
     await project.click();
-    await expect(project).toBeChecked();
+    await expect(project).toHaveAttribute("aria-pressed", "true");
     await expect(list.locator("[data-global-project-group]")).toHaveText([/demo-repo/, /bycoda/]);
     await screenshot("project-menu");
 
+    // Status joins Project; turning Project off leaves the status sections.
     await state.click();
-    await expect(project).not.toBeChecked();
-    await expect(state).toBeChecked();
+    await expect(project).toHaveAttribute("aria-pressed", "true");
+    await expect(list.locator("[data-global-project-group]")).toHaveCount(2);
+    await project.click();
+    await expect(state).toHaveAttribute("aria-pressed", "true");
     const stateOrder = [/^Interrupted/, /^Working/, /^Idle/];
     await expect(list.getByRole("heading")).toHaveText(stateOrder);
     // Interrupted and Working each have one row. Only Idle has multiple dates.
@@ -1963,7 +1969,7 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     await menu.getByRole("button", { name: "Working", exact: true }).click();
     await expect(menu.getByText("1 active", { exact: true })).toBeVisible();
     await menu.getByRole("button", { name: "Clear filters", exact: true }).click();
-    await none.click();
+    await state.click();
     await expect(list.getByRole("heading")).toHaveCount(0);
     await expect(rows.first()).toHaveAttribute("data-session-card", "row-old");
     await expect(rows.last()).toHaveAttribute("data-session-card", "row-working");
@@ -2203,7 +2209,7 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
 }
 
 for (const { theme, width } of themeByWidth([1280, 800])) {
-  test(`All sessions by status draws section cards that keep active work in view in ${theme} at ${width}px`, async ({
+  test(`All sessions by status and date keeps active work in view in ${theme} at ${width}px`, async ({
     page,
   }) => {
     const directory = path.resolve("temp/verification/all-sessions-sections");
@@ -2237,10 +2243,51 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
     await expect(panel.locator('[data-session-card="status-done"]')).toHaveCount(0);
     await capture("collapsed");
 
-    const more = panel.locator('[data-global-peek-tail="state:working"]').getByRole("button");
-    await more.press("Enter");
+    await header("state:working").press("Enter");
     await expect(panel.locator('[data-session-card="status-wait-commands"]')).toBeVisible();
     await expect(header("state:working")).toBeFocused();
+    for (const density of ["standard", "compact"]) {
+      await page.goto(`${fixture.replace("detailed", density)}&global&group=state`);
+      await expect(header("state:working")).toBeVisible();
+      await capture(`open-${density}`);
+    }
+
+    // Without section headers every row names its own state, in the same order.
+    await page.goto(`${fixture}&global&group=state`);
+    await page.locator("[data-session-view-trigger]").first().click();
+    await page.locator('[data-view-option="stateHeaders"]').click();
+    await capture("view-menu");
+    await page.keyboard.press("Escape");
+    await expect(header("state:working")).toHaveCount(0);
+    await expect(
+      panel.locator('[data-session-card="status-working"] .session-working-label'),
+    ).toBeVisible();
+    await expect(panel.locator('[data-session-card="status-approval"]')).toContainText(
+      "Need approval",
+    );
+    await page.mouse.move(5, 5);
+    await capture("no-headers");
+    await page.screenshot({ path: path.join(directory, `${theme}-${width}-no-headers-page.png`) });
+
+    await page.goto(`${fixture}&global&group=date`);
+    await expect(
+      panel.locator('[data-session-card="status-done"]').getByRole("img", { name: "Done" }),
+    ).toBeVisible();
+    await capture("date");
+    // Groupings combine: Date stays on while Project makes the sections.
+    await page.locator("[data-session-view-trigger]").first().click();
+    const option = (id: string) => page.locator(`[data-view-option="${id}"]`);
+    await option("project").click();
+    await expect(option("project")).toHaveAttribute("aria-pressed", "true");
+    await expect(option("date")).toHaveAttribute("aria-pressed", "true");
+    await page.screenshot({ path: path.join(directory, `${theme}-${width}-groupings-menu.png`) });
+    await page.keyboard.press("Escape");
+    await expect(panel.locator("[data-global-project-group]").first()).toBeVisible();
+    await page.mouse.move(5, 5);
+    await capture("project-date");
+    await page.goto(`${fixture}&global&group=project,state`);
+    await expect(panel.locator("[data-global-project-group]").first()).toBeVisible();
+    await capture("project-state");
 
     await page.goto(fixture);
     await expect(page.locator("[data-live-agents-band]")).toBeVisible();

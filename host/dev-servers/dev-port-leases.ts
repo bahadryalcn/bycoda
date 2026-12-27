@@ -73,7 +73,8 @@ export class DevPortLeases implements PortLeases {
     }
   }
 
-  private used(port: number) {
+  /** Whether a workspace holds this port, including before its server listens on it. */
+  used(port: number) {
     return [...this.held.values()].some(({ lease }) => Object.values(lease.ports).includes(port));
   }
 

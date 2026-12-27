@@ -113,9 +113,7 @@ export function firstRunTourSteps(): TourStepDef[] {
       id: "settings",
       mascot: "cheer",
       title: t("Settings and the Guide"),
-      body: t(
-        "Settings holds every option. The Guide in the View menu repeats this tour and explains each feature.",
-      ),
+      body: t("Reopen the Guide or replay the tour in Settings → Help and About."),
       targets: ["rail-settings"],
       tryIt: { label: t("Open the Guide"), action: "usage-guide" },
     },

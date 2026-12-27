@@ -316,10 +316,10 @@ export function TranslationResultDialog({
               {error === "authentication"
                 ? reprompt
                   ? t(
-                      "Sign in to the selected provider in Settings → Providers, then retry reprompt.",
+                      "Sign in to the selected provider in Settings → Accounts and defaults → Providers, then retry reprompt.",
                     )
                   : t(
-                      "Sign in to the selected provider in Settings → Providers, then retry translation.",
+                      "Sign in to the selected provider in Settings → Accounts and defaults → Providers, then retry translation.",
                     )
                 : error === "timeout"
                   ? reprompt

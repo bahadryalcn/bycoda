@@ -190,4 +190,20 @@ Owner decision, 2026-12-26, from reviewed previews:
 
 > Collapsed Working and the others, except pinned, settled and idle, should keep one visible, so warnings, active work and errors stay in sight. (translated)
 
-By Status, every section is a card with an icon, a count and a trailing chevron. Collapsed sections keep their newest session as one line with "N more"; Pinned, Snoozed, Settled, Idle, Done and Draft collapse completely. Rows do not repeat the state their header names, nor a second time, the computer mark or earlier providers; the session details keep them. The sidebar's Activity summary is hidden while All sessions is open.
+By Status, every section has a header with an icon, a count and a trailing chevron. Collapsed sections keep their newest session as one line; Pinned, Snoozed, Settled, Idle, Done and Draft collapse completely. Rows do not repeat the state their header names, nor a second time, the computer mark or earlier providers; the session details keep them. The sidebar's Activity summary is hidden while All sessions is open.
+
+Owner decision, 2026-12-27, from reviewed previews, replacing the section cards:
+
+> I am talking about the space between the sections and their cards, for every status. (translated)
+
+Status sections form one continuous list: no card frame, header fill or gap, only a hairline between sections, in every density. The header count replaces the "N more" line.
+
+View > Section headers (`hideStateHeaders`, By Status only) turns the headers off at the owner's request: one list in the same status order that cannot collapse, where each row names its own state and pinned rows lead with their pin. Snoozed and Settled keep their shelves.
+
+Grouping by Date was approved with it. Rows that need the owner, run or wait, and problems from the last three days, lead without a header; the rest follow by local calendar day (today, yesterday, older). An unseen finished row shows a green dot beside its time instead of the word Done, unless Status is on too.
+
+Later the same day the owner asked to drop the day names and combine groupings:
+
+> No need to say today either; make it a separate grouping option, so several groupings can be picked at once. (translated)
+
+`groupBy` is a list in the fixed order Project, Status, Date; empty is the Inbox. The first one makes the sections and the others only order rows inside them, with a small space between blocks and no second header. Days never have a header, so they cannot collapse.

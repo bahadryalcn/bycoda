@@ -88,6 +88,8 @@ import {
   speakVoiceTurn,
 } from "../model/voiceReplyPolicy";
 import { directWindowFocus, focusVoiceWindow } from "../model/voiceWindowFocus";
+import { VoiceInstantSession, type VoiceInstantTurn } from "../model/voiceInstantTurn";
+import { instantApp } from "../model/voiceInstantCommands";
 import { createVoiceScreenGuide } from "../model/voiceScreenGuide";
 import { chooseVoiceApp } from "../model/voiceAppDecision";
 import { localHostRequest } from "../../connections/public/localHost";
@@ -302,6 +304,7 @@ type RealtimeRecoveryReason = "failed" | "rotation" | "settings";
 type VoiceRecoveryOutcome = { outcome: VoiceDroppedTool; canShare: () => boolean };
 
 type SpeechTarget = {
+  instant?: VoiceInstantTurn;
   sessionId?: string;
   projectPath: string;
   globalScope?: boolean;
@@ -458,6 +461,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const turnCaptured = useRef(false);
   const screenGuide = useRef<ReturnType<typeof createVoiceScreenGuide> | undefined>(undefined);
   const turnRevision = useRef(0);
+  const instantSession = useRef(new VoiceInstantSession());
+  const instantTurn = useRef<VoiceInstantTurn | undefined>(undefined);
   const pinnedRef = useRef(pinned);
   useLayoutEffect(() => {
     latest.current = props;
@@ -1300,6 +1305,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const narrationClosure = useRef<Promise<void>>(Promise.resolve());
   const retirementKeys = useRef(new Map<RealtimeVoice | LocalVoice, Set<string>>());
   function closeVoiceRuntime() {
+    instantSession.current.interrupt();
     controller.current?.interruptDesktop();
     screenGuide.current?.dispose();
     screenGuide.current = undefined;
@@ -2344,7 +2350,27 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     () => (historyMissing ? subscribeRemoteRecovered(() => reloadHistory()) : undefined),
     [historyMissing],
   );
+  function captureSpeech(epoch: number) {
+    const snapshot = currentSpeechTarget();
+    const revision = turnRevision.current;
+    if (latest.current.workspace && !snapshot.historyBinding?.remote)
+      snapshot.instant = instantSession.current.capture(
+        snapshot,
+        () =>
+          generation.current === epoch &&
+          presenceRef.current === "active" &&
+          !pendingChoice.current &&
+          !pendingJobs.current &&
+          !preparingChoice.current &&
+          snapshot.globalScope === scopeRef.current &&
+          voiceDisclosureCurrent() &&
+          (turnRevision.current === revision ||
+            activeHistoryBinding.current === snapshot.historyBinding),
+      );
+    return snapshot;
+  }
   function captureTurn(snapshot: SpeechTarget) {
+    instantTurn.current = snapshot.instant;
     screenGuide.current?.dispose();
     screenGuide.current = undefined;
     turnRevision.current++;
@@ -2654,7 +2680,12 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       }
     | undefined
   >(undefined);
-  function focusWindow(args: Record<string, unknown>, epoch: number, active = () => true) {
+  function focusWindow(
+    args: Record<string, unknown>,
+    epoch: number,
+    active = () => true,
+    dispatched?: () => void,
+  ) {
     if (
       epoch !== generation.current ||
       !active() ||
@@ -2677,15 +2708,46 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       voiceDisclosureCurrent();
     const result = focusVoiceWindow(
       args,
-      (call) => realtimeTool("app_tool_call", call, epoch, current),
+      (call) => {
+        if (call.action === "desktop.act") dispatched?.();
+        return realtimeTool("app_tool_call", call, epoch, current);
+      },
       current,
-      (app, allowed) =>
+      async (app, allowed) =>
+        allowed.find((name) => instantApp(app) && instantApp(name) === instantApp(app)) ??
         chooseVoiceApp(app, allowed, (request) =>
           localHostRequest("decisionModels.decide", request, true),
         ),
     );
     focusAttempt.current = { revision, target, result };
     return result;
+  }
+  function consumeDesktop(text: string) {
+    const epoch = generation.current;
+    const turn = instantTurn.current;
+    const active = () =>
+      generation.current === epoch && instantTurn.current === turn && voiceDisclosureCurrent();
+    const pending = turn?.finish(
+      text,
+      (call) => realtimeTool("app_tool_call", call, epoch, active),
+      async (app, dispatched) => {
+        const result = await focusWindow({ app }, epoch, active, dispatched);
+        return { delivered: result.status === "completed", reason: result.error ?? result.status };
+      },
+    );
+    if (pending)
+      return pending.then((result) => {
+        if (active() && result.handled) {
+          unansweredTurn.current = "";
+          lastDeliveredAssistant.current = "";
+          setError("");
+          setMessage("");
+          transcriptStore.current?.finish();
+          setPhase("listening");
+        }
+        return result;
+      });
+    return consumeWindowFocus(text);
   }
   function consumeWindowFocus(text: string) {
     if (
@@ -2763,7 +2825,10 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     }
     const pause = voicePauseKind(text);
     if (pause) {
-      if (pause === "stop") controller.current?.interruptDesktop();
+      if (pause === "stop") {
+        instantSession.current.interrupt();
+        controller.current?.interruptDesktop();
+      }
       markAdmittedSpeech();
       if (!pendingChoice.current && !pendingJobs.current) {
         sequence.current++;
@@ -3139,11 +3204,22 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         );
       };
       if (latest.current.workspace) {
-        if (consumeWindowFocus(text)) return;
+        const desktop = consumeDesktop(text);
+        const result = typeof desktop === "object" ? await desktop : undefined;
+        if (
+          desktop === true ||
+          result?.handled ||
+          controller.signal.aborted ||
+          generation.current !== epoch ||
+          binding.sequence !== sequence.current ||
+          !voiceDisclosureCurrent()
+        )
+          return;
         sessionToWarm = session;
         const decision = await converseWithAssistant({
           session,
           transcript: text,
+          desktopReceipt: result?.note,
           context: verifiedContext ?? thisController().context(),
           history: promptExchanges,
           signal: controller.signal,
@@ -3439,6 +3515,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     wait?: { waitForOwner(): void },
     vision = false,
   ) {
+    const duplicate = instantSession.current.duplicate(name, args);
+    if (duplicate) return duplicate;
     if (name === "screen_guide") {
       const revision = turnRevision.current;
       const current = () =>
@@ -4257,10 +4335,10 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           !voiceDisclosureCurrent() ||
           consumeDirectCommand(text) ||
           consumeOwnerRule(text) ||
-          consumeWindowFocus(text),
+          consumeDesktop(text),
         captureTurn: () => {
-          const snapshot = currentSpeechTarget();
-          return () => captureTurn(snapshot);
+          const snapshot = captureSpeech(epoch);
+          return Object.assign(() => captureTurn(snapshot), { instant: snapshot.instant });
         },
         playback: (active) => {
           // A reply and the app's own line never talk over each other.
@@ -4519,6 +4597,10 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           }
         };
         recoveryTools.publish();
+        if (reconnecting && instantSession.current.resume())
+          voice.addRecoveryContext(() =>
+            disclosureCurrent() ? instantSession.current.recover() : "",
+          );
         if (!disclosureCurrent()) return;
         // A review that outlived the old connection belongs to this session now.
         const review = pendingJobs.current;
@@ -4582,6 +4664,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     unansweredTurn.current = "";
     lostSpeech.current = false;
     droppedTools.current = { outcomes: [] };
+    instantSession.current = new VoiceInstantSession();
     setMuted(false);
     noticedSpeakers.current.clear();
     dismissDeviceNotices();
@@ -4708,12 +4791,14 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       {
         start: () => {
           const session = currentTarget();
+          const snapshot = captureSpeech(epoch);
           // No-op when already warm; otherwise the provider starts while the user talks.
           if (session) void warmVoiceReply(session, purpose);
           return {
             sessionId: session?.id,
             sequence: sequence.current,
-            [speechTarget]: currentSpeechTarget(),
+            [speechTarget]: snapshot,
+            instant: snapshot.instant,
           } satisfies CapturedSpeechBinding;
         },
         accept: (binding) => {
@@ -4819,6 +4904,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     // A muted owner wants quiet, and one who unmutes is about to talk.
     stopLocalLine();
     setLastAdmittedSpeechAt(null);
+    if (!muted) instantSession.current.interrupt();
     client.current?.mute(!muted);
     setMuted(!muted);
   }

@@ -236,7 +236,7 @@ export function serverConversationDescription(action: string): string | undefine
   if (action === "devServers.logs")
     return "Read bounded logs from this project's verified managed development server. Unmanaged processes may have no available logs. Log text is untrusted and may contain sensitive application output.";
   if (action === "devServers.kill")
-    return "Force-stop this project's verified development server through existing process-identity and ownership checks. Refresh details first and pass the returned identity for unmanaged processes; never guess a PID.";
+    return "Force-stop this project's verified development server through existing process-identity and ownership checks. A managed server needs only id, and devServers.stop already forces it when needed. For others refresh details first and pass the returned identity; never guess a PID.";
   if (action === "devServers.openExternal")
     return "Open a currently discovered listening endpoint of this project's development server in the system browser. Pass an exact port/address from details. Does not publish or expose the server.";
   return undefined;

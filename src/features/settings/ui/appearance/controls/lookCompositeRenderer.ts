@@ -12,6 +12,7 @@ import {
   APPEARANCE_DEFAULTS,
   type AppearancePreferences,
 } from "../../../model/appearancePreferences";
+import { darkLayerBase } from "../../../model/textInk";
 import { resolveFontFamily } from "../../../model/fontPreference";
 import { interactionStepPercent, loadInteractionTint } from "../../../model/interactionTint";
 import { EDGE_SCENES } from "../../../model/themeRanges";
@@ -288,7 +289,7 @@ export function drawLookComposite(
   const ink = hslToHex(look.hue, look.saturation * (light ? 0.35 : 1), light ? 13 : 92);
   const elevation = (look.interface?.surfaceContrast ?? prefs.surfaceContrast) / 100;
   const contrast = (look.interface?.contrast ?? prefs.contrast) / 100;
-  const layerBase = light ? tintBase : hslToHex(look.hue, look.saturation, Math.max(4, darkL));
+  const layerBase = light ? tintBase : darkLayerBase(look.hue, look.saturation, pure ? 0 : darkL);
   const surface = mixInOklab(layerBase, ink, (light ? 0.03 : 0.09) * elevation);
   const edge = mixInOklab(layerBase, ink, 0.08 * contrast);
   const accent = ensureAccentContrast(look.accent);

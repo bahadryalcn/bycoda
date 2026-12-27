@@ -73,6 +73,8 @@ export async function probeBykitVersion(
   try {
     const { stdout, stderr } = await execFileAsync(binaryPath, ["--version"], {
       timeout,
+      // The agent's start waits for it.
+      lane: "turn",
       maxBuffer: 64 * 1024,
       windowsHide: true,
       encoding: "utf8",

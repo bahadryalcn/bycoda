@@ -40,7 +40,26 @@ with the same packaged smoke as stable, and an automatic publication. A red CI
 publishes nothing. Preview runs are grouped per source commit, so a late run for an
 older commit cannot cancel the tip's run; it stops before packaging because its commit
 is no longer the tip. Publications run one at a time, and the monotonic feed
-below keeps an older commit from replacing a newer preview.
+below keeps an older commit from replacing a newer preview. Previews are compiled
+without link-time optimization, which saves 3 to 7 minutes per platform; stable and
+nightly packages keep it. `release-cache.yml` warms the dependencies of both settings and
+skips a push that changes only the product version.
+
+### The app of a stable release is compiled next to CI
+
+A push to `main` whose `package.json` version has no release tag starts
+`release-prebuild.yml`. It compiles the shared web and Host output and the optimized
+desktop app of that commit while CI still runs. The workflow receives the values that are
+compiled into the app, and no updater key, certificate or notarization secret.
+
+The tag starts `release.yml`, which first requires the green CI of that commit. Its
+`prebuilt` job then looks for a prebuild of exactly that commit from a push to `main`,
+waits up to 30 minutes while it still compiles, and copies its artifacts into the run.
+`desktop-package.yml` with `compile: done` checks their digest, platform and embedded
+build identity against the CI-checked candidate before it bundles, signs, notarizes and
+tests them. A missing, failed or expired prebuild costs only time: the release compiles.
+Release branches have no prebuild. The build ID comes from repository, commit, version and
+channel, so a build that starts before CI ends has the same identity as one that starts after.
 
 The user selects the channel in Settings > General > Updates ("Preview updates").
 Every signed package is built with the stable `releases/latest/download/latest.json`
@@ -87,8 +106,8 @@ workflow run for a new immutable candidate.
 ## Packages and owner publication
 
 The reusable `desktop-package.yml` builds Windows x64 and macOS arm64. Updater
-signing keys are present only in the signed build step of a stable tag or a
-preview run after green `main` CI; both use the same updater key. Nightly jobs do not receive
+signing keys are present only in the bundle step of a stable tag or a
+preview run after green `main` CI, never while the app compiles; both use the same updater key. Nightly jobs do not receive
 those secrets. Stable and preview macOS jobs also read the optional Apple Developer
 ID and notarization secrets, because an ad-hoc identity resets macOS privacy grants
 on every update. Windows Authenticode and the six standalone Host archives stay

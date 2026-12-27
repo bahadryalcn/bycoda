@@ -218,7 +218,7 @@ test("Git generation exposes advisor controls in a narrow panel and keeps the dr
   const advisorGroup = panel
     .locator("[data-model-settings]")
     .getByRole("group", { name: "Advisor", exact: true });
-  const advisorField = advisorGroup.getByRole("button");
+  const advisorField = advisorGroup.locator("[data-model-setting-field]");
   // Advisor and Subagents open a picker in the settings column; options are named by model
   // alone because the provider heading carries the "Claude Code · " prefix.
   const delegate = async (name: "Advisor" | "Subagents", option: RegExp) => {

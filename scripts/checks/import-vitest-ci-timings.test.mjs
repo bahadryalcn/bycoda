@@ -24,7 +24,7 @@ function download(t, change = () => {}) {
       }),
     };
   };
-  for (const shard of [1, 2, 3, 4])
+  for (const shard of [1, 2, 3, 4, 5, 6])
     add(`web-test-results-${shard}`, "src", { [`w${shard}`]: shard * 100 });
   add("host-tests-ubuntu-latest-1-of-2", "host", { a: 900, b: 100 });
   add("host-tests-ubuntu-latest-2-of-2", "host", { c: 300 });
@@ -40,12 +40,15 @@ function download(t, change = () => {}) {
 
 test("weights follow the recorded shard counts and include each file's load cost", (t) => {
   const weights = buildTimings({ directories: [download(t)], ...options });
+  // Shard 1 took 2000 ms on 4 cores for 2 files with 1000 ms of tests, so 3500 ms each;
+  // shard 2 took 800 ms for 1 file with 300 ms, so 2900 ms.
   assert.deepEqual(weights.linux, {
     fallbackMs: 200,
-    perFileMs: 500,
+    perFileMs: 3200,
     files: { "host/a.test.ts": 900 },
   });
-  assert.equal(weights.darwin.perFileMs, 500);
+  // macOS runners have 3 cores.
+  assert.equal(weights.darwin.perFileMs, 2500);
   assert.equal(weights.web.perFileMs, undefined);
 });
 

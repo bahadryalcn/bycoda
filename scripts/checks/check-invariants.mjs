@@ -116,7 +116,6 @@ function withSourceLines(root, findings) {
   });
 }
 
-/** Tool-level diagnostics cannot be assigned to a baseline bucket. */
 export function parseOxlintOutput(stdout, status) {
   let output;
   try {
@@ -128,7 +127,12 @@ export function parseOxlintOutput(stdout, status) {
     throw new Error("oxlint returned malformed output: missing diagnostics array");
   if (status !== 0 && output.diagnostics.length === 0)
     throw new Error(`oxlint failed (${status}) without diagnostics`);
-  const findings = output.diagnostics.map((diagnostic) => {
+  return errorFindings(output.diagnostics);
+}
+
+/** Tool-level diagnostics cannot be assigned to a baseline bucket. */
+function errorFindings(diagnostics) {
+  const findings = diagnostics.map((diagnostic) => {
     if (
       !diagnostic ||
       typeof diagnostic.filename !== "string" ||
@@ -157,8 +161,15 @@ export function parseOxlintOutput(stdout, status) {
     .map(({ severity: _severity, ...finding }) => finding);
 }
 
-export function scanAll(root, files) {
-  return [...scanAstGrep(root, files), ...scanOxlint(root, files)].sort(
+/** `diagnostics` are the oxlint results of a caller that has already linted the tree. */
+export function scanAll(root, files, diagnostics) {
+  const oxlint = diagnostics
+    ? withSourceLines(
+        root,
+        errorFindings(diagnostics).filter(({ file }) => oxlintRoots.includes(file.split("/")[0])),
+      )
+    : scanOxlint(root, files);
+  return [...scanAstGrep(root, files), ...oxlint].sort(
     (a, b) => a.rule.localeCompare(b.rule) || a.file.localeCompare(b.file) || a.line - b.line,
   );
 }
@@ -172,12 +183,15 @@ export function readBaseline(root) {
   return baseline.counts;
 }
 
-/** Programmatic entry: compares the current tree (or `files`) against the baseline. */
-export function checkInvariants({ root = defaultRoot, files } = {}) {
+/**
+ * Programmatic entry: compares the current tree (or `files`) against the baseline. With
+ * `diagnostics` oxlint does not run again.
+ */
+export function checkInvariants({ root = defaultRoot, files, diagnostics } = {}) {
   const baseline = readBaseline(root);
   if (!baseline) return { success: true, skipped: `${baselineFile} is missing`, regressions: [] };
   const scope = files ? files.map(normalize) : undefined;
-  const findings = scanAll(root, scope);
+  const findings = scanAll(root, scope, diagnostics);
   const current = countFindings(findings);
   const result = compareCounts(current, baseline, scope ? new Set(scope) : undefined);
   const regressions = result.regressions.map((bucket) => ({

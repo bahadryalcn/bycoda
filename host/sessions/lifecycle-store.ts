@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { readStateFile, writeFileAtomic } from "../storage/atomic-write";
 import type { SessionLifecycleStore as LifecycleStorePort } from "../domains/sessions/lifecycle-model";
@@ -15,10 +16,20 @@ const parseRecords = (text: string): Record<string, unknown> => {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 };
 
+export type LifecycleStates = {
+  etag: string;
+  settled: ReadonlySet<string>;
+  settling: readonly string[];
+};
+
 /** One state file; writes are serialized so concurrent changes never drop a row. */
 export class SessionLifecycleStore implements LifecycleStorePort {
   private records?: Map<string, SessionLifecycleRecord>;
   private chain: Promise<unknown> = Promise.resolve();
+  /** Derived from one `records` map, which is replaced and never edited. */
+  private derived?: { records: unknown; states: LifecycleStates };
+  /** Called after a saved change that moved a session into or out of the settled rows. */
+  onSettledChange?: () => void;
   /** Settings live in their own file, so their writes never queue behind session rows. */
   private settingsChain: Promise<unknown> = Promise.resolve();
 
@@ -57,6 +68,23 @@ export class SessionLifecycleStore implements LifecycleStorePort {
 
   async list(): Promise<SessionLifecycleRecord[]> {
     return structuredClone([...(await this.snapshot()).values()]);
+  }
+
+  /** Session ids by state, with an etag of exactly these ids; one object until a row changes. */
+  async states(): Promise<LifecycleStates> {
+    const records = await this.snapshot();
+    if (this.derived?.records !== records) {
+      const settled: string[] = [];
+      const settling: string[] = [];
+      for (const { sessionId, state } of records.values())
+        if (state === "settled") settled.push(sessionId);
+        else if (state === "settling") settling.push(sessionId);
+      const etag = createHash("sha256")
+        .update(JSON.stringify([settled, settling]))
+        .digest("base64url");
+      this.derived = { records, states: { etag, settled: new Set(settled), settling } };
+    }
+    return this.derived!.states;
   }
 
   /** The last saved rows; once loaded, reads never wait behind a write (`records` swaps after it lands). */
@@ -109,6 +137,12 @@ export class SessionLifecycleStore implements LifecycleStorePort {
           mode: 0o600,
         });
         this.records = draft;
+        if (
+          sessionIds.some(
+            (id) => (records.get(id)?.state === "settled") !== (draft.get(id)?.state === "settled"),
+          )
+        )
+          this.onSettledChange?.();
       }
       return results;
     });

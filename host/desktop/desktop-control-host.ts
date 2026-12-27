@@ -7,7 +7,21 @@ import {
   type PreparedDriver,
 } from "./desktop-provider-order";
 import { createCuaDriverRunner, CUA_DRIVER_UNSUPPORTED_ACTIONS } from "./cua-driver-runner";
-import { createByPilotWindows, type ByPilotWindowsWorker } from "./bypilot-windows";
+import {
+  createByPilotWindows,
+  filterOcrMatches,
+  parseByPilotKeys,
+  type ByPilotOcrInput,
+  type ByPilotWindowsWorker,
+} from "./bypilot-windows";
+import {
+  isRedacted,
+  maskFields,
+  maskText,
+  protectedWindow,
+  requireObservable,
+} from "./privacy/text";
+import { maskingFailed } from "./privacy/frame";
 import { createByPilotMacos } from "./bypilot-macos";
 import { readWindowsInventory } from "./desktop-presence";
 export type { DesktopRunner } from "./desktop-control-runner";
@@ -46,6 +60,7 @@ import {
 import { resolveWindowsAppPath } from "./desktop-app-paths";
 import { manageByPilotFile } from "./bypilot-files";
 import { DesktopNotDelivered } from "./desktop-not-delivered";
+import { OwnerTakeover, type OwnerTakeoverOptions } from "./owner-input";
 import { APPEND_POSITION_UNCONFIRMED } from "./rich-text/write";
 import { VoiceToolError } from "../voice/voice-tool-error";
 import { isEarlierBundledHelper } from "../../src/shared/model/host-contracts/desktop-helper";
@@ -73,6 +88,7 @@ type ByPilotBackend = Pick<
     Pick<
       ByPilotWindowsWorker,
       | "ocrScreen"
+      | "maskWindowImage"
       | "listApps"
       | "findFiles"
       | "searchFiles"
@@ -89,6 +105,8 @@ export interface DesktopControlPorts {
   /** Test seam for ByPilot's native Windows/macOS engine. */
   byPilot?: ByPilotBackend;
   prepared?: (driver: DesktopDriver) => Promise<PreparedDriver | undefined>;
+  /** Watches the owner's Esc and mouse while Computer use works. Absent: nothing is watched. */
+  ownerInput?: OwnerTakeoverOptions["createMonitor"];
   chatState?: typeof chatGptState;
   presence?(): Promise<{ locked: boolean; supported: boolean }>;
   authorize?(principal: DesktopControlPrincipal): Promise<boolean>;
@@ -124,6 +142,25 @@ function snapshotHelper({ driver, binaryPath, binarySha256, useChatGpt }: Resolv
 }
 const stoppedBefore = () =>
   new VoiceToolError("DESKTOP_STOPPED", "A newer Stop cancelled this desktop request.", true);
+const ownerCancelled = (preEffect: boolean) =>
+  new VoiceToolError(
+    "OWNER_CANCELLED",
+    "The owner stopped this with Esc. Do not continue; wait for the owner's next request.",
+    preEffect,
+  );
+/** Volume and media keys do not compete with the owner's mouse. Any other input does. */
+const competesWithOwner = (input: DesktopControlRequest) =>
+  input.op === "window" ||
+  (input.op === "pointer" &&
+    !(
+      input.target === "screen" &&
+      input.action === "press" &&
+      input.keys &&
+      parseByPilotKeys(input.keys).every((key) => /^(?:volume|media)_/.test(key))
+    ));
+/** Settings, status and Stop itself are not desktop work the owner can interrupt. */
+const isDesktopWork = (op: DesktopControlRequest["op"]) =>
+  !["status", "configure", "stop", "resume"].includes(op);
 type Snapshot = {
   id: string;
   app: string;
@@ -163,6 +200,10 @@ export class HostDesktopControl {
   /** The owner pressed Stop, which also turns the switch off: Stop is the cause to report. */
   private stopRequested = false;
   private stopGeneration = 0;
+  /** Esc twice cancels the work of this moment and leaves the switch on. */
+  private cancelGeneration = 0;
+  private readonly cancelScope = new AsyncLocalStorage<number>();
+  private readonly takeover?: OwnerTakeover;
   private readonly requestAuthorities = new AsyncLocalStorage<() => boolean | Promise<boolean>>();
   private readonly physicalAuthorities = new AsyncLocalStorage<() => boolean | Promise<boolean>>();
   private readonly sensitiveAuthorities = new AsyncLocalStorage<() => boolean | Promise<boolean>>();
@@ -186,6 +227,12 @@ export class HostDesktopControl {
   ) {
     this.permissions = new DesktopSystemPermissions(ports.run ?? nativeRun, () => this.now());
     const targetPlatform = ports.platform ?? process.platform;
+    if (ports.ownerInput)
+      this.takeover = new OwnerTakeover({
+        platform: targetPlatform,
+        createMonitor: ports.ownerInput,
+        onStop: () => this.cancelWork(),
+      });
     this.byPilot =
       ports.byPilot ??
       (targetPlatform === "darwin"
@@ -220,6 +267,17 @@ export class HostDesktopControl {
     if (principal.kind !== "owner")
       throw new Error("Desktop settings require the owner's direct authority.");
   }
+  private cancelWork() {
+    this.cancelGeneration++;
+    this.active?.abort();
+    this.cuaClient.close();
+    this.snapshots.clear();
+    this.statusChanged();
+  }
+  private cancelled() {
+    const at = this.cancelScope.getStore();
+    return at !== undefined && at !== this.cancelGeneration;
+  }
   async close() {
     this.closing = true;
     this.statusChanged();
@@ -227,6 +285,7 @@ export class HostDesktopControl {
     this.auditTimer = undefined;
     this.halted = true;
     this.active?.abort();
+    this.takeover?.close();
     await this.tail;
     this.cuaClient.close();
     this.byPilot.close();
@@ -397,6 +456,8 @@ export class HostDesktopControl {
       this.statusChanged();
     }
     const generation = this.stopGeneration;
+    const work = isDesktopWork(input.op);
+    if (work && this.takeover?.takeRefusal(principal.id)) throw ownerCancelled(true);
     const execute = async () => {
       await this.ready;
       voiceDesktopSignal()?.throwIfAborted();
@@ -404,6 +465,7 @@ export class HostDesktopControl {
       await this.authorize(principal);
       if (generation !== this.stopGeneration && input.op !== "stop" && input.op !== "status")
         throw stoppedBefore();
+      if (this.cancelled()) throw ownerCancelled(true);
       const response = await this.dispatch(input, principal, generation);
       try {
         await this.authorize(principal);
@@ -415,7 +477,11 @@ export class HostDesktopControl {
           return { operation: response.operation };
         throw new VoiceToolError(error.code, error.message, false);
       }
-      if (generation !== this.stopGeneration && input.op !== "stop" && input.op !== "status") {
+      const cancelled = this.cancelled();
+      if (
+        cancelled ||
+        (generation !== this.stopGeneration && input.op !== "stop" && input.op !== "status")
+      ) {
         if (
           [
             "act",
@@ -430,6 +496,7 @@ export class HostDesktopControl {
           response.operation
         )
           return { operation: response.operation };
+        if (cancelled) throw ownerCancelled(false);
         throw new VoiceToolError(
           "DESKTOP_STOPPED",
           "A newer Stop cancelled this desktop request.",
@@ -442,10 +509,30 @@ export class HostDesktopControl {
       if (input.op !== "status") this.statusChanged();
       return response;
     };
+    const watched = async () => {
+      const { takeover } = this;
+      if (!work || !takeover || !(await this.enabledForSession())) return execute();
+      const reported = (code?: string) => {
+        if (code?.toUpperCase() === "OWNER_CANCELLED") takeover.takeRefusal(principal.id);
+      };
+      return takeover.watch(principal.id, execute).then(
+        (response) => {
+          reported(response.operation?.errorCode);
+          return response;
+        },
+        (error: unknown) => {
+          reported(error instanceof VoiceToolError ? error.code : undefined);
+          throw error;
+        },
+      );
+    };
+    const cancelGeneration = work ? this.cancelGeneration : undefined;
+    const cancellable = () =>
+      cancelGeneration === undefined ? execute() : this.cancelScope.run(cancelGeneration, watched);
     const scoped = () =>
       this.requestAuthorities.run(authorized ?? (() => true), () =>
         this.physicalAuthorities.run(physicalAuthorized ?? (() => false), () =>
-          this.sensitiveAuthorities.run(sensitiveAuthorized ?? (() => false), execute),
+          this.sensitiveAuthorities.run(sensitiveAuthorized ?? (() => false), cancellable),
         ),
       );
     // A status read must remain observable while a helper effect is in flight.
@@ -642,6 +729,7 @@ export class HostDesktopControl {
   ) {
     const unavailable = this.unavailable(configuration);
     if (unavailable) throw unavailable;
+    if (this.cancelled()) throw ownerCancelled(true);
     await this.authorize(principal);
     const presence = await this.ports.presence?.();
     if (!presence?.supported)
@@ -659,6 +747,7 @@ export class HostDesktopControl {
     await this.binary(configuration);
     voiceDesktopSignal()?.throwIfAborted();
     if (this.halted) throw new VoiceToolError("DESKTOP_STOPPED", "Computer use was stopped.", true);
+    if (this.cancelled()) throw ownerCancelled(true);
     if (this.closing) throw new Error("Desktop control is closing.");
   }
   private async invoke(
@@ -755,6 +844,23 @@ export class HostDesktopControl {
       throw (await this.permissionDenied(configuration, "screenRecording")) ?? error;
     }
   }
+  private async readOcr(configuration: DesktopControlConfiguration, input: ByPilotOcrInput) {
+    if (!this.byPilot.ocrScreen) throw maskingFailed();
+    const ocr = await this.screenRead(configuration, () => this.byPilot.ocrScreen!(input));
+    // A backend may have already filtered words. Never trust a raw hit as evidence
+    // of a match, including a fragment of a credential visible only in fullText.
+    // The backend already checked whole lines. Its words repeat them, so joining the boxes
+    // again would invent numbers that are not on the screen.
+    const fullText = maskText(ocr.fullText);
+    const safe = ocr.matches
+      .map((box) => ({ ...box, text: maskText(box.text) }))
+      .filter(
+        (box) =>
+          (!input.query || !isRedacted(box.text)) &&
+          (fullText === ocr.fullText || fullText.includes(box.text)),
+      );
+    return { ...ocr, fullText, matches: filterOcrMatches(safe, input.query) };
+  }
   private async requireData(
     configuration: DesktopControlConfiguration,
     envelope: Envelope,
@@ -776,6 +882,7 @@ export class HostDesktopControl {
     app: string,
     principal: DesktopControlPrincipal,
     pid?: number,
+    targetId?: string,
   ) {
     const envelope = await this.invoke(
       configuration,
@@ -806,12 +913,18 @@ export class HostDesktopControl {
       )
     )
       throw new Error("Desktop inventory contained a foreign application process.");
-    return windows.map((window) => ({
-      id: window.id,
-      title: window.title,
-      app: window.app_name,
-      pid: window.pid,
-    }));
+    return windows.flatMap((window) => {
+      if (targetId === window.id) requireObservable(window.app_name, window.title);
+      if (protectedWindow(window.app_name, window.title)) return [];
+      return [
+        {
+          id: window.id,
+          title: maskText(window.title),
+          app: window.app_name,
+          pid: window.pid,
+        },
+      ];
+    });
   }
   private async window(
     configuration: DesktopControlConfiguration,
@@ -821,7 +934,7 @@ export class HostDesktopControl {
     pid: number,
   ) {
     if (
-      !(await this.windows(configuration, app, principal, pid)).some(
+      !(await this.windows(configuration, app, principal, pid, windowId)).some(
         (window) => window.id === windowId && window.pid === pid,
       )
     )
@@ -849,7 +962,7 @@ export class HostDesktopControl {
     if (!isDesktopAppAllowed(configuration, app, this.platform))
       throw this.appNotApproved(configuration);
     if (windowId && configuration.driver === "cua-driver") {
-      const windows = await this.windows(configuration, app, principal);
+      const windows = await this.windows(configuration, app, principal, undefined, windowId);
       const matches = windows.filter((window) => window.id === windowId);
       if (matches.length !== 1)
         throw new VoiceToolError(
@@ -1062,7 +1175,7 @@ export class HostDesktopControl {
           .parse(envelope.data);
         return {
           operation,
-          clipboard: "text" in data ? { found: true, text: data.text } : { found: false },
+          clipboard: "text" in data ? { found: true, text: maskText(data.text) } : { found: false },
         };
       }
       return { operation };
@@ -1202,6 +1315,8 @@ export class HostDesktopControl {
       );
     let dispatched = false;
     try {
+      const competes = competesWithOwner(input);
+      if (competes) await this.takeover?.rest(controller.signal);
       await this.available(configuration, principal);
       const physicalAuthorized = this.physicalAuthorities.getStore();
       if (!(await physicalAuthorized?.()) || controller.signal.aborted)
@@ -1212,11 +1327,19 @@ export class HostDesktopControl {
         signal: controller.signal,
         authorize: async () => {
           await this.available(configuration, principal);
-          return (
+          const authorized =
             !!(await physicalAuthorized?.()) &&
             (!desktopAlwaysAsks(input) || !!(await sensitiveAuthorized?.())) &&
-            !controller.signal.aborted
-          );
+            !controller.signal.aborted;
+          if (authorized && competes && this.takeover?.holding)
+            throw new DesktopNotDelivered(
+              new VoiceToolError(
+                "OWNER_TAKEOVER",
+                "The owner started using the mouse, so nothing was sent. Ask before continuing.",
+                true,
+              ),
+            );
+          return authorized;
         },
       };
       dispatched = true;
@@ -1329,14 +1452,17 @@ export class HostDesktopControl {
         if (dispatched && !(error instanceof DesktopNotDelivered))
           operation = { ...operation, errorMessage };
         else {
-          const stopped = controller.signal.aborted;
+          const stopped = controller.signal.aborted || this.cancelled();
           const cause = error instanceof DesktopNotDelivered ? error.cause : error;
           operation = {
             requestId,
             state: "settled",
             ok: false,
             delivery: "not_delivered",
-            retry: stopped ? "unsafe" : "safe",
+            retry:
+              stopped || (cause instanceof VoiceToolError && cause.code === "OWNER_TAKEOVER")
+                ? "unsafe"
+                : "safe",
             errorCode: stopped
               ? "owner_cancelled"
               : cause instanceof VoiceToolError
@@ -1409,12 +1535,19 @@ export class HostDesktopControl {
       await this.invoke(configuration, args, principal),
     );
     const observed = observedSnapshotSchema.parse(data);
+    requireObservable(observed.app, observed.window.title);
+    const root = observed.tree as { role?: string; name?: string; title?: string } | null;
+    const rootTitle = /^(?:ax)?window(?:control)?$/i.test(root?.role ?? "")
+      ? (root?.title ?? root?.name)
+      : undefined;
+    requireObservable(observed.app, rootTitle);
     if (
       !sameDesktopApp(observed.app, input.app, this.platform) ||
       (input.windowId && observed.window.id !== input.windowId)
     )
       throw new Error("Desktop observation resolved to a different app or window.");
-    if (configuration.driver === "cua-driver")
+    // Without a title in the snapshot, a password vault open in a browser would go unnoticed.
+    if (configuration.driver === "cua-driver" || (observed.window.title ?? rootTitle) === undefined)
       await this.window(configuration, input.app, observed.window.id, principal, pid);
     if (JSON.stringify(observed.tree).length > 500000)
       throw new Error("Desktop snapshot is too large; narrow the target window.");
@@ -1441,6 +1574,12 @@ export class HostDesktopControl {
     principal: DesktopControlPrincipal,
     generation: number,
   ): Promise<DesktopControlResponse> {
+    if (
+      "app" in input &&
+      input.app &&
+      ["windows.list", "snapshot", "find", "screenshot", "ocr", "waitFor"].includes(input.op)
+    )
+      requireObservable(input.app);
     const saved = await this.currentHelper(await this.configuration());
     let configuration: ResolvedDesktop = saved;
     const inspect = input.op === "status" && principal.kind === "owner";
@@ -1637,9 +1776,13 @@ export class HostDesktopControl {
           await this.available(configuration, principal);
           const all = await this.byPilot.listWindows();
           return {
-            windows: all.filter((window) =>
-              isDesktopAppAllowed(configuration, window.app, this.platform),
-            ),
+            windows: all
+              .filter(
+                (window) =>
+                  !protectedWindow(window.app, window.title) &&
+                  isDesktopAppAllowed(configuration, window.app, this.platform),
+              )
+              .map((window) => ({ ...window, title: maskText(window.title) })),
           };
         }
         if (configuration.driver === "cua-driver") {
@@ -1676,16 +1819,13 @@ export class HostDesktopControl {
             throw this.appNotApproved(configuration);
         }
         if (scope === "screen") await this.approvedScreenRead();
-        const { ocrScreen } = this.byPilot;
-        const ocr = await this.screenRead(configuration, () =>
-          ocrScreen.call(this.byPilot, {
-            scope,
-            app: input.app,
-            windowId: input.windowId,
-            monitor: input.monitor,
-            query: input.query,
-          }),
-        );
+        const ocr = await this.readOcr(configuration, {
+          scope,
+          app: input.app,
+          windowId: input.windowId,
+          monitor: input.monitor,
+          query: input.query,
+        });
         return { ocr };
       }
       case "apps.list": {
@@ -1752,12 +1892,15 @@ export class HostDesktopControl {
           await this.available(configuration, principal);
           if (input.kind === "window") {
             const all = await this.byPilot.listWindows();
-            const found = all.find(
-              (window) =>
-                isDesktopAppAllowed(configuration, window.app, this.platform) &&
-                (!input.app || sameDesktopApp(window.app, input.app, this.platform)) &&
-                (!titleNeedle || window.title.toLowerCase().includes(titleNeedle)),
-            );
+            const found = all
+              .filter((window) => !protectedWindow(window.app, window.title))
+              .map((window) => ({ ...window, title: maskText(window.title) }))
+              .find(
+                (window) =>
+                  isDesktopAppAllowed(configuration, window.app, this.platform) &&
+                  (!input.app || sameDesktopApp(window.app, input.app, this.platform)) &&
+                  (!titleNeedle || window.title.toLowerCase().includes(titleNeedle)),
+              );
             if (found) {
               return {
                 waitResult: {
@@ -1775,15 +1918,13 @@ export class HostDesktopControl {
           } else {
             const scope = input.scope ?? "screen";
             if (scope === "screen") await this.approvedScreenRead();
-            const ocr = await this.screenRead(configuration, () =>
-              this.byPilot.ocrScreen!({
-                scope,
-                app: input.app,
-                windowId: input.windowId,
-                monitor: input.monitor,
-                query: input.query,
-              }),
-            );
+            const ocr = await this.readOcr(configuration, {
+              scope,
+              app: input.app,
+              windowId: input.windowId,
+              monitor: input.monitor,
+              query: input.query,
+            });
             if (ocr.matches.length > 0) {
               return {
                 waitResult: {
@@ -1819,6 +1960,7 @@ export class HostDesktopControl {
           const capture = await this.screenRead(configuration, () =>
             this.byPilot.captureScreen({ monitor: input.monitor }),
           );
+          if (capture.masked !== true) throw maskingFailed();
           return {
             screenshot: {
               app: "screen",
@@ -1847,6 +1989,17 @@ export class HostDesktopControl {
           "screenRecording",
         );
         const image = parseScreenshotImage(data);
+        if (this.supportsByPilot) {
+          const mask = this.byPilot.maskWindowImage;
+          if (!mask) throw maskingFailed();
+          image.data = await this.screenRead(configuration, () =>
+            mask
+              .call(this.byPilot, { data: image.data, width: image.width, height: image.height })
+              .catch(() => {
+                throw maskingFailed();
+              }),
+          );
+        }
         await this.window(configuration, input.app, input.windowId, principal, pid);
         return {
           screenshot: {
@@ -1879,7 +2032,17 @@ export class HostDesktopControl {
             principal,
           ),
         );
-        const found = findResultSchema.parse(data);
+        const found = findResultSchema.parse(maskFields(data));
+        // The helper searched the real values. A hit on masked text would confirm a guess.
+        const wanted = [input.query.name, input.query.text].flatMap((part) =>
+          part ? [part.toLowerCase()] : [],
+        );
+        found.matches = found.matches.filter((match) => {
+          const shown = JSON.stringify(match);
+          if (!isRedacted(shown)) return true;
+          const visible = [match.name, match.value].filter((part) => part && !isRedacted(part));
+          return wanted.every((part) => visible.some((text) => text!.toLowerCase().includes(part)));
+        });
         await this.window(configuration, input.app, input.windowId, principal, pid);
         if (!found.snapshot_id) return { dataJson: JSON.stringify(found) };
         const refs = new Set(
@@ -1938,7 +2101,7 @@ export class HostDesktopControl {
           ),
         );
         await this.window(configuration, snapshot.app, snapshot.windowId, principal, snapshot.pid);
-        return { dataJson: JSON.stringify(data) };
+        return { dataJson: JSON.stringify(maskFields(data)) };
       }
       case "snapshot": {
         if (input.cursor) {
@@ -1968,7 +2131,7 @@ export class HostDesktopControl {
             ok: false,
             errorCode,
             delivery: "not_delivered",
-            retry: "safe",
+            retry: errorCode.startsWith("owner_") ? "unsafe" : "safe",
           },
           ...(refsExpired ? { refsExpired: true } : {}),
         });
@@ -2013,7 +2176,19 @@ export class HostDesktopControl {
         )
           return rejectInput("physical_input_not_granted");
         validateDesktopAct(input, snapshot.refs, this.platform);
+        if (input.headed && this.takeover) {
+          const hold = desktopCommandController();
+          this.active = hold;
+          try {
+            await this.takeover.rest(hold.signal);
+          } catch {
+            return rejectInput(this.cancelled() ? "owner_cancelled" : "owner_takeover");
+          } finally {
+            if (this.active === hold) this.active = undefined;
+          }
+        }
         await this.available(configuration, principal);
+        if (input.headed && this.takeover?.holding) return rejectInput("owner_takeover");
         let operation: DesktopControlOperation = {
           requestId: input.requestId,
           state: "unknown",

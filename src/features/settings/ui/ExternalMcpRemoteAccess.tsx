@@ -73,7 +73,7 @@ export function ExternalMcpRemoteAccess({
         ) : (
           <InlineMessage tone="warning">
             {t(
-              "No public tunnel is running for this computer. Start one in Connections to get a public MCP address.",
+              "No public tunnel is running for this computer. Start one in Settings → Devices & sharing to get a public MCP address.",
             )}
           </InlineMessage>
         )

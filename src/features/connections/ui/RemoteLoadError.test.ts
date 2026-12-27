@@ -196,7 +196,7 @@ it("renders the session's machine notice inline with the raw text behind Details
   expect(container.textContent).not.toContain("SSH timed out");
 });
 
-it("names a changed Host identity and offers only Review in Connections, never Reconnect", async () => {
+it("names a changed Host identity and offers only Review in Settings → Devices & sharing, never Reconnect", async () => {
   state.shared = false;
   await act(async () =>
     root.render(
@@ -212,7 +212,7 @@ it("names a changed Host identity and offers only Review in Connections, never R
   expect(container.textContent).toContain("Server’s identity changed");
   expect(container.textContent).not.toContain("Couldn’t load from the computer");
   const labels = [...container.querySelectorAll("button")].map((entry) => entry.textContent);
-  expect(labels).toContain("Review in Connections");
+  expect(labels).toContain("Review in Settings → Devices & sharing");
   expect(labels.some((label) => label?.includes("Reconnect"))).toBe(false);
   expect(state.reconnect).not.toHaveBeenCalled();
 });

@@ -39,7 +39,7 @@ export function JiraBoardToolbar(props: Props) {
             label: board.name,
             description: board.kind,
           }))}
-          placeholder={t("Select allowed boards in Settings → Inbox → Jira")}
+          placeholder={t("Select allowed boards in Settings → Services → Jira")}
           disabled={props.locked || props.boards.length === 0}
           value={
             props.boards.some((board) => board.id === props.boardId) ? String(props.boardId) : ""

@@ -1,3 +1,4 @@
+import { darkLayerBase } from "./textInk";
 import { describe, expect, it } from "vitest";
 import { hslToRgb } from "../../../shared/lib/colorUtils";
 import { contrastRatio, mixInOklab } from "./accentContrast";
@@ -43,7 +44,7 @@ function ladder(canvas: string, content: string, strength: number) {
 
 function darkLayers(lightness: number, strength = 1) {
   const canvas = hex(216, 24, lightness);
-  const base = hex(216, 24, Math.max(lightness, 4));
+  const base = darkLayerBase(216, 24, lightness);
   const content = hex(216, 24, 92);
   const step = (percent: number) => mixInOklab(base, content, (percent * strength) / 100);
   return {
@@ -130,6 +131,13 @@ describe("light layers derive from the real ground", () => {
 });
 
 describe("dark layers", () => {
+  it("lifts black without amplifying the tint of near-black canvases", () => {
+    expect(darkLayerBase(210, 100, 0)).toBe(hex(0, 0, 4));
+    expect(darkLayerBase(210, 100, 2)).toBe(hex(210, 50, 4));
+    expect(darkLayerBase(210, 100, 4)).toBe(hex(210, 100, 4));
+    expect(darkLayerBase(210, 100, 12)).toBe(hex(210, 100, 12));
+  });
+
   for (const lightness of [4, 0]) {
     it(`${lightness}% canvas: fills and borders step away from the ground`, () => {
       const layers = darkLayers(lightness);

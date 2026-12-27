@@ -5,6 +5,7 @@ import type {
   HostSessionSummary,
   SessionSync,
 } from "../../src/features/connections/model/protocol";
+import type { SessionRows } from "../../src/shared/model/host-contracts/session-rows";
 
 export type SessionRef = {
   sessionId: string;
@@ -27,6 +28,8 @@ export type RemoteChangesInput = {
   instanceId?: string;
   sessions: { sessionId: string; revision: number; sourceEpoch?: string }[];
   projects: { projectId: string; known?: string }[];
+  /** One half of every project's list; omitted means all rows. */
+  rows?: SessionRows;
   tasksKnown?: string;
   git?: { cwd: string; known?: string }[];
   waitMs?: number;
@@ -52,6 +55,10 @@ export type RemoteChangesValue = {
 const DELETED_REPEAT_MS = 2_000;
 const INITIAL_SAFETY_MS = 1000;
 const MAX_SAFETY_MS = 5000;
+type ReadProject = (
+  id: string,
+  rows?: SessionRows,
+) => Promise<{ etag: string; sessions: HostSessionSummary[] }>;
 type SessionRead = number | { revision: number; sourceEpoch: string } | undefined;
 
 /** One bounded metadata poll for a set of session and project cursors. */
@@ -74,7 +81,7 @@ export class RemoteChanges {
   async read(
     input: RemoteChangesInput,
     readSession: (id: string) => SessionRead | Promise<SessionRead>,
-    readProject: (id: string) => Promise<{ etag: string; sessions: HostSessionSummary[] }>,
+    readProject: ReadProject,
     cancelled: () => boolean = () => false,
     readTasks?: () => Promise<string>,
     readGit?: (cwd: string) => Promise<{ etag: string; watching: boolean; pending?: boolean }>,
@@ -118,7 +125,7 @@ export class RemoteChanges {
   private async readOwned(
     input: RemoteChangesInput,
     readSession: (id: string) => SessionRead | Promise<SessionRead>,
-    readProject: (id: string) => Promise<{ etag: string; sessions: HostSessionSummary[] }>,
+    readProject: ReadProject,
     cancelled: () => boolean,
     readTasks: (() => Promise<string>) | undefined,
     readGit:
@@ -233,27 +240,32 @@ export class RemoteChanges {
       const projectValues: ProjectRef[] = [];
       // Independent project reads may touch transcripts. Bound IO concurrency
       // while keeping the response in subscription order.
+      const listKey = (projectId: string) =>
+        input.rows ? `${projectId}\0${input.rows}` : projectId;
       const projectSnapshots = new Map<string, Awaited<ReturnType<typeof readProject>>>();
       await forEachConcurrent(
         [...new Set(projects.map(({ projectId }) => projectId))],
         4,
         async (projectId) => {
-          let pending = this.projectReads.get(projectId);
+          const key = listKey(projectId);
+          let pending = this.projectReads.get(key);
           if (!pending) {
-            pending = readProject(projectId).finally(() => {
-              if (this.projectReads.get(projectId) === pending) this.projectReads.delete(projectId);
+            pending = readProject(projectId, input.rows).finally(() => {
+              if (this.projectReads.get(key) === pending) this.projectReads.delete(key);
             });
-            this.projectReads.set(projectId, pending);
+            this.projectReads.set(key, pending);
           }
           projectSnapshots.set(projectId, await pending);
         },
       );
       for (const { projectId, known } of projects) {
         const value = projectSnapshots.get(projectId)!;
-        this.rememberProject(projectId, value.etag, value.sessions);
+        this.rememberProject(listKey(projectId), value.etag, value.sessions);
         if (reset || known !== value.etag) {
           const previous =
-            known === undefined ? undefined : this.projectBaselines.get(projectId)?.get(known);
+            known === undefined
+              ? undefined
+              : this.projectBaselines.get(listKey(projectId))?.get(known);
           if (
             !reset &&
             known !== undefined &&
@@ -402,18 +414,20 @@ export class RemoteChanges {
       : undefined;
   }
 
-  private rememberProject(projectId: string, etag: string, sessions: HostSessionSummary[]) {
+  private rememberProject(key: string, etag: string, sessions: HostSessionSummary[]) {
     if (sessions.length > 512 || sessions.some((session) => this.summaryId(session) === undefined))
       return;
-    let versions = this.projectBaselines.get(projectId);
+    let versions = this.projectBaselines.get(key);
     if (!versions) {
       versions = new Map();
-      this.projectBaselines.set(projectId, versions);
+      this.projectBaselines.set(key, versions);
     }
     versions.delete(etag);
     versions.set(etag, sessions);
     while (versions.size > 4) versions.delete(versions.keys().next().value!);
-    while (this.projectBaselines.size > 32)
+    // A phone polls every project it lists, each in two halves; a smaller cap would evict
+    // baselines before the next poll and send those lists in full again.
+    while (this.projectBaselines.size > 256)
       this.projectBaselines.delete(this.projectBaselines.keys().next().value!);
   }
 }

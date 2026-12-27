@@ -35,12 +35,17 @@ bounded captured logs and starting, running, stopping, stopped, and error states
 External processes do not provide historical output; the UI says when logs are
 unavailable.
 
-Stop first attempts graceful shutdown and waits for the selected process to exit.
-If it remains alive, force termination is a separate explicit action. On Windows,
-headless processes may not expose a graceful shutdown facility; a failed graceful
-attempt must offer force termination rather than silently using it. Processes are
-checked against their observed PID and birth identity before each signal. A stale
-entry cannot authorize a signal to a reused PID.
+Stop first attempts graceful shutdown. A managed server, which bycoda started
+itself, is then ended by force in the same call, with its whole process tree. On
+Windows this is one helper run: it opens and verifies every member before signalling
+any, keeps the handles open so no PID can be recycled, and reads the tree again for
+children started meanwhile. A console process there has no graceful shutdown
+facility, so only a process with a window gets the grace period.
+
+For an external process, force termination remains a separate explicit action; the
+reply names the exact next call. Processes are checked against their observed PID and
+birth identity before each signal. A stale entry cannot authorize a signal to a
+reused PID.
 
 Process tree control includes only the selected process and its descendants.
 It does not ascend into a terminal shell or signal a whole shared process group.
@@ -52,8 +57,10 @@ Restart waits for the previous run to stop. Managed runs retain the original
 command and working directory. For external processes, users explicitly define the
 restart command and working directory; the host does not reconstruct shell syntax
 from process metadata. A configured expected port produces a conflict with the
-existing process before launching. Choosing a different port requires an explicit
-command change appropriate to the project's server; bycoda does not guess flags.
+existing process before launching. The reply suggests a free port and a command in the
+syntax of the shell that would run it; bycoda neither stops the owner nor changes the
+port itself. When a started command reports a used port, the error names the port that
+collided, the shell and the last output.
 
 ## Preview and external browser
 

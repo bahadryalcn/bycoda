@@ -59,7 +59,6 @@ import {
 } from "../../core/child";
 import { OpenCodeClient, OpenCodeHttpError, type OpenCodeMessage } from "./opencodeClient";
 import {
-  appendOpenCodeAssistantTextDelta,
   asRecord,
   assertSupportedOpenCodeVersion,
   openCodeTurnRules,
@@ -1701,12 +1700,12 @@ async function handleEvent(live: Live, event: Record<string, unknown>): Promise<
         if (!existing || nativeOutputSink(outputWork, roleForPart)(live, existing) !== "assistant")
           break;
         const previous = live.emittedTextByPartId.get(partID) ?? existing.text ?? "";
-        const { nextText, deltaToEmit } = appendOpenCodeAssistantTextDelta(previous, delta);
+        const nextText = previous + delta;
         live.emittedTextByPartId.set(partID, nextText);
         if (existing.type === "text" || existing.type === "reasoning") {
           live.partById.set(partID, { ...existing, text: nextText });
         }
-        const mapped = textDeltaEvent(existing, deltaToEmit);
+        const mapped = textDeltaEvent(existing, delta);
         if (mapped) emitNative(mapped);
         break;
       }

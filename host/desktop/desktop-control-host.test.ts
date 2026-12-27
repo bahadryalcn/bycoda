@@ -38,7 +38,7 @@ it("uses the pinned CLI namespace without unsupported trace flags or inherited a
           ? envelope("list-apps", { apps: [{ name: "Notepad", pid: 123 }] })
           : envelope("snapshot", {
               app: "Notepad",
-              window: { id: "w-1" },
+              window: { id: "w-1", title: "Editor" },
               snapshot_id: "s1",
               complete: true,
               tree: { ref_id: "@s1:e1" },
@@ -275,7 +275,7 @@ it("on Windows attaches to a running app by any casing and launches installed ap
       if (command === "snapshot")
         return envelope(command, {
           app: "chrome.exe",
-          window: { id: "w-1" },
+          window: { id: "w-1", title: "Editor" },
           snapshot_id: "s1",
           complete: true,
           tree: { role: "window", ref_id: "@s1:e1" },
@@ -438,6 +438,21 @@ it("refuses a full screen read in ask mode without the owner's exact approval", 
   expect(approved.ocr?.fullText).toBe("Save");
   await configure(1, "full");
   expect((await f.request(wait, agent)).waitResult?.found).toBe(true);
+  ocrScreen.mockResolvedValue({
+    engine: "native",
+    scope: "screen",
+    width: 100,
+    height: 50,
+    fullText: "4111 1111 1111 1111",
+    matches: [{ text: "4111", x: 0.5, y: 0.5, width: 0.1, height: 0.1 }],
+  });
+  const masked = await f.request({ op: "ocr", query: "4111" }, agent);
+  expect(masked.ocr).toMatchObject({ fullText: "[redacted:card]", matches: [] });
+  expect((await f.request({ ...wait, query: "4111" }, agent)).waitResult?.found).toBe(false);
+  byPilot.captureScreen.mockResolvedValue({ data: "unmasked", width: 1, height: 1 });
+  await expect(f.request({ op: "screenshot", scope: "screen" }, agent)).rejects.toThrow(
+    /masking failed/,
+  );
 });
 it.each(["get", "set", "clear"])(
   "denies clipboard %s even for direct owner or physical consent without exact sensitive approval",
@@ -479,7 +494,7 @@ it("reuses an existing Cua Driver browser window and requires an exact ambiguous
     if (command === "snapshot")
       return envelope(command, {
         app: "chrome.exe",
-        window: { id: "chrome-work" },
+        window: { id: "chrome-work", title: "Work" },
         snapshot_id: "c1-s1",
         complete: true,
         tree: { role: "window", ref_id: "@c1-s1:e1" },
@@ -839,7 +854,7 @@ it("journals a known action outcome under trusted bookkeeping after caller revoc
     if (command === "snapshot")
       return envelope(command, {
         app: "Notepad",
-        window: { id: "w-1" },
+        window: { id: "w-1", title: "Editor" },
         snapshot_id: "s1",
         complete: true,
         tree: { ref_id: "@s1:e1" },
@@ -1002,7 +1017,7 @@ async function setup(options: DesktopControlPorts = {}) {
     if (command === "snapshot")
       return envelope(command, {
         app: "Notepad",
-        window: { id: "w-1" },
+        window: { id: "w-1", title: "Editor" },
         snapshot_id: "s1",
         complete: true,
         tree: {
@@ -1140,7 +1155,7 @@ it("never repeats an uncertain mutation, including after a Host restart", async 
       if (command === "snapshot")
         return envelope(command, {
           app: "Notepad",
-          window: { id: "w-1" },
+          window: { id: "w-1", title: "Editor" },
           snapshot_id: "s1",
           complete: false,
           tree: { ref_id: "@s1:e1" },
@@ -1253,7 +1268,7 @@ it("aborts its own pending CLI on Stop and persists disabled state", async () =>
       if (command === "snapshot")
         return envelope(command, {
           app: "Notepad",
-          window: { id: "w-1" },
+          window: { id: "w-1", title: "Editor" },
           snapshot_id: "s1",
           complete: true,
           tree: { ref_id: "@s1:e1" },
@@ -1540,7 +1555,7 @@ function pagedRunner(options: { failRefresh?: boolean } = {}) {
       const id = `s${++counter}`;
       return envelope(command, {
         app: "Notepad",
-        window: { id: "w-1" },
+        window: { id: "w-1", title: "Editor" },
         snapshot_id: id,
         complete: true,
         tree: bigTree(id, 800),
@@ -1797,6 +1812,137 @@ it.each(["stop", "revoke", "cancel", "partial"])(
   },
 );
 
+it("lets the owner stop work with Esc and holds input while the mouse moves", async () => {
+  let emit: (type: "stop" | "takeover" | "rested") => void = () => {};
+  const started = vi.fn();
+  const release = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+  const pointerAction = vi.fn(async (_input: unknown, authority?: { signal?: AbortSignal }) => {
+    if (pointerAction.mock.calls.length === 1) {
+      entered.resolve();
+      await release.promise;
+    }
+    return authority?.signal?.aborted
+      ? { ok: false, verified: false, delivery: "not_delivered" as const, code: "owner_cancelled" }
+      : { ok: true, verified: true, delivery: "delivered_verified" as const };
+  });
+  const f = await setup({
+    platform: "win32",
+    byPilot: {
+      listWindows: vi.fn(async () => []),
+      windowAction: vi.fn(),
+      captureScreen: vi.fn(),
+      openTarget: vi.fn(),
+      pointerAction,
+      close: vi.fn(),
+    },
+    ownerInput: (options) => {
+      emit = (type) => options.onEvent({ type, at: 0 });
+      return {
+        start: started,
+        stop: vi.fn(),
+        close: vi.fn(),
+        state: "active",
+        unavailableReason: undefined,
+        whenSettled: async () => "active",
+      };
+    },
+  });
+  await f.request({
+    op: "configure",
+    expectedVersion: 0,
+    configuration: {
+      enabled: true,
+      binaryPath: f.binary,
+      binarySha256: f.digest,
+      allowedApps: ["chrome"],
+      allowPhysicalInput: true,
+    },
+  });
+  await f.request({ op: "status" });
+  expect(started).not.toHaveBeenCalled();
+  const click = (requestId: string, principal = agent) =>
+    f.control.request(
+      { op: "pointer", requestId, target: "screen", action: "click", x: 0.5, y: 0.5 },
+      principal,
+      () => true,
+      () => true,
+    );
+  const running = click("one");
+  await entered.promise;
+  const queued = expect(click("two")).rejects.toMatchObject({
+    code: "OWNER_CANCELLED",
+    preEffect: true,
+  });
+  emit("stop");
+  release.resolve();
+  expect((await running).operation).toMatchObject({ ok: false, errorCode: "owner_cancelled" });
+  await queued;
+  expect(pointerAction).toHaveBeenCalledOnce();
+  // The switch stays on and the assistant heard about the stop, so new work runs.
+  expect((await f.request({ op: "status" })).status).toMatchObject({
+    enabled: true,
+    stopped: false,
+  });
+  expect((await click("three")).operation?.ok).toBe(true);
+  // Between two steps nobody hears it, so the next step of that conversation is refused once.
+  emit("stop");
+  await expect(click("four")).rejects.toMatchObject({ code: "OWNER_CANCELLED" });
+  expect((await click("five")).operation?.ok).toBe(true);
+  const before = pointerAction.mock.calls.length;
+  emit("takeover");
+  const held = click("six");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(pointerAction).toHaveBeenCalledTimes(before);
+  emit("rested");
+  expect((await held).operation?.ok).toBe(true);
+  emit("takeover");
+  const stopped = click("seven");
+  await vi.waitFor(async () =>
+    expect((await f.request({ op: "status" })).status?.active).toBe(true),
+  );
+  emit("stop");
+  expect((await stopped).operation).toMatchObject({
+    ok: false,
+    errorCode: "owner_cancelled",
+    delivery: "not_delivered",
+    retry: "unsafe",
+  });
+  expect(pointerAction).toHaveBeenCalledTimes(before + 1);
+  emit("rested");
+  await f.request({ op: "status" });
+
+  // Any shortcut can close or change something, so only volume and media keys pass a moving mouse.
+  const press = (requestId: string, keys: string) =>
+    f.control.request(
+      { op: "pointer", requestId, target: "screen", action: "press", keys },
+      agent,
+      () => true,
+      () => true,
+    );
+  emit("takeover");
+  expect((await press("volume", "volup")).operation?.ok).toBe(true);
+  const calls = pointerAction.mock.calls.length;
+  const shortcut = press("shortcut", "ctrl+w");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(pointerAction).toHaveBeenCalledTimes(calls);
+  emit("rested");
+  expect((await shortcut).operation?.ok).toBe(true);
+
+  // The mouse moves after the first check, while the engine prepares the native step.
+  pointerAction.mockImplementationOnce(async (_input, authority) => {
+    emit("takeover");
+    await confirmAuthority(authority);
+    return { ok: true, verified: true, delivery: "delivered_verified" as const };
+  });
+  expect((await click("late")).operation).toMatchObject({
+    ok: false,
+    errorCode: "OWNER_TAKEOVER",
+    delivery: "not_delivered",
+    retry: "unsafe",
+  });
+});
+
 it("routes ByPilot windows.list (all), screen screenshot, window, pointer and open through Host gates and receipts", async () => {
   const byPilot = {
     listWindows: vi.fn(async () => [
@@ -1828,6 +1974,7 @@ it("routes ByPilot windows.list (all), screen screenshot, window, pointer and op
       message: "Window minimized.",
     })),
     captureScreen: vi.fn(async () => ({
+      masked: true as const,
       data: "iVBORw0KGgo=",
       width: 1280,
       height: 720,
@@ -1953,6 +2100,7 @@ it("advertises and routes ByPilot capabilities on macOS Hosts while keeping Linu
       message: "Window minimized.",
     })),
     captureScreen: vi.fn(async () => ({
+      masked: true as const,
       data: "iVBORw0KGgo=",
       width: 1280,
       height: 800,

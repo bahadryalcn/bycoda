@@ -96,6 +96,11 @@ function normalizeSurfaceHex(value: string, fallback: string): string {
   return isHexColor(value) ? value.toLowerCase() : fallback;
 }
 
+/** Match the neutral lift in --ui-layer-base without amplifying near-black chroma. */
+export function darkLayerBase(hue: number, saturation: number, depth: number): string {
+  return hslToHex(hue, saturation * Math.min(1, depth / 4), Math.max(4, depth));
+}
+
 /**
  * Mirrors the theme canvas and worst-case card surface formulas in `src/styles/index.css` so
  * `resolveTextInk` and Appearance previews check contrast against the real rendered grounds.
@@ -119,10 +124,10 @@ export function deriveThemeTextSurfaces({
   const layerScale = clamp(surfaceContrast, 50, 200) / 100;
 
   const darkTintBase = hslToHex(safeHue, safeSat, safeDarkL);
-  const darkLayerBase = hslToHex(safeHue, safeSat, Math.max(4, safeDarkL));
+  const layerBase = darkLayerBase(safeHue, safeSat, canvasBackground === "pure" ? 0 : safeDarkL);
   const darkContent = hslToHex(safeHue, safeSat, 92);
   // Mirrors `--ui-surface` (10% * layerScale over `--ui-layer-base`) in src/styles/index.css.
-  const darkCard = mixInOklab(darkLayerBase, darkContent, Math.min(0.2, 0.1 * layerScale));
+  const darkCard = mixInOklab(layerBase, darkContent, Math.min(0.2, 0.1 * layerScale));
 
   const lightTintBase = hslToHex(safeHue, safeSat * 0.2, 98.6);
   const lightContent = hslToHex(safeHue, safeSat * 0.35, 13);

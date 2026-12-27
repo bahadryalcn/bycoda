@@ -1,2 +1,7 @@
 /** Public sessions contract; exports stay explicit to preserve load isolation. */
-export { modelDisplayName, modelHarness, modelSearchText } from "../model/modelDisplayName";
+export {
+  modelDisplayName,
+  modelHarness,
+  modelNameBesideIcon,
+  modelSearchText,
+} from "../model/modelDisplayName";

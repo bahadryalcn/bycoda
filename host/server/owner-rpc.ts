@@ -722,6 +722,7 @@ const handlers: Record<
   "activity.summary": handleActivityOwnerRpc,
   "sessions.lifecycle.get": handleSessionLifecycleRpc,
   "sessions.lifecycle.list": handleSessionLifecycleRpc,
+  "sessions.lifecycle.states": handleSessionLifecycleRpc,
   "sessions.lifecycle.settle": handleSessionLifecycleRpc,
   "sessions.lifecycle.unsettle": handleSessionLifecycleRpc,
   "sessions.lifecycle.configure": handleSessionLifecycleRpc,

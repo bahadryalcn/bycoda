@@ -122,6 +122,7 @@ export async function startTurn(
     beforeThreadReply?: () => Promise<void>;
     onAccepted?: () => void;
     controlsAgents?: boolean;
+    beforePrompt?: () => Promise<void>;
     text?: string;
     model?: string;
     resolvedModel?: string;
@@ -152,6 +153,7 @@ export async function startTurn(
     text: options.text ?? "summarize the changelog",
     attachments: [],
     onAccepted: options.onAccepted,
+    beforePrompt: options.beforePrompt,
     onEvent: (event) => {
       captureNativeOutputEvent(sessionId, event);
       events.push(event);

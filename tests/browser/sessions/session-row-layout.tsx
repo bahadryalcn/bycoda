@@ -6,8 +6,8 @@ import { mergeGlobalRecentSessions } from "../../../src/features/sessions/model/
 import {
   DEFAULT_GLOBAL_SESSION_LIST_PREFS,
   globalSessionListPrefs,
-  type GlobalSessionListView,
 } from "../../../src/features/sessions/model/globalSessionSections";
+import { GLOBAL_SESSION_GROUPINGS } from "../../../src/features/sessions/model/sessionFilters";
 import { PROJECTLESS_CWD } from "../../../src/features/sessions/model/recentSessions";
 import { pathKey, projectKey } from "../../../src/shared/lib/paths";
 import { LastSessionsRows } from "../../../src/app/shell/LastSessionsSection";
@@ -213,9 +213,10 @@ if (params.has("legacy-remote-label")) {
 saveTabGroupColor(cwd, 7);
 saveTabGroupMascot(cwd, "cat");
 saveRailBackgrounds(cwd, { header: { color: "#336677", opacity: 25 } });
-// ?group=none|state|project: the All sessions grouping; project grouping is the default.
-const groupBy = params.get("group") as GlobalSessionListView["groupBy"] | null;
-if (groupBy) {
+// ?group=none or a comma list of project, state and date: the All sessions groupings.
+const group = params.get("group");
+if (group) {
+  const groupBy = GLOBAL_SESSION_GROUPINGS.filter((id) => group.split(",").includes(id));
   globalSessionListPrefs.save({
     ...DEFAULT_GLOBAL_SESSION_LIST_PREFS,
     view: { groupBy, sort: "newest" },

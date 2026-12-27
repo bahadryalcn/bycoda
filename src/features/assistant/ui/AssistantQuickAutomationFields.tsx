@@ -148,7 +148,7 @@ export function AssistantQuickAutomationFields({
           </div>
           <Text as="p" size="caption" tone="secondary" leading="inherit" className={styles.muted}>
             {t(
-              "Zero uses the default run time limit in Models and no daily run limit. Automation limits are independent of the assistant token budget.",
+              "Zero uses the default run time limit in Settings → Accounts and defaults → Automatic models and no daily run limit. Automation limits are independent of the assistant token budget.",
             )}
           </Text>
         </Disclosure>

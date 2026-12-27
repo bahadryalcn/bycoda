@@ -191,7 +191,7 @@ test("the workflow builds Host and Browser matrices from the rows whose evidence
       isFull,
       `webkit for ${eventName}:${ref}`,
     );
-    assert.equal(bRows.filter((row) => row.project === "chromium").length, 14);
+    assert.equal(bRows.filter((row) => row.project === "chromium").length, 18);
   }
   const root = mkdtempSync(path.join(tmpdir(), "bycoda-ci-host-matrix-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -289,11 +289,11 @@ test("the aggregate requires every Web shard and the production mount report", (
   const input = passing(true, "pull_request");
   assert.equal(evaluateResults(input).success, true);
   input.evidence = input.evidence.filter(
-    (entry) => entry.job !== "web" || entry.variant !== "linux-4-of-4",
+    (entry) => entry.job !== "web" || entry.variant !== "linux-6-of-6",
   );
   input.evidence.find((entry) => entry.job === "web-boot").files = [];
   const result = evaluateResults(input);
-  assert(result.errors.includes("Missing successful evidence: web/linux-4-of-4"));
+  assert(result.errors.includes("Missing successful evidence: web/linux-6-of-6"));
   assert(
     result.errors.includes(
       "Missing required report: web-boot/linux: temp/test-results/web-ci/boot.json",
@@ -550,7 +550,7 @@ test("browser receipts reject wrong source, failed runs and stale fixture eviden
 test("main/manual require every expected browser partition; PR skips are explicit and event-bound", () => {
   const pushMain = passing(true, "push", "refs/heads/main");
   pushMain.evidence = pushMain.evidence.filter(
-    (entry) => !(entry.job === "browser-full" && entry.variant === "chromium-14-of-14"),
+    (entry) => !(entry.job === "browser-full" && entry.variant === "chromium-18-of-18"),
   );
   assert.equal(evaluateResults(pushMain).success, false);
   const manual = passing(true, "workflow_dispatch");

@@ -477,6 +477,41 @@ scrolling under reader control.
 
 ## Tests
 
+### Browser tests that read the page at a lucky moment
+
+- **What happened:** Running four browser tests at a time exposed two old races.
+  A test measured a server row after its click, but the details pane opens 240 ms
+  later and narrows the row. Another read the composer draft with `toHaveValue`,
+  which throws when the rich editor has replaced the textarea; that one had
+  already failed four times in a month.
+- **Rule:** Measure in the task that follows the event, not in the next Playwright
+  call. Read a composer draft from the textarea or the rich editor, whichever is
+  shown.
+
+### A dead process id that is alive again
+
+- **What happened:** A test killed a process and expected its lock to be free at
+  once. Windows had already given the pid to a Git command of another test file,
+  so the owner still looked alive.
+- **Rule:** After killing a process, retry the step that needs its pid to be dead
+  instead of running it once.
+
+### Tests that only hang when a step is slow
+
+- **What happened:** One test released a branch switch before the switch had
+  started, so nothing ended it. Another froze the clock while an attachment scan
+  ran; a scan slower than one slice pauses on a timer, which never fired. Both
+  passed for months and timed out on busy Windows runners.
+- **Rule:** Wait for the "started" signal before you release a step. When a test
+  fakes `setTimeout` around real database or file work, set `shouldAdvanceTime`.
+
+### A stop request that arrives when the run has just ended
+
+- **What happened:** Stopping a work item failed with "This request belongs to a
+  finished or replaced turn" when its run ended between the check and the cancel.
+- **Rule:** After a refused cancel, read the run again and accept the stop when
+  the run is already over.
+
 ### A derived directory cache lost stable views across shallow array copies
 
 - **What happened:** Scoping a derived view by the project array rebuilt equal
@@ -1051,3 +1086,31 @@ Test immediate reattachment and late open replies with all slots occupied.
 - **Rule:** Allow for the scrollbar and for half pixels in layout checks, measure each phase of a
   benchmark on its own, and match the statements that a polling check is about. Read the
   scheduled run's failures; a green push does not cover them.
+
+### An agent that started held the output of a finished Git command
+
+- **What happened:** Agents and Git commands were created on two worker threads. On Windows a
+  child inherits every inheritable handle that is open at that moment, so an agent kept the pipe
+  of a `git status` that another thread was creating. The command had ended, but the checkpoint
+  waited for its 15 second deadline, and agents started 10 to 65 seconds late on a busy PC.
+- **Rule:** Every worker that creates processes uses `launchQueue` with `launchWorkerData`, so
+  that only one is created at a time. When a command "hangs", compare its `exit` with its `close`.
+
+### A process that was exiting made the Windows job lose its proof
+
+- **What happened:** `exited_members_release_their_handles_and_retirement_stays_verified` failed
+  now and then with `member capture incomplete before resume`. While a member exits, Windows still
+  counts it as assigned but no longer lists its PID. The supervisor took that short state for a
+  lost member for the rest of the job, and a real start could be refused for the same reason.
+  Pinning the test to two cores failed 2 of 25 runs.
+- **Rule:** Read a snapshot whose counts disagree again, within a bound, before calling it lost
+  coverage. Reproduce a flaky process test on two cores before changing the test.
+
+### A test that wanted two commands to overlap failed on the fast runner
+
+- **What happened:** `checkpoint-git-files.test.ts` was written on a PC where Git needs a second to
+  start. On Linux `git add` ended before `git status` had begun, so the two never overlapped. In
+  `launch-queue.test.ts` a worker posted its result just before it released the lock that the test
+  then read.
+- **Rule:** Assert the order that matters ("the add does not wait for the status"), not an overlap.
+  Hold the other step until the event the test is about, and send a result after its cleanup.

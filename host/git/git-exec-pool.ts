@@ -1,8 +1,11 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { win32 } from "node:path";
 import { SHARE_ENV, Worker } from "node:worker_threads";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
-import { SPAWN_WORKER_SOURCE } from "../execution/spawn-worker";
+import { SPAWN_WORKER_SOURCE, type LaunchTiming } from "../execution/spawn-worker";
+import { launchWorkerData, type LaunchPriority } from "../execution/launch-queue";
 import { createLogger } from "../diagnostics/logger";
+import { directGit } from "./direct-git";
 
 const log = createLogger("git.pool");
 const gitCommands = new Set(
@@ -78,6 +81,52 @@ type CommandOptions = {
  * checkpoint a turn waits for before its provider starts, so screen refreshes cannot delay it.
  */
 type Lane = "default" | "network" | "clone" | "background" | "control" | "turn";
+/** The lane also orders the launches of commands already handed to the worker. */
+const launchPriorities: Record<Lane, LaunchPriority> = {
+  turn: "urgent",
+  control: "urgent",
+  default: "normal",
+  network: "normal",
+  clone: "normal",
+  background: "background",
+};
+
+/** Summed over the commands of one operation; parallel commands can add up to more than its time. */
+export type GitTimings = {
+  commands: number;
+  /** Waiting for a free slot in the lane. */
+  queueMs: number;
+  /** Handed to the worker, waiting for the launches before it. */
+  launchWaitMs: number;
+  /** The system creating the process. */
+  launchMs: number;
+  /** From the created process to its result. */
+  runMs: number;
+};
+const timingScope = new AsyncLocalStorage<readonly GitTimings[]>();
+
+/** Adds the timing of every pool command that `work` submits to `timings`. */
+export function collectGitTimings<T>(timings: GitTimings, work: () => T): T {
+  return timingScope.run([...(timingScope.getStore() ?? []), timings], work);
+}
+export const emptyGitTimings = (): GitTimings => ({
+  commands: 0,
+  queueMs: 0,
+  launchWaitMs: 0,
+  launchMs: 0,
+  runMs: 0,
+});
+/** The timing as log fields. */
+export function gitTimingFields(timings: GitTimings) {
+  return {
+    gitCommands: timings.commands,
+    gitQueueMs: Math.round(timings.queueMs),
+    gitLaunchWaitMs: Math.round(timings.launchWaitMs),
+    gitLaunchMs: Math.round(timings.launchMs),
+    gitRunMs: Math.round(timings.runMs),
+  };
+}
+
 type ExecOptions = Omit<CommandOptions, "streaming"> & {
   signal?: AbortSignal;
   lane?: Lane;
@@ -87,23 +136,33 @@ type ExecOptions = Omit<CommandOptions, "streaming"> & {
 type Command = {
   id: number;
   lane: Lane;
+  priority: LaunchPriority;
   file: string;
+  /** The program to start when it is not `file` itself. */
+  program?: string;
   args: readonly string[];
   options: CommandOptions;
   deadline: bigint;
+  /** When the command was handed to the worker. */
+  sentAt: bigint;
   cancelled: Int32Array;
 };
 
-type Reply = Result<string | ArrayBuffer> & { id: number; error?: Failure };
+type Reply = Result<string | ArrayBuffer> & {
+  id: number;
+  error?: Failure;
+  launchTiming?: LaunchTiming;
+};
 type Chunk = { id: number; stream: "stdout" | "stderr"; bytes: Uint8Array };
 
 // Inline CommonJS keeps the same worker usable from the bundled Host and source tests.
 const WORKER_SOURCE = `
 ${SPAWN_WORKER_SOURCE}
 const { parentPort } = require("node:worker_threads");
-const { execFile, execFileSync, spawn } = require("node:child_process");
+const { execFileSync, spawn } = require("node:child_process");
 const { StringDecoder } = require("node:string_decoder");
 const active = new Map();
+const waitingLaunches = new Map();
 const resumeOutput = new Map();
 let closing = false;
 
@@ -112,10 +171,9 @@ function killTree(child, signal, sync) {
   const pid = child.pid;
   if (pid === undefined) { child.kill(signal); return; }
   if (process.platform === "win32") {
-    const args = ["/PID", String(pid), "/T", "/F"];
     try {
-      if (sync) execFileSync("taskkill", args, { windowsHide: true, stdio: "ignore", timeout: 2000 });
-      else execFile("taskkill", args, { windowsHide: true, timeout: 5000 }, () => child.kill(signal));
+      if (sync) execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore", timeout: 2000 });
+      else killWindowsTree(pid, () => child.kill(signal));
     } catch { child.kill(signal); }
     return;
   }
@@ -134,7 +192,7 @@ function childEnv(overrides) {
   return Object.assign(env, overrides);
 }
 
-function report(id, error, stdout, stderr) {
+function report(id, error, stdout, stderr, launchTiming) {
   const transfer = [];
   const output = (value) => {
     if (typeof value === "string") return value;
@@ -145,7 +203,7 @@ function report(id, error, stdout, stderr) {
     return bytes.buffer;
   };
   parentPort.postMessage({
-    id, stdout: output(stdout), stderr: output(stderr),
+    id, stdout: output(stdout), stderr: output(stderr), launchTiming,
     error: error && {
       name: error.name, message: error.message, code: error.code, killed: error.killed,
       signal: error.signal, cmd: error.cmd, errno: error.errno, path: error.path, syscall: error.syscall,
@@ -183,7 +241,7 @@ function collectOutput(child, stream, outcome, encoding, maxBuffer) {
   });
 }
 
-function run({ id, file, args, options, deadline, cancelled }) {
+function run({ id, priority, file, program = file, args, options, deadline, cancelled, sentAt }) {
   const { input, encoding = "utf8", env, cwd, maxBuffer, windowsHide = true, streaming, replaceEnv, nativeTimeout, timeout } = options;
   const empty = encoding === "buffer" ? Buffer.alloc(0) : "";
   const remaining = () => Math.ceil(Number(deadline - process.hrtime.bigint()) / 1e6);
@@ -205,7 +263,7 @@ function run({ id, file, args, options, deadline, cancelled }) {
     return;
   }
 
-  let child, timer, killTimer, outcome, stopped, inputError;
+  let child, timer, killTimer, outcome, stopped, inputError, launchTiming;
   try {
     const launch = {
       cwd, windowsHide,
@@ -215,7 +273,12 @@ function run({ id, file, args, options, deadline, cancelled }) {
       detached: process.platform !== "win32",
     };
     // execFile drops detached on POSIX and kills only the parent on a buffer overflow.
-    child = spawn(file, args, launch);
+    const startedAt = process.hrtime.bigint();
+    child = spawn(program, args, launch);
+    launchTiming = {
+      waitMs: Number(startedAt - sentAt) / 1e6,
+      launchMs: Number(process.hrtime.bigint() - startedAt) / 1e6,
+    };
     outcome = { stdout: empty, stderr: empty };
     child.once("error", (error) => { outcome.error = error; });
     if (streaming) {
@@ -248,6 +311,7 @@ function run({ id, file, args, options, deadline, cancelled }) {
     child.stderr.destroy();
   };
   active.set(id, stop);
+  if (priority === "urgent") launchQueue.urgentStarted();
   if (streaming) resumeOutput.set(id, {});
   child.once("close", (code, signal) => {
     clearTimeout(timer);
@@ -256,6 +320,7 @@ function run({ id, file, args, options, deadline, cancelled }) {
     if (process.platform !== "win32" && stopped === "ETIMEDOUT") killTree(child, "SIGKILL", false);
     active.delete(id);
     resumeOutput.delete(id);
+    if (priority === "urgent") launchQueue.urgentEnded();
     const { error, stdout, stderr } = outcome;
     const completed = options.preserveSuccessfulExit && code === 0 && signal === null;
     const failure = stopped && !completed
@@ -268,7 +333,7 @@ function run({ id, file, args, options, deadline, cancelled }) {
       failure.cmd = cmd;
       if (nativeTimeout && stopped === "ETIMEDOUT") failure.message = "Command failed: " + cmd + "\\n" + stderr;
     }
-    report(id, failure, stdout, stderr);
+    report(id, failure, stdout, stderr, launchTiming);
     if (closing && !active.size) parentPort.close();
   });
   child.stdin?.on("error", (error) => { inputError = error; });
@@ -287,14 +352,26 @@ function run({ id, file, args, options, deadline, cancelled }) {
 }
 
 parentPort.on("message", (message) => {
-  if (message.type === "run") run(message.command);
+  if (message.type === "run") {
+    const { command } = message;
+    const launch = () => {
+      waitingLaunches.delete(command.id);
+      run(command);
+    };
+    waitingLaunches.set(command.id, launch);
+    launchQueue.add(command.priority, launch);
+  }
   else if (message.type === "resume") {
     const streams = resumeOutput.get(message.id);
     const resume = streams?.[message.stream];
     if (streams) delete streams[message.stream];
     resume?.();
   }
-  else if (message.type === "abort") active.get(message.id)?.("ABORT_ERR");
+  else if (message.type === "abort") {
+    active.get(message.id)?.("ABORT_ERR");
+    const launch = waitingLaunches.get(message.id);
+    if (launch) launchQueue.runNow(launch);
+  }
   else if (message.type === "close") {
     closing = true;
     for (const stop of active.values()) stop("ECANCELED");
@@ -311,6 +388,8 @@ process.on("exit", stopActive);
 type Job = {
   command: Command;
   submittedAt: number;
+  sentAt?: number;
+  timings?: readonly GitTimings[];
   onOutput?: ExecOptions["onOutput"];
   outputFailure?: { error: unknown };
   signal?: AbortSignal;
@@ -333,6 +412,7 @@ export class GitExecPool {
   private nextId = 0;
   private lastBusyWarning = -Infinity;
   private suppressedWarnings = 0;
+  private lastLaunchWarning = -Infinity;
 
   constructor(
     // Process creation dominates on Windows (antivirus scans each launch), so more slots in
@@ -340,7 +420,12 @@ export class GitExecPool {
     private readonly concurrency = 6,
     private readonly maxQueued = 128,
     private readonly startWorker = (source: string) =>
-      new Worker(source, { eval: true, execArgv: [], env: SHARE_ENV }),
+      new Worker(source, {
+        eval: true,
+        execArgv: [],
+        env: SHARE_ENV,
+        workerData: launchWorkerData,
+      }),
     private readonly networkConcurrency = 2,
     private readonly backgroundConcurrency = 2,
     private readonly controlConcurrency = 6,
@@ -412,10 +497,13 @@ export class GitExecPool {
       }
       // Callers requesting native execFile timing get the full timeout after spawn.
       const queueTimeout = options.nativeTimeout ? 30_000 : options.timeout;
+      const git = file === "git" && !options.replaceEnv ? directGit(options.env) : undefined;
       const command = {
         id: ++this.nextId,
         lane,
+        priority: launchPriorities[lane],
         file,
+        program: git?.file,
         args: [...args],
         options: {
           ...options,
@@ -427,16 +515,18 @@ export class GitExecPool {
           // wake every index watcher (write commands take their required locks regardless).
           env:
             !options.replaceEnv && isGit(file)
-              ? { GIT_OPTIONAL_LOCKS: "0", ...options.env, LC_ALL: "C.UTF-8" }
+              ? { GIT_OPTIONAL_LOCKS: "0", ...(git?.env ?? options.env), LC_ALL: "C.UTF-8" }
               : options.env && { ...options.env },
         },
         deadline: process.hrtime.bigint() + BigInt(queueTimeout) * 1_000_000n,
+        sentAt: 0n,
         // A posted run can reach the worker before a later cancellation message.
         cancelled: new Int32Array(new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT)),
       };
       const job: Job = {
         command,
         submittedAt: monotonicNow(),
+        timings: timingScope.getStore(),
         signal,
         onOutput,
         resolve,
@@ -507,6 +597,8 @@ export class GitExecPool {
       clearTimeout(job.queueTimer);
       slot.active.set(id, job);
       slot.worker.ref();
+      job.sentAt = monotonicNow();
+      job.command.sentAt = process.hrtime.bigint();
       try {
         slot.worker.postMessage({ type: "run", command: job.command });
       } catch (error) {
@@ -553,6 +645,7 @@ export class GitExecPool {
         return;
       }
       slot.active.delete(reply.id);
+      this.recordTiming(job, reply.launchTiming);
       const { stdout, stderr } = reply;
       const result = {
         stdout: typeof stdout === "string" ? stdout : Buffer.from(stdout),
@@ -637,6 +730,31 @@ export class GitExecPool {
   private cleanup(job: Job) {
     clearTimeout(job.queueTimer);
     job.signal?.removeEventListener("abort", job.abort);
+  }
+
+  private recordTiming(job: Job, launch?: LaunchTiming) {
+    const now = monotonicNow();
+    const sentAt = job.sentAt ?? now;
+    const queueMs = elapsedSince(job.submittedAt, sentAt);
+    const { waitMs, launchMs } = launch ?? { waitMs: 0, launchMs: 0 };
+    const runMs = Math.max(0, elapsedSince(sentAt, now) - waitMs - launchMs);
+    for (const timings of job.timings ?? []) {
+      timings.commands++;
+      timings.queueMs += queueMs;
+      timings.launchWaitMs += waitMs;
+      timings.launchMs += launchMs;
+      timings.runMs += runMs;
+    }
+    if (waitMs <= 2_000 || elapsedSince(this.lastLaunchWarning, now) < 60_000) return;
+    this.lastLaunchWarning = now;
+    log.warn("git launch waited", {
+      lane: job.command.lane,
+      command: commandLabel(job.command),
+      queueMs: Math.round(queueMs),
+      launchWaitMs: Math.round(waitMs),
+      launchMs: Math.round(launchMs),
+      runMs: Math.round(runMs),
+    });
   }
 
   private fail(job: Job, code: string, message: string) {

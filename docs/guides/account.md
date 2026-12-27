@@ -27,18 +27,17 @@ If bycoda cannot open the browser, it ends that attempt and shows the error. You
 
 ## The account center
 
-The account entry sits at the bottom of the Settings list: your avatar and name, or **Sign in**
+The account entry sits at the top of the Settings list: your avatar and name, or **Sign in**
 when you use bycoda as a guest. Signed in, the Account page shows your picture, name, e-mail and plan
-with **Sign out** at the top, and a side menu (a strip above the content in a
-narrow window) with **Profile**, **Security**, **Devices**, **Active time**, **Notifications**,
-**Privacy & data**, **Support** and **Account status**. Details saved earlier refresh on their own
-when the window gets focus or the network returns. The side menu stays visible while
-long account sections scroll; membership details live under **Profile**.
+with **Sign out** at the top. The tabs are **Account**, **Active time**, **Notifications**,
+**Privacy & data** and **Support**. Open **Account** for your profile, security and devices.
+Details saved earlier refresh on their own when the window gets focus or the network
+returns. Membership details live under **Account → Profile**.
 
 The **Daily summary** e-mail cell controls the daily digest. Its send-time field appears
 when enabled. Active time uses one overview with a device-scope selector, rather than
 repeating the same account totals and seven-day chart.
-Signed out it is one sign-in panel plus a **Contact by e-mail** link; a guest stays fully local.
+Signed out, you see the sign-in panel, local activity and a **Contact by e-mail** link.
 
 ## Profile
 
@@ -54,7 +53,7 @@ out the next time it connects. Signing out this computer from here also signs it
 
 ### Let signed-in devices find this computer
 
-In **Settings → Connections → Devices**, **Let my signed-in devices find this computer**
+In **Settings → Devices & sharing → Access → Private to your devices**, **Let my signed-in devices find this computer**
 (off by default) stores this computer's name, its Host environment id and its phone route
 addresses (a private local-network address with its public key, and a Tailscale address with its public key; while a Host tunnel runs, also its public address, which your other computers pair over and which is flagged as public for phones only when you allow phones over the public internet) in
 your account so your signed-in phones and computers can ask to connect. These are new stored data: route
@@ -62,10 +61,9 @@ hints only, never sessions, prompts, code or credentials. The entry is removed w
 switch off or remove the device, and every connection still needs your approval on the computer
 ([details](mobile-connections.md)).
 
-To add this computer from another desktop signed in to the same account, open **Sharing**
-on this computer and create a **Remote access** link. On the other desktop, open
-**Connections → Computers → Add a computer → Found**, choose **Use account**, then approve
-the pairing request on this computer.
+On the other desktop, sign in to the same account and open **Settings → Devices & sharing
+→ Devices → Add device → Computer**. Choose **Add** next to this computer.
+If you see a pairing code, compare it on both screens before choosing **Allow** here.
 
 For a computer added over SSH, expand its routes to edit the SSH address or add, edit, or
 remove the backup address. Host-discovered addresses can be enabled or disabled in the list.
@@ -114,7 +112,7 @@ account.
 
 ## Send feedback
 
-**Send feedback** (the account menu, Settings > General > Setup and help, and the
+**Send feedback** (the account menu, Settings > Help and About > Setup and help, and the
 Account Support tab) opens a short form: pick a kind (idea, problem, praise, other), write a
 message of up to 2000 characters and optionally rate bycoda from 1 to 5. It works signed in
 (the feedback is linked to your account) and as a guest (it is stored with no user, device
@@ -144,23 +142,23 @@ requests) and how long it is kept, and never your sessions, prompts, code or fil
 **Request export** prepares a JSON copy of your account in the background; when it is ready,
 **Save file** downloads it. Data sharing choices apply to this computer.
 
-In **Settings → Privacy**, choose **Do not send**, **Ask every time** or **Send every time** for each sharing category. **Send every time** sends without a notice beforehand; only **Ask every time** asks for approval. Active time uses **Ask daily** by default. Choosing **Do not send** keeps new active-time records on the local Host. Previous uploads remain in the account.
+In **Settings → Privacy and security**, choose **Do not send**, **Ask every time** or **Send every time** for each sharing category. **Send every time** sends without a notice beforehand; only **Ask every time** asks for approval. Active time uses **Ask daily** by default. Choosing **Do not send** keeps new active-time records on the local Host. Previous uploads remain in the account.
 
 Previously enabled anonymous statistics and token totals ask for approval until you explicitly choose **Send every time**.
 Anonymous statistics asks once across open windows. Skipping a day's review
 keeps that day's signal unsent and leaves the next day's choice available.
 
-Open **Details** in the lower-left notice to see the destination. Expand a file to read its full contents. In every category, **Send once** sends only the reviewed data and **Always send** saves **Send every time** for that category. For active time, **Send once** sends the reviewed data and pauses further requests until local midnight. **Send for today** lets active time sync for this account on this computer until local midnight. **Always send** saves **Send every time** and lets future active-time transfers sync automatically. Under **More options**, **Ask later** skips this transfer and waits until midnight. Dismissing the pending notice has the same effect. **Never send** disables active-time sharing until you change the preference in **Settings → Privacy**.
+Open **Details** in the lower-left notice to see the destination. Expand a file to read its full contents. In every category, **Send once** sends only the reviewed data and **Always send** saves **Send every time** for that category. For active time, **Send once** sends the reviewed data and pauses further requests until local midnight. **Send for today** lets active time sync for this account on this computer until local midnight. **Always send** saves **Send every time** and lets future active-time transfers sync automatically. Under **More options**, **Ask later** skips this transfer and waits until midnight. Dismissing the pending notice has the same effect. **Never send** disables active-time sharing until you change the preference in **Settings → Privacy and security**.
 
-Open **Settings → Privacy → Data sharing history** to see recent successful transfers from this computer. The dialog shows the category, time and destination, with one active-time entry per account per day. The latest 30 entries stay on this computer. Files from the five most recent entries are available in the sending window during the session. Account-linked entries are visible with that account signed in.
+Open **Settings → Privacy and security → Data sharing history** to see recent successful transfers from this computer. The dialog shows the category, time and destination, with one active-time entry per account per day. The latest 30 entries stay on this computer. Files from the five most recent entries are available in the sending window during the session. Account-linked entries are visible with that account signed in.
 
 **Share anonymous usage statistics** is off by default and needs no account. bycoda asks
 once in first-run setup or in a small non-blocking notice for existing installations.
 Statistics stay off until you opt in. Setup and Settings show the same saved sharing mode. Saying yes in the small notice saves **Send every time**. When on, bycoda sends at most once a day a random install id, the
 app version, operating system, release channel and date, and nothing else. Without an account
-the same switch is in Settings → Privacy. Turning it off stops sending immediately.
+the same switch is in Settings → Privacy and security. Turning it off stops sending immediately.
 
-**Share anonymous token totals** has its own control in Settings → Privacy and Account →
+**Share anonymous token totals** has its own control in Settings → Privacy and security and Account →
 Privacy & data. It starts off. When enabled, desktop sends completed UTC days of measured
 Bycoda turn usage since you enabled it, with a random installation ID. The service receives
 only dates, token totals, estimated API-equivalent USD and counts of priced and unpriced
@@ -185,8 +183,8 @@ the server, never include your conversations, prompts or code, and are kept 90 d
 ## Account status
 
 - **Deactivate account** keeps all your data, signs every device out and silences
-  notifications. You can add an optional reason. A deactivated account shows only Profile,
-  Privacy & data and Account status; **Reactivate account** restores it and this computer
+  notifications. You can add an optional reason. A deactivated account shows only the
+  **Account** and **Privacy & data** tabs. Under **Privacy & data**, **Reactivate account** restores it and this computer
   registers again.
 - **Delete account…** asks for confirmation and schedules the deletion with a 14-day grace
   period. Until then the page shows the date and **Keep my account** undoes it; afterwards your

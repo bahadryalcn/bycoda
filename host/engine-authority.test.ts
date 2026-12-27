@@ -23,7 +23,8 @@ const gate = () => {
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "bycoda-engine-authority-")),
     store = new HostStore(join(root, "host.db"));
-  cleanups.push(() => rm(root, { recursive: true, force: true }));
+  // A refused turn can end while its checkpoint still writes here.
+  cleanups.push(() => rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   cleanups.push(() => store.close().catch(() => undefined));
   await store.ready;
   const project = await store.addProject(root, "Fixture");

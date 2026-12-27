@@ -7,7 +7,7 @@ export const BROWSER_SCRIPT_MAX_EXPRESSION = 16_000;
 export const BROWSER_SCRIPT_MAX_RESULT = 64 * 1024;
 
 export const BROWSER_SCRIPTS_OFF =
-  "BROWSER_SCRIPTS_OFF: The owner turned off agent page scripts in Settings > Tools > Browser.";
+  "BROWSER_SCRIPTS_OFF: The owner turned off agent page scripts in Settings > Conversation tools > Browser.";
 export const BROWSER_SCRIPTS_PROFILE =
   "BROWSER_SCRIPTS_PROFILE: Page scripts run only in the isolated browser profile. Open the page again with profile isolated.";
 

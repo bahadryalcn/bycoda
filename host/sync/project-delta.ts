@@ -15,14 +15,17 @@ export type ProjectStreamRead<T extends Row> =
   | { kind: "delta"; revision: number; base: number; value: ProjectSessionsDelta<T> }
   | { kind: "unchanged"; revision: number };
 
-/** Sender-state key for one principal's delta stream of a project; ids may contain ":". */
-export function projectStreamKey(principalId: string, projectId: string): string {
-  return JSON.stringify([principalId, projectId]);
+/**
+ * Sender-state key for one principal's delta stream of a project; ids may contain ":".
+ * A stream of one half of the list (`rows`) keeps its own state.
+ */
+export function projectStreamKey(principalId: string, projectId: string, rows = ""): string {
+  return JSON.stringify([principalId, projectId, rows]);
 }
 
 /** The project id inside a `projectStreamKey`. */
 export function projectStreamProjectId(key: string): string {
-  return (JSON.parse(key) as [string, string])[1];
+  return (JSON.parse(key) as [string, string, string])[1];
 }
 
 function rowHash(row: Row): string {
