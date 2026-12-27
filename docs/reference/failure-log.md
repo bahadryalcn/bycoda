@@ -1121,3 +1121,10 @@ Test immediate reattachment and late open replies with all slots occupied.
   transform cache one of them reported the line of the compiled code (1075 instead of 844), so the
   comparison of the slices failed on some runs.
 - **Rule:** Compare cases of listings that run together by file, title and project, not by line.
+
+### Host tests that hit a time limit on a slow Windows runner
+
+- **What happened:** One shard ran two to four times slower than the others. Tests hit the 30
+  second limit, the one second of `vi.waitFor` and a 15 second product limit, though nothing hung.
+- **Rule:** On CI a limit only ends a hang: 120 seconds for a test and 20 for `vi.waitFor`, both set
+  in `host/vitest.config.ts`. Do not raise limits per test; pass a product limit in as an option.

@@ -124,6 +124,8 @@ it("resumes a paused binary pipe without dropping or duplicating bytes", async (
   const closed = waitForClose(child);
   const output: Buffer[] = [];
   const payload = Buffer.alloc(2 * 1024 * 1024, 43);
+  // A paused reader can still hold the last chunk when the child reports its close.
+  const ended = once(child.stdout!, "end");
   child.stdout!.on("data", (chunk: Buffer) => {
     output.push(chunk);
     child.stdout!.pause();
@@ -131,7 +133,7 @@ it("resumes a paused binary pipe without dropping or duplicating bytes", async (
   });
   child.stdin!.write(payload.subarray(0, 500_000));
   child.stdin!.end(payload.subarray(500_000));
-  await closed;
+  await Promise.all([closed, ended]);
   expect(Buffer.concat(output).equals(payload)).toBe(true);
 });
 
