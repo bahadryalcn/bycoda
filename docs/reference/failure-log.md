@@ -1187,3 +1187,11 @@ Test immediate reattachment and late open replies with all slots occupied.
   the pipe holder, not from the holder. On a slow Windows runner the holder's first output came
   after the deadline, so the reader stopped early and the test failed.
 - **Rule:** The process a test depends on reports ready itself, after its last other output.
+
+### A frozen clock fell behind the real time of a file
+
+- **What happened:** An attachment test froze its clock, wrote 1,000 claims and then uploaded a
+  file. The file got the real time. When the claims took over ten seconds, the file was still too
+  young to be removed and the test failed.
+- **Rule:** When a test compares its own clock with a file time, set the clock from the real time
+  after the file is written.

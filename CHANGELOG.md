@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.102]
+
+### Changed
+
+- While subagents still work after a turn ends, the activity bar says "Waiting" and shows how long the longest one has run. The end of the turn says "Waiting for subagents" with their number.
+
 ## [0.7.101]
 
 ### Added
