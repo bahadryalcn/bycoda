@@ -204,8 +204,13 @@ describe("local asynchronous submission recovery", () => {
     });
     await act(async () => {
       textarea.dispatchEvent(paste);
-      await new Promise((resolve) => setTimeout(resolve, 20));
     });
+    // Without a Host the read ends in an error, which would stop a Send that is already waiting.
+    for (let turn = 0; turn < 500 && !container.querySelector('[role="alert"]'); turn++)
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+    expect(container.querySelector('[data-attachment-name="review.png"]')).not.toBeNull();
     await act(async () => {
       container.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click();
     });
