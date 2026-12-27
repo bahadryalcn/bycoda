@@ -93,9 +93,12 @@ for (const { theme, width } of themeByWidth([800, 1000])) {
     await alert.getByRole("button", { name: /^Details/ }).click();
     await expect(page.getByRole("dialog")).toContainText(detail);
     await page.keyboard.press("Escape");
-    await copy.click();
+    // "Copied" shows for two seconds, so watch for it from before the click.
+    await Promise.all([
+      expect(actions.getByRole("button", { name: "Copied" })).toBeVisible(),
+      copy.click(),
+    ]);
     await expect(alert).toHaveCount(0);
-    await expect(actions.getByRole("button", { name: "Copied" })).toBeVisible();
   });
 }
 

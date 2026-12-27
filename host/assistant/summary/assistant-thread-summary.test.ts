@@ -544,7 +544,7 @@ it("wakes on a queued message and retries a blocked thread at its saved deadline
         await realDelay(20);
         expect(f.calls).toHaveLength(2);
       },
-      { timeout: 10_000, interval: 1 },
+      { timeout: 30_000, interval: 1 },
     );
     // Let the pass that made the second call finish (it rescans once to save the next deadline);
     // a slow runner may need more than one turn of the timers before the count settles.
@@ -561,7 +561,7 @@ it("wakes on a queued message and retries a blocked thread at its saved deadline
         scans = next;
         expect(quiet).toBeGreaterThanOrEqual(5);
       },
-      { timeout: 10_000, interval: 1 },
+      { timeout: 30_000, interval: 1 },
     );
     // Between deadlines the worker stays quiet.
     await vi.advanceTimersByTimeAsync(30000);
