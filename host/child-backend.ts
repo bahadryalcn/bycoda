@@ -1266,7 +1266,11 @@ export class HostChildBackend implements ChildBackend {
         }, console.warn);
       await guardianCleanup;
       await started;
-      if (!sessionless) markAgentStartup(id, "processStarted");
+      if (!sessionless) {
+        // Without a guardian nothing else reports the launch: it ended when the process started.
+        if (!launching) markAgentStartup(id, "launched");
+        markAgentStartup(id, "processStarted");
+      }
       check();
       const receipt = requireHarnessProcessReceipt(
         { version: 1, backend: "host", sessionId: id, pid: child.pid, constructionId },

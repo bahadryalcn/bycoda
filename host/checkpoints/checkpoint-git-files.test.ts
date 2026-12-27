@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, expect, it, vi } from "vitest";
 import { execFileAsync as exec } from "../../src/shared/lib/processExecution.node";
 import { hostGitExec } from "../git/git-exec-pool";
@@ -75,6 +76,8 @@ it("adds changed files beside the status, with the same tree and nothing left be
   await f.checkpoints.begin("first", f.cwd, "t1");
   const running = new Set<string>();
   let beside = false;
+  let addStarted!: () => void;
+  const adding = new Promise<void>((resolve) => (addStarted = resolve));
   const original = hostGitExec.exec.bind(hostGitExec) as (...args: unknown[]) => Promise<unknown>;
   const spy = vi.spyOn(hostGitExec, "exec").mockImplementation((async (...call: unknown[]) => {
     const args = call[1] as string[];
@@ -82,7 +85,12 @@ it("adds changed files beside the status, with the same tree and nothing left be
     if (!name) return original(...call);
     running.add(name);
     beside ||= running.size === 2;
-    return original(...call).finally(() => running.delete(name));
+    if (name === "add") addStarted();
+    // A fast status would end before the add starts; an add that waits for it shows as a failure.
+    const work = original(...call);
+    return (
+      name === "status" ? Promise.race([adding, delay(10_000)]).then(() => work) : work
+    ).finally(() => running.delete(name));
   }) as never);
   await f.checkpoints.begin("second", f.cwd, "t1");
   spy.mockRestore();
