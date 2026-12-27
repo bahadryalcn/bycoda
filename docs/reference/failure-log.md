@@ -1171,3 +1171,11 @@ Test immediate reattachment and late open replies with all slots occupied.
   Another mocked the native foreground query, which Linux answers from the window list instead.
 - **Rule:** A test of system code sets the platform and passes every system call in. For a new
   branch per platform, add a case that forces each one.
+
+### Two first reads of a state file dropped a new row
+
+- **What happened:** `DelegationStore` read its file whenever its rows were still unset. Two callers
+  at once read it twice, and the second answer replaced the rows, including one just added. A test
+  failed once on a fast runner; 200 repeats showed it every time.
+- **Rule:** Keep the promise of the first load and share it. Before rerunning a job, repeat the
+  failed test with `--repeats 200`.

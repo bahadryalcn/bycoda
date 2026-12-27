@@ -47,6 +47,15 @@ it("reads answer from the saved snapshot while a batch write is in flight", asyn
   expect(await store.list()).toHaveLength(201);
 });
 
+it("keeps a change that is saved while others still read the file for the first time", async () => {
+  for (let round = 0; round < 20; round++) {
+    const store = new SessionLifecycleStore(join(directory, String(round)));
+    const reads = [store.list(), store.states(), store.get("a")];
+    await Promise.all([store.updateMany(["a"], settle), ...reads, store.list()]);
+    expect((await store.list()).map((row) => row.sessionId)).toEqual(["a"]);
+  }
+});
+
 it("lists ids by state under an etag that moves only with those ids", async () => {
   const store = new SessionLifecycleStore(directory);
   await store.updateMany(["a", "b"], settle);

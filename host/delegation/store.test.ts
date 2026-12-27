@@ -41,6 +41,17 @@ const record = (index: number, finished = true): DelegationRecord => ({
 });
 
 describe("DelegationStore", () => {
+  it("keeps a row that is added while others still read the file for the first time", async () => {
+    for (let round = 0; round < 20; round++) {
+      const store = new DelegationStore(join(directory, String(round)));
+      const reads = [store.list(), store.find("run-0"), store.isChild("child-0")];
+      const added = store.add(record(0)).then(() => store.find("run-0"));
+      await Promise.all([...reads, store.list(), store.find("run-1")]);
+      expect(await added).toBeDefined();
+      expect(await store.list()).toHaveLength(1);
+    }
+  });
+
   it("keeps at most the record cap by dropping the oldest finished rows first", async () => {
     const store = new DelegationStore(directory);
     await store.add(record(0, false));

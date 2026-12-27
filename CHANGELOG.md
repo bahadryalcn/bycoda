@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Windows Store apps such as Calculator can be opened, focused and controlled under their own name.
 - `bycoda session send` queues the message when a turn starts at the same moment, instead of ending with an error.
+- Agents that start together right after the Host opens no longer lose the record of one of them, and a conversation settled at that moment stays settled.
+- Removing a worktree on a busy Windows PC no longer fails while PowerShell is still starting.
 
 ### Removed
 

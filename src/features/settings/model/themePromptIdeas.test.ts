@@ -29,7 +29,10 @@ describe("randomThemePrompt", () => {
   });
 
   it("offers many distinct prompts", () => {
-    const seen = new Set(Array.from({ length: 200 }, () => randomThemePrompt()));
+    // A fixed series: real chance gives fewer than 150 once in a while.
+    let seed = 1;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const seen = new Set(Array.from({ length: 200 }, () => randomThemePrompt("", random)));
     expect(seen.size).toBeGreaterThan(150);
   });
 

@@ -25,6 +25,7 @@ export type LifecycleStates = {
 /** One state file; writes are serialized so concurrent changes never drop a row. */
 export class SessionLifecycleStore implements LifecycleStorePort {
   private records?: Map<string, SessionLifecycleRecord>;
+  private loading?: Promise<Map<string, SessionLifecycleRecord>>;
   private chain: Promise<unknown> = Promise.resolve();
   /** Derived from one `records` map, which is replaced and never edited. */
   private derived?: { records: unknown; states: LifecycleStates };
@@ -42,20 +43,25 @@ export class SessionLifecycleStore implements LifecycleStorePort {
     return join(this.directory, "sessions", "lifecycle.json");
   }
 
+  /** One read for everyone who asks meanwhile: a second one would undo a change saved since. */
   private async load(): Promise<Map<string, SessionLifecycleRecord>> {
-    if (!this.records) {
-      const result = await readStateFile(this.file, parseRecords);
-      if (result.status === "corrupt")
-        throw new Error("Session lifecycle state is corrupt; it was retained as evidence.");
-      const raw = result.status === "ok" ? result.value : {};
-      this.records = new Map(
-        Object.entries(raw).map(([id, value]) => [
-          id,
-          normalizeLifecycleRecord(id, value, this.owner()),
-        ]),
-      );
-    }
-    return this.records;
+    if (this.records) return this.records;
+    this.loading ??= readStateFile(this.file, parseRecords)
+      .then((result) => {
+        if (result.status === "corrupt")
+          throw new Error("Session lifecycle state is corrupt; it was retained as evidence.");
+        const raw = result.status === "ok" ? result.value : {};
+        return (this.records = new Map(
+          Object.entries(raw).map(([id, value]) => [
+            id,
+            normalizeLifecycleRecord(id, value, this.owner()),
+          ]),
+        ));
+      })
+      .finally(() => {
+        this.loading = undefined;
+      });
+    return this.loading;
   }
 
   /** The stored record, or a default active one (not persisted until changed). */

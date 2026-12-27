@@ -51,6 +51,7 @@ const parseRecords = (text: string): DelegationRecord[] => {
 /** Records live in one state file; the oldest finished rows go first when it is full. */
 export class DelegationStore {
   private records?: DelegationRecord[];
+  private loading?: Promise<DelegationRecord[]>;
   /** Memory holds changes the file does not yet have (a failed write keeps it set). */
   private dirty = false;
   private queued = 0;
@@ -63,14 +64,19 @@ export class DelegationStore {
     return join(this.directory, "delegation", "runs.json");
   }
 
+  /** One read for everyone who asks meanwhile: a second one would replace rows added since. */
   private async load(): Promise<DelegationRecord[]> {
-    if (!this.records) {
-      const result = await readStateFile(this.file, parseRecords);
-      this.records = result.status === "ok" ? result.value : [];
-      // A missing or corrupt file is rewritten by the next change, as before.
-      if (result.status !== "ok") this.dirty = true;
-    }
-    return this.records;
+    if (this.records) return this.records;
+    this.loading ??= readStateFile(this.file, parseRecords)
+      .then((result) => {
+        // A missing or corrupt file is rewritten by the next change, as before.
+        if (result.status !== "ok") this.dirty = true;
+        return (this.records = result.status === "ok" ? result.value : []);
+      })
+      .finally(() => {
+        this.loading = undefined;
+      });
+    return this.loading;
   }
 
   /**
