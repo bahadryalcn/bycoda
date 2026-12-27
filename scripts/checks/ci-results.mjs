@@ -58,7 +58,7 @@ const hostVariantsFor = (eventName, ref) =>
   hostMatrix(eventName, ref).map((row) => `${row.os}-${row.shard}-of-${row["shard-count"]}`);
 const browserVariantsFor = (eventName, ref) =>
   browserMatrix(eventName, ref).map((row) => `${row.project}-${row.shard}-of-${row.count}`);
-const webVariants = [1, 2, 3, 4].map((shard) => `linux-${shard}-of-4`);
+const webVariants = [1, 2, 3, 4, 5, 6].map((shard) => `linux-${shard}-of-6`);
 const webBootJob = "web-boot";
 export const jobs = {
   changes: { gate: null, variants: [] },

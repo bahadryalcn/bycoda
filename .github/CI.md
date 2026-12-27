@@ -22,7 +22,7 @@ always selects full coverage. only explicitly irrelevant jobs may skip. New PR c
 | Changes            | Source SHA, boolean gates and shard matrices                                                                                                                                          | Always                                                        |
 | Repository hygiene | Ignored-file policy, issue-label fixtures, format, locale, feature-skill, theme-color, UI-drift, code-structure and UI-catalog checks, and the baseline guard (full-history checkout) | Always                                                        |
 | Lint baseline      | The lint debt ratchet (`pnpm lint:baseline`) on its own runner                                                                                                                        | Always                                                        |
-| Web                | Four shards: Vitest JSON, package boundaries, invariants, TypeScript and the test-file type ratchet                                                                                   | Shared source/native parity, fixtures, common inputs          |
+| Web                | Six shards: Vitest JSON, package boundaries, invariants, TypeScript and the test-file type ratchet                                                                                    | Shared source/native parity, fixtures, common inputs          |
 | Web boot           | Production Vite build and mount of the web entry, with its boot receipt                                                                                                               | Same as Web                                                   |
 | Host               | Serial files per VM; Linux 4 all + macOS 2/Windows 8 platform-specific on PR/main, full integration (macOS 2/Windows 6) on release/merge_group/schedule/manual                        | Application/Host and common inputs                            |
 | Native (`check`)   | Rust format, Clippy and tests on three OSes                                                                                                                                           | Native/shared embedded inputs and common inputs               |
@@ -139,7 +139,7 @@ Repository hygiene checks shared schemas, headless boundaries and Rust formattin
 in parallel with the test jobs, and Lint baseline runs beside it. Check requires all
 three to pass even if all downstream evidence is available.
 
-Web Vitest runs as four jobs. All must publish exact-source test evidence.
+Web Vitest runs as six jobs. All must publish exact-source test evidence.
 Each shard also owns one static check, so none of them waits for another:
 shard 1 workspace boundaries, shard 2 invariants, shard 3 application and package
 types, shard 4 the test type ratchet. The production web build and mount run in

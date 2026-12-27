@@ -289,11 +289,11 @@ test("the aggregate requires every Web shard and the production mount report", (
   const input = passing(true, "pull_request");
   assert.equal(evaluateResults(input).success, true);
   input.evidence = input.evidence.filter(
-    (entry) => entry.job !== "web" || entry.variant !== "linux-4-of-4",
+    (entry) => entry.job !== "web" || entry.variant !== "linux-6-of-6",
   );
   input.evidence.find((entry) => entry.job === "web-boot").files = [];
   const result = evaluateResults(input);
-  assert(result.errors.includes("Missing successful evidence: web/linux-4-of-4"));
+  assert(result.errors.includes("Missing successful evidence: web/linux-6-of-6"));
   assert(
     result.errors.includes(
       "Missing required report: web-boot/linux: temp/test-results/web-ci/boot.json",

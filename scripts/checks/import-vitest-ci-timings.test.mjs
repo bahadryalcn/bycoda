@@ -24,7 +24,7 @@ function download(t, change = () => {}) {
       }),
     };
   };
-  for (const shard of [1, 2, 3, 4])
+  for (const shard of [1, 2, 3, 4, 5, 6])
     add(`web-test-results-${shard}`, "src", { [`w${shard}`]: shard * 100 });
   add("host-tests-ubuntu-latest-1-of-2", "host", { a: 900, b: 100 });
   add("host-tests-ubuntu-latest-2-of-2", "host", { c: 300 });

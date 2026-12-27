@@ -200,7 +200,7 @@ A test that reads a repository file must quote its path or locate it with `impor
 
 Pull requests require the classified Chromium smoke, which CI splits into three
 case slices that together run every case once. Main pushes and manual CI
-runs execute the full collection instead: fourteen Chromium and four WebKit partitions,
+runs execute the full collection instead: eighteen Chromium and four WebKit partitions,
 with at most fourteen full-browser VMs running together. A push classifies its diff
 against the branch tip before the push, so a push that touches no browser input
 skips the collection; a manual run, a new branch or a force push keeps every gate. Both named projects retain
