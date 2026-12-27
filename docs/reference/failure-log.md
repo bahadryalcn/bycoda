@@ -1105,3 +1105,12 @@ Test immediate reattachment and late open replies with all slots occupied.
   Pinning the test to two cores failed 2 of 25 runs.
 - **Rule:** Read a snapshot whose counts disagree again, within a bound, before calling it lost
   coverage. Reproduce a flaky process test on two cores before changing the test.
+
+### A test that wanted two commands to overlap failed on the fast runner
+
+- **What happened:** `checkpoint-git-files.test.ts` was written on a PC where Git needs a second to
+  start. On Linux `git add` ended before `git status` had begun, so the two never overlapped. In
+  `launch-queue.test.ts` a worker posted its result just before it released the lock that the test
+  then read.
+- **Rule:** Assert the order that matters ("the add does not wait for the status"), not an overlap.
+  Hold the other step until the event the test is about, and send a result after its cleanup.

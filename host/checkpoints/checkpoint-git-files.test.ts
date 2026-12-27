@@ -74,27 +74,29 @@ it("adds changed files beside the status, with the same tree and nothing left be
   const f = await fixture();
   await writeFile(join(f.cwd, "new.txt"), "new\n");
   await f.checkpoints.begin("first", f.cwd, "t1");
-  const running = new Set<string>();
-  let beside = false;
+  let statusEnded = false;
+  let addWaited: boolean | undefined;
   let addStarted!: () => void;
   const adding = new Promise<void>((resolve) => (addStarted = resolve));
   const original = hostGitExec.exec.bind(hostGitExec) as (...args: unknown[]) => Promise<unknown>;
   const spy = vi.spyOn(hostGitExec, "exec").mockImplementation((async (...call: unknown[]) => {
     const args = call[1] as string[];
     const name = args.find((arg) => arg === "add" || arg === "status");
-    if (!name) return original(...call);
-    running.add(name);
-    beside ||= running.size === 2;
-    if (name === "add") addStarted();
-    // A fast status would end before the add starts; an add that waits for it shows as a failure.
-    const work = original(...call);
-    return (
-      name === "status" ? Promise.race([adding, delay(10_000)]).then(() => work) : work
-    ).finally(() => running.delete(name));
+    if (name === "add") {
+      addWaited ??= statusEnded;
+      addStarted();
+    }
+    const result = await original(...call);
+    if (name === "status") {
+      // Either one may be fast. The status answers late, so only an add that waits comes after it.
+      await Promise.race([adding, delay(10_000)]);
+      statusEnded = true;
+    }
+    return result;
   }) as never);
   await f.checkpoints.begin("second", f.cwd, "t1");
   spy.mockRestore();
-  expect(beside).toBe(true);
+  expect(addWaited).toBe(false);
   expect(await f.git("rev-parse", ref("second"))).toBe(await f.git("rev-parse", ref("first")));
 
   // Clean again: the tree is HEAD's although an add had started.
