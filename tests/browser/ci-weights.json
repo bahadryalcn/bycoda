@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "basis": "cases: executed Chromium cases per suite, applied to WebKit where both ran the same cases; durationMs: Chromium median suite wall time from 22 green main shards of December 2026, WebKit earlier wall time scaled by listed cases; scheduling advice only, not acceptance",
+  "basis": "cases: executed Chromium cases per suite, applied to WebKit where both ran the same cases; durationMs: Chromium suite wall time with four workers on a CI runner in December 2026, WebKit earlier wall time scaled by listed cases; scheduling advice only, not acceptance",
   "cases": {
     "arc-controls": {
       "chromium": 74,
@@ -276,73 +276,73 @@
   },
   "durationMs": {
     "arc-controls": {
-      "chromium": 283800,
+      "chromium": 191000,
       "webkit": 593000
     },
     "assistant-room": {
-      "chromium": 194000
+      "chromium": 131000
     },
     "assistant-settings": {
-      "chromium": 47500
+      "chromium": 59000
     },
     "attachment-cards": {
-      "chromium": 48400
+      "chromium": 37000
     },
     "automations": {
-      "chromium": 61500,
+      "chromium": 35000,
       "webkit": 79700
     },
     "browser-annotation": {
-      "chromium": 170800
+      "chromium": 75000
     },
     "canvas-paired": {
-      "chromium": 243000
+      "chromium": 319000
     },
     "chat-artifacts": {
-      "chromium": 83900,
+      "chromium": 90000,
       "webkit": 188200
     },
     "chat-citations": {
-      "chromium": 53100
+      "chromium": 39000
     },
     "compact-navigation": {
-      "chromium": 139400,
+      "chromium": 100000,
       "webkit": 275400
     },
     "composer": {
-      "chromium": 223600,
+      "chromium": 142000,
       "webkit": 412500
     },
     "composer-compact": {
-      "chromium": 358300,
+      "chromium": 144000,
       "webkit": 455500
     },
     "composer-host-compatibility": {
-      "chromium": 28600,
+      "chromium": 19000,
       "webkit": 26300
     },
     "connections": {
-      "chromium": 59900
+      "chromium": 72000
     },
     "crew": {
-      "chromium": 20400,
+      "chromium": 18000,
       "webkit": 45000
     },
     "crews": {
-      "chromium": 230900,
+      "chromium": 126000,
       "webkit": 438300
     },
     "device-panel": {
-      "chromium": 58500
+      "chromium": 29000
     },
     "devices": {
-      "chromium": 47400
+      "chromium": 25000
     },
     "dictation-permissions": {
-      "chromium": 83000
+      "chromium": 56000
     },
     "edit-from-here": {
-      "chromium": 37800,
+      "chromium": 30000,
       "webkit": 83100
     },
     "editor-navigation": {
@@ -350,200 +350,200 @@
       "webkit": 5000
     },
     "editor-selection": {
-      "chromium": 125000,
+      "chromium": 121000,
       "webkit": 216400
     },
     "external-mcp": {
-      "chromium": 68900,
+      "chromium": 40000,
       "webkit": 95600
     },
     "folder-picker": {
-      "chromium": 12700
+      "chromium": 9000
     },
     "generated-file-links": {
-      "chromium": 18100
+      "chromium": 21000
     },
     "git-checkouts": {
-      "chromium": 102400
+      "chromium": 82000
     },
     "global-voice": {
-      "chromium": 13300
+      "chromium": 12000
     },
     "group-menu": {
-      "chromium": 18200,
+      "chromium": 12000,
       "webkit": 17600
     },
     "host-tools": {
-      "chromium": 159600
+      "chromium": 80000
     },
     "inbox-seen-storage": {
-      "chromium": 15200
+      "chromium": 10000
     },
     "inline-visuals": {
-      "chromium": 17200
+      "chromium": 17000
     },
     "jira-board": {
-      "chromium": 166600,
+      "chromium": 127000,
       "webkit": 245500
     },
     "merge-conflicts": {
-      "chromium": 15500,
+      "chromium": 15000,
       "webkit": 17000
     },
     "merge-conflicts-workspace": {
-      "chromium": 5400,
+      "chromium": 13000,
       "webkit": 15000
     },
     "messaging-integrations": {
-      "chromium": 35300
+      "chromium": 41000
     },
     "notes": {
-      "chromium": 77200,
+      "chromium": 42000,
       "webkit": 107300
     },
     "notifications": {
-      "chromium": 53600
+      "chromium": 39000
     },
     "onboarding": {
-      "chromium": 64500,
+      "chromium": 48000,
       "webkit": 97100
     },
     "operational-tools": {
-      "chromium": 15200,
+      "chromium": 12000,
       "webkit": 20700
     },
     "orchestration": {
-      "chromium": 9700,
+      "chromium": 11000,
       "webkit": 10200
     },
     "overlays": {
-      "chromium": 109200,
+      "chromium": 86000,
       "webkit": 272300
     },
     "question-flow": {
-      "chromium": 65500,
+      "chromium": 36000,
       "webkit": 60000
     },
     "render-budget": {
-      "chromium": 210000
+      "chromium": 206000
     },
     "render-budget-tasks": {
-      "chromium": 90000
+      "chromium": 92000
     },
     "s31-outbox-storage": {
-      "chromium": 3900
+      "chromium": 5000
     },
     "servers": {
-      "chromium": 308500,
+      "chromium": 218000,
       "webkit": 377400
     },
     "session-deletion": {
-      "chromium": 7900,
+      "chromium": 10000,
       "webkit": 8500
     },
     "session-recovery": {
-      "chromium": 39800,
+      "chromium": 23000,
       "webkit": 43800
     },
     "session-references": {
-      "chromium": 23800
+      "chromium": 19000
     },
     "session-row-layout": {
-      "chromium": 187200
+      "chromium": 126000
     },
     "session-tools": {
-      "chromium": 25900
+      "chromium": 22000
     },
     "session-usability": {
-      "chromium": 131300,
+      "chromium": 61000,
       "webkit": 112900
     },
     "sessions": {
-      "chromium": 92000,
+      "chromium": 61000,
       "webkit": 170400
     },
     "settings": {
-      "chromium": 397700
+      "chromium": 321000
     },
     "settings-backgrounds": {
-      "chromium": 221800
+      "chromium": 151000
     },
     "settings-library": {
-      "chromium": 106800
+      "chromium": 89000
     },
     "settings-navigation": {
-      "chromium": 172300
+      "chromium": 141000
     },
     "settings-privacy-permissions": {
-      "chromium": 33000
+      "chromium": 19000
     },
     "settings-subviews": {
-      "chromium": 106100
+      "chromium": 88000
     },
     "settings-workspace": {
-      "chromium": 39900
+      "chromium": 52000
     },
     "skill-catalog": {
-      "chromium": 30600
+      "chromium": 28000
     },
     "social": {
-      "chromium": 415200
+      "chromium": 265000
     },
     "sprints": {
-      "chromium": 51300,
+      "chromium": 29000,
       "webkit": 86500
     },
     "subagent-relay": {
-      "chromium": 207000
+      "chromium": 150000
     },
     "tasks": {
-      "chromium": 257000,
+      "chromium": 139000,
       "webkit": 411500
     },
     "terminal-tools": {
-      "chromium": 31600
+      "chromium": 31000
     },
     "termius": {
-      "chromium": 10700,
+      "chromium": 11000,
       "webkit": 13000
     },
     "text-actions": {
-      "chromium": 8400,
+      "chromium": 8000,
       "webkit": 13000
     },
     "title-settings": {
-      "chromium": 11100
+      "chromium": 13000
     },
     "tools-simplify": {
-      "chromium": 34400
+      "chromium": 25000
     },
     "tooltip-policy": {
-      "chromium": 66100
+      "chromium": 28000
     },
     "transcript": {
-      "chromium": 130200,
+      "chromium": 146000,
       "webkit": 293900
     },
     "transcript-surface": {
-      "chromium": 203600,
+      "chromium": 131000,
       "webkit": 305800
     },
     "update-footer": {
-      "chromium": 36500,
+      "chromium": 30000,
       "webkit": 57400
     },
     "usage-budgets": {
-      "chromium": 58000,
+      "chromium": 47000,
       "webkit": 104000
     },
     "voice-visual-styles": {
-      "chromium": 299000
+      "chromium": 214000
     },
     "workspace-navigation": {
-      "chromium": 74400
+      "chromium": 46000
     },
     "worktrees": {
-      "chromium": 123400,
+      "chromium": 53000,
       "webkit": 23300
     }
   }
