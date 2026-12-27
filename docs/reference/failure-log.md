@@ -1128,3 +1128,12 @@ Test immediate reattachment and late open replies with all slots occupied.
   second limit, the one second of `vi.waitFor` and a 15 second product limit, though nothing hung.
 - **Rule:** On CI a limit only ends a hang: 120 seconds for a test and 20 for `vi.waitFor`, both set
   in `host/vitest.config.ts`. Do not raise limits per test; pass a product limit in as an option.
+
+### Git reported success without output on a busy PC
+
+- **What happened:** `build-info.test.mjs` failed with "Git identity is unavailable" only beside
+  other gates. Git took 12 seconds to start, and at the 15 second limit Node closed its output just
+  as Git ended by itself, so `execFile` resolved with an empty string. An empty `git status` would
+  have recorded a changed checkout as clean.
+- **Rule:** Where an empty answer has a meaning, treat one that reached the time limit as failed.
+  Give Git a limit that only ends a hang.

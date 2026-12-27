@@ -7,14 +7,19 @@ import { promisify } from "node:util";
 
 const exec = promisify(execFile);
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
+// Starting Git took 12 s on a busy Windows machine; this limit only ends one that hangs.
+const GIT_LIMIT_MS = 60_000;
 const git = async (root, args, signal) => {
+  const started = performance.now();
   const result = await exec("git", args, {
     cwd: root,
     windowsHide: true,
     signal,
-    timeout: 15000,
+    timeout: GIT_LIMIT_MS,
     maxBuffer: 8 * 1024 * 1024,
   });
+  // Node drops the output at the limit, and still reports success when Git had just finished.
+  if (performance.now() - started >= GIT_LIMIT_MS) throw new Error("Git did not answer in time");
   if (args[0] === "rev-parse" && !result.stdout.trim())
     throw new Error("Git identity is unavailable");
   return result.stdout;
