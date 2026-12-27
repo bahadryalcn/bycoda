@@ -496,6 +496,15 @@ scrolling under reader control.
 - **Rule:** After killing a process, retry the step that needs its pid to be dead
   instead of running it once.
 
+### Tests that only hang when a step is slow
+
+- **What happened:** One test released a branch switch before the switch had
+  started, so nothing ended it. Another froze the clock while an attachment scan
+  ran; a scan slower than one slice pauses on a timer, which never fired. Both
+  passed for months and timed out on busy Windows runners.
+- **Rule:** Wait for the "started" signal before you release a step. When a test
+  fakes `setTimeout` around real database or file work, set `shouldAdvanceTime`.
+
 ### A stop request that arrives when the run has just ended
 
 - **What happened:** Stopping a work item failed with "This request belongs to a

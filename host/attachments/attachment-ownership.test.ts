@@ -206,7 +206,12 @@ it("never reclaims unknown files or uploads used by legacy clients", async () =>
   for (const id of ids) expect(existsSync(attachmentPath(store, id))).toBe(true);
 });
 it("waits out start-up, runs hourly collection, then removes its timers on close", async () => {
-  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+  // The faked clock also follows real time: a scan slower than one slice pauses on a timer,
+  // and nothing else would fire it.
+  vi.useFakeTimers({
+    toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"],
+    shouldAdvanceTime: true,
+  });
   const { ownership, clock, upload, store } = setup();
   await upload(ids[0], "partial", false);
   clock.now += ATTACHMENT_GRACE_MS + 10000;

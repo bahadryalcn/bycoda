@@ -39,6 +39,75 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # The app of this exact commit may already be compiled (release-prebuild.yml). Copy its
+  # outputs into this run, where the package jobs verify them against the checked candidate.
+  prebuilt:
+    needs: source-check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      compile: ${{ steps.find.outputs.run && 'done' || 'here' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "26.13.1"
+      - id: find
+        name: Find the app compiled at this commit, waiting while it still compiles
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release/prebuilt-app.mjs find
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: steps.find.outputs.run
+        with:
+          name: release-common-${{ github.sha }}
+          path: temp/prebuilt/release-common
+          run-id: ${{ steps.find.outputs.run }}
+          github-token: ${{ github.token }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.find.outputs.run
+        with:
+          name: release-common-${{ github.sha }}
+          path: temp/prebuilt/release-common/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: steps.find.outputs.run
+        with:
+          name: prebuilt-app-windows-x64-${{ github.sha }}
+          path: temp/prebuilt/prebuilt-app-windows-x64
+          run-id: ${{ steps.find.outputs.run }}
+          github-token: ${{ github.token }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.find.outputs.run
+        with:
+          name: prebuilt-app-windows-x64-${{ github.sha }}
+          path: temp/prebuilt/prebuilt-app-windows-x64/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: steps.find.outputs.run
+        with:
+          name: prebuilt-app-macos-arm64-${{ github.sha }}
+          path: temp/prebuilt/prebuilt-app-macos-arm64
+          run-id: ${{ steps.find.outputs.run }}
+          github-token: ${{ github.token }}
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.find.outputs.run
+        with:
+          name: prebuilt-app-macos-arm64-${{ github.sha }}
+          path: temp/prebuilt/prebuilt-app-macos-arm64/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
   draft:
     needs: source-check
     runs-on: ubuntu-latest
@@ -83,7 +152,7 @@ jobs:
           echo "id=$(gh release view "${GITHUB_REF_NAME}" --json databaseId --jq .databaseId)" >> "$GITHUB_OUTPUT"
 
   build:
-    needs: draft
+    needs: [draft, prebuilt]
     permissions:
       contents: write
     uses: ./.github/workflows/desktop-package.yml
@@ -91,6 +160,7 @@ jobs:
       release-id: ${{ needs.draft.outputs.release-id }}
       expected-sha: ${{ github.sha }}
       version: ${{ needs.draft.outputs.version }}
+      compile: ${{ needs.prebuilt.outputs.compile }}
     secrets:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}

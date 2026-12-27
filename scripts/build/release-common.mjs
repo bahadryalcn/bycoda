@@ -13,7 +13,7 @@ import {
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseBuildIdentity, sourceIdentity } from "./build-info.mjs";
-import { validateCandidate } from "../release/release-candidate.mjs";
+import { releaseBuildId, releaseSourceOf } from "../release/release-candidate.mjs";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const allowed = (name) =>
@@ -48,26 +48,27 @@ function inventory(root, name, result = []) {
   }
   return result;
 }
-function validateIdentity(candidate, identity) {
+function validateIdentity(source, identity) {
   assert(
     identity &&
-      identity.head === candidate.sha &&
-      identity.version === candidate.version &&
-      identity.channel === candidate.channel &&
+      identity.head === source.sha &&
+      identity.version === source.version &&
+      identity.channel === source.channel &&
       identity.mode === "release-candidate",
     "Common artifact identity differs from candidate",
   );
-  assert.equal(identity.buildId, `candidate-${candidate.receiptSha256.slice(0, 24)}`);
+  assert.equal(identity.buildId, releaseBuildId(source));
 }
+/** `candidate` is a CI-checked candidate or the bare release source of a prebuild. */
 export function validateCommonArtifact(candidate, artifact) {
-  validateCandidate(candidate);
+  const source = releaseSourceOf(candidate);
   const manifestFile = safePath(artifact, "manifest.json");
   assert(lstatSync(manifestFile).size <= 2 * 1024 * 1024, "Common manifest exceeds size limit");
   const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
   assert(
-    manifest.schemaVersion === 1 &&
+    manifest.schemaVersion === 2 &&
       manifest.kind === "release-common" &&
-      manifest.candidateDigest === candidate.receiptSha256,
+      manifest.sourceDigest === source.digest,
     "Wrong common artifact candidate",
   );
   assert(
@@ -129,7 +130,7 @@ export function validateCommonArtifact(candidate, artifact) {
   const identity = parseBuildIdentity(
     JSON.parse(readFileSync(safePath(artifact, "build/build-info.json"), "utf8")),
   );
-  validateIdentity(candidate, identity);
+  validateIdentity(source, identity);
   assert.deepEqual(
     JSON.parse(readFileSync(safePath(artifact, "dist/build-info.json"), "utf8")),
     identity,
@@ -148,10 +149,11 @@ async function verifySource(root, identity) {
 }
 export async function stageCommonArtifact(candidate, root, artifact) {
   assert(!existsSync(artifact), "Common artifact is immutable");
+  const source = releaseSourceOf(candidate);
   const identity = parseBuildIdentity(
     JSON.parse(readFileSync(path.join(root, "build/build-info.json"), "utf8")),
   );
-  validateIdentity(candidate, identity);
+  validateIdentity(source, identity);
   await verifySource(root, identity);
   const files = [
     ...inventory(root, "dist"),
@@ -167,7 +169,7 @@ export async function stageCommonArtifact(candidate, root, artifact) {
   writeFileSync(
     path.join(artifact, "manifest.json"),
     JSON.stringify(
-      { schemaVersion: 1, kind: "release-common", candidateDigest: candidate.receiptSha256, files },
+      { schemaVersion: 2, kind: "release-common", sourceDigest: source.digest, files },
       null,
       2,
     ) + "\n",
@@ -209,10 +211,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     ["stage", "restore", "verify"].includes(command) && candidateFile && artifactDirectory,
     "Usage: release-common.mjs stage|restore|verify candidate.json artifact-directory",
   );
-  const candidate = validateCandidate(JSON.parse(readFileSync(candidateFile, "utf8")));
+  const candidate = JSON.parse(readFileSync(candidateFile, "utf8"));
+  const source = releaseSourceOf(candidate);
   const root = process.cwd(),
     artifact = path.resolve(artifactDirectory);
   if (command === "stage") await stageCommonArtifact(candidate, root, artifact);
   else await consumeCommonArtifact(candidate, root, artifact, command === "restore");
-  console.log(`Common release build ${command}: ${candidate.sha}, ${candidate.receiptSha256}`);
+  console.log(`Common release build ${command}: ${source.sha}, ${source.digest}`);
 }
