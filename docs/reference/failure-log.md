@@ -488,6 +488,14 @@ scrolling under reader control.
   call. Read a composer draft from the textarea or the rich editor, whichever is
   shown.
 
+### A dead process id that is alive again
+
+- **What happened:** A test killed a process and expected its lock to be free at
+  once. Windows had already given the pid to a Git command of another test file,
+  so the owner still looked alive.
+- **Rule:** After killing a process, retry the step that needs its pid to be dead
+  instead of running it once.
+
 ### A stop request that arrives when the run has just ended
 
 - **What happened:** Stopping a work item failed with "This request belongs to a
