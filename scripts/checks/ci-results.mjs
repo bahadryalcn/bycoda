@@ -45,7 +45,7 @@ export function hostMatrix(eventName, ref = "") {
 }
 
 // The one definition of the browser-full matrix: routine main pushes run all
-// Chromium shards (14); release branches, merge queue, nightly schedule and manual
+// Chromium shards (18); release branches, merge queue, nightly schedule and manual
 // runs also include all WebKit shards (4).
 export function browserMatrix(eventName, ref = "") {
   const full = isFullCrossOsEvent(eventName, ref);
@@ -58,7 +58,7 @@ const hostVariantsFor = (eventName, ref) =>
   hostMatrix(eventName, ref).map((row) => `${row.os}-${row.shard}-of-${row["shard-count"]}`);
 const browserVariantsFor = (eventName, ref) =>
   browserMatrix(eventName, ref).map((row) => `${row.project}-${row.shard}-of-${row.count}`);
-const webVariants = [1, 2, 3, 4].map((shard) => `linux-${shard}-of-4`);
+const webVariants = [1, 2, 3, 4, 5, 6].map((shard) => `linux-${shard}-of-6`);
 const webBootJob = "web-boot";
 export const jobs = {
   changes: { gate: null, variants: [] },

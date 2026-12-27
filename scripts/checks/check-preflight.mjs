@@ -43,8 +43,8 @@ export const preflightGates = [
   },
   {
     job: "lint-baseline",
-    name: "Lint debt baseline",
-    command: node("scripts/checks/check-lint-baseline.mjs"),
+    name: "Lint debt baseline and code invariants",
+    command: node("scripts/checks/check-lint-baseline.mjs", "--invariants"),
     slow: true,
   },
   { job: "repository-hygiene", name: "Locales", command: node("scripts/i18n/check-locales.mjs") },

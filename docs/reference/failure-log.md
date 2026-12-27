@@ -477,6 +477,32 @@ scrolling under reader control.
 
 ## Tests
 
+### Browser tests that read the page at a lucky moment
+
+- **What happened:** Running four browser tests at a time exposed two old races.
+  A test measured a server row after its click, but the details pane opens 240 ms
+  later and narrows the row. Another read the composer draft with `toHaveValue`,
+  which throws when the rich editor has replaced the textarea; that one had
+  already failed four times in a month.
+- **Rule:** Measure in the task that follows the event, not in the next Playwright
+  call. Read a composer draft from the textarea or the rich editor, whichever is
+  shown.
+
+### A dead process id that is alive again
+
+- **What happened:** A test killed a process and expected its lock to be free at
+  once. Windows had already given the pid to a Git command of another test file,
+  so the owner still looked alive.
+- **Rule:** After killing a process, retry the step that needs its pid to be dead
+  instead of running it once.
+
+### A stop request that arrives when the run has just ended
+
+- **What happened:** Stopping a work item failed with "This request belongs to a
+  finished or replaced turn" when its run ended between the check and the cancel.
+- **Rule:** After a refused cancel, read the run again and accept the stop when
+  the run is already over.
+
 ### A derived directory cache lost stable views across shallow array copies
 
 - **What happened:** Scoping a derived view by the project array rebuilt equal

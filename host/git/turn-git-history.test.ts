@@ -246,6 +246,10 @@ describe("managed turn Git history", () => {
         const closed = once(child, "exit");
         child.kill("SIGKILL");
         await closed;
+        // Windows soon gives the pid of a dead process to a new one, and the restore refuses
+        // to continue while that one lives. Another test's Git command ends in a moment.
+        const whenOwnerIsGone = <T>(run: () => Promise<T>) =>
+          vi.waitFor(run, { timeout: 30_000, interval: 250 });
         const indexPath = await gitText(repo, [
           "rev-parse",
           "--path-format=absolute",
@@ -256,14 +260,16 @@ describe("managed turn Git history", () => {
         if (phase === "locked") {
           await rename(`${indexPath}.lock`, `${indexPath}.saved-lock`);
           await writeFile(`${indexPath}.lock`, "replacement Git lock");
-          await expect(history.restore(workspace, before, after, "killed-restore")).rejects.toThrow(
-            "not owned by this restore",
+          await whenOwnerIsGone(() =>
+            expect(history.restore(workspace, before, after, "killed-restore")).rejects.toThrow(
+              "not owned by this restore",
+            ),
           );
           expect(await readFile(`${indexPath}.lock`, "utf8")).toBe("replacement Git lock");
           await rm(`${indexPath}.lock`);
           await rename(`${indexPath}.saved-lock`, `${indexPath}.lock`);
         }
-        await history.restore(workspace, before, after, "killed-restore");
+        await whenOwnerIsGone(() => history.restore(workspace, before, after, "killed-restore"));
         expect(await gitText(repo, ["rev-parse", "HEAD"])).toBe(before.head);
         expect(await readFile(join(repo, "source.txt"), "utf8")).toBe("base\n");
         await expect(readFile(join(repo, "new.txt"))).rejects.toMatchObject({ code: "ENOENT" });

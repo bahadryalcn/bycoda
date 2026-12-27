@@ -2,6 +2,7 @@
 import { act, createElement, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import { setLanguagePreference } from "../i18n";
 import { DiffStat } from "./DiffStat";
 import { Heading } from "./Heading";
 import { scrollAreaAttributes } from "./ScrollArea";
@@ -129,4 +130,27 @@ it("removes an optional clamp without losing the inline layout and keeps virtual
   expect(plain.element?.textContent).toBe("Full text");
   expect(plain.element?.getAttribute("style")).toContain("max-width: 100px");
   plain.done();
+});
+
+it("updates grouped diff counts when the app language changes without remounting", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  await setLanguagePreference("en");
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(createElement(DiffStat, { additions: 1234, deletions: 5678 })),
+    );
+    const added = host.querySelector('[data-side="added"]');
+    expect(added?.textContent).toBe("+1,234");
+    expect(host.querySelector('[data-side="removed"]')?.textContent).toBe("−5,678");
+    await act(async () => setLanguagePreference("tr"));
+    expect(host.querySelector('[data-side="added"]')).toBe(added);
+    expect(added?.textContent).toBe("+1.234");
+    expect(host.querySelector('[data-side="removed"]')?.textContent).toBe("−5.678");
+  } finally {
+    act(() => root.unmount());
+    await setLanguagePreference("en");
+    vi.unstubAllGlobals();
+  }
 });

@@ -295,7 +295,12 @@ export class SessionWorkAdapter {
           const observed = await this.observe(work);
           if (observed.state === "completed") return;
           if (observed.state === "unknown") throw new Error("Work retirement is unknown.");
-          await cancelSessionRun(this.engine, receipt);
+          try {
+            await cancelSessionRun(this.engine, receipt);
+          } catch (error) {
+            // The run can end between the observation and the cancel; then nothing is left to stop.
+            if ((await this.observe(work)).state !== "completed") throw error;
+          }
         },
         externalRunning: () => store.runningSessionRuns(),
       },

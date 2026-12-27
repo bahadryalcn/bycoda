@@ -237,6 +237,38 @@ it("rechecks Work stop intent between session creation and provider dispatch", a
   expect((await runtime.work.list())[0]?.stopRequested).toBe(true);
 });
 
+it("accepts a stop whose run ends just before the cancel arrives", async () => {
+  const { store, engine, project, turns, waitForTurnStart } = await setup();
+  const runtime = bindSessionWork(store, engine);
+  await launchSessionRun(store, engine, {
+    projectId: project.id,
+    harness: "codex",
+    model: "codex:test",
+    modelSettings: {},
+    runtimeMode: "supervised",
+    title: "Ends by itself",
+    prompt: "Read only.",
+    workspaceMode: "current",
+    work: { kind: "automation", id: "ending", occurrence: "first" },
+  });
+  await waitForTurnStart();
+  const work = (await runtime.work.list())[0]!;
+  const command = engine.command.bind(engine);
+  let ended = false;
+  vi.spyOn(engine, "command").mockImplementation(async (input) => {
+    if (typeof input === "object" && input !== null && "type" in input && input.type === "cancel") {
+      turns[0]!.finish();
+      await vi.waitFor(async () =>
+        expect((await store.session(work.receipt!.sessionId)).status).not.toBe("running"),
+      );
+      ended = true;
+    }
+    return await command(input);
+  });
+  await expect(runtime.work.stop(work.id)).resolves.toMatchObject({ stopRequested: true });
+  expect(ended).toBe(true);
+});
+
 it("counts a running session during Work admission without loading any transcripts", async () => {
   const { store, engine, project, id } = await setup();
   bindSessionWork(store, engine);

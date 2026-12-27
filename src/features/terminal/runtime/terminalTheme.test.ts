@@ -2,7 +2,36 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { Terminal } from "@xterm/xterm";
 import { SCHEME_CHANGE_EVENT } from "../../settings/model/appearance";
-import { createTerminalTheme, terminalColors } from "./terminalTheme";
+import { createTerminalTheme, mayChangePalette, terminalColors } from "./terminalTheme";
+
+function record(attributeName: string, oldValue: string | null, current: string) {
+  const target = document.createElement("div");
+  target.setAttribute("style", current);
+  return { attributeName, oldValue, target } as unknown as MutationRecord;
+}
+
+it("ignores a panel drag that only resizes an ancestor", () => {
+  expect(
+    mayChangePalette(
+      record(
+        "style",
+        "grid-template-rows: minmax(0, 1fr) 280px; --tint: red;",
+        "grid-template-rows: minmax(0, 1fr) 312px; --tint: red;",
+      ),
+    ),
+  ).toBe(false);
+  expect(mayChangePalette(record("style", "", "cursor: row-resize; user-select: none;"))).toBe(
+    false,
+  );
+});
+
+it("re-probes when a color, a custom property or a class changes", () => {
+  expect(mayChangePalette(record("style", "height: 10px", "height: 10px; opacity: 0.5"))).toBe(
+    true,
+  );
+  expect(mayChangePalette(record("style", "--tint: red", "--tint: blue"))).toBe(true);
+  expect(mayChangePalette(record("class", "dark", ""))).toBe(true);
+});
 
 afterEach(() => {
   document.documentElement.removeAttribute("style");

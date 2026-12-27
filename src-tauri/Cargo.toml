@@ -10,7 +10,9 @@ license.workspace = true
 
 [lib]
 name = "bycoda_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+# Only the desktop executable links this library. Each extra format repeats the
+# link-time optimization of the whole program in every release build.
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

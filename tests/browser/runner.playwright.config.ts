@@ -30,11 +30,15 @@ const directory = artifactPath(
 const baseURL = `http://127.0.0.1:${port}`;
 const setup = base.globalSetup;
 
-const requestedWorkers = Number(process.env.BYCODA_BROWSER_WORKERS ?? (process.env.CI ? 2 : 1));
+const requestedWorkers = Number(process.env.BYCODA_BROWSER_WORKERS ?? (process.env.CI ? 4 : 1));
+// These suites measure one page at a time.
+const measures = suite.id.startsWith("render-budget");
 const workers =
-  suite.id === "render-budget" || !Number.isInteger(requestedWorkers) || requestedWorkers < 1
+  measures || !Number.isInteger(requestedWorkers) || requestedWorkers < 1
     ? 1
     : Math.min(requestedWorkers, 4);
+// Tests that share the cores of one runner each take about twice as long as alone.
+const patience = workers > 1 ? 2 : 1;
 
 export default defineConfig({
   ...base,
@@ -45,6 +49,10 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: 0,
   workers,
+  // Without this only whole files run side by side, and most suites are one file.
+  fullyParallel: !measures,
+  timeout: (base.timeout ?? 30_000) * patience,
+  expect: { ...base.expect, timeout: (base.expect?.timeout ?? 5_000) * patience },
   reporter: [["line"], ["json", { outputFile: resolve(directory, "report.json") }]],
   globalSetup: setup
     ? (Array.isArray(setup) ? setup : [setup]).map((path) =>
