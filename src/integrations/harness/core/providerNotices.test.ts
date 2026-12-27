@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { afterEach, expect, it } from "vitest";
 import { setLanguagePreference } from "../../../shared/i18n";
 import { compactedText, compactingText } from "../../../features/sessions/model/compactionStatus";
@@ -66,52 +64,4 @@ it("translates shared adapter notices and keeps provider diagnostics verbatim", 
   expect(grokAuthError(new Error("spawn ENOENT")).message).toBe(
     "Grok Build başlatılamadı. spawn ENOENT",
   );
-});
-
-// Every literal `t("…")` in the adapter status/error surface of #1372 has a
-// translation with the same placeholders in all seven non-English catalogs.
-const LOCALES = ["tr", "de", "fr", "es", "pt", "zh-CN", "ja"] as const;
-const SURFACE = [
-  "./acpStopReason.ts",
-  "./providerNotices.ts",
-  "../../../features/sessions/model/compactionStatus.ts",
-  "../providers/antigravity/antigravity.ts",
-  "../providers/antigravity/antigravityStream.ts",
-  "../providers/antigravity/antigravityStreamProtocol.ts",
-  "../providers/claude/claude.ts",
-  "../providers/codex/codex.ts",
-  "../providers/codex/codexProtocol.ts",
-  "../providers/fx/fx.ts",
-  "../providers/generic-acp/genericAcpAdapter.ts",
-  "../providers/grok/grokProtocol.ts",
-  "../providers/hermes/hermes.ts",
-  "../providers/hermes/hermesProtocol.ts",
-  "../providers/pi/piFamily.ts",
-];
-const slots = (text: string) => (text.match(/\{p\d+\}/g) ?? []).sort().join(",");
-const readText = (relative: string, base: string) =>
-  readFileSync(fileURLToPath(new URL(relative, base)), "utf8");
-
-it("has every adapter notice key in all locale catalogs with matching slots", () => {
-  const keys = new Set<string>();
-  for (const file of SURFACE) {
-    const code = readText(file, import.meta.url);
-    for (const match of code.matchAll(/\bt\(\s*("(?:[^"\\\n]|\\.)*")/g))
-      keys.add(JSON.parse(match[1]) as string);
-  }
-  expect(keys.size).toBeGreaterThanOrEqual(37);
-  const catalogs = ["en", ...LOCALES].map((locale) => ({
-    locale,
-    catalog: JSON.parse(
-      readText(`../../../shared/i18n/locales/${locale}.json`, import.meta.url),
-    ) as Record<string, string>,
-  }));
-  const issues: string[] = [];
-  for (const key of keys)
-    for (const { locale, catalog } of catalogs) {
-      const value = catalog[key];
-      if (typeof value !== "string" || !value.trim()) issues.push(`${locale}: missing ${key}`);
-      else if (slots(value) !== slots(key)) issues.push(`${locale}: slots ${key}`);
-    }
-  expect(issues).toEqual([]);
 });

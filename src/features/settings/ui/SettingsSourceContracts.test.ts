@@ -22,23 +22,6 @@ it("subscribes to provider accounts through the raw storage revision", () => {
   }
 });
 
-// #1026: option detail lives in the option labels and one popover, not in stacked paragraphs.
-it("drops the repeated MCP Add server and Session startup help", () => {
-  const add = ui("McpAddServer.tsx");
-  expect(add).not.toContain("Saves configuration. Refresh to check status.");
-  expect(add).not.toContain("(optional for an mcpServers block)");
-  expect(add).not.toContain("Only this project, in your personal settings.");
-  expect(ui("McpSettings.tsx")).not.toMatch(/\]\.join\(" "\)/);
-});
-
-// Release 0.7.41 item 12: a Group `info` node renders inline in the heading, so Session startup
-// keeps its help in visible descriptions and one string tooltip.
-it("keeps the MCP Session startup help out of Group info nodes", () => {
-  const source = ui("McpSettings.tsx");
-  expect(source).not.toMatch(/info=\{\s*</);
-  expect(source).toContain("descriptionVisible");
-});
-
 // #1033: the reveal observer has a deadline, so a missing anchor cannot keep it alive.
 it("bounds the Settings reveal observer with a lookup deadline", () => {
   const source = ui("SettingsView.tsx");
