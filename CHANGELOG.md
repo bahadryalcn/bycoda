@@ -5,6 +5,32 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.104]
+
+### Added
+
+- A skill's page says how each agent gets it, and the list warns when a skill that is on did not arrive in the last session.
+- **View > Working section** shows running conversations under their own header or in the same place without one.
+
+### Changed
+
+- The switch in Settings > Skills decides what agents get. An added account gets the same skills as the CLI's own login, and turning a skill off also turns off a plugin's copy of it. Hooks are not carried over.
+- Running conversations lead every view of All sessions. Projects with running work come first and never hide it under **Show more**.
+- A subagent's result continues the previous reply instead of looking like a new prompt.
+- A conversation that is still loading shows a quiet outline of messages above the message box.
+- Subagents of a conversation appear one by one while they load, the running ones first.
+- Account number badges keep the account's own color.
+- Agents are asked for visuals that fit a phone, and a preview reports a page that is too wide for one.
+
+### Fixed
+
+- Scrolling back to the end of a running conversation shows every newer message and follows it again, instead of leaving some hidden behind **Load newer messages**.
+- A turn no longer waits long for a Git command that has already ended. When Bycoda cannot save an undo point, the turn still runs and the conversation says so.
+- A short connection loss in Devices no longer shows an error for each tap or key. Input that never reached the computer is sent once the connection is back, and the error closes by itself.
+- A parent that already waited for a subagent's result is not told about the same result again.
+- Conversation text no longer shows in the gap below the message box, and changed files are not listed twice after a subagent's result.
+- Accounts of another computer show the color chosen there.
+
 ## [0.7.103]
 
 ### Changed
