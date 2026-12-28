@@ -11,6 +11,7 @@ import {
   globalSectionCollapseKey,
   globalSessionBlock,
   hidesHeaders,
+  isCurrentSession,
   PROJECTLESS_GROUP_KEY,
   visibleGlobalSections,
   type GlobalSessionSection,
@@ -51,7 +52,7 @@ import styles from "./Sidebar.module.css";
 export const SETTLED_TAIL_INITIAL_COUNT = SETTLED_INITIAL_COUNT;
 /** Number of settled rows revealed per "Show more" click. */
 export const SETTLED_TAIL_STEP = SETTLED_LOAD_MORE_COUNT;
-/** Smart per-project cap in All sessions: active + last 24h up to 10 (at least 3 if older). */
+/** Smart per-project cap in All sessions: current work + last 24h up to 10 (at least 3 if older). */
 export const PROJECT_GROUP_RECENT_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const PROJECT_GROUP_MAX_VISIBLE = 10;
 export const PROJECT_GROUP_MIN_VISIBLE = 3;
@@ -63,12 +64,15 @@ export function selectProjectGroupSessions(
     busyIds,
     approvalIds,
     isActive,
+    isCurrent = () => false,
     expanded,
   }: {
     now: number;
     busyIds: ReadonlySet<string>;
     approvalIds: ReadonlySet<string>;
     isActive: (session: SessionSummary) => boolean;
+    /** Running, waiting or recently failed rows stay listed whatever their age. */
+    isCurrent?: (session: SessionSummary) => boolean;
     expanded: boolean;
   },
 ): { visible: SessionSummary[]; hiddenCount: number; canCollapse: boolean } {
@@ -77,7 +81,12 @@ export function selectProjectGroupSessions(
   const urgent: SessionSummary[] = [];
   const recent: SessionSummary[] = [];
   for (const session of sessions) {
-    if (busyIds.has(session.id) || approvalIds.has(session.id) || isActive(session)) {
+    if (
+      busyIds.has(session.id) ||
+      approvalIds.has(session.id) ||
+      isActive(session) ||
+      isCurrent(session)
+    ) {
       urgent.push(session);
       kept.add(session.id);
     } else if ((session.updatedAt ?? session.createdAt ?? 0) >= cutoff) {
@@ -262,8 +271,8 @@ export function globalSectionNavigationKeys(
 }
 
 /**
- * All sessions across projects: Pinned, active Inbox (or project/state/date groups), Working (Inbox
- * mode), Snoozed reminders and the Settled shelf with explicit "Show more" expansion.
+ * All sessions across projects: Pinned, the Inbox (what needs the owner, Working, the rest) or
+ * project/state/date groups, Snoozed reminders and the Settled shelf with explicit "Show more".
  */
 export function GlobalSessionListWindow({
   sections,
@@ -423,6 +432,7 @@ export function GlobalSessionListWindow({
             busyIds,
             approvalIds,
             isActive,
+            isCurrent: (session) => isCurrentSession(session, stateOf?.(session) ?? "idle", now),
             expanded: expandedProjectGroups.has(projectCollapseKey),
           })
         : null;
@@ -453,10 +463,11 @@ export function GlobalSessionListWindow({
           headerState: flat ? undefined : (state ?? (collapsed ? "working" : undefined)),
         },
         startsSection:
-          flat &&
           index === 0 &&
           !groupSection &&
-          (grouping === "date" ? rows.length > 0 : inPinnedRows(rows[rows.length - 1])),
+          (!grouping || grouping === "date"
+            ? rows.length > 0
+            : flat && inPinnedRows(rows[rows.length - 1])),
         startsBlock:
           section.kind === "group" &&
           index > 0 &&

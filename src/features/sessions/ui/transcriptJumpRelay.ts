@@ -6,6 +6,16 @@
 export class JumpRelay {
   private paging: (() => void) | null = null;
   private follow: (() => void) | null = null;
+  private resume: (() => void) | null = null;
+
+  /** Registers what runs when the reader follows the end again; returns its removal. */
+  setResume(resume: () => void): () => void {
+    this.resume = resume;
+    return () => {
+      if (this.resume === resume) this.resume = null;
+    };
+  }
+  readonly resumed = (): void => this.resume?.();
 
   /** Registers the paging jump; the returned function unregisters it. */
   setPaging(jump: () => void): () => void {

@@ -14,6 +14,8 @@ export type GlobalSessionListView = {
   groupBy: readonly GlobalSessionGrouping[];
   /** Status outermost: one list in status order without headers, where each row names its state. */
   hideStateHeaders?: boolean;
+  /** Inbox only: running rows follow the ones that need the owner, without a Working section. */
+  inlineWorking?: boolean;
   sort: "newest" | "oldest";
 };
 

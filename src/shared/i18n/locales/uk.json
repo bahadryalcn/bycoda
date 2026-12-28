@@ -17715,5 +17715,17 @@
   "Price known for {p0} of tokens": "Ціна відома для {p0} токенів",
   "Could not refresh. Showing the last reading.": "Не вдалося оновити. Показано останні дані.",
   "Section headers": "Заголовки розділів",
-  "Waiting for subagents: {p0}": "Очікування субагентів: {p0}"
+  "Waiting for subagents: {p0}": "Очікування субагентів: {p0}",
+  "Git did not answer in time.": "Git не відповів вчасно.",
+  "No undo point was saved for this turn, so its file changes may not be possible to undo. {p0}": "Для цього ходу не збережено точку скасування, тому скасувати його зміни у файлах, можливо, не вдасться. {p0}",
+  "Working section": "Розділ «У роботі»",
+  "Listed at start": "У списку під час запуску",
+  "Found by name through Bycoda": "Знаходиться за назвою через Bycoda",
+  "Only when you name it": "Лише коли ви її назвете",
+  "Did not arrive": "Не надійшла",
+  "Made for another agent": "Для іншого агента",
+  "Off in Settings": "Вимкнено в налаштуваннях",
+  "How agents get this skill": "Як агенти отримують цю навичку",
+  "On here, but its feature is off in Settings. No agent gets it.": "Тут увімкнено, але її функцію вимкнено в налаштуваннях. Жоден агент її не отримує.",
+  "On, but it did not arrive in the last session of {p0}.": "Увімкнено, але не надійшла в останньому сеансі: {p0}."
 }

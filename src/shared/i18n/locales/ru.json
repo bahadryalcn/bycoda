@@ -17715,5 +17715,17 @@
   "Price known for {p0} of tokens": "Цена известна для {p0} токенов",
   "Could not refresh. Showing the last reading.": "Не удалось обновить. Показаны последние данные.",
   "Section headers": "Заголовки разделов",
-  "Waiting for subagents: {p0}": "Ожидание субагентов: {p0}"
+  "Waiting for subagents: {p0}": "Ожидание субагентов: {p0}",
+  "Git did not answer in time.": "Git не ответил вовремя.",
+  "No undo point was saved for this turn, so its file changes may not be possible to undo. {p0}": "Для этого хода не сохранена точка отмены, поэтому отменить его изменения в файлах, возможно, не получится. {p0}",
+  "Working section": "Раздел «В работе»",
+  "Listed at start": "В списке при запуске",
+  "Found by name through Bycoda": "Находится по имени через Bycoda",
+  "Only when you name it": "Только если вы его назовёте",
+  "Did not arrive": "Не дошёл",
+  "Made for another agent": "Для другого агента",
+  "Off in Settings": "Выключен в настройках",
+  "How agents get this skill": "Как агенты получают этот навык",
+  "On here, but its feature is off in Settings. No agent gets it.": "Здесь включён, но его функция выключена в настройках. Ни один агент его не получает.",
+  "On, but it did not arrive in the last session of {p0}.": "Включён, но не дошёл в последнем сеансе: {p0}."
 }

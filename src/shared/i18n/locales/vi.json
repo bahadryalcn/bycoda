@@ -17715,5 +17715,17 @@
   "Price known for {p0} of tokens": "Đã biết giá của {p0} token",
   "Could not refresh. Showing the last reading.": "Không thể làm mới. Đang hiển thị số liệu gần nhất.",
   "Section headers": "Tiêu đề mục",
-  "Waiting for subagents: {p0}": "Đang chờ subagent: {p0}"
+  "Waiting for subagents: {p0}": "Đang chờ subagent: {p0}",
+  "Git did not answer in time.": "Git không phản hồi kịp thời.",
+  "No undo point was saved for this turn, so its file changes may not be possible to undo. {p0}": "Chưa lưu điểm hoàn tác cho lượt này nên có thể không hoàn tác được các thay đổi tệp của lượt. {p0}",
+  "Working section": "Mục Đang làm việc",
+  "Listed at start": "Có trong danh sách khi bắt đầu",
+  "Found by name through Bycoda": "Tìm thấy theo tên qua Bycoda",
+  "Only when you name it": "Chỉ khi bạn nêu tên",
+  "Did not arrive": "Không đến được",
+  "Made for another agent": "Dành cho tác nhân khác",
+  "Off in Settings": "Tắt trong Cài đặt",
+  "How agents get this skill": "Cách các tác nhân nhận kỹ năng này",
+  "On here, but its feature is off in Settings. No agent gets it.": "Đang bật ở đây, nhưng tính năng của nó đang tắt trong Cài đặt. Không tác nhân nào nhận được.",
+  "On, but it did not arrive in the last session of {p0}.": "Đang bật, nhưng không đến được trong phiên gần nhất: {p0}."
 }

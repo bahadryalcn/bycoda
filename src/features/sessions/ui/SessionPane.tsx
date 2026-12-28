@@ -2,8 +2,7 @@ import { actionDragAttributes } from "../../../shared/ui/ActionHost";
 import { ChatBackgroundMedia } from "../../settings/public/ChatBackgroundMedia";
 import { chatBackgroundKind } from "../../../shared/lib/chatBackgroundKind";
 import { loadChatBackgroundScope, subscribeThemeStorage } from "../../settings/public/appearance";
-import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
-import { TranscriptSkeleton } from "./TranscriptHistoryNotice";
+import { TranscriptSkeleton } from "./TranscriptSkeleton";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { ScrollArea } from "../../../shared/ui/ScrollArea";
 import { Text } from "../../../shared/ui/Text";
@@ -2597,9 +2596,10 @@ const LocalSessionPane = memo(function LocalSessionPane({
             />
           ) : null}
           {remoteSessionLoading ? (
-            <SurfaceLoading title={t("Loading session…")}>
+            // The docked composer floats over this area; end above it, as the transcript does.
+            <div className="flex h-full min-h-0 flex-col pb-[calc(var(--ui-space-8)+var(--transcript-dock-clearance,0px))]">
               <TranscriptSkeleton />
-            </SurfaceLoading>
+            </div>
           ) : null}
           {!remoteSessionLoading && remoteSessionUnavailable ? remoteSessionUnavailable : null}
           {!remoteSessionLoading && !remoteSessionUnavailable && isEmpty ? (

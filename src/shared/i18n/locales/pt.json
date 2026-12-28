@@ -17715,5 +17715,17 @@
   "Price known for {p0} of tokens": "Preço conhecido para {p0} dos tokens",
   "Could not refresh. Showing the last reading.": "Não foi possível atualizar. A mostrar a última leitura.",
   "Section headers": "Cabeçalhos de secção",
-  "Waiting for subagents: {p0}": "Aguardando subagentes: {p0}"
+  "Waiting for subagents: {p0}": "Aguardando subagentes: {p0}",
+  "Git did not answer in time.": "O Git não respondeu a tempo.",
+  "No undo point was saved for this turn, so its file changes may not be possible to undo. {p0}": "Nenhum ponto para desfazer foi salvo neste turno, por isso talvez não seja possível desfazer as alterações nos arquivos. {p0}",
+  "Working section": "Secção Em curso",
+  "Listed at start": "Listada no início",
+  "Found by name through Bycoda": "Encontrada pelo nome através da Bycoda",
+  "Only when you name it": "Só quando a nomeia",
+  "Did not arrive": "Não chegou",
+  "Made for another agent": "Feita para outro agente",
+  "Off in Settings": "Desativada nas Definições",
+  "How agents get this skill": "Como os agentes recebem esta competência",
+  "On here, but its feature is off in Settings. No agent gets it.": "Ativada aqui, mas a sua funcionalidade está desativada nas Definições. Nenhum agente a recebe.",
+  "On, but it did not arrive in the last session of {p0}.": "Ativada, mas não chegou na última sessão: {p0}."
 }

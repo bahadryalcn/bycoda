@@ -8,6 +8,7 @@ import { SessionQueues } from "../sessions/session-queue";
 import {
   agentMessageDelivery,
   enqueueAgentParentMessage,
+  removeAgentParentCompletions,
   NOTICE_WATCH_MS,
   noticeUndelivered,
   noticeWatch,
@@ -220,7 +221,76 @@ it("queues a completion as a system-authored row and batches later ones into it"
   });
   expect(queue.messages[0]!.text).toContain("Done two");
   // A stamped row once failed the wire contract, so every queue read held the owner's sends.
-  expect(getHostRpcMethod("sessions.queue.get")!.resultSchema.safeParse(queue).success).toBe(true);
+  const served = await queues.serve("get", "parent", "desktop:test", { leaseAware: true });
+  expect(getHostRpcMethod("sessions.queue.get")!.resultSchema.safeParse(served).success).toBe(true);
+});
+
+it("withdraws only the waited turn even when later batched sections repeat its text", async () => {
+  const queues = await noticeQueues();
+  const repeated = "Answer\n\n---\n\nwith a horizontal rule";
+  await enqueueAgentParentMessage(queues, "parent", "agent_message_1", repeated, notice("a"));
+  await enqueueAgentParentMessage(queues, "parent", "agent_message_2", "Sibling", notice("b"));
+  await enqueueAgentParentMessage(queues, "parent", "agent_message_3", repeated, notice("a"));
+  await removeAgentParentCompletions(queues, "parent", [{ id: "agent_message_1", text: repeated }]);
+  expect((await queues.get("parent")).messages).toMatchObject([
+    { author: notice("b"), text: `Sibling\n\n---\n\n${repeated}` },
+  ]);
+  await removeAgentParentCompletions(queues, "parent", [
+    { id: "agent_message_2", text: "Sibling" },
+  ]);
+  expect((await queues.get("parent")).messages).toMatchObject([
+    { author: notice("a"), text: repeated },
+  ]);
+  // The queue can outlive the outbox receipt, even when the body has a separator.
+  await removeAgentParentCompletions(queues, "parent", [{ id: "agent_message_3" }]);
+  expect((await queues.get("parent")).messages).toEqual([]);
+});
+
+it("uses intact outbox receipts to remove a non-leading section from an older batch", async () => {
+  const queues = await noticeQueues();
+  const first = {
+    id: "agent_message_1",
+    text: "Subagent completion: a (a), status succeeded.\n\nFirst",
+  };
+  const second = {
+    id: "agent_message_2",
+    text: "Subagent completion: b (b), status succeeded.\n\nSecond",
+  };
+  await queues.update("parent", (queue) => ({
+    ...queue,
+    status: "active",
+    messages: [
+      {
+        ...first,
+        text: `${first.text}\n\n---\n\n${second.text}`,
+        author: notice("a"),
+        attachments: [],
+      },
+    ],
+  }));
+  await removeAgentParentCompletions(queues, "parent", [{ ...first, keep: true }, second]);
+  expect((await queues.get("parent")).messages).toMatchObject([first]);
+});
+
+it.each(["claimed", "editing", "unknown"] as const)("preserves a %s completion", async (state) => {
+  const queues = await noticeQueues();
+  const id = "agent_message_1";
+  await enqueueAgentParentMessage(queues, "parent", id, "Done", notice("a"));
+  if (state === "claimed") {
+    const queue = await queues.acquire("parent", "desktop:test");
+    await queues.claim("parent", id, "desktop:test", queue.revision, false, {
+      epoch: queue.drain!.epoch,
+    });
+  } else {
+    await queues.update("parent", (queue) =>
+      state === "editing"
+        ? { ...queue, editingId: id }
+        : { ...queue, messages: [{ ...queue.messages[0]!, deliveryUnknown: true }] },
+    );
+  }
+  const before = await queues.get("parent");
+  await removeAgentParentCompletions(queues, "parent", [{ id, text: "Done" }]);
+  expect(await queues.get("parent")).toEqual(before);
 });
 
 it("keeps a subagent result apart from a started session's report, so a Stop discards only it", async () => {

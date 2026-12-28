@@ -17715,5 +17715,17 @@
   "Price known for {p0} of tokens": "Harga diketahui untuk {p0} token",
   "Could not refresh. Showing the last reading.": "Tidak dapat menyegarkan. Menampilkan pembacaan terakhir.",
   "Section headers": "Judul bagian",
-  "Waiting for subagents: {p0}": "Menunggu subagen: {p0}"
+  "Waiting for subagents: {p0}": "Menunggu subagen: {p0}",
+  "Git did not answer in time.": "Git tidak merespons tepat waktu.",
+  "No undo point was saved for this turn, so its file changes may not be possible to undo. {p0}": "Tidak ada titik urungkan yang disimpan untuk giliran ini, jadi perubahan filenya mungkin tidak dapat diurungkan. {p0}",
+  "Working section": "Bagian Sedang bekerja",
+  "Listed at start": "Tercantum saat mulai",
+  "Found by name through Bycoda": "Ditemukan lewat nama melalui Bycoda",
+  "Only when you name it": "Hanya saat Anda menyebutnya",
+  "Did not arrive": "Tidak sampai",
+  "Made for another agent": "Dibuat untuk agen lain",
+  "Off in Settings": "Nonaktif di Pengaturan",
+  "How agents get this skill": "Cara agen mendapatkan keahlian ini",
+  "On here, but its feature is off in Settings. No agent gets it.": "Aktif di sini, tetapi fiturnya nonaktif di Pengaturan. Tidak ada agen yang mendapatkannya.",
+  "On, but it did not arrive in the last session of {p0}.": "Aktif, tetapi tidak sampai di sesi terakhir: {p0}."
 }

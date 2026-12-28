@@ -17715,5 +17715,17 @@
   "Price known for {p0} of tokens": "Price known for {p0} of tokens",
   "Could not refresh. Showing the last reading.": "Could not refresh. Showing the last reading.",
   "Section headers": "Section headers",
-  "Waiting for subagents: {p0}": "Waiting for subagents: {p0}"
+  "Waiting for subagents: {p0}": "Waiting for subagents: {p0}",
+  "Git did not answer in time.": "Git did not answer in time.",
+  "No undo point was saved for this turn, so its file changes may not be possible to undo. {p0}": "No undo point was saved for this turn, so its file changes may not be possible to undo. {p0}",
+  "Working section": "Working section",
+  "Listed at start": "Listed at start",
+  "Found by name through Bycoda": "Found by name through Bycoda",
+  "Only when you name it": "Only when you name it",
+  "Did not arrive": "Did not arrive",
+  "Made for another agent": "Made for another agent",
+  "Off in Settings": "Off in Settings",
+  "How agents get this skill": "How agents get this skill",
+  "On here, but its feature is off in Settings. No agent gets it.": "On here, but its feature is off in Settings. No agent gets it.",
+  "On, but it did not arrive in the last session of {p0}.": "On, but it did not arrive in the last session of {p0}."
 }

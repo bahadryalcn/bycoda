@@ -16,6 +16,8 @@ export type DelegationRecord = {
   childSessionId: string;
   /** Latest child turn; an owner follow-up turn moves it forward. */
   childRunId?: string;
+  /** The child turn whose finished outcome the parent took through agents.wait. */
+  waitedChildRunId?: string;
   /** Original unattended allowance; immutable across child continuation turns. */
   rootWorkId?: string;
   budgetScope?: { taskId?: string; parentTaskId?: string; epicId?: string };
@@ -194,6 +196,27 @@ export class DelegationStore {
       const keys = Object.keys(change) as (keyof DelegationRecord)[];
       const changed = keys.some((key) => !(key in record) || record[key] !== change[key]);
       if (changed) Object.assign(record, change);
+      return changed;
+    });
+  }
+
+  recordWaitedTurns(
+    turns: readonly Pick<DelegationRecord, "runId" | "childRunId">[],
+  ): Promise<void> {
+    return this.update((records) => {
+      let changed = false;
+      for (const { runId, childRunId } of turns) {
+        const record = records.find((entry) => entry.runId === runId);
+        if (
+          !record ||
+          !childRunId ||
+          record.childRunId !== childRunId ||
+          record.waitedChildRunId === childRunId
+        )
+          continue;
+        record.waitedChildRunId = childRunId;
+        changed = true;
+      }
       return changed;
     });
   }

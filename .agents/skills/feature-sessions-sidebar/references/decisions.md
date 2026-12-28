@@ -186,6 +186,8 @@ In project session lists (`buildSessionList`), the Pinned group (pinned folders 
 
 ## Status sections in All sessions
 
+Order of the states: superseded on 2026-12-28 by "Live work leads every All sessions view".
+
 Owner decision, 2026-12-26, from reviewed previews:
 
 > Collapsed Working and the others, except pinned, settled and idle, should keep one visible, so warnings, active work and errors stay in sight. (translated)
@@ -207,3 +209,19 @@ Later the same day the owner asked to drop the day names and combine groupings:
 > No need to say today either; make it a separate grouping option, so several groupings can be picked at once. (translated)
 
 `groupBy` is a list in the fixed order Project, Status, Date; empty is the Inbox. The first one makes the sections and the others only order rows inside them, with a small space between blocks and no second header. Days never have a header, so they cannot collapse.
+
+## Live work leads every All sessions view
+
+Owner decision, 2026-12-28, from reviewed previews, replacing the 2026-12-04 Inbox order and the
+earlier place of Failed and Interrupted in the Status order:
+
+> In the All sessions menu the working ones show at the very bottom; it should have been the exact opposite. (translated)
+
+> A or B, let them choose themselves. They can stay. (translated)
+
+The Inbox lists Pinned, then rows that need the owner (approval, recent problems, unseen finished),
+then Working, the rest, Snoozed and Settled. View > Working section (`inlineWorking`, Inbox only, on
+by default) removes the header and keeps running rows in the same place. Oldest first orders only
+the rows after live work. By Project, live work leads its project, projects with live work lead the
+list, and the per-project cap never hides it. By Status, running states follow Needs approval and
+problems come after them. Mobile builds the same order.

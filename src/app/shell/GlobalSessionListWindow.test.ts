@@ -312,7 +312,7 @@ it("lists status rows in order without headers when they are hidden", async () =
   );
   expect(
     [...container.querySelectorAll("[data-session-list] > li")].map((row) => row.textContent),
-  ).toEqual(["Conversation 3", "Conversation 2", "Conversation 1", "Conversation 0"]);
+  ).toEqual(["Conversation 3", "Conversation 1", "Conversation 2", "Conversation 0"]);
 });
 
 it("lists days without headers after current work when grouped by date", async () => {
@@ -583,6 +583,17 @@ it("caps project group sessions to urgent + last 24h (max 10, min 3) and support
   });
   expect(oldCapped.visible.map((s) => s.id)).toEqual(["old-0", "old-1", "old-2"]);
   expect(oldCapped.hiddenCount).toBe(4);
+
+  // A session waiting on background work is in neither id set, but still runs: it is never hidden.
+  const waiting = selectProjectGroupSessions(allOld, {
+    now,
+    expanded: false,
+    busyIds: new Set(),
+    approvalIds: new Set(),
+    isActive: () => false,
+    isCurrent: (session) => session.id === "old-6",
+  });
+  expect(waiting.visible.map((s) => s.id)).toEqual(["old-0", "old-1", "old-6"]);
 });
 
 it("toggles Show more and Show less for a project group in All sessions", async () => {

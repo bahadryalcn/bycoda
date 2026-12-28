@@ -13,9 +13,9 @@ import { ACTION_LIFT_WINDOW_MS } from "./sessionStatusOrder";
 export const PROJECTLESS_GROUP_KEY = "~";
 
 /**
- * One block of the All sessions list, in display order: Pinned first, then the view's active
- * groups (Inbox, projects with No project last, states, or current work and days), then Working
- * (Inbox mode), Snoozed reminders and the Settled shelf.
+ * One block of the All sessions list, in display order: Pinned first, then the view's groups
+ * (projects with No project last, states, or current work and days), then Snoozed reminders and
+ * the Settled shelf. The Inbox lists what needs the owner, Working, then the rest.
  */
 export type GlobalSessionSection =
   | { kind: "pinned"; sessions: SessionSummary[] }
@@ -37,7 +37,7 @@ export type GlobalSessionSectionOptions = {
   isWorking?: (session: SessionSummary) => boolean;
   /** Sessions with an active upcoming reminder separated into the Snoozed shelf. */
   isSnoozed?: (session: SessionSummary) => boolean;
-  /** Action-priority comparator for newest-first Inbox rows and the current rows above the days. */
+  /** Action-priority comparator for Inbox and project rows and the current rows above the days. */
   sortActive?: (a: SessionSummary, b: SessionSummary) => number;
   /** Wall clock that decides Today and Yesterday when grouping by date. */
   now?: number;
@@ -62,6 +62,11 @@ const dateGroupOrder = (view: GlobalSessionListView): string[] => [
 const RUNNING_STATES: ReadonlySet<string> = new Set(["input", "retrying", "working", "waiting"]);
 const PROBLEM_STATES: ReadonlySet<string> = new Set(["failed", "usage-limited", "interrupted"]);
 
+/** Running, waiting for the owner, or a problem from the last three days: never buried or cut. */
+export const isCurrentSession = (session: SessionSummary, state: string, now: number): boolean =>
+  RUNNING_STATES.has(state) ||
+  (PROBLEM_STATES.has(state) && now > 0 && activityAt(session) >= now - ACTION_LIFT_WINDOW_MS);
+
 /**
  * Current work leads whatever its age; an old problem falls back to its day, as in the Inbox.
  * Grouped by status as well, the status already says what is current, so only the day counts.
@@ -73,10 +78,7 @@ function dateGroupKey(
   now: number,
 ): string {
   const at = activityAt(session);
-  if (
-    !view.groupBy.includes("state") &&
-    (RUNNING_STATES.has(state) || (PROBLEM_STATES.has(state) && at >= now - ACTION_LIFT_WINDOW_MS))
-  )
+  if (!view.groupBy.includes("state") && isCurrentSession(session, state, now))
     return CURRENT_GROUP_KEY;
   const dayStart = new Date(now);
   dayStart.setHours(0, 0, 0, 0);
@@ -86,15 +88,15 @@ function dateGroupKey(
   return at >= dayStart.getTime() ? "yesterday" : "older";
 }
 
-/** Actionable states lead when grouping by state so Idle never buries active or draft work. */
+/** Approvals, then live work, lead when grouping by state; old problems and Idle never bury them. */
 const STATE_GROUP_ORDER: readonly string[] = [
   "input",
-  "failed",
-  "usage-limited",
   "retrying",
-  "interrupted",
   "working",
   "waiting",
+  "failed",
+  "usage-limited",
+  "interrupted",
   "opening",
   "done",
   "draft",
@@ -149,6 +151,8 @@ export function buildGlobalSessionSections(
   const reminders: SessionSummary[] = [];
   const settled: SessionSummary[] = [];
   const groups = new Map<string, SessionSummary[]>();
+  const current = new Set<SessionSummary>();
+  const leading = new Set<SessionSummary>();
   for (const session of ordered) {
     if (session.pinned) {
       pinned.push(session);
@@ -162,16 +166,22 @@ export function buildGlobalSessionSections(
       reminders.push(session);
       continue;
     }
-    if (!grouping && options?.isWorking?.(session)) {
+    const running = options?.isWorking?.(session) === true;
+    if (!grouping && running && !view.inlineWorking) {
       working.push(session);
       continue;
     }
+    const state = stateOf(session);
+    if (running || isCurrentSession(session, state, now)) current.add(session);
+    if (current.has(session) || state === "done") leading.add(session);
     const key = !grouping
-      ? ""
+      ? leading.has(session)
+        ? CURRENT_GROUP_KEY
+        : ""
       : grouping === "state"
-        ? stateOf(session)
+        ? state
         : grouping === "date"
-          ? dateGroupKey(session, view, stateOf(session), now)
+          ? dateGroupKey(session, view, state, now)
           : isProjectlessCwd(session.cwd)
             ? PROJECTLESS_GROUP_KEY
             : projectKey(session.cwd);
@@ -179,8 +189,17 @@ export function buildGlobalSessionSections(
     if (group) group.push(session);
     else groups.set(key, [session]);
   }
-  if ((!grouping || grouping === "date") && view.sort === "newest" && options?.sortActive)
-    groups.get(grouping ? CURRENT_GROUP_KEY : "")?.sort(options.sortActive);
+  const byStatus = options?.sortActive;
+  if (byStatus && grouping !== "state") {
+    // Oldest first still leads with live work; only the rows after it keep their age order.
+    const leadingFirst = (a: SessionSummary, b: SessionSummary) =>
+      leading.has(a) && leading.has(b)
+        ? byStatus(a, b)
+        : Number(leading.has(b)) - Number(leading.has(a));
+    for (const [key, group] of groups)
+      if (grouping !== "date" || key === CURRENT_GROUP_KEY)
+        group.sort(view.sort === "newest" ? byStatus : leadingFirst);
+  }
   if (view.groupBy.length > 1) {
     const block = (session: SessionSummary) =>
       globalSessionBlock(session, view, stateOf(session), now);
@@ -206,12 +225,22 @@ export function buildGlobalSessionSections(
   }
   if (grouping === "date") groupOrder = dateGroupOrder(view).filter((key) => groups.has(key));
   if (grouping === "project") {
+    const live = (key: string) => Number(groups.get(key)!.some((session) => current.has(session)));
+    groupOrder.sort((a, b) => live(b) - live(a));
     groupOrder = groupOrder.filter((key) => key !== PROJECTLESS_GROUP_KEY);
     if (groups.has(PROJECTLESS_GROUP_KEY)) groupOrder.push(PROJECTLESS_GROUP_KEY);
   }
   const sections: GlobalSessionSection[] = [];
   if (pinned.length) sections.push({ kind: "pinned", sessions: pinned });
+  if (!grouping) {
+    // The rows after the Working section form their own block.
+    groupOrder = [CURRENT_GROUP_KEY, ""].filter((key) => groups.has(key));
+  }
+  const workingSection: GlobalSessionSection[] = working.length
+    ? [{ kind: "working", sessions: working }]
+    : [];
   for (const key of groupOrder) {
+    if (key === "") sections.push(...workingSection.splice(0));
     const group = groups.get(key)!;
     sections.push({
       kind: "group",
@@ -221,7 +250,7 @@ export function buildGlobalSessionSections(
       cwd: group[0]?.cwd ?? totals.get(key)?.cwd ?? key,
     });
   }
-  if (working.length) sections.push({ kind: "working", sessions: working });
+  sections.push(...workingSection);
   if (reminders.length) sections.push({ kind: "reminders", sessions: reminders });
   const settledTotal = Math.max(settled.length, isSettled ? (catalog?.settledCount ?? 0) : 0);
   if (settledTotal) sections.push({ kind: "settled", sessions: settled, total: settledTotal });
@@ -340,6 +369,7 @@ export function parseGlobalSessionListPrefs(raw: string): GlobalSessionListPrefs
         : [],
       sort: value?.view?.sort === "oldest" ? "oldest" : "newest",
       ...(value?.view?.hideStateHeaders === true ? { hideStateHeaders: true } : {}),
+      ...(value?.view?.inlineWorking === true ? { inlineWorking: true } : {}),
     },
     collapsed: Array.isArray(value?.collapsed)
       ? value.collapsed.filter((key): key is string => typeof key === "string")

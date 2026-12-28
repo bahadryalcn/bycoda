@@ -1,0 +1,13 @@
+/* The placeholder conversation rests on the composer like a loaded one and dissolves upwards,
+   so it reads as the end of a longer transcript instead of blocks floating in the pane. */
+.turns {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: calc(var(--space-8) + var(--space-3));
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, currentColor 70%);
+  mask-image: linear-gradient(to bottom, transparent, currentColor 70%);
+}

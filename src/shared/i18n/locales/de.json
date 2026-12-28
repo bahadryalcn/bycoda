@@ -17715,5 +17715,17 @@
   "Price known for {p0} of tokens": "Preis für {p0} der Tokens bekannt",
   "Could not refresh. Showing the last reading.": "Aktualisierung fehlgeschlagen. Der letzte Messwert wird angezeigt.",
   "Section headers": "Abschnittsüberschriften",
-  "Waiting for subagents: {p0}": "Warten auf Subagenten: {p0}"
+  "Waiting for subagents: {p0}": "Warten auf Subagenten: {p0}",
+  "Git did not answer in time.": "Git hat nicht rechtzeitig geantwortet.",
+  "No undo point was saved for this turn, so its file changes may not be possible to undo. {p0}": "Für diesen Durchgang wurde kein Rückgängig-Punkt gespeichert. Seine Dateiänderungen lassen sich möglicherweise nicht rückgängig machen. {p0}",
+  "Working section": "Abschnitt „In Arbeit“",
+  "Listed at start": "Beim Start aufgeführt",
+  "Found by name through Bycoda": "Über Bycoda per Name gefunden",
+  "Only when you name it": "Nur wenn du ihn nennst",
+  "Did not arrive": "Nicht angekommen",
+  "Made for another agent": "Für einen anderen Agenten",
+  "Off in Settings": "In den Einstellungen aus",
+  "How agents get this skill": "Wie Agenten diesen Skill erhalten",
+  "On here, but its feature is off in Settings. No agent gets it.": "Hier an, aber die Funktion ist in den Einstellungen aus. Kein Agent erhält ihn.",
+  "On, but it did not arrive in the last session of {p0}.": "An, aber in der letzten Sitzung nicht angekommen: {p0}."
 }

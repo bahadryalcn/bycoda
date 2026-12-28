@@ -9,6 +9,7 @@ import {
   PROJECTLESS_GROUP_KEY,
   visibleGlobalSections,
 } from "./globalSessionSections";
+import type { GlobalSessionListView } from "./sessionFilters";
 
 function row(id: string, cwd: string, at: number, extra: Partial<SessionSummary> = {}) {
   return {
@@ -107,7 +108,7 @@ describe("buildGlobalSessionSections", () => {
     expect(shown((key) => key === "state:failed")).toEqual([["b"], ["e"], ["c"], ["d"]]);
   });
 
-  it("splits Working and Snoozed shelves in Inbox mode and keeps Working inside projects when project-grouped", () => {
+  it("lists Working above ordinary Inbox rows and first inside its project", () => {
     const mixed = [
       row("pin", "G:/a", 10, { pinned: true }),
       row("active-idle", "G:/a", 9),
@@ -135,8 +136,8 @@ describe("buildGlobalSessionSections", () => {
       ),
     ).toEqual([
       ["pinned", ["pin"]],
-      ["", ["active-urgent", "active-idle"]],
       ["working", ["working-bg"]],
+      ["", ["active-urgent", "active-idle"]],
       ["reminders", ["snoozed-later"]],
       ["settled", ["settled-old"]],
     ]);
@@ -154,10 +155,50 @@ describe("buildGlobalSessionSections", () => {
       ),
     ).toEqual([
       ["pinned", ["pin"]],
+      ["g:/b", ["active-urgent", "working-bg"]],
       ["g:/a", ["active-idle"]],
-      ["g:/b", ["working-bg", "active-urgent"]],
       ["reminders", ["snoozed-later"]],
       ["settled", ["settled-old"]],
+    ]);
+  });
+
+  it("keeps live work first in both sort orders, with or without the Working section", () => {
+    const states: Record<string, string> = { ask: "input", done: "done", run: "working" };
+    const rank = ["ask", "done", "run"];
+    const rows = [
+      row("new", "G:/a", 9),
+      row("run", "G:/b", 8),
+      row("old", "G:/a", 3),
+      row("done", "G:/a", 2),
+      row("ask", "G:/b", 1),
+    ];
+    const build = (view: Partial<GlobalSessionListView>) =>
+      shape(
+        buildGlobalSessionSections(
+          rows,
+          { groupBy: [], sort: "newest", ...view },
+          (session) => states[session.id] ?? "idle",
+          undefined,
+          undefined,
+          {
+            isWorking: (session) => session.id === "run",
+            sortActive: (a, b) => (rank.indexOf(a.id) + 1 || 9) - (rank.indexOf(b.id) + 1 || 9),
+            now: 10,
+          },
+        ),
+      );
+    expect(build({})).toEqual([
+      ["current", ["ask", "done"]],
+      ["working", ["run"]],
+      ["", ["new", "old"]],
+    ]);
+    expect(build({ sort: "oldest", inlineWorking: true })).toEqual([
+      ["current", ["ask", "done", "run"]],
+      ["", ["old", "new"]],
+    ]);
+    expect(build({ sort: "oldest", groupBy: ["project"] })).toEqual([
+      ["g:/b", ["ask", "run"]],
+      ["g:/a", ["done", "old", "new"]],
     ]);
   });
 
@@ -229,7 +270,7 @@ describe("catalog totals", () => {
     );
     expect(
       sections.map((section) => (section.kind === "group" ? section.key : section.kind)),
-    ).toEqual(["input", "failed", "working", "done", "draft", "stopped", "idle"]);
+    ).toEqual(["input", "working", "failed", "done", "draft", "stopped", "idle"]);
   });
 
   it("never folds status rows whose headers are hidden, but keeps the Settled shelf", () => {
@@ -354,13 +395,13 @@ describe("parseGlobalSessionListPrefs", () => {
     expect(
       parseGlobalSessionListPrefs(
         JSON.stringify({
-          view: { groupBy: ["state"], sort: "oldest" },
+          view: { groupBy: ["state"], sort: "oldest", inlineWorking: true },
           collapsed: ["pinned", 3],
           scopedProjects: ["g:/a", "g:/a", 42],
         }),
       ),
     ).toEqual({
-      view: { groupBy: ["state"], sort: "oldest" },
+      view: { groupBy: ["state"], sort: "oldest", inlineWorking: true },
       collapsed: ["pinned"],
       scopedProjects: ["g:/a"],
     });

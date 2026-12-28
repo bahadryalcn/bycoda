@@ -41,6 +41,37 @@ for (const { light, width } of LIGHT_BY_WIDTH) {
   });
 }
 
+for (const { light, width } of [
+  { light: false, width: 1280 },
+  { light: true, width: 1280 },
+  { light: false, width: 800 },
+  { light: true, width: 800 },
+])
+  test(`session loading rests on the composer ${light ? "light" : "dark"} ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 850 });
+    for (const stage of ["session", "history"]) {
+      await page.goto(
+        `/tests/browser/sessions/session-usability.html?loadingFixture=${stage}${light ? "&light" : ""}`,
+      );
+      const skeleton = page.getByRole("status", { name: "Loading session…" });
+      await expect(skeleton).toBeVisible();
+      await page.screenshot({
+        path: `temp/verification/session-loading/${stage}-${light ? "light" : "dark"}-${width}.png`,
+      });
+      const box = (await skeleton.boundingBox())!;
+      // The docked composer covers the bottom of the pane; the placeholder ends just above it.
+      const floor =
+        stage === "session" ? (await page.locator("[data-composer-box]").boundingBox())!.y : 850;
+      expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThan(24);
+      expect(box.y + box.height).toBeLessThanOrEqual(floor);
+      expect(floor - box.y - box.height).toBeLessThan(64);
+      // Turns that do not fit are clipped instead of making the pane scroll.
+      expect(box.y).toBeGreaterThanOrEqual(0);
+    }
+  });
+
 test("normal coding session has no voice results launcher", async ({ page }) => {
   await page.goto("/tests/browser/sessions/session-usability.html?historyFixture");
   const session = page.locator("[data-session-drop]");

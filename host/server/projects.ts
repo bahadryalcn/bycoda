@@ -20,6 +20,7 @@ import {
   enqueueAgentParentMessage,
   noticeUndelivered,
   noticeWatch,
+  removeAgentParentCompletions,
 } from "../delegation/message-delivery";
 import { ConversationEpicTools } from "../conversation/conversation-epic-tools";
 import { ConversationSecretTools } from "../secrets/conversation-secret-tools";
@@ -271,6 +272,8 @@ export function createProjectsRuntime(
       console.info(`Subagent notice queued for ${sessionId} (${author.reason})`);
       watchNotice(sessionId);
     },
+    removeParentCompletions: (sessionId, notices) =>
+      removeAgentParentCompletions(dependencies.sessionQueues, sessionId, notices),
     models: async (projectId, waitFor) => ({
       ...applyDisabledModels(
         await models(projectId, false, false, { waitFor, waitMs: SELECTED_PROVIDER_WAIT_MS }),

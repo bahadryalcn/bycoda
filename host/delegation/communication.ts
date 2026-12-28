@@ -12,6 +12,7 @@ import type { DelegationRecord, DelegationStore } from "./store";
 import { AgentMessageStore, type AgentMessage } from "./communication-store";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import { monotonicNow } from "../../src/shared/lib/time/timestamps";
+import type { WaitedCompletionNotice } from "./message-delivery";
 
 /** A committed store change re-runs queued-launch recovery at most this often. */
 const RESUME_CHANGE_DELAY_MS = 1000;
@@ -58,6 +59,10 @@ type Dependencies = {
   records: DelegationStore;
   inspect: (id: string) => Promise<{ projectId: string; runtimeMode: string; status: string }>;
   deliver: (message: AgentDelivery) => Promise<AgentDeliveryOutcome>;
+  removeParentCompletions?: (
+    sessionId: string,
+    notices: readonly WaitedCompletionNotice[],
+  ) => Promise<void>;
   /** Follows an owner follow-up turn and reads the run status; never loads the transcript. */
   status: (record: DelegationRecord) => Promise<{ record: DelegationRecord; status: string }>;
   result: (
@@ -68,6 +73,12 @@ type Dependencies = {
 };
 
 const FINISHED = ["succeeded", "failed", "cancelled"];
+
+const completionKey = ({ runId, childRunId }: Pick<DelegationRecord, "runId" | "childRunId">) =>
+  `completion:${runId}:${childRunId ?? "unstarted"}`;
+
+// Queue identity outlives the bounded outbox, including after a Host restart.
+const completionId = (key: string) => createHash("sha256").update(key).digest("hex");
 
 /** Receipts read without a copy; `edit` makes the writable copy once, on first use. */
 type Outbox = {
@@ -472,6 +483,16 @@ export class AgentCommunication {
       // A completion notice is the Host returning the result the parent asked for (the same
       // data agents.wait returns), not a peer instruction, so the peer permission gate skips it.
       const completion = message.requestKey.startsWith("completion:");
+      if (
+        completion &&
+        source?.waitedChildRunId &&
+        message.requestKey ===
+          completionKey({
+            runId: source.runId,
+            childRunId: source.waitedChildRunId,
+          })
+      )
+        throw cancelled("The parent already received the result.");
       if (!completion && !(group && mayMessage(group.own.runtimeMode, recipient.runtimeMode)))
         throw new Error("Recipient has broader or unknown execution permissions.");
       if (target?.status === "cancelled") throw cancelled("Recipient was cancelled.");
@@ -565,7 +586,8 @@ export class AgentCommunication {
     const current = checked.record;
     const remember = () =>
       this.settled.set(record.runId, { childRunId: current.childRunId, version });
-    const requestKey = `completion:${record.runId}:${current.childRunId ?? "unstarted"}`;
+    if (current.childRunId && current.waitedChildRunId === current.childRunId) return remember();
+    const requestKey = completionKey(current);
     // Checked before the result: only an unreported turn pays for reading its transcript.
     if (outbox.view().some((message) => message.requestKey === requestKey)) return remember();
     const result = await this.deps.result(current).catch(() => undefined);
@@ -596,7 +618,7 @@ export class AgentCommunication {
         ? ""
         : " Fix gaps or return them with agents.reply; get a review if risky.";
     const message: AgentMessage = {
-      id: randomUUID(),
+      id: completionId(requestKey),
       requestKey,
       payloadHash: requestKey,
       parentSessionId: record.parentSessionId,
@@ -615,6 +637,28 @@ export class AgentCommunication {
     await this.commit(messages, message);
     remember();
     await this.dispatch(message, messages);
+  }
+
+  /** A finished answer was built for the parent. Serialize receipt with notice creation. */
+  receiveWaitResults(parentSessionId: string, turns: readonly DelegationRecord[]) {
+    return this.serial(async () => {
+      if (this.deps.removeParentCompletions) {
+        const keys = new Set(turns.map(completionKey));
+        const completions = (await this.messages.peek()).filter(
+          (message) =>
+            message.targetSessionId === parentSessionId &&
+            message.requestKey.startsWith("completion:"),
+        );
+        const notices: WaitedCompletionNotice[] = completions.map((message) => ({
+          id: `agent_message_${message.id}`,
+          text: message.text,
+          keep: !keys.has(message.requestKey),
+        }));
+        for (const key of keys) notices.push({ id: `agent_message_${completionId(key)}` });
+        await this.deps.removeParentCompletions(parentSessionId, notices);
+      }
+      await this.deps.records.recordWaitedTurns(turns);
+    });
   }
 
   /** Event-driven recovery/drain; no periodic polling or replay of uncertain sends. */

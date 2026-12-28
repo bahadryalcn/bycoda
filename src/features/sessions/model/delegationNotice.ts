@@ -36,6 +36,26 @@ export function legacyPeerNotice(block: Block): DelegationAuthor | undefined {
   if (hit) return { kind: "delegation", runId: hit[2], title: hit[1], reason: "message" };
 }
 
+export function isDelegationNotice(block: Block | undefined): boolean {
+  return (
+    !!block &&
+    (block.author?.kind === "delegation" || !!legacyPeerNotice(block)) &&
+    block.role === "user"
+  );
+}
+
+/** Only the presentation joins the previous turn. The notice still starts its own execution. */
+export function isDelegationFollowUp(
+  turns: readonly (readonly Block[])[],
+  index: number,
+  managed = false,
+): boolean {
+  const previous = turns[index - 1]?.[0];
+  return (
+    !managed && !!previous && isDelegationNotice(turns[index]?.[0]) && previous.role !== "handoff"
+  );
+}
+
 /** Splits a delegation-authored text into one section per child; an unreadable section keeps the author's identity. */
 export function delegationNoticeSections(
   text: string,

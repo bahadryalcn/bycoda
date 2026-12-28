@@ -12,6 +12,8 @@
 // scene=files extends the setup conversation with playable media and file availability examples.
 // scene=attachments sends 1, 2, 3, 4, 5 and 8 images, then 2 and 6 files, and runs five subagents.
 // Add agents=1 to show a live turn with active, completed and exceptional subagent states.
+// scene=follow-up shows replies the Host woke with subagent notices: one hidden behind its card,
+// one with folded work, one visible. They continue the reply above; the next prompt does not.
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -948,22 +950,62 @@ const attachmentBlocks: Block[] = [
   ),
 ];
 
+const childNotice = (index: number, runId: string, title: string, durationMs: number): Block => ({
+  id: `follow-notice-${index}`,
+  role: "user",
+  text: `Subagent completion: ${title} (${runId}), status succeeded.\n\nReport ready.`,
+  startedAt: now - minutes(5 - index),
+  durationMs,
+  turnModel,
+  author: { kind: "delegation", runId, title, reason: "completion" },
+});
+const followUpBlocks: Block[] = [
+  {
+    id: "follow-user",
+    role: "user",
+    text: "Finish the phone screens.",
+    startedAt: now - minutes(9),
+    durationMs: minutes(4),
+    turnModel,
+  },
+  shell("follow-check", "bun run check", "completed", undefined, "ok: 14 steps"),
+  { id: "follow-reply", role: "assistant", text: "The screens are ready.\n\n- Tests pass." },
+  childNotice(1, "run-1", "W19: Benchmark review", 4000),
+  { id: "follow-reply-1", role: "assistant", text: "That was the phone work. Nothing new to do." },
+  childNotice(2, "run-1", "W19: Benchmark review", 65_000),
+  shell("follow-diff", "git diff --stat", "completed"),
+  { id: "follow-reply-2", role: "assistant", text: "I checked the last change too." },
+  childNotice(3, "run-uncarded", "Copy review", 5000),
+  { id: "follow-reply-3", role: "assistant", text: "The copy review found no problems." },
+  {
+    id: "follow-next",
+    role: "user",
+    text: "Did you do all of it?",
+    startedAt: now - 9000,
+    durationMs: 3000,
+    turnModel,
+  },
+  { id: "follow-next-reply", role: "assistant", text: "Yes, all of it." },
+];
+
 const sceneBlocks = (
   scene === "interleaved"
     ? interleavedBlocks
-    : scene === "attachments"
-      ? attachmentBlocks
-      : scene === "switch"
-        ? switchBlocks
-        : scene === "live-work"
-          ? liveWorkBlocks
-          : setupConversation
-            ? filesScene
-              ? [...linkActionBlocks, ...fileBlocks, ...(showAgentStates ? agentStateBlocks : [])]
-              : linkActionBlocks
-            : scene === "inline-code"
-              ? inlineCodeBlocks
-              : blocks
+    : scene === "follow-up"
+      ? followUpBlocks
+      : scene === "attachments"
+        ? attachmentBlocks
+        : scene === "switch"
+          ? switchBlocks
+          : scene === "live-work"
+            ? liveWorkBlocks
+            : setupConversation
+              ? filesScene
+                ? [...linkActionBlocks, ...fileBlocks, ...(showAgentStates ? agentStateBlocks : [])]
+                : linkActionBlocks
+              : scene === "inline-code"
+                ? inlineCodeBlocks
+                : blocks
 ).map((block, index, all) =>
   streaming && index === all.length - 1 ? { ...block, streaming: true } : block,
 );
@@ -1047,7 +1089,9 @@ setSessions([
       : []
     : [
         child(1, "W19: Benchmark review", {}, toolBlocks("t1", 23, 2)),
-        child(2, "W20: Migration check", { busy: true }, toolBlocks("t2", 7, 0)),
+        ...(scene === "follow-up"
+          ? []
+          : [child(2, "W20: Migration check", { busy: true }, toolBlocks("t2", 7, 0))]),
       ]),
 ]);
 

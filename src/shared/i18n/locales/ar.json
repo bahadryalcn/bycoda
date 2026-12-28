@@ -17715,5 +17715,17 @@
   "Price known for {p0} of tokens": "السعر معروف لنسبة {p0} من الرموز",
   "Could not refresh. Showing the last reading.": "تعذّر التحديث. يتم عرض آخر قراءة.",
   "Section headers": "عناوين الأقسام",
-  "Waiting for subagents: {p0}": "بانتظار الوكلاء الفرعيين: {p0}"
+  "Waiting for subagents: {p0}": "بانتظار الوكلاء الفرعيين: {p0}",
+  "Git did not answer in time.": "لم يستجب Git في الوقت المحدد.",
+  "No undo point was saved for this turn, so its file changes may not be possible to undo. {p0}": "لم تُحفظ نقطة تراجع لهذه الجولة، لذا قد لا يمكن التراجع عن تغييرات ملفاتها. {p0}",
+  "Working section": "قسم «قيد العمل»",
+  "Listed at start": "مدرجة عند البدء",
+  "Found by name through Bycoda": "يُعثر عليها بالاسم عبر Bycoda",
+  "Only when you name it": "فقط عند ذكر اسمها",
+  "Did not arrive": "لم تصل",
+  "Made for another agent": "مخصصة لوكيل آخر",
+  "Off in Settings": "متوقفة في الإعدادات",
+  "How agents get this skill": "كيف يحصل الوكلاء على هذه المهارة",
+  "On here, but its feature is off in Settings. No agent gets it.": "مفعّلة هنا، لكن ميزتها متوقفة في الإعدادات. لا يحصل عليها أي وكيل.",
+  "On, but it did not arrive in the last session of {p0}.": "مفعّلة، لكنها لم تصل في آخر جلسة: {p0}."
 }

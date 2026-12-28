@@ -87,7 +87,15 @@ type StoredLease = DrainLease & {
 type StoredSettled = NonNullable<SharedQueue["settled"]> & {
   prior?: "active";
 };
+export type QueuedCompletionPart = {
+  id: string;
+  length: number;
+  author: Extract<NonNullable<QueuedMessage["author"]>, { kind: "delegation" }>;
+};
+
 type StoredQueue = SharedQueue & {
+  /** Host-only identities and text lengths for sections of a batched completion. */
+  completionParts?: Record<string, QueuedCompletionPart[]>;
   holdReason?: string;
   /**
    * Rows that may only steer the run they wait for, never run from the queue: steers that no
@@ -342,6 +350,7 @@ export class SessionQueues {
     const {
       steerRunOnly: _runOnly,
       agentRows: _agentRows,
+      completionParts: _completionParts,
       editingClientId: _editingClientId,
       ...shared
     } = queue as StoredQueue;
@@ -494,13 +503,13 @@ export class SessionQueues {
       );
     });
   }
-  async get(id: string): Promise<SharedQueue> {
+  async get(id: string): Promise<StoredQueue> {
     await this.ready;
     return this.db.readScope(async () => {
       const row = await this.db
         .prepare("SELECT payload FROM session_queues WHERE session_id=?")
         .get(id);
-      return row ? (JSON.parse(String(row.payload)) as SharedQueue) : { messages: [], revision: 0 };
+      return row ? (JSON.parse(String(row.payload)) as StoredQueue) : { messages: [], revision: 0 };
     });
   }
   private async save(id: string, queue: SharedQueue): Promise<SharedQueue> {
@@ -523,6 +532,12 @@ export class SessionQueues {
       next.messages.some((row) => row.id === rowId),
     );
     (next as StoredQueue).agentRows = fromAgents.length ? fromAgents : undefined;
+    const completions = Object.entries((next as StoredQueue).completionParts ?? {}).filter(
+      ([rowId]) => next.messages.some((row) => row.id === rowId),
+    );
+    (next as StoredQueue).completionParts = completions.length
+      ? Object.fromEntries(completions)
+      : undefined;
     // Nothing left to send: nobody needs to hold the queue.
     if (!next.messages.length && next.drain && next.drain.expiresAt > 0)
       next.drain = { ...next.drain, expiresAt: 0 };
@@ -789,6 +804,7 @@ export class SessionQueues {
     after: unknown,
     owner?: string,
     editor?: string,
+    hostCompletions?: { parts: StoredQueue["completionParts"] },
   ): Promise<SharedQueue> {
     return this.db.scope(async () => {
       await this.ready;
@@ -805,6 +821,7 @@ export class SessionQueues {
       }
       incoming.messages = accepted;
       const next = mergeQueueChange(current, { before: old, after: incoming }) as StoredQueue;
+      if (hostCompletions) next.completionParts = hostCompletions.parts;
       if (!next.editingId) delete next.editingClientId;
       else if (editor && (next.editingId !== current.editingId || !next.editingClientId))
         next.editingClientId = editor;
@@ -849,13 +866,17 @@ export class SessionQueues {
   /** Reads and changes a queue at once, so nothing sends or pauses a row in between. */
   async update(
     id: string,
-    next: (queue: SharedQueue) => SharedQueue | undefined,
+    next: (queue: StoredQueue) => StoredQueue | undefined,
   ): Promise<SharedQueue> {
     return this.db.scope(async () => {
       await this.ready;
       const queue = await this.get(id);
       const after = next(queue);
-      return after ? await this.change(id, queue, after) : queue;
+      return after
+        ? await this.change(id, queue, after, undefined, undefined, {
+            parts: after.completionParts,
+          })
+        : queue;
     });
   }
   private assertFits(queue: SharedQueue): void {

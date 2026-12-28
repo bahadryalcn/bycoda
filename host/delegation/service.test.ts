@@ -16,6 +16,9 @@ import {
 } from "../../src/shared/model/host-contracts/delegation";
 import { STOPPED_BY_USER } from "../sessions/sessionRuns";
 import { ChangeSignal } from "../changeSignal";
+import { HostStore } from "../store";
+import { SessionQueues } from "../sessions/session-queue";
+import { enqueueAgentParentMessage, removeAgentParentCompletions } from "./message-delivery";
 import { ConversationDelegation, quotaAllowsAgentAction, type AgentsCaller } from "./service";
 import { ModelCatalogCache } from "../providers/model-catalog-cache";
 import {
@@ -948,6 +951,81 @@ describe("requests and limits", () => {
 });
 
 describe("agents.wait", () => {
+  it("withdraws a batched completion from a previous Host and leaves the sibling result", async () => {
+    setup({ subagents: [codexFive] });
+    const store = new HostStore(join(directory, "host.db"));
+    try {
+      let queues = new SessionQueues(store.db);
+      deps.enqueueParent = (...args) => enqueueAgentParentMessage(queues, ...args);
+      deps.removeParentCompletions = (...args) => removeAgentParentCompletions(queues, ...args);
+      delegation = new ConversationDelegation(deps);
+      const first = await delegate("first", { notifyOnCompletion: true });
+      const second = await delegate("second", { notifyOnCompletion: true });
+      expect(await call("agents.wait", { runId: first.runId, timeoutSeconds: 1 })).toMatchObject({
+        status: "running",
+      });
+      host.finish(String(first.sessionId), "First answer.");
+      host.finish(String(second.sessionId), "Second answer.");
+      await call("agents.list");
+      await delegation.communication.tick();
+      const batched = (await queues.get(parent.sessionId)).messages;
+      expect(batched).toHaveLength(1);
+      expect(batched[0]!.text).toContain("First answer.");
+      expect(batched[0]!.text).toContain("Second answer.");
+
+      queues = new SessionQueues(store.db);
+      delegation = new ConversationDelegation(deps);
+      expect(await call("agents.wait", { runId: first.runId })).toMatchObject({
+        result: "First answer.",
+      });
+      const remaining = (await queues.get(parent.sessionId)).messages;
+      expect(remaining).toHaveLength(1);
+      expect(remaining[0]).toMatchObject({ author: { runId: second.runId } });
+      expect(remaining[0]!.text).toContain("Second answer.");
+      expect(remaining[0]!.text).not.toContain("First answer.");
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("does not recreate a completion read by the parent before a Host restart", async () => {
+    setup({ subagents: [codexFive] });
+    const enqueueParent = vi.fn(async () => undefined);
+    deps.enqueueParent = enqueueParent;
+    const started = await delegate("waited", { notifyOnCompletion: true });
+    host.finish(String(started.sessionId), "Finished once.");
+    expect(await call("agents.wait", { runId: started.runId })).toMatchObject({
+      status: "succeeded",
+      result: "Finished once.",
+    });
+    delegation = new ConversationDelegation(deps);
+    await delegation.communication.tick();
+    expect(enqueueParent).not.toHaveBeenCalled();
+
+    await call("agents.reply", { runId: started.runId, requestId: "next", message: "Continue" });
+    host.finish(String(started.sessionId), "Another answer.");
+    await delegation.communication.tick();
+    expect(enqueueParent).toHaveBeenCalledOnce();
+  });
+
+  it("preserves completed notices when another result throws during multi-wait", async () => {
+    setup({ subagents: [codexFive] });
+    const enqueueParent = vi.fn(async () => undefined);
+    deps.enqueueParent = enqueueParent;
+    const first = await delegate("first", { notifyOnCompletion: true });
+    const second = await delegate("second", { notifyOnCompletion: true });
+    host.finish(String(first.sessionId), "First answer.");
+    host.finish(String(second.sessionId), "Second answer.");
+    await expect(
+      delegation.call("agents.wait", { runIds: [first.runId, second.runId] }, parent, (id) => {
+        if (id === second.sessionId) throw new Error("Cannot build wait result");
+        return Promise.resolve(undefined);
+      }),
+    ).rejects.toThrow("Cannot build wait result");
+    await delegation.communication.tick();
+    expect(enqueueParent).toHaveBeenCalledTimes(2);
+  });
+
   it("reenters a queued advisor from persisted immutable args after capacity clears", async () => {
     setup({ advisor: codexSix });
     const first = await consult("req-first");

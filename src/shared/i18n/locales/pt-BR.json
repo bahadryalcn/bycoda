@@ -959,5 +959,11 @@
   "Not reported": "Não informado",
   "Price known for {p0} of tokens": "Preço conhecido para {p0} dos tokens",
   "Could not refresh. Showing the last reading.": "Não foi possível atualizar. Mostrando a última leitura.",
-  "Section headers": "Cabeçalhos de seção"
+  "Section headers": "Cabeçalhos de seção",
+  "Working section": "Seção Em andamento",
+  "Found by name through Bycoda": "Encontrada pelo nome pela Bycoda",
+  "Only when you name it": "Só quando você a nomeia",
+  "Off in Settings": "Desativada nas Configurações",
+  "How agents get this skill": "Como os agentes recebem esta habilidade",
+  "On here, but its feature is off in Settings. No agent gets it.": "Ativada aqui, mas o recurso dela está desativado nas Configurações. Nenhum agente a recebe."
 }

@@ -169,6 +169,10 @@ html[data-performance-no-blur] [data-transcript-preview] {
 .transcript-turn-note:not(.transcript-turn-live) {
   padding-block-end: var(--space-4);
 }
+/* A subagent notice continues this reply: the next one follows like its next paragraph. */
+.transcript-turn-continued:not(.transcript-turn-live) {
+  padding-block-end: 0;
+}
 
 :is([data-transcript-reply], .transcript-content) .agent-markdown:not(.agent-reasoning) {
   font-size: var(--transcript-text-size);
@@ -183,6 +187,15 @@ html[data-performance-no-blur] [data-transcript-preview] {
 
 :root {
   --transcript-dock-clearance: 0px;
+  --transcript-dock-inset: 0px;
+}
+
+/* The transcript ends behind the docked composer, so no text shows in the gap below its box. */
+[data-session-body]:has(> [data-session-composer="docked"]) {
+  --transcript-dock-inset: var(--ui-space-3);
+}
+[data-session-body] .agent-transcript {
+  block-size: calc(100% - var(--transcript-dock-inset));
 }
 
 .transcript-content {
@@ -192,12 +205,16 @@ html[data-performance-no-blur] [data-transcript-preview] {
 }
 
 .transcript-content[data-transcript-content] {
-  padding-block-end: calc(var(--ui-space-8) + var(--transcript-dock-clearance, 0px));
+  padding-block-end: calc(
+    var(--ui-space-8) + var(--transcript-dock-clearance, 0px) - var(--transcript-dock-inset)
+  );
 }
 
 /* The jump button sits above the dock. Replacing the dock space can toggle overflow on resize. */
 [data-jump-pill] > .transcript-content[data-transcript-content] {
-  padding-block-end: calc(2 * var(--ui-space-8) + var(--transcript-dock-clearance, 0px));
+  padding-block-end: calc(
+    2 * var(--ui-space-8) + var(--transcript-dock-clearance, 0px) - var(--transcript-dock-inset)
+  );
 }
 
 /* Keep the live draft and transcript mounted while the editor occupies the pane. */
@@ -490,6 +507,9 @@ html[data-performance-no-blur] [data-transcript-preview] {
   ) {
     opacity: 1;
     pointer-events: auto;
+  }
+  .transcript-turn-continued [data-transcript-receipt] {
+    margin-block-end: calc(-1 * var(--space-4));
   }
   /* Keep actions in flow below the prompt, inert until revealed. They reach into the gap above
      the reply by their own padding, so hidden buttons do not push the reply away. */

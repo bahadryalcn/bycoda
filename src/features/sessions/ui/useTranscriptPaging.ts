@@ -460,6 +460,24 @@ export function useTranscriptPaging({
     stickToBottomRef.current = true;
     flushSync(() => setWindow({ offset: 0, count: INITIAL_TURNS, tail: true }));
   }, [prependHeightRef, stickToBottomRef]);
+  /**
+   * Returns a window that paging or a released tail left on fixed turns to the tail, when the
+   * reader follows the end. Keeps the mounted turns whenever they and the newer ones fit.
+   */
+  const resumeTail = () => {
+    if (window.tail || !stickToBottomRef.current) return;
+    navigationRef.current++;
+    anchorRef.current = null;
+    const needed = turnsRef.current.length - rangeRef.current.first;
+    setWindow({
+      offset: 0,
+      count:
+        needed <= MAX_TRANSCRIPT_WINDOW_TURNS
+          ? Math.max(rangeRef.current.count, needed)
+          : INITIAL_TURNS,
+      tail: true,
+    });
+  };
   const revealBlock = useCallback(
     (blockId: string, forSearch = false): boolean => {
       const all = turnsRef.current;
@@ -500,6 +518,7 @@ export function useTranscriptPaging({
     onHistoryScroll,
     loadNewer,
     jumpLatest,
+    resumeTail,
     revealBlock,
     findTurn,
     pagingLoading: pagingLoading || pending || pageMounting || remainderPending,

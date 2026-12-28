@@ -1,5 +1,5 @@
 import type { HostSession } from "../../src/features/connections/model/protocol";
-import type { SessionQueues } from "../sessions/session-queue";
+import type { QueuedCompletionPart, SessionQueues } from "../sessions/session-queue";
 import {
   sessionNeedsInput,
   type QueuedMessage,
@@ -8,7 +8,12 @@ import {
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import { steerRunningTurn } from "../sessions/agent-steer";
 import { isSessionNotFound } from "../sessions/session-authority";
-import { isSessionNotice } from "../../src/features/sessions/model/delegationNotice";
+import {
+  delegationNoticeSections,
+  isSessionNotice,
+  NOTICE_SEPARATOR,
+  SESSION_NOTICE_ID,
+} from "../../src/features/sessions/model/delegationNotice";
 import type { AgentDelivery, AgentDeliveryOutcome } from "./communication";
 import type { DelegationDependencies } from "./service";
 
@@ -92,7 +97,6 @@ export function agentMessageDelivery(
 /** Longest one child's notice section may be, and the longest a batched notice row may grow. */
 export const NOTICE_SECTION_GRAPHEMES = 8_000;
 export const NOTICE_ROW_CHARS = 60_000;
-const NOTICE_SEPARATOR = "\n\n---\n\n";
 
 /**
  * Append without replacing drafts, queue rows, owner pauses or a live drain lease.
@@ -107,15 +111,26 @@ export async function enqueueAgentParentMessage(
   author?: SessionMessageAuthor,
 ) {
   await queues.update(sessionId, (before) => {
-    if (before.messages.some((message) => message.id === id)) return undefined;
+    if (
+      before.messages.some((message) => message.id === id) ||
+      Object.values(before.completionParts ?? {}).some((parts) =>
+        parts.some((part) => part.id === id),
+      )
+    )
+      return undefined;
     const section = author ? truncateGraphemes(text, NOTICE_SECTION_GRAPHEMES) : text;
     const tail = before.messages.at(-1);
+    const tailAuthor = tail?.author;
+    const tailParts = tail && before.completionParts?.[tail.id];
     const mergeable =
       author?.kind === "delegation" &&
-      tail?.author?.kind === "delegation" &&
-      tail.author.reason === author.reason &&
+      tail &&
+      tailAuthor?.kind === "delegation" &&
+      tailAuthor.reason === author.reason &&
+      !id.startsWith(SESSION_NOTICE_ID) &&
       // A Stop discards subagent results but keeps the report of a session the agent started.
       !isSessionNotice(tail) &&
+      (author.reason !== "completion" || tailParts || !tail.text.includes(NOTICE_SEPARATOR)) &&
       !tail.deliveryUnknown &&
       before.claim?.id !== tail.id &&
       before.editingId !== tail.id &&
@@ -126,7 +141,118 @@ export async function enqueueAgentParentMessage(
           { ...tail, text: `${tail.text}${NOTICE_SEPARATOR}${section}` },
         ]
       : [...before.messages, { id, text: section, attachments: [], ...(author ? { author } : {}) }];
-    return { ...before, status: before.status ?? "active", messages: rows };
+    const completionParts =
+      author?.kind === "delegation" &&
+      author.reason === "completion" &&
+      !id.startsWith(SESSION_NOTICE_ID)
+        ? {
+            ...before.completionParts,
+            [mergeable ? tail.id : id]: [
+              ...(mergeable
+                ? (tailParts ?? [{ id: tail.id, length: tail.text.length, author: tailAuthor }])
+                : []),
+              { id, length: section.length, author },
+            ],
+          }
+        : before.completionParts;
+    return { ...before, completionParts, status: before.status ?? "active", messages: rows };
+  });
+}
+
+export type WaitedCompletionNotice = { id: string; text?: string; keep?: boolean };
+
+/** Old batches carried no section IDs. Rebuild only from intact, unambiguous outbox receipts. */
+function legacyCompletionParts(
+  row: QueuedMessage & { author: QueuedCompletionPart["author"] },
+  receipts: readonly { id: string; text: string }[],
+): QueuedCompletionPart[] | undefined {
+  const first = receipts.find((receipt) => receipt.id === row.id);
+  if (!first) return;
+  const parts = [{ id: row.id, length: first.text.length, author: row.author }];
+  let remaining = row.text;
+  if (!remaining.startsWith(first.text + NOTICE_SEPARATOR)) return;
+  remaining = remaining.slice(first.text.length + NOTICE_SEPARATOR.length);
+  while (remaining) {
+    const matches = receipts.filter(
+      (receipt) =>
+        !parts.some((part) => part.id === receipt.id) &&
+        (remaining === receipt.text || remaining.startsWith(receipt.text + NOTICE_SEPARATOR)),
+    );
+    if (matches.length !== 1) return;
+    const receipt = matches[0]!;
+    const section = delegationNoticeSections(receipt.text, row.author)[0];
+    if (!section?.runId || section.session) return;
+    parts.push({
+      id: receipt.id,
+      length: receipt.text.length,
+      author: {
+        ...row.author,
+        runId: section.runId,
+        title: section.title,
+      },
+    });
+    remaining = remaining.slice(receipt.text.length + NOTICE_SEPARATOR.length);
+  }
+  return parts;
+}
+
+/** Withdraw only the unclaimed sections whose completion command the parent already received. */
+export async function removeAgentParentCompletions(
+  queues: SessionQueues,
+  sessionId: string,
+  notices: readonly WaitedCompletionNotice[],
+) {
+  const ids = new Set(notices.filter((notice) => !notice.keep).map((notice) => notice.id));
+  let receipts: { id: string; text: string }[] | undefined;
+  await queues.update(sessionId, (before) => {
+    let changed = false;
+    const completionParts = { ...before.completionParts };
+    const messages = before.messages.flatMap((row) => {
+      if (
+        row.author?.kind !== "delegation" ||
+        row.author.reason !== "completion" ||
+        isSessionNotice(row) ||
+        row.deliveryUnknown ||
+        row.id === before.claim?.id ||
+        row.id === before.editingId
+      )
+        return [row];
+      const batchedText = row.text.includes(NOTICE_SEPARATOR);
+      let parts: QueuedCompletionPart[] | undefined = completionParts[row.id];
+      if (!parts && batchedText) {
+        receipts ??= notices.flatMap(({ id, text }) =>
+          text === undefined
+            ? []
+            : [{ id, text: truncateGraphemes(text, NOTICE_SECTION_GRAPHEMES) }],
+        );
+        parts = legacyCompletionParts({ ...row, author: row.author }, receipts);
+      }
+      if (!parts) {
+        const single = receipts?.some(
+          (receipt) => receipt.id === row.id && receipt.text === row.text,
+        );
+        // New standalone rows have an exact ID. Old rows with separators need a receipt.
+        if (!ids.has(row.id) || (!single && batchedText)) return [row];
+        changed = true;
+        return [];
+      }
+      let offset = 0;
+      const texts: string[] = [];
+      const kept = parts.filter((part) => {
+        const text = row.text.slice(offset, offset + part.length);
+        offset += part.length + NOTICE_SEPARATOR.length;
+        if (ids.has(part.id)) return false;
+        texts.push(text);
+        return true;
+      });
+      if (kept.length === parts.length) return [row];
+      changed = true;
+      completionParts[row.id] = kept;
+      return kept.length
+        ? [{ ...row, text: texts.join(NOTICE_SEPARATOR), author: kept[0]!.author }]
+        : [];
+    });
+    return changed ? { ...before, messages, completionParts } : undefined;
   });
 }
 

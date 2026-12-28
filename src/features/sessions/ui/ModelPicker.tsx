@@ -417,7 +417,11 @@ export function ModelPicker({
       return accounts.length > 1
         ? {
             label: accountDisplayLabel(accounts, saved),
-            color: providerAccountColorValue({ id: saved.id, provider: harness }),
+            color: providerAccountColorValue({
+              id: saved.id,
+              provider: harness,
+              color: saved.color,
+            }),
             number: accounts.indexOf(saved) + 1,
           }
         : undefined;

@@ -29,6 +29,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mockIPC } from "@tauri-apps/api/mocks";
+import { AgentTranscript } from "../../../src/features/sessions/ui/AgentTranscript";
 import { SessionPane, type SessionPaneProps } from "../../../src/features/sessions/ui/SessionPane";
 import { ModelSourceContext } from "../../../src/features/sessions/ui/modelSource";
 import { newSession, type Session, type Block } from "../../../src/features/sessions/model/session";
@@ -300,6 +301,8 @@ const historyBlocks: Block[] = Array.from({ length: 32 }, (_, index) => ({
   text: `${index % 2 === 0 ? "Request" : "Response"} ${Math.floor(index / 2) + 1}`,
 }));
 let finishHistoryPage: (() => void) | undefined;
+/** `session`: the pane has no copy yet. `history`: a read-only transcript reads its first messages. */
+const loadingFixture = new URLSearchParams(location.search).get("loadingFixture");
 const baseBlocks: Block[] = [
   {
     id: "user",
@@ -377,6 +380,7 @@ const initial: Session = {
           : secondOpinionFixture
             ? secondOpinionBlocks
             : baseBlocks,
+  ...(loadingFixture ? { blocks: [] } : {}),
   ...(historyFixture ? { historyPartial: true } : {}),
   rewindHistory: new URLSearchParams(location.search).has("rewindFixture")
     ? [
@@ -576,6 +580,7 @@ function Fixture() {
     onSaveDraft: () => false,
     remoteHistoryHasMore: historyFixture && session.blocks.length < historyBlocks.length,
     remoteHistoryLoading: historyLoading,
+    remoteSessionLoading: loadingFixture === "session",
     onLoadRemoteHistory: historyFixture
       ? async () => {
           events.historyPages++;
@@ -627,7 +632,9 @@ function Fixture() {
       data-integrated-session
     >
       <ModelSourceContext.Provider value={modelSource}>
-        {new URLSearchParams(location.search).has("socialDiscussion") ? (
+        {loadingFixture === "history" ? (
+          <AgentTranscript sessionId={sessionId} blocks={[]} historyLoading visible />
+        ) : new URLSearchParams(location.search).has("socialDiscussion") ? (
           <SessionDiscussionFixture {...props} />
         ) : (
           <SessionPane key={revision} {...props} />

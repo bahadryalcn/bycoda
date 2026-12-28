@@ -17715,5 +17715,17 @@
   "Price known for {p0} of tokens": "{p0} 的 Token 有已知价格",
   "Could not refresh. Showing the last reading.": "无法刷新。正在显示上次的读数。",
   "Section headers": "分区标题",
-  "Waiting for subagents: {p0}": "正在等待子代理：{p0}"
+  "Waiting for subagents: {p0}": "正在等待子代理：{p0}",
+  "Git did not answer in time.": "Git 未及时响应。",
+  "No undo point was saved for this turn, so its file changes may not be possible to undo. {p0}": "此轮未保存撤消点，因此其文件更改可能无法撤消。{p0}",
+  "Working section": "“工作中”分区",
+  "Listed at start": "启动时列出",
+  "Found by name through Bycoda": "通过 Bycoda 按名称找到",
+  "Only when you name it": "仅在你指定名称时",
+  "Did not arrive": "未送达",
+  "Made for another agent": "适用于其他代理",
+  "Off in Settings": "已在设置中关闭",
+  "How agents get this skill": "代理如何获得此技能",
+  "On here, but its feature is off in Settings. No agent gets it.": "此处已开启，但其功能已在设置中关闭。没有代理会获得它。",
+  "On, but it did not arrive in the last session of {p0}.": "已开启，但在上次会话中未送达：{p0}。"
 }

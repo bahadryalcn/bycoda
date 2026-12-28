@@ -33,17 +33,16 @@ const show = (props: Partial<Parameters<typeof TranscriptHistoryNotice>[0]>) =>
 const retry = () =>
   [...host.querySelectorAll("button")].find((button) => button.textContent === "Retry");
 
-it("names the first read as the conversation and a later read as earlier messages", async () => {
+it("shows a placeholder conversation for the first read and names a later read as earlier messages", async () => {
   vi.useFakeTimers();
   try {
     await show({ initial: true, loading: true });
     expect(host.textContent).toBe("");
     await act(async () => vi.advanceTimersByTime(LOADING_DELAY_MS));
+    expect(host.querySelectorAll('[role="status"]')).toHaveLength(1);
     expect(host.querySelector('[role="status"]')?.getAttribute("aria-label")).toBe(
-      "Loading conversation…",
+      "Loading session…",
     );
-    expect(host.textContent).toBe("");
-    // The first read holds the transcript's shape instead of an empty page.
     expect(host.querySelector("[data-transcript-skeleton]")).not.toBeNull();
     await show({ initial: false, loading: true });
     await act(async () => vi.advanceTimersByTime(LOADING_DELAY_MS));

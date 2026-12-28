@@ -17715,5 +17715,17 @@
   "Price known for {p0} of tokens": "Prix connu pour {p0} des tokens",
   "Could not refresh. Showing the last reading.": "Actualisation impossible. Le dernier relevé est affiché.",
   "Section headers": "En-têtes de section",
-  "Waiting for subagents: {p0}": "En attente des sous-agents : {p0}"
+  "Waiting for subagents: {p0}": "En attente des sous-agents : {p0}",
+  "Git did not answer in time.": "Git n’a pas répondu à temps.",
+  "No undo point was saved for this turn, so its file changes may not be possible to undo. {p0}": "Aucun point d’annulation n’a été enregistré pour ce tour. Ses modifications de fichiers ne pourront peut-être pas être annulées. {p0}",
+  "Working section": "Section En cours",
+  "Listed at start": "Listée au démarrage",
+  "Found by name through Bycoda": "Trouvée par son nom via Bycoda",
+  "Only when you name it": "Seulement si vous la nommez",
+  "Did not arrive": "Non reçue",
+  "Made for another agent": "Conçue pour un autre agent",
+  "Off in Settings": "Désactivée dans les réglages",
+  "How agents get this skill": "Comment les agents reçoivent cette compétence",
+  "On here, but its feature is off in Settings. No agent gets it.": "Activée ici, mais sa fonctionnalité est désactivée dans les réglages. Aucun agent ne la reçoit.",
+  "On, but it did not arrive in the last session of {p0}.": "Activée, mais non reçue lors de la dernière session : {p0}."
 }

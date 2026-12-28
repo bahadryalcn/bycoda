@@ -304,7 +304,7 @@ it("keeps unpinned rows in recency order when one is dropped between them", () =
 it("moves a bound Host row into Working and back when its desktop tab runs", () => {
   const cwd = "remote://mac/repo";
   const now = Date.now();
-  const rows = [{ ...session("host", now), cwd }, session("idle", now - 1000)];
+  const rows = [session("idle", now), { ...session("host", now - 1000), cwd }];
   function AllSessions({ running }: { running: boolean }) {
     const status = useSessionRowStatus(
       new Set(running ? ["shell"] : []),
@@ -342,12 +342,13 @@ it("moves a bound Host row into Working and back when its desktop tab runs", () 
   rememberRemoteSession("shell", "host");
   try {
     act(() => root.render(createElement(AllSessions, { running: true })));
-    expect(order()).toEqual(["idle", "host"]);
+    expect(order()).toEqual(["host", "idle"]);
     const badge = () =>
       container.querySelector('[data-session-card="host"] [data-session-working-badge]');
     expect(badge()).not.toBeNull();
     expect(badge()?.textContent).toContain("5m");
     act(() => root.render(createElement(AllSessions, { running: false })));
+    // The finished turn is unseen, so the row leads as Done.
     expect(order()).toEqual(["host", "idle"]);
     expect(badge()).toBeNull();
   } finally {
@@ -483,15 +484,15 @@ it("keeps stopped rows in recency order and avoids selection-induced reorder or 
     },
   };
   render();
-  // Inbox mode: Pinned, then active (Done, local Draft, recency for new-idle/stopped/remote-draft), then Working shelf.
+  // Inbox mode: Pinned, Done, the Working shelf, then local Draft and recency for the rest.
   expect(order()).toEqual([
     "pinned",
     "done",
+    "working",
     "local-draft",
     "new-idle",
     "stopped",
     "remote-draft",
-    "working",
   ]);
 
   // Clicking Stopped keeps exact order; clicking Done keeps it in place while selected.
@@ -500,34 +501,34 @@ it("keeps stopped rows in recency order and avoids selection-induced reorder or 
   expect(order()).toEqual([
     "pinned",
     "done",
+    "working",
     "local-draft",
     "new-idle",
     "stopped",
     "remote-draft",
-    "working",
   ]);
   props = { ...props, activeSessionId: "done", unseenFinishedIds: new Set() };
   render();
   expect(order()).toEqual([
     "pinned",
     "done",
+    "working",
     "local-draft",
     "new-idle",
     "stopped",
     "remote-draft",
-    "working",
   ]);
   // Leaving Done lets it settle back to recency order.
   props = { ...props, activeSessionId: "new-idle", unseenFinishedIds: new Set() };
   render();
   expect(order()).toEqual([
     "pinned",
+    "working",
     "local-draft",
     "new-idle",
     "stopped",
     "done",
     "remote-draft",
-    "working",
   ]);
 
   // Status grouping: selecting Stopped, Draft or Done never regroups the row.

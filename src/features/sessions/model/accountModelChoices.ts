@@ -7,7 +7,6 @@ import { distinctProviderAccounts } from "../../providers/public/providerAccount
 import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
   defaultProviderAccountId,
-  PROVIDER_ACCOUNT_COLORS,
   PROVIDER_ACCOUNT_PROVIDERS,
   providerAccountLabel,
   providerAccounts,
@@ -48,9 +47,7 @@ export function modelAccountIdentities(
           accountColor: providerAccountColorValue({
             id: account.id,
             provider: harness,
-            color: account.color
-              ? PROVIDER_ACCOUNT_COLORS.find((entry) => entry.id === account.color)?.id
-              : undefined,
+            color: account.color,
           }),
         }
       : {}),

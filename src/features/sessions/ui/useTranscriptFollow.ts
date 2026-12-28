@@ -32,6 +32,8 @@ type Options = {
    */
   onPromptChange?: (mounting: boolean, scroller: HTMLDivElement | null) => (() => void) | void;
   onJumpToBottomChange?: (show: boolean) => void;
+  /** The reader left the end and is following it again. Must be stable. */
+  onFollowResumed?: () => void;
   onJumpToBottomReady?: (jump: (() => void) | null) => void;
   /**
    * The reader is away from the end by their own scrolling, not because content
@@ -58,6 +60,7 @@ export function useTranscriptFollow({
   steerId,
   onPromptChange,
   onJumpToBottomChange,
+  onFollowResumed,
   onJumpToBottomReady,
   onReadingChange,
   onScrollerChange,
@@ -106,8 +109,9 @@ export function useTranscriptFollow({
       // The Jump to latest pill floats over the pane's bottom edge; the styles leave room under the last row.
       scroller.current?.toggleAttribute("data-jump-pill", show);
       onJumpToBottomChange?.(show);
+      if (!show && stickToBottom.current) onFollowResumed?.();
     },
-    [onJumpToBottomChange],
+    [onJumpToBottomChange, onFollowResumed],
   );
 
   // Reading mode follows the reader's intent (`stickToBottom`), latched with a

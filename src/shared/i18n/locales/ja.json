@@ -17715,5 +17715,17 @@
   "Price known for {p0} of tokens": "トークンの{p0}は価格が判明",
   "Could not refresh. Showing the last reading.": "更新できませんでした。前回の値を表示しています。",
   "Section headers": "セクション見出し",
-  "Waiting for subagents: {p0}": "サブエージェントを待機中: {p0}"
+  "Waiting for subagents: {p0}": "サブエージェントを待機中: {p0}",
+  "Git did not answer in time.": "Git が時間内に応答しませんでした。",
+  "No undo point was saved for this turn, so its file changes may not be possible to undo. {p0}": "このターンの取り消しポイントは保存されなかったため、ファイルの変更を元に戻せない可能性があります。{p0}",
+  "Working section": "作業中セクション",
+  "Listed at start": "開始時に一覧に表示",
+  "Found by name through Bycoda": "Bycoda 経由で名前から見つかる",
+  "Only when you name it": "名前を指定したときのみ",
+  "Did not arrive": "届いていません",
+  "Made for another agent": "別のエージェント用",
+  "Off in Settings": "設定でオフ",
+  "How agents get this skill": "エージェントがこのスキルを受け取る方法",
+  "On here, but its feature is off in Settings. No agent gets it.": "ここではオンですが、機能が設定でオフです。どのエージェントにも届きません。",
+  "On, but it did not arrive in the last session of {p0}.": "オンですが、前回のセッションで届きませんでした: {p0}。"
 }

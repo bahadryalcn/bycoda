@@ -1,7 +1,7 @@
 import { useT } from "../../../shared/i18n";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
-import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
+import { TranscriptSkeleton } from "./TranscriptSkeleton";
 
 /** A quiet centred line above the first turn, not a card: it is a state of the page, not an event. */
 const LINE = "justify-center [&>span:last-child]:flex-none";
@@ -57,34 +57,10 @@ export function TranscriptHistoryNotice({
     );
   if (!loading) return null;
   return initial ? (
-    <Skeleton label={t("Loading conversation…")} placeholder={<TranscriptSkeleton />} />
+    <TranscriptSkeleton />
   ) : (
     <LoadingText className={LINE} inset="panel">
       {t("Loading earlier messages…")}
     </LoadingText>
-  );
-}
-
-/**
- * Decorative turns shaped like a transcript (a right-aligned request, a reply and a tool row) so
- * the first read holds its layout. The loading surface owns the delay and announcement.
- */
-export function TranscriptSkeleton() {
-  return (
-    <div aria-hidden="true" className="flex flex-col gap-6" data-transcript-skeleton>
-      {[0, 1].map((turn) => (
-        <div key={turn} className="flex flex-col gap-4">
-          <div className="flex justify-end">
-            <SkeletonBar width={turn ? "32%" : "44%"} height="2.25rem" />
-          </div>
-          <div className="flex flex-col gap-2">
-            <SkeletonBar width="94%" />
-            <SkeletonBar width={turn ? "71%" : "86%"} />
-            <SkeletonBar width={turn ? "48%" : "62%"} />
-          </div>
-          {turn ? null : <SkeletonBar width="100%" height="2.5rem" />}
-        </div>
-      ))}
-    </div>
   );
 }

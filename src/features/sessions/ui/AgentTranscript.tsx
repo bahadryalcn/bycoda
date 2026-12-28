@@ -130,7 +130,11 @@ import { Button } from "../../../shared/ui/Button";
 import { Text } from "../../../shared/ui/Text";
 import { UserDraftFooter } from "./UserDraftFooter";
 import { Disclosure } from "../../../shared/ui/Disclosure";
-import { legacyPeerNotice } from "../model/delegationNotice";
+import {
+  isDelegationFollowUp,
+  isDelegationNotice,
+  legacyPeerNotice,
+} from "../model/delegationNotice";
 import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
 import { TurnOutputActions } from "./TranscriptMessageActions";
 import { TurnChangedFiles } from "./TurnChangedFiles";
@@ -433,14 +437,19 @@ function AgentTranscriptComponent({
   const anchorPrompts = useTranscriptAnchor();
   const [releasedPromptId, setReleasedPromptId] = useState(retained?.releasedPromptId);
   const lastUserBlock = turnUserBlock(blocks, managed);
-  // A steer joins the run its prompt started; it is never a new prompt to scroll to.
-  const lastUserId = lastUserBlock?.continuationOf ?? lastUserBlock?.id;
+  const runUserId = lastUserBlock?.continuationOf ?? lastUserBlock?.id;
+  let latestUserTurn = lastUserBlock ? turns.length - 1 : -1;
+  while (latestUserTurn >= 0 && turns[latestUserTurn][0] !== lastUserBlock) latestUserTurn--;
+  const latestUserRun = runStartIndex(turns, latestUserTurn);
+  const delegationRun = isDelegationNotice(turns[latestUserRun]?.[0]);
+  // Delegation starts an execution and can stream new output, but only a prompt moves the viewport.
+  const lastUserId = delegationRun ? precedingPromptId(turns, latestUserRun) : runUserId;
   // History can arrive in the same commit that clears loading. Only animate a
   // reply if the reader already saw its prompt running in this session.
   const ready = visible && !historyLoading && !remoteHistoryLoading;
   useLayoutEffect(() => {
-    seenOutput.update(blocks, sessionId, ready && busy ? lastUserId : undefined);
-  }, [seenOutput, blocks, ready, busy, lastUserId, sessionId]);
+    seenOutput.update(blocks, sessionId, ready && busy ? runUserId : undefined);
+  }, [seenOutput, blocks, ready, busy, runUserId, sessionId]);
   const currentModelName = useResolvedModelName(harness, model);
   const blockingQuestion = pendingQuestion && questionBehavior === "blocking";
   const [scanCache] = useState(() => new BlockScanCache());
@@ -451,7 +460,8 @@ function AgentTranscriptComponent({
   const runOwner = busy ? blocks[scan.executionUser] : undefined;
   const stopping = useTurnStopping(sessionId);
   const runStart = runStartIndex(turns);
-  const pendingAnchor = anchorPrompts && !!busy && !!lastUserId && releasedPromptId !== lastUserId;
+  const pendingAnchor =
+    anchorPrompts && !!busy && !delegationRun && !!lastUserId && releasedPromptId !== lastUserId;
   // Reserve space for a newly sent prompt until the provider acknowledges it or adds a row.
   // Remember the release for this run so retries and steers cannot reserve the viewport again.
   const releaseAnchor =
@@ -492,9 +502,10 @@ function AgentTranscriptComponent({
     visible,
     lastUserId,
     anchorTurn,
-    steerId: lastUserBlock?.continuationOf ? lastUserBlock.id : undefined,
+    steerId: !delegationRun && lastUserBlock?.continuationOf ? lastUserBlock.id : undefined,
     onPromptChange: introducePrompt,
     onJumpToBottomChange,
+    onFollowResumed: jumps.resumed,
     onJumpToBottomReady: registerBottomJump,
     onReadingChange,
     onScrollerChange,
@@ -510,6 +521,7 @@ function AgentTranscriptComponent({
     onHistoryScroll,
     loadNewer,
     jumpLatest,
+    resumeTail,
     revealBlock: pagingRevealBlock,
     findTurn,
     pagingLoading,
@@ -582,6 +594,7 @@ function AgentTranscriptComponent({
         renderedTurns.push({ turn, index });
     });
   const latestIndex = turns.length - 1;
+  const reviewedFrom = continuedReplyStart(turns, managed);
   // The running turn and the steers sent into it are one run: none of it settles before it ends.
   const runId = turns[runStart]?.[0].id;
   if (
@@ -617,6 +630,19 @@ function AgentTranscriptComponent({
     findTurn,
     onNavigateReady: registerNavigate,
   });
+  // Only the end that shows the latest turn is the live end; the end of a history page is not.
+  // Search moves the scroller to its matches, so it never counts as returning.
+  const atLiveEnd = !searching && renderedTurns[renderedTurns.length - 1]?.index === latestIndex;
+  const resumeAtLiveEnd = useStableCallback(() => {
+    if (atLiveEnd) resumeTail();
+  });
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- registers the window's return to the tail with the relay that the follow hook calls
+  useLayoutEffect(() => jumps.setResume(resumeAtLiveEnd), [jumps, resumeAtLiveEnd]);
+  const newerOutsideWindow = atLiveEnd && lastVisibleTurn < turns.length;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- reads the scroll-owned follow state after commit, when a live turn appears under a reader already at the end
+  useLayoutEffect(() => {
+    if (newerOutsideWindow) resumeAtLiveEnd();
+  }, [newerOutsideWindow, resumeAtLiveEnd]);
   const turnHarnesses = harness ? scanCache.harnesses(blocks, renderTurns, harness) : undefined;
   const stableLoadRemoteBlock = useStableCallback(onLoadRemoteBlock);
   const stableApproval = useStableCallback(onApproval);
@@ -746,7 +772,8 @@ function AgentTranscriptComponent({
           ) : null}
           <div
             data-transcript-content
-            className="transcript-content mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-2"
+            // An empty transcript fills the pane so its first-load placeholder rests at the bottom.
+            className={`transcript-content mx-auto flex w-full min-w-0 max-w-3xl flex-col gap-2${blocks.length === 0 ? " min-h-full" : ""}`}
           >
             <TranscriptHistoryNotice
               initial={blocks.length === 0}
@@ -770,6 +797,8 @@ function AgentTranscriptComponent({
               const isLastTurn = turnNumber === turns.length;
               const settled = !(busy && index >= runStart);
               const continuedBySteer = isContinuedBySteer(turns, index);
+              const continuedByDelegation = isDelegationFollowUp(turns, index + 1, managed);
+              const delegationFollowUp = isDelegationFollowUp(turns, index, managed);
               const runReceipt =
                 settled && !continuedBySteer ? steeredRunOwner(turns, index) : undefined;
               const live = visible && !settled && !preparingHandoff && !stopping;
@@ -810,12 +839,13 @@ function AgentTranscriptComponent({
                   key={turnId}
                   turn={turn}
                   seenOutput={seenOutput}
-                  allowMountReveal={
-                    isLastTurn && ready && seenOutput.watched(sessionId, lastUserId)
-                  }
+                  allowMountReveal={isLastTurn && ready && seenOutput.watched(sessionId, runUserId)}
                   managed={managed}
                   settled={settled}
                   continuedBySteer={continuedBySteer}
+                  continuedByDelegation={continuedByDelegation}
+                  delegationFollowUp={delegationFollowUp}
+                  beforeEventRow={opensWithEventRow(turns[index + 1])}
                   runReceipt={runReceipt}
                   showStoppedStatus={turnCache.showsStoppedStatus(turn[0].id)}
                   stopping={stopping && !settled}
@@ -852,7 +882,7 @@ function AgentTranscriptComponent({
                   awaitingSubagents={isLastTurn && settled && subagentsRunning}
                   anchorPrompt={anchorTurn && isLastTurn}
                   latestTurnAccessory={isLastTurn && !parked ? latestTurnAccessory : undefined}
-                  hideChangedFiles={isLastTurn && !parked && latestTurnReviewsChanges}
+                  hideChangedFiles={index >= reviewedFrom && !parked && latestTurnReviewsChanges}
                   workOpen={
                     (openWork[turnId] ?? false) || (waitingForApproval && hasPendingApproval(turn))
                   }
@@ -1034,6 +1064,10 @@ type TurnProps = {
   settled: boolean;
   /** Another steer turn immediately continues this run, so the final receipt moves there. */
   continuedBySteer: boolean;
+  continuedByDelegation: boolean;
+  delegationFollowUp: boolean;
+  /** The next turn opens with a small event row, not a message: it stays close. */
+  beforeEventRow: boolean;
   /** Run owner holding duration, metrics and completion time for the last turn of a steered run. */
   runReceipt?: Block;
   live: boolean;
@@ -1128,6 +1162,9 @@ const Turn = memo(function Turn({
   managed,
   settled,
   continuedBySteer,
+  continuedByDelegation,
+  delegationFollowUp,
+  beforeEventRow,
   runReceipt,
   live,
   activeTurnVisible,
@@ -1268,12 +1305,14 @@ const Turn = memo(function Turn({
       backgroundAgents={backgroundAgents}
     />
   ) : (
-    (settledDuration ?? workSummary ?? settledWorkSummaryLine(folded, t))
+    ((delegationFollowUp ? undefined : settledDuration) ??
+    workSummary ??
+    settledWorkSummaryLine(folded, t))
   );
-  const foldMeta = !live && settledDuration ? workSummary : undefined;
+  const foldMeta = delegationFollowUp ? settledDuration : settledDuration ? workSummary : undefined;
   const showFoldLine =
     (live && (!statusElsewhere || waitingForApproval)) ||
-    (durationMs != null && !awaitingSubagents) ||
+    (!delegationFollowUp && durationMs != null && !awaitingSubagents) ||
     !!fold;
   // It sits where the work starts, from before there is any: the row
   // is there from the first token, so nothing shoves the answer down
@@ -1569,8 +1608,13 @@ const Turn = memo(function Turn({
         <TurnDuration
           elapsedMs={receiptDurationMs ?? null}
           metrics={receiptMetrics}
+          completionHidden={continuedByDelegation}
           durationHidden={
-            showFoldLine || awaitingSubagents || receiptDurationMs == null || !!runReceipt
+            delegationFollowUp ||
+            showFoldLine ||
+            awaitingSubagents ||
+            receiptDurationMs == null ||
+            !!runReceipt
           }
           modelName={turnModelName}
           completedAt={
@@ -1603,7 +1647,7 @@ const Turn = memo(function Turn({
       style={anchorPrompt && runId ? STEER_RESERVE : undefined}
       className={`transcript-turn flex min-w-0 flex-col${
         isLastTurn ? " transcript-turn-live" : ""
-      }${!hasReply || continuedBySteer || turn.every((block) => block.modelSwitch) ? " transcript-turn-note" : ""}${anchorPrompt && userBlock ? " transcript-turn-anchor" : ""}`}
+      }${continuedByDelegation ? " transcript-turn-continued" : !hasReply || continuedBySteer || beforeEventRow || turn.every((block) => block.modelSwitch) ? " transcript-turn-note" : ""}${anchorPrompt && userBlock ? " transcript-turn-anchor" : ""}`}
     >
       {promptRows.length > 0 ? (
         <TranscriptVirtualRows rows={promptRows} listId={`turn:${turnId}:prompt`} />
@@ -1863,6 +1907,7 @@ function branchBlockedText(t: ReturnType<typeof useT>, reason: BranchBlockedReas
 function TurnDuration({
   elapsedMs,
   metrics,
+  completionHidden = false,
   durationHidden = false,
   modelName,
   completedAt,
@@ -1876,6 +1921,8 @@ function TurnDuration({
 }: {
   elapsedMs: number | null;
   metrics?: TurnMetrics;
+  /** A delegation follows this reply. Keep its actions and terminal status. */
+  completionHidden?: boolean;
   /** True when the fold line above already keeps the time for this turn. */
   durationHidden?: boolean;
   modelName?: string;
@@ -1893,9 +1940,11 @@ function TurnDuration({
   const t = useT();
   const format = useFormat();
   const label =
-    elapsedMs != null ? formatWorkingDuration(t, format, elapsedMs, modelName, true) : undefined;
+    elapsedMs != null && !completionHidden
+      ? formatWorkingDuration(t, format, elapsedMs, modelName, true)
+      : undefined;
   const duration =
-    durationHidden || elapsedMs == null
+    completionHidden || durationHidden || elapsedMs == null
       ? undefined
       : formatWorkingDuration(t, format, elapsedMs, undefined, true);
   const hasOutput = hasTurnCopyText(turn);
@@ -1995,10 +2044,11 @@ function TurnDuration({
   const outcome = hasOutput ? null : stopped ||
     turn.some((block) => block.role === "user" && block.turnOutcome === "stopped") ? (
     <X className="icon-sm" strokeWidth={1.5} />
-  ) : turn.some(isTurnInterruptionNotice) ? null : (
+  ) : completionHidden || turn.some(isTurnInterruptionNotice) ? null : (
     <Check className="icon-sm" strokeWidth={1.5} />
   );
-  const hasReceipt = !!outcome || !!duration || completedAt != null;
+  const time = completionHidden ? undefined : completedAt;
+  const hasReceipt = !!outcome || !!duration || time != null;
   return (
     <div
       ref={rowRef}
@@ -2010,8 +2060,8 @@ function TurnDuration({
         <span className="flex min-w-0 items-center gap-1.5">
           {outcome}
           <MetaLine items={[duration]} />
-          {completedAt != null ? (
-            <Timestamp value={completedAt} className="shrink-0 whitespace-nowrap tabular-nums" />
+          {time != null ? (
+            <Timestamp value={time} className="shrink-0 whitespace-nowrap tabular-nums" />
           ) : null}
         </span>
       ) : null}
@@ -3169,10 +3219,21 @@ function WorkFoldLine({
 const STEER_RESERVE = { "--transcript-viewport": "100vh" } as CSSProperties;
 
 /** Index of the turn that started the latest run; the turns after it are steers sent into it. */
-function runStartIndex(turns: Block[][]): number {
-  let index = turns.length - 1;
+function runStartIndex(turns: Block[][], index = turns.length - 1): number {
   while (index > 0 && turns[index][0].continuationOf) index--;
   return index;
+}
+
+/** Finds the same viewport prompt that was current before the delegation run arrived. */
+function precedingPromptId(turns: Block[][], runStart: number): string | undefined {
+  for (let index = runStart - 1; index >= 0; index--) {
+    const block = turns[index][0];
+    if (block.role !== "user" || isQuestionAnswer(block)) continue;
+    const previousRun = runStartIndex(turns, index);
+    if (!isDelegationNotice(turns[previousRun][0])) return block.continuationOf ?? block.id;
+    index = previousRun;
+  }
+  return undefined;
 }
 
 /** True when the immediately following turn steers the same run, so the run's receipt moves there. */
@@ -3203,6 +3264,24 @@ function hasTurnOutput(turn: Block[]): boolean {
   return turn.some((block) => isProseBlock(block) || isActivityBlock(block));
 }
 
+/** First turn of the latest reply, which subagent notices may continue: the review covers all of it. */
+function continuedReplyStart(turns: Block[][], managed: boolean): number {
+  let index = turns.length - 1;
+  while (isDelegationFollowUp(turns, index, managed)) index--;
+  return index;
+}
+
+/** A turn the app opened with a compact row: a resumed run, a pull request event, a relayed message. */
+function opensWithEventRow(turn: Block[] | undefined): boolean {
+  const block = turn?.[0];
+  if (block?.role !== "user") return false;
+  return (
+    block.author?.kind === "subagent" ||
+    isPrWatchAuthor(block.author) ||
+    (!!resumePromptKind(block.text) && !block.attachments?.length)
+  );
+}
+
 function turnUserBlock(blocks: Block[], managed = false): Block | undefined {
   for (let i = blocks.length - 1; i >= 0; i--) {
     const block = blocks[i];
@@ -3214,7 +3293,11 @@ function turnUserBlock(blocks: Block[], managed = false): Block | undefined {
 
 function userTurnCount(blocks: Block[], managed = false): number {
   return blocks.filter(
-    (block) => block.role === "user" && !isQuestionAnswer(block) && (managed || !block.internal),
+    (block) =>
+      block.role === "user" &&
+      !isQuestionAnswer(block) &&
+      !isDelegationNotice(block) &&
+      (managed || !block.internal),
   ).length;
 }
 

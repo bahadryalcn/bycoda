@@ -291,6 +291,17 @@ export function useSessionLayoutItems({
           },
         ]
       : []),
+    ...(organization && !organization.view.groupBy.length
+      ? [
+          {
+            kind: "item" as const,
+            id: "workingSection",
+            label: t("Working section"),
+            checked: !organization.view.inlineWorking,
+            closeOnSelect: false,
+          },
+        ]
+      : []),
     ...fields.map(({ id, label }): DropdownMenuAction => ({
       kind: "item",
       id,
@@ -327,6 +338,13 @@ export function useSessionLayoutItems({
         organization.onChange({
           ...organization.view,
           hideStateHeaders: !organization.view.hideStateHeaders,
+        });
+        return true;
+      }
+      if (id === "workingSection") {
+        organization.onChange({
+          ...organization.view,
+          inlineWorking: !organization.view.inlineWorking,
         });
         return true;
       }

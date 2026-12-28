@@ -1948,7 +1948,8 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     // Inbox (no grouping) is the default; switching to Project folds each project under its header.
     await project.click();
     await expect(project).toHaveAttribute("aria-pressed", "true");
-    await expect(list.locator("[data-global-project-group]")).toHaveText([/demo-repo/, /bycoda/]);
+    // The project with live work leads the one with newer idle activity.
+    await expect(list.locator("[data-global-project-group]")).toHaveText([/bycoda/, /demo-repo/]);
     await screenshot("project-menu");
 
     // Status joins Project; turning Project off leaves the status sections.
@@ -1957,7 +1958,7 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     await expect(list.locator("[data-global-project-group]")).toHaveCount(2);
     await project.click();
     await expect(state).toHaveAttribute("aria-pressed", "true");
-    const stateOrder = [/^Interrupted/, /^Working/, /^Idle/];
+    const stateOrder = [/^Working/, /^Interrupted/, /^Idle/];
     await expect(list.getByRole("heading")).toHaveText(stateOrder);
     // Interrupted and Working each have one row. Only Idle has multiple dates.
     await expect(rows.nth(2)).toHaveAttribute("data-session-card", "row-demo");
@@ -1971,11 +1972,13 @@ for (const { theme, width } of themeByWidth([1280, 800], "dark")) {
     await menu.getByRole("button", { name: "Clear filters", exact: true }).click();
     await state.click();
     await expect(list.getByRole("heading")).toHaveCount(0);
-    await expect(rows.first()).toHaveAttribute("data-session-card", "row-old");
-    await expect(rows.last()).toHaveAttribute("data-session-card", "row-working");
+    // Oldest first orders only the rows after the recent problem and the running session.
+    await expect(rows.first()).toHaveAttribute("data-session-card", "row-multi");
+    await expect(rows.nth(1)).toHaveAttribute("data-session-card", "row-working");
+    await expect(rows.nth(2)).toHaveAttribute("data-session-card", "row-old");
     await heading.click();
     await expect(menu).toBeHidden();
-    await rows.last().locator("[data-session-select]").click();
+    await rows.nth(1).locator("[data-session-select]").click();
     await expect(page.getByRole("status", { name: "Selected session" })).toHaveText("row-working");
   });
 
@@ -2291,6 +2294,52 @@ for (const { theme, width } of themeByWidth([1280, 800])) {
 
     await page.goto(fixture);
     await expect(page.locator("[data-live-agents-band]")).toBeVisible();
+  });
+}
+
+for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`All sessions keeps running rows above ordinary ones, with or without the Working section, in ${theme} at ${width}px`, async ({
+    page,
+  }) => {
+    const directory = path.resolve("temp/verification/all-sessions-order");
+    await mkdir(directory, { recursive: true });
+    await page.setViewportSize({ width, height: 1000 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?statuses&with-history&global&group=none&wide-workspace&${theme}`,
+    );
+    const panel = page.locator("[data-session-list-panel]");
+    const working = panel.locator('[data-global-section="working"]');
+    const top = async (id: string) =>
+      (await panel.locator(`[data-session-card="${id}"]`).boundingBox())!.y;
+    const expectOrder = async () => {
+      const tops = [];
+      for (const id of ["status-approval", "status-done", "status-working", "row-demo"])
+        tops.push(await top(id));
+      expect(tops).toEqual([...tops].sort((a, b) => a - b));
+    };
+    const capture = (state: string) =>
+      page.screenshot({ path: path.join(directory, `final-${theme}-${width}-${state}.png`) });
+    await expect(working).toBeVisible();
+    await expectOrder();
+    await capture("section");
+
+    await page.locator("[data-session-view-trigger]").first().click();
+    const option = page.locator('[data-view-option="workingSection"]');
+    await expect(option).toHaveAttribute("aria-pressed", "true");
+    await option.click();
+    await expect(option).toHaveAttribute("aria-pressed", "false");
+    await capture("view-menu");
+    await page.keyboard.press("Escape");
+    await expect(working).toHaveCount(0);
+    await expectOrder();
+    await page.mouse.move(5, 5);
+    await capture("inline");
+
+    // The choice belongs to the Inbox: a grouping replaces it.
+    await page.locator("[data-session-view-trigger]").first().click();
+    await page.locator('[data-view-option="project"]').click();
+    await expect(option).toHaveCount(0);
   });
 }
 

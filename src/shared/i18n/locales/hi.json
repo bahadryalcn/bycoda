@@ -17715,5 +17715,17 @@
   "Price known for {p0} of tokens": "{p0} टोकन का मूल्य ज्ञात है",
   "Could not refresh. Showing the last reading.": "रीफ़्रेश नहीं हो सका। पिछली रीडिंग दिखाई जा रही है।",
   "Section headers": "अनुभाग शीर्षक",
-  "Waiting for subagents: {p0}": "सबएजेंट की प्रतीक्षा है: {p0}"
+  "Waiting for subagents: {p0}": "सबएजेंट की प्रतीक्षा है: {p0}",
+  "Git did not answer in time.": "Git ने समय पर जवाब नहीं दिया।",
+  "No undo point was saved for this turn, so its file changes may not be possible to undo. {p0}": "इस टर्न के लिए कोई पूर्ववत बिंदु सहेजा नहीं गया, इसलिए इसके फ़ाइल बदलाव शायद पूर्ववत न किए जा सकें। {p0}",
+  "Working section": "कार्यरत अनुभाग",
+  "Listed at start": "शुरुआत में सूचीबद्ध",
+  "Found by name through Bycoda": "Bycoda के ज़रिए नाम से मिलता है",
+  "Only when you name it": "केवल जब आप इसका नाम लें",
+  "Did not arrive": "नहीं पहुँचा",
+  "Made for another agent": "किसी दूसरे एजेंट के लिए",
+  "Off in Settings": "सेटिंग्स में बंद",
+  "How agents get this skill": "एजेंट को यह कौशल कैसे मिलता है",
+  "On here, but its feature is off in Settings. No agent gets it.": "यहाँ चालू है, लेकिन इसकी सुविधा सेटिंग्स में बंद है। यह किसी एजेंट को नहीं मिलता।",
+  "On, but it did not arrive in the last session of {p0}.": "चालू है, लेकिन पिछले सत्र में नहीं पहुँचा: {p0}।"
 }

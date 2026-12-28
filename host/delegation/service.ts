@@ -73,7 +73,11 @@ import {
   delegationErrorCause,
   delegationReplyCommandId,
 } from "./communication";
-import { agentMessageDelivery, inspectAgentSession } from "./message-delivery";
+import {
+  agentMessageDelivery,
+  inspectAgentSession,
+  type WaitedCompletionNotice,
+} from "./message-delivery";
 import {
   QUOTA_WAIT_MS,
   limitedDelegates,
@@ -126,6 +130,10 @@ export type DelegationDependencies = {
     id: string,
     text: string,
     author?: SessionMessageAuthor,
+  ) => Promise<void>;
+  removeParentCompletions?: (
+    sessionId: string,
+    notices: readonly WaitedCompletionNotice[],
   ) => Promise<void>;
 };
 
@@ -209,6 +217,7 @@ export class ConversationDelegation {
     this.communication = new AgentCommunication({
       directory: deps.directory,
       records: this.store,
+      removeParentCompletions: deps.removeParentCompletions,
       inspect: (id) => inspectAgentSession(deps, id),
       status: async (record) => {
         const current = await this.follow(record);
@@ -1415,8 +1424,19 @@ export class ConversationDelegation {
         await changes.wait(Date.now() + sleepMs, () => false, readVersion);
       }
     }
-    const runs = await Promise.all(records.map((record) => this.describe(record, locate)));
-    return args.runIds === undefined ? runs[0] : { runs };
+    records = await Promise.all(records.map((record) => this.follow(record)));
+    const runs = await Promise.all(records.map((record) => this.describeCurrent(record, locate)));
+    const result = args.runIds === undefined ? runs[0] : { runs };
+    const received = records.filter(
+      (record, index) =>
+        record.childRunId && record.finishedAt !== undefined && !runs[index]?.resultUnavailable,
+    );
+    if (received.length) {
+      await this.communication.receiveWaitResults(caller.sessionId, received).catch((error) => {
+        console.warn(`Unable to record agents.wait results (${delegationErrorCause(error)})`);
+      });
+    }
+    return result;
   }
 
   private async cancel(args: Record<string, unknown>, caller: AgentsCaller, locate: Locate) {
@@ -1587,7 +1607,10 @@ export class ConversationDelegation {
   }
 
   private async describe(record: DelegationRecord, locate: Locate) {
-    record = await this.follow(record);
+    return await this.describeCurrent(await this.follow(record), locate);
+  }
+
+  private async describeCurrent(record: DelegationRecord, locate: Locate) {
     const status = await this.statusOf(record);
     // Only a succeeded run reports a reply, so any other state never loads the transcript. A
     // cold transcript is parsed off the writer queue (signalled read) and abandoned if slow.

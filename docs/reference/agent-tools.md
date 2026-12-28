@@ -588,7 +588,9 @@ Work-owned parents retain explicit waiting and cannot opt into generic backgroun
 wakes; parent messages cannot manufacture an unbudgeted owner queue turn.
 
 `notifyOnCompletion: true` on delegate/consult/reply opts into one parent queue notice
-per completed child turn; the default retains explicit waiting. A queued launch the
+per completed child turn; the default retains explicit waiting. When the parent gets a finished
+turn's outcome through `agents.wait`, the Host skips its notice or removes its section from an
+unsent, unclaimed queue row. A queued launch the
 Host closes before it starts (its start kept failing, or the caller's configuration,
 model selection or account limit changed) is recorded as failed with the reason and
 gets the same notice; a launch the parent cancelled gets none. A queued background

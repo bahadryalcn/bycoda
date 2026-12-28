@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   delegationNoticeSections,
   delegationResultFor,
+  isDelegationFollowUp,
   legacyPeerNotice,
 } from "./delegationNotice";
 
@@ -24,6 +25,31 @@ const author = {
   title: "Review (v2)",
   reason: "completion" as const,
 };
+
+it("only treats a leading delegation or legacy peer notice as a follow-up in ordinary history", () => {
+  const prompt: Block = { id: "prompt", role: "user", text: "Inspect" };
+  const notice: Block = { id: "notice", role: "user", text: "Done", author };
+  const legacy: Block = {
+    id: "agent_message_peer",
+    role: "user",
+    text: "Collaboration message from Studio (one). Internal",
+    agentText: true,
+  };
+  const handoff: Block = { id: "handoff", role: "handoff", text: "" };
+  const conversation: Block = {
+    ...prompt,
+    author: { kind: "conversation", id: "job", name: "Studio", reason: "pr-watch" },
+  };
+  const turns = [[prompt], [notice], [legacy]];
+  expect(isDelegationFollowUp(turns, 1)).toBe(true);
+  expect(isDelegationFollowUp(turns, 2)).toBe(true);
+  expect(isDelegationFollowUp(turns, 1, true)).toBe(false);
+  expect(isDelegationFollowUp([[notice]], 0)).toBe(false);
+  expect(isDelegationFollowUp([[prompt], [handoff], [notice]], 2)).toBe(false);
+  expect(isDelegationFollowUp([[prompt], [prompt, notice]], 1)).toBe(false);
+  expect(isDelegationFollowUp([[prompt], [conversation]], 1)).toBe(false);
+  expect(isDelegationFollowUp([[prompt], [{ ...legacy, agentText: undefined }]], 1)).toBe(false);
+});
 
 describe("delegation notices", () => {
   it("splits a batched notice into one section per child", () => {

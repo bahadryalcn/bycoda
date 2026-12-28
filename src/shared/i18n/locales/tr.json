@@ -17715,5 +17715,17 @@
   "Price known for {p0} of tokens": "Token'ların {p0} kadarının fiyatı biliniyor",
   "Could not refresh. Showing the last reading.": "Yenilenemedi. Son okuma gösteriliyor.",
   "Section headers": "Bölüm başlıkları",
-  "Waiting for subagents: {p0}": "Alt ajanlar bekleniyor: {p0}"
+  "Waiting for subagents: {p0}": "Alt ajanlar bekleniyor: {p0}",
+  "Git did not answer in time.": "Git zamanında yanıt vermedi.",
+  "No undo point was saved for this turn, so its file changes may not be possible to undo. {p0}": "Bu tur için geri alma noktası kaydedilemedi; turdaki dosya değişiklikleri geri alınamayabilir. {p0}",
+  "Working section": "Çalışanlar bölümü",
+  "Listed at start": "Başlangıçta listelenir",
+  "Found by name through Bycoda": "Bycoda üzerinden adıyla bulunur",
+  "Only when you name it": "Yalnızca adını yazınca",
+  "Did not arrive": "Ulaşmadı",
+  "Made for another agent": "Başka bir ajan için",
+  "Off in Settings": "Ayarlarda kapalı",
+  "How agents get this skill": "Ajanlar bu yeteneği nasıl alıyor",
+  "On here, but its feature is off in Settings. No agent gets it.": "Burada açık, ancak özelliği Ayarlar'da kapalı. Hiçbir ajana ulaşmıyor.",
+  "On, but it did not arrive in the last session of {p0}.": "Açık, ancak son oturumda ulaşmadı: {p0}."
 }

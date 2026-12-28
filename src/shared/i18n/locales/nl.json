@@ -17715,5 +17715,17 @@
   "Price known for {p0} of tokens": "Prijs bekend voor {p0} van de tokens",
   "Could not refresh. Showing the last reading.": "Vernieuwen mislukt. De laatste meting wordt getoond.",
   "Section headers": "Sectiekoppen",
-  "Waiting for subagents: {p0}": "Wachten op subagenten: {p0}"
+  "Waiting for subagents: {p0}": "Wachten op subagenten: {p0}",
+  "Git did not answer in time.": "Git antwoordde niet op tijd.",
+  "No undo point was saved for this turn, so its file changes may not be possible to undo. {p0}": "Er is geen herstelpunt opgeslagen voor deze beurt, dus de bestandswijzigingen kunnen mogelijk niet ongedaan worden gemaakt. {p0}",
+  "Working section": "Sectie Bezig",
+  "Listed at start": "Vermeld bij de start",
+  "Found by name through Bycoda": "Op naam gevonden via Bycoda",
+  "Only when you name it": "Alleen als je hem noemt",
+  "Did not arrive": "Niet aangekomen",
+  "Made for another agent": "Gemaakt voor een andere agent",
+  "Off in Settings": "Uit in Instellingen",
+  "How agents get this skill": "Hoe agents deze vaardigheid krijgen",
+  "On here, but its feature is off in Settings. No agent gets it.": "Hier aan, maar de functie staat uit in Instellingen. Geen enkele agent krijgt hem.",
+  "On, but it did not arrive in the last session of {p0}.": "Aan, maar niet aangekomen in de laatste sessie: {p0}."
 }

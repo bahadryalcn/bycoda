@@ -496,7 +496,8 @@ earlier message. **Jump to latest** appears above the composer when you scroll u
 Click it, or focus it and press Enter or Space, to return to the end and resume
 following new messages.
 **Load newer messages** appears when there are newer turns outside the open page
-that are still hidden. It loads the next page of conversation history.
+that are still hidden. It loads the next page of conversation history. When you
+scroll back down to the latest turn, the hidden turns appear by themselves.
 With **Anchor prompts to top** enabled, a newly sent prompt starts at the top
 while the assistant starts the turn. When work begins, the conversation follows
 the latest activity. **Jump to latest** also releases the prompt anchor, even
@@ -782,15 +783,18 @@ tabs or consume its recovery state. If storage cannot load, the startup retry
 screen remains available.
 
 Click **All sessions** in the project rail to browse conversations across projects.
-The list opens across all time in Inbox order (**Pinned**, **Active** with actionable
-conversations first, **Working** for background-running or waiting conversations,
-**Snoozed** for upcoming reminders, and **Settled**). **Filter sessions** narrows by
+The list opens across all time in Inbox order: **Pinned**; conversations that need you,
+failed recently or finished unseen; **Working** for running or waiting conversations; the
+rest; **Snoozed** for upcoming reminders; and **Settled**. Turn off **Working section** in
+**View** to list running conversations in the same place without a header. With **Oldest
+first**, live work still leads and only the rest is ordered by age. **Filter sessions** narrows by
 status, provider, or time range (**Today**, **Last 7 days**, **Last 30 days**, **All time**).
 Use the project-scope filter bar above the list to focus on one or more projects without
 leaving All sessions. **View** controls grouping (**Project**, **Status** and **Date**) and
 sort order. Turn on several groupings to combine them: the first of Project, Status and Date
 makes the sections and the others order the conversations inside; with none on, the list
 keeps its Inbox order. By **Status**, each status is a section with an icon and a count.
+Conversations that need approval come first, then running and waiting ones, then problems.
 Collapsing a section that is active, needs you or failed keeps its newest conversation in
 view; **Pinned**, **Snoozed**, **Settled**, **Idle**, **Done** and **Draft** collapse
 completely. Turn off **Section headers** in **View** to get the same order as one list, where
@@ -805,8 +809,9 @@ controls. Each row shows its title and status. Hover or use the keyboard to reve
 actions and provider or machine icons; middle-click a settleable row to settle or
 un-settle it, or hold **Alt** and press **1**–**9** to jump to the first nine visible
 conversations. In **Project** grouping, each project header shows its icon once and offers
-**+** to start a new conversation in that project, while working conversations remain in
-their project. Pinning and settling update the same state used by each project's
+**+** to start a new conversation in that project. Working conversations remain in their
+project, lead it and are never hidden under **Show more**; projects with live work come
+first. Pinning and settling update the same state used by each project's
 conversation list.
 
 In a session folder's menu, the palette and custom color tint the folder card

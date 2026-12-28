@@ -17715,5 +17715,17 @@
   "Price known for {p0} of tokens": "토큰의 {p0}에 대한 가격 확인됨",
   "Could not refresh. Showing the last reading.": "새로 고치지 못했습니다. 마지막 측정값을 표시합니다.",
   "Section headers": "섹션 제목",
-  "Waiting for subagents: {p0}": "서브에이전트 대기 중: {p0}개"
+  "Waiting for subagents: {p0}": "서브에이전트 대기 중: {p0}개",
+  "Git did not answer in time.": "Git이 제시간에 응답하지 않았습니다.",
+  "No undo point was saved for this turn, so its file changes may not be possible to undo. {p0}": "이 턴의 실행 취소 지점이 저장되지 않아 파일 변경을 취소하지 못할 수 있습니다. {p0}",
+  "Working section": "작업 중 섹션",
+  "Listed at start": "시작할 때 목록에 표시",
+  "Found by name through Bycoda": "Bycoda를 통해 이름으로 찾음",
+  "Only when you name it": "이름을 말할 때만",
+  "Did not arrive": "전달되지 않음",
+  "Made for another agent": "다른 에이전트용",
+  "Off in Settings": "설정에서 꺼짐",
+  "How agents get this skill": "에이전트가 이 스킬을 받는 방법",
+  "On here, but its feature is off in Settings. No agent gets it.": "여기서는 켜져 있지만 해당 기능이 설정에서 꺼져 있습니다. 어떤 에이전트도 받지 못합니다.",
+  "On, but it did not arrive in the last session of {p0}.": "켜져 있지만 마지막 세션에 전달되지 않았습니다: {p0}."
 }

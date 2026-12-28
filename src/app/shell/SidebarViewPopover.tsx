@@ -54,6 +54,7 @@ const STATUS_ICONS: Record<string, typeof Zap> = {
 const DENSITY_IDS = ["compact", "standard", "detailed"] as const;
 const FIELD_ICONS: Record<string, ReactNode> = {
   stateHeaders: <ListTree aria-hidden className="icon-xs" strokeWidth={1.5} />,
+  workingSection: <ListTree aria-hidden className="icon-xs" strokeWidth={1.5} />,
   showModel: <Bot aria-hidden className="icon-xs" strokeWidth={1.5} />,
   showBranch: <GitBranch aria-hidden className="icon-xs" strokeWidth={1.5} />,
 };
