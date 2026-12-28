@@ -370,6 +370,32 @@ it("keeps delegated advisors and subagents on their parent's panel, out of rail 
   expect(remoteLiveSessionInfos(unopened).map((info) => info.id)).toEqual(["parent"]);
 });
 
+it("marks a rail row whose delegated child runs, also while the row itself runs", () => {
+  const child = (parentSessionId: string, status: "running" | "idle") =>
+    listed({
+      id: `child-of-${parentSessionId}`,
+      status,
+      delegationParent: {
+        parentSessionId,
+        runId: "run",
+        kind: "subagent",
+        model: "codex:gpt-6-astra",
+        startedAt: 1,
+      },
+    });
+  const list = [
+    listed({ id: "a", status: "running" }),
+    child("a", "running"),
+    listed({ id: "b", status: "idle" }),
+    child("b", "idle"),
+  ].map(({ session }) => session);
+  const rows = railSessions(new Map([[project, { list, fresh: true }]]));
+  expect(rows.map((row) => [row.session.id, row.delegatedRunning])).toEqual([
+    ["a", true],
+    ["b", undefined],
+  ]);
+});
+
 it("waits a listed host session on Host background work, delegated children or a pull request watch", () => {
   const watch = { kind: "pull-request" as const, label: "acme/app#3", since: 40 };
   const agents = remoteLiveAgents(

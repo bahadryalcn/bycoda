@@ -41,6 +41,14 @@ Owner decision, 2026-12-25: "bunu düzeltelim lütfen" ("let's fix this, please"
 
 A turn that ends while its delegated children run is not finished, on the desktop and in phone pushes. One finished notification follows when the last child is done; stopping the conversation meanwhile sends none. The owner also asked for the project or conversation name in phone pushes. The published privacy policy says pushes carry no conversation content, so names stay out until the policy changes in every copy.
 
+The Host's session list decides whether children still run (`useAttentionNotifications.ts`): a computer that only follows the conversation does not hold its children, and held copies go stale while the parent is off screen.
+
+## One failure is announced once, across restarts
+
+Owner report, 2026-12-28: "sürekli notifikasyon sesi geliyor ama neden anlamıyorum" ("notification sounds keep coming and I do not understand why") (translated).
+
+A failed conversation stays failed, so announced issues are kept on disk (`model/announcedIssues.ts`), not only in memory. A failure that happened while the app was closed is still announced at the next start.
+
 ## Project and conversation names in phone pushes
 
 Owner decision, 2026-12-25: "mobil bildirimlerde de sadece bitti diyor ... en azından oturum bilgisi verebilirdik yada proje" ("phone notifications only say finished ... we could at least give the session or the project") (translated), confirmed the same day together with the privacy policy change.

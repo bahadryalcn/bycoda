@@ -15,7 +15,7 @@ import {
   unseenFinishedSnapshot,
 } from "../../sessions/public/unseenFinished";
 import { newSession, type Session } from "../../sessions/model/session";
-import { useAttentionNotifications } from "./useAttentionNotifications";
+import { useAttentionNotifications, type ListedSessionRun } from "./useAttentionNotifications";
 
 const invoke = vi.hoisted(() =>
   vi.fn(async (command: string) => {
@@ -23,9 +23,21 @@ const invoke = vi.hoisted(() =>
   }),
 );
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.mock("../../connections/public/connections", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../connections/public/connections")>()),
+  remoteSessionFor: (id: string) => (id === "shell" ? "host-parent" : undefined),
+}));
 
-function Harness({ sessions, activeSessionId }: { sessions: Session[]; activeSessionId?: string }) {
-  useAttentionNotifications(sessions, activeSessionId);
+function Harness({
+  sessions,
+  activeSessionId,
+  listed,
+}: {
+  sessions: Session[];
+  activeSessionId?: string;
+  listed?: readonly ListedSessionRun[];
+}) {
+  useAttentionNotifications(sessions, activeSessionId, listed);
   return null;
 }
 
@@ -37,8 +49,12 @@ const calls = (command: string) =>
 let root: Root;
 let container: HTMLDivElement;
 
-async function render(sessions: Session[], activeSessionId?: string) {
-  await act(async () => root.render(createElement(Harness, { sessions, activeSessionId })));
+async function render(
+  sessions: Session[],
+  activeSessionId?: string,
+  listed?: readonly ListedSessionRun[],
+) {
+  await act(async () => root.render(createElement(Harness, { sessions, activeSessionId, listed })));
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 5));
   });
@@ -183,6 +199,58 @@ it("does not announce finished while delegated child sessions are still running"
     sessionId: "parent-1",
     title: "Finished, app",
   });
+});
+
+it("stays quiet between the subagent reports of another computer's conversation", async () => {
+  const row = (status: string, delegatedRunning?: true, fresh = true): ListedSessionRun => ({
+    session: { id: "host-parent", status },
+    fresh,
+    ...(delegatedRunning ? { delegatedRunning } : {}),
+  });
+  const turn = (id: string, busy: boolean) =>
+    session({
+      id: "shell",
+      busy,
+      blocks: [
+        { id, role: "user", text: "Subagent completion" },
+        { id: `${id}-reply`, role: "assistant", text: "Noted." },
+      ],
+    });
+  // No child is known here: only the Host's list says that one still runs.
+  await render([turn("report-1", true)], "other", [row("running", true)]);
+  // The transcript ends first, then the list follows.
+  await render([turn("report-1", false)], "other", [row("running", true)]);
+  await render([turn("report-1", false)], "other", [row("idle", true)]);
+  // A lost connection does not turn the wait into a finish.
+  await render([turn("report-1", false)], "other", [row("idle", undefined, false)]);
+  await render([turn("report-2", true)], "other", [row("running", true)]);
+  await render([turn("report-2", false)], "other", [row("idle", true)]);
+  expect(calls("show_notification")).toEqual([]);
+
+  await render([turn("report-3", true)], "other", [row("running")]);
+  await render([turn("report-3", false)], "other", [row("idle")]);
+  expect(calls("show_notification")).toHaveLength(1);
+});
+
+it("announces the finish although the held copy of an ended child still says it runs", async () => {
+  const parent = session({ id: "stale-parent", busy: true });
+  const staleChild = session({
+    id: "stale-child",
+    busy: true,
+    modelSettings: {
+      delegationParent: JSON.stringify({
+        parentSessionId: "stale-parent",
+        runId: "run-1",
+        kind: "subagent",
+        model: "gemini-3",
+        startedAt: 1,
+      }),
+    },
+  });
+  const row = (status: string) => ({ session: { id: "stale-parent", status }, fresh: true });
+  await render([parent, staleChild], "other", [row("running")]);
+  await render([{ ...parent, busy: false }, staleChild], "other", [row("idle")]);
+  expect(calls("show_notification")).toHaveLength(1);
 });
 
 it("badges the taskbar for a session that needs input and clears it once viewed", async () => {

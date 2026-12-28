@@ -86,7 +86,16 @@ export function useLiveAgentAnnouncements({
         retryMessage: issue === "retrying" ? host.issueMessage || "Retrying" : undefined,
         usageLimit: issue === "usage-limited" ? {} : undefined,
       };
-      session.blocks = [{ id: host.issueTurnId || host.runId || host.id, role: "user", text: "" }];
+      // An old failure keeps its own time in the notification center.
+      const endedAt = issue === "retrying" ? undefined : host.widgetContext?.completedAt;
+      session.blocks = [
+        {
+          id: host.issueTurnId || host.runId || host.id,
+          role: "user",
+          text: "",
+          ...(endedAt === undefined ? {} : { startedAt: endedAt, durationMs: 0 }),
+        },
+      ];
       if (issue !== "retrying" && host.issueMessage)
         session.blocks.push({
           id: "issue",

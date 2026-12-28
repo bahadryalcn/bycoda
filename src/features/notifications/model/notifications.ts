@@ -21,6 +21,7 @@ import {
   type AttentionKind,
   type NotificationPayload,
 } from "./attention";
+import { announcedIssueErrors, rememberAnnouncedIssue } from "./announcedIssues";
 import { loadNotificationEvents } from "./notificationEvents";
 import { logNotification } from "./notificationLog";
 import { allowsProjectNotification, type NotificationSubject } from "./notificationPreferences";
@@ -665,15 +666,11 @@ export async function notifyReminder(reminder: DueReminder): Promise<boolean> {
   return deliver(isProjectLocked(reminder.cwd) ? maskLockedNotification(payload) : payload);
 }
 
-const announcedIssues = new Map<
-  string,
-  { turn: string; issue: string; errors: Set<string>; summaryOnly: boolean }
->();
-
 /**
- * One banner per issue event. Each error block of a turn is its own event. `summary` marks an
- * announcement made from a Host's session summary before the session was opened: the error
- * block that opening later shows for the same turn is that same event, not a new one.
+ * One banner per issue event, also across app restarts. Each error block of a turn is its own
+ * event. `summary` marks an announcement made from a Host's session summary before the session
+ * was opened: the error block that opening later shows for the same turn is that same event,
+ * not a new one.
  */
 export async function announceSessionIssue(
   session: Session,
@@ -681,24 +678,15 @@ export async function announceSessionIssue(
   sessionVisible: boolean,
   source?: "summary",
 ): Promise<void> {
-  const turn = turnKey(session);
+  const key = JSON.stringify([session.id, turnKey(session), issue]);
   const error = issue === "retrying" ? "" : turnErrorId(session);
-  const seen = announcedIssues.get(session.id);
-  if (seen?.turn === turn && seen.issue === issue) {
-    if (source === "summary" || seen.errors.has(error)) return;
-    seen.errors.add(error);
-    if (seen.summaryOnly) {
-      seen.summaryOnly = false;
-      return;
-    }
+  const seen = announcedIssueErrors(key);
+  if (seen) {
+    if (source === "summary" || seen.includes(error)) return;
+    rememberAnnouncedIssue(key, [...seen, error]);
+    if (!seen.length) return;
   } else {
-    if (announcedIssues.size >= 1000) announcedIssues.delete(announcedIssues.keys().next().value!);
-    announcedIssues.set(session.id, {
-      turn,
-      issue,
-      errors: new Set(source === "summary" ? [] : [error]),
-      summaryOnly: source === "summary",
-    });
+    rememberAnnouncedIssue(key, source === "summary" ? [] : [error]);
   }
   await notifySession(session, "failed", sessionVisible);
 }

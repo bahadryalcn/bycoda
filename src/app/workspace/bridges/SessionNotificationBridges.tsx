@@ -1,7 +1,10 @@
 import { useShellSessions } from "../../../features/sessions/model/sessionsStore";
 import { useKeepAwake } from "../../../features/settings/model/keepAwake";
 import { useInputNotifications } from "../../../features/notifications/hooks/useInputNotifications";
-import { useAttentionNotifications } from "../../../features/notifications/hooks/useAttentionNotifications";
+import {
+  useAttentionNotifications,
+  type ListedSessionRun,
+} from "../../../features/notifications/hooks/useAttentionNotifications";
 import { usePullRequestWakeNotifications } from "../../../features/notifications/hooks/usePullRequestWakeNotifications";
 
 /**
@@ -11,13 +14,16 @@ import { usePullRequestWakeNotifications } from "../../../features/notifications
  */
 export function SessionNotificationBridges({
   activeSessionId,
+  listedSessions,
 }: {
   activeSessionId: string | undefined;
+  /** Every session the Hosts list, opened here or not. */
+  listedSessions: readonly ListedSessionRun[];
 }) {
   const sessions = useShellSessions();
   useKeepAwake(sessions);
   useInputNotifications(sessions, activeSessionId);
-  useAttentionNotifications(sessions, activeSessionId);
+  useAttentionNotifications(sessions, activeSessionId, listedSessions);
   usePullRequestWakeNotifications(sessions, activeSessionId);
   return null;
 }

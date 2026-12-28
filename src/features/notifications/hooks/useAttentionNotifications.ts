@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useEffectEvent, useRef } from "react";
+import { remoteSessionFor } from "../../connections/public/connections";
 import { sessionTurnStatus } from "../../sessions/model/sessionIssue";
 import type { Session } from "../../sessions";
 import { delegationParentOf, isDelegatedChildOf } from "../../sessions/public/liveSubagents";
@@ -23,6 +24,33 @@ import {
   subscribeAttention,
 } from "../model/notifications";
 
+const NOT_LISTED: readonly ListedSessionRun[] = [];
+
+/** What a Host's session list says about one conversation. */
+export type ListedSessionRun = {
+  session: { id: string; status: string };
+  /** False while only the cached list is known. */
+  fresh?: boolean;
+  /** A delegated child of the conversation runs. */
+  delegatedRunning?: true;
+};
+
+/**
+ * Whether subagents of a conversation still run. The copies of the children held here are
+ * refreshed only while their parent is on screen, and may be missing for another computer's
+ * conversation, so a list that already knows the parent's turn ended decides alone.
+ */
+function delegatedChildrenRun(
+  heldChildRuns: boolean,
+  listed: ListedSessionRun | undefined,
+  before: SessionPhase | undefined,
+): boolean {
+  // The machine stopped answering: what the conversation waited for is still unknown.
+  if (listed && !listed.fresh) return heldChildRuns || before === "waiting";
+  if (listed && listed.session.status !== "running") return !!listed.delegatedRunning;
+  return heldChildRuns || !!listed?.delegatedRunning;
+}
+
 /**
  * Turn-end announcements for Host-owned sessions and the taskbar:
  * - a turn that ended normally (the finish banner, sound and notification-center row),
@@ -31,6 +59,7 @@ import {
 export function useAttentionNotifications(
   sessions: Session[],
   activeSessionId: string | undefined,
+  listed: readonly ListedSessionRun[] = NOT_LISTED,
 ) {
   const phases = useRef(new Map<string, SessionPhase>());
   // The turn whose end was announced, so a repeated render of the same idle turn says nothing.
@@ -43,6 +72,7 @@ export function useAttentionNotifications(
   useEffect(() => {
     const previous = phases.current;
     const next = new Map<string, SessionPhase>();
+    const listedById = new Map(listed.map((row) => [row.session.id, row]));
     const runningChildrenByParent = new Map<string, Session[]>();
     for (const session of sessions) {
       if (!(session.busy || session.continuingElsewhere)) continue;
@@ -56,14 +86,20 @@ export function useAttentionNotifications(
       const issue = sessionTurnStatus(session);
       if (issue && issue !== "stopped")
         void announceSessionIssue(session, issue, session.id === activeSessionId);
-      const delegatedRunning = (runningChildrenByParent.get(session.id) ?? []).some((child) =>
+      // Children and lists name a conversation by its Host id; a tab of another computer's
+      // conversation has its own.
+      const hostId = remoteSessionFor(session.id) ?? session.id;
+      const before = previous.get(session.id);
+      const childRuns = (runningChildrenByParent.get(hostId) ?? []).some((child) =>
         isDelegatedChildOf(child, session),
       );
-      const phase = sessionPhase(session, delegatedRunning);
+      const phase = sessionPhase(
+        session,
+        delegatedChildrenRun(childRuns, listedById.get(hostId), before),
+      );
       next.set(session.id, phase);
       // A turn that was open in the previous render and is now idle ended normally here; issues
       // (failed, usage limit, retry, stop) are announced above.
-      const before = previous.get(session.id);
       if (!issue && before !== undefined && before !== "idle" && phase === "idle") {
         const turn = turnKey(session);
         if (finishedTurns.current.get(session.id) !== turn) {
@@ -73,7 +109,7 @@ export function useAttentionNotifications(
       }
     }
     phases.current = next;
-  }, [sessions, activeSessionId]);
+  }, [sessions, activeSessionId, listed]);
 
   const syncAttention = useEffectEvent(() => {
     const focused = isWindowFocused();

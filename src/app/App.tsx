@@ -870,11 +870,12 @@ function Workspace({
     sessions,
     includeRail: !isDetachedSessionWindow(windowTransfer, toolWindow),
   });
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Hidden tabs read no transcript: copy each Host's listed state into them so Activity shows finished and asking turns.
-  useEffect(
-    () => applyListedRunStates([...listedRemoteSessions, ...listedLocalSessions]),
-    [applyListedRunStates, listedRemoteSessions, listedLocalSessions],
+  const listedSessions = useMemo(
+    () => [...listedRemoteSessions, ...listedLocalSessions],
+    [listedRemoteSessions, listedLocalSessions],
   );
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Hidden tabs read no transcript: copy each Host's listed state into them so Activity shows finished and asking turns.
+  useEffect(() => applyListedRunStates(listedSessions), [applyListedRunStates, listedSessions]);
   // The unopened list already leaves out loaded sessions and the one a tab is
   // creating, so the user's own first turn never shows as finished elsewhere.
   const [remoteUnseenFinishedIds, dismissRemoteFinished] = useRemoteUnseenFinished(
@@ -3765,7 +3766,10 @@ function Workspace({
                   setSessionDeleteDialog={setSessionDeleteDialog}
                 />
                 <WorkspaceNotices sessionReminders={sessionReminders} />
-                <SessionNotificationBridges activeSessionId={activeSessionId} />
+                <SessionNotificationBridges
+                  activeSessionId={activeSessionId}
+                  listedSessions={listedSessions}
+                />
                 <AppConfirmHost onOpenSession={onOpenApprovalSession} />
                 <WorkspacePickerDialogs
                   resumePickerFor={resumePickerFor}

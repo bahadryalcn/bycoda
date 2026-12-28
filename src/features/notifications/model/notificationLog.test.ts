@@ -280,6 +280,38 @@ it("treats a Host summary failure and the opened session's error block as one ev
   expect(await logged(1)).toHaveLength(1);
 });
 
+it("does not announce an old failure again after the app restarts", async () => {
+  const failed = (turn: string, error = "issue"): Session => ({
+    ...finishedSession(),
+    id: "long-failed",
+    blocks: [
+      { id: turn, role: "user", text: "" },
+      { id: error, role: "system", text: "Claude Code exited", notice: "error" },
+    ],
+  });
+  const restart = async () => {
+    vi.resetModules();
+    const app = await import("./notifications");
+    app.setWindowFocused(false);
+    app.setNotificationBatchDelay(0);
+    invoke.mockClear();
+    return app;
+  };
+  await announceSessionIssue(failed("turn-1"), "failed", false, "summary");
+  expect(banners()).toHaveLength(1);
+
+  let app = await restart();
+  await app.announceSessionIssue(failed("turn-1"), "failed", false, "summary");
+  // Opening it shows the real error block of the same event.
+  await app.announceSessionIssue(failed("turn-1", "real"), "failed", false);
+  app = await restart();
+  await app.announceSessionIssue(failed("turn-1", "real"), "failed", false);
+  expect(banners()).toEqual([]);
+
+  await app.announceSessionIssue(failed("turn-2"), "failed", false, "summary");
+  expect(banners()).toHaveLength(1);
+});
+
 it("records only warnings, errors and notices that ask for it, never a transient confirmation", async () => {
   const { logToastAnnouncement } = await import("./notificationLog");
   const toast = (id: string, tone: "info" | "success" | "warning" | "danger" | "neutral") => ({
