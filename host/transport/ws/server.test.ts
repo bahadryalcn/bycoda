@@ -127,7 +127,14 @@ async function fixture(
   overrides: Partial<
     Pick<
       HostWebSocketOptions,
-      "authenticate" | "dispatch" | "limits" | "methods" | "bulk" | "subscriptions"
+      | "authenticate"
+      | "dispatch"
+      | "limits"
+      | "methods"
+      | "bulk"
+      | "bulkDependencies"
+      | "resolveParams"
+      | "subscriptions"
     >
   > = {},
 ) {
@@ -738,6 +745,25 @@ describe("WebSocket read admission and safe disclosure", () => {
     stderr.mockRestore();
     expect(log).toMatch(/\[host\.ws\] result rejected by contract method=projects\.list .*0\.cwd/);
     expect(log).not.toContain("secret-name");
+  });
+
+  it("revokes a transfer asked for under a merged project's id with the project", async () => {
+    const bulk = new HostBulkTransfers({ environmentId: ENVIRONMENT });
+    const dispatch = vi.fn<HostWebSocketOptions["dispatch"]>(async () => {
+      bulk.invalidate("project:current");
+      return [];
+    });
+    const host = await fixture({
+      bulk,
+      dispatch,
+      methods: ["sessions.list"],
+      resolveParams: <T>(params: T) => ({ ...params, projectId: "current" }),
+    });
+    const client = await host.ready();
+    expect(await client.request("list", "sessions.list", { projectId: "merged" })).toHaveProperty(
+      "error",
+    );
+    expect(dispatch.mock.calls[0]?.[1]).toMatchObject({ projectId: "current" });
   });
 
   it("sends the bulk descriptor rather than reusing offloaded result bytes", async () => {

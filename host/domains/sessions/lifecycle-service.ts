@@ -1,4 +1,4 @@
-import { assertDomainAuthority, type HostDomainContext } from "../context";
+import { assertDomainAuthority, HostDomainRefusalError, type HostDomainContext } from "../context";
 import {
   type AutoSettleSettings,
   type SessionLifecycleRecord,
@@ -267,7 +267,13 @@ export function createSessionLifecycleService(
         if (!state.exists || state.running || state.queued > 0) continue;
         // A wake between the list read and now keeps the session out of the archive.
         if ((await store.get(row.sessionId)).state !== "settled") continue;
-        await ports.archive(row.sessionId);
+        try {
+          await ports.archive(row.sessionId);
+        } catch (error) {
+          // A turn can start between the last read and the engine's commit.
+          if (error instanceof HostDomainRefusalError && error.code === "COMMAND_BUSY") continue;
+          throw error;
+        }
         count += 1;
       }
       return count;

@@ -60,22 +60,39 @@ export class ConversationWorkspaceTools {
     ) => Promise<unknown>,
   ) {}
 
+  /** Who a request is filed under. One from before a project merge keeps its old owner. */
+  private async inboxOwner(
+    projectId: string | undefined,
+    requestId: unknown,
+    identity: (projectId: string | undefined) => unknown[],
+  ): Promise<string> {
+    const owner = (id: string | undefined) =>
+      createHash("sha256")
+        .update(JSON.stringify(identity(id)))
+        .digest("hex");
+    if (!projectId || typeof requestId !== "string") return owner(projectId);
+    return owner(
+      await this.store.acceptedProjectId(projectId, owner, (hash) =>
+        this.store.db
+          .prepare("SELECT 1 FROM remote_inbox_jobs WHERE owner_hash=? AND request_id=?")
+          .get(hash, requestId),
+      ),
+    );
+  }
+
   privateMessages(
     principal: RuntimeLogPrincipal,
     authorized: () => Promise<boolean>,
   ): ManagedMessageTransport {
     // A separate receipt namespace keeps private results inaccessible through inbox.result.
-    const owner = createHash("sha256")
-      .update(
-        JSON.stringify([
-          "managed-messages",
-          this.store.environmentId,
-          principal.projectId,
-          principal.sessionId,
-          principal.provider,
-        ]),
-      )
-      .digest("hex");
+    const owner = (requestId: unknown) =>
+      this.inboxOwner(principal.projectId, requestId, (projectId) => [
+        "managed-messages",
+        this.store.environmentId,
+        projectId,
+        principal.sessionId,
+        principal.provider,
+      ]);
     const check = async () => {
       if (principal.kind !== "session" || !principal.projectId || !(await authorized()))
         throw new Error("Session authority revoked.");
@@ -83,11 +100,11 @@ export class ConversationWorkspaceTools {
     return {
       request: async (operation, id) => {
         await check();
-        return this.inbox.request(owner, id, parseManagedMessageOperation(operation));
+        return this.inbox.request(await owner(id), id, parseManagedMessageOperation(operation));
       },
       result: async (id) => {
         await check();
-        return this.inbox.result(owner, id);
+        return this.inbox.result(await owner(id), id);
       },
     };
   }
@@ -242,17 +259,13 @@ export class ConversationWorkspaceTools {
     if (action === "inbox.list")
       return page(await this.attentionInbox(project.id, principal), input);
     if (action === "inbox.providers.status") return await this.inbox.availability();
-    const owner = createHash("sha256")
-      .update(
-        JSON.stringify([
-          this.store.environmentId,
-          principal.projectId,
-          principal.sessionId,
-          principal.kind === "assistant-thread" ? principal.threadId : "session",
-          principal.provider,
-        ]),
-      )
-      .digest("hex");
+    const owner = await this.inboxOwner(principal.projectId, input.requestId, (projectId) => [
+      this.store.environmentId,
+      projectId,
+      principal.sessionId,
+      principal.kind === "assistant-thread" ? principal.threadId : "session",
+      principal.provider,
+    ]);
     if (action === "inbox.result") return await this.inbox.result(owner, input.requestId);
     const jiraAction = JIRA_ACTIONS[action];
     const { imagePaths, ...inboxInput } = input;

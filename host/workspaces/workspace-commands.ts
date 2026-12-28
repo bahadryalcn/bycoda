@@ -104,6 +104,8 @@ import {
   parseSkillInstallRequest,
   skillInstallStatus,
 } from "../skills/skill-install";
+import { detectHostProjectLogo } from "./project-logo";
+import { requireWorkVisibility } from "../domains/projects/work-visibility";
 import {
   createHostPath,
   existingPath,
@@ -130,6 +132,7 @@ export const WORKSPACE_COMMANDS = [
   "session_checkpoint_keep",
   "session_checkpoint_cleanup_safe",
   "list_dir",
+  "detect_project_logo",
   "find_ignored_file",
   "skill_policy_get",
   "skill_policy_set",
@@ -284,6 +287,8 @@ export interface WorkspaceRunAuthority {
   signal?: AbortSignal;
   /** Whether the authenticated caller may read files outside registered projects. */
   readAllFiles?: boolean;
+  /** Optional project visibility gate (e.g. Host group-lock enforcement). */
+  canReadProject?: (cwd: string) => Promise<boolean>;
 }
 
 type WorkspaceRoot = { path: string; project?: string };
@@ -574,6 +579,8 @@ export class WorkspaceCommands {
         return await this.checkpoint(command as string, input, authority?.signal);
       case "list_dir":
         return await this.listDir(input.path);
+      case "detect_project_logo":
+        return await this.detectProjectLogo(input.cwd, authority);
       case "find_ignored_file": {
         const { root, relative } = await this.locate(input.cwd);
         if (resolve(input.cwd as string) !== resolve(root, relative)) return null;
@@ -1127,6 +1134,16 @@ export class WorkspaceCommands {
       ...entry,
       path: joined(input as string, entry.name),
     }));
+  }
+
+  private async detectProjectLogo(input: unknown, authority?: WorkspaceRunAuthority) {
+    const located = await this.locate(input);
+    const path = await existingPath(located.root, located.relative, true);
+    if (!(await stat(path)).isDirectory()) throw new Error("Not a directory");
+    if (authority?.canReadProject) {
+      requireWorkVisibility(await authority.canReadProject(located.project));
+    }
+    return await detectHostProjectLogo(path);
   }
 
   private async browseDir(input: unknown, containing: unknown, readAllFiles = false) {

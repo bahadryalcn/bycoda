@@ -1,15 +1,15 @@
 import { expect, it, vi } from "vitest";
 import { DesktopLive } from "./desktopLive";
+import { pathKey } from "../../src/shared/lib/paths";
 
 const calls = vi.hoisted(() => ({ count: 0 }));
-vi.mock("../../src/features/sync/model/syncProjectId", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("../../src/features/sync/model/syncProjectId")>();
+vi.mock("../domains/projects/work-visibility", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../domains/projects/work-visibility")>();
   return {
     ...actual,
-    canonicalHostPath: (path: string) => {
+    workFolderKey: (path: string) => {
       calls.count++;
-      return actual.canonicalHostPath(path);
+      return actual.workFolderKey(path);
     },
   };
 });
@@ -35,4 +35,28 @@ it("normalizes each folder spelling once across directory reads", () => {
   expect(live.projectDirectory(rows, "host")).toEqual(first);
   expect(first.projects.map((project) => project.id)).toEqual(["a"]);
   expect(calls.count).toBe(normalized);
+});
+
+/** The desktop reports a hidden folder by its own key, which turns `\\?\` into `//?/`. */
+it("keeps a folder hidden when the desktop reports its extended-length spelling", () => {
+  const live = new DesktopLive();
+  live.beat({
+    clientId: "a",
+    sessions: [],
+    projectDirectoryRevision: "1",
+    projectDirectory: {
+      version: 1,
+      groups: [],
+      excludedPaths: [pathKey("\\\\?\\C:\\repo")],
+      excludedGroupIds: [],
+      projects: [{ cwd: "C:/open", name: "Open" }],
+    },
+  });
+  expect(live.protects(["C:\\repo"])).toBe(true);
+  expect(live.protects(["C:\\open"])).toBe(false);
+  const rows = [
+    { id: "hidden", cwd: "C:\\repo", name: "Hidden" },
+    { id: "open", cwd: "C:\\open", name: "Open" },
+  ];
+  expect(live.projectDirectory(rows, "host").projects.map(({ id }) => id)).toEqual(["open"]);
 });

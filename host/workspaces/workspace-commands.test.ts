@@ -1559,3 +1559,42 @@ it("returns empty remotes on ENOENT/ENOTDIR inside a registered project, while s
     "Path is outside this machine’s projects",
   );
 });
+
+it("detects shipped logos inside registered projects behind read permission and project lock", async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "bycoda-detect-logo-")));
+  roots.push(root);
+  const project = join(root, "project");
+  const outside = join(root, "outside");
+  await mkdir(project);
+  await mkdir(outside);
+  await writeFile(join(project, "favicon.svg"), "<svg><circle/></svg>");
+  await writeFile(join(outside, "favicon.svg"), "<svg><rect/></svg>");
+
+  const commands = new WorkspaceCommands(
+    {
+      projects: () => [{ cwd: project }],
+      attachmentDir: join(root, "attachments"),
+    } as never,
+    (async (_id: string, action: () => Promise<unknown>) => await action()) as never,
+  );
+
+  await expect(commands.run("detect_project_logo", { cwd: project })).resolves.toEqual({
+    ext: "svg",
+    mimeType: "image/svg+xml",
+    dataBase64: Buffer.from("<svg><circle/></svg>").toString("base64"),
+  });
+
+  // Never escapes registered projects, even when readAllFiles is granted.
+  await expect(
+    commands.run("detect_project_logo", { cwd: outside }, "owner", undefined, {
+      readAllFiles: true,
+    }),
+  ).rejects.toThrow("Path is outside this machine’s projects");
+
+  // Refuses locked/private projects when visibility denies access.
+  await expect(
+    commands.run("detect_project_logo", { cwd: project }, "owner", undefined, {
+      canReadProject: async () => false,
+    }),
+  ).rejects.toThrow("This private workspace is no longer available.");
+});

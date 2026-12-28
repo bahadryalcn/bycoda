@@ -28,7 +28,18 @@ const pool = {
 function fixture(source = pool) {
   const receipts = new Map<string, string>();
   let records: Array<Record<string, unknown>> = [];
+  /** Ids of projects that were merged into the caller's. */
+  const merged: string[] = [];
   const store = {
+    mergedProjects: () => merged.map((id) => ({ id, cwd: "/repo" })),
+    acceptedProjectId: async (
+      projectId: string,
+      keyOf: (projectId: string) => string,
+      accepted: (key: string) => Promise<unknown>,
+    ) => {
+      for (const id of [projectId, ...merged]) if (await accepted(keyOf(id))) return id;
+      return projectId;
+    },
     project: vi.fn(async () => ({ id: "p", cwd: "/repo" })),
     transaction: async (work: () => unknown) => work(),
     db: {
@@ -105,6 +116,8 @@ function fixture(source = pool) {
     automations,
     approve,
     receipts,
+    merged,
+    store,
     set records(value: Array<Record<string, unknown>>) {
       records = value;
     },
@@ -139,6 +152,18 @@ it("creates global work with explicit reviewed execution and deduplicates across
       .service()
       .call("tasks.create", { ...input, prompt: "Changed" }, f.principal, f.authorized, "request"),
   ).rejects.toThrow("reused");
+});
+it("does not repeat work that was accepted before its project was merged", async () => {
+  const f = fixture();
+  const call = (projectId: string, request: Record<string, unknown> = input) =>
+    f
+      .service()
+      .call("tasks.create", request, { ...f.principal, projectId }, f.authorized, "request");
+  const result = await call("old");
+  f.merged.push("old");
+  expect(await call("p")).toEqual(result);
+  expect(f.tasks.save).toHaveBeenCalledOnce();
+  await expect(call("p", { ...input, prompt: "Changed" })).rejects.toThrow("reused");
 });
 it("keeps uncertain effects retained instead of replaying after an acknowledgement is lost", async () => {
   const f = fixture();
@@ -776,7 +801,9 @@ describe("reviewed review-note and steward runs from a thread", () => {
       new ConversationThreadWorkTools(
         {
           project: vi.fn(),
-          db: (f.service() as unknown as { store: HostStore }).store.db,
+          db: f.store.db,
+          mergedProjects: f.store.mergedProjects,
+          acceptedProjectId: f.store.acceptedProjectId,
         } as unknown as HostStore,
         f.tasks as unknown as HostTasks,
         f.epics as unknown as HostEpics,

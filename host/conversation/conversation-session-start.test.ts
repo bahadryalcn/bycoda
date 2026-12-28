@@ -111,6 +111,21 @@ it("starts a conversation with the starter's model and access, and names the sta
   expect(f.ports.reachable).not.toHaveBeenCalled();
 });
 
+it("repeats a start from before a project merge as the command it was", async () => {
+  const f = setup();
+  await f.start({});
+  f.sender.projectId = "survivor";
+  await startSession(
+    { requestId: "r", prompt: "Fix the cart totals" },
+    { projectId: "survivor", sessionId: "sender" },
+    async () => true,
+    { ...f.ports, acceptedProjectId: async () => "project" },
+  );
+  const [first, repeated] = f.ports.create.mock.calls.map((call) => call[0]);
+  // The engine compares the whole command, the project included.
+  expect(repeated).toEqual(first);
+});
+
 it("starts in a reachable destination with a fresh visibility check before create", async () => {
   const f = setup();
   await expect(f.start({ projectId: "other", runtimeMode: "supervised" })).resolves.toMatchObject({

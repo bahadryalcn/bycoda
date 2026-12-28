@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { forEachConcurrent } from "../../src/shared/lib/concurrent";
+import { EXTENDED_DRIVE_PREFIX } from "../domains/projects/work-visibility";
 
 // Project lists are rebuilt several times a second, each time matching every
 // registered and desktop cwd. A synchronous realpath blocks the whole Host
@@ -44,12 +45,13 @@ function expand(path: string): string {
 }
 
 function canonical(value: string, platform: NodeJS.Platform): string {
-  const withoutExtended = value.replace(/^\\\\\?\\(?=[A-Za-z]:[\\/])/, "");
-  const slashed = withoutExtended.replace(/\\/g, "/").replace(/\/+$/, "") || "/";
-  const windowsLike = /^[A-Za-z]:(?:\/|$)/.test(slashed) || slashed.startsWith("//");
-  return platform === "win32" || platform === "darwin" || windowsLike
-    ? slashed.toLowerCase()
-    : slashed;
+  const withoutExtended = value.replace(EXTENDED_DRIVE_PREFIX, "");
+  // Outside a Windows path a backslash is an ordinary character of a name.
+  const windows =
+    platform === "win32" || /^(?:[A-Za-z]:(?:[\\/]|$)|\\\\|\/\/)/.test(withoutExtended);
+  const slashed =
+    (windows ? withoutExtended.replace(/\\/g, "/") : withoutExtended).replace(/\/+$/, "") || "/";
+  return windows || platform === "darwin" ? slashed.toLowerCase() : slashed;
 }
 
 /** Drops paths nobody asked about for a while; hot paths are never touched. */

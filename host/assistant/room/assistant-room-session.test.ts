@@ -122,6 +122,15 @@ it("keeps an accepted Host run independent from the released Room request permit
     settled.session.blocks.some((block) => block.text === "Finished after Room permit ended."),
   ).toBe(true);
 });
+it("finds a creation that was accepted before its project was merged", async () => {
+  const f = await fixture();
+  const created = await f.call("sessions.create", create);
+  const old = { id: f.source.projectId, cwd: "/old" };
+  f.source.projectId = "survivor";
+  vi.spyOn(f.store, "mergedProjects").mockImplementation((id) => (id === "survivor" ? [old] : []));
+  expect(await f.call("sessions.create", create)).toMatchObject({ sessionId: created.sessionId });
+  expect(await f.store.sessions()).toHaveLength(1);
+});
 it("creates unsent Host sessions and transfers one reviewed submit to the exact canonical run", async () => {
   const f = await fixture();
   const created = await f.call("sessions.create", create);

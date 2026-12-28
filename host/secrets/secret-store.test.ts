@@ -112,6 +112,17 @@ describe("SecretStore", () => {
     expect((await store.list("p1"))[0]?.materialized).toBe(true);
   });
 
+  it("refuses to choose between two live secrets of the same name", async () => {
+    const { store } = fixture();
+    const first = (await createSecret(store)) as { secretRef: string };
+    expect((await store.findByName("p1", "NPM_TOKEN"))?.secretRef).toBe(first.secretRef);
+    await createSecret(store, { value: "another-synthetic-value" });
+    await expect(store.findByName("p1", "NPM_TOKEN")).rejects.toThrow("more than one secret");
+    expect(await store.list("p1")).toHaveLength(2);
+    await store.revoke("p1", first.secretRef);
+    expect((await store.findByName("p1", "NPM_TOKEN"))?.secretRef).not.toBe(first.secretRef);
+  });
+
   it("isolates refs by project for materialize, revoke and list", async () => {
     const { store } = fixture();
     const { secretRef } = (await createSecret(store)) as { secretRef: string };

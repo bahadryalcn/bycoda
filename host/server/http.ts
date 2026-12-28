@@ -451,10 +451,12 @@ export function createHttpRuntime(
           input.environmentId !== dependencies.engine.store.environmentId
         )
           throw new HostIdentityMismatchError();
-        let params =
+        // As on the socket: a client may still hold the id of a project merged into another one.
+        let params = dependencies.engine.store.currentProjectIds(
           input.params && typeof input.params === "object" && !Array.isArray(input.params)
             ? (input.params as Record<string, unknown>)
-            : {};
+            : {},
+        );
         const syncMethod =
           input.method === "sync.pull" || input.method === "sync.push" ? input.method : undefined;
         const syncCallId =

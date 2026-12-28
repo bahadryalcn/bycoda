@@ -89,6 +89,8 @@ it("keeps paths and environment content from injecting service configuration", (
   expect(plist).not.toContain("<test>");
   expect(plist).toContain("<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>");
   expect(plist).toContain("<key>RunAtLoad</key><true/>");
+  // Without it launchd throttles the CPU and disk of the Host and its agents.
+  expect(plist).toContain("<key>ProcessType</key><string>Interactive</string>");
   const unit = systemdUnit(options, "/bin:/a\n[Service]\nExecStart=/bad");
   expect(unit.match(/^ExecStart=/gm)).toHaveLength(1);
   expect(unit).toContain("%%folder");

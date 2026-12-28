@@ -30,6 +30,7 @@ import type { ServerBindings } from "./bindings";
 import { clientMessageQueue } from "../sessions/client-message-queue";
 import { parseQueueAttachments } from "../sessions/session-queue";
 import { assertDomainAuthority } from "../domains/context";
+import { withSessionLayouts } from "../session-folders/directory";
 import { readInlineVisual } from "../conversation/inline-visual-store";
 import { inlineVisualIds } from "../conversation/inline-visual-retention";
 export function createSessionServicesRuntime(
@@ -58,10 +59,13 @@ export function createSessionServicesRuntime(
     },
     directoryPorts: {
       directory: async (context) =>
-        dependencies.desktop.live.projectDirectory(
-          await dependencies.engine.store.directoryProjects(),
-          dependencies.engine.store.environmentId,
-          dependencies.desktop.live.groupLock.access(context.principalId),
+        withSessionLayouts(
+          dependencies.engine.store,
+          dependencies.desktop.live.projectDirectory(
+            await dependencies.engine.store.directoryProjects(),
+            dependencies.engine.store.environmentId,
+            dependencies.desktop.live.groupLock.access(context.principalId),
+          ),
         ),
       icons: async (context) =>
         dependencies.desktop.live.projectIcons(

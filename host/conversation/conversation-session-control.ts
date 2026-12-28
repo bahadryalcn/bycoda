@@ -92,6 +92,8 @@ export type SessionControlPorts = {
     message: { id: string; text: string; author: SessionMessageAuthor },
     fallback: boolean,
   ): Promise<"steered" | "not-taken">;
+  /** See `HostStore.acceptedProjectId`; a message that still waits in the queue counts too. */
+  acceptedProjectId?(projectId: string, commandId: (projectId: string) => string): Promise<string>;
   /** Runs the queue read and write as one database owner. */
   atomic<T>(work: () => Promise<T>): Promise<T>;
   /** The link the owner's apps open that conversation with; none for one they cannot name. */
@@ -140,18 +142,22 @@ export async function dispatchSessionControl(
     return target;
   };
   const target = await check();
-  const commandId = `session_control_${createHash("sha256")
-    .update(
-      JSON.stringify([
-        principal.projectId,
-        principal.kind === "session"
-          ? ["session", principal.sessionId]
-          : ["thread", principal.threadId],
-        input.requestId,
-        action,
-      ]),
-    )
-    .digest("hex")}`;
+  const commandIdOf = (projectId: string) =>
+    `session_control_${createHash("sha256")
+      .update(
+        JSON.stringify([
+          projectId,
+          principal.kind === "session"
+            ? ["session", principal.sessionId]
+            : ["thread", principal.threadId],
+          input.requestId,
+          action,
+        ]),
+      )
+      .digest("hex")}`;
+  const commandId = commandIdOf(
+    (await ports.acceptedProjectId?.(principal.projectId, commandIdOf)) ?? principal.projectId,
+  );
   if (action === "sessions.cancel")
     return ports.cancel(target, commandId, async () => {
       await check();

@@ -5,7 +5,7 @@ import {
   sessionMessageCovers,
 } from "../conversation/conversation-session-control";
 import { conversationVisibleProjects } from "../conversation/conversation-visible-projects";
-import { canonicalHostPath } from "../../src/features/sync/model/syncProjectId";
+import { workFolderKey } from "../domains/projects/work-visibility";
 import { crewManagedSession } from "../crews/crew-managed-session";
 import { buildLocalSessionLink } from "../../src/features/sessions/model/localSessionReference";
 import { steerRunningTurn } from "../sessions/agent-steer";
@@ -352,6 +352,7 @@ export function createManagementRuntime(
     },
   });
   const conversationManagement = new ConversationManagementTools({
+    projects: dependencies.engine.store,
     receipt: async (key) => {
       const row = (await dependencies.engine.store.db
         .prepare("SELECT value FROM metadata WHERE key=?")
@@ -403,16 +404,23 @@ export function createManagementRuntime(
                       project.cwd,
                       authorized,
                     ).require(targetProject.id);
-                    if (
-                      !current ||
-                      canonicalHostPath(current.cwd) !== canonicalHostPath(targetProject.cwd)
-                    )
+                    if (!current || workFolderKey(current.cwd) !== workFolderKey(targetProject.cwd))
                       throw new Error("The target project changed during delivery.");
                   },
                 },
               }
             : {}),
           queues: dependencies.sessionQueues,
+          acceptedProjectId: (id, commandId) =>
+            dependencies.engine.store.acceptedProjectId(
+              id,
+              commandId,
+              async (command) =>
+                (await dependencies.engine.store.receiptStatus(command)) ??
+                (await dependencies.sessionQueues.get(String(args.sessionId))).messages.find(
+                  (row) => row.id === command,
+                ),
+            ),
           atomic: (work) => dependencies.engine.store.db.scope(work),
           link: async (sessionId) => {
             const locator = await dependencies.localSessionReference(sessionId);
@@ -690,10 +698,7 @@ export function createManagementRuntime(
           ).require(requestedProjectId);
           if (!current) throw new Error("Project is not reachable.");
           const approvedTarget = organizationProjects.get(args);
-          if (
-            approvedTarget &&
-            canonicalHostPath(current.cwd) !== canonicalHostPath(approvedTarget.cwd)
-          )
+          if (approvedTarget && workFolderKey(current.cwd) !== workFolderKey(approvedTarget.cwd))
             throw new Error("The target project changed during review.");
           targetProjectCwd = current.cwd;
         }
@@ -846,7 +851,10 @@ export function createManagementRuntime(
         !Array.isArray(value) &&
         Array.isArray((value as Record<string, unknown>).items)
       ) {
-        const known = await dependencies.engine.store.projects();
+        const { store } = dependencies.engine;
+        const known = (await store.projects()).filter(
+          (project) => !store.mergedFolderProtected(project),
+        );
         const directory = value as Record<string, unknown>;
         directory.items = (directory.items as unknown[]).map((item) => {
           if (!item || typeof item !== "object" || Array.isArray(item)) return item;

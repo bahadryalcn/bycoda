@@ -3718,11 +3718,13 @@ describe("project directory endpoint", () => {
       projects: [],
     });
     const one = await s.store.addProject("G:/Work/shared", "One");
-    // Existing databases can contain aliases from before project deduplication.
-    await s.store.db
-      .prepare("INSERT INTO projects VALUES (?, ?, ?)")
-      .run("legacy-shared-alias", "g:\\work\\shared", "Two");
-    const two = await s.store.project("legacy-shared-alias");
+    // Another spelling of the folder is the same project, for every writer of the table.
+    expect((await s.store.addProject("g:\\work\\shared", "Two")).id).toBe(one.id);
+    await expect(
+      s.store.db
+        .prepare("INSERT INTO projects VALUES (?, ?, ?)")
+        .run("second-spelling", "g:\\work\\shared", "Two"),
+    ).rejects.toThrow("UNIQUE constraint failed");
     await s.store.addProject("G:/Private", "Private client", true);
     const historical = await s.store.addProject("G:/Historical", "Historical");
     const mobilePath = join(s.project.cwd, "mobile-only");
@@ -3747,12 +3749,9 @@ describe("project directory endpoint", () => {
     ).toBe(200);
     const result = (await s.call("projects.directory", {}, phone.token)).value.result;
     expect(result.groups).toEqual([{ id: "work", name: "Work" }]);
-    // One row per folder; the legacy spelling is folded in and named so phones accept its sessions.
-    const folder = result.projects.filter((project: { id: string }) =>
-      [one.id, two.id].includes(project.id),
-    );
-    expect(folder).toHaveLength(1);
-    expect(folder[0].aliasIds).toEqual([folder[0].id === one.id ? two.id : one.id]);
+    expect(
+      result.projects.filter((project: { id: string }) => project.id === one.id),
+    ).toMatchObject([{ name: "Shared", registered: true }]);
     expect(JSON.stringify(result)).not.toContain("Private client");
     expect(result.projects).toContainEqual({ ...opened, registered: true });
     expect(result.projects.map((project: { id: string }) => project.id)).not.toContain(

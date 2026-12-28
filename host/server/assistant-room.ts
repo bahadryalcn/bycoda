@@ -113,6 +113,7 @@ export function createAssistantRoomRuntime(
       dependencies.conversationDesktop.callAssistantThread(action, input, source, authorized),
   });
   const roomInbox = new AssistantRoomInbox({
+    mergedProjects: (projectId) => dependencies.engine.store.mergedProjects(projectId),
     read: async (key) => {
       const row = await dependencies.engine.store.db
         .prepare("SELECT value FROM metadata WHERE key=?")

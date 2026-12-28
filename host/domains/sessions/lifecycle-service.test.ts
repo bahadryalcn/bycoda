@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HostDomainContext } from "../context";
+import { HostDomainRefusalError, type HostDomainContext } from "../context";
 import { createSessionLifecycleService, type SessionActivity } from "./lifecycle-service";
 import { normalizeLifecycleRecord, SessionLifecycleStore } from "../../sessions/lifecycle-store";
 
@@ -247,6 +247,22 @@ it("auto-archives only sessions settled past the archive window", async () => {
   await service.configure({ afterDays: null, archiveAfterDays: 14 }, context);
   expect(await service.autoArchive()).toBe(1);
   expect(ports.archive.mock.calls).toEqual([["old"]]);
+});
+
+it("auto-archive skips a chat that started working after the idle check and continues", async () => {
+  const { service, state, ports, at } = await fixture();
+  state.rows = [idle("busy", 40), idle("idle", 40)];
+  at(NOW - 30 * DAY);
+  for (const row of state.rows) await service.settle(row.sessionId, context);
+  at(NOW);
+  await service.configure({ archiveAfterDays: 7 }, context);
+  ports.archive.mockRejectedValueOnce(
+    new HostDomainRefusalError("COMMAND_BUSY", "conflict", false, "Still running"),
+  );
+  expect(await service.autoArchive()).toBe(1);
+  expect(ports.archive.mock.calls).toEqual([["busy"], ["idle"]]);
+  ports.archive.mockRejectedValueOnce(new Error("Storage failed"));
+  await expect(service.autoArchive()).rejects.toThrow("Storage failed");
 });
 
 it("auto-archive skips queued and already archived sessions and can be turned off", async () => {

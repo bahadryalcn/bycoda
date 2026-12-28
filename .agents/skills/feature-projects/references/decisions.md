@@ -24,6 +24,15 @@ Owner: "Hepsi aynı hizada olmalı", "verdiğim Work etiketi altındakilere yans
 - Removing a project's data on one computer is not a choice to unfile it: one mutation (`purgeProject`) forgets its ids for every Host before the rail entry and the filing go. Renaming a workspace's root moves the workspace with its filing. A project that sync adds is filed before it appears on the rail.
 - Limit: a linked sync can still add an open, unfiled project to a locked or hidden workspace. This hides it, but can change its tag and accounts.
 
+## One project per folder — 2026-12-28
+
+Owner: "başka sorunlarda olabilir bunlarıda bulurmusun bi hepsini bul", then approval to fix what was found.
+
+- `host/projects/merge-duplicate-projects.ts` merges rows of the same folder when the Host starts, and a unique index refuses new ones. Compare two spellings only with `folderSpelling` or `workFolderKey`. Names that differ only in case merge only when the file system shows one folder.
+- Every table or column that stores a project id is listed in `host/projects/project-references.ts`; its test fails until a new one is added.
+- A merged id keeps resolving, so older clients and repeated requests still find their work. `project_merge_records` holds everything needed to undo a merge.
+- A merged project is as protected as every folder merged into it (`store.mergedFolderProtected`).
+
 ## Moving an unsent chat — 2026-12-01
 
 Owner: "Yazı alanındaki proje seçici ve içindeki "Yeni terminal"" and "Bunları yeniden çalışır hale getir, gerekiyorsa Host tarafını da yaz."

@@ -3,14 +3,27 @@ import type { WorkspaceRpcRequest } from "../workspaces/workspace-rpc-contracts"
 import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 import { recordRemoteActivity } from "./remote-activity-record";
+import { sessionLayoutRpc } from "../session-folders/rpc";
 export async function handleProjectsRpc(
   dependencies: Pick<
     ServerBindings,
-    "engine" | "workspacePolicy" | "projectsService" | "scopedDesktopCall" | "remoteActivity"
+    | "engine"
+    | "workspacePolicy"
+    | "projectsService"
+    | "scopedDesktopCall"
+    | "remoteActivity"
+    | "desktop"
   >,
   request: OwnerRpcRequest,
 ): Promise<void> {
   switch (request.input.method) {
+    case "projects.sessionLayout.read":
+    case "projects.sessionLayout.apply":
+      request.result = await sessionLayoutRpc(dependencies)[request.input.method](request.params, {
+        ...request.domainContext,
+        principalId: request.tokenHash,
+      });
+      break;
     case "projects.workspacePolicy.get":
     case "projects.workspacePolicy.update": {
       await dependencies.engine.store.project(String(request.params.projectId ?? ""));

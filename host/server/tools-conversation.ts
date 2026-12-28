@@ -519,24 +519,20 @@ export async function dispatchConversationTools(
                 typeof args.projectId === "string"
                   ? await visibleProjects.require(args.projectId)
                   : undefined;
-              const starter = await dependencies.featureSession(boundPrincipal.sessionId);
-              return placeSessionInFolder(
-                { desktop: dependencies.conversationDesktop },
-                {
-                  sessionId,
-                  folder,
-                  requestId,
-                  // The desktop knows the caller by its working folder, which can be a worktree.
-                  cwd: sessionWorkCwd(starter.session),
-                  principal: boundPrincipal,
-                  ...(target
-                    ? { target: { projectId: String(args.projectId), cwd: target.cwd } }
-                    : {}),
-                  authorized: scopedDeviceAuthorized,
-                },
-              );
+              return placeSessionInFolder(dependencies.engine.store, {
+                sessionId,
+                folder,
+                requestId,
+                principal: boundPrincipal,
+                ...(target
+                  ? { target: { projectId: String(args.projectId), cwd: target.cwd } }
+                  : {}),
+                authorized: scopedDeviceAuthorized,
+              });
             }),
           reachable: visibleProjects.require,
+          acceptedProjectId: (id, commandId) =>
+            dependencies.engine.store.acceptedProjectId(id, commandId),
           owned: (starter) => ownedByOtherWork(dependencies.engine.store, starter),
           offered: async (harness, model) => {
             // An unreadable provider list offers nothing here: this picks a model unasked.

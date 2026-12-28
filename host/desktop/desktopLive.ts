@@ -17,9 +17,9 @@ import type {
   HostSessionLayout,
 } from "../../src/features/connections/model/protocol";
 import type { HostProjectIcons } from "../../src/shared/model/host-contracts/projects";
-import { canonicalHostPath, hostProjectId } from "../../src/features/sync/model/syncProjectId";
+import { hostProjectId } from "../../src/features/sync/model/syncProjectId";
 import { AwakeClock } from "../../src/shared/lib/time/awakeClock";
-import { selectCanonicalProject } from "../domains/projects/work-visibility";
+import { selectCanonicalProject, workFolderKey } from "../domains/projects/work-visibility";
 import {
   DesktopGroupLock,
   NO_GROUP_ACCESS,
@@ -61,15 +61,19 @@ const EDITORS_REFUSED =
  * means the desktop could not hand its pending editor text to the Host first.
  */
 type RemovalLeaseResult = { granted: boolean; reason?: string };
+type DirectoryRow = HostProject & {
+  explicitlyOpened?: boolean;
+  aliasIds?: string[];
+  aliasCwds?: string[];
+};
 
-// A project directory read normalizes every registered and projected folder. The key is a
-// pure function of the spelling (no file system), so it is computed once per spelling.
+// A project directory read normalizes every registered and projected folder. The key is the
+// store's own folder key, a pure function of the spelling, so it is computed once per spelling.
 const directoryPathKeys = new Map<string, string>();
 function directoryPathKey(path: string): string {
   let result = directoryPathKeys.get(path);
   if (result === undefined) {
-    const key = canonicalHostPath(path);
-    result = key.startsWith("//") ? key.toLowerCase() : key;
+    result = workFolderKey(path);
     if (directoryPathKeys.size >= 8192) directoryPathKeys.clear();
     directoryPathKeys.set(path, result);
   }
@@ -546,25 +550,9 @@ export class DesktopLive {
     );
   }
 
-  /** Live desktop spelling for a normalized folder key, when a fresh directory snapshot exists. */
-  projectedCwd(folderKey: string): string | undefined {
-    const snapshots = [...this.directories.values()]
-      .filter((snapshot) => this.awake() - snapshot.at <= DESKTOP_BEAT_STALE_MS)
-      .sort((a, b) => b.at - a.at);
-    if (!snapshots.length || snapshots.some((snapshot) => !snapshot.value)) return undefined;
-    for (const snapshot of snapshots) {
-      for (const project of snapshot.value!.projects)
-        if (directoryPathKey(project.cwd) === folderKey) return project.cwd;
-      for (const group of snapshot.value!.concealed?.locked ?? [])
-        for (const project of group.projects)
-          if (directoryPathKey(project.cwd) === folderKey) return project.cwd;
-    }
-    return undefined;
-  }
-
   /** Never substitute raw sync records when a desktop privacy snapshot is absent. */
   projectDirectory(
-    registered: readonly (HostProject & { explicitlyOpened?: boolean })[],
+    registered: readonly DirectoryRow[],
     environmentId: string,
     /** What the calling phone earned; without it only open groups show, as for any caller. */
     access: GroupAccess = NO_GROUP_ACCESS,
@@ -603,7 +591,7 @@ export class DesktopLive {
    * adding keys to the frozen `projects.directory` wire schema.
    */
   projectIcons(
-    registered: readonly (HostProject & { explicitlyOpened?: boolean })[],
+    registered: readonly DirectoryRow[],
     environmentId: string,
     access: GroupAccess = NO_GROUP_ACCESS,
   ): HostProjectIcons {
@@ -628,42 +616,122 @@ export class DesktopLive {
     return { monograms, folderIcons };
   }
 
-  private projectDirectoryFull(
-    registered: readonly (HostProject & { explicitlyOpened?: boolean })[],
-    environmentId: string,
-    access: GroupAccess = NO_GROUP_ACCESS,
-  ): HostProjectDirectory {
+  /** What the desktop windows report now; nothing while one of them reports no valid privacy. */
+  private freshDirectories(): DesktopProjectDirectory[] | undefined {
     const snapshots = [...this.directories.values()]
       .filter((snapshot) => this.awake() - snapshot.at <= DESKTOP_BEAT_STALE_MS)
       .sort((a, b) => b.at - a.at);
-    if (!snapshots.length || snapshots.some((snapshot) => !snapshot.value))
-      return { version: 1, privacyReady: false, groups: [], projects: [] };
-    const valid = snapshots.map((snapshot) => snapshot.value!);
+    if (!snapshots.length || snapshots.some((snapshot) => !snapshot.value)) return;
+    return snapshots.map((snapshot) => snapshot.value!);
+  }
+
+  /**
+   * The one rule for a project that several folders were merged into: it is as protected as each of
+   * them. A folder is protected while a window excludes it, unless this caller opened every locked
+   * group that window files it in. A folder no window lists has the protection of the folder it is in.
+   */
+  private protectedFolders(
+    valid: readonly DesktopProjectDirectory[],
+    openedGroupIds: ReadonlySet<string>,
+  ): (folders: readonly string[]) => boolean {
+    const excludedGroups = new Set(valid.flatMap((snapshot) => snapshot.excludedGroupIds));
+    const folders = new Set<string>();
+    const listed = new Set<string>();
+    for (const { projects, excludedPaths, concealed } of valid) {
+      const opened = new Set<string>();
+      const locked: string[] = [];
+      for (const group of concealed?.locked ?? [])
+        if (excludedGroups.has(group.id))
+          for (const { cwd } of group.projects) {
+            const key = directoryPathKey(cwd);
+            listed.add(key);
+            if (openedGroupIds.has(group.id)) opened.add(key);
+            else locked.push(key);
+          }
+      for (const path of excludedPaths) {
+        const key = directoryPathKey(path);
+        if (!opened.has(key)) folders.add(key);
+      }
+      for (const { cwd, groupId } of projects) {
+        const key = directoryPathKey(cwd);
+        listed.add(key);
+        if (groupId && excludedGroups.has(groupId) && !opened.has(key)) folders.add(key);
+      }
+      for (const key of locked) folders.add(key);
+    }
+    const parents = [...folders].map((folder) => folder + "/");
+    return (paths) =>
+      paths.some((path) => {
+        const key = directoryPathKey(path);
+        return (
+          folders.has(key) || (!listed.has(key) && parents.some((parent) => key.startsWith(parent)))
+        );
+      });
+  }
+
+  /**
+   * For readers that hold only the desktop's list of visible folders, which cannot say that another
+   * folder of the same project is locked or hidden. Without a current report nothing is known to be
+   * open, so the project counts as protected.
+   */
+  protects(folders: readonly string[]): boolean {
+    const valid = this.freshDirectories();
+    return !valid || this.protectedFolders(valid, new Set())(folders);
+  }
+
+  private projectDirectoryFull(
+    registered: readonly DirectoryRow[],
+    environmentId: string,
+    access: GroupAccess = NO_GROUP_ACCESS,
+  ): HostProjectDirectory {
+    const valid = this.freshDirectories();
+    if (!valid) return { version: 1, privacyReady: false, groups: [], projects: [] };
+    // A desktop can still report a folder by the link its merged project was registered under.
+    const links = new Map(
+      registered.flatMap(({ cwd, aliasCwds = [] }) =>
+        aliasCwds.map((link) => [directoryPathKey(link), directoryPathKey(cwd)] as const),
+      ),
+    );
+    for (const { cwd } of registered) links.delete(directoryPathKey(cwd));
+    const folderKey = (cwd: string) => {
+      const key = directoryPathKey(cwd);
+      return links.get(key) ?? key;
+    };
     const excludedGroups = new Set(valid.flatMap((snapshot) => snapshot.excludedGroupIds));
     const excludedPaths = new Set(
-      valid.flatMap((snapshot) => snapshot.excludedPaths.map(directoryPathKey)),
+      valid.flatMap((snapshot) => snapshot.excludedPaths.map(folderKey)),
     );
     for (const snapshot of valid)
       for (const project of snapshot.projects)
         if (project.groupId && excludedGroups.has(project.groupId))
-          excludedPaths.add(directoryPathKey(project.cwd));
+          excludedPaths.add(folderKey(project.cwd));
     const groups = new Map<string, DesktopProjectDirectory["groups"][number]>();
     const paths = new Map<string, DesktopProjectDirectory["projects"][number]>();
+    const concealed = this.concealedView(valid, excludedGroups, access);
+    const protects = this.protectedFolders(valid, new Set(concealed.opened.map(({ id }) => id)));
+    const concealedKeys = new Set(
+      registered
+        .filter(({ cwd, aliasCwds }) => aliasCwds?.length && protects([cwd, ...aliasCwds]))
+        .map(({ cwd }) => directoryPathKey(cwd)),
+    );
     for (const snapshot of valid) {
       for (const group of snapshot.groups)
         if (!excludedGroups.has(group.id) && !groups.has(group.id)) groups.set(group.id, group);
       for (const project of snapshot.projects) {
-        const key = directoryPathKey(project.cwd);
-        if (excludedPaths.has(key) || (project.groupId && excludedGroups.has(project.groupId)))
+        const key = folderKey(project.cwd);
+        if (
+          excludedPaths.has(key) ||
+          concealedKeys.has(key) ||
+          (project.groupId && excludedGroups.has(project.groupId))
+        )
           continue;
         if (!paths.has(key)) paths.set(key, project);
       }
     }
-    const concealed = this.concealedView(valid, excludedGroups, access);
     for (const group of concealed.opened) groups.set(group.id, group);
     for (const project of concealed.projects) {
-      const key = directoryPathKey(project.cwd);
-      if (!paths.has(key)) paths.set(key, project);
+      const key = folderKey(project.cwd);
+      if (!paths.has(key) && !concealedKeys.has(key)) paths.set(key, project);
     }
     const projects: HostProjectDirectory["projects"] = [];
     // An explicit open can add a folder before it exists in the desktop rail.
@@ -674,11 +742,12 @@ export class DesktopLive {
       if (
         project.explicitlyOpened &&
         !paths.has(key) &&
+        !concealedKeys.has(key) &&
         !privatePaths.some((path) => key === path || key.startsWith(path + "/"))
       )
         paths.set(key, { cwd: project.cwd, name: project.name });
     }
-    const registeredByPath = new Map<string, HostProject[]>();
+    const registeredByPath = new Map<string, DirectoryRow[]>();
     for (const { explicitlyOpened: _explicitlyOpened, ...project } of registered) {
       const key = directoryPathKey(project.cwd);
       registeredByPath.set(key, [...(registeredByPath.get(key) ?? []), project]);
@@ -686,13 +755,17 @@ export class DesktopLive {
     for (const [key, projection] of paths) {
       const matches = registeredByPath.get(key) ?? [];
       if (matches.length) {
-        // One entry per folder: legacy rows spelling the same path differently stay in
-        // the store (their sessions reference them) but are not listed twice. Prefer the
-        // row spelled exactly like the desktop, then the lowest id; the session list
-        // merges the other rows' sessions into the listed one.
-        const project = selectCanonicalProject(matches, projection.cwd);
-        // Sessions of the folded rows still carry their own id; phones accept them through this list.
-        const aliasIds = matches.filter((row) => row.id !== project.id).map((row) => row.id);
+        // One entry per folder, whatever the desktop's spelling: the store chooses the same row.
+        const {
+          aliasIds: _merged,
+          aliasCwds: _links,
+          ...project
+        } = selectCanonicalProject(matches);
+        // Phones and caches still hold the ids merged into this one; they accept them through
+        // this list, like a second row that reaches the folder through a link.
+        const aliasIds = matches
+          .flatMap((row) => [row.id, ...(row.aliasIds ?? [])])
+          .filter((id) => id !== project.id);
         projects.push({
           ...project,
           ...projection,

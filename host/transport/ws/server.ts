@@ -97,6 +97,8 @@ export type HostWebSocketOptions = {
   /** Device proof-of-possession for the upgrade request; checked once, after the credential. */
   proof?: DeviceProofGate;
   dispatch: (method: string, params: unknown, context: HostDispatchContext) => Promise<unknown>;
+  /** Applied once to every request, before its resource, its stream or its handler is chosen. */
+  resolveParams?: <T>(params: T) => T;
   /** An explicit routed service allowlist, never the whole schema registry. */
   methods?: readonly string[];
   capabilities?: readonly string[];
@@ -458,7 +460,8 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
     }
   }
 
-  async function handle(peer: Peer, request: RpcRequest, trace: RequestTrace): Promise<void> {
+  async function handle(peer: Peer, received: RpcRequest, trace: RequestTrace): Promise<void> {
+    let request = received;
     if (!peer.ready) {
       if (request.method !== "connection.hello" || peer.initializing) {
         failure(
@@ -526,6 +529,8 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
       request.method === "connection.probe" ||
       request.method === "requests.cancel" ||
       subscriptionMethods.includes(request.method);
+    if (options.resolveParams && request.params)
+      request = { ...request, params: options.resolveParams(request.params) };
     const control = hostRpcCost(request.method, request.params) === "control";
     if (!localControl && !methods.includes(request.method)) {
       failure(

@@ -113,7 +113,8 @@ export class McpToolCalls {
           requestId: requestId ?? randomUUID(),
           ...(timeoutSeconds === undefined ? {} : { timeoutSeconds }),
         }
-      : input;
+      : // An agent may still hold the id of a project that was merged into another one.
+        this.options.store.currentProjectIds(input);
     // Reuse validation, image content, request IDs and error semantics in-process.
     const run =
       group === "conversation"

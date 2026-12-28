@@ -87,6 +87,8 @@ export type SessionStartPorts = {
     author: SessionMessageAuthor,
     start: ConversationStart,
   ): Promise<{ sessionId: string }>;
+  /** See `HostStore.acceptedProjectId`. */
+  acceptedProjectId?(projectId: string, commandId: (projectId: string) => string): Promise<string>;
   link(sessionId: string): Promise<string | undefined>;
 };
 
@@ -98,7 +100,7 @@ const rank = (mode: unknown) => RUNTIME_MODES.indexOf(mode as RuntimeMode);
 
 const placements = new WeakMap<HostStore, Map<string, Promise<FolderPlacement>>>();
 
-/** Share concurrent retries. The desktop call must run outside the database scope. */
+/** Share concurrent retries. Placement runs outside this database scope: it has its own transaction. */
 export async function placeStartedSession(
   store: HostStore,
   id: string,
@@ -123,7 +125,7 @@ export async function placeStartedSession(
     } catch {
       value = { placed: false, folder, reason: "Folder placement failed." };
     }
-    // A failure is not kept: a retried start may find the desktop reachable again.
+    // A failure is not kept: a retried start may succeed.
     if (value.placed)
       await store.db
         .prepare("INSERT INTO session_folder_results VALUES (?, ?)")
@@ -196,9 +198,13 @@ export async function startSession(
   }
   const quotaRefusal = await ports.checkQuota?.(harness, model, providerAccountId);
   if (quotaRefusal) throw new Error(quotaRefusal);
-  const commandId = `session_start_${createHash("sha256")
-    .update(JSON.stringify([principal.projectId, principal.sessionId, input.requestId]))
-    .digest("hex")}`;
+  const commandIdOf = (id: string) =>
+    `session_start_${createHash("sha256")
+      .update(JSON.stringify([id, principal.sessionId, input.requestId]))
+      .digest("hex")}`;
+  const filedProjectId =
+    (await ports.acceptedProjectId?.(principal.projectId, commandIdOf)) ?? principal.projectId;
+  const commandId = commandIdOf(filedProjectId);
   const name = truncateGraphemes(session.title || "", 200);
   if (crossProject) {
     await checkReachability();
@@ -213,7 +219,8 @@ export async function startSession(
     {
       type: "create",
       commandId,
-      projectId,
+      // A receipt from before a project merge is signed over the id the project had then.
+      projectId: crossProject ? projectId : filedProjectId,
       harness,
       ...(providerAccountId ? { providerAccountId } : {}),
       model,

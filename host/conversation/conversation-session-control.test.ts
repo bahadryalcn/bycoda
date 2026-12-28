@@ -429,6 +429,23 @@ it("allows streaming revision changes while stopping the same reviewed run", asy
   ).resolves.toEqual({ state: "accepted" });
 });
 
+it("repeats a request from before a project merge under its original command ID", async () => {
+  const f = setup();
+  const cancel = (projectId: string, ports: SessionControlPorts) =>
+    dispatchSessionControl(
+      "sessions.cancel",
+      { requestId: "stop", sessionId: "target", runId: "run-1" },
+      { ...f.principal, projectId },
+      f.authorized,
+      ports,
+    );
+  await cancel("project", f.ports);
+  f.target.projectId = f.sender.projectId = "survivor";
+  await cancel("survivor", { ...f.ports, acceptedProjectId: async () => "project" });
+  const [first, repeated] = f.ports.cancel.mock.calls.map((call) => call[1]);
+  expect(repeated).toBe(first);
+});
+
 it("keeps an identifiable sender when its Unicode title exceeds the provenance limit", async () => {
   const f = setup();
   f.sender.session.title = "👨‍👩‍👧‍👦".repeat(200);

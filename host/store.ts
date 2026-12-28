@@ -66,6 +66,13 @@ import {
 } from "./storage/snapshots";
 import { normalizeProjectPath } from "./desktop/project-path";
 import { selectCanonicalProject, workFolderKey } from "./domains/projects/work-visibility";
+import {
+  loadProjectMoves,
+  mergeDuplicateProjects,
+  PROJECT_MERGE_SCHEMA,
+} from "./projects/merge-duplicate-projects";
+import { rehomeProjectFiles } from "./projects/merged-project-files";
+import { rewriteProjectIds } from "./projects/project-id-rewrite";
 import type { DeviceProofBinding, DeviceReplacement } from "./security/device-proof";
 import {
   isSessionErrorBlock,
@@ -443,8 +450,12 @@ export class HostStore {
       for (const proof of proofs)
         if ((await this.project(proof.projectId)).cwd !== proof.cwd)
           throw new Error("Room project identity changed.");
-      if (!valid()) throw new Error("Room project identity changed.");
-      return effect(valid);
+      // The proofs come from the desktop, which vouches for the one folder it was asked about.
+      const open = () =>
+        valid() &&
+        !proofs.some(({ projectId, cwd }) => this.mergedFolderProtected({ id: projectId, cwd }));
+      if (!open()) throw new Error("Room project identity changed.");
+      return effect(open);
     });
   }
   readonly ready: Promise<void>;
@@ -507,8 +518,86 @@ export class HostStore {
   readonly changes = new ChangeSignal();
   /** Moves only when a project is registered; list reads reuse the registry until then. */
   projectRegistryVersion = 0;
-  /** Optional live desktop spelling lookup so canonical project choice matches `projects.directory`. */
-  preferredProjectCwd?: (folderKey: string) => string | undefined;
+  /** Ids of projects merged into another one; clients, links and transcripts still hold them. */
+  private projectMoves: Awaited<ReturnType<typeof loadProjectMoves>> = new Map();
+  private projectMerge?: Promise<void>;
+  /** The registered project an id stands for today. */
+  currentProjectId(id: string): string {
+    return this.projectMoves.get(id)?.to ?? id;
+  }
+  /** Replaces the ids of merged projects in the project fields of a request; the rest stays. */
+  currentProjectIds<T>(value: T): T {
+    return rewriteProjectIds(value, this.projectMoves).value as T;
+  }
+  /**
+   * The projects merged into this one, with the folder spelling each had. Ids and signatures that
+   * were derived from a project before the merge are only found again through these.
+   */
+  mergedProjects(id: string): { id: string; cwd: string }[] {
+    return [...this.projectMoves].flatMap(([alias, move]) =>
+      move.to === id ? [{ id: alias, cwd: move.folder }] : [],
+    );
+  }
+  /** Whether the desktop locks or hides one of these folders; the server connects it. */
+  foldersProtected?: (folders: readonly string[]) => boolean;
+  /** Whether a folder merged into this project keeps it from being shown; see `DesktopLive`. */
+  mergedFolderProtected(project: { id: string; cwd: string }): boolean {
+    const merged = this.mergedProjects(project.id).map(({ cwd }) => cwd);
+    return merged.length > 0 && !!this.foldersProtected?.([project.cwd, ...merged]);
+  }
+  /** A request as it was signed when a project in it still had the id it was merged from. */
+  formerRequests<T>(request: T): T[] {
+    return [...this.projectMoves].flatMap(([alias, { to }]) => {
+      const former = rewriteProjectIds(request, new Map([[to, { to: alias }]]));
+      return former.aliases.size ? [former.value as T] : [];
+    });
+  }
+  /** Host state files follow the projects their records belong to. */
+  rehomeProjectFiles(): Promise<void> {
+    return this.db.storeScope(() =>
+      rehomeProjectFiles(this.db, dirname(this.attachmentDir), this.projectMoves),
+    );
+  }
+  /**
+   * The project id a command id was derived from when it was accepted: today's one, or the id of
+   * a project merged into it. A repeated request then finds its receipt instead of running again.
+   */
+  async acceptedProjectId(
+    projectId: string,
+    commandId: (projectId: string) => string,
+    accepted: (commandId: string) => Promise<unknown> = (id) => this.receiptStatus(id),
+  ): Promise<string> {
+    const merged = this.mergedProjects(projectId);
+    if (!merged.length || (await accepted(commandId(projectId)))) return projectId;
+    for (const { id } of merged) if (await accepted(commandId(id))) return id;
+    return projectId;
+  }
+  /**
+   * One registered project per folder, once per process and before a session is bound. Only the
+   * running Host gets here: the command line opens this store beside it and must not move records.
+   */
+  private mergeProjects(): Promise<void> {
+    // A failed merge must be able to roll back on its own.
+    if (this.transactionActive) return Promise.resolve();
+    return (this.projectMerge ??= this.db.storeScope(
+      async () => {
+        try {
+          // oxlint-disable-next-line unicorn/no-useless-spread -- snapshot: flushing awaits, and a write meanwhile may add or remove entries
+          for (const id of [...this.pending.keys()]) await this.flushPending(id);
+          if (!(await mergeDuplicateProjects(this))) return;
+          this.projectMoves = await loadProjectMoves(this.db);
+          this.dropCaches();
+          this.projectRegistryVersion++;
+          this.changes.notify();
+        } catch (error) {
+          // Everything was rolled back. Duplicate rows still resolve to one project at run time.
+          console.error("Duplicate projects were not merged; the next start tries again:", error);
+        }
+      },
+      // Like the migrations in `initialize`, this runs once and nothing else can start before it.
+      { deadlineMs: Infinity },
+    ));
+  }
   captureSnapshot(destination: string): Promise<HostSnapshotManifest> {
     return captureHostSnapshot({
       database: this.db,
@@ -717,7 +806,8 @@ export class HostStore {
     entry.sorted = undefined;
   }
   /** Like `changeVersion`, but only moves for changes inside one project. */
-  projectVersion(projectId: string): number {
+  projectVersion(id: string): number {
+    const projectId = this.currentProjectId(id);
     return (
       (this.projectVersions.get(projectId) ?? 0) +
       (this.transactionActive ? (this.transactionProjectChanges.get(projectId) ?? 0) : 0)
@@ -1062,6 +1152,8 @@ export class HostStore {
       (await this.db.prepare("SELECT value FROM metadata WHERE key='environmentId'").get())!.value,
     );
     await initializeHostAuthorityFence(this.db);
+    await this.db.exec(PROJECT_MERGE_SCHEMA);
+    this.projectMoves = await loadProjectMoves(this.db);
   }
   /** Narrow mirror of the `sessions` columns that checkpoints change. The
    * `sessions` row holds the multi-MB snapshot, and SQLite rewrites a whole
@@ -1782,9 +1874,19 @@ export class HostStore {
     request: unknown,
     options: { admit?: boolean } = {},
   ): Promise<T | null> {
-    return this.db.storeScope(() =>
-      readWorkspaceReceipt<T>(this.db, scope, key, canonicalWorkspaceJson(request), options),
-    );
+    const read = (value: unknown) =>
+      readWorkspaceReceipt<T>(this.db, scope, key, canonicalWorkspaceJson(value), options);
+    return this.db.storeScope(async () => {
+      try {
+        return await read(request);
+      } catch (error) {
+        for (const former of this.formerRequests(request)) {
+          const receipt = await read(former).catch(() => undefined);
+          if (receipt !== undefined) return receipt;
+        }
+        throw error;
+      }
+    });
   }
   async saveWorkspaceReceipt(
     scope: string,
@@ -1912,7 +2014,7 @@ export class HostStore {
       // all resolve through here and must never see it.
       const row = isProjectlessScope(id)
         ? undefined
-        : await this.db.prepare("SELECT * FROM projects WHERE id=?").get(id);
+        : await this.db.prepare("SELECT * FROM projects WHERE id=?").get(this.currentProjectId(id));
       return row as unknown as HostProject | undefined;
     });
   }
@@ -1928,7 +2030,11 @@ export class HostStore {
         .all(PROJECTLESS_SCOPE.id)) as unknown as HostProject[];
     });
   }
-  async directoryProjects(): Promise<(HostProject & { explicitlyOpened?: boolean })[]> {
+  /** Registered projects with what the directory needs: the ids merged into each, and the folder
+   * spellings those had, which a desktop may still report. */
+  async directoryProjects(): Promise<
+    (HostProject & { explicitlyOpened?: boolean; aliasIds?: string[]; aliasCwds?: string[] })[]
+  > {
     return this.db.readScope(async () => {
       const projects = await this.projects();
       const opened = new Set(
@@ -1936,9 +2042,16 @@ export class HostStore {
           String(row.project_id),
         ),
       );
-      return projects.map((project) =>
-        opened.has(project.id) ? { ...project, explicitlyOpened: true } : project,
-      );
+      return projects.map((project) => {
+        const merged = this.mergedProjects(project.id);
+        return {
+          ...project,
+          ...(opened.has(project.id) ? { explicitlyOpened: true } : {}),
+          ...(merged.length
+            ? { aliasIds: merged.map(({ id }) => id), aliasCwds: merged.map(({ cwd }) => cwd) }
+            : {}),
+        };
+      });
     });
   }
   /** Only session creation in the reserved scope may call this. */
@@ -2005,26 +2118,21 @@ export class HostStore {
   async canonicalProject(id: string): Promise<HostProject> {
     return this.db.readScope(async () => {
       const project = await this.project(id);
-      const matches = this.matchingFolderProjects(project, await this.projects());
-      return selectCanonicalProject(
-        matches,
-        this.preferredProjectCwd?.(workFolderKey(project.cwd)),
-      );
+      return selectCanonicalProject(this.matchingFolderProjects(project, await this.projects()));
     });
   }
-  /** Canonical project id first, followed by any legacy duplicate ids of the same folder. */
+  /** Canonical project id first, followed by the other ids of the same folder: rows reached
+   * through a link to it, and ids merged into one of them. */
   async projectFolderIds(id: string): Promise<string[]> {
     return this.db.readScope(async () => {
       const project = await this.project(id);
       const matches = this.matchingFolderProjects(project, await this.projects());
-      const canonical = selectCanonicalProject(
-        matches,
-        this.preferredProjectCwd?.(workFolderKey(project.cwd)),
-      );
-      return [
+      const canonical = selectCanonicalProject(matches);
+      const ids = [
         canonical.id,
         ...matches.filter((row) => row.id !== canonical.id).map((row) => row.id),
       ];
+      return [...ids, ...ids.flatMap((row) => this.mergedProjects(row).map((old) => old.id))];
     });
   }
   /** True when both ids refer to the same registered project folder (including legacy aliases). */
@@ -2046,17 +2154,15 @@ export class HostStore {
       throw new Error("A project folder must be an absolute path");
     return this.db.storeScope(async () => {
       // Use the same filesystem identity and folder key as desktop session discovery and
-      // `projects.directory`. Legacy spellings remain registered so their sessions and feature
-      // data stay valid, while new opens always resolve to the single canonical project row.
+      // `projects.directory`, so a folder opened under another spelling stays one project.
+      // The unique index on the folder key refuses a second row from any other writer.
       const path = normalizeProjectPath(cwd);
       const folderKey = workFolderKey(cwd);
       const matches = (await this.projects()).filter(
         (project) =>
           normalizeProjectPath(project.cwd) === path || workFolderKey(project.cwd) === folderKey,
       );
-      const existing = matches.length
-        ? selectCanonicalProject(matches, this.preferredProjectCwd?.(folderKey))
-        : undefined;
+      const existing = matches.length ? selectCanonicalProject(matches) : undefined;
       if (!existing)
         await this.db
           .prepare("INSERT OR IGNORE INTO projects VALUES (?, ?, ?)")
@@ -2111,9 +2217,7 @@ export class HostStore {
         (project) =>
           normalizeProjectPath(project.cwd) === to || workFolderKey(project.cwd) === toKey,
       );
-      let target = targets.length
-        ? selectCanonicalProject(targets, this.preferredProjectCwd?.(toKey))
-        : undefined;
+      let target = targets.length ? selectCanonicalProject(targets) : undefined;
       await this.transaction(async () => {
         if (!target) {
           target = sources[0]!;
@@ -2431,7 +2535,8 @@ export class HostStore {
    * reads the stored rows on a read connection beside the writer. Only rows that must be
    * rebuilt and written back (legacy projections) take the writer queue.
    */
-  async summaries(projectId: string): Promise<HostSessionSummary[]> {
+  async summaries(id: string): Promise<HostSessionSummary[]> {
+    const projectId = this.currentProjectId(id);
     if (this.db.ownsScope) return this.summariesLocked(projectId);
     // Everything the cache is keyed by is read before the snapshot: a later change moves
     // one of these, so rows older than their key are never cached.
@@ -2687,6 +2792,7 @@ export class HostStore {
   }
   /** Everything startup needs per session, without parsing transcripts. */
   async startupStates(candidateWorkspaceId?: string, candidatePath?: string) {
+    await this.mergeProjects();
     return this.db.storeScope(() =>
       startupSessionStates(
         this.db,
@@ -2701,7 +2807,9 @@ export class HostStore {
   async sessions(projectId?: string): Promise<HostSession[]> {
     return this.db.storeScope(async () => {
       const rows = projectId
-        ? await this.db.prepare("SELECT id FROM session_state WHERE project_id=?").all(projectId)
+        ? await this.db
+            .prepare("SELECT id FROM session_state WHERE project_id=?")
+            .all(this.currentProjectId(projectId))
         : await this.db.prepare("SELECT id FROM session_state").all();
       return (await Promise.all(rows.map(async (row) => await this.session(String(row.id))))).sort(
         (a, b) => b.updatedAt - a.updatedAt,
@@ -2709,7 +2817,8 @@ export class HostStore {
     });
   }
   /** Candidate metadata is bounded before loading any transcript. */
-  async recentSessionIds(projectId: string, limit: number): Promise<string[]> {
+  async recentSessionIds(id: string, limit: number): Promise<string[]> {
+    const projectId = this.currentProjectId(id);
     return this.readScope(async () => {
       if (!Number.isInteger(limit) || limit < 1 || limit > 100)
         throw new Error("Invalid candidate limit");
@@ -2736,10 +2845,11 @@ export class HostStore {
   /** Usage reads expose only timing/token metadata. SQLite projects persisted JSON;
    * no transcript text or full snapshot is parsed into JS on this read path. */
   async usageMetadataPage(
-    projectId: string,
+    id: string,
     cursor: string | undefined,
     limit: number,
   ): Promise<UsageMetadataPage> {
+    const projectId = this.currentProjectId(id);
     return this.db.storeScope(async () => {
       await this.project(projectId);
       if (!Number.isInteger(limit) || limit < 1 || limit > 100)
@@ -2916,6 +3026,9 @@ export class HostStore {
       blockChanges?: BlockChanges;
     } = {},
   ): Promise<HostSession> {
+    // A caller that kept the id of a merged project still writes to the project it is today.
+    if (this.projectMoves.has(input.projectId))
+      input = { ...input, projectId: this.currentProjectId(input.projectId) };
     const buffered = options.deferred || options.journal || options.volatile;
     const durability = buffered ? "checkpoint" : undefined;
     const save = (): Promise<HostSession> =>
@@ -3160,6 +3273,19 @@ export class HostStore {
       if (failures.length) throw new AggregateError(failures, "Several sessions failed to flush.");
     });
   }
+  /** Makes the state that is only in memory durable, one short scope per session. Unlike
+   * `flushAll` it leaves journals as they are: folding them rewrites whole conversations, which
+   * held the database for 63 s on a 1.4 GB one. A reader must include the journal tables. */
+  async flushUnsaved(): Promise<void> {
+    const failures: unknown[] = [];
+    // oxlint-disable-next-line unicorn/no-useless-spread -- snapshot: flushing awaits, and a write meanwhile may add or remove entries
+    for (const id of [...this.pending.keys()])
+      await this.db.storeScope(() => this.flushPending(id)).catch((error) => failures.push(error));
+    // A checkpoint timer may have taken an entry just before: wait until its write is done.
+    await this.db.storeScope(async () => {});
+    if (failures.length === 1) throw failures[0];
+    if (failures.length) throw new AggregateError(failures, "Several sessions failed to flush.");
+  }
   private async flushPending(id: string): Promise<void> {
     const entry = this.take(id);
     if (!entry) return;
@@ -3349,17 +3475,19 @@ export class HostStore {
     version: number;
     pinned: boolean | null;
   }> {
-    const hash = createHash("sha256")
-      .update(
-        JSON.stringify([
-          id,
-          projectId,
-          desiredPinned,
-          expectedVersion,
-          authorityGeneration ?? null,
-        ]),
-      )
-      .digest("hex");
+    const signature = (project: string) =>
+      createHash("sha256")
+        .update(
+          JSON.stringify([
+            id,
+            project,
+            desiredPinned,
+            expectedVersion,
+            authorityGeneration ?? null,
+          ]),
+        )
+        .digest("hex");
+    const hash = signature(projectId);
     return this.transaction(
       () =>
         this.sessionWrite(id, authorityGeneration, async () => {
@@ -3367,7 +3495,12 @@ export class HostStore {
             .prepare("SELECT request_hash,result FROM session_pin_receipts WHERE operation_id=?")
             .get(operationId);
           if (prior) {
-            if (prior.request_hash !== hash)
+            if (
+              prior.request_hash !== hash &&
+              !this.mergedProjects(projectId).some(
+                (old) => signature(old.id) === prior.request_hash,
+              )
+            )
               throw new Error("Pin operation ID reused with different request");
             return JSON.parse(String(prior.result));
           }
@@ -3629,9 +3762,28 @@ export class HostStore {
       });
     });
   }
-  /** Admission lookup before a command runs: an expired id with no receipt is refused. */
-  async receipt(id: string, signature: string): Promise<CommandReceipt | undefined> {
-    return this.db.storeScope(() => readCommandReceipt(this.db, id, signature, { admit: true }));
+  /**
+   * Admission lookup before a command runs: an expired id with no receipt is refused. `request`
+   * is what was signed, so a command from before a project merge still finds its receipt.
+   */
+  async receipt(
+    id: string,
+    signature: string,
+    request?: unknown,
+  ): Promise<CommandReceipt | undefined> {
+    const read = (signed: string) => readCommandReceipt(this.db, id, signed, { admit: true });
+    return this.db.storeScope(async () => {
+      try {
+        return await read(signature);
+      } catch (error) {
+        for (const former of this.formerRequests(request)) {
+          const signed = createHash("sha256").update(JSON.stringify(former)).digest("hex");
+          const receipt = await read(signed).catch(() => undefined);
+          if (receipt) return receipt;
+        }
+        throw error;
+      }
+    });
   }
   async receiptStatus(
     id: string,

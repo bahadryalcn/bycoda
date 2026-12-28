@@ -44,6 +44,50 @@ it("revalidates the Native account before redisclosing cached Inbox data", async
   ).rejects.toThrow("source identity changed");
 });
 
+it("answers a finished request again after its project was merged", async () => {
+  const rows = new Map<string, any>();
+  const execute = vi.fn(async (input: Record<string, unknown>) =>
+    (input.operation as { action: string }).action === "source-check"
+      ? { current: true }
+      : { accepted: true },
+  );
+  const inbox = new AssistantRoomInbox({
+    read: async (key) => rows.get(key),
+    write: async (key, value) => {
+      rows.set(key, value);
+    },
+    mergedProjects: (id) =>
+      id === "survivor" ? [{ id: source.projectId, cwd: source.projectCwd }] : [],
+    execute,
+  });
+  const item = { provider: "github", kind: "issue", number: 1, repo: "owner/repo" };
+  const comment = (from: typeof source, body = "Reviewed body") =>
+    inbox.call(
+      "inbox.comment",
+      {
+        requestId: "comment",
+        accountProof: "native-proof",
+        item: { ...item, projectPath: from.projectCwd },
+        body,
+      },
+      from,
+      "comment",
+      async () => true,
+    );
+  const comments = () =>
+    execute.mock.calls.filter(
+      ([input]) => (input.operation as { action: string }).action === "comment",
+    );
+  expect(await comment(source)).toMatchObject({ state: "completed" });
+  const survivor = { ...source, projectId: "survivor", projectCwd: "/actual/project/" };
+  expect(await comment(survivor)).toMatchObject({ state: "completed" });
+  expect(
+    await inbox.call("inbox.result", { requestId: "comment" }, survivor, "read", async () => true),
+  ).toMatchObject({ state: "completed" });
+  await expect(comment(survivor, "Changed")).rejects.toThrow("changed input");
+  expect(comments()).toHaveLength(1);
+});
+
 it("retains uncertain Native writes without replay and rejects changed original input", async () => {
   const rows = new Map<string, any>();
   const execute = vi.fn(async () => {

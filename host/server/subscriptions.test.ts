@@ -1,5 +1,7 @@
 import { expect, it, vi } from "vitest";
 import type { StoreMutationTopic } from "../store-db";
+import { HostStore } from "../store";
+import { commitLayout } from "../session-folders/storage";
 import { branchCache } from "../git/git-actions";
 import type { HostStreamTarget } from "../transport/ws/subscriptions";
 import { PullRequestRefreshRings } from "../pull-requests/refresh-ring";
@@ -119,7 +121,7 @@ it("prunes stream version entries of retired targets on the aging timer, not onl
 });
 
 type DirectoryProject = { id: string; cwd: string; name: string; registered: boolean };
-function environmentRuntime() {
+function environmentRuntime(layoutStore?: HostStore) {
   const state = {
     projects: [{ id: "a", cwd: "/a", name: "A", registered: true }] as DirectoryProject[],
     privacyReady: true,
@@ -159,6 +161,8 @@ function environmentRuntime() {
           const projectId = state.sessionProjects.get(id);
           return projectId === undefined ? undefined : { project_id: projectId };
         },
+        // The directory overlay finds no session layout stored on this Host.
+        all: async () => [],
       }),
     },
     directoryProjects: async () =>
@@ -185,7 +189,7 @@ function environmentRuntime() {
   const noop = { onDelete: undefined, onChange: undefined };
   const runtime = createSubscriptionsRuntime({
     conversationDelegation,
-    engine: { store },
+    engine: { store: layoutStore ?? store },
     pullRequestWatches: {},
     pullRequests,
     tasks: noop,
@@ -268,6 +272,46 @@ it("publishes the whole project directory on the environment stream and keeps th
     runtime.unsubscribeChanges();
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it("pushes a committed layout to an open environment stream without a desktop heartbeat", async () => {
+  const store = new HostStore(":memory:");
+  const project = await store.addProject(process.cwd(), "A");
+  const { runtime, state, events, open } = environmentRuntime(store);
+  try {
+    state.projects = [{ id: project.id, name: "A", cwd: project.cwd, registered: true }];
+    open();
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+    const invalidate = vi.spyOn(runtime.subscriptionHub, "invalidate");
+    const folder = { id: "f", name: "Folder", sessionIds: [] };
+    const create = () =>
+      commitLayout(
+        store,
+        project.id,
+        "create",
+        {
+          kind: "edit",
+          edits: [{ kind: "create", folder }],
+        },
+        true,
+        async () => {},
+      );
+    await store.transaction(async () => {
+      await create();
+      expect(invalidate).not.toHaveBeenCalled();
+    });
+    await vi.waitFor(() =>
+      expect(events.at(-1)?.data.directory.projects[0].sessionLayout).toMatchObject({
+        folders: [folder],
+      }),
+    );
+    await create();
+    expect(invalidate.mock.calls).toEqual([[{ kind: "environment" }]]);
+  } finally {
+    runtime.subscriptionHub.close();
+    runtime.unsubscribeChanges();
+    await store.close();
   }
 });
 

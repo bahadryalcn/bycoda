@@ -73,7 +73,10 @@ export class GithubAutomationEvents {
     private readonly store: HostStore,
     /** Carries the external-command deadline. */
     private readonly gh: (cwd: string, args: string[]) => Promise<string>,
-    private readonly record: (event: AutomationTransitionEvent) => Promise<void>,
+    private readonly record: (
+      event: AutomationTransitionEvent,
+      formerIds: readonly string[],
+    ) => Promise<void>,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -186,13 +189,18 @@ export class GithubAutomationEvents {
             : item.draft
               ? "github.draft_opened"
               : "github.pull_request_opened";
-        await this.record({
-          id: `${kind}:${createHash("sha256").update(`${projectId}\0${item.url}`).digest("hex")}`,
-          kind,
-          projectId,
-          at: item.createdAt,
-          data: { number: item.number, title: item.title, url: item.url },
-        });
+        const id = (project: string) =>
+          `${kind}:${createHash("sha256").update(`${project}\0${item.url}`).digest("hex")}`;
+        await this.record(
+          {
+            id: id(projectId),
+            kind,
+            projectId,
+            at: item.createdAt,
+            data: { number: item.number, title: item.title, url: item.url },
+          },
+          this.store.mergedProjects(projectId).map((project) => id(project.id)),
+        );
       }
     }
     await this.store.db

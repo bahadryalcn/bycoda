@@ -251,10 +251,7 @@ async function readInboxSources(
 ): Promise<InboxRead> {
   const projects = projectId
     ? [await resolveCanonicalProject(dependencies.engine.store, projectId)]
-    : deduplicateProjects(
-        await dependencies.engine.store.projects(),
-        dependencies.engine.store.preferredProjectCwd,
-      );
+    : deduplicateProjects(await dependencies.engine.store.projects());
   // The other sources do not depend on the project lists; read them alongside.
   const others = Promise.all([
     dependencies.tasks.list(),

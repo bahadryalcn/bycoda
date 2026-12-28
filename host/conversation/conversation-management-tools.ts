@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { SESSION_CONTROL_TOOLS, describeSessionControlTool } from "./conversation-session-control";
 import { CommandDispatchParamsSchema } from "../../src/shared/model/host-contracts/session-commands";
 import type { RuntimeLogSubjectPrincipal } from "../execution/runtime-log-tools";
+import type { HostStore } from "../store";
 import {
   SESSION_MANAGEMENT_TOOLS,
   SESSION_MANAGEMENT_READS,
@@ -436,6 +437,8 @@ export type ManagementPorts<
   ): Promise<{ approved?: boolean; operationHash?: string; approvedBy?: string }>;
   receipt(key: string): Promise<ManagementReceipt | undefined>;
   saveReceipt(key: string, receipt: ManagementReceipt): Promise<void>;
+  /** Finds receipts filed before projects were merged into one. */
+  projects?: Pick<HostStore, "mergedProjects" | "formerRequests">;
 };
 
 /** Receipts persist before approval/effect. Restart never replays an unknown mutation. */
@@ -479,10 +482,13 @@ export class ConversationManagementTools<
     if (typeof input.requestId !== "string" || !input.requestId)
       throw new Error("Management requestId required.");
     if (action === "commands.dispatch") managementCommand(input.command, input.requestId);
-    const key = managementReceiptKey(principal, input.requestId);
-    const signature = createHash("sha256")
-      .update(JSON.stringify([action, input]))
-      .digest("hex");
+    const { requestId } = input;
+    let key = managementReceiptKey(principal, requestId);
+    const signatureOf = (request: Record<string, unknown>) =>
+      createHash("sha256")
+        .update(JSON.stringify([action, request]))
+        .digest("hex");
+    let signature = signatureOf(input);
     const targetDigest = options?.targetDigest;
     const acknowledgeAfterMs = options?.acknowledgeAfterMs;
     const receiptIdentity = { signature, ...(targetDigest ? { targetDigest } : {}) };
@@ -510,7 +516,24 @@ export class ConversationManagementTools<
               : receipt.state,
         };
       });
-    const previous = await this.ports.receipt(key);
+    let previous = await this.ports.receipt(key);
+    const { projects } = this.ports;
+    if (projects && principal.projectId !== undefined) {
+      for (const { id: projectId } of projects.mergedProjects(principal.projectId)) {
+        if (previous) break;
+        const former = managementReceiptKey({ ...principal, projectId }, requestId);
+        previous = await this.ports.receipt(former);
+        if (previous) key = former;
+      }
+      // What an agent sends again can name the project by the id it has today.
+      const signed = previous?.signature;
+      if (signed && signed !== signature)
+        signature =
+          projects
+            .formerRequests(input)
+            .map(signatureOf)
+            .find((entry) => entry === signed) ?? signature;
+    }
     await check();
     if (previous) {
       if (previous.signature !== signature)

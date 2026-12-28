@@ -47,6 +47,8 @@ function fixture() {
     engine: {
       store: {
         environmentId: "host",
+        acceptedProjectId: async (id: string) => id,
+        mergedFolderProtected: () => false,
         db: { withAuthorization: (_authorization: unknown, run: () => Promise<void>) => run() },
         project: async (id: string) => {
           const row = projects.find((entry) => entry.id === id);

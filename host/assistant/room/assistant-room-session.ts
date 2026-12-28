@@ -124,6 +124,10 @@ export async function executeRoomSessionAction(
     if (!(await authorized())) throw new Error("Room session authority revoked.");
   };
   await check();
+  const filedUnder = (requestId: string, by?: RoomSessionAction) =>
+    store.acceptedProjectId(source.projectId, (projectId) =>
+      roomSessionCommandId({ ...source, projectId }, requestId, by),
+    );
   const target = async (sessionId: string): Promise<HostSession> => {
     const session = await store.session(sessionId);
     if (session.projectId !== source.projectId || session.session.id !== sessionId)
@@ -133,7 +137,10 @@ export async function executeRoomSessionAction(
   if (action === "sessions.submit.status") {
     const value = schemas["sessions.submit.status"].parse(raw);
     await target(value.sessionId);
-    const commandId = roomSessionCommandId(source, value.submissionId);
+    const commandId = roomSessionCommandId(
+      { ...source, projectId: await filedUnder(value.submissionId) },
+      value.submissionId,
+    );
     const receipt = await store.receiptStatus(commandId);
     await check();
     if (receipt && receipt.sessionId !== value.sessionId)
@@ -143,7 +150,13 @@ export async function executeRoomSessionAction(
       : { state: "unknown", submissionId: value.submissionId, sessionId: value.sessionId };
   }
   if (!("requestId" in input)) throw new Error("Room session requestId required.");
-  const commandId = roomSessionCommandId(source, input.requestId, action);
+  const { requestId } = input;
+  const filedProjectId = await filedUnder(requestId, action);
+  const commandId = roomSessionCommandId(
+    { ...source, projectId: filedProjectId },
+    requestId,
+    action,
+  );
   let accepted: CommandReceipt | undefined;
   const admit = async (stage: {
     phase: "command" | "provider";
@@ -191,7 +204,8 @@ export async function executeRoomSessionAction(
       return engine.command({
         type: "create",
         commandId,
-        projectId: source.projectId,
+        // Part of what the receipt is signed over.
+        projectId: filedProjectId,
         harness: value.harness,
         model: value.model,
         modelSettings: value.modelSettings,

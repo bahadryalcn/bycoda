@@ -25,12 +25,9 @@ describe("privacy-filtered project directory", () => {
       live.projectDirectory(rows, "host").projects.map((project) => project.id);
     const backslash = row("b-id", "G:\\Projects\\app");
     const slash = row("a-id", "G:/Projects/app");
-    expect(listed([backslash, slash])).toEqual(["a-id"]);
-    expect(listed([slash, backslash])).toEqual(["a-id"]);
-    // The row spelled like the desktop wins over a lower id.
-    expect(listed([row("a-id", "G:\\Projects\\app"), row("b-id", "G:/Projects/app")])).toEqual([
-      "b-id",
-    ]);
+    // The desktop writes the folder with slashes; the listed project does not follow it.
+    expect(listed([backslash, slash])).toEqual(["b-id"]);
+    expect(listed([slash, backslash])).toEqual(["b-id"]);
   });
   it("renews only an acknowledged client's exact privacy revision and requires content after reset", () => {
     let now = 0;

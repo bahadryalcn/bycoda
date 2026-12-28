@@ -1205,7 +1205,7 @@ const UNTRACKED_COUNT_BUDGET = 16 * MAX_FILE;
 
 async function countLines(path: string): Promise<number> {
   const bytes = await readFile(path);
-  if (!bytes.length) return 0;
+  if (!bytes.length || bytes.includes(0)) return 0;
   let lines = 0;
   for (let at = bytes.indexOf(10); at !== -1; at = bytes.indexOf(10, at + 1)) lines++;
   return lines + Number(bytes[bytes.length - 1] !== 10);

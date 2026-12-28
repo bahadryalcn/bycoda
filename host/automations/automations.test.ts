@@ -705,6 +705,9 @@ describe("host automations", () => {
     await expect(automations.recordEvent({ ...event, kind: "task.blocked" })).rejects.toThrow(
       "Automation event identity changed",
     );
+    // The same transition under the id it has since its project was merged.
+    await automations.recordEvent({ ...event, id: "task:one:merged" }, [event.id]);
+    expect(await automations.runs("nightly")).toHaveLength(1);
   });
   it("opens an event occurrence only for a task no automation or steward opened", async () => {
     const { automations, input, store, tasks } = await setup();

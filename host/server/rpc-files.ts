@@ -1,10 +1,13 @@
+import { workFolderKey } from "../domains/projects/work-visibility";
 import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
+import { loadWorkVisibility } from "./work-visibility";
 export async function handleFilesRpc(
   dependencies: Pick<
     ServerBindings,
     "fileService" | "nativeServicesService" | "workspace" | "transcriptImageGrants"
-  >,
+  > &
+    Partial<Pick<ServerBindings, "engine" | "desktop">>,
   request: OwnerRpcRequest,
 ): Promise<void> {
   switch (request.input.method) {
@@ -63,13 +66,30 @@ export async function handleFilesRpc(
         );
         break;
       }
+      const visibility =
+        request.params.command === "detect_project_logo" &&
+        dependencies.engine &&
+        dependencies.desktop
+          ? loadWorkVisibility({ engine: dependencies.engine, desktop: dependencies.desktop })
+          : undefined;
       request.result =
         (await dependencies.workspace.run(
           request.params.command,
           request.params.args,
           request.tokenHash,
           undefined,
-          { readAllFiles: request.readAllFiles === true, signal: request.domainContext.signal },
+          {
+            readAllFiles: request.readAllFiles === true,
+            signal: request.domainContext.signal,
+            ...(visibility
+              ? {
+                  canReadProject: async (cwd: string) => {
+                    const scope = await visibility(request.domainContext);
+                    return !scope || (!scope.unavailable && scope.folders.has(workFolderKey(cwd)));
+                  },
+                }
+              : {}),
+          },
         )) ?? null;
       break;
 

@@ -1,4 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const processApi = vi.hoisted(() => ({ exec: vi.fn() }));
 vi.mock("../../src/shared/lib/processExecution.node", () => ({ execFileAsync: processApi.exec }));
@@ -226,4 +229,33 @@ it.each([
     files: [],
   });
   expect(processApi.exec.mock.calls.some(([, args]) => args.includes("status"))).toBe(false);
+});
+
+it("skips untracked binary files containing NUL bytes when counting added lines", async () => {
+  const repo = await mkdtemp(join(tmpdir(), "bycoda-untracked-binary-"));
+  try {
+    await writeFile(join(repo, "notes.txt"), "one\ntwo\nthree\n");
+    await writeFile(
+      join(repo, "shot.png"),
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0x0a, 0x0a, 0x0a]),
+    );
+    const execute = processApi.exec.getMockImplementation()!;
+    processApi.exec.mockImplementation(async (command, args: string[]) => {
+      if (args.includes("status")) {
+        return { stdout: "## main\0?? notes.txt\0?? shot.png\0", stderr: "" };
+      }
+      if (args.includes("--numstat")) {
+        return { stdout: "", stderr: "" };
+      }
+      return execute(command, args);
+    });
+    const index = await hostGitIndex(repo, false, false);
+    expect(index.additions).toBe(3);
+    expect(index.files).toEqual([
+      expect.objectContaining({ relative: "notes.txt", additions: 3 }),
+      expect.objectContaining({ relative: "shot.png", additions: 0 }),
+    ]);
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+  }
 });

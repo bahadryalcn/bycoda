@@ -228,6 +228,84 @@ it("rejects a sync push over the op limit before opening a store transaction", a
   expect(transaction).toHaveBeenCalledTimes(1);
 });
 
+it("accepts a registered alias for an update but refuses a different project", async () => {
+  const updateSession = vi.fn(async () => ({}));
+  const store = {
+    assertAuthority: async () => {},
+    session: async () => ({ projectId: "current" }),
+    sameProject: async (a: string, b: string) => a === "current" && b === "alias",
+  };
+  const update = (projectId: string) =>
+    handleSessionsRpc(
+      { engine: { store, updateSession } } as never,
+      {
+        input: { method: "sessions.update" },
+        params: { sessionId: "s1", projectId, unread: false },
+      } as never,
+    );
+  await update("alias");
+  await expect(update("other")).rejects.toThrow("Session does not belong to this project");
+  expect(updateSession).toHaveBeenCalledExactlyOnceWith("s1", { unread: false }, undefined);
+});
+
+it("rechecks the registered folder through the last delete admission", async () => {
+  let projectId = "current";
+  const queueError = new Error("Queue cleanup failed");
+  const sessionDeleted = vi.fn(async () => {});
+  const store = {
+    db: {
+      prepare: () => ({ get: async () => undefined }),
+      outsideScope: (operation: () => Promise<void>) => operation(),
+    },
+    attachmentDir: "/attachments",
+    assertAuthority: async () => {},
+    sessionAuthority: async () => true,
+    currentAuthorityGeneration: async () => 1,
+    authenticated: async () => true,
+    session: async () => ({ projectId, session: { blocks: [] } }),
+    sameProject: async (a: string, b: string) => a === "current" && b === "alias",
+    deleteSession: vi.fn(async () => {}),
+  };
+  const remove = (afterAdmission: string) =>
+    handleSessionsRpc(
+      {
+        inHost: async () => true,
+        invalidateSessionCopies: vi.fn(),
+        sessionQueues: { delete: vi.fn().mockRejectedValue(queueError) },
+        pullRequests: { sessionDeleted },
+        handoffHistory: { retireSession: async () => {} },
+        engine: {
+          store,
+          checkpoints: { retireDeletedSessionHistory: async () => ({}) },
+          hasActiveRun: () => false,
+          async withRetiredProviderWriterForDeletion(
+            _id: string,
+            commit: () => Promise<unknown>,
+            admit: () => Promise<void>,
+          ) {
+            await admit();
+            projectId = afterAdmission;
+            return commit();
+          },
+        },
+      } as never,
+      {
+        input: { method: "sessions.delete" },
+        params: { sessionId: "s1", projectId: "alias" },
+      } as never,
+    );
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await expect(remove("current")).resolves.toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(expect.any(String), queueError);
+    expect(sessionDeleted).toHaveBeenCalledExactlyOnceWith("s1");
+  } finally {
+    warn.mockRestore();
+  }
+  await expect(remove("other")).rejects.toThrow("Session does not belong to this project");
+  expect(store.deleteSession).toHaveBeenCalledOnce();
+});
+
 it("records an owner-linked pull request as a user link of the pull request service", async () => {
   const add = vi.fn(async () => ({ link: {}, created: true }));
   const changed = vi.fn();

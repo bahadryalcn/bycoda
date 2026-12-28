@@ -488,6 +488,7 @@ export function createAssistantNativeRuntime(
     | undefined;
   const roomProjectNotes = new ConversationManagementTools<string>(
     {
+      projects: dependencies.engine.store,
       approve: dependencies.approveManagementOperation,
       receipt: async (key) => {
         const row = await dependencies.engine.store.db
@@ -597,6 +598,7 @@ export function createAssistantNativeRuntime(
   });
   const roomSessions = new ConversationManagementTools<string>(
     {
+      projects: dependencies.engine.store,
       approve: dependencies.approveManagementOperation,
       receipt: async (key) => {
         const row = await dependencies.engine.store.db
@@ -650,6 +652,7 @@ export function createAssistantNativeRuntime(
   }>();
   const roomWorkspace = new ConversationManagementTools<string>(
     {
+      projects: dependencies.engine.store,
       approve: dependencies.approveManagementOperation,
       receipt: async (key) => {
         const row = await dependencies.engine.store.db
@@ -778,7 +781,8 @@ export function createAssistantNativeRuntime(
         authorized,
       )) as { items?: Array<{ cwd?: string }>; nextOffset?: number | null };
       if (!Array.isArray(page.items)) return false;
-      if (organizationPageListsProject(page.items, project.cwd)) return true;
+      if (organizationPageListsProject(page.items, project.cwd))
+        return !dependencies.engine.store.mergedFolderProtected(project);
       if (page.nextOffset == null || page.nextOffset !== offset + 100) return false;
     }
     return false;

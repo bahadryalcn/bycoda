@@ -102,6 +102,15 @@ export async function handleSessionsRpc(
   >,
   request: OwnerRpcRequest,
 ): Promise<void> {
+  const assertSessionProject = async (projectId: string) => {
+    const requested = request.params.projectId;
+    if (requested === projectId) return;
+    if (
+      typeof requested !== "string" ||
+      !(await dependencies.engine.store.sameProject(projectId, requested))
+    )
+      throw new Error("Session does not belong to this project");
+  };
   switch (request.input.method) {
     case "sessions.sideThreads.read":
       request.result = await readSideThreads(
@@ -335,8 +344,7 @@ export async function handleSessionsRpc(
           : SafeCounterSchema.min(1).parse(request.params.authorityGeneration);
       await dependencies.engine.store.assertAuthority(sessionId, authorityGeneration);
       const current = await dependencies.engine.store.session(sessionId);
-      if (current.projectId !== request.params.projectId)
-        throw new Error("Session does not belong to this project");
+      await assertSessionProject(current.projectId);
       const patch: {
         title?: string;
         archived?: boolean;
@@ -464,8 +472,7 @@ export async function handleSessionsRpc(
         }
         await dependencies.engine.store.assertAuthority(sessionId, authorityGeneration);
         const current = await dependencies.engine.store.session(sessionId);
-        if (current.projectId !== request.params.projectId)
-          throw new Error("Session does not belong to this project");
+        await assertSessionProject(current.projectId);
         if (deletionIdentityCaptured && current.session.workspaceId !== admittedWorkspaceId)
           throw new Error("Session workspace changed; refresh before deleting");
         admittedWorkspaceId = current.session.workspaceId;
@@ -480,15 +487,17 @@ export async function handleSessionsRpc(
           sessionId,
           async () => {
             const current = await dependencies.engine.store.session(sessionId);
-            if (current.projectId !== request.params.projectId)
-              throw new Error("Session does not belong to this project");
+            await assertSessionProject(current.projectId);
             await admittedDelete();
             const deletedVisualIds = inlineVisualIds(current.session);
             await dependencies.engine.store.deleteSession(sessionId, authorityGeneration, {
               staleRunning: !dependencies.engine.hasActiveRun(sessionId),
             });
             dependencies.invalidateSessionCopies(sessionId, current.projectId);
-            await dependencies.sessionQueues.delete(sessionId);
+            // The session is gone. Queue cleanup must not prevent stopping its children.
+            await dependencies.sessionQueues
+              .delete(sessionId)
+              .catch((error) => console.warn("Deleted session queue retained:", error));
             // Its pull request links leave the poll and no watch tries to wake it.
             await dependencies.pullRequests
               .sessionDeleted(sessionId)

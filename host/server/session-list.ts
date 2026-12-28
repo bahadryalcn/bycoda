@@ -386,7 +386,8 @@ export async function createSessionListRuntime(
    * signal reports (an unwatched checkout switching branch). */
   const PROJECT_LIST_SAFETY_MS = 30_000;
   const taskChangeEtag = async () => await dependencies.tasks.changeEtag();
-  const allProjectSessions = async (projectId: string): Promise<ProjectListResult> => {
+  const allProjectSessions = async (id: string): Promise<ProjectListResult> => {
+    const projectId = dependencies.engine.store.currentProjectId(id);
     const now = Date.now();
     // The row comes from the registry rows loaded once per registry version, not a scope
     // per poll; an id missing there falls back to the store, which rejects it.

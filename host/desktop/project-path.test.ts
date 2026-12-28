@@ -84,11 +84,16 @@ describe("normalizeProjectPath", () => {
   });
 
   it("compares a missing folder as written", () => {
-    const missingPosix = "/bycoda-project-path-missing/Proj\\";
+    const missingPosix = "/bycoda-project-path-missing/Proj/";
     expect(normalizeProjectPath(missingPosix, "linux")).toBe("/bycoda-project-path-missing/Proj");
-    expect(normalizeProjectPath("\\\\?\\G:\\bycoda-project-path-missing\\Proj\\", "linux")).toBe(
-      "g:/bycoda-project-path-missing/proj",
+    // There a backslash is part of a name, not a separator.
+    expect(normalizeProjectPath("/bycoda-project-path-missing/a\\b", "linux")).toBe(
+      "/bycoda-project-path-missing/a\\b",
     );
+    for (const prefix of ["\\\\?\\", "//?/"])
+      expect(
+        normalizeProjectPath(`${prefix}G:\\bycoda-project-path-missing\\Proj\\`, "linux"),
+      ).toBe("g:/bycoda-project-path-missing/proj");
   });
 });
 

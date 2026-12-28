@@ -28,6 +28,8 @@ import {
   projectStreamProjectId,
 } from "../sync/project-delta";
 import { HostSubscriptionHub } from "../transport/ws/subscriptions";
+import { withSessionLayouts } from "../session-folders/directory";
+import { subscribeLayoutChanges } from "../session-folders/storage";
 import type { ServerBindings } from "./bindings";
 import { onProviderAccountStatusChange } from "./native";
 import { readProviderDefaultsVersion } from "../provider-defaults/storage";
@@ -215,10 +217,13 @@ export function createSubscriptionsRuntime(
             value = {
               projects: await dependencies.projectsService.list(),
               providerDefaultsVersion: await readProviderDefaultsVersion(dependencies.engine.store),
-              directory: dependencies.desktop.live.projectDirectory(
-                await dependencies.engine.store.directoryProjects(),
-                dependencies.engine.store.environmentId,
-                dependencies.desktop.live.groupLock.access(principalId),
+              directory: await withSessionLayouts(
+                dependencies.engine.store,
+                dependencies.desktop.live.projectDirectory(
+                  await dependencies.engine.store.directoryProjects(),
+                  dependencies.engine.store.environmentId,
+                  dependencies.desktop.live.groupLock.access(principalId),
+                ),
               ),
             };
             // Only a load that finished vouches for this age; a failed one keeps the timer retrying.
@@ -439,6 +444,10 @@ export function createSubscriptionsRuntime(
   // The desktop project directory lives outside the store: a rail change arrives in a
   // heartbeat and a stale heartbeat only ages out, so neither is a store commit.
   const refreshDirectoryStreams = () => subscriptionHub.invalidate({ kind: "environment" });
+  const unsubscribeLayouts = subscribeLayoutChanges(
+    dependencies.engine.store,
+    refreshDirectoryStreams,
+  );
   const previousDirectoryChange = dependencies.desktop.live.onDirectoryChange;
   dependencies.desktop.live.onDirectoryChange = () => {
     previousDirectoryChange?.();
@@ -488,6 +497,7 @@ export function createSubscriptionsRuntime(
   const unsubscribeBranchChanges = branchCache.subscribeInvalidation(refreshProjectStreams);
   const unsubscribeChanges = () => {
     unsubscribeStoreChanges();
+    unsubscribeLayouts();
     unsubscribeMutationTopics();
     unsubscribeLiveChanges();
     unsubscribeDelegationMessages();

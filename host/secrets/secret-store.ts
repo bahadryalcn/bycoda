@@ -366,19 +366,26 @@ export class SecretStore {
     );
   }
 
-  /** Matches the saved label or the credential name, scoped to one project. */
+  /**
+   * Matches the saved label or the credential name, scoped to one project. Two projects merged
+   * into one can each bring a secret of this name; choosing between them is not ours to do.
+   */
   async findByName(
     projectId: string,
     credentialName: string,
     qualifiedName = credentialName,
   ): Promise<(SecretView & { credentialName?: string }) | undefined> {
     return this.locked((state) => {
-      const record = state.secrets.find(
+      const [record, other] = state.secrets.filter(
         (entry) =>
           entry.projectId === projectId &&
           isLive(entry, this.now()) &&
           matchesName(entry, credentialName, qualifiedName),
       );
+      if (other)
+        throw new Error(
+          "This project has more than one secret with this name. Use the secretRef from secrets.list, or ask the owner to revoke one.",
+        );
       return record ? { ...view(record), credentialName: record.credentialName } : undefined;
     });
   }

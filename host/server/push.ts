@@ -42,10 +42,9 @@ export function createPushRuntime(
   const sessionInventory = createPushSessionInventory({
     projectIds: async () =>
       pushInventoryScopes(
-        deduplicateProjects(
-          await dependencies.engine.store.projects(),
-          dependencies.engine.store.preferredProjectCwd,
-        ).map((project) => project.id),
+        deduplicateProjects(await dependencies.engine.store.projects()).map(
+          (project) => project.id,
+        ),
       ),
     list: async (projectId) => {
       const { list } = await dependencies.projectSessionList(projectId);

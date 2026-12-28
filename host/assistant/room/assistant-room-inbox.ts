@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { parseRemoteInboxOperation } from "../../../src/features/inbox/model/remoteInbox";
+import { workFolderKey } from "../../domains/projects/work-visibility";
 import { roomOperationInput } from "./assistant-room-operation-input";
 import { scrubRuntimeLogText } from "../../execution/runtime-logs";
 
@@ -64,6 +65,8 @@ export class AssistantRoomInbox {
     private readonly ports: {
       read(key: string): Promise<Receipt | undefined>;
       write(key: string, receipt: Receipt): Promise<void>;
+      /** Projects merged into this one: their requests were filed under their own id and folder. */
+      mergedProjects?(projectId: string): readonly { id: string; cwd: string }[];
       execute(
         input: Record<string, unknown>,
         source: RoomInboxSource,
@@ -98,16 +101,30 @@ export class AssistantRoomInbox {
       (action !== "inbox.result" && originalId !== requestId)
     )
       throw new Error("Inbox original operation identity changed.");
-    const key = `room-inbox:${createHash("sha256")
-      .update(JSON.stringify([source.environmentId, source.threadId, source.projectId, originalId]))
-      .digest("hex")}`;
+    const merged = source.projectId ? (this.ports.mergedProjects?.(source.projectId) ?? []) : [];
+    // The source as it is today, then as it was before its project was merged.
+    const sources = [
+      source,
+      ...merged.map(({ id, cwd }) => ({ ...source, projectId: id, projectCwd: cwd })),
+    ];
+    const keyOf = (from: RoomInboxSource) =>
+      `room-inbox:${createHash("sha256")
+        .update(JSON.stringify([from.environmentId, from.threadId, from.projectId, originalId]))
+        .digest("hex")}`;
+    const key = keyOf(source);
+    const filed = async () => {
+      for (const from of sources) {
+        const receipt = await this.ports.read(keyOf(from));
+        if (receipt) return receipt;
+      }
+    };
     const currentResult = async (receipt: Receipt) => {
       if (!(await authorized())) throw new Error("Room Inbox authority changed.");
       if (
-        ["environmentId", "threadId", "projectId", "projectCwd", "deviceHash"].some(
-          (field) =>
-            receipt.source[field as keyof RoomInboxSource] !==
-            source[field as keyof RoomInboxSource],
+        !sources.some((from) =>
+          (["environmentId", "threadId", "projectId", "projectCwd", "deviceHash"] as const).every(
+            (field) => receipt.source[field] === from[field],
+          ),
         )
       )
         throw new Error("Original Inbox source identity changed.");
@@ -142,11 +159,18 @@ export class AssistantRoomInbox {
       return { requestId: originalId, state: "completed", result: receipt.result };
     };
     if (action === "inbox.result") {
-      const receipt = await this.ports.read(key);
+      const receipt = await filed();
       return receipt ? currentResult(receipt) : { requestId: originalId, state: "unknown" };
     }
     const item = input.item as { provider?: unknown; projectPath?: unknown } | undefined;
-    if (item?.projectPath !== undefined && item.projectPath !== source.projectCwd)
+    if (
+      item?.projectPath !== undefined &&
+      !sources.some(
+        ({ projectCwd }) =>
+          projectCwd !== undefined &&
+          workFolderKey(String(item.projectPath)) === workFolderKey(projectCwd),
+      )
+    )
       throw new Error("Inbox record belongs to another project.");
     const direct = DIRECT[action];
     const provider = direct
@@ -196,25 +220,28 @@ export class AssistantRoomInbox {
     const accountProof = typeof input.accountProof === "string" ? input.accountProof : undefined;
     if (!direct && action !== "inbox.providers.list" && !accountProof)
       throw new Error("Use the accountProof returned by the original provider list.");
-    const signature = createHash("sha256")
-      .update(
-        JSON.stringify([
-          action,
-          roomOperationInput(input, originalId),
-          [
-            source.environmentId,
-            source.threadId,
-            source.projectId,
-            source.projectCwd,
-            source.deviceHash,
-          ],
-        ]),
-      )
-      .digest("hex");
-    const previous = await this.ports.read(key);
+    const signatureOf = (request: Record<string, unknown>, from: RoomInboxSource) =>
+      createHash("sha256")
+        .update(
+          JSON.stringify([
+            action,
+            roomOperationInput(request, originalId),
+            [from.environmentId, from.threadId, from.projectId, from.projectCwd, from.deviceHash],
+          ]),
+        )
+        .digest("hex");
+    const signature = signatureOf(input, source);
+    const previous = await filed();
     if (previous) {
-      if (previous.signature !== signature)
-        throw new Error("Inbox request identity was reused with changed input.");
+      const known = sources.some((from) =>
+        [
+          input,
+          ...(merged.length && item?.projectPath !== undefined
+            ? [{ ...input, item: { ...item, projectPath: from.projectCwd } }]
+            : []),
+        ].some((request) => signatureOf(request, from) === previous.signature),
+      );
+      if (!known) throw new Error("Inbox request identity was reused with changed input.");
       return currentResult(previous);
     }
     const active = this.active.get(key);

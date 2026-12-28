@@ -24,13 +24,15 @@ async function fixture() {
   const project = await store.addProject(directory, "shop");
   const clock = { now: START };
   const events: AutomationTransitionEvent[] = [];
+  const formerIds: (readonly string[])[] = [];
   const gh = vi.fn(async (_cwd: string, _args: string[]) => "[]");
   const create = () =>
     new GithubAutomationEvents(
       store,
       gh,
-      async (event) => {
+      async (event, former) => {
         events.push(event);
+        formerIds.push(former);
       },
       () => clock.now,
     );
@@ -48,8 +50,34 @@ async function fixture() {
     createdAt: new Date(START + minutes * MINUTE).toISOString(),
     ...(isDraft === undefined ? {} : { isDraft }),
   });
-  return { store, project, clock, events, gh, create, automation, item };
+  return { store, project, clock, events, formerIds, gh, create, automation, item };
 }
+
+it("names the ids an event had under a project that was merged since", async () => {
+  const f = await fixture();
+  await f.store.db
+    .prepare("INSERT INTO projects VALUES (?, ?, ?)")
+    .run("duplicate", `${f.project.cwd}/`, "shop");
+  const watched = (projectId: string) => [{ ...f.automation("github.issue_opened"), projectId }];
+  const both = [...watched(f.project.id), ...watched("duplicate")];
+  await f.create().poll(both);
+  f.gh.mockResolvedValue(JSON.stringify([f.item(7, 1)]));
+  f.clock.now += 2 * MINUTE;
+  await f.create().poll(both);
+  const before = new Map(f.events.map((event) => [event.projectId, event.id]));
+  expect(before.size).toBe(2);
+
+  await f.store.startupStates();
+  const survivor = f.store.currentProjectId("duplicate");
+  expect(f.store.currentProjectId(f.project.id)).toBe(survivor);
+  before.delete(survivor);
+  f.events.length = f.formerIds.length = 0;
+  // Inside the overlap the same issue is read once more.
+  f.clock.now += 2 * MINUTE;
+  await f.create().poll(watched(survivor));
+  expect(f.events).toHaveLength(1);
+  expect(f.formerIds).toEqual([[...before.values()]]);
+});
 
 it("reports only pull requests opened after it started watching, also after a restart", async () => {
   const f = await fixture();

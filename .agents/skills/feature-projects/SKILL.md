@@ -27,9 +27,10 @@ Use for project rail/pickers, groups, add/rename/remove/archive, remote project 
 - Remove/archive/delete/open are distinct operations with their own dirty/busy/count/confirmation/lock gates. UI filtering grants no new operation scope.
 - Compact flyout search filters that list without a second competing picker; keep per-project actions reachable.
 - A working project row (`data-project-working`) shows a translucent active tint with a light sweep (`projectRailRow.css`, `--ui-working-row-*` in `src/styles/index.css`) above custom grounds and state fills, below content. Reduced motion and `data-performance-no-shimmer` keep the static tint; the spinner, tooltip and accessible name still say "Working".
-- Project identity icon precedence: chosen logo, then the logo the local project ships (detected natively and copied into the app logo directory), then the unique automatic WCAG-readable monogram derived from the project or group name (`projectMonogram.ts`). Legacy code-art sigils remain only for Crews and session folders; the project and group menus edit only the chosen logo and color.
+- Project identity icon precedence: chosen logo, then the logo the project ships (detected natively and copied into the app logo directory; for a project on another computer its Host answers `detect_project_logo` and a small copy is kept here), then the unique automatic WCAG-readable monogram derived from the project or group name (`projectMonogram.ts`). Legacy code-art sigils remain only for Crews and session folders; the project and group menus edit only the chosen logo and color.
 - Project background overrides, global fallback and separate removal/cancellation/native asset validation retain their owners. A preview is not saved-state proof.
 - Project clones run as Host background jobs (`projects.clone.jobs.v1`) that outlive the request and connection; cancelling stops the job, cleans up only the claimed folder and releases any held draft.
+- One folder is one Host project (`host/projects/`); see the owner decisions.
 
 ## Workflow
 

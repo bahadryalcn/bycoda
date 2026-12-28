@@ -395,13 +395,26 @@ export class ConversationThreadWorkTools {
       : creating
         ? await this.resolveExecution(input.execution)
         : undefined;
-    const fingerprint = hash([principal.threadId, principal.projectId, action, input]);
-    const key = `voice-work:${hash([principal.threadId, principal.projectId, requestId])}`;
-    const receipt = await this.store.db.prepare("SELECT value FROM metadata WHERE key=?").get(key);
+    const fingerprintOf = (projectId: string) =>
+      hash([principal.threadId, projectId, action, input]);
+    const keyOf = (projectId: string) =>
+      `voice-work:${hash([principal.threadId, projectId, requestId])}`;
+    const filed = (key: string) =>
+      this.store.db.prepare("SELECT value FROM metadata WHERE key=?").get(key);
+    const fingerprint = fingerprintOf(principal.projectId);
+    const key = keyOf(principal.projectId);
+    // Work accepted before a project merge is filed under the id its project had then.
+    const merged = this.store.mergedProjects(principal.projectId);
+    const receipt = await filed(
+      keyOf(await this.store.acceptedProjectId(principal.projectId, keyOf, filed)),
+    );
     await check();
     if (receipt) {
       const saved = JSON.parse(String(receipt.value));
-      if (saved.fingerprint !== fingerprint)
+      if (
+        saved.fingerprint !== fingerprint &&
+        !merged.some(({ id }) => fingerprintOf(id) === saved.fingerprint)
+      )
         throw new Error("Work requestId was reused with changed input.");
       return saved.status === "completed"
         ? saved.result

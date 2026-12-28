@@ -570,6 +570,8 @@ const RPC_METHOD_NAMES: readonly string[] = [
   "projects.createDirectory",
   "projects.directory",
   "projects.icons",
+  "projects.sessionLayout.apply",
+  "projects.sessionLayout.read",
   "projects.list",
   "projects.open",
   "resources.read",

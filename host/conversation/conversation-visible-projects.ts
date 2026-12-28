@@ -1,6 +1,6 @@
 import { posix, win32 } from "node:path";
 import { z } from "zod";
-import { canonicalHostPath } from "../../src/features/sync/model/syncProjectId";
+import { workFolderKey } from "../domains/projects/work-visibility";
 import type { RuntimeLogPrincipal } from "../execution/runtime-log-tools";
 import type { HostStore } from "../store";
 import type { ConversationDesktopRelay } from "./conversation-desktop-relay";
@@ -27,7 +27,7 @@ const unreachable = () =>
   );
 
 export function conversationVisibleProjects(
-  store: Pick<HostStore, "environmentId" | "project" | "projects">,
+  store: Pick<HostStore, "environmentId" | "project" | "projects" | "mergedFolderProtected">,
   desktop: Pick<ConversationDesktopRelay, "call">,
   principal: RuntimeLogPrincipal,
   sourceCwd: string,
@@ -86,11 +86,13 @@ export function conversationVisibleProjects(
       const registered = await store.projects();
       const visible = new Map<string, string>();
       for await (const page of visiblePages()) {
-        for (const { cwd, name } of page) visible.set(canonicalHostPath(cwd), name);
+        for (const { cwd, name } of page) visible.set(workFolderKey(cwd), name);
       }
       const projects = registered.flatMap(({ id, cwd }) => {
-        const name = localFolder(cwd) ? visible.get(canonicalHostPath(cwd)) : undefined;
-        return name === undefined ? [] : [{ projectId: id, name, cwd }];
+        const name = localFolder(cwd) ? visible.get(workFolderKey(cwd)) : undefined;
+        return name === undefined || store.mergedFolderProtected({ id, cwd })
+          ? []
+          : [{ projectId: id, name, cwd }];
       });
       return {
         items: projects.slice(offset, offset + limit),
@@ -102,11 +104,12 @@ export function conversationVisibleProjects(
       if (projectId === principal.projectId) return;
       const project = await store.project(projectId).catch(() => undefined);
       if (!project || !localFolder(project.cwd)) throw unreachable();
-      const key = canonicalHostPath(project.cwd);
+      const key = workFolderKey(project.cwd);
       for await (const page of visiblePages()) {
-        if (!page.some(({ cwd }) => canonicalHostPath(cwd) === key)) continue;
+        if (!page.some(({ cwd }) => workFolderKey(cwd) === key)) continue;
         const current = await store.project(projectId).catch(() => undefined);
-        if (!current || canonicalHostPath(current.cwd) !== key) throw unreachable();
+        if (!current || workFolderKey(current.cwd) !== key || store.mergedFolderProtected(current))
+          throw unreachable();
         return current;
       }
       throw unreachable();

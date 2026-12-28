@@ -172,7 +172,7 @@ export class HostAutomations {
     this.github = new GithubAutomationEvents(
       this.store,
       gh,
-      (event) => this.recordEvent(event),
+      (event, formerIds) => this.recordEvent(event, formerIds),
       this.now,
     );
   }
@@ -930,8 +930,14 @@ export class HostAutomations {
       clearTimeout(timer);
     }
   }
-  /** Producers supply an immutable transition identity; retries never create another run. */
-  async recordEvent(event: AutomationTransitionEvent): Promise<void> {
+  /**
+   * Producers supply an immutable transition identity; retries never create another run.
+   * `formerIds` are the identities the same transition had before its project was merged.
+   */
+  async recordEvent(
+    event: AutomationTransitionEvent,
+    formerIds: readonly string[] = [],
+  ): Promise<void> {
     await this.ready;
     if (!event.id || event.id.length > 300 || !AUTOMATION_EVENTS.includes(event.kind))
       throw new Error("Invalid automation event.");
@@ -940,8 +946,10 @@ export class HostAutomations {
       const recorded = new Map(
         (
           await this.store.db
-            .prepare("SELECT automation_id,kind,project_id FROM automation_events WHERE event_id=?")
-            .all(event.id)
+            .prepare(
+              "SELECT automation_id,kind,project_id FROM automation_events WHERE event_id IN (SELECT value FROM json_each(?))",
+            )
+            .all(JSON.stringify([event.id, ...formerIds]))
         ).map((row) => [String(row.automation_id), row]),
       );
       let own: boolean | undefined;

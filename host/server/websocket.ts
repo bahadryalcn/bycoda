@@ -4,6 +4,7 @@ import { HOST_MODEL_ROUTING } from "../../src/shared/model/host-contracts/model-
 import { HOST_PROVIDER_DEFAULTS } from "../../src/shared/model/host-contracts/provider-defaults";
 import { PROJECTLESS_SESSIONS_CAPABILITY } from "../../src/shared/model/host-contracts/projectless-sessions";
 import { SIDE_THREADS_CAPABILITY } from "../../src/shared/model/host-contracts/side-threads";
+import { SESSION_LAYOUT_CAPABILITY } from "../../src/shared/model/host-contracts/session-layout";
 import { SUBAGENT_MESSAGE_CAPABILITY } from "../../src/shared/model/host-contracts/subagent-message";
 import {
   SESSION_WORK_CAPABILITY,
@@ -110,6 +111,7 @@ export function createWebsocketRuntime(
       PROJECTS_ICONS_CAPABILITY,
       PROJECTS_CLONE_JOBS_CAPABILITY,
       WORK_ATTACHMENTS_CAPABILITY,
+      SESSION_LAYOUT_CAPABILITY,
       WORK_COMPOSE_CAPABILITY,
       SESSION_WORK_CAPABILITY,
       "transport.ws.stewards.v2",
@@ -125,6 +127,9 @@ export function createWebsocketRuntime(
     proof: (request, token) => dependencies.deviceProofGate(request, token),
     subscriptions: dependencies.subscriptionHub,
     bulk: dependencies.bulkTransfers,
+    // A client may still hold the id of a project that was merged into another one, in links,
+    // drafts and caches.
+    resolveParams: (params) => dependencies.engine.store.currentProjectIds(params),
     bulkDependencies: async (method, params) => {
       const cwd =
         method === "notes.list" &&

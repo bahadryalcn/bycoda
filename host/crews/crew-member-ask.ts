@@ -147,7 +147,15 @@ export async function askCrewMember(
   const taskId = memberAskTaskId(input.projectId, input.requestId);
   await ports.store.db.checkAuthorization();
   await ports.store.project(input.projectId);
-  const existing = async () => (await ports.tasks.taskIndex([taskId])).get(taskId);
+  // An ask from before a project merge made its task under the id the project had then.
+  const taskIds = [
+    input.projectId,
+    ...ports.store.mergedProjects(input.projectId).map((p) => p.id),
+  ].map((projectId) => memberAskTaskId(projectId, input.requestId));
+  const existing = async () => {
+    const index = await ports.tasks.taskIndex(taskIds);
+    return taskIds.map((id) => index.get(id)).find((task) => task !== undefined);
+  };
   const replay = (task: HostTask) => {
     const stored = decodeCrewMemberChild(task.modelSettings[CREW_MEMBER_KEY]);
     if (!stored || task.projectId !== input.projectId || stored.request !== request)

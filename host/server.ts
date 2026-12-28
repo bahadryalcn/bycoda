@@ -5,7 +5,6 @@ import { type RemoteProvider } from "../src/features/connections/model/protocol"
 import { HostAutomations } from "./automations/automations";
 import { DesktopSessions } from "./desktop/desktopSessions";
 import { HostEngine } from "./engine";
-import { consolidateDuplicateProjects } from "./projects/consolidate-duplicate-projects";
 import { HostEpics } from "./epics/epics";
 import { createAssistantRuntime } from "./server/assistant";
 import { createAssistantDisclosureRuntime } from "./server/assistant-disclosure";
@@ -76,8 +75,8 @@ export async function createHostServer(
     typeof privateControl === "function" ? { lifecycle: privateControl } : privateControl;
   const lifecycle = controls?.lifecycle;
   await engine.ready;
-  engine.store.preferredProjectCwd = (folderKey) => desktop.live.projectedCwd(folderKey);
-  await consolidateDuplicateProjects(engine.store);
+  await engine.store.rehomeProjectFiles();
+  engine.store.foldersProtected = (folders) => desktop.live.protects(folders);
   bindSessionWork(engine.store, engine);
   const terminals = terminalsOverride ?? new HostTerminals();
   const mcpHub =

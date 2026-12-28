@@ -35,6 +35,7 @@ import { sessionApprovalGrantsRpc } from "../approvals/session-approval-grants-r
 import { endOperatorOnStop, sessionOperatorRpc } from "../operator/operator-control";
 import { hostMcpAppRequests } from "../mcp/hub/app-requests";
 import { pullRequestsSocketOperations } from "./rpc-pull-requests";
+import { sessionLayoutRpc } from "../session-folders/rpc";
 export function createRegistryRuntime(
   dependencies: Pick<
     ServerBindings,
@@ -328,6 +329,7 @@ export function createRegistryRuntime(
       "tasks.helpers": dependencies.tasksService.helpers,
       "tasks.evaluation.save": dependencies.tasksService.recordEvaluation,
       "projects.directory": dependencies.projectsService.directory,
+      ...sessionLayoutRpc(dependencies),
       "projects.icons": dependencies.projectsService.icons,
       "projects.browse": dependencies.projectsService.browse,
       "projects.createDirectory": dependencies.projectsService.createDirectory,

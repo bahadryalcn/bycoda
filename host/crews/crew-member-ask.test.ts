@@ -239,6 +239,18 @@ describe("askCrewMember", () => {
     await expect(ask(f, { parentSessionId: "parent-2" })).rejects.toThrow("different input");
   });
 
+  it("finds the task of an ask made before its project was merged", async () => {
+    const f = await setup([member("dev")]);
+    const first = await ask(f, { projectId: f.other.id });
+    // The merge moved the task to the surviving project; its id stays.
+    f.rows.get(first.taskId)!.projectId = f.project.id;
+    vi.spyOn(f.ports.store, "mergedProjects").mockImplementation((id) =>
+      id === f.project.id ? [{ id: f.other.id, cwd: f.other.cwd }] : [],
+    );
+    expect(await ask(f)).toMatchObject({ taskId: first.taskId, reused: true });
+    expect(f.saved).toHaveLength(1);
+  });
+
   it("returns the existing task when a concurrent identical request wins the race", async () => {
     const f = await setup([member("dev")]);
     const save = f.ports.tasks.save;

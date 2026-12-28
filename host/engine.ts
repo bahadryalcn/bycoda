@@ -1214,17 +1214,18 @@ export class HostEngine {
         async () => {
           const result = await remove();
           this.sessionApprovalGrants.end(id);
+          // Admission is checked twice and may still refuse. Only a deleted parent loses children.
+          this.store.db.outsideScope(() =>
+            this.onParentStopped?.(id).catch((error) =>
+              console.warn("Subagent stop failed:", error),
+            ),
+          );
           return result;
         },
         async () => {
           if (!held) {
             this.deletingSessions.add(id);
             held = true;
-            this.store.db.outsideScope(() =>
-              this.onParentStopped?.(id).catch((error) =>
-                console.warn("Subagent stop failed:", error),
-              ),
-            );
           }
           await admitted();
           const writer = this.retainedWriterTurns.get(id);
@@ -2233,7 +2234,7 @@ export class HostEngine {
       if (parsed.type !== "contextual") return undefined;
       command = parsed;
       const signature = createHash("sha256").update(JSON.stringify(parsed)).digest("hex");
-      if (this.closing || (await this.store.receipt(command.commandId, signature)))
+      if (this.closing || (await this.store.receipt(command.commandId, signature, parsed)))
         return undefined;
     } catch {
       return undefined;
@@ -2598,6 +2599,13 @@ export class HostEngine {
         await this.store.assertAuthority(id, authorityGeneration);
         if (this.rewinding.has(id)) throw new Error("A conversation change is in progress");
         if (validateWorkspace) await this.managedWorkspace(await this.store.session(id));
+        if (patch.archived === true && this.hasActiveRun(id))
+          throw new HostDomainRefusalError(
+            "COMMAND_BUSY",
+            "conflict",
+            false,
+            "Stop this session before archiving it",
+          );
         await this.flush(id);
         const updated = await this.store.updateSession(id, patch, authorityGeneration);
         const live = this.live.get(id);
@@ -3054,25 +3062,25 @@ export class HostEngine {
     if (!raw || typeof raw !== "object" || (raw as Record<string, unknown>).type !== "create")
       return undefined;
     let create: Extract<HostCommand, { type: "create" }>;
-    let signature: string;
     try {
       const input = raw as Record<string, unknown>;
+      let signed: unknown;
       if (input.firstTurn !== undefined) {
         const parsed = parseCommand({ ...input, firstTurn: undefined });
         const first = parseCommand({ ...(input.firstTurn as object), sessionId: "pending" });
         if (parsed.type !== "create" || (first.type !== "send" && first.type !== "draft"))
           return undefined;
         create = parsed;
-        signature = createHash("sha256")
-          .update(JSON.stringify({ create, first, start }))
-          .digest("hex");
+        signed = { create, first, start };
       } else {
         const parsed = parseCommand(raw);
         if (parsed.type !== "create") return undefined;
         create = parsed;
-        signature = createHash("sha256").update(JSON.stringify(parsed)).digest("hex");
+        signed = parsed;
       }
-      if (this.closing || (await this.store.receipt(create.commandId, signature))) return undefined;
+      const signature = createHash("sha256").update(JSON.stringify(signed)).digest("hex");
+      if (this.closing || (await this.store.receipt(create.commandId, signature, signed)))
+        return undefined;
     } catch {
       return undefined;
     }
@@ -3198,10 +3206,9 @@ export class HostEngine {
           const first = parseCommand({ ...(input.firstTurn as object), sessionId: "pending" });
           if (first.type !== "send" && first.type !== "draft")
             throw new Error("Invalid first turn");
-          const signature = createHash("sha256")
-            .update(JSON.stringify({ create, first, start: options.conversationStart }))
-            .digest("hex");
-          const previous = await this.store.receipt(create.commandId, signature);
+          const signed = { create, first, start: options.conversationStart };
+          const signature = createHash("sha256").update(JSON.stringify(signed)).digest("hex");
+          const previous = await this.store.receipt(create.commandId, signature, signed);
           if (previous) return previous;
           const prepared = await this.preparedCreation(early, create);
           const target = this.store.transactionActive
@@ -3268,7 +3275,7 @@ export class HostEngine {
         if (command.type === "rewind")
           throw new Error("Rewind commands must use the asynchronous rewind handler");
         const signature = createHash("sha256").update(JSON.stringify(command)).digest("hex");
-        const previous = await this.store.receipt(command.commandId, signature);
+        const previous = await this.store.receipt(command.commandId, signature, command);
         if (previous) return previous;
         if (command.type === "send" || command.type === "compact")
           await this.followCurrentTarget(command.sessionId, command.commandId);

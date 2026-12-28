@@ -2625,6 +2625,37 @@ describe("Host writer transfer after settled task review", () => {
     await expect(store.session(id)).rejects.toThrow();
   });
 
+  it("keeps a running parent, its children and its watches intact on refused removal", async () => {
+    const { engine, store, id, turns, waitForTurnStart } = await setup();
+    const receipt = await engine.command({
+      type: "send",
+      commandId: "protect-running-parent",
+      sessionId: id,
+      text: "Review",
+    });
+    await waitForTurnStart();
+    const stopChildren = vi.fn(async () => {});
+    const onArchived = vi.fn(async () => {});
+    engine.onParentStopped = stopChildren;
+    engine.onArchived = onArchived;
+    const remove = vi.fn(async () => store.deleteSession(id));
+    await expect(
+      engine.withRetiredProviderWriterForDeletion(id, remove, async () => {}),
+    ).rejects.toThrow();
+    expect(remove).not.toHaveBeenCalled();
+    expect(stopChildren).not.toHaveBeenCalled();
+    await expect(engine.updateSession(id, { archived: true })).rejects.toMatchObject({
+      code: "COMMAND_BUSY",
+    });
+    expect(onArchived).not.toHaveBeenCalled();
+    expect((await store.session(id)).archived).not.toBe(true);
+    expect(engine.hasActiveRun(id)).toBe(true);
+    turns[0].finish();
+    await engine.waitForRun(id, receipt.runId);
+    await engine.withRetiredProviderWriterForDeletion(id, remove, async () => {});
+    expect(stopChildren).toHaveBeenCalledExactlyOnceWith(id);
+  });
+
   it("holds deletion until the exact writer retires and never rebinds it", async () => {
     const { engine, store, id, provider, turns, waitForTurnStart } = await setup();
     const receipt = await engine.command({
@@ -2662,6 +2693,7 @@ describe("Host writer transfer after settled task review", () => {
 
   it("blocks auxiliary provider admission throughout deletion and reopens it after failure", async () => {
     const { engine, id, provider } = await setup();
+    engine.onParentStopped = vi.fn(async () => {});
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     const internals = engine as unknown as {
@@ -2682,6 +2714,7 @@ describe("Host writer transfer after settled task review", () => {
     );
     release.resolve();
     await expect(pending).rejects.toThrow("fixture deletion failed");
+    expect(engine.onParentStopped).not.toHaveBeenCalled();
     const activity = internals.reserveProviderActivity(id, provider) as {
       start(acquire: () => Promise<undefined>): Promise<void>;
       bookkeepingFinished(): void;

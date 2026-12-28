@@ -40,6 +40,27 @@ function fixture() {
   return { receipts, execute, approve, ports, tools: new ConversationManagementTools(ports) };
 }
 describe("management authority and uncertain delivery", () => {
+  it("finds the receipt of a request made before its project was merged", async () => {
+    const f = fixture();
+    const input = { requestId: "one", expectedRevision: "rev", change: {}, projectId: "old" };
+    const call = (projectId: string, request: Record<string, unknown>, tools = f.tools) =>
+      tools.call("preferences.patch", request, { ...principal, projectId }, async () => true);
+    await call("old", input);
+    const merged = new ConversationManagementTools({
+      ...f.ports,
+      projects: {
+        mergedProjects: (id) => (id === "project" ? [{ id: "old", cwd: "/old" }] : []),
+        formerRequests: <T>(request: T) => [{ ...request, projectId: "old" }],
+      },
+    });
+    const current = { ...input, projectId: "project" };
+    // Named by either id, it is the same request.
+    for (const request of [input, current])
+      expect(await call("project", request, merged)).toMatchObject({ state: "completed" });
+    expect(f.execute).toHaveBeenCalledOnce();
+    await expect(call("project", { ...current, change: { a: 1 } }, merged)).rejects.toThrow();
+    expect(f.execute).toHaveBeenCalledOnce();
+  });
   it("allows global registration only as a reviewed write with a stable operation ID", async () => {
     const f = fixture();
     const action = "projects.organization.register";

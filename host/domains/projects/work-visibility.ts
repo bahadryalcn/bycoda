@@ -11,29 +11,35 @@ export type WorkVisibilityLoader = (
   context: HostDomainContext,
 ) => Promise<WorkVisibility | undefined>;
 
+/** A drive letter or UNC path. Anywhere else a backslash is an ordinary character of a name. */
+const WINDOWS_PATH = /^(?:[A-Za-z]:(?:[\\/]|$)|\\\\|\/\/)/;
+
+/** The extended-length prefix of a drive path, as written (`\\?\`) or as a desktop key (`//?/`). */
+export const EXTENDED_DRIVE_PREFIX = /^(?:\\\\\?\\|\/\/\?\/)(?=[A-Za-z]:(?:[\\/]|$))/;
+
+/** One way to write a folder: separators, `\\?\`, a trailing slash and the drive letter's case never
+ * tell two folders apart. Upper and lower case in names can, so it stays. */
+export function folderSpelling(cwd: string): string {
+  const path = cwd.replace(EXTENDED_DRIVE_PREFIX, "");
+  const slashed = WINDOWS_PATH.test(path) ? path.replace(/\\/g, "/") : path;
+  return (slashed.replace(/\/+$/, "") || "/").replace(/^[A-Za-z]:/, (drive) => drive.toLowerCase());
+}
+
+/** The folder as the desktop tells folders apart: a Windows path without regard to case. */
 export function workFolderKey(cwd: string): string {
-  const stripped = cwd.replace(/^\\\\\?\\(?=[A-Za-z]:[\\/])/, "");
-  const key = stripped.replace(/\\/g, "/").replace(/\/+$/, "") || "/";
-  return /^[A-Za-z]:(?:\/|$)/.test(key) || key.startsWith("//") ? key.toLowerCase() : key;
+  const spelling = folderSpelling(cwd);
+  return WINDOWS_PATH.test(spelling) ? spelling.toLowerCase() : spelling;
 }
 
 /**
  * Chooses one canonical project row when a folder has legacy duplicate spellings.
- * When the desktop reports its current spelling, that spelling wins (then lowest id),
- * matching `projects.directory`. Without a desktop spelling, prefer clean native spellings
- * (no trailing slash, Windows backslash separator) and keep registration order on ties.
+ * It prefers clean native spellings (no trailing slash, Windows backslash separator) and keeps
+ * registration order on ties, so the choice never depends on a connected desktop.
  */
 export function selectCanonicalProject<T extends { id: string; cwd: string }>(
   matches: readonly T[],
-  preferredCwd?: string,
 ): T {
   if (matches.length <= 1) return matches[0]!;
-  if (preferredCwd !== undefined) {
-    return [...matches].sort(
-      (a, b) =>
-        Number(b.cwd === preferredCwd) - Number(a.cwd === preferredCwd) || a.id.localeCompare(b.id),
-    )[0]!;
-  }
   const score = (cwd: string) => {
     const noTrailingSlash = cwd.length > 3 && /[\\/]+$/.test(cwd) ? 0 : 1;
     const windowsDrive = /^[A-Za-z]:[\\/]/.test(cwd);
@@ -56,7 +62,6 @@ export function selectCanonicalProject<T extends { id: string; cwd: string }>(
 /** Keeps one canonical row per folder key from an already-loaded project list, synchronously. */
 export function deduplicateProjects<T extends { id: string; cwd: string }>(
   projects: readonly T[],
-  preferredProjectCwd?: (folderKey: string) => string | undefined,
 ): T[] {
   if (projects.length < 2) return [...projects];
   const byKey = new Map<string, T[]>();
@@ -67,9 +72,7 @@ export function deduplicateProjects<T extends { id: string; cwd: string }>(
     else byKey.set(key, [project]);
   }
   if (byKey.size === projects.length) return [...projects];
-  return [...byKey.entries()].map(([key, matches]) =>
-    selectCanonicalProject(matches, preferredProjectCwd?.(key)),
-  );
+  return [...byKey.values()].map((matches) => selectCanonicalProject(matches));
 }
 
 type CanonicalProjectStore = {

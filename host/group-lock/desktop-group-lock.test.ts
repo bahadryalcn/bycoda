@@ -57,6 +57,90 @@ const ids = (live: DesktopLive, principal?: string) => {
 };
 const context = (principalId: string) => ({ principalId, authorized: async () => true });
 
+describe("a project that several folders were merged into", () => {
+  const merged = {
+    id: "real",
+    cwd: "/real",
+    name: "Real",
+    explicitlyOpened: true,
+    aliasIds: ["link"],
+    aliasCwds: ["/link"],
+  };
+  const locked = (id: string, ...cwds: string[]) => ({
+    id,
+    name: id,
+    projects: cwds.map((cwd) => project(cwd, id)),
+  });
+  const live = (input: {
+    projects?: ReturnType<typeof project>[];
+    locked?: ReturnType<typeof locked>[];
+    hidden?: string[];
+  }) => {
+    const { projects = [], locked: rows = [], hidden = [] } = input;
+    const result = new DesktopLive(() => 1_000);
+    result.beat({
+      clientId: "desktop",
+      sessions: [],
+      projectDirectory: {
+        version: 1,
+        groups: [],
+        projects,
+        excludedPaths: [...rows.flatMap((row) => row.projects.map(({ cwd }) => cwd)), ...hidden],
+        excludedGroupIds: [...rows.map(({ id }) => id), "hidden"],
+        concealed: {
+          locked: rows,
+          hidden: [{ id: "hidden", name: "Hidden" }],
+          order: rows.map(({ id }) => id),
+        },
+      },
+      groupLock: { version: 1, epoch: "e1", replies: [] },
+    });
+    return result;
+  };
+  const shown = (desktop: DesktopLive, ...groups: string[]) => {
+    for (const id of groups) desktop.groupLock.grantGroup("phone", id);
+    const access = desktop.groupLock.access("phone");
+    const { projects } = desktop.projectDirectory([merged], "host", access);
+    const icons = desktop.projectIcons([merged], "host", access);
+    if (!projects.length) expect(icons).toEqual({ monograms: {}, folderIcons: {} });
+    return projects.map(({ id }) => id);
+  };
+
+  it("needs every locked group its folders are in", () => {
+    const groups = [locked("one", "/real"), locked("two", "/link")];
+    for (const rows of [groups, groups.toReversed()]) {
+      expect(shown(live({ locked: rows }))).toEqual([]);
+      expect(shown(live({ locked: rows }), "one")).toEqual([]);
+      expect(shown(live({ locked: rows }), "two")).toEqual([]);
+      expect(shown(live({ locked: rows }), "one", "two")).toEqual(["real"]);
+    }
+    const open = { projects: [project("/real")], locked: [locked("two", "/link")] };
+    expect(shown(live(open))).toEqual([]);
+    expect(shown(live(open), "two")).toEqual(["real"]);
+  });
+
+  it("is never shown while one of its folders is hidden, or lies in a protected one", () => {
+    const rows = [locked("one", "/real")];
+    expect(shown(live({ locked: rows, hidden: ["/link"] }), "one", "hidden")).toEqual([]);
+    expect(shown(live({ projects: [project("/real")], hidden: ["/link"] }))).toEqual([]);
+    expect(shown(live({ projects: [project("/link")], hidden: ["/real"] }))).toEqual([]);
+    // Only opened on this Host: no window lists the link, but its parent folder is hidden.
+    const nested = { ...merged, aliasCwds: ["/vault/link"] };
+    const desktop = live({ projects: [project("/real")], hidden: ["/vault"] });
+    expect(desktop.projectDirectory([nested], "host").projects).toEqual([]);
+    expect(shown(live({ projects: [project("/real")] }))).toEqual(["real"]);
+  });
+
+  it("tells readers of the desktop's visible list which folders that list cannot show", () => {
+    const desktop = live({ projects: [project("/real")], locked: [locked("two", "/link")] });
+    desktop.groupLock.grantGroup("phone", "two");
+    // A phone's grant opens nothing for agents and voice.
+    expect(desktop.protects(["/real", "/link"])).toBe(true);
+    expect(desktop.protects(["/real"])).toBe(false);
+    expect(new DesktopLive(() => 1_000).protects(["/real"])).toBe(true);
+  });
+});
+
 /** Polls like the desktop heartbeat until the Host hands over a job, then answers it. */
 async function answer(live: DesktopLive, reply: (job: any) => object) {
   let jobs: { id: string }[] = [];
