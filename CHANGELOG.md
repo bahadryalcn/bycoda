@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.106]
+
+### Changed
+
+- Bold text and headings in a conversation are softer: less weight and less contrast, with smoother text on macOS.
+- Bycoda ships Bykit 0.4.37.
+
+### Fixed
+
+- **Queue message** and Shift+Tab work while subagents run in a conversation that the Host runs. The message goes out when the last subagent ends, also with the app closed. **Send** still starts a turn at once.
+- A steer whose turn ended first is sent at once instead of waiting for subagents.
+
 ## [0.7.105]
 
 Update every computer you connect. An older version does not know the new privacy records and can show a hidden project.
