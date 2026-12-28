@@ -3,6 +3,7 @@ import { getShellSessions, subscribeShell } from "../../sessions/model/sessionsS
 import { subscribeAttentionRules } from "../model/attentionRules";
 import { syncDockBadge } from "../model/dockBadge";
 import { subscribeSocialWaiting } from "../model/socialWaiting";
+import { subscribeUnopenedAttention } from "../model/unopenedSessions";
 
 /** Native badge follows input/status changes without depending on shell renders. */
 export function useDockBadge(): void {
@@ -12,6 +13,7 @@ export function useDockBadge(): void {
       subscribeShell(sync),
       subscribeAttentionRules(sync),
       subscribeSocialWaiting(sync),
+      subscribeUnopenedAttention(sync),
     ];
     sync();
     return () => unsubscribe.forEach((off) => off());

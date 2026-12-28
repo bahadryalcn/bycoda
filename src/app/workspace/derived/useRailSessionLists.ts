@@ -18,6 +18,10 @@ export interface RailSessionListsDeps {
   unseenFinishedIds: ReturnType<typeof useUnseenFinishedIds>;
   sessionWaits: ReturnType<typeof useSessionWaits>;
   unopenedRemote: Parameters<typeof remoteLiveSessionInfos>[0];
+  /** This computer's listed sessions without a tab here. */
+  unopenedLocal: Parameters<typeof remoteLiveSessionInfos>[0];
+  /** Host ids of listed sessions that finished and nobody looked at. */
+  hostUnseenFinishedIds: ReadonlySet<string>;
   history: SessionSummary[];
   deckProjectTabs: WorkspaceTab[];
   dirtyFiles: Set<string>;
@@ -73,6 +77,8 @@ export function useRailSessionLists(deps: RailSessionListsDeps): RailSessionList
     unseenFinishedIds,
     sessionWaits,
     unopenedRemote,
+    unopenedLocal,
+    hostUnseenFinishedIds,
     history,
     deckProjectTabs,
     dirtyFiles,
@@ -82,17 +88,31 @@ export function useRailSessionLists(deps: RailSessionListsDeps): RailSessionList
     tabProjectsRef,
   } = deps;
   const liveSessionInfoRef = useRef<ReturnType<typeof liveSessionInfos>>([]);
+  // Apart from the open sessions: a change in one of those must not go through every listed row.
+  const listedInfos = useMemo(
+    () => [
+      ...remoteLiveSessionInfos(unopenedRemote, hostUnseenFinishedIds),
+      // The stored rows already list the idle ones; only a live state adds something.
+      ...remoteLiveSessionInfos(
+        unopenedLocal.filter(
+          ({ session }) =>
+            session.status === "running" ||
+            session.needsInput ||
+            hostUnseenFinishedIds.has(session.id),
+        ),
+        hostUnseenFinishedIds,
+      ),
+    ],
+    [unopenedRemote, unopenedLocal, hostUnseenFinishedIds],
+  );
   const railLiveSessions = useMemo(() => {
-    const next = [
-      ...liveInfosCached(sessions, unseenFinishedIds),
-      ...remoteLiveSessionInfos(unopenedRemote),
-    ];
+    const next = [...liveInfosCached(sessions, unseenFinishedIds), ...listedInfos];
     if (sameLiveSessionInfos(liveSessionInfoRef.current, next)) {
       return liveSessionInfoRef.current;
     }
     liveSessionInfoRef.current = next;
     return next;
-  }, [sessions, unseenFinishedIds, unopenedRemote]);
+  }, [sessions, unseenFinishedIds, listedInfos]);
   const recentSessions = useMemo(
     () => ({
       history,

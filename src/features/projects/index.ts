@@ -36,3 +36,4 @@ export type * as uiSearchableProjectPickerApi from "./public/SearchableProjectPi
 export type * as uiUseProjectBackgroundEffectApi from "./public/useProjectBackgroundEffect";
 
 export type * as headlessApi from "./public/headless";
+export type * as modelProjectKindsApi from "./public/projectKinds";

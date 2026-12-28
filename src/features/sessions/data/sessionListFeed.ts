@@ -1,13 +1,13 @@
 import { startForegroundPolling } from "../../../shared/lib/foregroundPolling";
 import {
+  localHostIncomplete,
   localHostRevision,
   localHostSessionRows,
   refreshLocalHostSessions,
   subscribeLocalHost,
   whenLocalHostIndexed,
 } from "../../connections/public/localHost";
-import { isHiddenDiscussionRow } from "../model/discussionVisibility";
-import { hostRowSummary, type SessionSummary } from "./sessionStore";
+import { hostRowSummary, isConversationRow, type SessionSummary } from "./sessionStore";
 
 /** One settled record of the Host lifecycle list. */
 export type SettledMark = { id: string; settledAt: number | null };
@@ -76,12 +76,7 @@ function currentCache() {
     return cache;
   const base: SessionSummary[] = [];
   for (const entry of source.values()) {
-    const summary = entry.summary;
-    // Delegated children and background work belong to their parent conversation, and an idle
-    // inbox discussion to its item.
-    if (summary.delegationParent || summary.backgroundOwner || isHiddenDiscussionRow(summary))
-      continue;
-    base.push(hostRowSummary(entry));
+    if (isConversationRow(entry)) base.push(hostRowSummary(entry));
   }
   base.sort(sortRows);
   cache = { revision, source, size: source.size, base, results: new Map() };
@@ -158,10 +153,14 @@ export async function listSessionPage(
   };
 }
 
-/** Matching rows grouped by cwd, ignoring `cwds` and `limit`. */
+/**
+ * Matching rows grouped by cwd, ignoring `cwds` and `limit`. `incomplete` while the Host could
+ * not list a project: its sessions are missing here, or are the ones of an earlier read.
+ */
 export async function countSessions(query: SessionListQuery): Promise<{
   groups: { cwd: string; count: number; latestActivityAt: number }[];
   total: number;
+  incomplete: boolean;
   revision: number;
 }> {
   await whenLocalHostIndexed();
@@ -178,6 +177,7 @@ export async function countSessions(query: SessionListQuery): Promise<{
       (a, b) => b.latestActivityAt - a.latestActivityAt || (a.cwd < b.cwd ? -1 : +(a.cwd > b.cwd)),
     ),
     total: rows.length,
+    incomplete: localHostIncomplete(),
     revision: localHostRevision(),
   };
 }

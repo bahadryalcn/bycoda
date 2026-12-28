@@ -27,6 +27,7 @@ const RAIL_PINNED_KEY = "bycoda.projectRailPinned";
 const ARCHIVED_KEY = "bycoda.archivedProjects";
 const ARCHIVED_CHANGED = "bycoda:archived-projects-changed";
 const PROJECT_PATHS_CHANGED = "bycoda:project-paths-changed";
+const FORMER_PATHS_KEY = "bycoda.projectFormerPaths";
 const RAIL_ORDER_CHANGED = "bycoda:project-rail-order-changed";
 // The rail lists every remembered project, so this also bounds how many a bulk import (history
 // from another tool) can bring in. Per computer, so one computer never pushes out another's.
@@ -40,6 +41,8 @@ export type RecentProject = {
 export type ArchivedProject = {
   path: string;
   archivedAt: number;
+  /** Whether the project was pinned on this computer when archived. */
+  pinned?: boolean;
 };
 
 function normalize(path: string): string {
@@ -128,13 +131,22 @@ function rememberProjectNow(path: string): RecentProject[] {
   const normalized = normalize(path);
   if (normalized === "~") return loadRecents();
   const archived = requireArchivedProjects();
+  const archivedEntry = archived.find((item) => sameProjectPath(item.path, normalized));
   const prev = loadRecents(true).filter((p) => !sameProjectPath(p.path, normalized));
   const next = withinLimit([{ path: normalized, openedAt: Date.now() }, ...prev]);
   save(next);
   if (localStorage.getItem(KEY) !== JSON.stringify(next))
     throw new Error("Could not save recent projects.");
   // Keep the archived copy until the restored rail entry is durable.
-  if (archived.some((item) => sameProjectPath(item.path, normalized))) dropArchived(normalized);
+  if (archivedEntry) {
+    if (archivedEntry.pinned) {
+      const pins = loadPinnedProjects();
+      if (!pins.some((entry) => sameProjectPath(entry, normalized))) {
+        savePinnedProjects([...pins, normalized]);
+      }
+    }
+    dropArchived(normalized);
+  }
   return next;
 }
 
@@ -197,6 +209,7 @@ export function replaceProjectPath(from: string, to: string): RecentProject[] {
   const previous = normalize(from);
   const nextPath = normalize(to);
   if (sameProjectPath(previous, nextPath)) return loadRecents();
+  saveFormerPaths({ ...formerProjectPaths(), [previous]: nextPath });
 
   const recents: RecentProject[] = [];
   const seen = new Set<string>();
@@ -226,6 +239,36 @@ export function replaceProjectPath(from: string, to: string): RecentProject[] {
   }
   notifyProjectPathsChanged();
   return recents;
+}
+
+/** Paths that projects had before a rename here, with the path each one got. */
+export function formerProjectPaths(): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(FORMER_PATHS_KEY) ?? "{}");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
+
+function saveFormerPaths(paths: Record<string, string>): void {
+  try {
+    localStorage.setItem(FORMER_PATHS_KEY, JSON.stringify(paths));
+  } catch {
+    // private mode / quota, like the rail entries saved with it
+  }
+}
+
+/** Forgets the renames away from these path keys: another project uses the path now. */
+export function forgetFormerPaths(inUse: ReadonlySet<string>): void {
+  const paths = Object.entries(formerProjectPaths());
+  const kept = paths.filter(([path]) => !inUse.has(pathKey(path)));
+  if (kept.length < paths.length) saveFormerPaths(Object.fromEntries(kept));
 }
 
 /** Rail projects, pins, groups, or their appearance changed in storage. */
@@ -268,9 +311,17 @@ export function forgetProject(path: string): RecentProject[] {
 export function archiveProject(path: string): RecentProject[] {
   const normalized = normalize(path);
   if (!looksLikeProject(normalized)) return loadRecents();
-  const rest = requireArchivedProjects().filter((item) => !sameProjectPath(item.path, normalized));
+  const currentArchived = requireArchivedProjects();
+  const existing = currentArchived.find((item) => sameProjectPath(item.path, normalized));
+  const rest = currentArchived.filter((item) => !sameProjectPath(item.path, normalized));
+  const pinned =
+    loadPinnedProjects().some((entry) => sameProjectPath(entry, normalized)) ||
+    existing?.pinned === true;
   // Save the destination before removing the only existing project entry.
-  saveArchived([{ path: normalized, archivedAt: Date.now() }, ...rest]);
+  saveArchived([
+    { path: normalized, archivedAt: Date.now(), ...(pinned ? { pinned: true } : {}) },
+    ...rest,
+  ]);
   return dropFromRail(normalized);
 }
 
@@ -290,7 +341,7 @@ function parseArchivedProjects(raw: string | null): ArchivedProjectsRead {
     const seen = new Set<string>();
     for (const item of parsed) {
       if (!item || typeof item !== "object") continue;
-      const rec = item as { path?: unknown; archivedAt?: unknown };
+      const rec = item as { path?: unknown; archivedAt?: unknown; pinned?: unknown };
       if (typeof rec.path !== "string" || !rec.path) continue;
       const path = normalize(rec.path);
       const key = pathKey(path);
@@ -298,7 +349,7 @@ function parseArchivedProjects(raw: string | null): ArchivedProjectsRead {
       seen.add(key);
       const archivedAt =
         typeof rec.archivedAt === "number" && Number.isFinite(rec.archivedAt) ? rec.archivedAt : 0;
-      out.push({ path, archivedAt });
+      out.push({ path, archivedAt, ...(rec.pinned === true ? { pinned: true } : {}) });
     }
     return { state: "ready", items: out };
   } catch {
@@ -327,6 +378,19 @@ export function readArchivedProjects(): ArchivedProjectsRead {
 
 export function loadArchivedProjects(): ArchivedProject[] {
   return readArchivedProjects().items;
+}
+
+/** Keeps an archived project's pin current when another computer pins or unpins the project. */
+export function setArchivedProjectPin(path: string, pinned: boolean): void {
+  const items = requireArchivedProjects();
+  const index = items.findIndex((item) => sameProjectPath(item.path, path));
+  if (index < 0 || (items[index].pinned === true) === pinned) return;
+  const { path: stored, archivedAt } = items[index];
+  saveArchived(
+    items.map((item, i) =>
+      i === index ? { path: stored, archivedAt, ...(pinned ? { pinned: true } : {}) } : item,
+    ),
+  );
 }
 
 function requireArchivedProjects(): readonly ArchivedProject[] {

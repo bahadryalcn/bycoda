@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pathKey } from "../../../shared/lib/paths";
 import {
   loadProjectGroupAssignments,
@@ -715,4 +715,54 @@ it("creates, styles, assigns, and deletes a group from the rail", async () => {
   expect(button("personal")).toBeDefined();
   expect(sectionLabels()).toEqual(["Projects"]);
   expect(document.querySelector('button[aria-label="New project group"]')).not.toBeNull();
+});
+
+describe("a project that a hidden group protects under another name", () => {
+  const hidden = {
+    id: "private-hidden",
+    name: "Secret group",
+    collapsed: false,
+    elsewhere: { host: { roots: [pathKey("/work/personal")], members: [], parents: [] } },
+  };
+  afterEach(async () => {
+    await act(async () => void (await restoreHiddenGroup("private-hidden")));
+  });
+
+  it.each([["in an open group"], ["without a group"]])("is not listed %s", async (place) => {
+    const grouped = place === "in an open group";
+    saveProjectGroups([hidden, { id: "clients", name: "Client work", collapsed: false }]);
+    if (grouped)
+      saveProjectGroupAssignments({
+        [pathKey("/work/client")]: "clients",
+        [pathKey("/work/personal")]: "clients",
+      });
+    await hideGroup("private-hidden");
+    for (const compact of [false, true]) {
+      await renderRail(true, {
+        cwd: "/work/client",
+        presentation: compact ? "navigator" : "panel",
+      });
+      const rows = [...container.querySelectorAll<HTMLElement>("[data-project-path]")];
+      expect(rows.map((row) => row.dataset.projectPath)).toEqual(["/work/client"]);
+    }
+  });
+
+  it("stays when the open group is deleted with its projects", async () => {
+    saveProjectGroups([hidden, { id: "clients", name: "Client work", collapsed: false }]);
+    saveProjectGroupAssignments({
+      [pathKey("/work/client")]: "clients",
+      [pathKey("/work/personal")]: "clients",
+    });
+    await hideGroup("private-hidden");
+    const remove = vi.fn(async () => {});
+    await renderRail(true, { cwd: "/work/client", onRemoveProject: remove });
+    act(() => button("Client work group options").click());
+    act(() => button("Delete").click());
+    await act(async () => button("Delete group with projects").click());
+    expect(document.querySelector('[role="dialog"]')!.textContent).not.toContain("personal");
+    await act(async () => button("Delete").click());
+    expect(remove.mock.calls).toEqual([["/work/client", { purgeData: true }]]);
+    expect(loadProjectGroups().map(({ id }) => id)).toEqual(["private-hidden"]);
+    expect(groupLock.isProjectLocked("/work/personal")).toBe(true);
+  });
 });

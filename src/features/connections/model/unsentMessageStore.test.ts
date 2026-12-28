@@ -10,7 +10,7 @@ const host = vi.hoisted(() => ({
   calls: [] as string[],
   invoke: vi.fn(),
 }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: host.invoke }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: host.invoke, isTauri: () => false }));
 vi.mock("./localHost", () => ({
   localHostRequest: async (method: string, params: { sessionId: string; draft: unknown }) => {
     host.calls.push(method);

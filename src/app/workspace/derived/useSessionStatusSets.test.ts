@@ -133,6 +133,10 @@ describe("row status with listed host sessions", () => {
   });
 
   it("clears Waiting when the watch ends or its until passes", () => {
+    const open = [session("h")];
+    expect(
+      computeSessionWaits(open, [row({ id: "h", wakeSources: watch() })], 50).get("h"),
+    ).toEqual(expect.objectContaining({ kind: "pull-request" }));
     expect(computeSessionWaits([], [row({ id: "h", wakeSources: watch(100) })], 99).has("h")).toBe(
       true,
     );

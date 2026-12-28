@@ -17657,7 +17657,13 @@
   "Enter to send": "Enter om te verzenden",
   "Shift+Enter for new line": "Shift+Enter voor nieuwe regel",
   "Insert an image, paste ({p0}V) or drop one": "Voeg een afbeelding in, plak ({p0}V) of zet er een neer",
-  "{p0} of {p1} local projects loaded": "{p0} van {p1} lokale projecten geladen",
+  "{p0} of {p1} projects loaded": "{p0} van {p1} projecten geladen",
+  "Includes nested repositories": "Inclusief geneste repository's",
+  "Stop and archive conversation?": "Gesprek stoppen en archiveren?",
+  "Stop and delete conversation?": "Gesprek stoppen en verwijderen?",
+  "“{p0}” is still working. Its current turn will be stopped first.": "“{p0}” is nog bezig. De huidige beurt wordt eerst gestopt.",
+  "Stop and archive": "Stoppen en archiveren",
+  "Stop and delete": "Stoppen en verwijderen",
   "{p0} with uncommitted changes": "{p0} met niet-vastgelegde wijzigingen",
   "↑ ↓ Navigate": "↑ ↓ Navigeren",
   "Enter Open folder": "Enter Map openen",
@@ -17727,5 +17733,7 @@
   "Off in Settings": "Uit in Instellingen",
   "How agents get this skill": "Hoe agents deze vaardigheid krijgen",
   "On here, but its feature is off in Settings. No agent gets it.": "Hier aan, maar de functie staat uit in Instellingen. Geen enkele agent krijgt hem.",
-  "On, but it did not arrive in the last session of {p0}.": "Aan, maar niet aangekomen in de laatste sessie: {p0}."
+  "On, but it did not arrive in the last session of {p0}.": "Aan, maar niet aangekomen in de laatste sessie: {p0}.",
+  "Some changes did not sync: {p0}": "Sommige wijzigingen zijn niet gesynchroniseerd: {p0}",
+  "Some changes wait until this computer confirms their privacy protection": "Sommige wijzigingen wachten tot deze computer hun privacybescherming bevestigt"
 }

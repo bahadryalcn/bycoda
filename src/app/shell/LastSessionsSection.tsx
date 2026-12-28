@@ -9,7 +9,7 @@ import { Button } from "../../shared/ui/Button";
 import { ContinuousList } from "../../shared/ui/ContinuousList";
 import { ActionHost, InlineTextAction } from "../../shared/ui/ActionHost";
 import { useMinuteNow } from "../../shared/hooks/useMinuteNow";
-import { useLocale, useT } from "../../shared/i18n";
+import { useFormat, useT } from "../../shared/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircleAlert, FolderOpen, MessageMultiple, PenLine, Server } from "../../shared/ui/icons";
 import { basename } from "../../platform/tauri/fs";
@@ -29,7 +29,6 @@ import {
 } from "../../features/sessions/ui/sessionAppearanceMarks";
 import {
   buildRecentSessions,
-  formatRelative,
   loadRecentSessionsPrefs,
   RECENT_SESSION_COUNTS,
   recentCountLabel,
@@ -318,20 +317,21 @@ function SessionRow({
   const t = useT();
   const key = projectKey(row.cwd);
   const projectless = isProjectlessCwd(row.cwd);
-  const appearance = useSessionAppearance(row.remote ? undefined : row.id);
+  const appearance = useSessionAppearance(row.id, row.cwd);
   const project = projectless
     ? t("Standalone chats")
     : resolveTabGroupLabel(key, groupLabels, basename(row.cwd));
   const logoPath = useResolvedTabGroupLogo(key, groupLogos);
   const explicitColor = resolveExplicitTabGroupColor(key, groupColors, groupCustomColors);
   const agent = HARNESS_TITLE[row.harness];
-  const time = formatRelative(row.updatedAt, now);
+  const format = useFormat();
+  const time = format.formatRecentRelative(row.updatedAt, now);
   const status = row.status;
   const statusLabel = status ? statusLabels(t)[status] : "";
   // Text left unsent in another session's composer; the open session shows its own.
   const draft = useUnsentComposerDraft(row.id, !selected);
   const remoteProject = useRemoteProject(row.remote ? row.cwd : "");
-  const locale = useLocale();
+  const locale = format.locale;
   const location = row.remote ? `${remoteProject?.cwd ?? row.cwd} (remote)` : row.cwd;
   const tooltip = [
     row.title,

@@ -361,6 +361,7 @@ html.theme-light .project-sigil {
 }
 .workspace-tab-stats {
   display: none;
+  flex: none;
 }
 @container workspace-tabs (inline-size < 13.5rem) {
   .workspace-tab-content {
@@ -383,6 +384,10 @@ html.theme-light .project-sigil {
     display: inline-flex;
   }
 }
+/* Never clip digits into a wrong value: hide when neither full nor compact fits. */
+.workspace-tab-stats[data-fit="none"] {
+  display: none;
+}
 @container workspace-tab (inline-size < 192px) {
   [data-workspace-tab-churn] .workspace-tab-content {
     display: none;
@@ -403,7 +408,7 @@ html.theme-light .project-sigil {
     font-size: var(--ui-font-caption);
   }
 }
-/* When the caption is visible, keep it whole and let long totals scroll. */
+/* When the caption is visible, keep it whole; SidebarDiffStat compacts or hides totals instead of clipping them. */
 [data-workspace-tab-churn] .workspace-tab-content {
   flex: none;
 }
@@ -419,6 +424,9 @@ html.theme-light .project-sigil {
 @container workspace-tab (inline-size >= 112px) {
   .workspace-tab-stats-compact {
     display: none;
+  }
+  [role="tab"]:has(.workspace-tab-stats[data-fit="none"]) .workspace-tab-stats-compact {
+    display: inline-flex;
   }
 }
 .bycoda-titlebar {

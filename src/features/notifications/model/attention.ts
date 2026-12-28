@@ -4,11 +4,12 @@ import {
   sessionNeedsInput,
   type Block,
   type Session,
-} from "../../sessions/model/session";
+} from "../../sessions/public/session";
 import { isHiddenDiscussion } from "../../sessions/public/discussionVisibility";
 import { t } from "../../../shared/i18n";
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { deriveActivityDock, dockTurnOpen } from "../../sessions/model/activityDock";
+import { executionUserIndex } from "../../sessions/model/executionTurn";
 import { sessionTurnStatus } from "../../sessions/model/sessionIssue";
 import type { NotificationPermission } from "./notifications";
 
@@ -40,27 +41,33 @@ function latestTurn(blocks: Block[]): Block[] {
   return blocks;
 }
 
+/** The latest message sent, which can steer a running turn. */
+export function latestMessage({ blocks }: Pick<Session, "blocks">): Block | undefined {
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    if (blocks[i].role === "user" && !blocks[i].draft) return blocks[i];
+  }
+  return undefined;
+}
+
 /** Identifies the turn, so a finish announced early is not announced twice. */
 export function turnKey(session: Pick<Session, "blocks">): string {
-  for (let i = session.blocks.length - 1; i >= 0; i--) {
-    const block = session.blocks[i];
-    if (block.role === "user" && !block.draft) return block.id;
-  }
-  return "";
+  return latestMessage(session)?.id ?? "";
+}
+
+/** The message that started the latest turn, however often it was steered since. */
+export function turnPrompt({ blocks }: Pick<Session, "blocks">): Block | undefined {
+  return blocks[executionUserIndex(blocks, (user) => !user.draft)];
 }
 
 /**
  * When the latest turn ended, when the session knows it (start plus work time). Absent for a
- * turn without timing: the caller then uses the moment it noticed the end.
+ * turn without timing: the caller then uses the moment it noticed the end. A message that steers
+ * a turn has no time of its own; the Host's list gives the same end as `completedAt`.
  */
 export function turnEndedAt(session: Pick<Session, "blocks">): number | undefined {
-  for (let i = session.blocks.length - 1; i >= 0; i--) {
-    const block = session.blocks[i];
-    if (block.role !== "user" || block.draft) continue;
-    const end = (block.startedAt ?? NaN) + (block.durationMs ?? NaN);
-    return Number.isFinite(end) && end > 0 ? end : undefined;
-  }
-  return undefined;
+  const block = turnPrompt(session);
+  const end = (block?.startedAt ?? NaN) + (block?.durationMs ?? NaN);
+  return Number.isFinite(end) && end > 0 ? end : undefined;
 }
 
 /** The block id of the latest error of the turn: two error events are two blocks, whatever

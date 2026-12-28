@@ -834,7 +834,7 @@
   "Enter to send": "Enter para enviar",
   "Shift+Enter for new line": "Shift+Enter para nueva línea",
   "Insert an image, paste ({p0}V) or drop one": "Insertar una imagen, pegar ({p0}V) o soltar una",
-  "{p0} of {p1} local projects loaded": "{p0} de {p1} proyectos locales cargados",
+  "{p0} of {p1} projects loaded": "{p0} de {p1} proyectos cargados",
   "{p0} with uncommitted changes": "{p0} con cambios no confirmados",
   "↑ ↓ Navigate": "↑ ↓ Navegar",
   "Enter Open folder": "Enter Abrir carpeta",
@@ -868,5 +868,7 @@
   "Price known for {p0} of tokens": "Precio conocido para el {p0} de los tokens",
   "Could not refresh. Showing the last reading.": "No se pudo actualizar. Se muestra la última lectura.",
   "Section headers": "Encabezados de sección",
-  "Working section": "Sección En curso"
+  "Working section": "Sección En curso",
+  "Some changes did not sync: {p0}": "Algunos cambios no se sincronizaron: {p0}",
+  "Some changes wait until this computer confirms their privacy protection": "Algunos cambios esperan a que esta computadora confirme su protección de privacidad"
 }

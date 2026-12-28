@@ -85,6 +85,8 @@ export async function clearProjectLogo(project: string): Promise<void> {
 /** The logo URL for a given display revision, so a component can pass the revision it subscribes to. */
 export function projectLogoSrcAt(path: string | null | undefined, revision: number): string | null {
   if (!path) return null;
+  // A remote project's logo arrives as image data; there is no file here to serve.
+  if (path.startsWith("data:image/")) return path;
   return `${convertFileSrc(path)}?v=${revision}`;
 }
 

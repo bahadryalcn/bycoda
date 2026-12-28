@@ -419,6 +419,12 @@ Library Sync keeps linked workspace headers under their parent groups on paired 
 Projects from another machine stay in their groups while waiting for that machine to connect.
 After an app update, existing sync progress and pending changes carry over on the next sync.
 If this computer cannot save sync progress, use **Sync now** on the machine's row to retry.
+Changes made on two computers are joined field by field: a color picked on one and a tag set on
+the other both stay. When both changed the same field, the value the Host received first stays
+and a notice says so. When the Host refuses a change, the machine's row gives the reason.
+A folder is one project on its computer however its path is written, such as `G:/app` and `G:\app`.
+Projects that were listed twice for that reason are joined with all their conversations when the
+Host starts after the update.
 Checkouts of one repository on different machines share one project row. Repositories match
 by their `origin` remote, read on each machine once it is connected; two clones on the same
 machine stay separate rows. The row is this computer's checkout when there is one, and shows
@@ -437,8 +443,11 @@ each computer's rows on its own machine, after one confirmation that names the c
 running conversations are skipped, and a computer that cannot be reached or has not sent its
 settled list since the app started is never acted on. A machine that does not answer
 keeps its last known rows, dimmed, and a notice appears above them instead of replacing the list.
-Folders and manual order are kept on this computer for the whole combined project, whichever copy
-is open. **New session** starts on this computer's copy while the other machine's copy is open,
+The Host saves session folders and manual order for all your devices. Each device remembers
+which folders you collapsed. On first connection the Host computer's arrangement takes priority.
+Folders from other computers join it, and matching names combine their conversations.
+Linked projects show matching folders together. An offline computer keeps the last arrangement
+it received. Reconnect before editing it. **New session** starts on this computer's copy while the other machine's copy is open,
 unless this copy is locked; the **Run on** picker chooses another machine. Arrow keys step through
 the list across both machines, and a locked copy adds nothing to the list, its counts, search or
 keyboard steps.

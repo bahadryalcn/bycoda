@@ -17657,7 +17657,13 @@
   "Enter to send": "按 Enter 发送",
   "Shift+Enter for new line": "Shift+Enter 换行",
   "Insert an image, paste ({p0}V) or drop one": "插入图像、粘贴 ({p0}V) 或删除图像",
-  "{p0} of {p1} local projects loaded": "已加载 {p0} 个本地项目（共 {p1} 个）",
+  "{p0} of {p1} projects loaded": "已加载 {p0} 个项目（共 {p1} 个）",
+  "Includes nested repositories": "包含嵌套仓库",
+  "Stop and archive conversation?": "停止并归档对话？",
+  "Stop and delete conversation?": "停止并删除对话？",
+  "“{p0}” is still working. Its current turn will be stopped first.": "“{p0}”仍在工作。将先停止当前轮次。",
+  "Stop and archive": "停止并归档",
+  "Stop and delete": "停止并删除",
   "{p0} with uncommitted changes": "{p0} 具有未提交的更改",
   "↑ ↓ Navigate": "↑ ↓ 导航",
   "Enter Open folder": "Enter 打开文件夹",
@@ -17727,5 +17733,7 @@
   "Off in Settings": "已在设置中关闭",
   "How agents get this skill": "代理如何获得此技能",
   "On here, but its feature is off in Settings. No agent gets it.": "此处已开启，但其功能已在设置中关闭。没有代理会获得它。",
-  "On, but it did not arrive in the last session of {p0}.": "已开启，但在上次会话中未送达：{p0}。"
+  "On, but it did not arrive in the last session of {p0}.": "已开启，但在上次会话中未送达：{p0}。",
+  "Some changes did not sync: {p0}": "部分更改未同步：{p0}",
+  "Some changes wait until this computer confirms their privacy protection": "部分更改正在等待这台电脑确认其隐私保护"
 }

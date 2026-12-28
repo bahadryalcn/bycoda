@@ -1,4 +1,5 @@
 import type { PendingApprovalNotice } from "./approvalToast";
+import { withStorageLock } from "./storageLock";
 import type { HarnessId, Session } from "../../sessions/model/session";
 
 export const NOTIFICATION_HISTORY_KEY = "bycoda.notifications.history.v1";
@@ -134,19 +135,7 @@ export function writeNotificationHistory(entries: NotificationHistoryEntry[]) {
 /** Arrivals merge at write time, rather than replacing another window's newer
  * list with component-local state. Explicit clear continues to replace it. */
 function withHistoryLock<T>(mutate: () => T): T | Promise<T> {
-  if (typeof navigator === "undefined" || !navigator.locks) return mutate();
-  let entered = false;
-  return navigator.locks
-    .request(NOTIFICATION_HISTORY_KEY, () => {
-      entered = true;
-      return mutate();
-    })
-    .catch((error: unknown) => {
-      // Unsupported/denied Web Locks retain the existing storage fallback. Never
-      // replay a mutation when a callback itself failed after entering the lock.
-      if (entered) throw error;
-      return mutate();
-    });
+  return withStorageLock(NOTIFICATION_HISTORY_KEY, mutate);
 }
 
 export function mergeNotificationHistory(

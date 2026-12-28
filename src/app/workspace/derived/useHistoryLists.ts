@@ -26,7 +26,8 @@ export interface HistoryListsDeps {
   projectBranches: ReturnType<typeof useProjectBranches>;
   orchestrationRuns: Parameters<typeof historyWithLiveSessions>[4];
   unopenedRemote: Parameters<typeof remoteLiveAgents>[0];
-  /** Conversations other windows run; their projects count as busy here too. */
+  /** Local conversations without a tab here (another window's, or listed by this computer's
+   * Host); their projects count as busy too. */
   otherWindowAgents: readonly LiveAgent[];
   /** The waiting map session rows read, Host waits included. */
   sessionWaits: ReadonlyMap<string, SessionWait>;

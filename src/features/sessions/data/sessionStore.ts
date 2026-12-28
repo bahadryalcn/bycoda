@@ -16,6 +16,7 @@ import {
   patchLocalHostSession,
   refreshLocalHostSessions,
   whenLocalHostIndexed,
+  localHostIncomplete,
   type LocalHostSessionRow,
 } from "../../connections/public/localHost";
 import { rendererPersistenceDrain } from "./persistenceDrain";
@@ -192,6 +193,7 @@ export function hostRowSummary(row: LocalHostSessionRow): SessionSummary {
     ...(summary as unknown as SessionSummary),
     id: summary.id,
     issue: listedSessionTurnStatus(summary),
+    interrupted: summary.status === "interrupted",
     // The Host's own `cwd` is the folder the chat works in, which can be a worktree.
     cwd: row.cwd,
     worktreeCwd:
@@ -210,18 +212,25 @@ export function hostRowSummary(row: LocalHostSessionRow): SessionSummary {
   });
 }
 
-/** Host rows that are user conversations. Delegated children and background work are not, and an
- * idle inbox discussion belongs to its item. */
-function hostConversationRows(): LocalHostSessionRow[] {
-  return [...localHostSessionRows().values()].filter(
-    ({ summary }) =>
-      !summary.delegationParent && !summary.backgroundOwner && !isHiddenDiscussionRow(summary),
+/** Whether a Host row is a user conversation. Delegated children, background work and what a crew
+ * runs for itself are not, unless the owner pinned that, and an idle inbox discussion belongs to
+ * its item. */
+export function isConversationRow({ summary }: LocalHostSessionRow): boolean {
+  return (
+    !summary.delegationParent &&
+    !summary.backgroundOwner &&
+    (!summary.crewRunId || !!summary.pinned) &&
+    !isHiddenDiscussionRow(summary)
   );
+}
+
+function hostConversationRows(): LocalHostSessionRow[] {
+  return [...localHostSessionRows().values()].filter(isConversationRow);
 }
 
 export async function listSessionsByProject(cwd: string): Promise<SessionSummary[]> {
   if (!cwd) return [];
-  await whenLocalHostIndexed();
+  await whenLocalHostIndexed(cwd);
   return hostConversationRows()
     .filter((row) => sameProjectPath(row.cwd, cwd))
     .map(hostRowSummary)
@@ -444,6 +453,9 @@ async function hostedOwner(sessionId: string): Promise<HostSessionBinding | null
   await whenLocalHostIndexed().catch(() => undefined);
   const owner = hostSessionBinding({ id: sessionId });
   if (!owner) throw new Error("This conversation's Host is unavailable.");
+  // Unknown here is not the same as never sent while one project's list could not be read.
+  if (!owner.created && localHostIncomplete())
+    throw new Error("This conversation's Host is unavailable.");
   return owner.created ? owner : null;
 }
 
@@ -476,7 +488,7 @@ function listedProjectSessionIds(cwd: string): string[] {
 /** How many conversations `listSessionsByProject` would return, without loading them. */
 export async function countSessionsByProject(cwd: string): Promise<number> {
   if (!cwd || cwd === "~") return 0;
-  await whenLocalHostIndexed();
+  await whenLocalHostIndexed(cwd);
   return listedProjectSessionIds(cwd).length;
 }
 
@@ -487,7 +499,7 @@ export async function countSessionsByProject(cwd: string): Promise<number> {
  */
 export async function deleteSessionsByProject(cwd: string): Promise<number> {
   if (!cwd || cwd === "~") return 0;
-  await whenLocalHostIndexed();
+  await whenLocalHostIndexed(cwd);
   const ids = listedProjectSessionIds(cwd);
   let deleted = 0;
   for (const id of ids) {

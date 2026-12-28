@@ -37,6 +37,14 @@ import {
   type WorkspaceTab,
 } from "../../../features/workspace/model/layout";
 import { pathKey } from "../../../shared/lib/paths";
+import {
+  confirmStopForRemoval,
+  removeIdleSessions,
+  runningForRemoval,
+} from "./historySessionRemoval";
+import { splitRunningSessions } from "../../../features/sessions/model/bulkSessionDelete";
+import { remoteSessionFor } from "../../../features/connections/model/connections";
+import { shownRun } from "../control/shownRuns";
 import { confirmDiscardUnsaved } from "../helpers/appHelpers";
 import { t } from "../../../shared/i18n";
 import { toast } from "../../../shared/ui/ToastRegion";
@@ -88,7 +96,10 @@ export interface HistorySessionDeleteDeps {
         | undefined
       >
     >;
-    stopSessionForRemoval: (sessionId: string) => Promise<Session | undefined>;
+    stopSessionForRemoval: (
+      sessionId: string,
+      review?: { stopRunId?: string },
+    ) => Promise<Session | undefined>;
     onRemoveWorktree: ReturnType<typeof useWorktreeRemoval>["onRemoveWorktree"];
   };
 }
@@ -146,6 +157,7 @@ export function useHistorySessionDelete(deps: HistorySessionDeleteDeps) {
       onError?: (detail: string) => void,
       // A cross-project list row the current project's history does not hold.
       listed?: SessionSummary,
+      reviewedRunId?: string,
     ): Promise<boolean> => {
       // Crew conversations are archived and deleted from Crews only.
       if (refuseCrewManagedSession(sessionId)) {
@@ -233,8 +245,6 @@ export function useHistorySessionDelete(deps: HistorySessionDeleteDeps) {
             if (choice.deleteWorktree) deleteWorktreePath = unusedWorktree;
           }
         }
-        invalidateLoadedSession(sessionId);
-        pendingPersist.current.delete(sessionId);
         const remover = createSessionRemover({
           mode,
           onProgress: progress,
@@ -320,6 +330,7 @@ export function useHistorySessionDelete(deps: HistorySessionDeleteDeps) {
               }
 
               const { removal } = change;
+              invalidateLoadedSession(sessionId);
               lastPersisted.current.delete(sessionId);
               pendingPersist.current.delete(sessionId);
               const closingFiles = filesInWorkspaceTabs(removal.closedTabs);
@@ -374,7 +385,13 @@ export function useHistorySessionDelete(deps: HistorySessionDeleteDeps) {
             )
               return false;
             const terminals = files.filter((file) => file.terminal);
-            return terminals.length === 0 || (await confirmCloseTerminals(terminals));
+            if (terminals.length > 0 && !(await confirmCloseTerminals(terminals))) return false;
+            if (reviewedRunId) return { stopRunId: reviewedRunId };
+            // Bulk callers never stop work: a running conversation is refused and stays.
+            const stopRunId = shownRun(remoteSessionFor(sessionId) ?? sessionId);
+            if (!stopRunId || skipDeleteConfirm || onError) return true;
+            const stop = await confirmStopForRemoval(label, removalMode);
+            return stop && { stopRunId };
           },
           stop: stopSessionForRemoval,
         });
@@ -452,6 +469,10 @@ export function useHistorySessionDelete(deps: HistorySessionDeleteDeps) {
 
   const onDeleteWorktreeSessions = useCallback(
     async (sessionIds: readonly string[]): Promise<boolean> => {
+      if (sessionIds.some((id) => runningForRemoval(id, sessionsRef.current))) {
+        toast.show({ tone: "warning", message: t("Wait for the current run to finish.") });
+        return false;
+      }
       for (const sessionId of sessionIds) {
         if (!(await onRemoveHistorySession(sessionId, "delete", true))) {
           return false;
@@ -459,7 +480,7 @@ export function useHistorySessionDelete(deps: HistorySessionDeleteDeps) {
       }
       return true;
     },
-    [onRemoveHistorySession],
+    [onRemoveHistorySession, sessionsRef],
   );
 
   const onDeleteHistorySession = useCallback(
@@ -475,31 +496,46 @@ export function useHistorySessionDelete(deps: HistorySessionDeleteDeps) {
         refuseCrewManagedSession(sessionIds.find((sessionId) => crewManagedSession(sessionId)));
         return;
       }
+      const { deletable, running } = splitRunningSessions(
+        sessionIds,
+        new Set(sessionIds.filter((id) => runningForRemoval(id, sessionsRef.current))),
+      );
       if (
+        deletable.length > 0 &&
         !(await confirmSessionDelete({
-          count: sessionIds.length,
+          count: deletable.length,
+          skippedRunning: running.length,
           title:
-            sessionIds.length === 1
-              ? history.find((entry) => entry.id === sessionIds[0])?.title
+            deletable.length === 1
+              ? history.find((entry) => entry.id === deletable[0])?.title
               : undefined,
         }))
       )
         return;
-      for (const sessionId of sessionIds) {
-        if (!(await onRemoveHistorySession(sessionId, "delete", true))) break;
-      }
+      await removeIdleSessions(
+        deletable,
+        sessionsRef,
+        (id) => onRemoveHistorySession(id, "delete", true),
+        running.length,
+      );
     },
-    [history, onRemoveHistorySession],
+    [history, onRemoveHistorySession, sessionsRef],
   );
 
   const onDeleteHistorySessionNow = useCallback(
-    async (sessionId: string, skipWorktreeConfirm = true): Promise<boolean> => {
+    async (
+      sessionId: string,
+      skipWorktreeConfirm = true,
+      reviewedRunId?: string,
+    ): Promise<boolean> => {
       const failures: string[] = [];
       const removed = await onRemoveHistorySession(
         sessionId,
         "delete",
         skipWorktreeConfirm,
         (detail) => failures.push(detail),
+        undefined,
+        reviewedRunId,
       );
       if (failures.length > 0) throw new Error(failures[0]);
       return removed;

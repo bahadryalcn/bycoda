@@ -9,7 +9,7 @@ import {
   prefetchGithubWorkItem,
 } from "./githubTasks";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 beforeEach(() => {
   clearInboxCache();
   vi.mocked(invoke).mockReset();

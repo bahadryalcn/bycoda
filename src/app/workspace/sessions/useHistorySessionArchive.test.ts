@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SessionSummary } from "../../../features/sessions/data/sessionStore";
+import { noteShownRun, resetShownRunsForTests } from "../control/shownRuns";
 import {
   useHistorySessionArchive,
   type HistorySessionArchiveDeps,
@@ -50,6 +51,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  resetShownRunsForTests();
   await act(async () => root.unmount());
   vi.unstubAllGlobals();
 });
@@ -93,6 +95,19 @@ it("releases a failed restore for retry without altering other lifecycle slots",
   expect(await result.onArchiveHistorySession("session", false)).toBe(true);
   expect(history[0].archived).toBe(false);
   expect([...deps.removingSessionIds.current]).toEqual(["other"]);
+});
+
+it("bulk archive skips a running chat without prompting and continues", async () => {
+  noteShownRun("busy", { status: "running", runId: "run", updatedAt: 1 });
+  vi.mocked(deps.onRemoveHistorySession).mockResolvedValue(true);
+  await result.onArchiveHistorySessions(["first", "busy", "last"], true);
+  expect(vi.mocked(deps.onRemoveHistorySession).mock.calls).toEqual([
+    ["first", "archive", true],
+    ["last", "archive", true],
+  ]);
+  expect(message).toHaveBeenCalledWith(
+    expect.objectContaining({ message: "1 running conversation was skipped." }),
+  );
 });
 
 it("leaves an existing removal owner untouched and performs no restore", async () => {

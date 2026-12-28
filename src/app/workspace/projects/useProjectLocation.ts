@@ -3,7 +3,11 @@ import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction 
 import type { setSessions } from "../../../features/sessions/model/sessionsStore";
 import type { Session } from "../../../features/sessions/model/session";
 import type { SessionSummary } from "../../../features/sessions/data/sessionStore";
-import { rebaseLocalHostProject } from "../../../features/connections/public/localHost";
+import {
+  rebaseLocalHostProject,
+  whenLocalHostIndexed,
+} from "../../../features/connections/public/localHost";
+import { hasRunningHostSession } from "./runningHostSessions";
 import { rebaseCiRepairs } from "../../../features/inbox/model/ciRepairTracking";
 import {
   isLocalProject,
@@ -140,13 +144,18 @@ export function useProjectFolderRename({
       if (!isLocalProject(path)) throw new Error(t("Select a local project folder."));
       const invalid = folderRenameError(name);
       if (invalid) throw new Error(invalid);
-      if (busyProjectPaths.some((busyPath) => isEqualOrInside(busyPath, path))) {
-        throw new Error(
-          t("Wait for this project's running work to finish before renaming its folder."),
-        );
-      }
+      const inside = (cwd: string) => isEqualOrInside(cwd, path);
+      const assertIdle = () => {
+        if (busyProjectPaths.some(inside) || hasRunningHostSession(inside))
+          throw new Error(
+            t("Wait for this project's running work to finish before renaming its folder."),
+          );
+      };
+      await whenLocalHostIndexed(path);
+      assertIdle();
       // Record the filesystem identity before moving so recovery can still find it.
       await synchronizeProjectLocation(path);
+      assertIdle();
       const nextPath = await renamePath(path, name);
       try {
         await applyProjectLocationChange(path, nextPath);

@@ -17657,7 +17657,13 @@
   "Enter to send": "Enter 보내다",
   "Shift+Enter for new line": "줄바꿈하려면 Shift+Enter",
   "Insert an image, paste ({p0}V) or drop one": "이미지 삽입, 붙여넣기({p0}V) 또는 드롭",
-  "{p0} of {p1} local projects loaded": "{p1}개의 로컬 프로젝트 중 {p0}개가 로드되었습니다.",
+  "{p0} of {p1} projects loaded": "프로젝트 {p1}개 중 {p0}개 불러옴",
+  "Includes nested repositories": "중첩된 저장소 포함",
+  "Stop and archive conversation?": "대화를 중지하고 보관할까요?",
+  "Stop and delete conversation?": "대화를 중지하고 삭제할까요?",
+  "“{p0}” is still working. Its current turn will be stopped first.": "“{p0}” 대화가 아직 작업 중입니다. 먼저 현재 턴을 중지합니다.",
+  "Stop and archive": "중지하고 보관",
+  "Stop and delete": "중지하고 삭제",
   "{p0} with uncommitted changes": "커밋되지 않은 변경사항이 있는 {p0}",
   "↑ ↓ Navigate": "↑ ↓ 탐색",
   "Enter Open folder": "Enter 폴더 열기",
@@ -17727,5 +17733,7 @@
   "Off in Settings": "설정에서 꺼짐",
   "How agents get this skill": "에이전트가 이 스킬을 받는 방법",
   "On here, but its feature is off in Settings. No agent gets it.": "여기서는 켜져 있지만 해당 기능이 설정에서 꺼져 있습니다. 어떤 에이전트도 받지 못합니다.",
-  "On, but it did not arrive in the last session of {p0}.": "켜져 있지만 마지막 세션에 전달되지 않았습니다: {p0}."
+  "On, but it did not arrive in the last session of {p0}.": "켜져 있지만 마지막 세션에 전달되지 않았습니다: {p0}.",
+  "Some changes did not sync: {p0}": "일부 변경 사항이 동기화되지 않았습니다: {p0}",
+  "Some changes wait until this computer confirms their privacy protection": "일부 변경 사항은 이 컴퓨터가 개인정보 보호를 확인할 때까지 대기합니다"
 }

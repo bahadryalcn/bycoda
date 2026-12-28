@@ -17657,7 +17657,13 @@
   "Enter to send": "Enter untuk dikirim",
   "Shift+Enter for new line": "Shift+Enter untuk baris baru",
   "Insert an image, paste ({p0}V) or drop one": "Sisipkan gambar, tempel ({p0}V) atau letakkan satu gambar",
-  "{p0} of {p1} local projects loaded": "{p0} dari {p1} proyek lokal dimuat",
+  "{p0} of {p1} projects loaded": "{p0} dari {p1} proyek dimuat",
+  "Includes nested repositories": "Termasuk repositori bersarang",
+  "Stop and archive conversation?": "Hentikan dan arsipkan percakapan?",
+  "Stop and delete conversation?": "Hentikan dan hapus percakapan?",
+  "“{p0}” is still working. Its current turn will be stopped first.": "“{p0}” masih bekerja. Giliran yang sedang berjalan akan dihentikan lebih dulu.",
+  "Stop and archive": "Hentikan dan arsipkan",
+  "Stop and delete": "Hentikan dan hapus",
   "{p0} with uncommitted changes": "{p0} dengan perubahan yang belum dikomit",
   "↑ ↓ Navigate": "↑ ↓ Navigasi",
   "Enter Open folder": "Enter Buka map",
@@ -17727,5 +17733,7 @@
   "Off in Settings": "Nonaktif di Pengaturan",
   "How agents get this skill": "Cara agen mendapatkan keahlian ini",
   "On here, but its feature is off in Settings. No agent gets it.": "Aktif di sini, tetapi fiturnya nonaktif di Pengaturan. Tidak ada agen yang mendapatkannya.",
-  "On, but it did not arrive in the last session of {p0}.": "Aktif, tetapi tidak sampai di sesi terakhir: {p0}."
+  "On, but it did not arrive in the last session of {p0}.": "Aktif, tetapi tidak sampai di sesi terakhir: {p0}.",
+  "Some changes did not sync: {p0}": "Beberapa perubahan tidak tersinkron: {p0}",
+  "Some changes wait until this computer confirms their privacy protection": "Beberapa perubahan menunggu sampai komputer ini mengonfirmasi perlindungan privasinya"
 }

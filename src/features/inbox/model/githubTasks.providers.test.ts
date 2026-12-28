@@ -7,7 +7,7 @@ import {
   type GithubWorkItem,
 } from "./githubTasks";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 vi.mock("../../settings/public/experimentalFeatures", () => ({
   isInboxProviderEnabled: () => true,
 }));

@@ -7,6 +7,7 @@ const WORKSPACE_READS = new Set([
   "session_checkpoint_status",
   "session_checkpoint_file_diff",
   "browse_dir",
+  "detect_project_logo",
   "read_binary_file",
   "read_folder_entry",
   "read_file_chunk",

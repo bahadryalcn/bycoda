@@ -7,6 +7,8 @@ import { Button } from "../../../shared/ui/Button";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { TextareaField } from "../../../shared/ui/TextareaField";
 import { Row, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
+import { isProjectLockedIn } from "../../group-lock/public/lockState";
+import { useLockSnapshot } from "../../group-lock/public/useGroupLock";
 import { SearchableProjectPicker } from "../../projects/public/SearchableProjectPicker";
 import { looksLikeProject, useRecents } from "../../projects/public/recents";
 import { modelsFor } from "../../sessions/public/models";
@@ -87,7 +89,10 @@ function GuideModelSelect({
  */
 export function PrGuideSettings() {
   const t = useT();
-  const recents = useRecents().filter((project) => looksLikeProject(project.path));
+  const lock = useLockSnapshot();
+  const recents = useRecents().filter(
+    (project) => looksLikeProject(project.path) && !isProjectLockedIn(lock, project.path),
+  );
   const [picked, setPicked] = useState<string | undefined>();
   const cwd =
     picked && recents.some((project) => project.path === picked) ? picked : recents[0]?.path;

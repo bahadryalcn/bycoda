@@ -17,6 +17,8 @@ import { Folder, FolderPlus, Plus, RotateCcw } from "../../../shared/ui/icons";
 import { useRemoteMachines } from "../../connections/public/connections";
 import { pickFolderOnMachine } from "../../connections/public/machineFolderPick";
 import { parseRemotePath, useRemoteProjectsOn } from "../../connections/public/remoteProjects";
+import { isProjectLockedIn } from "../../group-lock/public/lockState";
+import { useLockSnapshot } from "../../group-lock/public/useGroupLock";
 import {
   MAX_PROJECT_REPOSITORIES,
   additionalDirsForSession,
@@ -198,6 +200,7 @@ export function SessionDirsPicker({
   const chosenRepos = JSON.parse(choiceText) as string[];
   const chosenKeys = new Set(chosenRepos.map(pathKey));
   const storedRecents = useRecents();
+  const lock = useLockSnapshot();
   // A session on another machine picks among that machine's projects and folders.
   const remoteOwner = parseRemotePath(project);
   const rememberedRemote = useRemoteProjectsOn(remoteOwner?.environmentId);
@@ -210,12 +213,16 @@ export function SessionDirsPicker({
     pathKey(path) === pathKey(project) || pathKey(path) === pathKey(workingDirectory);
   const extras = dirs.filter((path) => !isFixed(path));
   const extraKeys = new Set(extras.map(pathKey));
+  // Folders that agents already may use stay listed, so that they can be taken away.
+  const chosenPaths = new Set([project, ...extras, ...projectDirs].map(pathKey));
+  const isChosen = (path: string) => chosenPaths.has(pathKey(path));
   const candidates = uniquePaths([
     project,
     ...extras,
     ...(remoteOwner
       ? rememberedRemote.map((remote) => remote.key)
-      : candidatesFrom(project, projectDirs, recents ?? storedRecents)),
+      : candidatesFrom(project, projectDirs, recents ?? storedRecents)
+    ).filter((path) => isChosen(path) || !isProjectLockedIn(lock, path)),
   ]);
   const needle = query.trim().toLocaleLowerCase();
   const matching = candidates.filter((path) => path.toLocaleLowerCase().includes(needle));

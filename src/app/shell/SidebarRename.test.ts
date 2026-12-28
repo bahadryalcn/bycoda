@@ -2109,6 +2109,54 @@ describe("sidebar session GitHub links", () => {
 });
 
 describe("sidebar session reminders", () => {
+  it("puts an unopened remote conversation on Snoozed and cancels on its own Host", async () => {
+    vi.spyOn(connections, "remoteMachineFor").mockResolvedValue(undefined);
+    const project = rememberRemoteProject("office", { id: "work", cwd: "/repo" } as HostProject);
+    const row = { ...props.sessions[0], id: "unopened", cwd: project.key };
+    props.lastSessionsOpen = true;
+    props.lastSessionsData = { rows: [row], loading: false, error: null, refresh: vi.fn() };
+    props.lastSessionsRemoteRows = [
+      {
+        project: project.key,
+        fresh: true,
+        session: {
+          id: row.id,
+          projectId: project.projectId,
+          status: "idle",
+          revision: 1,
+          title: row.title,
+          harness: row.harness,
+          updatedAt: row.updatedAt,
+        },
+      },
+    ];
+    props.onSetReminders = vi.fn();
+    props.onCancelReminders = vi.fn();
+    props.reminders = [
+      {
+        sessionId: "@office:unopened",
+        dueAt: Date.now() + 3_600_000,
+        firedAt: null,
+        title: row.title,
+        harness: row.harness,
+        cwd: row.cwd,
+      },
+    ];
+    await act(async () => render());
+    expect(container.textContent).toContain("Snoozed");
+    const remote = container.querySelector('[data-session-card="unopened"]')!;
+    act(() =>
+      remote.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
+    );
+    const items = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+    expect(items.find((item) => item.textContent === "Remind me")?.disabled).toBe(false);
+    act(() => items.find((item) => item.textContent?.startsWith("Cancel reminder"))!.click());
+    expect(props.onCancelReminders).toHaveBeenCalledExactlyOnceWith(
+      ["@office:unopened"],
+      props.reminders[0].dueAt,
+    );
+  });
+
   function openReminderMenu() {
     act(() =>
       card().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })),
@@ -2172,7 +2220,10 @@ describe("sidebar session reminders", () => {
       `Cancel reminder${formatReminderTime(props.reminders[0].dueAt)}`,
     );
     act(() => cancel.click());
-    expect(props.onCancelReminders).toHaveBeenCalledExactlyOnceWith(["session-1"]);
+    expect(props.onCancelReminders).toHaveBeenCalledExactlyOnceWith(
+      ["session-1"],
+      props.reminders[0].dueAt,
+    );
     expect(props.onSetReminders).not.toHaveBeenCalled();
     props.reminders = [];
     act(() => render());

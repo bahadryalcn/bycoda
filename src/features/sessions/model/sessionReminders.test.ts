@@ -1,5 +1,80 @@
-import { describe, expect, it } from "vitest";
-import { reminderTime } from "./sessionReminders";
+import { describe, expect, it, vi } from "vitest";
+import {
+  clearReminders,
+  listRemoteReminders,
+  reminderSessionId,
+  reminderTime,
+  setReminders,
+} from "./sessionReminders";
+
+const host = vi.hoisted(() => ({
+  request: vi.fn(),
+  local: vi.fn(),
+  capabilities: vi.fn(),
+}));
+vi.mock("../../connections/public/connections", () => ({
+  remoteMachineFor: async (environmentId: string) => ({ id: "machine-" + environmentId }),
+  remoteRequest: host.request,
+  remoteSessionFor: (id: string) => (id === "tab" ? "shared" : undefined),
+  loadRemoteCapabilities: host.capabilities,
+}));
+vi.mock("../../connections/public/localHost", () => ({ localHostRequest: host.local }));
+
+it("keeps namesakes on different Hosts distinct and sends only Host ids, including bound tabs", async () => {
+  host.capabilities.mockResolvedValue(["sessionReminders.v1"]);
+  const office = reminderSessionId({ cwd: "remote://office/work", id: "tab" });
+  const studio = reminderSessionId({ cwd: "remote://studio/work", id: "shared" });
+  expect(office).toBe(reminderSessionId({ cwd: "remote://office/work", id: "shared" }));
+  expect(office).not.toBe(studio);
+  const nested = reminderSessionId({ cwd: "remote://office/work", id: "saved/thread:1" });
+  expect(nested).not.toContain("/");
+  await clearReminders([nested]);
+  expect(host.request).toHaveBeenLastCalledWith(
+    "machine-office",
+    "sessionReminders.clear",
+    { sessionIds: ["saved/thread:1"] },
+    false,
+    true,
+    "office",
+  );
+  await setReminders(["shared", office, studio], 1234);
+  expect(host.local).toHaveBeenCalledExactlyOnceWith(
+    "sessionReminders.set",
+    { sessionIds: ["shared"], dueAt: 1234 },
+    true,
+  );
+  for (const owner of ["office", "studio"])
+    expect(host.request).toHaveBeenCalledWith(
+      "machine-" + owner,
+      "sessionReminders.set",
+      { sessionIds: ["shared"], dueAt: 1234 },
+      false,
+      true,
+      owner,
+    );
+  await clearReminders([office], 1234);
+  expect(host.request).toHaveBeenLastCalledWith(
+    "machine-office",
+    "sessionReminders.clear",
+    { sessionIds: ["shared"], expectedDueAt: 1234 },
+    false,
+    true,
+    "office",
+  );
+  expect(host.local).toHaveBeenCalledTimes(1);
+});
+
+it("does not invoke an unsupported reminder RPC or fall back to this computer", async () => {
+  host.capabilities.mockResolvedValue([]);
+  host.request.mockClear();
+  host.local.mockClear();
+  expect(await listRemoteReminders("old")).toBeNull();
+  await expect(
+    clearReminders([reminderSessionId({ cwd: "remote://old/work", id: "shared" })]),
+  ).rejects.toThrow();
+  expect(host.request).not.toHaveBeenCalled();
+  expect(host.local).not.toHaveBeenCalled();
+});
 
 describe("reminder presets", () => {
   it("uses elapsed hours across midnight", () => {

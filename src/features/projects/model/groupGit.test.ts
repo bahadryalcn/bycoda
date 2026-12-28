@@ -2,17 +2,9 @@ import { describe, expect, it } from "vitest";
 import { fetchAllProjects, summarizeGroupGit } from "./groupGit";
 
 describe("summarizeGroupGit", () => {
-  it("counts dirty local projects and skips remote ones", () => {
-    expect(
-      summarizeGroupGit([
-        { remote: false, files: 3 },
-        { remote: false, files: 0 },
-        { remote: true, files: 9 },
-        { remote: false, files: null },
-      ]),
-    ).toEqual({
-      local: 3,
-      remote: 1,
+  it("counts every project once and separates dirty from unknown", () => {
+    expect(summarizeGroupGit([{ files: 3 }, { files: 0 }, { files: null }])).toEqual({
+      total: 3,
       known: 2,
       dirty: 1,
       files: 3,
@@ -24,10 +16,9 @@ describe("summarizeGroupGit", () => {
 
   it("totals ahead and behind only where both are known", () => {
     const summary = summarizeGroupGit([
-      { remote: false, files: 1, ahead: 2, behind: 1 },
-      { remote: false, files: 0, ahead: 3, behind: null },
-      { remote: false, files: 0, ahead: 0, behind: 4 },
-      { remote: true, files: null, ahead: 9, behind: 9 },
+      { files: 1, ahead: 2, behind: 1 },
+      { files: 0, ahead: 3, behind: null },
+      { files: 0, ahead: 0, behind: 4 },
     ]);
     expect(summary.ahead).toBe(2);
     expect(summary.behind).toBe(5);
@@ -35,7 +26,7 @@ describe("summarizeGroupGit", () => {
   });
 
   it("handles an empty group", () => {
-    expect(summarizeGroupGit([]).local).toBe(0);
+    expect(summarizeGroupGit([]).total).toBe(0);
   });
 });
 

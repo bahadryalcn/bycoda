@@ -7,7 +7,6 @@ import {
   newTerminalFile,
   openTerminalTab,
 } from "../../workspace/model/layout";
-import { appendPreparingHandoff, isPreparingHandoff } from "./handoff";
 import { newSession, type Session } from "./session";
 import type { SessionWorkspaceRemoval } from "./sessionWorkspaceLifecycle";
 import { createSessionRemover } from "./sessionRemoval";
@@ -54,8 +53,8 @@ function fixture(mode: "archive" | "delete") {
     dirtyFiles: new Set<string>(),
   };
   state.activeTabId = state.tabs[0].id;
-  const confirmClose = vi.fn(async () => true);
-  const stop = vi.fn(async () => {});
+  const confirmClose = vi.fn(async (): Promise<boolean | { stopRunId: string }> => true);
+  const stop = vi.fn(async (_id: string, _review: { stopRunId?: string }) => {});
   const progress = vi.fn();
   const warn = vi.fn();
   const stoppedSessions: Session[] = [];
@@ -204,21 +203,33 @@ describe.each(["archive", "delete"] as const)("%s lifecycle", (mode) => {
     expect(f.read().tabs).toHaveLength(2);
   });
 
-  it("still removes the session when stopping its turn fails", async () => {
+  it("keeps the running session and queue unchanged when Stop fails", async () => {
     const f = fixture(mode);
     f.stop.mockRejectedValue(new Error("cancel failed"));
-    expect(await f.run()).toBe(true);
-    expect(f.commit).toHaveBeenCalledOnce();
-    expect(f.warn).toHaveBeenCalledWith(expect.stringContaining("cancel failed"));
+    await expect(f.run()).rejects.toThrow("cancel failed");
+    expect(f.commit).not.toHaveBeenCalled();
+    expect(storage(mode)).not.toHaveBeenCalled();
+    expect(f.stoppedSessions).toEqual([]);
+    expect(f.read().sessions[0]).toMatchObject({ busy: true, queueStatus: "active" });
   });
 
-  it("cancels a handoff that is still preparing instead of completing it", async () => {
+  it("passes only an explicitly confirmed Host turn to Stop for a closed chat", async () => {
     const f = fixture(mode);
-    const preparing = appendPreparingHandoff(f.closing, "cursor", "claude");
-    f.write({ ...f.read(), sessions: [preparing, f.other] });
+    f.write({ ...f.read(), tabs: f.read().tabs.slice(1), sessions: [f.other] });
+    f.confirmClose.mockResolvedValue({ stopRunId: "reviewed" });
     expect(await f.run()).toBe(true);
-    expect(isPreparingHandoff(f.stoppedSessions[0])).toBe(false);
-    expect(f.stoppedSessions[0].blocks.at(-1)?.handoff?.status).toBe("cancelled");
+    expect(f.stop).toHaveBeenCalledWith(f.closing.id, { stopRunId: "reviewed" });
+    expect(storage(mode)).toHaveBeenCalledOnce();
+  });
+
+  it("does not mark a Host tab stopped if the Host still owns its turn", async () => {
+    const f = fixture(mode);
+    f.confirmClose.mockResolvedValue({ stopRunId: "reviewed" });
+    storage(mode).mockRejectedValue(new Error("Still running"));
+    await expect(f.run()).rejects.toThrow("Still running");
+    expect(f.stoppedSessions).toEqual([]);
+    expect(f.read().sessions[0]).toMatchObject({ busy: true, queueStatus: "active" });
+    expect(f.commit).not.toHaveBeenCalled();
   });
 
   it("does not stop or write anything if confirmation is declined", async () => {

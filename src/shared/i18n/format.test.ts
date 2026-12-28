@@ -47,38 +47,52 @@ describe("legacy date labels", () => {
     }
   });
 
-  it("keeps runtime locale fallback, invalid values and calendar-year selection", () => {
-    for (const at of [NOW, Date.UTC(2024, 0, 2, 12)]) {
-      expect(formatArchiveDate(at)).toBe(
-        new Intl.DateTimeFormat(undefined, {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        }).format(new Date(at)),
-      );
-      expect(formatChatDate(at, NOW)).toBe(
-        new Date(at).toLocaleDateString(undefined, {
-          day: "numeric",
-          month: "short",
-          ...(new Date(at).getFullYear() === new Date(NOW).getFullYear()
-            ? {}
-            : { year: "numeric" }),
+  it("uses the app language for short dates, invalid values and calendar-year selection", async () => {
+    const previous = getLanguagePreference();
+    try {
+      for (const locale of ["en", "tr"] as const) {
+        await setLanguagePreference(locale);
+        for (const at of [NOW, Date.UTC(2024, 0, 2, 12)]) {
+          expect(formatArchiveDate(at)).toBe(
+            new Intl.DateTimeFormat(locale, {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            }).format(new Date(at)),
+          );
+          expect(formatChatDate(at, NOW)).toBe(
+            new Intl.DateTimeFormat(locale, {
+              day: "numeric",
+              month: "short",
+              ...(new Date(at).getFullYear() === new Date(NOW).getFullYear()
+                ? {}
+                : { year: "numeric" }),
+            }).format(new Date(at)),
+          );
+        }
+        expect(formatRecentRelative(NOW - 8 * 86_400_000, NOW)).toBe(
+          new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(
+            new Date(NOW - 8 * 86_400_000),
+          ),
+        );
+      }
+      await setLanguagePreference("en");
+      expect(formatChatDate(Date.UTC(2026, 10, 28, 12), NOW)).toContain("Nov");
+      expect(formatRecentRelative(NOW - 8 * 86_400_000, NOW)).toContain("Oct");
+      await setLanguagePreference("tr");
+      expect(formatChatDate(Date.UTC(2026, 10, 28, 12), NOW)).toContain("Kas");
+      expect(formatRecentRelative(NOW - 8 * 86_400_000, NOW)).toContain("Eki");
+      for (const at of [Number.NaN, 0, -1, Infinity]) expect(formatArchiveDate(at)).toBe("");
+      expect(formatGitGraphAbsoluteTime(NOW / 1000, "tr", "UTC")).toBe(
+        new Date(NOW).toLocaleString("tr", {
+          dateStyle: "medium",
+          timeStyle: "short",
+          timeZone: "UTC",
         }),
       );
+    } finally {
+      await setLanguagePreference(previous);
     }
-    for (const at of [Number.NaN, 0, -1, Infinity]) expect(formatArchiveDate(at)).toBe("");
-    expect(formatRecentRelative(NOW - 8 * 86_400_000, NOW)).toBe(
-      new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(
-        new Date(NOW - 8 * 86_400_000),
-      ),
-    );
-    expect(formatGitGraphAbsoluteTime(NOW / 1000, "tr", "UTC")).toBe(
-      new Date(NOW).toLocaleString("tr", {
-        dateStyle: "medium",
-        timeStyle: "short",
-        timeZone: "UTC",
-      }),
-    );
   });
 });
 

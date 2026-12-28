@@ -124,6 +124,15 @@ it("retains the form after a failed save and allows retry", async () => {
   expect(container.querySelector("input")?.value).toBe("");
 });
 
+// Browsers compile `pattern` with the v flag and silently skip the check when it does not parse.
+it("gives the agent id a pattern browsers can enforce", async () => {
+  await render();
+  const input = container.querySelector<HTMLInputElement>('input[placeholder="my-agent"]')!;
+  const pattern = new RegExp(`^(?:${input.pattern})$`, "v");
+  expect(pattern.test("my-agent_1.0")).toBe(true);
+  expect(pattern.test("my agent")).toBe(false);
+});
+
 it("focuses the visible agent form from the Add agent action", async () => {
   await render();
   act(() => button("Add agent").click());

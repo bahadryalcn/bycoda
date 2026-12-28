@@ -15,6 +15,7 @@ import {
   unseenFinishedSnapshot,
 } from "../../sessions/public/unseenFinished";
 import { newSession, type Session } from "../../sessions/model/session";
+import { publishUnopenedAttention } from "../model/unopenedSessions";
 import { useAttentionNotifications, type ListedSessionRun } from "./useAttentionNotifications";
 
 const invoke = vi.hoisted(() =>
@@ -405,6 +406,23 @@ it("counts an unseen finished or failed session on the taskbar, and clears it on
   expect(calls("set_taskbar_attention").at(-1)).toMatchObject({ count: 1 });
   // The sidebar store is untouched by the taskbar view rules.
   expect(unseenFinishedSnapshot().has("done")).toBe(true);
+});
+
+it("does not count a muted question without a tab as a finished turn", async () => {
+  localStorage.setItem("bycoda.notifications.events.v1", JSON.stringify({ input: false }));
+  const pendingQuestion = { requestId: 0, title: "Which?", questions: [] };
+  await render([]);
+  await act(async () => publishUnopenedAttention([session({ id: "asking", pendingQuestion })]));
+  expect(calls("set_taskbar_attention")).toEqual([]);
+  await act(async () => publishUnopenedAttention([]));
+});
+
+it("counts a finished session without a tab on the taskbar", async () => {
+  await render([]);
+  await act(async () => publishUnopenedAttention([session({ id: "host-only" })]));
+  expect(calls("set_taskbar_attention").at(-1)).toMatchObject({ count: 1 });
+  await act(async () => publishUnopenedAttention([]));
+  expect(calls("set_taskbar_attention").at(-1)).toMatchObject({ count: 0 });
 });
 
 it("hides unseen finishes from the taskbar when the taskbar setting is off, but keeps the shared set", async () => {

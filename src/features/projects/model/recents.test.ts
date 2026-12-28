@@ -224,6 +224,24 @@ describe("archiveProject", () => {
     expect(loadRecents().map((item) => item.path)).toEqual(["/tmp/gone"]);
   });
 
+  it("remembers pin state on archive and restores the local pin on unarchive", async () => {
+    await rememberProject("/tmp/pinned");
+    await rememberProject("/tmp/plain");
+    savePinnedProjects(["/tmp/pinned"]);
+
+    archiveProject("/tmp/pinned");
+    archiveProject("/tmp/plain");
+    expect(loadPinnedProjects()).toEqual([]);
+    expect(loadArchivedProjects()).toEqual([
+      expect.objectContaining({ path: "/tmp/plain" }),
+      expect.objectContaining({ path: "/tmp/pinned", pinned: true }),
+    ]);
+
+    await rememberProject("/tmp/pinned");
+    await rememberProject("/tmp/plain");
+    expect(loadPinnedProjects()).toEqual(["/tmp/pinned"]);
+  });
+
   it("reports unreadable archive storage as unavailable instead of an empty archive", () => {
     expect(readArchivedProjects()).toEqual({ state: "ready", items: [] });
 

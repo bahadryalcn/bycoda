@@ -8,6 +8,13 @@ import {
 import { cancelHarnessTurn } from "../../../integrations/harness";
 import { sessionsRef } from "../../../features/sessions/model/sessionsStore";
 import type { Session } from "../../../features/sessions/model/session";
+import { remoteSessionFor } from "../../../features/connections/model/connections";
+import { localHostSessionRow } from "../../../features/connections/model/localHostState";
+import { isRemoteTurnStopping } from "../../../features/connections/model/remoteTurnStop";
+import { waitForRemovalStop } from "./historySessionRemoval";
+import { t } from "../../../shared/i18n";
+import { shownRun } from "../control/shownRuns";
+import { stopWithoutPane } from "../control/stopWithoutPane";
 
 export interface SessionMoveGuardDeps {
   windowTransferPendingRef: MutableRefObject<boolean>;
@@ -40,16 +47,58 @@ export interface StopSessionForRemovalDeps {
 export function useStopSessionForRemoval({
   turnGen,
   flushHarnessEvents,
-}: StopSessionForRemovalDeps): (sessionId: string) => Promise<Session | undefined> {
+}: StopSessionForRemovalDeps) {
   const stopSessionForRemoval = useCallback(
-    async (sessionId: string): Promise<Session | undefined> => {
+    async (sessionId: string, review?: { stopRunId?: string }): Promise<Session | undefined> => {
+      const current = () => sessionsRef.current.find((session) => session.id === sessionId);
+      const remote = remoteSessionFor(sessionId);
+      const hostId = remote ?? sessionId;
+      const listedRun = () => {
+        const row = remote ? undefined : localHostSessionRow(sessionId)?.summary;
+        return row?.status === "running" ? row : undefined;
+      };
+      if (review?.stopRunId && (shownRun(hostId) || listedRun())) {
+        const changed = () => {
+          const shown = shownRun(hostId);
+          const listed = listedRun();
+          return (
+            remoteSessionFor(sessionId) !== remote ||
+            (shown && shown !== review.stopRunId) ||
+            (listed?.runId && listed.runId !== review.stopRunId)
+          );
+        };
+        if (changed())
+          throw new Error(
+            t(
+              "A turn that was not shown here is running, so it was not stopped. Check the chat first.",
+            ),
+          );
+        if (isRemoteTurnStopping(sessionId))
+          throw new Error(t("Wait for the current run to finish."));
+        // If only an old list entry remains, let the Host's removal guard decide.
+        if (shownRun(hostId)) {
+          await stopWithoutPane(sessionId, current(), () => {});
+          await waitForRemovalStop(sessionId, !remote);
+        }
+        if (changed()) throw new Error(t("Wait for the current run to finish."));
+        return current();
+      }
+      const session = current();
+      if (
+        shownRun(hostId) ||
+        listedRun() ||
+        (review && session && (session.busy || isPreparingHandoff(session)))
+      )
+        throw new Error(t("Wait for the current run to finish."));
+      if (review) return session;
+      // Inbox restart and worktree cleanup have their own provider lifecycle.
       try {
         await orchestrator.stopForSession(sessionId);
       } catch (error) {
         // Removal continues; the run is released with the session.
         console.warn("App operation failed", error);
       }
-      const open = sessionsRef.current.find((session) => session.id === sessionId);
+      const open = current();
       // A session preparing a handoff has no busy flag worth trusting: stop it too.
       if (!open || !(open.busy || isPreparingHandoff(open))) return open;
 
@@ -63,7 +112,7 @@ export function useStopSessionForRemoval({
         ),
       );
       flushHarnessEvents();
-      return sessionsRef.current.find((session) => session.id === sessionId);
+      return current();
     },
     [flushHarnessEvents, turnGen],
   );

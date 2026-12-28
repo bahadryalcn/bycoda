@@ -16,6 +16,7 @@ const api = vi.hoisted(() => ({
   gate: null as Promise<void> | null,
   lead: false,
   clearReminders: vi.fn(async (_ids: string[], _dueAt?: number) => {}),
+  openReminder: vi.fn(async () => {}),
 }));
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async (name, handler, options) => {
@@ -67,7 +68,11 @@ function Probe({ name }: { name: "first" | "second" }) {
       onOpenPullRequest: openPullRequest,
     } as unknown as WorkspaceActions,
   };
-  useNativeMenuEvents({ actions, run: (_action, callback) => callback() });
+  useNativeMenuEvents({
+    actions,
+    run: (_action, callback) => callback(),
+    onOpenReminder: api.openReminder,
+  });
   return null;
 }
 function emit(name: string, target?: string, payload?: unknown) {
@@ -168,6 +173,18 @@ it("opens the assistant for a banner that carries no session", async () => {
   window.removeEventListener("bycoda:open-assistant", heard);
   expect(openSession).not.toHaveBeenCalled();
   expect((heard.mock.calls[0]?.[0] as CustomEvent | undefined)?.detail).toEqual({ tab: "today" });
+});
+
+it("passes a remote notification click and its original due time to the owning Host opener", async () => {
+  api.lead = true;
+  await mountClickWindow();
+  emit("bycoda:notification-click", "first", "reminder:@office:shared:1700000000000");
+  await flush();
+  expect(api.openReminder).toHaveBeenCalledExactlyOnceWith({
+    sessionId: "@office:shared",
+    dueAt: 1700000000000,
+  });
+  expect(openSession).not.toHaveBeenCalled();
 });
 
 it("opens the conversation of a clicked reminder and clears only that reminder", async () => {

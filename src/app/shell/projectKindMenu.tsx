@@ -1,6 +1,7 @@
 import { withRoomPrivacyMutation } from "../../features/group-lock/model/roomPrivacyProjection";
 import { t } from "../../shared/i18n";
 import { Briefcase, CircleDashed, UserRound } from "../../shared/ui/icons";
+import { toast } from "../../shared/ui/ToastRegion";
 import type { ModelRoutingScope } from "../../shared/model/host-contracts/model-routing";
 import {
   inheritedGroupKind,
@@ -65,6 +66,11 @@ function parseKind(rest: string): ModelRoutingScope | undefined | null {
   return rest === "personal" || rest === "work" ? rest : rest === "none" ? undefined : null;
 }
 
+const kindNotSaved = (error?: unknown) => {
+  console.warn("Tag was not saved", error);
+  toast.show({ tone: "warning", message: t("Could not save changes") });
+};
+
 /** Handles a tag pick; returns false when the action is not a tag action. */
 export function pickKindAction(action: string, target: { group?: string; path?: string }): boolean {
   const scope = action.startsWith(GROUP_PREFIX) ? GROUP_PREFIX : PROJECT_PREFIX;
@@ -74,7 +80,7 @@ export function pickKindAction(action: string, target: { group?: string; path?: 
   if (scope === GROUP_PREFIX && target.group)
     void withRoomPrivacyMutation(() =>
       updateProjectGroup(target.group!, (group) => ({ ...group, kind })),
-    ).catch((error: unknown) => console.warn("Group tag was not saved", error));
-  else if (target.path) setProjectKind(target.path, kind);
+    ).catch(kindNotSaved);
+  else if (target.path && !setProjectKind(target.path, kind)) kindNotSaved();
   return true;
 }

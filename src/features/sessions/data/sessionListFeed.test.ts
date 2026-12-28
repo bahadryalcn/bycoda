@@ -5,10 +5,12 @@ import { setNativePollingWindow } from "../../../shared/lib/foregroundPolling";
 const host = vi.hoisted(() => ({
   rows: new Map<string, { summary: Record<string, unknown> }>(),
   revision: 7,
+  incomplete: false,
   listeners: new Set<() => void>(),
   refresh: vi.fn(async () => undefined),
 }));
 vi.mock("../../connections/public/localHost", () => ({
+  localHostIncomplete: () => host.incomplete,
   localHostRevision: () => host.revision,
   localHostSessionRows: () => host.rows,
   refreshLocalHostSessions: host.refresh,
@@ -19,7 +21,10 @@ vi.mock("../../connections/public/localHost", () => ({
   whenLocalHostIndexed: async () => undefined,
 }));
 const summaryOf = vi.hoisted(() => vi.fn((row: { summary: unknown }) => row.summary));
-vi.mock("./sessionStore", () => ({ hostRowSummary: summaryOf }));
+vi.mock("./sessionStore", async (original) => ({
+  ...(await original<typeof import("./sessionStore")>()),
+  hostRowSummary: summaryOf,
+}));
 
 import {
   countSessions,
@@ -27,6 +32,7 @@ import {
   sessionListRevision,
   watchSessionListFeed,
 } from "./sessionListFeed";
+import { SessionCatalog, type CatalogSnapshot } from "./sessionCatalog";
 
 const indexChanged = () => {
   for (const listener of host.listeners) listener();
@@ -152,5 +158,47 @@ it("builds and sorts the row summaries once per Host revision for every page and
   host.revision = 101;
   await listSessionPage(query, null);
   expect(summaryOf).toHaveBeenCalledTimes(6);
+  host.revision = 7;
+});
+
+it("gives no exact totals while the Host could not list every project", async () => {
+  host.revision = 300;
+  host.rows.set("a", { summary: { id: "a", cwd: "/p", updatedAt: 1, title: "a" } });
+  let last: CatalogSnapshot | undefined;
+  const catalog = new SessionCatalog(
+    { onChange: (snapshot) => (last = snapshot), onError: () => {} },
+    {},
+    [],
+    "",
+  );
+  const groups = () => last?.groups.map(({ cwd, count }) => ({ cwd, count }));
+  host.incomplete = true;
+  catalog.start();
+  try {
+    await vi.advanceTimersByTimeAsync(3_000);
+    // The project is known, but zero tells the lists to count the rows they loaded.
+    expect(groups()).toEqual([{ cwd: "/p", count: 0 }]);
+    host.incomplete = false;
+    host.revision = 301;
+    indexChanged();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(groups()).toEqual([{ cwd: "/p", count: 1 }]);
+  } finally {
+    catalog.stop();
+    host.incomplete = false;
+    host.revision = 7;
+  }
+});
+
+it("leaves out what a crew runs for itself unless the owner pinned it", async () => {
+  host.revision = 200;
+  const row = { cwd: "/p", updatedAt: 1, title: "" };
+  host.rows.set("chat", { summary: { ...row, id: "chat" } });
+  host.rows.set("crew", { summary: { ...row, id: "crew", crewRunId: "run" } });
+  host.rows.set("kept", { summary: { ...row, id: "kept", crewRunId: "run", pinned: true } });
+  const ids = async (pinned: boolean) =>
+    (await listSessionPage({ pinned }, null)).rows.map((item) => item.id);
+  expect(await ids(false)).toEqual(["chat"]);
+  expect(await ids(true)).toEqual(["kept"]);
   host.revision = 7;
 });

@@ -3,8 +3,9 @@ import { act, createElement as h } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setWindowFocused } from "../../notifications/model/notifications";
+import { resetHostReadStateForTests, viewedRevisions } from "./hostReadState";
 import type { HostSession } from "./protocol";
-import { DESKTOP_RUNNING_ACK_MS, useDesktopSessionViewed } from "./useDesktopSessionViewed";
+import { useDesktopSessionViewed } from "./useDesktopSessionViewed";
 
 const session = (patch: Partial<HostSession> = {}): HostSession =>
   ({
@@ -50,6 +51,7 @@ describe("useDesktopSessionViewed", () => {
     vi.useFakeTimers();
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     setWindowFocused(true);
+    resetHostReadStateForTests();
     request = vi.fn().mockResolvedValue({});
     container = document.createElement("div");
     root = createRoot(container);
@@ -129,28 +131,70 @@ describe("useDesktopSessionViewed", () => {
     });
   });
 
-  it("throttles running acknowledgements and flushes when leaving the tab", async () => {
+  it("sends nothing the Host must refuse while a turn writes, and acknowledges its end", async () => {
     await render({ visible: true, snapshot: session({ status: "running", revision: 4 }) });
     await act(async () => {
-      vi.advanceTimersByTime(500);
+      vi.advanceTimersByTime(60_000);
     });
-    expect(request).toHaveBeenCalledTimes(1);
-
     await render({ visible: true, snapshot: session({ status: "running", revision: 5 }) });
+    await render({ visible: false, snapshot: session({ status: "running", revision: 5 }) });
+    expect(request).not.toHaveBeenCalled();
+
+    await render({ visible: true, snapshot: session({ status: "running", revision: 6 }) });
+    await render({ visible: true, snapshot: session({ revision: 7 }) });
     await act(async () => {
       vi.advanceTimersByTime(500);
     });
     expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0]?.[1]).toMatchObject({ unread: false, expectedRevision: 7 });
+  });
 
-    await render({ visible: false, snapshot: session({ status: "running", revision: 5 }) });
-    expect(request).toHaveBeenCalledTimes(2);
-    expect(request).toHaveBeenLastCalledWith("sessions.update", {
-      projectId: "project-1",
-      sessionId: "session-1",
-      unread: false,
-      expectedRevision: 5,
-      authorityGeneration: 2,
+  it("acknowledges a running turn that asks, which writes nothing meanwhile", async () => {
+    const asking = session({ status: "running" });
+    asking.session = {
+      ...asking.session,
+      pendingQuestion: { requestId: 1, title: "Which colour?", questions: [] },
+    };
+    await render({ visible: true, snapshot: asking });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
     });
-    expect(DESKTOP_RUNNING_ACK_MS).toBe(30_000);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the newest view once the one in flight is answered, unless the session was left", async () => {
+    let answer!: (value: unknown) => void;
+    const hold = () =>
+      request.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)) as Promise<unknown>);
+    const settle = () => act(async () => void vi.advanceTimersByTime(500));
+    hold();
+    await render({ visible: true, snapshot: session({ revision: 4 }) });
+    await settle();
+    await render({ visible: true, snapshot: session({ revision: 5 }) });
+    await settle();
+    expect(request).toHaveBeenCalledTimes(1);
+    const answerFirst = answer;
+    hold();
+    await act(async () => answerFirst({}));
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls[1]?.[1]).toMatchObject({ expectedRevision: 5 });
+
+    await render({ visible: true, snapshot: session({ revision: 6 }) });
+    await settle();
+    await render({ visible: false, snapshot: session({ revision: 6 }) });
+    await act(async () => answer({}));
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it("counts the session as viewed until the Host refuses", async () => {
+    let refuse!: (reason: Error) => void;
+    request.mockReturnValueOnce(new Promise((_, reject) => (refuse = reject)));
+    await render({ visible: true, snapshot: session() });
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(viewedRevisions().get("session-1")).toBe(4);
+    await act(async () => refuse(new Error("Session changed")));
+    expect(viewedRevisions().has("session-1")).toBe(false);
   });
 });

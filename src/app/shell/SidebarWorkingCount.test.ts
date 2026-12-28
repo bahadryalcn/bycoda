@@ -225,17 +225,32 @@ it("counts each working conversation once in this workspace and clears on comple
     session("first"),
     session("second"),
     session("waiting"),
+    session("commands"),
+    session("delegated"),
     session("other", "/other"),
   ];
   props.openSessions = [session("first"), session("new")];
-  props.busySessionIds = new Set(["first", "second", "waiting", "other", "new"]);
+  props.busySessionIds = new Set([
+    "first",
+    "second",
+    "waiting",
+    "commands",
+    "delegated",
+    "other",
+    "new",
+  ]);
   props.approvalSessionIds = new Set(["waiting"]);
+  // A turn that runs commands works, as its row says; one that waits for its subagents does not.
+  props.sessionWaits = new Map([
+    ["commands", { kind: "commands", count: 1 }],
+    ["delegated", { kind: "delegated", count: 1 }],
+  ]);
   await render();
-  expect(liveCount()?.textContent).toMatch(/^3 working session/);
+  expect(liveCount()?.textContent).toMatch(/^4 working session/);
   expect(badge()?.closest('[role="tab"]')?.textContent).toContain("Sessions");
   expect(container.querySelectorAll("[data-workspace-working-count]")).toHaveLength(1);
   expect(badge()?.getAttribute("data-variant")).toBe("count");
-  expect(badge()?.textContent).toBe("3");
+  expect(badge()?.textContent).toBe("4");
   expect(badge()?.querySelector('[data-size="xs"][aria-hidden="true"]')).not.toBeNull();
 
   props.busySessionIds = new Set(["first"]);

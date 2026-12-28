@@ -10,7 +10,10 @@ import { formatSessionTitle, HARNESS_TITLE } from "../../features/sessions/model
 import * as reactiveReads from "../../features/sessions/model/reactiveReads";
 import { loadSessionFolders } from "../../features/sessions/model/sessionFolders";
 import { Sidebar } from "./Sidebar";
-import { useSessionRowStatus } from "../workspace/derived/useSessionStatusSets";
+import {
+  computeSessionWaits,
+  useSessionRowStatus,
+} from "../workspace/derived/useSessionStatusSets";
 
 vi.mock("../../features/source-control/hooks/useProjectDiffStats", () => ({
   useProjectDiffStats: vi.fn(() => null),
@@ -359,14 +362,21 @@ it("moves a bound Host row into Working and back when its desktop tab runs", () 
 it("shows standalone remote work, questions and unseen completions until read", () => {
   const project = projectlessMachineProject("mac").key;
   const now = Date.now();
-  const listed = ["work", "ask", "done", "bound"].map((id) => ({
+  const waiting = (id: string) =>
+    id === "commands" || id === "delegated"
+      ? { kind: id as "commands" | "delegated", count: 1 }
+      : undefined;
+  const listed = ["work", "commands", "delegated", "ask", "done", "bound"].map((id) => ({
     project,
     fresh: true,
     session: {
       ...session(id, now),
       projectId: "p",
       revision: 1,
-      status: id === "work" ? ("running" as const) : ("idle" as const),
+      status: ["work", "commands", "delegated"].includes(id)
+        ? ("running" as const)
+        : ("idle" as const),
+      waiting: waiting(id),
       needsInput: id === "ask",
       inputKind: id === "ask" ? ("question" as const) : undefined,
       widgetContext: id === "work" ? { startedAt: now - 150_000 } : undefined,
@@ -376,7 +386,7 @@ it("shows standalone remote work, questions and unseen completions until read", 
     const status = useSessionRowStatus(
       new Set(),
       new Set(),
-      new Map(),
+      computeSessionWaits([], listed),
       [],
       listed,
       new Set(read ? [] : ["shell"]),
@@ -389,13 +399,15 @@ it("shows standalone remote work, questions and unseen completions until read", 
       busySessionIds: status.busy,
       approvalSessionIds: status.approval,
       unseenFinishedIds: status.done,
+      sessionWaits: status.waits,
     });
   }
   const card = (id: string) => container.querySelector(`[data-session-card="${id}"]`);
   rememberRemoteSession("shell", "bound");
   try {
     act(() => root.render(createElement(Standalone, { read: false })));
-    expect(container.querySelector("[data-workspace-working-count]")?.textContent).toBe("1");
+    // The turn that runs commands works, as its row says; the one with only subagents waits.
+    expect(container.querySelector("[data-workspace-working-count]")?.textContent).toBe("2");
     expect(card("work")?.querySelector("[data-session-working-badge]")?.textContent).toContain(
       "2m",
     );

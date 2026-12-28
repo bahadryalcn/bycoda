@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { expect, it, vi } from "vitest";
 import { discoverEmailSettings } from "./discoverEmailSettings";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 
 it("sends only the normalized domain to the directory and keeps manual setup available offline", async () => {
   const settings = {

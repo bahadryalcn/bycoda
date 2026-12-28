@@ -9,6 +9,8 @@ import { useState } from "react";
 import { basename } from "../../../platform/tauri/fs";
 import { pathKey } from "../../../shared/lib/paths";
 import { Modal } from "../../../shared/ui/Modal";
+import { isProjectLockedIn } from "../../group-lock/public/lockState";
+import { useLockSnapshot } from "../../group-lock/public/useGroupLock";
 import {
   additionalDirCandidatesFrom,
   loadAdditionalDirs,
@@ -30,7 +32,8 @@ type Props = {
  */
 export function AdditionalDirsDialog({ project, name, onClose }: Props) {
   const t = useT();
-  const recents = useRecents();
+  const lock = useLockSnapshot();
+  const recents = useRecents().filter((recent) => !isProjectLockedIn(lock, recent.path));
   const assignments = useProjectGroupAssignments();
   const [query, setQuery] = useState("");
   const [saveError, setSaveError] = useState(false);

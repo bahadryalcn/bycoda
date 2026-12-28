@@ -17657,7 +17657,13 @@
   "Enter to send": "Enter do wysłania",
   "Shift+Enter for new line": "Shift+Enter dla nowej linii",
   "Insert an image, paste ({p0}V) or drop one": "Wstaw obraz, wklej ({p0}V) lub upuść",
-  "{p0} of {p1} local projects loaded": "Załadowano {p0} z {p1} projektów lokalnych",
+  "{p0} of {p1} projects loaded": "Załadowano {p0} z {p1} projektów",
+  "Includes nested repositories": "Obejmuje zagnieżdżone repozytoria",
+  "Stop and archive conversation?": "Zatrzymać i zarchiwizować rozmowę?",
+  "Stop and delete conversation?": "Zatrzymać i usunąć rozmowę?",
+  "“{p0}” is still working. Its current turn will be stopped first.": "„{p0}” nadal pracuje. Najpierw zostanie zatrzymana bieżąca tura.",
+  "Stop and archive": "Zatrzymaj i zarchiwizuj",
+  "Stop and delete": "Zatrzymaj i usuń",
   "{p0} with uncommitted changes": "{p0} z niezatwierdzonymi zmianami",
   "↑ ↓ Navigate": "↑ ↓ Nawiguj",
   "Enter Open folder": "Enter Otwórz folder",
@@ -17727,5 +17733,7 @@
   "Off in Settings": "Wyłączona w Ustawieniach",
   "How agents get this skill": "Jak agenci otrzymują tę umiejętność",
   "On here, but its feature is off in Settings. No agent gets it.": "Tutaj włączona, ale jej funkcja jest wyłączona w Ustawieniach. Żaden agent jej nie otrzymuje.",
-  "On, but it did not arrive in the last session of {p0}.": "Włączona, ale nie dotarła w ostatniej sesji: {p0}."
+  "On, but it did not arrive in the last session of {p0}.": "Włączona, ale nie dotarła w ostatniej sesji: {p0}.",
+  "Some changes did not sync: {p0}": "Niektóre zmiany nie zostały zsynchronizowane: {p0}",
+  "Some changes wait until this computer confirms their privacy protection": "Niektóre zmiany czekają, aż ten komputer potwierdzi ich ochronę prywatności"
 }

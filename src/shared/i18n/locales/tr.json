@@ -17657,7 +17657,13 @@
   "Enter to send": "Göndermek için Enter",
   "Shift+Enter for new line": "Yeni satır için Shift+Enter",
   "Insert an image, paste ({p0}V) or drop one": "Görsel ekleyin, yapıştırın ({p0}V) veya sürükleyip bırakın",
-  "{p0} of {p1} local projects loaded": "{p1} yerel projeden {p0} tanesi yüklendi",
+  "{p0} of {p1} projects loaded": "{p1} projeden {p0} tanesi yüklendi",
+  "Includes nested repositories": "İç içe depolar dahildir",
+  "Stop and archive conversation?": "Görüşme durdurulup arşivlensin mi?",
+  "Stop and delete conversation?": "Görüşme durdurulup silinsin mi?",
+  "“{p0}” is still working. Its current turn will be stopped first.": "“{p0}” hâlâ çalışıyor. Önce mevcut turu durdurulacak.",
+  "Stop and archive": "Durdur ve arşivle",
+  "Stop and delete": "Durdur ve sil",
   "{p0} with uncommitted changes": "{p0} projede commit edilmemiş değişiklik var",
   "↑ ↓ Navigate": "↑ ↓ Gezin",
   "Enter Open folder": "Enter Klasörü aç",
@@ -17727,5 +17733,7 @@
   "Off in Settings": "Ayarlarda kapalı",
   "How agents get this skill": "Ajanlar bu yeteneği nasıl alıyor",
   "On here, but its feature is off in Settings. No agent gets it.": "Burada açık, ancak özelliği Ayarlar'da kapalı. Hiçbir ajana ulaşmıyor.",
-  "On, but it did not arrive in the last session of {p0}.": "Açık, ancak son oturumda ulaşmadı: {p0}."
+  "On, but it did not arrive in the last session of {p0}.": "Açık, ancak son oturumda ulaşmadı: {p0}.",
+  "Some changes did not sync: {p0}": "Bazı değişiklikler senkronize edilmedi: {p0}",
+  "Some changes wait until this computer confirms their privacy protection": "Bazı değişiklikler, bu bilgisayar gizlilik korumasını doğrulayana kadar bekliyor"
 }

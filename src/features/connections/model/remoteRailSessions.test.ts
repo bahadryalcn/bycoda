@@ -6,8 +6,9 @@ import { workingProjectPaths } from "../../sessions/model/liveAgents";
 import type { HostSessionSummary } from "./protocol";
 import {
   createRailSessionsProjector,
+  hostReadMarks,
   listedTabState,
-  localWaitingAgents,
+  localListedAgents,
   nextRemoteUnseenFinished,
   railEntryAfterFailure,
   type RailListEntry,
@@ -15,6 +16,7 @@ import {
   remoteLiveAgents,
   remoteLiveSessionInfos,
   remoteSessionWait,
+  unopenedLocalSessions,
   unopenedRemoteSessions,
   withListedInput,
   type RemoteRailSession,
@@ -107,32 +109,122 @@ it("clears a question answered on another device before the tab reads its transc
   expect(withListedInput([asked], inputs, [{ ...tab, busy: false }])).toEqual([]);
 });
 
-it("lists this computer's asking and waiting sessions without a tab as local rows", () => {
+it("lists every live state of this computer's sessions without a tab as local rows", () => {
   const local = (session: Partial<HostSessionSummary> & { id: string }, fresh = true) => ({
     ...listed({ status: "running", needsInput: true, inputKind: "question", ...session }),
     project: "C:/shop",
     fresh,
   });
-  const agents = localWaitingAgents(
+  const unopened = unopenedLocalSessions(
     [
       local({ id: "asking" }),
       local({ id: "open" }),
-      local({ id: "working", needsInput: false, inputKind: undefined }),
+      local({
+        id: "working",
+        needsInput: false,
+        inputKind: undefined,
+        widgetContext: { startedAt: 5 },
+      }),
       local({
         id: "waiting",
         needsInput: false,
         waiting: { kind: "delegated", count: 2, since: 1 },
       }),
+      local({ id: "finished", status: "idle", needsInput: false }),
+      local({ id: "idle", status: "idle", needsInput: false }),
       local({ id: "archived", archived: true }),
       local({ id: "cached" }, false),
     ],
     new Set(["open"]),
   );
+  const agents = localListedAgents(unopened, new Set(["finished"]));
   expect(agents).toMatchObject([
     { id: "asking", cwd: "C:/shop", inputKind: "question" },
+    { id: "working", activity: "Working", startedAt: 5 },
     { id: "waiting", cwd: "C:/shop", waiting: { kind: "delegated", count: 2 } },
+    { id: "finished", activity: "Done", done: true },
   ]);
-  expect(agents[0].listedRemote).toBeUndefined();
+  expect(agents.some((agent) => agent.listedRemote)).toBe(false);
+  expect(workingProjectPaths(agents)).toEqual(["C:/shop"]);
+});
+
+it("reads Done from the Host's unread mark, but not for history or what it no longer owes", () => {
+  const ended = (id: string, session: Partial<HostSessionSummary> = {}) =>
+    // The turn's own time comes from the computer that sent it and does not count.
+    fresh({
+      id,
+      unread: true,
+      revision: 4,
+      lastActivityAt: 200,
+      widgetContext: { completedAt: 1 },
+      ...session,
+    });
+  const marks = hostReadMarks(
+    [
+      ended("finished"),
+      ended("failed", { issue: "failed" }),
+      ended("read-elsewhere", { unread: false }),
+      ended("history", { lastActivityAt: 100 }),
+      ended("viewed-here"),
+      ended("moved-since-viewed", { revision: 5 }),
+      ended("stopped", { widgetContext: { failureCategory: "stopped" } }),
+      ended("waiting", { waiting: { kind: "delegated", count: 1, since: 1 } }),
+      ended("cut-off", { status: "interrupted" }),
+      ended("crew", { crewRunId: "run" }),
+      ended("pinned-crew", { crewRunId: "run", pinned: true }),
+      ended("archived", { archived: true }),
+      ended("running", { status: "running" }),
+      ended("asking", { needsInput: true }),
+      ended("focused"),
+      ended("old-host", { unread: undefined }),
+    ],
+    () => 100,
+    new Map([
+      ["viewed-here", 4],
+      ["moved-since-viewed", 4],
+    ]),
+    "focused",
+  );
+  expect([...marks.unseen]).toEqual(["finished", "failed", "moved-since-viewed", "pinned-crew"]);
+  expect([...marks.read]).toEqual([
+    "read-elsewhere",
+    "history",
+    "viewed-here",
+    "stopped",
+    "waiting",
+    "cut-off",
+    "crew",
+    "archived",
+  ]);
+});
+
+it("shows an unseen finished Host session as done in Last sessions", () => {
+  const rows = [listed({ id: "finished" }), listed({ id: "seen" })];
+  expect(remoteLiveSessionInfos(rows, new Set(["finished"])).map((info) => info.status)).toEqual([
+    "done",
+    undefined,
+  ]);
+});
+
+it("keeps background work out of Last sessions but in Activity, and workers out of both", () => {
+  const owner = { kind: "task" as const, id: "t", role: "worker" as const };
+  const unopened = unopenedRemoteSessions(
+    [
+      listed({ id: "chat", status: "running" }),
+      listed({ id: "task", status: "running", backgroundOwner: owner }),
+      listed({ id: "crew", status: "running", crewRunId: "run" }),
+      listed({ id: "pinned", status: "running", backgroundOwner: owner, pinned: true }),
+      listed({ id: "worker", status: "running", orchestrationLeadId: "chat" }),
+    ],
+    new Set(),
+  );
+  expect(remoteLiveSessionInfos(unopened).map(({ id }) => id)).toEqual(["chat", "pinned"]);
+  expect(remoteLiveAgents(unopened).map(({ id }) => id)).toEqual([
+    "chat",
+    "task",
+    "crew",
+    "pinned",
+  ]);
 });
 
 it("labels an unopened session's question and approval apart", () => {
@@ -414,7 +506,7 @@ it("waits a listed host session on Host background work, delegated children or a
   );
   expect(agents.map((agent) => [agent.id, agent.waiting?.kind])).toEqual([
     ["watching", "pull-request"],
-    ["background", "commands"],
+    ["background", undefined],
     ["busy", undefined],
   ]);
   expect(agents[0]).toMatchObject({ done: false, waiting: { label: "acme/app#3", since: 40 } });
@@ -438,6 +530,11 @@ it("shows a machine's last running state as idle once the machine stops answerin
   const refused = railEntryAfterFailure(fresh, new Error("SSH tunnel closed"));
   expect(refused).toMatchObject({ fresh: false, failures: 1 });
   expect(refused.list[0]).toMatchObject({ id: "busy", status: "idle", needsInput: false });
+  // What the running turn wrote is unread, but the turn did not finish.
+  const writing = { ...fresh, list: [{ ...running, unread: true }] };
+  expect(railEntryAfterFailure(writing, new Error("SSH tunnel closed")).list[0]?.unread).toBe(
+    false,
+  );
   // A later failure keeps it stale; the entry is only trusted again by a new list.
   expect(railEntryAfterFailure(refused, new Error("down")).fresh).toBe(false);
 });

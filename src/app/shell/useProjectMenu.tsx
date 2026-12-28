@@ -133,6 +133,7 @@ import { useGroupLock } from "../../features/group-lock/hooks/useGroupLock";
 import {
   getGroupLockView,
   hideGroup,
+  isProjectLocked,
   lockGroup,
   makeGroupLockable,
   removeGroupLock,
@@ -226,16 +227,23 @@ export function useProjectMenu({
     isProjectBusy,
     onRemoveProject,
   }));
-  const pathsForGroup = (id: string) => {
+  /** The paths filed in the group, without projects that something else keeps locked or hidden. */
+  const shownInGroup = (paths: string[], id: string) => {
     const assignments = loadProjectGroupAssignments();
-    return [
+    return paths.filter(
+      (path) => projectGroupIdForPath(path, assignments) === id && !isProjectLocked(path),
+    );
+  };
+  const pathsForGroup = (id: string) => {
+    const paths = [
       ...new Set(
         projectPaths ??
           [...collectRailProjects(loadRecents(), activeProject ?? "").values()].map(
             (project) => project.path,
           ),
       ),
-    ].filter((path) => projectGroupIdForPath(path, assignments) === id);
+    ];
+    return shownInGroup(paths, id);
   };
   const groupRemovalValid = (group: { id: string; paths: string[] }) => {
     const current = pathsForGroup(group.id);
@@ -254,9 +262,7 @@ export function useProjectMenu({
   >(null);
   const groupMenuReadable =
     groupMenu != null && !getGroupLockView().lock.lockedGroupIds.has(groupMenu.id);
-  const groupMenuPaths = groupMenuReadable
-    ? pathsForGroup(groupMenu.id).filter(isLocalProject)
-    : [];
+  const groupMenuPaths = groupMenuReadable ? pathsForGroup(groupMenu.id) : [];
   const groupMenuStats = useProjectsDiffStats(groupMenuPaths, groupMenuReadable);
   const groupMenuChange = groupMenuReadable
     ? projectGitChange(
@@ -1121,18 +1127,14 @@ export function useProjectMenu({
             return;
           }
           if (action === "fetch-all") {
-            const assignments = loadProjectGroupAssignments();
             setFetchAll({
               x: groupMenu.x,
               y: groupMenu.y,
               id: group.id,
-              paths: [...collectRailProjects(loadRecents(), "").values()]
-                .map((project) => project.path)
-                .filter(
-                  (path) =>
-                    (isLocalProject(path) || isRemoteProjectPath(path)) &&
-                    projectGroupIdForPath(path, assignments) === group.id,
-                ),
+              paths: shownInGroup(
+                [...collectRailProjects(loadRecents(), "").values()].map((project) => project.path),
+                group.id,
+              ).filter((path) => isLocalProject(path) || isRemoteProjectPath(path)),
             });
           } else if (action === "workspace-refresh") {
             window.dispatchEvent(new CustomEvent(REFRESH_LINKED_GROUP_EVENT, { detail: group.id }));
@@ -1237,14 +1239,12 @@ export function useProjectMenu({
                 });
               }
               // New members must never be removed by an older confirmation.
-              const assignments = loadProjectGroupAssignments();
-              if (Object.values(assignments).includes(removingGroup.id))
-                throw new Error(projectMenuErrors.selectionChanged);
+              const remains = () =>
+                shownInGroup(Object.keys(loadProjectGroupAssignments()), removingGroup.id).length >
+                0;
+              if (remains()) throw new Error(projectMenuErrors.selectionChanged);
               await withRoomPrivacyMutation(() => {
-                if (
-                  Object.values(loadProjectGroupAssignments()).includes(removingGroup.id) ||
-                  !deleteProjectGroup(removingGroup.id)
-                )
+                if (remains() || !deleteProjectGroup(removingGroup.id))
                   throw new Error(projectMenuErrors.save);
               });
               setRemovingGroup(null);

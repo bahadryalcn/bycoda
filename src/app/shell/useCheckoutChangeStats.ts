@@ -78,5 +78,10 @@ export function useCheckoutChangeStats({
         .join(" · ")
     : "";
 
-  return { changeStats, changeScope, changeScopeLabel };
+  return {
+    changeStats,
+    changeScope,
+    changeScopeLabel,
+    includesNestedRepositories: totals.hasNestedRepositories,
+  };
 }

@@ -80,7 +80,7 @@ it("keeps native date output and invalid-date labels", async () => {
           : date.toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" }),
       );
       expect(formatChatDate(value, now)).toBe(
-        date.toLocaleDateString(undefined, {
+        date.toLocaleDateString(locale, {
           day: "numeric",
           month: "short",
           ...(date.getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }),

@@ -6,7 +6,7 @@ import { clearInboxCache, inboxListIsFresh, listInboxItems } from "./githubTasks
 import { inboxBackgroundRead } from "./inboxBackgroundRead";
 import { clearPendingInboxSelfActivity, recordInboxSelfActivity } from "./inboxSelfActivity";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 vi.mock("../../settings/public/experimentalFeatures", () => ({
   isInboxProviderEnabled: () => true,
 }));

@@ -8,6 +8,7 @@ export {
   refreshLocalHostSessions,
   startLocalHostIndex,
   whenLocalHostIndexed,
+  localHostIncomplete,
 } from "../model/localHost";
 export {
   forgetLocalHostSession,

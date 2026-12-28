@@ -926,7 +926,7 @@
   "Enter to send": "Enter para enviar",
   "Shift+Enter for new line": "Shift+Enter para nova linha",
   "Insert an image, paste ({p0}V) or drop one": "Insira uma imagem, cole ({p0}V) ou solte uma",
-  "{p0} of {p1} local projects loaded": "{p0} de {p1} projetos locais carregados",
+  "{p0} of {p1} projects loaded": "{p0} de {p1} projetos carregados",
   "{p0} with uncommitted changes": "{p0} com alterações não confirmadas",
   "↑ ↓ Navigate": "↑ ↓ Navegue",
   "Enter Open folder": "Enter Abrir pasta",
@@ -965,5 +965,7 @@
   "Only when you name it": "Só quando você a nomeia",
   "Off in Settings": "Desativada nas Configurações",
   "How agents get this skill": "Como os agentes recebem esta habilidade",
-  "On here, but its feature is off in Settings. No agent gets it.": "Ativada aqui, mas o recurso dela está desativado nas Configurações. Nenhum agente a recebe."
+  "On here, but its feature is off in Settings. No agent gets it.": "Ativada aqui, mas o recurso dela está desativado nas Configurações. Nenhum agente a recebe.",
+  "Some changes did not sync: {p0}": "Algumas alterações não foram sincronizadas: {p0}",
+  "Some changes wait until this computer confirms their privacy protection": "Algumas alterações aguardam este computador confirmar a proteção de privacidade delas"
 }

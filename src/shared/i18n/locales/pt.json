@@ -17657,7 +17657,13 @@
   "Enter to send": "Enter para enviar",
   "Shift+Enter for new line": "Shift+Enter para nova linha",
   "Insert an image, paste ({p0}V) or drop one": "Insira uma imagem, cole ({p0}V) ou solte uma",
-  "{p0} of {p1} local projects loaded": "{p0} de {p1} projetos locais carregados",
+  "{p0} of {p1} projects loaded": "{p0} de {p1} projetos carregados",
+  "Includes nested repositories": "Inclui os repositórios aninhados",
+  "Stop and archive conversation?": "Parar e arquivar a conversa?",
+  "Stop and delete conversation?": "Parar e excluir a conversa?",
+  "“{p0}” is still working. Its current turn will be stopped first.": "“{p0}” ainda está trabalhando. O turno atual será interrompido primeiro.",
+  "Stop and archive": "Parar e arquivar",
+  "Stop and delete": "Parar e excluir",
   "{p0} with uncommitted changes": "{p0} com alterações não confirmadas",
   "↑ ↓ Navigate": "↑ ↓ Navegue",
   "Enter Open folder": "Enter Abrir pasta",
@@ -17727,5 +17733,7 @@
   "Off in Settings": "Desativada nas Definições",
   "How agents get this skill": "Como os agentes recebem esta competência",
   "On here, but its feature is off in Settings. No agent gets it.": "Ativada aqui, mas a sua funcionalidade está desativada nas Definições. Nenhum agente a recebe.",
-  "On, but it did not arrive in the last session of {p0}.": "Ativada, mas não chegou na última sessão: {p0}."
+  "On, but it did not arrive in the last session of {p0}.": "Ativada, mas não chegou na última sessão: {p0}.",
+  "Some changes did not sync: {p0}": "Algumas alterações não foram sincronizadas: {p0}",
+  "Some changes wait until this computer confirms their privacy protection": "Algumas alterações aguardam que este computador confirme a respetiva proteção de privacidade"
 }

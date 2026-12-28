@@ -1,13 +1,22 @@
 import { useCallback, type Dispatch, type SetStateAction } from "react";
 import { t } from "../../../shared/i18n";
 import { type Session } from "../../../features/sessions/model/session";
+import type { LiveAgent } from "../../../features/sessions/model/liveAgents";
+import { remoteSessionFor } from "../../../features/connections/public/connections";
+import { sameProjectPath } from "../../../features/projects/public/recents";
+import { isProjectLocked } from "../../../features/group-lock/public/projectLock";
+import { remoteSessionOwnershipKey } from "../../model/sessionWindowOwnership";
+import { routeWindowDestination } from "../../model/windowNavigation";
 import { localHostSessionRow } from "../../../features/connections/public/localHost";
 import { rememberProject, type RecentProject } from "../../../features/projects/model/recents";
 import { useSessionReminders } from "../../../features/notifications/hooks/useSessionReminders";
+import type { ReminderRow } from "../../../features/notifications/hooks/useRemoteReminderLists";
 import { type SidebarTabId } from "../../../features/settings/model/appearance";
 
 export interface SessionReminderActionsDeps {
-  sessions: Session[];
+  liveAgents: readonly Pick<LiveAgent, "ownerWindowLabel" | "id" | "cwd">[];
+  listedRemoteSessions: readonly ReminderRow[];
+  onSelectRemoteSession: (project: string, sessionId: string) => Promise<boolean>;
   ensureOpenSession: (sessionId: string) => Promise<Session | null>;
   /** The shared notification opener: resolves whether the conversation opened. */
   openSession: (sessionId: string) => Promise<boolean>;
@@ -25,7 +34,9 @@ export interface SessionReminderActionsDeps {
 
 /** Opens the conversation behind a due reminder and persists unsaved reminder sessions. */
 export function useSessionReminderActions({
-  sessions,
+  liveAgents,
+  listedRemoteSessions,
+  onSelectRemoteSession,
   ensureOpenSession,
   openSession,
   setSearchViewOpen,
@@ -40,7 +51,38 @@ export function useSessionReminderActions({
   setRecents,
 }: SessionReminderActionsDeps) {
   const openReminderSession = useCallback(
-    async (sessionId: string) => {
+    async (sessionId: string, remoteProject?: string) => {
+      if (remoteProject) {
+        const owner = liveAgents.find(
+          (agent) =>
+            agent.ownerWindowLabel &&
+            sameProjectPath(agent.cwd, remoteProject) &&
+            (remoteSessionFor(agent.id) ?? agent.id) === sessionId,
+        );
+        if (owner) {
+          if (!(await openSession(owner.id)))
+            throw new Error(t("This conversation is no longer available."));
+          return;
+        }
+        // Idle tabs have no live agent. Ask their window to acknowledge the
+        // exact Host and conversation before trying to open a tab here.
+        if (
+          await routeWindowDestination({
+            kind: "session",
+            sessionId: remoteSessionOwnershipKey(remoteProject, sessionId),
+            requireOwned: true,
+          })
+        )
+          return;
+        if (
+          isProjectLocked(remoteProject) ||
+          !(await onSelectRemoteSession(remoteProject, sessionId))
+        )
+          throw new Error(t("This conversation is no longer available."));
+        setSettingsOpen(false);
+        setFilePickerOpen(false);
+        return;
+      }
       const session = await ensureOpenSession(sessionId);
       if (!session || !(await openSession(sessionId)))
         throw new Error(t("This conversation is no longer available."));
@@ -57,6 +99,8 @@ export function useSessionReminderActions({
     },
     [
       ensureOpenSession,
+      liveAgents,
+      onSelectRemoteSession,
       openSession,
       setAutomationsViewOpen,
       setSearchViewOpen,
@@ -83,7 +127,7 @@ export function useSessionReminderActions({
   const sessionReminders = useSessionReminders(
     openReminderSession,
     ensureReminderSessionsSaved,
-    sessions.filter((session) => !session.inboxAsk).map((session) => session.id),
+    listedRemoteSessions,
   );
 
   return { sessionReminders };

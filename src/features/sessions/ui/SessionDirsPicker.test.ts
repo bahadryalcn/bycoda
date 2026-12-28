@@ -14,6 +14,8 @@ import {
   saveSessionAdditionalDirs,
 } from "../../projects/model/additionalDirs";
 import { rememberProject } from "../../projects/model/recents";
+import { hideGroup, restoreHiddenGroup } from "../../group-lock/model/groupLock";
+import { saveProjectGroupAssignments, saveProjectGroups } from "../../projects/model/projectGroups";
 
 vi.mock("../../../platform/tauri/fs", async (original) => ({
   ...(await original<typeof import("../../../platform/tauri/fs")>()),
@@ -100,6 +102,21 @@ describe("session project and folders", () => {
     expect(option("/work/web", "Also work in")).toBeUndefined();
     expect(option("/other/api", "Also work in")).toBeDefined();
     expect(additionalDirsForSession("s1", "/work/web")).toEqual([]);
+  });
+
+  it("offers no project of a hidden group, but keeps a chosen one to take away", async () => {
+    rememberProject("/other/api");
+    rememberProject("/other/secret");
+    saveProjectGroups([{ id: "hidden", name: "Hidden", collapsed: false }]);
+    saveProjectGroupAssignments({ "/other/secret": "hidden" });
+    await hideGroup("hidden");
+    render();
+    open();
+    expect(option("/other/api", "Also work in")).toBeDefined();
+    expect(option("/other/secret", "Also work in")).toBeUndefined();
+    act(() => void saveSessionAdditionalDirs("s1", "/work/web", ["/other/secret"]));
+    expect(option("/other/secret", "Also work in")).toBeDefined();
+    await act(async () => void (await restoreHiddenGroup("hidden")));
   });
 
   it("scopes extra folders to this session and shows +N on the chip", () => {

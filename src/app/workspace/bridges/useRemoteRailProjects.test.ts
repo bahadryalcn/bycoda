@@ -129,3 +129,9 @@ it("skips rail projects and projectless lists when includeRail is false (detache
   expect(railProjects.projectless).toBe(false);
   await view.unmount();
 });
+
+it("follows chats without a project in a detached window that has one open", async () => {
+  const view = await mount([newSession("claude", "~")], [{ path: "C:/rail-only" }], false);
+  expect(railProjects.local).toEqual(["~"]);
+  await view.unmount();
+});

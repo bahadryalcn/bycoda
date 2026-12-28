@@ -42,6 +42,11 @@ export type ProjectGroup = {
     path?: string;
     parentId?: string;
   } | null;
+  /**
+   * What sync knows about this group beyond its own link and filings, by machine. It never moves
+   * anything in the rail; it only keeps these projects as protected as the group.
+   */
+  elsewhere?: Record<string, KnownElsewhere>;
   /** Opening the group asks for the app lock password. See group-lock. */
   lockable?: boolean;
   /**
@@ -49,6 +54,15 @@ export type ProjectGroup = {
    * synced project ids. Projects keep the rail order among themselves.
    */
   memberOrder?: string[];
+};
+
+export type KnownElsewhere = {
+  /** Path keys of the workspace's roots on every computer, under every name of the folder. */
+  roots: string[];
+  /** Path keys of projects that are filed here under another name of their folder. */
+  members: string[];
+  /** The groups that one of those roots is filed in. */
+  parents: string[];
 };
 
 export type ProjectGroupMember = { kind: "project" | "group"; id: string };
@@ -314,7 +328,8 @@ function groupChainFrom(
   return ids;
 }
 
-function normalizeGroup(value: unknown): ProjectGroup | null {
+/** What this build keeps of a stored or received group; `null` when it is not one. */
+export function normalizeProjectGroup(value: unknown): ProjectGroup | null {
   if (!value || typeof value !== "object") return null;
   const candidate = value as Partial<ProjectGroup>;
   if (typeof candidate.id !== "string" || !candidate.id.trim()) return null;
@@ -384,7 +399,25 @@ function normalizeGroup(value: unknown): ProjectGroup | null {
           ],
         }
       : {}),
+    ...normalizeElsewhere(candidate.elsewhere),
   };
+}
+
+function normalizeElsewhere(value: unknown): Pick<ProjectGroup, "elsewhere"> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const texts = (list: unknown) =>
+    Array.isArray(list) ? list.filter((item): item is string => typeof item === "string") : [];
+  const known = Object.entries(value as Record<string, Partial<KnownElsewhere> | null>).map(
+    ([machineId, entry]) => [
+      machineId,
+      {
+        roots: texts(entry?.roots),
+        members: texts(entry?.members),
+        parents: texts(entry?.parents),
+      },
+    ],
+  );
+  return known.length > 0 ? { elsewhere: Object.fromEntries(known) } : {};
 }
 
 function uniquePaths(values: readonly unknown[]): string[] {
@@ -418,7 +451,7 @@ export function loadProjectGroups(): ProjectGroup[] {
     const groups: ProjectGroup[] = [];
     const seen = new Set<string>();
     for (const value of parsed) {
-      const group = normalizeGroup(value);
+      const group = normalizeProjectGroup(value);
       if (!group || seen.has(group.id)) continue;
       seen.add(group.id);
       groups.push(group);
@@ -431,7 +464,7 @@ export function loadProjectGroups(): ProjectGroup[] {
 
 export function saveProjectGroups(groups: ProjectGroup[]): boolean {
   const normalized = groups.flatMap((group) => {
-    const value = normalizeGroup(group);
+    const value = normalizeProjectGroup(group);
     return value ? [value] : [];
   });
   try {
@@ -997,11 +1030,14 @@ export function linkProjectGroup(
   }));
 }
 
-/** Stops mirroring the file. The group and its projects stay as they are. */
+/**
+ * Stops mirroring the file. The group and its projects stay as they are. Where another computer
+ * links the workspace too, its link is what remains.
+ */
 export function unlinkProjectGroup(id: string): void {
   updateProjectGroup(id, (group) => {
     const { workspaceFile: _file, workspaceFolders: _folders, ...rest } = group;
-    return { ...rest, syncedWorkspace: null };
+    return { ...rest, syncedWorkspace: group.syncedWorkspace ?? null };
   });
 }
 

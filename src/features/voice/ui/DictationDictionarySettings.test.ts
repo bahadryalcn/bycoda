@@ -6,6 +6,9 @@ import { clearRetainedVoiceDrafts } from "../model/voiceSettingsDrafts";
 import { DictationDictionarySettings } from "./DictationDictionarySettings";
 import { loadVoiceSettings, saveVoiceSettings, useVoiceSettings } from "../model/voiceSettings";
 import { projectKey } from "../../../shared/lib/paths";
+import { hideGroup, restoreHiddenGroup } from "../../group-lock/model/groupLock";
+import { saveProjectGroupAssignments, saveProjectGroups } from "../../projects/model/projectGroups";
+import { rememberProject } from "../../projects/model/recents";
 
 let root: Root | undefined;
 let container: HTMLDivElement;
@@ -305,4 +308,21 @@ it("mounts a bounded window of a long dictionary instead of every row", async ()
   const mounted = container.querySelectorAll("[data-collection-key]").length;
   expect(mounted).toBeGreaterThan(0);
   expect(mounted).toBeLessThan(200);
+});
+
+it("names no project of a hidden group as a scope", async () => {
+  await rememberProject("/work/secret");
+  saveProjectGroups([{ id: "hidden", name: "Hidden", collapsed: false }]);
+  saveProjectGroupAssignments({ "/work/secret": "hidden" });
+  await hideGroup("hidden");
+  saveVoiceSettings({
+    ...loadVoiceSettings(),
+    dictationDictionary: [{ term: "FHIR", aliases: [], projectId: projectKey("/work/secret") }],
+  });
+  await render();
+  expect(container.textContent).toContain("Unavailable");
+  await rowAction("Edit");
+  expect(document.body.textContent).not.toContain("secret");
+  await act(async () => void (await restoreHiddenGroup("hidden")));
+  expect(document.body.textContent).toContain("secret");
 });

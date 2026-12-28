@@ -60,3 +60,37 @@ it("drops cross-device unsentDraft on both local and remote rows", () => {
   ).toBeUndefined();
   expect(remoteSessionSummary(withUnsentDraft, "remote://mac/repo").unsentDraft).toBeUndefined();
 });
+
+it("matches hostRowSummary for main-checkout worktreeCwd, real worktrees, and workedMs", () => {
+  const mainCheckout: HostSessionSummary = {
+    ...hosted,
+    cwd: "G:\\Projects\\my_projects\\bycoda",
+    workedMs: 42_000,
+    updatedAt: 500,
+  };
+  const localMain = hostRowSummary({
+    summary: mainCheckout,
+    projectId: "project",
+    cwd: "G:/Projects/my_projects/bycoda",
+  });
+  const remoteMain = remoteSessionSummary(
+    mainCheckout,
+    "remote://win/G:/Projects/my_projects/bycoda",
+  );
+  expect(localMain.worktreeCwd).toBeUndefined();
+  expect(remoteMain.worktreeCwd).toBeUndefined();
+  expect(remoteMain.workedMs).toBe(42_000);
+  expect(remoteMain.lastActivityAt).toBe(500);
+
+  const worktreeSession: HostSessionSummary = {
+    ...hosted,
+    cwd: "G:\\Projects\\worktrees\\feat-a",
+    workedMs: 0,
+  };
+  const remoteWorktree = remoteSessionSummary(
+    worktreeSession,
+    "remote://win/G:/Projects/my_projects/bycoda",
+  );
+  expect(remoteWorktree.worktreeCwd).toBe("remote://win/G:/Projects/worktrees/feat-a");
+  expect(remoteWorktree.workedMs).toBe(0);
+});

@@ -17,6 +17,7 @@ import { useSessionLifecycleSnapshot } from "../model/sessionLifecycleClient";
 import { isRemoteProjectPath } from "../../projects/public/recents";
 import { pathKey, projectKey } from "../../../shared/lib/paths";
 import { remoteSessionFor } from "../../connections/public/connections";
+import { remoteSessionProjectKey } from "../../connections/public/sessionMachineTarget";
 import { useStableValue } from "../../../shared/hooks/useStableValue";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 
@@ -114,7 +115,12 @@ export function useGlobalRecentSessions(
     return mergeGlobalRecentSessions(
       view.stored.filter(keep),
       [...history.filter(keep), ...remoteRows],
-      sessions.filter(keep),
+      sessions
+        .map((session) => {
+          const cwd = remoteSessionProjectKey(session);
+          return cwd === session.cwd ? session : { ...session, cwd };
+        })
+        .filter(keep),
       allowedProjectKeys,
       query.archived === true,
     );

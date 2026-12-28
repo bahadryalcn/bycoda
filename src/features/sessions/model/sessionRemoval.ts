@@ -1,4 +1,5 @@
 import { errorText } from "../../../shared/lib/errors";
+import { t } from "../../../shared/i18n";
 import { stopStreaming } from "../../../integrations/harness/core/apply";
 import { forgetHarnessSession } from "../../../integrations/harness/core/registry";
 import { cancelHandoff, isPreparingHandoff, sessionChildHarnesses } from "./handoff";
@@ -56,8 +57,9 @@ type SessionRemovalOptions = {
     snapshot(): Workspace;
     apply(change: WorkspaceChange): void;
   };
-  confirm(tabs: WorkspaceTab[], mode: SessionRemovalMode): Promise<boolean>;
-  stop(sessionId: string): Promise<unknown>;
+  /** A plain yes approves closing tabs only. Stopping work needs the exact reviewed run. */
+  confirm(tabs: WorkspaceTab[], mode: SessionRemovalMode): Promise<boolean | { stopRunId: string }>;
+  stop(sessionId: string, review: { stopRunId?: string }): Promise<unknown>;
   onProgress?: (stage: SessionDeletionStage) => void;
   /** Cleanup trouble that did not stop the removal (e.g. a provider process that may still run). */
   onWarning?: (detail: string) => void;
@@ -90,6 +92,16 @@ export function createSessionRemover(options: SessionRemovalOptions): {
   };
 }
 
+/** Closing one chat never authorizes stopping the other members of a run. */
+export function hasRunningOrchestration(sessionId: string): boolean {
+  const run = orchestrator.forSession(sessionId);
+  return Boolean(
+    run?.status === "active" ||
+    run?.status === "paused" ||
+    run?.tasks.some((task) => task.status === "running" || task.status === "cancelling"),
+  );
+}
+
 /** Run the same lifecycle for archive and delete, reading state after each wait. */
 async function removeSession(
   sessionId: string,
@@ -105,28 +117,17 @@ async function removeSession(
     worktreeOf: options.worktreeOf,
     createReplacement,
   });
-  if (!(await options.confirm(plan.closedTabs, options.mode))) return false;
+  const confirmation = await options.confirm(plan.closedTabs, options.mode);
+  if (!confirmation) return false;
 
   options.onProgress?.("stopping");
-  if (options.mode === "delete") {
-    const run = orchestrator.forSession(sessionId);
-    if (run && (run.status === "active" || run.status === "paused")) {
-      try {
-        await orchestrator.stopRun(run.leadId);
-      } catch (error) {
-        warn(options, "The orchestration run could not be stopped", error);
-      }
-    }
-  }
-  try {
-    await options.stop(sessionId);
-  } catch (error) {
-    // The record is still removed; the child is released below.
-    warn(options, "The running turn could not be stopped", error);
-  }
+  if (hasRunningOrchestration(sessionId)) throw new Error(t("Wait for the current run to finish."));
+  await options.stop(sessionId, confirmation === true ? {} : confirmation);
   const latest = options.workspace.snapshot().sessions.find((session) => session.id === sessionId);
   let stopped = latest;
-  if (latest) {
+  // An accepted Host Stop may still be pending. The Host's snapshot owns the tab's busy state.
+  const hostStop = confirmation !== true;
+  if (latest && !hostStop) {
     stopped = latest.busy ? stopStreaming(latest) : latest;
     if (isPreparingHandoff(stopped)) {
       stopped = cancelHandoff(stopped);
@@ -141,9 +142,7 @@ async function removeSession(
   const harnesses: HarnessId[] = stopped
     ? sessionChildHarnesses(stopped)
     : [options.replacement.harness ?? "cursor"];
-  if (options.mode === "delete") {
-    // Release native processes before deleting the record, so a following
-    // worktree removal cannot race fire-and-forget cleanup.
+  const releaseProviders = async () => {
     options.onProgress?.("provider");
     const released = await Promise.allSettled(
       harnesses.map((harness) => forgetHarnessSession(harness, sessionId)),
@@ -153,7 +152,10 @@ async function removeSession(
       if (result.status === "rejected")
         warn(options, "A provider process could not be confirmed stopped", result.reason);
     }
-  }
+  };
+  // Release desktop owners before deleting, but leave a Host-owned turn alone until the
+  // authoritative delete succeeds. Both paths finish cleanup before worktree removal.
+  if (options.mode === "delete" && !hostStop) await releaseProviders();
 
   if (stopped) {
     options.onProgress?.("checkpoint");
@@ -162,6 +164,7 @@ async function removeSession(
   if (options.mode === "delete") {
     options.onProgress?.("deleting");
     await orchestrator.deleteSession(sessionId, () => deleteSession(sessionId));
+    if (hostStop) await releaseProviders();
     options.workspace.apply({
       type: "orchestrationReleased",
       leadId: sessionId,

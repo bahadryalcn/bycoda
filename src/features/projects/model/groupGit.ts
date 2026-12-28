@@ -4,7 +4,6 @@ export const OPEN_PROJECT_CHANGES_EVENT = "bycoda:open-project-changes";
 
 /** One project of a group, as far as its working tree is known. */
 export type GroupProjectGit = {
-  remote: boolean;
   /** Changed files, or null while unknown. */
   files: number | null;
   ahead?: number | null;
@@ -12,12 +11,11 @@ export type GroupProjectGit = {
 };
 
 export type GroupGitSummary = {
-  /** Projects on this computer; remote ones are not counted. */
-  local: number;
-  remote: number;
-  /** Local projects whose stats are known. */
+  /** Every project of the group, on any computer. */
+  total: number;
+  /** Projects whose stats are known. */
   known: number;
-  /** Local projects with uncommitted changes. */
+  /** Projects with uncommitted changes. */
   dirty: number;
   files: number;
   /** Totals over the projects whose sync state is known. */
@@ -28,8 +26,7 @@ export type GroupGitSummary = {
 
 export function summarizeGroupGit(projects: readonly GroupProjectGit[]): GroupGitSummary {
   const summary: GroupGitSummary = {
-    local: 0,
-    remote: 0,
+    total: 0,
     known: 0,
     dirty: 0,
     files: 0,
@@ -38,11 +35,7 @@ export function summarizeGroupGit(projects: readonly GroupProjectGit[]): GroupGi
     syncKnown: 0,
   };
   for (const project of projects) {
-    if (project.remote) {
-      summary.remote += 1;
-      continue;
-    }
-    summary.local += 1;
+    summary.total += 1;
     if (project.files != null) {
       summary.known += 1;
       summary.files += project.files;

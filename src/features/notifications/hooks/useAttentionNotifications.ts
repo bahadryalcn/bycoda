@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { remoteSessionFor } from "../../connections/public/connections";
 import { sessionTurnStatus } from "../../sessions/model/sessionIssue";
+import { sessionNeedsInput } from "../../sessions/public/session";
 import type { Session } from "../../sessions";
 import { delegationParentOf, isDelegatedChildOf } from "../../sessions/public/liveSubagents";
 import {
@@ -10,13 +11,17 @@ import {
 } from "../../sessions/public/unseenFinished";
 import {
   flashFor,
+  latestMessage,
   sessionPhase,
   taskbarAttention,
+  turnEndedAt,
   turnKey,
+  turnPrompt,
   type SessionPhase,
 } from "../model/attention";
 import { attentionRulesFor, subscribeAttentionRules } from "../model/attentionRules";
 import { socialWaitingCount, subscribeSocialWaiting } from "../model/socialWaiting";
+import { subscribeUnopenedAttention, unopenedAttention } from "../model/unopenedSessions";
 import {
   announceSessionFinished,
   announceSessionIssue,
@@ -28,7 +33,12 @@ const NOT_LISTED: readonly ListedSessionRun[] = [];
 
 /** What a Host's session list says about one conversation. */
 export type ListedSessionRun = {
-  session: { id: string; status: string };
+  session: {
+    id: string;
+    status: string;
+    runId?: string;
+    widgetContext?: { startedAt?: number; completedAt?: number };
+  };
   /** False while only the cached list is known. */
   fresh?: boolean;
   /** A delegated child of the conversation runs. */
@@ -51,6 +61,33 @@ function delegatedChildrenRun(
   return heldChildRuns || !!listed?.delegatedRunning;
 }
 
+/** The Host's run of a tab's latest turn. `before` is the run of the turn before it. */
+type TurnRun = { turn: string | undefined; run?: string; before?: string };
+
+/**
+ * What the list says about the run of the turn a tab shows open, kept for when its row is missing
+ * at the end. The row can be a turn behind the tab, so it still shows the run before, or a turn
+ * ahead, so it knows a message that the tab does not have yet.
+ */
+function openTurnRun(
+  session: Session,
+  row: ListedSessionRun["session"] | undefined,
+  known: TurnRun | undefined,
+): TurnRun {
+  const turn = turnPrompt(session)?.id;
+  const current: TurnRun =
+    known && known.turn === turn ? known : { turn, before: known?.run ?? known?.before };
+  const message = latestMessage(session);
+  const messageAt = message?.ownerSubmittedAt ?? message?.startedAt ?? Infinity;
+  if (
+    row?.status !== "running" ||
+    row.runId === current.before ||
+    (row.widgetContext?.startedAt ?? 0) > messageAt
+  )
+    return current;
+  return { ...current, run: row.runId };
+}
+
 /**
  * Turn-end announcements for Host-owned sessions and the taskbar:
  * - a turn that ended normally (the finish banner, sound and notification-center row),
@@ -62,6 +99,7 @@ export function useAttentionNotifications(
   listed: readonly ListedSessionRun[] = NOT_LISTED,
 ) {
   const phases = useRef(new Map<string, SessionPhase>());
+  const turnRuns = useRef(new Map<string, TurnRun>());
   // The turn whose end was announced, so a repeated render of the same idle turn says nothing.
   const finishedTurns = useRef(new Map<string, string>());
   const shownCount = useRef(0);
@@ -72,6 +110,7 @@ export function useAttentionNotifications(
   useEffect(() => {
     const previous = phases.current;
     const next = new Map<string, SessionPhase>();
+    const nextRuns = new Map<string, TurnRun>();
     const listedById = new Map(listed.map((row) => [row.session.id, row]));
     const runningChildrenByParent = new Map<string, Session[]>();
     for (const session of sessions) {
@@ -98,25 +137,43 @@ export function useAttentionNotifications(
         delegatedChildrenRun(childRuns, listedById.get(hostId), before),
       );
       next.set(session.id, phase);
+      const row = listedById.get(hostId)?.session;
+      const wasOpen = before !== undefined && before !== "idle";
+      let turnRun = turnRuns.current.get(session.id);
+      if (wasOpen || phase !== "idle") turnRun = openTurnRun(session, row, turnRun);
+      if (turnRun) nextRuns.set(session.id, turnRun);
       // A turn that was open in the previous render and is now idle ended normally here; issues
       // (failed, usage limit, retry, stop) are announced above.
-      if (!issue && before !== undefined && before !== "idle" && phase === "idle") {
+      if (!issue && wasOpen && phase === "idle") {
         const turn = turnKey(session);
         if (finishedTurns.current.get(session.id) !== turn) {
           finishedTurns.current.set(session.id, turn);
-          void announceSessionFinished(session, session.id === activeSessionId);
+          const endedAt = turnEndedAt(session);
+          // A row that no longer runs is of this turn when it shows the same end.
+          const sameEnd = row?.status !== "running" && row?.widgetContext?.completedAt === endedAt;
+          void announceSessionFinished(session, session.id === activeSessionId, {
+            run: turnRun?.run ?? (sameEnd ? row?.runId : undefined),
+            endedAt,
+            otherwise: turn,
+          });
         }
       }
     }
     phases.current = next;
+    turnRuns.current = nextRuns;
   }, [sessions, activeSessionId, listed]);
 
   const syncAttention = useEffectEvent(() => {
     const focused = isWindowFocused();
     const rules = attentionRulesFor("taskbar");
+    // A session without a tab is published only while it asks or its finished turn is unseen.
+    const unopened = unopenedAttention(sessions);
     const sessionsWaiting = taskbarAttention(
-      sessions,
-      unseenFinishedSnapshot(),
+      [...sessions, ...unopened],
+      new Set([
+        ...unseenFinishedSnapshot(),
+        ...unopened.filter((session) => !sessionNeedsInput(session)).map((session) => session.id),
+      ]),
       activeSessionId,
       focused,
       rules,
@@ -152,6 +209,7 @@ export function useAttentionNotifications(
       subscribeAttentionRules(sync),
       subscribeUnseenFinished(sync),
       subscribeSocialWaiting(sync),
+      subscribeUnopenedAttention(sync),
     ];
     return () => unsubscribe.forEach((off) => off());
   }, []);

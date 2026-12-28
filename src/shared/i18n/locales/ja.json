@@ -17657,7 +17657,13 @@
   "Enter to send": "Enter 送信する",
   "Shift+Enter for new line": "Shift+Enterで改行",
   "Insert an image, paste ({p0}V) or drop one": "画像を挿入、ペースト ({p0}V) またはドロップしてください",
-  "{p0} of {p1} local projects loaded": "{p1} 個のローカル プロジェクトのうち {p0} 個がロードされました",
+  "{p0} of {p1} projects loaded": "{p1} 件中 {p0} 件のプロジェクトを読み込みました",
+  "Includes nested repositories": "ネストされたリポジトリを含みます",
+  "Stop and archive conversation?": "会話を停止してアーカイブしますか？",
+  "Stop and delete conversation?": "会話を停止して削除しますか？",
+  "“{p0}” is still working. Its current turn will be stopped first.": "「{p0}」はまだ作業中です。先に現在のターンを停止します。",
+  "Stop and archive": "停止してアーカイブ",
+  "Stop and delete": "停止して削除",
   "{p0} with uncommitted changes": "{p0} にはコミットされていない変更が含まれています",
   "↑ ↓ Navigate": "↑ ↓ ナビゲート",
   "Enter Open folder": "Enter フォルダーを開く",
@@ -17727,5 +17733,7 @@
   "Off in Settings": "設定でオフ",
   "How agents get this skill": "エージェントがこのスキルを受け取る方法",
   "On here, but its feature is off in Settings. No agent gets it.": "ここではオンですが、機能が設定でオフです。どのエージェントにも届きません。",
-  "On, but it did not arrive in the last session of {p0}.": "オンですが、前回のセッションで届きませんでした: {p0}。"
+  "On, but it did not arrive in the last session of {p0}.": "オンですが、前回のセッションで届きませんでした: {p0}。",
+  "Some changes did not sync: {p0}": "一部の変更が同期されませんでした: {p0}",
+  "Some changes wait until this computer confirms their privacy protection": "一部の変更は、このコンピューターがプライバシー保護を確認するまで待機しています"
 }

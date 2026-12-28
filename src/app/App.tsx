@@ -854,12 +854,11 @@ function Workspace({
   useSocialNotifications();
   useAccountPlatform();
   useNotificationPermissionProbe();
-  const unseenFinishedIds = useUnseenFinishedIds(sessions, busySessionIds, activeSessionId);
-
   const {
     listedRemoteSessions,
     freshRemoteProjects,
     listedLocalSessions,
+    freshLocalProjects,
     loadedRemoteHostIds,
     unopenedRemote,
     unopenedRemoteRef,
@@ -876,18 +875,32 @@ function Workspace({
   );
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Hidden tabs read no transcript: copy each Host's listed state into them so Activity shows finished and asking turns.
   useEffect(() => applyListedRunStates(listedSessions), [applyListedRunStates, listedSessions]);
-  // The unopened list already leaves out loaded sessions and the one a tab is
-  // creating, so the user's own first turn never shows as finished elsewhere.
-  const [remoteUnseenFinishedIds, dismissRemoteFinished] = useRemoteUnseenFinished(
-    unopenedRemote,
+  // Finished and unseen as the Hosts mark it, for sessions with and without a tab here.
+  const {
+    unseen: remoteUnseenFinishedIds,
+    marks: hostReadMarks,
+    dismiss: dismissRemoteFinished,
+  } = useRemoteUnseenFinished(
+    listedSessions,
+    useMemo(
+      () => [...freshRemoteProjects, ...freshLocalProjects],
+      [freshRemoteProjects, freshLocalProjects],
+    ),
     loadedRemoteHostIds,
-    activeSessionId ? remoteSessionFor(activeSessionId) : undefined,
+    activeSessionId ? (remoteSessionFor(activeSessionId) ?? activeSessionId) : undefined,
+  );
+  const unseenFinishedIds = useUnseenFinishedIds(
+    sessions,
+    busySessionIds,
+    activeSessionId,
+    hostReadMarks,
   );
 
   const {
     stableLiveAgents,
     liveAgents,
     otherWindowAgents,
+    unopenedLocal,
     ownedLiveSessionKeys,
     sessionWaits,
     waitingPaths,
@@ -1603,7 +1616,9 @@ function Workspace({
 
   const { sessionReminders } = useSessionReminderActions({
     setServersViewOpen,
-    sessions,
+    liveAgents,
+    listedRemoteSessions,
+    onSelectRemoteSession,
     ensureOpenSession,
     openSession: onOpenApprovalSession,
     setSearchViewOpen,
@@ -2268,15 +2283,20 @@ function Workspace({
 
   useLiveAgentAnnouncements({
     onFocusOwnedApprovalSession,
+    listedRemoteSessions,
     unopenedRemote,
     listedLocalSessions,
-    sessions,
+    unopenedLocal,
+    otherWindowAgents,
+    unseenFinishedIds: remoteUnseenFinishedIds,
   });
   const { railLiveSessions, recentSessions, titleTabs } = useRailSessionLists({
     sessions,
     unseenFinishedIds,
     sessionWaits,
     unopenedRemote,
+    unopenedLocal,
+    hostUnseenFinishedIds: remoteUnseenFinishedIds,
     history,
     deckProjectTabs,
     dirtyFiles,
@@ -2833,7 +2853,7 @@ function Workspace({
     onToggleMaximizePane,
   });
 
-  useNativeMenuEvents({ actions, run });
+  useNativeMenuEvents({ actions, run, onOpenReminder: sessionReminders.open });
 
   const { dockGridRef, paintDockSize, commitDockSize } = useDockGridSizing({
     dock: projectTerminalDock,

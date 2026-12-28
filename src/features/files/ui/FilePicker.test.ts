@@ -44,7 +44,8 @@ vi.mock("../model/fileIndex", () => ({
   rememberOpenedFile: vi.fn(),
 }));
 
-vi.mock("../../projects/model/recents", () => ({
+vi.mock("../../projects/model/recents", async (original) => ({
+  ...(await original<typeof import("../../projects/model/recents")>()),
   looksLikeProject: (path: string) => path !== "~",
   isRemoteProjectPath: (path: string) => path.startsWith("remote://"),
 }));

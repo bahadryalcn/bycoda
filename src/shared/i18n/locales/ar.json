@@ -17657,7 +17657,13 @@
   "Enter to send": "Enter للإرسال",
   "Shift+Enter for new line": "Shift+Enter للخط الجديد",
   "Insert an image, paste ({p0}V) or drop one": "قم بإدراج صورة أو لصقها ({p0}V) أو إسقاط واحدة",
-  "{p0} of {p1} local projects loaded": "تم تحميل {p0} من {p1} مشروع محلي",
+  "{p0} of {p1} projects loaded": "تم تحميل {p0} من {p1} مشروع",
+  "Includes nested repositories": "يشمل المستودعات المتداخلة",
+  "Stop and archive conversation?": "إيقاف المحادثة وأرشفتها؟",
+  "Stop and delete conversation?": "إيقاف المحادثة وحذفها؟",
+  "“{p0}” is still working. Its current turn will be stopped first.": "لا تزال «{p0}» قيد العمل. سيتم إيقاف دورها الحالي أولاً.",
+  "Stop and archive": "إيقاف وأرشفة",
+  "Stop and delete": "إيقاف وحذف",
   "{p0} with uncommitted changes": "{p0} مع التغييرات المتاحة",
   "↑ ↓ Navigate": "↑ ↓ التنقل",
   "Enter Open folder": "Enter فتح المجلد",
@@ -17727,5 +17733,7 @@
   "Off in Settings": "متوقفة في الإعدادات",
   "How agents get this skill": "كيف يحصل الوكلاء على هذه المهارة",
   "On here, but its feature is off in Settings. No agent gets it.": "مفعّلة هنا، لكن ميزتها متوقفة في الإعدادات. لا يحصل عليها أي وكيل.",
-  "On, but it did not arrive in the last session of {p0}.": "مفعّلة، لكنها لم تصل في آخر جلسة: {p0}."
+  "On, but it did not arrive in the last session of {p0}.": "مفعّلة، لكنها لم تصل في آخر جلسة: {p0}.",
+  "Some changes did not sync: {p0}": "لم تتم مزامنة بعض التغييرات: {p0}",
+  "Some changes wait until this computer confirms their privacy protection": "تنتظر بعض التغييرات حتى يؤكد هذا الكمبيوتر حماية خصوصيتها"
 }

@@ -11,6 +11,6 @@ export {
   sessionNeedsInput,
   sessionWorkCwd,
 } from "../model/session";
-export type { RuntimeMode, Session, HarnessId } from "../model/session";
+export type { Block, RuntimeMode, Session, HarnessId } from "../model/session";
 
-export { HARNESSES } from "../model/session";
+export { HARNESSES, HARNESS_TITLE } from "../model/session";

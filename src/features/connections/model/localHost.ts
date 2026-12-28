@@ -34,6 +34,12 @@ const projectPending = new Map<string, Promise<HostProject>>();
 const etags = new Map<string, string>();
 let refreshing: Promise<void> | undefined;
 let indexed = false;
+/** Whether the last read left out a project the Host could not list. */
+let incomplete = false;
+/** Projects whose session list the last read confirmed; the others are unknown, not empty. */
+const readProjects = new Set<string>();
+const unreadProject = (project: HostProject | undefined): boolean =>
+  !!project && !readProjects.has(project.id);
 
 /** Resolves this computer's Host once; later calls share the result. */
 export function ensureLocalHost(): Promise<LocalHostIdentity> {
@@ -202,7 +208,10 @@ export function refreshLocalHostSessions(): Promise<void> {
     const scopes = [...projects, PROJECTLESS];
     const unchanged = await unchangedProjects(host, scopes);
     const readProject = async (project: HostProject) => {
-      if (unchanged.has(project.id)) return;
+      if (unchanged.has(project.id)) {
+        readProjects.add(project.id);
+        return;
+      }
       const reply = await readLocalIndex(() =>
         remoteRequest<SessionListReply>(
           host.machineId,
@@ -215,6 +224,7 @@ export function refreshLocalHostSessions(): Promise<void> {
           host.environmentId,
         ),
       );
+      readProjects.add(project.id);
       if (!Array.isArray(reply) && "unchanged" in reply) return;
       let list = Array.isArray(reply) ? reply : reply.sessions;
       if (!Array.isArray(reply)) etags.set(project.id, reply.etag);
@@ -228,14 +238,28 @@ export function refreshLocalHostSessions(): Promise<void> {
       // Every list is read even after a failure, and all settle before `refreshing` is released,
       // so a retry cannot overlap them. A hung read holds only its own slot.
       await forEachConcurrent(scopes, SESSION_LIST_CONCURRENCY, (project) =>
-        readProject(project).catch((reason: unknown) => void failures.push(reason)),
+        readProject(project).catch((reason: unknown) => {
+          readProjects.delete(project.id);
+          failures.push(reason);
+        }),
       );
+      // One unreadable project must not hide the others: the first index shows what loaded.
+      // Totals over the lists change their meaning with it, even when no row changes.
+      if (incomplete !== failures.length > 0) {
+        incomplete = failures.length > 0;
+        dirty = true;
+      }
+      if (!indexed && (!failures.length || !projects.every(unreadProject))) {
+        indexed = true;
+        dirty = true;
+      }
       // An incomplete read proves nothing about what is gone.
       if (failures.length) throw failures[0];
       const listed = new Set(scopes.map((scope) => scope.id));
       if (pruneLocalHostSessions(listed)) dirty = true;
       // The rows of an unlisted project are gone: listed again, it is read in full.
       for (const id of etags.keys()) if (!listed.has(id)) etags.delete(id);
+      for (const id of readProjects) if (!listed.has(id)) readProjects.delete(id);
     } finally {
       if (dirty) localHostChanged();
     }
@@ -261,26 +285,34 @@ export async function rebaseLocalHostProject(fromCwd: string, toCwd: string): Pr
   );
   forgetLocalHostProject(fromCwd);
   indexed = false;
-  await refreshLocalHostSessions();
-  indexed = true;
+  await whenLocalHostIndexed(toCwd);
 }
 
-/** Whether the first full read of this computer's Host sessions has completed. */
+/** Whether this computer's Host sessions were read; a project the Host could not list is missing. */
 export function localHostIndexed(): boolean {
   return indexed;
 }
 
-/** Resolves once the first full read of the Host's sessions completed; rejects while the Host is down. */
-export async function whenLocalHostIndexed(): Promise<void> {
-  if (indexed) return;
-  await refreshLocalHostSessions();
-  if (!indexed) {
-    indexed = true;
-    localHostChanged();
-  }
+/** Whether the last read missed a project: an unknown session may then still exist on the Host. */
+export function localHostIncomplete(): boolean {
+  return incomplete;
+}
+
+/**
+ * Resolves once the Host's sessions were read; rejects while the Host is down. A project the Host
+ * could not list does not hold back the others, so name the folder when a missing session would
+ * count as deleted: then its own list must have been read.
+ */
+export async function whenLocalHostIndexed(cwd?: string): Promise<void> {
+  const missing = () => cwd !== undefined && unreadProject(localHostProject(cwd));
+  if (indexed && !missing()) return;
+  await refreshLocalHostSessions().catch((error: unknown) => {
+    if (!indexed || missing()) throw error;
+  });
 }
 
 const RETRY_MS = 2000;
+const UNREAD_RETRY_MS = 30_000;
 
 /**
  * Keeps this computer's Host resolved and indexed while the workspace is mounted, and makes sure
@@ -322,11 +354,21 @@ export function startLocalHostIndex(
       });
     }
   };
+  let retryMs = RETRY_MS;
   const connect = () => {
     timer = undefined;
-    void whenLocalHostIndexed()
+    const read =
+      indexed && incomplete
+        ? refreshLocalHostSessions().catch(() => undefined)
+        : whenLocalHostIndexed();
+    void read
       .then(() => {
-        if (!stopped) syncProjects();
+        if (stopped) return;
+        syncProjects();
+        if (!incomplete) return;
+        // The rest is shown already; ask again for what the Host could not list, less and less often.
+        timer = setTimeout(connect, retryMs);
+        retryMs = Math.min(retryMs * 2, UNREAD_RETRY_MS);
       })
       .catch(() => {
         // The Host may still be starting; try again until it answers.

@@ -17657,7 +17657,13 @@
   "Enter to send": "Enter để gửi",
   "Shift+Enter for new line": "Shift+Enter cho dòng mới",
   "Insert an image, paste ({p0}V) or drop one": "Chèn hình ảnh, dán ({p0}V) hoặc thả một hình ảnh",
-  "{p0} of {p1} local projects loaded": "Đã tải {p0} trong số {p1} dự án cục bộ",
+  "{p0} of {p1} projects loaded": "Đã tải {p0} trong số {p1} dự án",
+  "Includes nested repositories": "Bao gồm các kho lưu trữ lồng nhau",
+  "Stop and archive conversation?": "Dừng và lưu trữ cuộc trò chuyện?",
+  "Stop and delete conversation?": "Dừng và xóa cuộc trò chuyện?",
+  "“{p0}” is still working. Its current turn will be stopped first.": "“{p0}” vẫn đang làm việc. Lượt hiện tại sẽ được dừng trước.",
+  "Stop and archive": "Dừng và lưu trữ",
+  "Stop and delete": "Dừng và xóa",
   "{p0} with uncommitted changes": "{p0} với những thay đổi chưa được cam kết",
   "↑ ↓ Navigate": "↑ ↓ Điều hướng",
   "Enter Open folder": "Enter Mở thư mục",
@@ -17727,5 +17733,7 @@
   "Off in Settings": "Tắt trong Cài đặt",
   "How agents get this skill": "Cách các tác nhân nhận kỹ năng này",
   "On here, but its feature is off in Settings. No agent gets it.": "Đang bật ở đây, nhưng tính năng của nó đang tắt trong Cài đặt. Không tác nhân nào nhận được.",
-  "On, but it did not arrive in the last session of {p0}.": "Đang bật, nhưng không đến được trong phiên gần nhất: {p0}."
+  "On, but it did not arrive in the last session of {p0}.": "Đang bật, nhưng không đến được trong phiên gần nhất: {p0}.",
+  "Some changes did not sync: {p0}": "Một số thay đổi chưa được đồng bộ: {p0}",
+  "Some changes wait until this computer confirms their privacy protection": "Một số thay đổi đang chờ máy tính này xác nhận việc bảo vệ quyền riêng tư"
 }

@@ -28,6 +28,8 @@ import { cancelHarnessTurn, forgetHarnessSession } from "../../../integrations/h
 import { sessionChildHarnesses } from "../../../features/sessions/model/handoff";
 import type { ProjectTerminalDockState } from "../terminal/useProjectTerminalDockState";
 import { confirmDiscardUnsaved } from "../helpers/appHelpers";
+import { whenLocalHostIndexed } from "../../../features/connections/public/localHost";
+import { hasRunningHostSession } from "./runningHostSessions";
 
 export interface ProjectRemovalRefs {
   sessionsRef: { current: Session[] };
@@ -92,6 +94,7 @@ export function useProjectRemoval({
   const onRemoveProject = useCallback(
     async (path: string, options: { purgeData: boolean }) => {
       const normalized = normalizeProjectPath(path);
+      if (options.purgeData) await whenLocalHostIndexed(path);
       const confirmedDirtyIds = new Set<string>();
       let dataRemoved = !options.purgeData;
       while (true) {
@@ -137,7 +140,8 @@ export function useProjectRemoval({
         if (
           projectSessions.some(
             (session) => session.busy || removingSessionIds.current.has(session.id),
-          )
+          ) ||
+          hasRunningHostSession((cwd) => sameProjectPath(cwd, normalized))
         ) {
           throw new Error(
             t(

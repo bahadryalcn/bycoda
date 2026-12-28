@@ -777,7 +777,9 @@ tunnel. Retrying preserves the open draft and does not save or run an automation
 
 ## Interrupted helper requests
 
-Reminders are kept and delivered by this computer's Host. A reminder that becomes
+Reminders are kept by the Host that owns the conversation, so one set on any of your
+computers shows, and is announced, on every connected one. A connected computer checks the
+others' reminders every 15 seconds. A reminder that becomes
 due while the app is closed remains pending, and an already claimed reminder is not
 sent again merely because a notification or reply failed. Notes images return a
 usable path only after their file bytes are written and synchronized; a failed or

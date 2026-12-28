@@ -22,6 +22,8 @@ import {
   type RecentProject,
 } from "../../../features/projects/model/recents";
 import { remoteSessionFor } from "../../../features/connections/model/connections";
+import { localHostSessionRow } from "../../../features/connections/public/localHost";
+import { isBlankSession } from "../../../features/projects/public/projectReturn";
 import {
   claudeImportTarget,
   buildImportedSession,
@@ -46,9 +48,7 @@ import {
 import { saveWorkspaceProjectNames } from "../../../features/workspace/model/tabGroups";
 import { bindHarnessSession, stopHarnessSession } from "../../../integrations/harness";
 import {
-  loadSessionFolders,
-  placeSessionInFolder,
-  saveSessionFolders,
+  placeOpenSessionInFolder,
   type SessionFolderTarget,
 } from "../../../features/sessions/model/sessionFolders";
 
@@ -224,18 +224,12 @@ export function useProjectImport({
     async (sessionId: string, target: SessionFolderTarget) => {
       const source = sessionsRef.current.find((session) => session.id === sessionId);
       if (!source || !looksLikeProject(source.cwd)) return;
-      const folders = loadSessionFolders(source.cwd);
-      if (target.kind === "existing" && !folders.some((folder) => folder.id === target.folderId)) {
-        return;
-      }
-      saveSessionFolders(
-        source.cwd,
-        placeSessionInFolder(
-          folders,
-          isRemoteProjectPath(source.cwd) ? (remoteSessionFor(sessionId) ?? sessionId) : sessionId,
-          target,
-        ),
-      );
+      const hostId = isRemoteProjectPath(source.cwd)
+        ? remoteSessionFor(sessionId)
+        : isBlankSession(source) && !localHostSessionRow(sessionId)
+          ? undefined
+          : sessionId;
+      await placeOpenSessionInFolder(source.cwd, sessionId, hostId, target);
     },
     [sessionsRef],
   );

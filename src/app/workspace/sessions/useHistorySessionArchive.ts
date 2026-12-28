@@ -10,6 +10,7 @@ import { type WorkspaceTab } from "../../../features/workspace/model/layout";
 import { t } from "../../../shared/i18n";
 import { toast } from "../../../shared/ui/ToastRegion";
 import type { useHistorySessionDelete } from "./useHistorySessionDelete";
+import { removeIdleSessions } from "./historySessionRemoval";
 
 export interface HistorySessionArchiveDeps {
   onRemoveHistorySession: ReturnType<typeof useHistorySessionDelete>["onRemoveHistorySession"];
@@ -117,11 +118,15 @@ export function useHistorySessionArchive(deps: HistorySessionArchiveDeps) {
 
   const onArchiveHistorySessions = useCallback(
     async (sessionIds: readonly string[], archived: boolean) => {
+      if (archived)
+        return removeIdleSessions(sessionIds, sessionsRef, (id) =>
+          onRemoveHistorySession(id, "archive", true),
+        );
       for (const sessionId of sessionIds) {
         if (!(await onArchiveHistorySession(sessionId, archived))) break;
       }
     },
-    [onArchiveHistorySession],
+    [onArchiveHistorySession, onRemoveHistorySession, sessionsRef],
   );
 
   return { onArchiveHistorySession, onArchiveFocusedSession, onArchiveHistorySessions };

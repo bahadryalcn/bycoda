@@ -8,6 +8,7 @@ import { createAppQueryClient } from "../../../shared/lib/queryClient";
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
   hostSupports: vi.fn(async () => true),
+  recents: [{ path: "/work/web" }],
 }));
 vi.mock("../model/pullRequestClient", async (original) => ({
   ...(await original<object>()),
@@ -20,13 +21,18 @@ vi.mock("../../connections/public/hostFeatureClient", () => ({
 }));
 vi.mock("../../projects/public/recents", () => ({
   looksLikeProject: () => true,
-  useRecents: () => [{ path: "/work/web" }],
+  useRecents: () => mocks.recents,
 }));
 vi.mock("../../sessions/public/models", () => ({
   modelsFor: (harness: string) => [{ id: `${harness}-model`, harness, name: `${harness} model` }],
 }));
 
 import { PrGuideSettings } from "./PrGuideSettings";
+import { hideGroup, restoreHiddenGroup } from "../../group-lock/model/groupLock";
+import {
+  saveProjectGroupAssignments,
+  saveProjectGroups,
+} from "../../projects/public/projectGroups";
 
 describe("PrGuideSettings", () => {
   let container: HTMLDivElement;
@@ -124,6 +130,18 @@ describe("PrGuideSettings", () => {
     await vi.waitFor(() => expect(toggle("Review guides")!.disabled).toBe(false));
     const title = "Could not save the review guide settings.";
     expect(container.textContent!.split(title)).toHaveLength(2);
+  });
+
+  it("does not offer or read a project of a hidden group", async () => {
+    mocks.recents = [{ path: "/work/secret" }];
+    saveProjectGroups([{ id: "hidden", name: "Hidden", collapsed: false }]);
+    saveProjectGroupAssignments({ "/work/secret": "hidden" });
+    await hideGroup("hidden");
+    await render();
+    expect(container.textContent).toContain("Open a project to set up review guides.");
+    expect(mocks.request).not.toHaveBeenCalled();
+    await act(async () => void (await restoreHiddenGroup("hidden")));
+    mocks.recents = [{ path: "/work/web" }];
   });
 
   it("says when the project's Host cannot write review guides", async () => {

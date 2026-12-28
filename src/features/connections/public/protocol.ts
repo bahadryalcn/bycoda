@@ -5,6 +5,7 @@ export type {
   HostModelCatalog,
   HostDirectory,
   HostProject,
+  HostSessionSummary,
   RemoteAttachment,
   RemoteMachine,
   RemoteProvider,

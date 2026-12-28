@@ -14,7 +14,7 @@ import {
 // #1188: a note card must follow color changes saved elsewhere while it stays mounted.
 const invoke = vi.hoisted(() => vi.fn());
 const mascotCalls = vi.hoisted(() => [] as { name?: string | null; color?: string }[]);
-vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke, isTauri: () => false }));
 vi.mock("../../projects/ui/ProjectMascot", () => ({
   ProjectMascot: ({ name, color }: { name?: string | null; color?: string }) => {
     mascotCalls.push({ name, color });

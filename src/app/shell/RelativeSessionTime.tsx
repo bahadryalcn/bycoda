@@ -1,9 +1,8 @@
-import { formatRelative } from "../../features/sessions/model/recentSessions";
-import { useLocale } from "../../shared/i18n";
+import { useFormat } from "../../shared/i18n";
 import { useMinuteNow } from "../../shared/hooks/useMinuteNow";
 
 export function RelativeSessionTime({ at }: { at: number }) {
-  useLocale();
+  const format = useFormat();
   const now = useMinuteNow();
-  return <span>{formatRelative(at, now)}</span>;
+  return <span>{format.formatRecentRelative(at, now)}</span>;
 }

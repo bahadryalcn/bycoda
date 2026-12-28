@@ -94,7 +94,6 @@ import { DiffStat } from "../../shared/ui/DiffStat";
 import { pathKey, projectKey, projectName } from "../../shared/lib/paths";
 import {
   collectRailProjects,
-  isLocalProject,
   loadPinnedProjects,
   projectRailSections,
   sameProjectPath,
@@ -139,6 +138,7 @@ import { ProjectCloneRail } from "../../features/connections/ui/ProjectCloneRow"
 import {
   dismissRemoteProjects,
   type RemoteOnlyProject,
+  remoteOnlyProjectPath,
 } from "../../features/sync/model/syncProjects";
 import { useProjectIdForPath } from "../../features/sync/hooks/useProjectIdForPath";
 import { publishMonogramRailOrder } from "../../features/projects/model/projectMonogram";
@@ -481,7 +481,7 @@ export function ProjectRail({
   const notificationPreferences = useProjectNotificationPreferences();
   // Projects in a locked group stay in `allProjects` so their saved order and
   // pins survive, but nothing below lists them while the group is locked.
-  const { lock, hiddenGroupIds } = useGroupLock();
+  const { lock, concealedGroupIds: hiddenGroupIds } = useGroupLock();
   const waiting = new Set(
     Array.from(waitingPaths ?? [])
       .filter((path) => !isProjectLockedIn(lock, path))
@@ -566,6 +566,7 @@ export function ProjectRail({
         .toLocaleLowerCase()
         .includes(filterQuery);
     for (const project of sections.projects) {
+      if (isProjectLockedIn(lock, project.path)) continue;
       if (workspaceRootKeys.has(pathKey(project.path))) continue;
       const groupId = projectGroupIdForPath(project.path, projectGroupAssignments);
       if (!projectMatches(project.path) && !groupNameMatches(groupId)) continue;
@@ -579,6 +580,7 @@ export function ProjectRail({
       ),
     );
     for (const project of remoteOnly) {
+      if (isProjectLockedIn(lock, remoteOnlyProjectPath(project))) continue;
       const groupId = workspaceByRootId.get(project.projectId) ?? project.groupId;
       if (!projectMatches(project.path) && !groupNameMatches(groupId)) continue;
       if (!groupId || !byGroup.has(groupId)) {
@@ -1884,14 +1886,11 @@ function ProjectGroupSection({
         }
       : null;
   const workspaceSelected = !!workspaceRoot && !searchActive && sameProjectPath(workspaceRoot, cwd);
-  const localPaths = items.map((item) => item.path).filter(isLocalProject);
+  const projectPaths = items.map((item) => item.path);
   // Share card stats, but wait until opening settles before starting subscriptions.
-  const groupStats = useProjectsDiffStats(localPaths, statsEnabled && settledOpen);
+  const groupStats = useProjectsDiffStats(projectPaths, statsEnabled && settledOpen);
   const gitSummary = summarizeGroupGit(
-    localPaths.map((_, index) => ({
-      remote: false,
-      files: groupStats[index]?.files ?? null,
-    })),
+    projectPaths.map((_, index) => ({ files: groupStats[index]?.files ?? null })),
   );
   const [overviewOpen, setOverviewOpen] = useState(false);
   const gitAnchor = useRef<HTMLButtonElement>(null);
@@ -1899,7 +1898,7 @@ function ProjectGroupSection({
   const [overviewFromMenu, setOverviewFromMenu] = useState(false);
   const gitTitle =
     gitSummary.known > 0
-      ? t("Changed projects: {p0}/{p1}", { p0: gitSummary.dirty, p1: gitSummary.local })
+      ? t("Changed projects: {p0}/{p1}", { p0: gitSummary.dirty, p1: gitSummary.total })
       : t("Git overview");
   const openGitOverview = (fromMenu = false) => {
     if (workspaceRoot)
@@ -1914,7 +1913,7 @@ function ProjectGroupSection({
     onOpenGroupMenu(
       x ?? rect.left,
       y ?? rect.bottom,
-      !locked && (localPaths.length > 0 || !!workspaceRoot)
+      !locked && (projectPaths.length > 0 || !!workspaceRoot)
         ? () => openGitOverview(true)
         : undefined,
     );
@@ -2129,7 +2128,7 @@ function ProjectGroupSection({
           )}
         >
           <div data-action-slot="collapse" className="flex items-center gap-0.5">
-            {localPaths.length > 0 || (workspaceRoot && !locked) ? (
+            {projectPaths.length > 0 || (workspaceRoot && !locked) ? (
               <InlineAction
                 label={t("{p0} git overview, {p1}", { p0: group.name, p1: gitTitle })}
                 tooltip={gitTitle}

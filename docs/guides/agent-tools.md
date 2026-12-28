@@ -462,6 +462,7 @@ not list them unless a delivery needs you. The conversation shows each as a shor
 **Result from Tests**, that opens to the reply and a link to the session. A result the starter
 already read is not sent again.
 
+The Host can file a newly started session in its named sidebar folder even with the desktop closed.
 Omit the project ID to start in the current project. Each new session starts without this
 chat's history, never has more access than the one that started it, and shares the checkout
 unless the project uses separate workspaces. It uses the starter's provider and model by

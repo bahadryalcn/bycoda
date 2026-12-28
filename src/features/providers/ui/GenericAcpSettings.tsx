@@ -397,7 +397,7 @@ function GenericAcpMachineSettings({ cwd, embedded }: { cwd: string; embedded: b
               disabled={loading || !!busy}
               value={form.id}
               required
-              pattern="[a-z0-9][a-z0-9._-]*"
+              pattern="[a-z0-9][a-z0-9._\-]*"
               spellCheck={false}
               placeholder="my-agent"
               onChange={(event) => setForm({ ...form, id: event.target.value })}

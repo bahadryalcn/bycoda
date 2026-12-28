@@ -7,6 +7,9 @@ import type { SessionListQuery } from "../data/sessionListFeed";
 import { useGlobalRecentSessions } from "./useGlobalRecentSessions";
 import { newSession, type Session } from "../model/session";
 import { setSessionLifecycleList } from "../model/sessionLifecycleClient";
+import { rememberRemoteSession } from "../../connections/model/connections";
+import { remoteSessionProjectKey } from "../../connections/public/sessionMachineTarget";
+import { reminderSessionId } from "../model/sessionReminders";
 
 const feed = vi.hoisted(() => ({
   page: vi.fn(),
@@ -168,6 +171,31 @@ const feedSpoke = () =>
   });
 const pageQueries = (): SessionListQuery[] => feed.page.mock.calls.map((call) => call[0]);
 const ids = () => result.rows.map((entry) => entry.id).sort();
+
+it("shows a bound remote standalone chat once and targets its Host even before the list arrives", async () => {
+  const chat = {
+    ...newSession("codex", "~"),
+    id: "tab",
+    remoteExecutionEnvironmentId: "office",
+    blocks: [{ id: "u", role: "user" as const, text: "hello", startedAt: NOW }],
+  };
+  const project = remoteSessionProjectKey(chat);
+  rememberRemoteSession(chat.id, "saved");
+  sessions = [chat];
+  allowed = new Set(["~", project]);
+  const root = await mount();
+  try {
+    expect(result.rows.map(reminderSessionId)).toEqual(["@office:saved"]);
+    remoteRows = [item("saved", { cwd: project })];
+    freshRemoteProjects = [project];
+    await act(async () => root.render(createElement(Probe)));
+    expect(ids()).toEqual(["saved"]);
+    expect(result.rows.map(reminderSessionId)).toEqual(["@office:saved"]);
+  } finally {
+    rememberRemoteSession(chat.id);
+    await act(async () => root.unmount());
+  }
+});
 
 it("uses fresh remote lists, including an empty one, and keeps the note for partial coverage", async () => {
   const online = "remote://online/visible";

@@ -40,6 +40,8 @@ it("rebuilds only what changed when sessions or unrelated App state update", asy
     unseenFinishedIds: new Set<string>(),
     sessionWaits: new Map(),
     unopenedRemote: [],
+    unopenedLocal: [],
+    hostUnseenFinishedIds: new Set<string>(),
     history: [],
     deckProjectTabs: [tab],
     dirtyFiles: new Set<string>(),
@@ -49,7 +51,7 @@ it("rebuilds only what changed when sessions or unrelated App state update", asy
     tabProjectsRef,
   };
   let result!: RailSessionLists;
-  function Harness(props: { sessions: Session[]; history: unknown[] }) {
+  function Harness(props: { sessions: Session[]; history: unknown[]; unopenedLocal?: unknown[] }) {
     result = useRailSessionLists({ ...stable, ...props } as never);
     return null;
   }
@@ -77,6 +79,39 @@ it("rebuilds only what changed when sessions or unrelated App state update", asy
     );
     expect(result.railLiveSessions.map((info) => info.title)).toEqual(["a", "renamed"]);
     expect(result.railLiveSessions[0]).toBe(first.railLiveSessions[0]);
+
+    // Sessions only the Host runs join the rail while they work; idle ones come from history.
+    const row = (id: string, status: string) => ({
+      project: "/repo",
+      fresh: true,
+      session: { id, title: id, harness: "claude", status, updatedAt: 1 },
+    });
+    const unopenedLocal = [row("host-working", "running"), row("host-idle", "idle")];
+    await act(async () =>
+      root.render(createElement(Harness, { sessions: [a], history: [], unopenedLocal })),
+    );
+    expect(result.railLiveSessions.map((info) => info.id)).toEqual(["a", "host-working"]);
+    expect(result.railLiveSessions[1]).toMatchObject({ status: "working", cwd: "/repo" });
+
+    // A change in an open session does not go through the listed rows again.
+    let reads = 0;
+    const counted = unopenedLocal.map(({ session: listed, ...rest }) => ({
+      ...rest,
+      get session() {
+        reads += 1;
+        return listed;
+      },
+    }));
+    const show = (open: Session) =>
+      act(async () =>
+        root.render(
+          createElement(Harness, { sessions: [open], history: [], unopenedLocal: counted }),
+        ),
+      );
+    await show(a);
+    reads = 0;
+    await show(session("a", "changed again"));
+    expect(reads).toBe(0);
   } finally {
     await act(async () => root.unmount());
     container.remove();

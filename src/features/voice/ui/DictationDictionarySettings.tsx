@@ -15,6 +15,8 @@ import { TagInput } from "../../../shared/ui/TagInput";
 import { TextField } from "../../../shared/ui/TextField";
 import { Text } from "../../../shared/ui/Text";
 import { Group, Row, Select, SettingsFeedback } from "../../../shared/ui/settings";
+import { isProjectLockedIn } from "../../group-lock/public/lockState";
+import { useLockSnapshot } from "../../group-lock/public/useGroupLock";
 import { useRecents } from "../../projects/public/recents";
 import { projectDisplayNameFrom, useProjectLabels } from "../../projects/public/projectNames";
 import type { VoiceSettings } from "../model/voiceSettings";
@@ -57,8 +59,13 @@ export function DictationDictionarySettings({
   change: (patch: Partial<VoiceSettings>) => void;
 }) {
   useLocale();
-  const projects = useRecents();
+  const lock = useLockSnapshot();
+  const projects = useRecents().filter(({ path }) => !isProjectLockedIn(lock, path));
   const labels = useProjectLabels();
+  const scopeName = (projectId: string) =>
+    isProjectLockedIn(lock, projectId)
+      ? t("Unavailable")
+      : projectDisplayNameFrom(projectId, labels);
   const [{ editing, term, aliases, projectId, editingRevision, conflict }, updateDraft] =
     useDictionaryDraft();
   const [removeError, setRemoveError] = useState(false);
@@ -148,7 +155,7 @@ export function DictationDictionarySettings({
       label: projectDisplayNameFrom(path, labels),
     })),
     ...(projectId && !projects.some(({ path }) => projectKey(path) === projectId)
-      ? [{ value: projectId, label: projectDisplayNameFrom(projectId, labels) }]
+      ? [{ value: projectId, label: scopeName(projectId) }]
       : []),
   ];
   return (
@@ -282,7 +289,7 @@ export function DictationDictionarySettings({
                   {entry.projectId || entry.aliases.length ? (
                     <MetaLine
                       items={[
-                        entry.projectId ? projectDisplayNameFrom(entry.projectId, labels) : "",
+                        entry.projectId ? scopeName(entry.projectId) : "",
                         entry.aliases.join(", "),
                       ]}
                     />

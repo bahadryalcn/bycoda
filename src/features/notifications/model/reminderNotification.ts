@@ -21,5 +21,5 @@ export function reminderFromClick(target: string): { sessionId: string; dueAt: n
 
 /** Whether the Host fired this reminder just now, so its banner is still owed. */
 export function reminderJustFired(reminder: DueReminder, now: number): boolean {
-  return reminder.firedAt !== null && now - reminder.firedAt < FRESH_MS;
+  return reminder.firedAt !== null && Math.abs(now - reminder.firedAt) < FRESH_MS;
 }

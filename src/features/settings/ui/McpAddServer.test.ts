@@ -103,6 +103,28 @@ async function choose(label: string, option: string) {
   await act(async () => target.click());
 }
 
+// Browsers compile `pattern` with the v flag and silently skip the check when it does not parse.
+it.each([
+  ["Hub", true],
+  ["provider", false],
+])("gives the %s server name a pattern browsers can enforce", async (_label, hub) => {
+  await act(async () => {
+    root.render(
+      createElement(AddServerModal, {
+        cwd: "/selected-project",
+        initialProvider: "claude",
+        ...(hub ? { manageServer: vi.fn() as never } : {}),
+        onClose,
+        onAdded,
+      }),
+    );
+  });
+  const input = dialog().querySelector<HTMLInputElement>('input[placeholder="my-server"]')!;
+  const pattern = new RegExp(`^(?:${input.pattern})$`, "v");
+  expect(pattern.test("my-server_1")).toBe(true);
+  expect(pattern.test("my server")).toBe(false);
+});
+
 it("keeps global context concise and reveals project identity only for project scope", async () => {
   await render();
   expect(dialog().textContent).toContain("Selected project: selected-project");

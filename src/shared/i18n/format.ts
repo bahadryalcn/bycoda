@@ -121,8 +121,8 @@ export function formatElapsed(elapsedMs: number | null): string | null {
   return seconds ? t("{p0}m {p1}s", { p0: minutes, p1: seconds }) : t("{p0}m", { p0: minutes });
 }
 
-/** Compact count using the requested locale, or the runtime default when omitted. */
-export function formatCompactCount(value: number, locale?: string): string {
+/** Compact count using the requested locale, or the app language when omitted. */
+export function formatCompactCount(value: number, locale: string = getLocale()): string {
   return numberFormat(locale, {
     notation: "compact",
     maximumFractionDigits: value >= 1000 ? 1 : 0,
@@ -161,11 +161,11 @@ export function formatImportDate(at: number): string {
   }).format(date);
 }
 
-/** Archived records retain the runtime locale and an empty label for invalid dates. */
+/** Archived records use the app language and an empty label for invalid dates. */
 export function formatArchiveDate(value: number): string {
   if (!Number.isFinite(value) || value <= 0) return "";
   try {
-    return dateTimeFormat(undefined, {
+    return dateTimeFormat(getLocale(), {
       month: "short",
       day: "numeric",
       year: "numeric",
@@ -201,7 +201,11 @@ export function formatUsageTokens(value: number): string {
   return String(Math.round(value));
 }
 
-export function formatGithubRelativeTime(iso: string, now = Date.now(), locale?: string): string {
+export function formatGithubRelativeTime(
+  iso: string,
+  now = Date.now(),
+  locale: string = getLocale(),
+): string {
   const then = Date.parse(iso);
   if (!Number.isFinite(then)) return "";
   const delta = Math.round((then - now) / 1000);
@@ -289,7 +293,7 @@ export function formatRecentRelative(value: number, now: number): string {
   const days = Math.floor(hours / 24);
   if (days < 7) return `${days}d`;
   try {
-    return dateTimeFormat(undefined, {
+    return dateTimeFormat(getLocale(), {
       month: "short",
       day: "numeric",
     }).format(new Date(value));
@@ -302,7 +306,7 @@ export function formatChatDate(timestamp: number, now = Date.now()): string {
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return date.toString();
   const sameYear = date.getFullYear() === new Date(now).getFullYear();
-  return dateTimeFormat(undefined, {
+  return dateTimeFormat(getLocale(), {
     day: "numeric",
     month: "short",
     ...(sameYear ? {} : { year: "numeric" }),
@@ -353,7 +357,7 @@ export function formatGitGraphRelativeTime(timestampSeconds: number, nowMs: numb
 
 export function formatGitGraphAbsoluteTime(
   timestampSeconds: number,
-  locale?: string,
+  locale: string = getLocale(),
   timeZone?: string,
 ): string {
   const date = new Date(timestampSeconds * 1000);

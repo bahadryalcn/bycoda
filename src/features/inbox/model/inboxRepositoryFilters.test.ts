@@ -17,7 +17,7 @@ import {
 } from "./inboxFilters";
 import type { InboxItem } from "./githubTasks";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 beforeEach(async () => {
   clearGithubRepositories();
   vi.mocked(invoke).mockImplementation(async (_command, args) => {

@@ -18,7 +18,11 @@ import { NOTIFICATION_CLICK_EVENT } from "../../../features/notifications/model/
 import { isLeadWindow } from "../../../features/notifications/hooks/useBackgroundNotifications";
 import { reminderFromClick } from "../../../features/notifications/model/reminderNotification";
 import { pullRequestFromClick } from "../../../features/notifications/model/pullRequestNotification";
-import { clearReminders } from "../../../features/sessions/model/sessionReminders";
+import {
+  clearReminders,
+  reminderOwner,
+  type ReminderTarget,
+} from "../../../features/sessions/model/sessionReminders";
 import { sessionsRef } from "../../../features/sessions/model/sessionsStore";
 import { restoreWindowFocus } from "../../model/windowFocus";
 import { backgroundTargetAction, OPEN_BACKGROUND_TARGET_EVENT } from "./backgroundTargets";
@@ -28,10 +32,11 @@ import type { WorkspaceActions, WorkspaceRun } from "./useWorkspaceActions";
 export interface NativeMenuEventDeps {
   actions: MutableRefObject<WorkspaceActions>;
   run: WorkspaceRun;
+  onOpenReminder?: (target: ReminderTarget) => Promise<void>;
 }
 
 /** Subscribes to native menu and app-level Tauri events for the workspace. */
-export function useNativeMenuEvents({ actions, run }: NativeMenuEventDeps): void {
+export function useNativeMenuEvents({ actions, run, onOpenReminder }: NativeMenuEventDeps): void {
   useEffect(() => {
     const unlisten = [
       listenWindow("new_tab", () => run("new", actions.current.onNew)),
@@ -137,6 +142,7 @@ export function useNativeMenuEvents({ actions, run }: NativeMenuEventDeps): void
           });
           void (async () => {
             if (wake) return actions.current.onOpenPullRequest(wake);
+            if (reminder && reminderOwner(sessionId)) return onOpenReminder?.(reminder);
             const opened = await actions.current.onOpenApprovalSession(sessionId);
             // Only this reminder: an old banner must never clear a newer one.
             if (opened && reminder) await clearReminders([sessionId], reminder.dueAt);
@@ -175,5 +181,5 @@ export function useNativeMenuEvents({ actions, run }: NativeMenuEventDeps): void
       }),
     ];
     return () => unlisten.forEach((release) => release());
-  }, [run]);
+  }, [run, onOpenReminder]);
 }

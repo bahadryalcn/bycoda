@@ -1,19 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { isWindowFocused, subscribeAttention } from "../../notifications/public/attention";
+import { sessionNeedsInput } from "../../sessions/public/session";
+import { forgetViewed, noteViewed } from "./hostReadState";
 import type { HostSession } from "./protocol";
 
-/** Debounce for an output pause before acknowledging what was shown on this computer. */
+/** How long a finished or asking session stays on screen before it counts as looked at. */
 const SETTLE_MS = 500;
-/**
- * A running turn marks the session unread again with nearly every output, so while it runs
- * the acknowledgement repeats at most this often. Leaving the tab or the turn settling flushes
- * what was shown right away.
- */
-export const DESKTOP_RUNNING_ACK_MS = 30_000;
 
 /**
  * Tells the owning Host when the owner looks at an unread session in the desktop window,
  * mirroring mobile `useSessionViewed` so read state stays in sync across devices.
+ *
+ * A turn that is writing is not acknowledged: every output moves its revision (streamed text does
+ * not even reach this snapshot), so the Host would refuse the old one, and the next output would
+ * mark the session unread again anyway. Its end, or its question, is acknowledged.
  */
 export function useDesktopSessionViewed({
   visible,
@@ -38,58 +38,49 @@ export function useDesktopSessionViewed({
   requestRef.current = request;
   const attempted = useRef<string | null>(null);
   const occupied = useRef(false);
+  const waiting = useRef<(() => void) | null>(null);
   const opening = useRef(true);
-  const lastAck = useRef(0);
-  const firstRunningShown = useRef(0);
-  const deferred = useRef<(() => void) | null>(null);
-
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Flushes any deferred running acknowledgement when the session pane unmounts.
-  useEffect(
-    () => () => {
-      const flush = deferred.current;
-      deferred.current = null;
-      flush?.();
-    },
-    [],
-  );
 
   const sessionId = snapshot?.session.id;
   const projectId = snapshot?.projectId;
   const revision = snapshot?.revision;
   const unread = snapshot?.unread;
   const forceUnread = snapshot?.forceUnread;
-  const status = snapshot?.status;
+  const writing =
+    !!snapshot && snapshot.status === "running" && !sessionNeedsInput(snapshot.session);
   const authorityGeneration = snapshot?.authorityGeneration;
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Debounces Host unread acknowledgement while the session is visible in the focused window.
   useEffect(() => {
     if (!visible || !focused || !online) {
-      const flush = deferred.current;
-      deferred.current = null;
-      flush?.();
       opening.current = true;
       attempted.current = null;
-      firstRunningShown.current = 0;
       return;
     }
-    deferred.current = null;
     if (!sessionId || !projectId || revision === undefined || unread === undefined) return;
     if (!unread) {
       opening.current = false;
-      firstRunningShown.current = 0;
       return;
     }
     if (forceUnread && !opening.current) return;
+    if (writing) {
+      // A mark the owner sets from now on, while this stays open, is kept.
+      if (!forceUnread) opening.current = false;
+      return;
+    }
     const identity = `${sessionId}:${revision}`;
     if (attempted.current === identity) return;
 
     const acknowledge = () => {
-      if (occupied.current) return;
+      if (occupied.current) {
+        // The session moved on while its last view is being told: this one follows it.
+        waiting.current = acknowledge;
+        return;
+      }
       attempted.current = identity;
       opening.current = false;
       occupied.current = true;
-      lastAck.current = Date.now();
-      firstRunningShown.current = 0;
+      noteViewed(sessionId, revision);
       void requestRef
         .current("sessions.update", {
           projectId,
@@ -101,30 +92,22 @@ export function useDesktopSessionViewed({
         .catch(() => {
           // A newer revision will retry naturally; keep the current identity so a rejected
           // write never loops in the background.
+          forgetViewed(sessionId, revision);
         })
         .finally(() => {
           occupied.current = false;
+          const next = waiting.current;
+          waiting.current = null;
+          next?.();
         });
     };
 
-    const running = status === "running";
-    const throttled = running && lastAck.current > 0;
-    let delay = SETTLE_MS;
-    if (throttled) {
-      delay = Math.max(SETTLE_MS, lastAck.current + DESKTOP_RUNNING_ACK_MS - Date.now());
-    } else if (running) {
-      const now = Date.now();
-      if (!firstRunningShown.current) firstRunningShown.current = now;
-      delay = Math.max(0, firstRunningShown.current + SETTLE_MS - now);
-    } else {
-      firstRunningShown.current = 0;
-    }
-    if (running) deferred.current = acknowledge;
-    const timer = setTimeout(() => {
-      deferred.current = null;
-      acknowledge();
-    }, delay);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(acknowledge, SETTLE_MS);
+    return () => {
+      clearTimeout(timer);
+      // Hidden, or moved on again: that view no longer describes what is on screen.
+      waiting.current = null;
+    };
   }, [
     visible,
     focused,
@@ -134,7 +117,7 @@ export function useDesktopSessionViewed({
     revision,
     unread,
     forceUnread,
-    status,
+    writing,
     authorityGeneration,
   ]);
 }

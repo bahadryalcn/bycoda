@@ -396,6 +396,60 @@ it("drains an unsuccessful refresh before allowing another read of the same proj
   await expect(host.refreshLocalHostSessions()).resolves.toBeUndefined();
 });
 
+it("shows the projects that loaded when the Host cannot list one, and keeps asking for that one", async () => {
+  const { state, host } = await load();
+  vi.useFakeTimers();
+  let broken = true;
+  request.mockImplementation(async (_machine, method, params?: { projectId?: string }) => {
+    if (method === "projects.list") return [first, other];
+    if (params?.projectId === first.id && broken) throw new Error("Project list failed");
+    if (params?.projectId === first.id) return [{ id: "late", projectId: first.id }];
+    return params?.projectId === other.id ? [{ id: "chat", projectId: other.id }] : [];
+  });
+  const stop = host.startLocalHostIndex(
+    () => [],
+    () => () => {},
+  );
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.localHostIndexed()).toBe(true);
+    expect(state.localHostSessionRow("chat")?.projectId).toBe(other.id);
+    await expect(host.whenLocalHostIndexed()).resolves.toBeUndefined();
+    await expect(host.whenLocalHostIndexed(other.cwd)).resolves.toBeUndefined();
+    // Nobody may take the unread project for an empty one.
+    await expect(host.whenLocalHostIndexed(first.cwd)).rejects.toThrow("Project list failed");
+
+    broken = false;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(state.localHostSessionRow("late")?.projectId).toBe(first.id);
+    expect(host.localHostIncomplete()).toBe(false);
+    await expect(host.whenLocalHostIndexed(first.cwd)).resolves.toBeUndefined();
+
+    // A project that was read once is unknown again while the Host cannot list it.
+    broken = true;
+    const revision = state.localHostRevision();
+    await expect(host.refreshLocalHostSessions()).rejects.toThrow("Project list failed");
+    expect(host.localHostIncomplete()).toBe(true);
+    expect(state.localHostRevision()).toBeGreaterThan(revision);
+    await expect(host.whenLocalHostIndexed(first.cwd)).rejects.toThrow("Project list failed");
+  } finally {
+    stop();
+    vi.useRealTimers();
+  }
+});
+
+it("stays unindexed while the Host lists none of its projects", async () => {
+  const { host } = await load();
+  request.mockImplementation(async (_machine, method, params?: { projectId?: string }) => {
+    if (method === "projects.list") return [first, other];
+    if (params?.projectId === first.id || params?.projectId === other.id)
+      throw new Error("Project list failed");
+    return [];
+  });
+  await expect(host.whenLocalHostIndexed()).rejects.toThrow("Project list failed");
+  expect(host.localHostIndexed()).toBe(false);
+});
+
 it("notifies localHost subscribers when whenLocalHostIndexed completes on an empty Host", async () => {
   const { state, host } = await load();
   request.mockResolvedValue([]);

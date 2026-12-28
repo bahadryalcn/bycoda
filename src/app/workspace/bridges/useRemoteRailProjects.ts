@@ -32,6 +32,7 @@ export interface RemoteRailProjects {
   freshRemoteProjects: readonly string[];
   /** Sessions of this computer's Host in the visible and open local projects. */
   listedLocalSessions: ReturnType<typeof useRemoteRailSessions>["sessions"];
+  freshLocalProjects: readonly string[];
   loadedRemoteHostIds: Set<string>;
   unopenedRemote: ReturnType<typeof unopenedRemoteSessions>;
   unopenedRemoteRef: MutableRefObject<ReturnType<typeof unopenedRemoteSessions>>;
@@ -94,6 +95,7 @@ export function useRemoteRailProjects({
         .join("\n"),
     [sessions, lockSnapshot],
   );
+  const projectlessTabOpen = sessions.some((session) => remoteSessionProjectKey(session) === "~");
   const localProjects = useMemo(() => {
     const byKey = new Map<string, string>();
     for (const cwd of [
@@ -101,9 +103,10 @@ export function useRemoteRailProjects({
       ...openLocalProjects.split("\n"),
     ])
       if (isLocalProjectCwd(cwd) && !byKey.has(pathKey(cwd))) byKey.set(pathKey(cwd), cwd);
-    return includeRail ? [...byKey.values(), "~"] : [...byKey.values()];
-  }, [includeRail, visibleRecents, openLocalProjects]);
-  const { sessions: listedLocalSessions } = useRemoteRailSessions(localProjects);
+    return includeRail || projectlessTabOpen ? [...byKey.values(), "~"] : [...byKey.values()];
+  }, [includeRail, visibleRecents, openLocalProjects, projectlessTabOpen]);
+  const { sessions: listedLocalSessions, freshProjects: freshLocalProjects } =
+    useRemoteRailSessions(localProjects);
   // Bindings and create intents live outside React state: re-derive when they change.
   const [bindingRevision, setBindingRevision] = useState(0);
   const [createIntentRevision, setCreateIntentRevision] = useState(0);
@@ -146,6 +149,7 @@ export function useRemoteRailProjects({
     listedRemoteSessions,
     freshRemoteProjects,
     listedLocalSessions,
+    freshLocalProjects,
     loadedRemoteHostIds,
     unopenedRemote,
     unopenedRemoteRef,

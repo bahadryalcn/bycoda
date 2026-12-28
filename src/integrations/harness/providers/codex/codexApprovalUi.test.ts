@@ -8,6 +8,7 @@ import { ApprovalToasts } from "../../../../features/sessions/ui/ApprovalToasts"
 import { AgentTranscript } from "../../../../features/sessions/ui/AgentTranscript";
 import { hiddenApprovalNotices } from "../../../../features/notifications/model/approvalToast";
 import { useInputNotifications } from "../../../../features/notifications/hooks/useInputNotifications";
+import { resetAnnouncedRequestsForTests } from "../../../../features/notifications/model/announcedRequests";
 import { newSession, type Session } from "../../../../features/sessions/model/session";
 import {
   probeNotificationPermission,
@@ -114,6 +115,8 @@ describe("Codex requests reach the chat and notifications", () => {
     });
     sent.length = 0;
     invoke.mockClear();
+    // A case can end with its question open, as closing the app does.
+    resetAnnouncedRequestsForTests();
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);

@@ -407,7 +407,7 @@ export function AddServerModal({
                 value={name}
                 disabled={busy || added}
                 required
-                pattern="[A-Za-z0-9][A-Za-z0-9_-]*"
+                pattern="[A-Za-z0-9][A-Za-z0-9_\-]*"
                 onChange={(event) => setName(event.target.value)}
                 placeholder={t("my-server")}
               />
@@ -449,7 +449,7 @@ export function AddServerModal({
                 value={name}
                 disabled={busy || added}
                 required={format === "url"}
-                pattern={provider === "opencode" ? undefined : "[A-Za-z0-9_-]*"}
+                pattern={provider === "opencode" ? undefined : "[A-Za-z0-9_\\-]*"}
                 onChange={(event) => setName(event.target.value)}
                 placeholder={t("my-server")}
               />

@@ -9,6 +9,7 @@ import {
   setWindowFocused,
 } from "../model/notifications";
 import { newSession, type Session } from "../../sessions/model/session";
+import { resetAnnouncedRequestsForTests } from "../model/announcedRequests";
 import { useInputNotifications } from "./useInputNotifications";
 
 const invoke = vi.hoisted(() =>
@@ -79,6 +80,7 @@ describe("input notification delivery", () => {
       },
     });
     invoke.mockClear();
+    resetAnnouncedRequestsForTests();
     saveNotificationsEnabled(true);
     setWindowFocused(false);
     setNotificationBatchDelay(0);
@@ -86,7 +88,11 @@ describe("input notification delivery", () => {
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
-    session = { ...newSession("codex", "/repo"), id: "first", blocks: [] };
+    session = {
+      ...newSession("codex", "/repo"),
+      id: "first",
+      blocks: [{ id: "u", role: "user", text: "go" }],
+    };
     // Mount before requests arrive, matching an already-open application.
     await render([session]);
   });
@@ -167,12 +173,30 @@ describe("input notification delivery", () => {
     await render(sessions, "first");
     await render(sessions, "other");
     expect(banners()).toHaveLength(1);
+    // A transcript that is being read again is no answer.
     await render([{ ...session, blocks: [] }]);
+    await render(sessions);
+    expect(banners()).toHaveLength(1);
+    await render([{ ...session, blocks: [{ id: "u", role: "user", text: "go" }] }]);
     await render([{ ...session, blocks: [approval(1, "Read another source")] }]);
     expect(banners()).toEqual([
       { sessionId: "first", body: "Approve: Read source" },
       { sessionId: "first", body: "Approve: Read another source" },
     ]);
+  });
+
+  it("announces the same question again after an answer that left the transcript empty", async () => {
+    // Request ids restart with the agent's process, so the next one can look the same.
+    const asking = { ...session, blocks: [], pendingQuestion: question(1, "Which source?") };
+    await render([asking]);
+    await render([{ ...asking, pendingQuestion: undefined }]);
+    await render([asking]);
+    expect(banners()).toHaveLength(2);
+    // Read since then, an empty transcript is no answer.
+    await render([{ ...session, pendingQuestion: asking.pendingQuestion }]);
+    await render([{ ...asking, pendingQuestion: undefined }]);
+    await render([asking]);
+    expect(banners()).toHaveLength(2);
   });
 
   it("retains the notification setting and focused-app policy", async () => {

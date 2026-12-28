@@ -23,6 +23,7 @@ import {
   formatRelativeTime,
   formatResetDuration,
   formatTokens,
+  formatUnambiguousCompact,
   formatUsageTokens,
   type RelativeTimeOptions,
 } from "./format";
@@ -58,6 +59,7 @@ export type BoundFormat = {
   readonly formatArchiveDate: typeof formatArchiveDate;
   readonly formatResetDuration: typeof formatResetDuration;
   readonly formatUsageTokens: typeof formatUsageTokens;
+  readonly formatUnambiguousCompact: typeof formatUnambiguousCompact;
   /** `now` is required (epoch ms). */
   readonly formatGithubRelativeTime: (iso: string, now: number, locale?: string) => string;
   readonly formatImportBytes: typeof formatImportBytes;
@@ -99,6 +101,7 @@ export function boundFormat(): BoundFormat {
       formatArchiveDate: (value) => formatArchiveDate(value),
       formatResetDuration: (ms) => formatResetDuration(ms, locale),
       formatUsageTokens: (value) => formatUsageTokens(value),
+      formatUnambiguousCompact: (value, selected) => formatUnambiguousCompact(value, selected),
       formatGithubRelativeTime: (iso, now, selected) =>
         formatGithubRelativeTime(iso, now, selected),
       formatImportBytes: (bytes) => formatImportBytes(bytes),

@@ -1,6 +1,7 @@
 import { subscribePreferenceChanges } from "../../../shared/lib/storedSetting";
 import { invoke } from "@tauri-apps/api/core";
 import { projectName } from "../../../shared/lib/paths";
+import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { t } from "../../../shared/i18n";
 import { sessionDelegationParent } from "../../../shared/model/host-contracts/delegation";
 import { isHiddenDiscussion } from "../../sessions/public/discussionVisibility";
@@ -21,7 +22,9 @@ import {
   type AttentionKind,
   type NotificationPayload,
 } from "./attention";
-import { announcedIssueErrors, rememberAnnouncedIssue } from "./announcedIssues";
+import { remoteSessionFor } from "../../connections/public/connections";
+import { claimFinish, claimIssue, type EndedTurn } from "./announcedIssues";
+import { claimRequest, type AnnouncedRequest } from "./announcedRequests";
 import { loadNotificationEvents } from "./notificationEvents";
 import { logNotification } from "./notificationLog";
 import { allowsProjectNotification, type NotificationSubject } from "./notificationPreferences";
@@ -158,15 +161,15 @@ export function shouldNotify({
   return permission === "granted" || permission === "prompt";
 }
 
-export type InputNotificationEvent = {
+export type RequestEvent = {
   kind: "approval" | "question";
   requestId: number;
 };
-export type NotificationEvent = "finished" | "failed" | InputNotificationEvent;
+export type NotificationEvent = "finished" | "failed" | RequestEvent;
 
-type PendingInputNotification = {
+export type PendingInputNotification = {
   session: Session;
-  event: InputNotificationEvent;
+  event: RequestEvent;
 };
 
 /**
@@ -666,6 +669,9 @@ export async function notifyReminder(reminder: DueReminder): Promise<boolean> {
   return deliver(isProjectLocked(reminder.cwd) ? maskLockedNotification(payload) : payload);
 }
 
+/** The id every window and every list knows a conversation by; a remote tab has its own. */
+const hostSessionId = (session: Session) => remoteSessionFor(session.id) ?? session.id;
+
 /**
  * One banner per issue event, also across app restarts. Each error block of a turn is its own
  * event. `summary` marks an announcement made from a Host's session summary before the session
@@ -678,43 +684,63 @@ export async function announceSessionIssue(
   sessionVisible: boolean,
   source?: "summary",
 ): Promise<void> {
-  const key = JSON.stringify([session.id, turnKey(session), issue]);
+  const key = JSON.stringify([hostSessionId(session), turnKey(session), issue]);
   const error = issue === "retrying" ? "" : turnErrorId(session);
-  const seen = announcedIssueErrors(key);
-  if (seen) {
-    if (source === "summary" || seen.includes(error)) return;
-    rememberAnnouncedIssue(key, [...seen, error]);
-    if (!seen.length) return;
-  } else {
-    rememberAnnouncedIssue(key, source === "summary" ? [] : [error]);
-  }
+  if (!(await claimIssue(key, source === "summary" ? undefined : error))) return;
   await notifySession(session, "failed", sessionVisible);
 }
 
+/**
+ * One banner per question or approval, whichever window or list notices it first. `listed` is what
+ * a Host's list knows of a request that no transcript here shows.
+ */
+export async function announceSessionRequest(
+  session: Session,
+  event: RequestEvent,
+  sessionVisible: boolean,
+  listed?: Pick<AnnouncedRequest, "run" | "prompt">,
+): Promise<void> {
+  const request = listed
+    ? { sessionId: hostSessionId(session), kind: event.kind, ...listed }
+    : transcriptRequest(session, event);
+  if (await claimRequest(request)) await notifySession(session, event, sessionVisible);
+}
+
+export function transcriptRequest(session: Session, event: RequestEvent): AnnouncedRequest {
+  const question = event.kind === "question" ? session.pendingQuestion : undefined;
+  return {
+    sessionId: hostSessionId(session),
+    kind: event.kind,
+    id: event.requestId,
+    // As the Host shortens it for its list.
+    prompt: truncateGraphemes(question?.questions[0]?.prompt ?? question?.title ?? "", 100),
+  };
+}
+
+/** One banner per finished turn, whichever window or list notices it first. */
 export async function announceSessionFinished(
   session: Session,
   sessionVisible: boolean,
+  turn: EndedTurn = { endedAt: turnEndedAt(session), otherwise: turnKey(session) },
 ): Promise<void> {
-  if (session.inboxAsk) return;
   const outcome = turnOutcome(session);
-  if (outcome === "interrupted") return;
   if (outcome === "failed" || outcome === "usage-limited") {
     await announceSessionIssue(session, outcome, sessionVisible);
     return;
   }
-  await announceFinished(session, sessionVisible);
-}
-
-async function announceFinished(session: Session, sessionVisible: boolean): Promise<void> {
+  const occurredAt = Date.now();
+  const project = sessionNotificationProject(session.cwd);
+  if (!project) return;
+  const first = await claimFinish(hostSessionId(session), turn);
+  // A turn that stays quiet is dealt with too: no list speaks up for it later.
   if (
+    !first ||
+    outcome === "interrupted" ||
     session.inboxAsk ||
     session.orchestrationLeadId ||
     sessionDelegationParent(session)?.kind === "subagent"
   )
     return;
-  const occurredAt = Date.now();
-  const project = sessionNotificationProject(session.cwd);
-  if (!project) return;
   const subject: NotificationSubject = {
     projectId: project.id,
     category: "agentFinished",

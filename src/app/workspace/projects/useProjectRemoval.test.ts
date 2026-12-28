@@ -9,13 +9,22 @@ import {
   type WorkspaceTab,
 } from "../../../features/workspace/model/layout";
 import { useProjectRemoval, type ProjectRemovalDeps } from "./useProjectRemoval";
+import { useProjectFolderRename } from "./useProjectLocation";
 
 const effects = vi.hoisted(() => ({
   confirm: vi.fn(),
   archive: vi.fn(),
   purge: vi.fn(),
   forget: vi.fn(),
+  rows: new Map<string, { cwd: string; summary: { status: string } }>(),
+  synchronize: vi.fn(),
+  rename: vi.fn(),
 }));
+vi.mock("../../../features/connections/public/localHost", () => ({
+  localHostSessionRows: () => effects.rows,
+  whenLocalHostIndexed: async () => {},
+}));
+vi.mock("../../../platform/tauri/fs", () => ({ renamePath: effects.rename }));
 vi.mock("../helpers/appHelpers", () => ({ confirmDiscardUnsaved: effects.confirm }));
 vi.mock("../../../features/projects/model/recents", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -29,6 +38,7 @@ vi.mock("../../../features/projects/model/projectData", () => ({
 }));
 vi.mock("../../../features/projects/model/projectLocation", () => ({
   forgetProjectLocation: vi.fn(),
+  synchronizeProjectLocation: effects.synchronize,
 }));
 vi.mock("../../../integrations/harness", () => ({
   cancelHarnessTurn: vi.fn(),
@@ -39,6 +49,7 @@ let root: Root;
 let container: HTMLDivElement;
 let deps: ProjectRemovalDeps;
 let actions: ReturnType<typeof useProjectRemoval>;
+let rename: ReturnType<typeof useProjectFolderRename>["onRenameProjectFolder"];
 let setLiveTabs: ProjectRemovalDeps["setTabs"];
 const file = (id: string, cwd = "/project"): FilePaneTab => ({ id, cwd, path: `${cwd}/${id}.txt` });
 function tab(id: string, files: FilePaneTab[]): WorkspaceTab {
@@ -62,6 +73,10 @@ function Harness() {
   setLiveTabs = setTabs;
   deps.refs.tabsRef.current = tabs;
   actions = useProjectRemoval(deps);
+  rename = useProjectFolderRename({
+    busyProjectPaths: [],
+    applyProjectLocationChange: vi.fn(),
+  }).onRenameProjectFolder;
   return null;
 }
 beforeEach(async () => {
@@ -70,6 +85,9 @@ beforeEach(async () => {
   effects.archive.mockReset().mockReturnValue([]);
   effects.purge.mockReset().mockResolvedValue(undefined);
   effects.forget.mockReset().mockReturnValue([]);
+  effects.rows.clear();
+  effects.synchronize.mockReset();
+  effects.rename.mockReset();
   deps = {
     refs: {
       sessionsRef: { current: [] },
@@ -111,6 +129,32 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+});
+
+it("deletes nothing if a later Host row is running without a tab", async () => {
+  effects.rows.set("first", { cwd: "/project", summary: { status: "idle" } });
+  effects.confirm.mockImplementationOnce(async () => {
+    effects.rows.set("second", { cwd: "/project/", summary: { status: "running" } });
+    return true;
+  });
+  await act(async () => {
+    await expect(actions.onRemoveProject("/project", { purgeData: true })).rejects.toThrow(
+      "a project is working",
+    );
+  });
+  expect(effects.purge).not.toHaveBeenCalled();
+  expect(effects.forget).not.toHaveBeenCalled();
+  expect(deps.setRecents).not.toHaveBeenCalled();
+});
+
+it("checks the Host again before moving a folder with a running nested session", async () => {
+  effects.rows.set("other", { cwd: "/project-other", summary: { status: "running" } });
+  effects.synchronize.mockImplementationOnce(async () => {
+    effects.rows.set("nested", { cwd: "/project/sub", summary: { status: "running" } });
+  });
+  await expect(rename("/project", "renamed")).rejects.toThrow("before renaming");
+  expect(effects.synchronize).toHaveBeenCalledOnce();
+  expect(effects.rename).not.toHaveBeenCalled();
 });
 
 it("keeps the project, tabs and dirty buffers when archive is declined", async () => {

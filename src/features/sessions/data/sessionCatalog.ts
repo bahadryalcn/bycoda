@@ -32,7 +32,8 @@ export type CatalogGroup = { cwd: string; count: number; latestActivityAt: numbe
 export type CatalogSnapshot = {
   /** The loaded segments. */
   stored: SessionSummary[];
-  /** Local groups per stored cwd (unpinned, not settled, since and title applied). */
+  /** Local groups per stored cwd (unpinned, not settled, since and title applied). Counts here
+   * and below are zero while the Host cannot list every project; lists then count loaded rows. */
   groups: CatalogGroup[];
   settledCount: number;
   segments: ReadonlyMap<string, CatalogSegmentState>;
@@ -316,8 +317,10 @@ export class SessionCatalog {
       countSessions(this.listQuery("settled", undefined)),
     ]);
     if (!alive()) return;
-    this.groups = counts.groups;
-    this.settledCount = settled.total;
+    this.groups = counts.incomplete
+      ? counts.groups.map((group) => ({ ...group, count: 0 }))
+      : counts.groups;
+    this.settledCount = settled.incomplete ? 0 : settled.total;
     this.knownRevision = counts.revision;
     this.countsReady = true;
     const errors: unknown[] = [];

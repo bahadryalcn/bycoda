@@ -18,6 +18,7 @@ export const HOST_COMMANDS = new Set([
   "session_checkpoint_keep",
   "session_checkpoint_cleanup_safe",
   "list_dir",
+  "detect_project_logo",
   "find_ignored_file",
   "browse_dir",
   "list_project_files",

@@ -7,7 +7,7 @@ import {
   type InboxQuery,
 } from "./githubTasks";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 const query = { assignedToMe: false, state: "open" as const, search: "" };
 const missingDirectory =
   "Cannot open working directory: Sistem belirtilen dosyayı bulamıyor. (os error 2)";

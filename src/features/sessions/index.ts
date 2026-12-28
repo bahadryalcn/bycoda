@@ -112,6 +112,8 @@ export type * as modelSessionWaitApi from "./public/sessionWait";
 export type * as modelSessionOrganizationOperationsApi from "./public/sessionOrganizationOperations";
 export type * as modelSessionOrganizationStoreApi from "./public/sessionOrganizationStore";
 export type * as modelSessionsStoreApi from "./public/sessionsStore";
+export type * as sessionAppearanceSyncApi from "./public/sessionAppearanceSync";
+export type * as modelSessionRemindersApi from "./public/sessionReminders";
 export type * as modelShellRunApi from "./public/shellRun";
 export type * as modelTitlePreferencesApi from "./public/titlePreferences";
 export type * as modelTranslationPreferencesApi from "./public/translationPreferences";

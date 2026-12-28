@@ -3,6 +3,10 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { ProjectRail } from "./ProjectRail";
+import {
+  saveProjectGroups,
+  setProjectGroupAssignment,
+} from "../../features/projects/model/projectGroups";
 import { savePinnedProjects } from "../../features/projects/model/recents";
 import { loadRailSectionCollapse } from "../../features/projects/model/railSections";
 import { passTimeouts, tooltipText } from "../../shared/ui/testing/tooltipText.test-support";
@@ -151,4 +155,51 @@ it("collapses pinned projects through their icon header and saves the state", as
   expect(
     container.querySelector('[data-project-path="/work/pinned"]')?.closest("[hidden]"),
   ).toBeNull();
+});
+
+it("counts changed remote projects alongside local projects in group headers", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.clear();
+  localStorage.setItem("bycoda.language", "en");
+  const remoteDirty = "remote://win/G:/work/api";
+  const remoteClean = "remote://win/G:/work/web";
+  const localDirty = "/work/local";
+  saveProjectGroups([{ id: "work", name: "Work", collapsed: false }]);
+  setProjectGroupAssignment(remoteDirty, "work");
+  setProjectGroupAssignment(remoteClean, "work");
+  setProjectGroupAssignment(localDirty, "work");
+  stats.set(remoteDirty, { files: 4, additions: 20, deletions: 2 });
+  stats.set(remoteClean, { files: 0, additions: 0, deletions: 0 });
+  stats.set(localDirty, { files: 1, additions: 5, deletions: 0 });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      createElement(ProjectRail, {
+        cwd: remoteDirty,
+        recents: [
+          { path: remoteDirty, openedAt: 300 },
+          { path: remoteClean, openedAt: 200 },
+          { path: localDirty, openedAt: 100 },
+        ],
+        onSelectProject: vi.fn(),
+        onOpenProject: vi.fn(),
+      }),
+    ),
+  );
+  cleanup = () => {
+    act(() => root.unmount());
+    container.remove();
+  };
+
+  const badge = container.querySelector<HTMLElement>(
+    `[data-project-group="work"] [data-group-git]`,
+  );
+  expect(badge?.textContent).toBe("2");
+  const overview = container.querySelector<HTMLButtonElement>(
+    `[data-project-group="work"] [aria-label*="Changed projects:"]`,
+  );
+  expect(overview?.getAttribute("aria-label")).toContain("Changed projects: 2/3");
 });

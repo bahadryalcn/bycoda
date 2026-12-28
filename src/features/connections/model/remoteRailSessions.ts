@@ -6,13 +6,18 @@ import {
   sessionTurnStatusLabels,
   type SessionTurnStatus,
 } from "../../sessions/public/sessionIssue";
-import { wakeSourceWait, type SessionWait } from "../../sessions/public/sessionWait";
+import {
+  waitStillWorking,
+  wakeSourceWait,
+  type SessionWait,
+} from "../../sessions/public/sessionWait";
 import { sameProjectPath } from "../../projects/public/recents";
 import type { HostSessionSummary } from "./protocol";
 import type { RemoteCreateIntent } from "./remoteCreateIntent";
 import { classifyRemoteError } from "./remoteFailure";
 import { TIMEOUTS_BEFORE_UNREACHABLE } from "./remoteHealth";
 import {
+  isListedConversation,
   isUserConversation,
   sessionDelegationParent,
 } from "../../../shared/model/host-contracts/delegation";
@@ -34,9 +39,15 @@ export type RailListEntry = {
   failures: number;
 };
 
-/** A list whose status nothing vouches for: no session counts as running or waiting for input. */
+/** A list whose status nothing vouches for: no session counts as running or waiting for input,
+ * and the output of a turn that ran does not read as a finished one. */
 export function untrustedRailList(list: readonly HostSessionSummary[]): HostSessionSummary[] {
-  return list.map((session) => ({ ...session, status: "idle" as const, needsInput: false }));
+  return list.map((session) => ({
+    ...session,
+    status: "idle" as const,
+    needsInput: false,
+    unread: session.unread && session.status !== "running",
+  }));
 }
 
 /** What a failed read of a project's list does to its entry. The last known
@@ -106,7 +117,20 @@ function inactiveDraft(session: HostSessionSummary) {
   return session.draft && session.status !== "running" && !session.needsInput;
 }
 
+/**
+ * Whether session lists show a listed row: not a worker, nor what a crew or other background work
+ * runs for itself, unless the owner pinned it. Activity and requests still reach background work.
+ */
+export function isListedRailSession(session: HostSessionSummary): boolean {
+  return (
+    !session.orchestrationLeadId &&
+    (!session.crewRunId || !!session.pinned) &&
+    isListedConversation(session)
+  );
+}
+
 /** Host sessions no open tab has loaded; a loaded one is already in the app's session state.
+ * An orchestration worker belongs to its lead's panel, as in a tab.
  * While a tab creates its host session (`creating`), the host lists that session
  * before the tab is bound to it: any session of that project the create did not
  * know about is the tab's own and is not offered as unopened. */
@@ -118,6 +142,7 @@ export function unopenedRemoteSessions(
   return listed.filter(
     ({ project, session }) =>
       !session.archived &&
+      !session.orchestrationLeadId &&
       !inactiveDraft(session) &&
       !loadedHostIds.has(session.id) &&
       !creating.some(
@@ -128,8 +153,12 @@ export function unopenedRemoteSessions(
 }
 
 /** What "Last sessions" shows for host sessions that are not open here. */
-export function remoteLiveSessionInfos(listed: readonly RemoteRailSession[]): LiveSessionInfo[] {
-  return listed.map(({ project, session }) => ({
+export function remoteLiveSessionInfos(
+  listed: readonly RemoteRailSession[],
+  unseenFinishedIds: ReadonlySet<string> = new Set(),
+): LiveSessionInfo[] {
+  const shown = listed.filter(({ session }) => isListedRailSession(session));
+  return shown.map(({ project, session }) => ({
     id: session.id,
     cwd: project,
     title: session.title,
@@ -143,7 +172,9 @@ export function remoteLiveSessionInfos(listed: readonly RemoteRailSession[]): Li
           ? "working"
           : session.status === "interrupted"
             ? "interrupted"
-            : undefined),
+            : unseenFinishedIds.has(session.id)
+              ? "done"
+              : undefined),
     activityAt: session.lastActivityAt ?? session.updatedAt,
   }));
 }
@@ -248,25 +279,30 @@ function askingAgent(agent: LiveAgent, inputKind: "approval" | "question"): Live
   };
 }
 
-/** Unopened sessions of this computer's Host that need input or have a pending wait. */
-export function localWaitingAgents(
+/** Sessions of this computer's Host without a tab here. A tab has its session's Host id from the
+ * start, so a chat the owner just began is never among them. */
+export function unopenedLocalSessions(
   listed: readonly RemoteRailSession[],
   openIds: ReadonlySet<string>,
+): RemoteRailSession[] {
+  return unopenedRemoteSessions(listed, openIds).filter(({ fresh }) => fresh);
+}
+
+/** Activity rows of this computer's unopened sessions: working, asking, waiting or finished. */
+export function localListedAgents(
+  unopened: readonly RemoteRailSession[],
+  unseenFinishedIds: ReadonlySet<string> = new Set(),
 ): LiveAgent[] {
-  return remoteLiveAgents(
-    listed.filter(
-      ({ session, fresh }) =>
-        fresh &&
-        (session.needsInput || session.waiting || session.wakeSources?.length) &&
-        !session.archived &&
-        !inactiveDraft(session) &&
-        !session.orchestrationLeadId &&
-        !openIds.has(session.id),
-    ),
-    // A local row opens through the ordinary session opener, not a remote project.
-  )
-    .filter((agent) => agent.needsApproval || agent.waiting)
-    .map(({ listedRemote: _remote, ...agent }) => agent);
+  const startedAt = new Map(
+    unopened.map(({ session }) => [session.id, session.widgetContext?.startedAt]),
+  );
+  // A local row opens through the ordinary session opener, not a remote project.
+  return remoteLiveAgents(unopened, unseenFinishedIds).map(
+    ({ listedRemote: _remote, ...agent }) => {
+      const started = startedAt.get(agent.id);
+      return started === undefined ? agent : { ...agent, startedAt: started };
+    },
+  );
 }
 
 /** The rail's working card for host sessions that run without an open tab
@@ -312,13 +348,78 @@ export function remoteLiveAgents(
         needsApproval: !!session.needsInput,
         ...(session.needsInput && session.inputKind ? { inputKind: session.inputKind } : {}),
         done,
-        ...(wait ? { waiting: wait } : {}),
+        // Commands and subagents of the turn itself count as working, as in an open tab.
+        ...(wait && !waitStillWorking(wait) ? { waiting: wait } : {}),
       };
     });
 }
 
-/** Host sessions that stopped running while no tab here had them loaded, until
- * they are opened. A cached (not fresh) entry keeps its last known state, so a
+/** When the turn a list row shows ended. */
+export function listedTurnEndedAt(
+  session: Pick<HostSessionSummary, "widgetContext" | "lastActivityAt" | "updatedAt">,
+): number {
+  return session.widgetContext?.completedAt ?? session.lastActivityAt ?? session.updatedAt;
+}
+
+/** Last activity by the clock of the row's Host. Turn times can come from the computer that sent
+ * the message, so times of one Host are compared by this one. */
+export function hostActivityAt(
+  session: Pick<HostSessionSummary, "lastActivityAt" | "updatedAt">,
+): number {
+  return session.lastActivityAt ?? session.updatedAt;
+}
+
+/** How the turn of a listed row ended, or undefined while it runs or when nothing came of it:
+ * the owner stopped it, or it was cut off. */
+export function listedTurnResult(
+  session: HostSessionSummary,
+): "done" | "failed" | "usage-limited" | undefined {
+  if (session.status === "running") return undefined;
+  const status = listedSessionTurnStatus(session);
+  if (status === "failed" || status === "usage-limited") return status;
+  return session.status === "idle" && !status ? "done" : undefined;
+}
+
+/** What the Hosts' `unread` marks say about listed conversations whose turn is over. A running or
+ * asking one, and one of a Host without the mark, is in neither set. */
+export type HostReadMarks = { unseen: ReadonlySet<string>; read: ReadonlySet<string> };
+
+/**
+ * Finished turns nobody looked at, on any computer. `finishedSince` keeps history from before this
+ * computer followed the Host quiet; `viewed` holds views the Host is just being told about.
+ */
+export function hostReadMarks(
+  listed: readonly RemoteRailSession[],
+  finishedSince: (project: string) => number,
+  viewed: ReadonlyMap<string, number>,
+  focusedHostId?: string,
+): HostReadMarks {
+  const unseen = new Set<string>();
+  const read = new Set<string>();
+  for (const { project, session } of listed) {
+    if (
+      session.unread === undefined ||
+      session.status === "running" ||
+      session.needsInput ||
+      session.id === focusedHostId
+    )
+      continue;
+    const finished =
+      session.unread &&
+      (viewed.get(session.id) ?? -1) < session.revision &&
+      !session.archived &&
+      !session.draft &&
+      !session.waiting &&
+      isListedRailSession(session) &&
+      listedTurnResult(session) !== undefined &&
+      hostActivityAt(session) > finishedSince(project);
+    (finished ? unseen : read).add(session.id);
+  }
+  return { unseen, read };
+}
+
+/** For Hosts without an `unread` mark: sessions that stopped running while no tab here had them
+ * loaded, until they are opened. A cached (not fresh) entry keeps its last known state, so a
  * list that is only being reloaded does not read as a finished turn. */
 export function nextRemoteUnseenFinished({
   listed,
@@ -342,7 +443,7 @@ export function nextRemoteUnseenFinished({
     listedIds.add(session.id);
     if (fresh ? session.status === "running" : previousRunningIds.has(session.id))
       runningIds.add(session.id);
-    else if (fresh && listedSessionTurnStatus(session) === "stopped") stoppedIds.add(session.id);
+    else if (fresh && !listedTurnResult(session)) stoppedIds.add(session.id);
   }
   const unseenIds = new Set<string>();
   for (const id of previousUnseenIds) if (listedIds.has(id)) unseenIds.add(id);

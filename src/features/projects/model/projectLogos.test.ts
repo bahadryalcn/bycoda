@@ -13,6 +13,7 @@ import { loadTabGroupLogos, saveTabGroupLogo } from "../../workspace/model/tabGr
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), open: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: mocks.invoke,
+  isTauri: () => false,
   convertFileSrc: (path: string) => path,
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: mocks.open }));
@@ -152,4 +153,8 @@ describe("projectLogoSrcAt", () => {
     expect(projectLogoSrcAt("/a.png", 7)).toBe("/a.png?v=7");
     expect(projectLogoSrcAt(null, 7)).toBeNull();
   });
+});
+
+it("shows a remote project's logo data as it is instead of asking for a local file", () => {
+  expect(projectLogoSrcAt("data:image/png;base64,AAAA", 3)).toBe("data:image/png;base64,AAAA");
 });

@@ -17657,7 +17657,13 @@
   "Enter to send": "Enter відправити",
   "Shift+Enter for new line": "Shift+Enter для нового рядка",
   "Insert an image, paste ({p0}V) or drop one": "Вставте зображення, вставте ({p0}V) або відпустіть одне",
-  "{p0} of {p1} local projects loaded": "Завантажено {p0} із {p1} локальних проектів",
+  "{p0} of {p1} projects loaded": "Завантажено {p0} із {p1} проєктів",
+  "Includes nested repositories": "Включно з вкладеними репозиторіями",
+  "Stop and archive conversation?": "Зупинити й архівувати розмову?",
+  "Stop and delete conversation?": "Зупинити й видалити розмову?",
+  "“{p0}” is still working. Its current turn will be stopped first.": "Розмова «{p0}» ще працює. Спершу буде зупинено поточний хід.",
+  "Stop and archive": "Зупинити й архівувати",
+  "Stop and delete": "Зупинити й видалити",
   "{p0} with uncommitted changes": "{p0} із незафіксованими змінами",
   "↑ ↓ Navigate": "↑ ↓ Навігація",
   "Enter Open folder": "Enter Відкрити папку",
@@ -17727,5 +17733,7 @@
   "Off in Settings": "Вимкнено в налаштуваннях",
   "How agents get this skill": "Як агенти отримують цю навичку",
   "On here, but its feature is off in Settings. No agent gets it.": "Тут увімкнено, але її функцію вимкнено в налаштуваннях. Жоден агент її не отримує.",
-  "On, but it did not arrive in the last session of {p0}.": "Увімкнено, але не надійшла в останньому сеансі: {p0}."
+  "On, but it did not arrive in the last session of {p0}.": "Увімкнено, але не надійшла в останньому сеансі: {p0}.",
+  "Some changes did not sync: {p0}": "Деякі зміни не синхронізовано: {p0}",
+  "Some changes wait until this computer confirms their privacy protection": "Деякі зміни чекають, доки цей комп’ютер підтвердить захист їхньої приватності"
 }

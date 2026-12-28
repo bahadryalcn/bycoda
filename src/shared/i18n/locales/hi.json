@@ -17657,7 +17657,13 @@
   "Enter to send": "Enter भेजना है",
   "Shift+Enter for new line": "नई लाइन के लिए Shift+Enter",
   "Insert an image, paste ({p0}V) or drop one": "एक छवि डालें, चिपकाएँ ({p0}V) या एक छोड़ें",
-  "{p0} of {p1} local projects loaded": "{p1} स्थानीय परियोजनाओं में से {p0} लोड किए गए",
+  "{p0} of {p1} projects loaded": "{p1} प्रोजेक्ट में से {p0} लोड किए गए",
+  "Includes nested repositories": "नेस्टेड रिपॉज़िटरी शामिल हैं",
+  "Stop and archive conversation?": "बातचीत रोककर आर्काइव करें?",
+  "Stop and delete conversation?": "बातचीत रोककर हटाएं?",
+  "“{p0}” is still working. Its current turn will be stopped first.": "“{p0}” अभी काम कर रही है। पहले उसका मौजूदा टर्न रोका जाएगा।",
+  "Stop and archive": "रोकें और आर्काइव करें",
+  "Stop and delete": "रोकें और हटाएं",
   "{p0} with uncommitted changes": "{p0} अप्रतिबद्ध परिवर्तनों के साथ",
   "↑ ↓ Navigate": "↑ ↓ नेविगेट करें",
   "Enter Open folder": "Enter फ़ोल्डर खोलें",
@@ -17727,5 +17733,7 @@
   "Off in Settings": "सेटिंग्स में बंद",
   "How agents get this skill": "एजेंट को यह कौशल कैसे मिलता है",
   "On here, but its feature is off in Settings. No agent gets it.": "यहाँ चालू है, लेकिन इसकी सुविधा सेटिंग्स में बंद है। यह किसी एजेंट को नहीं मिलता।",
-  "On, but it did not arrive in the last session of {p0}.": "चालू है, लेकिन पिछले सत्र में नहीं पहुँचा: {p0}।"
+  "On, but it did not arrive in the last session of {p0}.": "चालू है, लेकिन पिछले सत्र में नहीं पहुँचा: {p0}।",
+  "Some changes did not sync: {p0}": "कुछ बदलाव सिंक नहीं हुए: {p0}",
+  "Some changes wait until this computer confirms their privacy protection": "कुछ बदलाव तब तक रुके हैं जब तक यह कंप्यूटर उनकी गोपनीयता सुरक्षा की पुष्टि नहीं करता"
 }

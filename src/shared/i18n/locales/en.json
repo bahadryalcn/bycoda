@@ -17657,7 +17657,13 @@
   "Enter to send": "Enter to send",
   "Shift+Enter for new line": "Shift+Enter for new line",
   "Insert an image, paste ({p0}V) or drop one": "Insert an image, paste ({p0}V) or drop one",
-  "{p0} of {p1} local projects loaded": "{p0} of {p1} local projects loaded",
+  "{p0} of {p1} projects loaded": "{p0} of {p1} projects loaded",
+  "Includes nested repositories": "Includes nested repositories",
+  "Stop and archive conversation?": "Stop and archive conversation?",
+  "Stop and delete conversation?": "Stop and delete conversation?",
+  "“{p0}” is still working. Its current turn will be stopped first.": "“{p0}” is still working. Its current turn will be stopped first.",
+  "Stop and archive": "Stop and archive",
+  "Stop and delete": "Stop and delete",
   "{p0} with uncommitted changes": "{p0} with uncommitted changes",
   "↑ ↓ Navigate": "↑ ↓ Navigate",
   "Enter Open folder": "Enter Open folder",
@@ -17727,5 +17733,7 @@
   "Off in Settings": "Off in Settings",
   "How agents get this skill": "How agents get this skill",
   "On here, but its feature is off in Settings. No agent gets it.": "On here, but its feature is off in Settings. No agent gets it.",
-  "On, but it did not arrive in the last session of {p0}.": "On, but it did not arrive in the last session of {p0}."
+  "On, but it did not arrive in the last session of {p0}.": "On, but it did not arrive in the last session of {p0}.",
+  "Some changes did not sync: {p0}": "Some changes did not sync: {p0}",
+  "Some changes wait until this computer confirms their privacy protection": "Some changes wait until this computer confirms their privacy protection"
 }

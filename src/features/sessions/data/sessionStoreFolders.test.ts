@@ -12,13 +12,25 @@ vi.mock("../../connections/public/localHost", () => ({
   refreshLocalHostSessions: async () => {},
   whenLocalHostIndexed: async () => {},
 }));
-import { countSessionsByProject, getSession, listSessionsByProject } from "./sessionStore";
+import {
+  countSessionsByProject,
+  getSession,
+  listRecentSessions,
+  listSessionsByProject,
+} from "./sessionStore";
 
 /** Like the Host's list: the row has the project folder, its summary the chat's own folder. */
 const add = (
   id: string,
   cwd: string,
-  summary: { cwd?: string; worktreeCwd?: string; inboxAsk?: string; status?: string },
+  summary: {
+    cwd?: string;
+    worktreeCwd?: string;
+    inboxAsk?: string;
+    status?: string;
+    crewRunId?: string;
+    pinned?: boolean;
+  },
 ) => {
   const row = {
     projectId: cwd,
@@ -59,6 +71,24 @@ it("marks a loaded discussion, and lists it only while it runs or waits", async 
   expect(await getSession("chat")).not.toHaveProperty("inboxAsk");
   const listed = await listSessionsByProject("/shop");
   expect(listed.map(({ id }) => id).sort()).toEqual(["chat", "running"]);
+});
+
+it("lists a turn that was cut off as interrupted", async () => {
+  add("cut", "/shop", { status: "interrupted" });
+  add("idle", "/shop", {});
+  const listed = await listSessionsByProject("/shop");
+  expect(listed.map(({ id, interrupted }) => [id, !!interrupted]).sort()).toEqual([
+    ["cut", true],
+    ["idle", false],
+  ]);
+});
+
+it("leaves out what a crew runs for itself, unless the owner pinned it", async () => {
+  add("chat", "/shop", {});
+  add("crew", "/shop", { crewRunId: "run" });
+  add("pinned", "/shop", { crewRunId: "run", pinned: true });
+  for (const listed of [await listRecentSessions(10), await listSessionsByProject("/shop")])
+    expect(listed.map(({ id }) => id).sort()).toEqual(["chat", "pinned"]);
 });
 
 it("finds a closed worktree chat in its project, and keeps its worktree", async () => {

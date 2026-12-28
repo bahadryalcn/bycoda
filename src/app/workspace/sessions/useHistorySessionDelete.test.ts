@@ -5,10 +5,21 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { newSession } from "../../../features/sessions/model/session";
 import { summaryFromSession } from "../../../features/sessions/data/sessionHistory";
 import { newTab } from "../../../features/workspace/model/layout";
+import { noteShownRun, resetShownRunsForTests } from "../control/shownRuns";
 import { useHistorySessionDelete, type HistorySessionDeleteDeps } from "./useHistorySessionDelete";
 
-const storage = vi.hoisted(() => ({ archive: vi.fn(), remove: vi.fn(), confirm: vi.fn() }));
-vi.mock("../../../shared/ui/ToastRegion", () => ({ toast: { show: vi.fn() } }));
+const storage = vi.hoisted(() => ({
+  archive: vi.fn(),
+  remove: vi.fn(),
+  confirm: vi.fn(),
+  confirmInApp: vi.fn(),
+  notice: vi.fn(),
+}));
+vi.mock("../../../shared/model/appConfirm", async (original) => ({
+  ...(await original<typeof import("../../../shared/model/appConfirm")>()),
+  confirmInApp: storage.confirmInApp,
+}));
+vi.mock("../../../shared/ui/ToastRegion", () => ({ toast: { show: storage.notice } }));
 vi.mock("../../../features/sessions/data/sessionStore", () => ({
   setSessionArchived: storage.archive,
   deleteSession: storage.remove,
@@ -43,6 +54,8 @@ beforeEach(async () => {
   storage.archive.mockReset().mockResolvedValue(undefined);
   storage.remove.mockReset().mockResolvedValue(undefined);
   storage.confirm.mockReset().mockResolvedValue(true);
+  storage.confirmInApp.mockReset();
+  storage.notice.mockReset();
   const tab = newTab(current.id);
   deps = {
     sessions: {
@@ -93,7 +106,69 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  resetShownRunsForTests();
   vi.unstubAllGlobals();
+});
+
+it("preflights every worktree chat before deleting the first", async () => {
+  noteShownRun("last", { status: "running", runId: "run", updatedAt: 1 });
+  expect(await actions.onDeleteWorktreeSessions(["first", "last"])).toBe(false);
+  expect(storage.remove).not.toHaveBeenCalled();
+  expect(deps.removal.stopSessionForRemoval).not.toHaveBeenCalled();
+  expect(storage.confirmInApp).not.toHaveBeenCalled();
+});
+
+it("bulk delete skips chats already running and ones that start during confirmation", async () => {
+  noteShownRun("busy", { status: "running", runId: "run", updatedAt: 1 });
+  storage.confirm.mockImplementationOnce(async () => {
+    noteShownRun("next", { status: "running", runId: "new", updatedAt: 2 });
+    return true;
+  });
+  await actions.onDeleteHistorySessions(["busy", "next", "idle"]);
+  expect(storage.confirm).toHaveBeenCalledWith(
+    expect.objectContaining({ count: 2, skippedRunning: 1 }),
+  );
+  expect(storage.confirmInApp).not.toHaveBeenCalled();
+  expect(storage.remove).toHaveBeenCalledExactlyOnceWith("idle");
+  expect(storage.notice).toHaveBeenCalledWith(
+    expect.objectContaining({ message: "2 running conversations were skipped." }),
+  );
+});
+
+it("passes the card's reviewed turn through the reporting delete without another dialog", async () => {
+  noteShownRun(listed.id, { status: "running", runId: "later", updatedAt: 3 });
+  const stop = vi.mocked(deps.removal.stopSessionForRemoval);
+  stop.mockRejectedValueOnce(new Error("Run changed"));
+  deps.sessions.pendingPersist.current.set(listed.id, current);
+  await expect(actions.onDeleteHistorySessionNow(listed.id, false, "reviewed")).rejects.toThrow(
+    "Run changed",
+  );
+  expect(stop).toHaveBeenCalledWith(listed.id, { stopRunId: "reviewed" });
+  expect(storage.confirmInApp).not.toHaveBeenCalled();
+  expect(storage.remove).not.toHaveBeenCalled();
+  expect(deps.sessions.pendingPersist.current.has(listed.id)).toBe(true);
+});
+
+it("stops a running session only after the owner confirms, and never in bulk", async () => {
+  const remove = (skip: boolean) =>
+    actions.onRemoveHistorySession(listed.id, "archive", skip, undefined, listed);
+  noteShownRun(listed.id, { status: "running", runId: "run-1", updatedAt: 1 });
+
+  storage.confirmInApp.mockResolvedValue(false);
+  expect(await remove(false)).toBe(false);
+  expect(deps.removal.stopSessionForRemoval).not.toHaveBeenCalled();
+  expect(storage.archive).not.toHaveBeenCalled();
+
+  storage.confirmInApp.mockResolvedValue(true);
+  expect(await remove(false)).toBe(true);
+  expect(deps.removal.stopSessionForRemoval).toHaveBeenLastCalledWith(listed.id, {
+    stopRunId: "run-1",
+  });
+
+  storage.confirmInApp.mockClear();
+  await remove(true);
+  expect(storage.confirmInApp).not.toHaveBeenCalled();
+  expect(deps.removal.stopSessionForRemoval).toHaveBeenLastCalledWith(listed.id, {});
 });
 
 it.each(["archive", "delete"] as const)(

@@ -1,16 +1,17 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
 import type { DesktopProjectDirectory } from "../../connections";
 import {
   MAX_DIRECTORY_LOGO_LENGTH,
   MAX_PROJECT_LOGO_LENGTH,
 } from "../../connections/public/projectAppearance";
 import { projectKey } from "../../../shared/lib/paths";
+import { rasterizeSquareLogo } from "../../../shared/lib/rasterizeSquareLogo";
 import {
   loadTabGroupLogos,
   loadTabGroupMascots,
   resolveTabGroupLogoWith,
   tabGroupLogoDisplayRevision,
 } from "../../workspace/public/tabGroups";
+import { projectLogoSrc } from "./projectLogos";
 import { detectedProjectLogo } from "../../workspace/model/projectLogoState";
 import { directoryStorageGeneration } from "./directoryStorageSignal";
 
@@ -41,43 +42,9 @@ let last:
 
 /** Rasterizes local logos (including SVG) without exposing filesystem URLs to phones. */
 export function renderMobileProjectLogo(path: string): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    const image = new Image();
-    image.crossOrigin = "anonymous";
-    const finish = (value?: string) => {
-      clearTimeout(timeout);
-      image.onload = null;
-      image.onerror = null;
-      resolve(value);
-    };
-    const timeout = setTimeout(() => finish(), 3000);
-    image.onload = () => {
-      try {
-        const canvas = document.createElement("canvas");
-        canvas.width = canvas.height = 64;
-        const context = canvas.getContext("2d");
-        if (!context || !image.naturalWidth || !image.naturalHeight) return finish();
-        // Desktop logos use object-cover in a square identity slot.
-        const size = Math.min(image.naturalWidth, image.naturalHeight);
-        context.drawImage(
-          image,
-          (image.naturalWidth - size) / 2,
-          (image.naturalHeight - size) / 2,
-          size,
-          size,
-          0,
-          0,
-          64,
-          64,
-        );
-        const value = canvas.toDataURL("image/png");
-        finish(value.length <= MAX_PROJECT_LOGO_LENGTH ? value : undefined);
-      } catch {
-        finish(); // Unreadable logos retain the configured color/symbol fallback.
-      }
-    };
-    image.onerror = () => finish();
-    image.src = `${convertFileSrc(path)}?v=${tabGroupLogoDisplayRevision()}`;
+  return rasterizeSquareLogo(projectLogoSrc(path) ?? "", {
+    size: 64,
+    maxLength: MAX_PROJECT_LOGO_LENGTH,
   });
 }
 

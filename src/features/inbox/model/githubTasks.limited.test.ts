@@ -7,7 +7,7 @@ import {
   peekInboxList,
 } from "./githubTasks";
 
-vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => false }));
 
 const query = { assignedToMe: false, state: "open", search: "", githubKinds: ["issue"] } as const;
 const projects = [{ path: "/tmp/repo" }];

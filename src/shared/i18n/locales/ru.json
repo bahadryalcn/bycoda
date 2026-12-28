@@ -17657,7 +17657,13 @@
   "Enter to send": "Enter для отправки",
   "Shift+Enter for new line": "Shift+Enter для новой строки",
   "Insert an image, paste ({p0}V) or drop one": "Вставьте изображение, вставьте ({p0}V) или оставьте его.",
-  "{p0} of {p1} local projects loaded": "Загружено {p0} из {p1} локальных проектов",
+  "{p0} of {p1} projects loaded": "Загружено {p0} из {p1} проектов",
+  "Includes nested repositories": "Включая вложенные репозитории",
+  "Stop and archive conversation?": "Остановить и архивировать диалог?",
+  "Stop and delete conversation?": "Остановить и удалить диалог?",
+  "“{p0}” is still working. Its current turn will be stopped first.": "Диалог «{p0}» ещё работает. Сначала будет остановлен текущий ход.",
+  "Stop and archive": "Остановить и архивировать",
+  "Stop and delete": "Остановить и удалить",
   "{p0} with uncommitted changes": "{p0} с незафиксированными изменениями",
   "↑ ↓ Navigate": "↑ ↓ Навигация",
   "Enter Open folder": "Enter Открыть папку",
@@ -17727,5 +17733,7 @@
   "Off in Settings": "Выключен в настройках",
   "How agents get this skill": "Как агенты получают этот навык",
   "On here, but its feature is off in Settings. No agent gets it.": "Здесь включён, но его функция выключена в настройках. Ни один агент его не получает.",
-  "On, but it did not arrive in the last session of {p0}.": "Включён, но не дошёл в последнем сеансе: {p0}."
+  "On, but it did not arrive in the last session of {p0}.": "Включён, но не дошёл в последнем сеансе: {p0}.",
+  "Some changes did not sync: {p0}": "Некоторые изменения не синхронизированы: {p0}",
+  "Some changes wait until this computer confirms their privacy protection": "Некоторые изменения ждут, пока этот компьютер подтвердит защиту их конфиденциальности"
 }

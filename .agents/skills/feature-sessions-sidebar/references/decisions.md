@@ -158,8 +158,13 @@ part of this. "New session" starts on this computer's copy when the project has 
 unlocked, otherwise on the open copy; the Run on picker is unchanged. Archive all and Delete all
 on the shared Settled shelf cover every computer's rows, each going to the Host that owns it,
 with one confirmation that names the count per computer; running sessions and unreachable
-computers are skipped, not counted. Folders and manual pin order stay saved on this desktop,
-keyed by the project row path, without migrating the old per-copy keys.
+computers are skipped, not counted.
+
+Owner decision, 2026-12-28, replacing the desktop-only arrangement of 2026-11-30:
+
+> Store session folders and manual order on the Host. (translated)
+
+Each Host owns the arrangement for its conversations. Collapse stays per device.
 
 Owner decision, 2026-12-03, on provider marks in session lists:
 

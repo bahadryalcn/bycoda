@@ -3,7 +3,7 @@ import { globalSessionKey } from "../../features/sessions/model/globalRecentSess
 import { listedSessionTurnStatus } from "../../features/sessions/model/sessionIssue";
 import type { LiveAgent } from "../../features/sessions/model/liveAgents";
 import type { RemoteRailSession } from "../../features/connections/model/remoteRailSessions";
-import { pathKey } from "../../shared/lib/paths";
+import { pathKey, sameProjectPath } from "../../shared/lib/paths";
 import type { HostSessionSummary } from "../../features/connections/model/protocol";
 import { parseRemotePath, remotePath } from "../../features/connections/model/remoteProjects";
 import {
@@ -27,7 +27,20 @@ export function projectSessionCollection(
 
 export function remoteSessionSummary(session: HostSessionSummary, cwd: string): SessionSummary {
   const project = parseRemotePath(cwd);
-  const checkout = session.worktreeCwd || (project ? session.cwd : undefined);
+  const projectHostCwd = project ? project.hostPath : cwd;
+  const rawWorktree =
+    session.worktreeCwd ??
+    (session.cwd &&
+    !sameProjectPath(session.cwd, projectHostCwd) &&
+    !sameProjectPath(session.cwd, cwd)
+      ? session.cwd
+      : undefined);
+  const checkout =
+    rawWorktree &&
+    !sameProjectPath(rawWorktree, projectHostCwd) &&
+    !sameProjectPath(rawWorktree, cwd)
+      ? rawWorktree
+      : undefined;
   return {
     id: session.id,
     delegationParent: sessionDelegationParent(session) ?? null,
@@ -43,7 +56,8 @@ export function remoteSessionSummary(session: HostSessionSummary, cwd: string): 
     title: session.title,
     createdAt: session.createdAt ?? session.updatedAt,
     updatedAt: session.updatedAt,
-    lastActivityAt: session.lastActivityAt,
+    lastActivityAt: session.lastActivityAt ?? session.updatedAt,
+    workedMs: session.workedMs,
     interrupted: session.status === "interrupted",
     archived: session.archived,
     issue: listedSessionTurnStatus(session),
@@ -55,6 +69,8 @@ export function remoteSessionSummary(session: HostSessionSummary, cwd: string): 
     unsentDraft: undefined,
     repo: session.repo,
     branch: session.branch,
+    workspaceId: session.workspaceId,
+    workspaceRevision: session.workspaceRevision,
     worktreeCwd:
       project && checkout && !parseRemotePath(checkout)
         ? remotePath(project.environmentId, checkout)

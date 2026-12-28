@@ -49,6 +49,12 @@ Owner report, 2026-12-28: "sürekli notifikasyon sesi geliyor ama neden anlamıy
 
 A failed conversation stays failed, so announced issues are kept on disk (`model/announcedIssues.ts`), not only in memory. A failure that happened while the app was closed is still announced at the next start.
 
+## Every running conversation counts, and each event is announced once
+
+Owner request, 2026-12-28: "aynı çalışanları filan görmüyorum" ("I do not see the same running ones") (translated), about conversations started from another computer.
+
+Working, waiting and finished come from the Host's session list, not from open tabs, so a conversation started on any computer shows and announces the same way everywhere. Several windows can see one event: the first to claim it in the shared record (`model/announcedRecord.ts`, under a Web Lock; its header holds the steps and what counts as evidence) announces it. A result is identified by the Host session id with the run or the turn's end, an issue by its turn and error, a question or approval by its run, text and request id. A missing row is never an answer. Activity from before this start, by the clock of the conversation's Host, is history and is never announced as new.
+
 ## Project and conversation names in phone pushes
 
 Owner decision, 2026-12-25: "mobil bildirimlerde de sadece bitti diyor ... en azından oturum bilgisi verebilirdik yada proje" ("phone notifications only say finished ... we could at least give the session or the project") (translated), confirmed the same day together with the privacy policy change.

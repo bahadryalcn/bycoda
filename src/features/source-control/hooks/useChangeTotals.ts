@@ -52,5 +52,6 @@ export function useChangeTotals(
     total: totalChangedFiles(stats.map((item) => item?.files)),
     stats: sum,
     byRoot,
+    hasNestedRepositories: repositories.length > roots.length,
   };
 }

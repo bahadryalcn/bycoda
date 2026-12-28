@@ -228,7 +228,6 @@ import {
   applySessionOrder,
   loadSessionOrder,
   moveIdsInOrder,
-  saveSessionOrder,
   type SessionOrder,
   type SessionOrderList,
 } from "../../features/sessions/model/sessionOrder";
@@ -303,6 +302,12 @@ import {
   type SessionLifecycleState,
 } from "./SessionBulkBar";
 import { canOrganizeSessions } from "../../features/sessions/model/sessionOrganizationOperations";
+import { useSessionOrganizationSync } from "../../features/sessions/model/sessionOrganizationSync";
+import {
+  nativeLayout,
+  queueFolderDraft,
+} from "../../features/sessions/model/sessionOrganizationCache";
+import { layoutSignature } from "../../features/sessions/model/sessionOrganizationEdits";
 import { isProjectPasswordLocked } from "../../features/group-lock/model/groupLock";
 import { isProjectLocked } from "../../features/group-lock/public/projectLock";
 import type { PinTarget } from "../../features/sessions/data/sessionPinReceipts";
@@ -408,7 +413,7 @@ import {
   sessionRowStatusKind,
   type SessionRowStatusKind,
 } from "../../features/sessions/ui/SessionRowStatus";
-import type { SessionWait } from "../../features/sessions/model/sessionWait";
+import { waitStillWorking, type SessionWait } from "../../features/sessions/model/sessionWait";
 import { HarnessIcon } from "../../features/sessions/ui/HarnessIcon";
 import type { RecentSessionsSource } from "./LastSessionsSection";
 import { LiveAgentsPreview } from "../../features/sessions/ui/LiveAgentsPreview";
@@ -440,7 +445,9 @@ import { LinkSessionWorkItemDialog } from "../../features/sessions/ui/LinkSessio
 import { useSidebarReminderPresets } from "./useSidebarReminderPresets";
 import {
   formatReminderTimeWith,
+  reminderSessionIdWith,
   reminderTime,
+  supportsReminders,
   type SessionReminder,
 } from "../../features/sessions/model/sessionReminders";
 import { SessionsNoMatch } from "../../features/sessions/ui/SessionsNoMatch";
@@ -579,7 +586,7 @@ type Props = {
   ) => void | Promise<void>;
   reminders?: readonly SessionReminder[];
   onSetReminders?: (sessionIds: readonly string[], dueAt: number) => void;
-  onCancelReminders?: (sessionIds: readonly string[]) => void;
+  onCancelReminders?: (sessionIds: readonly string[], expectedDueAt?: number) => void;
   onDeleteSession?: (sessionId: string, listed?: SessionSummary) => void | Promise<unknown>;
   onDeleteSessions?: (sessionIds: readonly string[]) => void;
   /** Delete without asking. Resolves false when the session was kept and
@@ -854,6 +861,8 @@ function SidebarComponent({
     (!!remote.dataState.error && isConnectionFailure(classifyRemoteError(remote.dataState.error)));
   const hostProject = useRemoteProject(cwd);
   const remoteBindings = useRemoteSessionBindings();
+  const reminderSessionId = (session: SessionSummary) =>
+    reminderSessionIdWith(session, remoteBindings.sessionFor);
   const currentRemoteTarget = {
     cwd,
     machineId: remote.machine?.id,
@@ -1043,6 +1052,11 @@ function SidebarComponent({
   const workingAgentIds = lastSessionsOpen
     ? workingAgentIdsByProject(liveAgents, remoteBindings.sessionFor)
     : undefined;
+  // Rows show commands and subagents of the turn itself as working, so the count does too.
+  const onlyWaits = (id: string) => {
+    const wait = sessionWaits?.get(id);
+    return !!wait && !waitStillWorking(wait);
+  };
   const workingSessionIds = new Set<string>(
     (lastSessionsOpen
       ? (lastSessionsData?.rows ?? [])
@@ -1053,7 +1067,7 @@ function SidebarComponent({
           (lastSessionsOpen || sameProjectPath(session.cwd, cwd)) &&
           !session.orchestrationLeadId &&
           isListedConversation(session, listFilters.showBackground) &&
-          !sessionWaits?.has(session.id) &&
+          !onlyWaits(session.id) &&
           (lastSessionsOpen
             ? (busySessionIds.has(session.id) && !approvalSessionIds.has(session.id)) ||
               workingAgentIds?.get(pathKey(session.cwd))?.has(session.id)
@@ -1070,7 +1084,7 @@ function SidebarComponent({
       !session.orchestrationLeadId &&
       busySessionIds.has(session.id) &&
       !approvalSessionIds.has(session.id) &&
-      !sessionWaits?.has(session.id)
+      !onlyWaits(session.id)
     ) {
       workingSessionIds.add(sessionOwnerKey(session));
     }
@@ -1089,7 +1103,7 @@ function SidebarComponent({
       if (
         !session.orchestrationLeadId &&
         isListedConversation(session, listFilters.showBackground) &&
-        !sessionWaits?.has(session.id) &&
+        !onlyWaits(session.id) &&
         (projectCopySessions.busy.has(session.id) ||
           (!isRemoteProjectPath(session.cwd) &&
             busySessionIds.has(session.id) &&
@@ -1979,8 +1993,8 @@ function SidebarComponent({
       .map((reminder) => reminder.sessionId),
   );
   const isGlobalSessionSnoozed = (session: SessionSummary) =>
-    !isRemoteProjectPath(session.cwd) &&
-    activeSnoozedIds.has(session.id) &&
+    activeSnoozedIds.size > 0 &&
+    activeSnoozedIds.has(reminderSessionId(session)) &&
     !busySessionIds.has(session.id) &&
     !approvalSessionIds.has(session.id) &&
     session.issue !== "failed" &&
@@ -2297,12 +2311,13 @@ function SidebarComponent({
   } = useCompactRailDrawer({ compactRailVisible, open, sidebarAvailable });
   const panelOpen = open || drawerVisible;
   const gitStatuses = useGitFileStatuses(gitRoot, panelOpen && tab === "files");
-  const { changeStats, changeScope, changeScopeLabel } = useCheckoutChangeStats({
-    gitRoot,
-    repositoryPaths,
-    focus: focusedWorktree,
-    active: panelOpen && sidebarAvailable && inProject,
-  });
+  const { changeStats, changeScope, changeScopeLabel, includesNestedRepositories } =
+    useCheckoutChangeStats({
+      gitRoot,
+      repositoryPaths,
+      focus: focusedWorktree,
+      active: panelOpen && sidebarAvailable && inProject,
+    });
 
   // Reset project-owned state before paint when switching projects. Initialization already
   // loaded the preferences for the first project.
@@ -2328,15 +2343,30 @@ function SidebarComponent({
     () =>
       subscribeSessionFolders(cwd, () => {
         setSessionFolders(loadSessionFolders(cwd));
+        setSessionOrder(loadSessionOrder(cwd));
       }),
     [cwd],
   );
+  useSessionOrganizationSync(cwd, copyKey);
+  function folderSaveFailed() {
+    if (sessionStateCwd.current === cwd) {
+      setSessionFolders(loadSessionFolders(cwd));
+      setSessionOrder(loadSessionOrder(cwd));
+    }
+    toast.dismiss("session-folder-undo");
+    toast.show({ tone: "warning", message: t("Could not save changes") });
+  }
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Listens to cross-window localStorage updates for project folder and order preferences.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === null || event.key === "bycoda.sessionFolders")
+      if (event.key === null || event.key.startsWith("bycoda.sessionFolders"))
         setSessionFolders(loadSessionFolders(cwd));
-      if (event.key === null || event.key === "bycoda.sessionOrder")
+      if (
+        event.key === null ||
+        event.key === "bycoda.sessionOrder" ||
+        event.key.startsWith("bycoda.sessionFolders.host.") ||
+        event.key.startsWith("bycoda.sessionFolders.display:")
+      )
         setSessionOrder(loadSessionOrder(cwd));
       if (event.key === null || event.key === "bycoda.pinnedSessionsCollapsed")
         setPinnedSessionsCollapsed(loadPinnedSessionsCollapsed(cwd));
@@ -2349,7 +2379,7 @@ function SidebarComponent({
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Migrates folder session IDs from shell IDs to Host IDs in persistent storage once remote listings settle.
   useEffect(() => {
-    if (pending || status === "error") return;
+    if (nativeLayout(cwd) || pending || status === "error") return;
     if (remoteProject && !remote.loaded) return;
     const known = new Set(projectSessions.map((session) => session.id));
     const completedFolderSessions = new Map<string, string>();
@@ -2395,7 +2425,7 @@ function SidebarComponent({
     // StrictMode replays this effect with the same snapshot. Storage already holding
     // the pruned value means the write and its cross-window event already happened.
     if (JSON.stringify(loadSessionFolders(cwd)) === JSON.stringify(next)) return;
-    saveSessionFolders(cwd, next);
+    void saveSessionFolders(cwd, next).catch(folderSaveFailed);
   }, [
     activeListedSessionId,
     activeSessionId,
@@ -2428,10 +2458,12 @@ function SidebarComponent({
     return () => scrollParent.removeEventListener("scroll", onScroll, true);
   }, [sessionMenu, globalSessionMenu, folderMenu]);
 
-  const commitSessionFolders = (next: SessionFolder[]) => {
+  const commitSessionFolders = (next: SessionFolder[], order?: SessionOrder) => {
+    const displayed = { folders: sessionFoldersRef.current, order: sessionOrder };
     sessionFoldersRef.current = next;
     setSessionFolders(next);
-    saveSessionFolders(cwd, next);
+    if (order) setSessionOrder(order);
+    void saveSessionFolders(cwd, next, order, displayed).catch(folderSaveFailed);
   };
 
   const showFolderUndoToast = (
@@ -2442,6 +2474,7 @@ function SidebarComponent({
       pinRevert?: { ids: string[]; pinned: boolean };
     },
   ) => {
+    const expected = layoutSignature(loadSessionFolders(cwd), loadSessionOrder(cwd));
     toast.show({
       id: "session-folder-undo",
       tone: "info",
@@ -2449,12 +2482,15 @@ function SidebarComponent({
       action: {
         label: t("Undo"),
         onClick: () => {
-          captureListMotion();
-          commitSessionFolders(snapshot.folders);
-          if (snapshot.order) {
-            setSessionOrder(snapshot.order);
-            saveSessionOrder(cwd, snapshot.order);
+          if (
+            sessionStateCwd.current !== cwd ||
+            layoutSignature(loadSessionFolders(cwd), loadSessionOrder(cwd)) !== expected
+          ) {
+            folderSaveFailed();
+            return;
           }
+          captureListMotion();
+          commitSessionFolders(snapshot.folders, snapshot.order);
           if (snapshot.pinRevert && snapshot.pinRevert.ids.length > 0) {
             pinSessions(snapshot.pinRevert.ids, snapshot.pinRevert.pinned);
           }
@@ -2473,8 +2509,17 @@ function SidebarComponent({
   const onNewInFolder = (folderId: string) => {
     const sessionId = onNew?.();
     if (!sessionId) return;
-    pendingFolderSessionIds.current.add(sessionId);
     setSearchQuery("");
+    if (nativeLayout(cwd)) {
+      try {
+        onSpringOpenFolder(folderId);
+        queueFolderDraft(cwd, sessionId, folderId);
+      } catch {
+        folderSaveFailed();
+      }
+      return;
+    }
+    pendingFolderSessionIds.current.add(sessionId);
     commitSessionFolders(
       setFolderCollapsed(
         addSessionToFolder(sessionFoldersRef.current, folderId, sessionId),
@@ -2565,13 +2610,16 @@ function SidebarComponent({
         : globalSettle.label
       : menuSingleSettle?.label;
   const menuCrewManaged = [...menuIdSet].some((id) => crewManagedIndex.has(id));
-  const menuReminderTimes = [
-    ...new Set(
-      reminders
-        .filter((reminder) => menuIdSet.has(reminder.sessionId))
-        .map((reminder) => reminder.dueAt),
-    ),
-  ];
+  const reminderRows = globalMenuSession && !globalActionMenu ? [globalMenuSession] : menuSessions;
+  const menuReminderIds = new Set(reminderRows.map(reminderSessionId));
+  const menuReminders = new Map<number, string[]>();
+  for (const { sessionId, dueAt } of reminders) {
+    if (!menuReminderIds.has(sessionId)) continue;
+    const ids = menuReminders.get(dueAt) ?? [];
+    ids.push(sessionId);
+    menuReminders.set(dueAt, ids);
+  }
+  const menuReminderTimes = [...menuReminders.keys()];
   const allMenuSessionsPinned =
     menuSessions.length > 0 && menuSessions.every((session) => session.pinned);
   const allMenuSessionsArchived =
@@ -2583,7 +2631,7 @@ function SidebarComponent({
     (session.cwd === "~" || !isProjectlessCwd(session.cwd)) &&
     (isRemoteProjectPath(session.cwd) || !!onPinLocalSession);
   const canLinkGlobal = remoteMenuSession || !!onSetLocalSessionLinkedWorkItem;
-  const canRemindGlobal = menuSessions.every((session) => !isRemoteProjectPath(session.cwd));
+  const canRemind = reminderRows.length > 0 && reminderRows.every(supportsReminders);
   const menuSessionFolder =
     menuSessionIds.length === 1 ? folderContaining(sessionFolders, menuSessionIds[0]) : undefined;
   const canRemoveMenuSessionsFromFolders = multipleMenuSessions
@@ -2644,7 +2692,31 @@ function SidebarComponent({
           icon: <Ungroup className="icon-sm" strokeWidth={1.5} />,
         },
       ];
-  const reminderPresets = useSidebarReminderPresets(!!sessionMenu || globalActionMenu);
+  const reminderPresets = useSidebarReminderPresets(!!sessionMenu || !!globalMenuSession);
+  const reminderItem: ExplorerMenuItem = {
+    kind: "item",
+    id: "reminder",
+    label: t("Remind me"),
+    icon: <Clock className="icon-sm" strokeWidth={1.5} />,
+    disabled: !onSetReminders || !canRemind,
+    submenu: reminderPresets,
+  };
+  const cancelReminderItems: ExplorerMenuItem[] =
+    onCancelReminders && menuReminderTimes.length && canRemind
+      ? [
+          {
+            kind: "item",
+            id: "reminder:cancel",
+            label: t("Cancel reminder"),
+            icon: <BellOff className="icon-sm" strokeWidth={1.5} />,
+            description:
+              menuReminderTimes.length === 1
+                ? formatReminderTimeWith(menuReminderTimes[0], format.formatDate)
+                : "Multiple reminder times",
+          },
+          { kind: "sep" },
+        ]
+      : [];
   const singleSettleIcon = (label: string) =>
     label === settleLabels.cancelSettle ? (
       <X className="icon-sm" strokeWidth={1.5} />
@@ -2690,23 +2762,7 @@ function SidebarComponent({
                   },
                 ]
               : []),
-          ...(onCancelReminders &&
-          menuReminderTimes.length > 0 &&
-          (!globalActionMenu || canRemindGlobal)
-            ? [
-                {
-                  kind: "item" as const,
-                  id: "reminder:cancel",
-                  label: t("Cancel reminder"),
-                  icon: <BellOff className="icon-sm" strokeWidth={1.5} />,
-                  description:
-                    menuReminderTimes.length === 1
-                      ? formatReminderTimeWith(menuReminderTimes[0], format.formatDate)
-                      : "Multiple reminder times",
-                },
-                { kind: "sep" as const },
-              ]
-            : []),
+          ...cancelReminderItems,
           ...((
             globalActionMenu
               ? menuSessions.length > 0 && menuSessions.every(canPinGlobal)
@@ -2849,14 +2905,7 @@ function SidebarComponent({
                 },
               ]
             : []),
-          {
-            kind: "item",
-            id: "reminder",
-            label: t("Remind me"),
-            icon: <Clock className="icon-sm" strokeWidth={1.5} />,
-            disabled: !onSetReminders || (globalActionMenu && !canRemindGlobal),
-            submenu: reminderPresets,
-          },
+          reminderItem,
           ...(!multipleMenuSessions && !selectionMode
             ? [
                 {
@@ -2981,9 +3030,24 @@ function SidebarComponent({
     setFolderMenu({ x: Math.max(4, rect.right - 260), y: rect.bottom + 2, folderId });
   };
 
+  const pickReminder = (id: string) => {
+    if (!canRemind || reminderRows.some((row) => isProjectLocked(row.cwd))) return;
+    if (id === "reminder:cancel") {
+      for (const [dueAt, ids] of menuReminders) onCancelReminders?.(ids, dueAt);
+      return;
+    }
+    const dueAt = reminderTime(id);
+    if (dueAt == null) return;
+    if (!globalActionMenu) {
+      setReminderSessionsCollapsed(false);
+      saveReminderSessionsCollapsed(cwd, false);
+    }
+    onSetReminders?.([...menuReminderIds], dueAt);
+  };
   const onPickCopySessionMenu = (id: string) => {
     setGlobalSessionMenu(null);
     if (!globalMenuSession || isProjectPasswordLocked(globalMenuSession.cwd)) return;
+    if (id.startsWith("reminder:")) return pickReminder(id);
     if (id === "settle" || id === "archive" || id === "delete")
       void runGlobalSessionAction(globalMenuSession, id).catch(() => {});
   };
@@ -3041,21 +3105,7 @@ function SidebarComponent({
       selection.startSelecting(globalActionMenu ? globalSessionKey(globalMenuSession) : sessionId);
       return;
     }
-    if (id === "reminder:cancel") {
-      onCancelReminders?.(sessionIds);
-      return;
-    }
-    if (id.startsWith("reminder:")) {
-      const dueAt = reminderTime(id);
-      if (dueAt != null) {
-        if (!globalActionMenu) {
-          setReminderSessionsCollapsed(false);
-          saveReminderSessionsCollapsed(cwd, false);
-        }
-        onSetReminders?.(sessionIds, dueAt);
-      }
-      return;
-    }
+    if (id.startsWith("reminder:")) return pickReminder(id);
     if (id === "pin") {
       if (globalActionMenu) pinGlobalSessions(menuSessions, !pinned);
       else pinSessions(sessionIds, !pinned);
@@ -3275,7 +3325,8 @@ function SidebarComponent({
   const orderListIds = (list: SessionOrderList) =>
     applySessionOrder(
       ungroupedSessions([...listedSessions].sort(compareSessionSummaries), sessionFolders).filter(
-        (session) => !reminderIds.has(session.id) && !!session.pinned === (list === "pinned"),
+        (session) =>
+          !reminderIds.has(reminderSessionId(session)) && !!session.pinned === (list === "pinned"),
       ),
       sessionOrder[list],
     ).map((session) => session.id);
@@ -3352,11 +3403,8 @@ function SidebarComponent({
       pinTo === null ? [] : dragged.filter((id) => !!summaryById.get(id)?.pinned !== pinTo);
     if (folders === beforeFolders && order === beforeOrder && pinChanges.length === 0) return;
     captureListMotion();
-    if (folders !== beforeFolders) commitSessionFolders(folders);
-    if (order !== beforeOrder) {
-      setSessionOrder(order);
-      saveSessionOrder(cwd, order);
-    }
+    if (folders !== beforeFolders || order !== beforeOrder)
+      commitSessionFolders(folders, order !== beforeOrder ? order : undefined);
     if (pinChanges.length > 0) pinSessions(pinChanges, pinTo!);
     if (dragged.length > 1) clearSessionSelection();
     if (createdId) setRenamingFolderId(createdId);
@@ -3604,7 +3652,7 @@ function SidebarComponent({
       onPlaceOnPane={onPlaceSessionOnPane ? cardActions.placeOnPane : undefined}
       onPopOut={onPopOutSession ? cardActions.popOut : undefined}
       onListDrop={
-        cwd === "~" || reminderIds.has(session.id) || searchNarrowed
+        cwd === "~" || reminderIds.has(reminderSessionId(session)) || searchNarrowed
           ? undefined
           : cardActions.listDrop
       }
@@ -4128,6 +4176,7 @@ function SidebarComponent({
     changeStats,
     changeScope,
     changeScopeLabel,
+    includesNestedRepositories,
     changesPath: lastSessionsOpen ? gitRoot : undefined,
     onTabChange,
   });
@@ -4883,12 +4932,14 @@ function SidebarComponent({
                         : t("Settle")
                     : globalSettle.label;
                   return [
+                    ...cancelReminderItems,
                     {
                       kind: "item" as const,
                       id: "settle",
                       label: settleLabel,
                       icon: singleSettleIcon(settleLabel),
                     },
+                    reminderItem,
                     {
                       kind: "item" as const,
                       id: "archive",
@@ -6117,9 +6168,7 @@ const SessionCard = memo(function SessionCard({
   ) : (
     project.icon
   );
-  const appearance = useSessionAppearance(
-    isRemoteProjectPath(session.cwd) ? undefined : session.id,
-  );
+  const appearance = useSessionAppearance(session.id, session.cwd);
   const providerHistory = sessionProviderHistory(session);
   const format = useFormat();
   const skipClickUntil = useRef(0);

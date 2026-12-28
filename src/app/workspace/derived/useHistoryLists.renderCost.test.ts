@@ -206,6 +206,19 @@ it("avoids root workspace re-render storm on unchanged Host history refreshes", 
   const emptyMap = new Map();
   const emptyArr: never[] = [];
   const emptyObj = {};
+  const unopenedLocal = Array.from({ length: 400 }, (_, i) => ({
+    project: i % 2 ? PROJECT : `/workspace/other-repo-${i % 9}`,
+    fresh: true,
+    session: {
+      id: `host-${i}`,
+      projectId: "p",
+      revision: 1,
+      status: i % 20 ? ("idle" as const) : ("running" as const),
+      updatedAt: NOW - i,
+      title: `Host ${i}`,
+      harness: "codex" as const,
+    },
+  }));
   const projectBranches = { current: "main" } as Parameters<
     typeof useHistoryLists
   >[0]["projectBranches"];
@@ -249,6 +262,8 @@ it("avoids root workspace re-render storm on unchanged Host history refreshes", 
       unseenFinishedIds: emptySet,
       sessionWaits: emptyMap,
       unopenedRemote: emptyArr,
+      unopenedLocal,
+      hostUnseenFinishedIds: emptySet,
       history,
       deckProjectTabs: tabs,
       dirtyFiles: emptySet,

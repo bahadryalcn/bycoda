@@ -12,7 +12,14 @@ import {
   subscribeNotificationPreferences,
 } from "../model/notificationPreferences";
 import { describeLocalError } from "../../connections/public/remoteFailure";
-import { isProjectLocked } from "../../group-lock/public/projectLock";
+import { isProjectLocked, subscribeGroupLock } from "../../group-lock/public/projectLock";
+import {
+  combineReminders,
+  remoteReminderIndex,
+  useRemoteReminderLists,
+  type ReminderRow,
+} from "./useRemoteReminderLists";
+import { readNotificationHistory } from "../model/notificationHistory";
 import { logNotification } from "../model/notificationLog";
 import {
   sessionNotificationProject,
@@ -21,47 +28,59 @@ import {
 import {
   clearReminders,
   listReminders,
+  reminderHostId,
+  reminderOwner,
   setReminders,
   type ReminderTarget,
   type SessionReminder,
-} from "../../sessions/model/sessionReminders";
+} from "../../sessions/public/sessionReminders";
 
 export function useSessionReminders(
-  onOpenSession: (sessionId: string) => Promise<void>,
+  onOpenSession: (sessionId: string, remoteProject?: string) => Promise<void>,
   ensureSaved: (sessionIds: readonly string[]) => Promise<void>,
-  _openSessionIds: readonly string[],
+  remoteRows: readonly ReminderRow[],
 ) {
-  const [reminders, setItems] = useState<SessionReminder[]>([]);
-  const [now, setNow] = useState(Date.now);
+  const [local, setItems] = useState<SessionReminder[]>([]);
+  // oxlint-disable-next-line bycoda/compiler-owns-memo -- This uncompiled hook must not reindex the entire rail on every workspace render.
+  const { scope, byId } = useMemo(() => remoteReminderIndex(remoteRows), [remoteRows]);
+  const { lists, refresh: refreshRemote } = useRemoteReminderLists(scope);
+  // oxlint-disable-next-line bycoda/compiler-owns-memo -- Keep the notice and sidebar inputs stable while the Host snapshots are unchanged.
+  const reminders = useMemo(() => combineReminders(local, lists, byId), [local, lists, byId]);
   const [error, setError] = useState<string | null>(null);
   const [policyRevision, refreshPolicy] = useReducer((revision: number) => revision + 1, 0);
   const revision = useRef(0);
   const remindersRef = useRef(reminders);
   remindersRef.current = reminders;
-  const callbacks = useRef({ onOpenSession, ensureSaved });
-  callbacks.current = { onOpenSession, ensureSaved };
+  const callbacks = useRef({ onOpenSession, ensureSaved, byId });
+  callbacks.current = { onOpenSession, ensureSaved, byId };
 
   // oxlint-disable-next-line bycoda/compiler-owns-memo -- this hook is uncompiled (it writes refs during render), so its effect dependencies need stable callbacks
-  const refresh = useCallback(async () => {
+  const refreshLocal = useCallback(async () => {
     const request = ++revision.current;
     try {
       const listed = await listReminders();
       if (request !== revision.current) return;
-      // A refresh often finds nothing new: keep the same array and clock so the workspace
-      // does not re-render.
-      const changed = !sameReminders(remindersRef.current, listed);
-      const items = changed ? listed : remindersRef.current;
-      remindersRef.current = items;
-      setItems(items);
-      const current = Date.now();
-      setNow((previous) =>
-        items.some((item) => item.dueAt > previous && item.dueAt <= current) ? current : previous,
-      );
+      setItems((items) => (sameReminders(items, listed) ? items : listed));
       setError(null);
     } catch (error) {
       if (request === revision.current) setError(localError(error));
     }
   }, []);
+
+  // oxlint-disable-next-line bycoda/compiler-owns-memo -- Keep edit callbacks stable across rail updates.
+  const refresh = useCallback(
+    async (ids?: readonly string[]) => {
+      if (!ids) {
+        await Promise.all([refreshLocal(), refreshRemote.current()]);
+        return;
+      }
+      const owners = new Set(ids.map(reminderOwner));
+      await Promise.all(
+        [...owners].map((owner) => (owner ? refreshRemote.current(owner) : refreshLocal())),
+      );
+    },
+    [refreshLocal, refreshRemote],
+  );
 
   const report = (error: unknown) => {
     toast.show({
@@ -75,11 +94,14 @@ export function useSessionReminders(
   const schedule = useCallback(
     async (ids: readonly string[], dueAt: number) => {
       try {
-        await callbacks.current.ensureSaved(ids);
+        const localIds = ids.filter((id) => !reminderOwner(id));
+        if (localIds.length) await callbacks.current.ensureSaved(localIds);
+        for (const id of ids) requireRemoteRow(id, callbacks.current.byId);
         await setReminders(ids, dueAt);
-        await refresh();
       } catch (error) {
         report(error);
+      } finally {
+        await refresh(ids);
       }
     },
     [refresh],
@@ -89,10 +111,12 @@ export function useSessionReminders(
   const cancel = useCallback(
     async (ids: readonly string[], expectedDueAt?: number) => {
       try {
+        for (const id of ids) requireRemoteRow(id, callbacks.current.byId);
         await clearReminders(ids, expectedDueAt);
-        await refresh();
       } catch (error) {
         report(error);
+      } finally {
+        await refresh(ids);
       }
     },
     [refresh],
@@ -102,7 +126,7 @@ export function useSessionReminders(
   const dismissDue = useCallback(
     async (sessionId: string) => {
       const reminder = remindersRef.current.find(
-        (item) => item.sessionId === sessionId && item.dueAt <= Date.now(),
+        (item) => item.sessionId === sessionId && item.firedAt !== null,
       );
       if (!reminder) return;
       await cancel([sessionId], reminder.dueAt);
@@ -114,25 +138,26 @@ export function useSessionReminders(
   const open = useCallback(
     async (reminder: ReminderTarget) => {
       try {
-        await callbacks.current.onOpenSession(reminder.sessionId);
+        const row = requireRemoteRow(reminder.sessionId, callbacks.current.byId);
+        await callbacks.current.onOpenSession(reminderHostId(reminder.sessionId), row?.project);
         // An old notification must never clear a newer reminder for this session.
-        await clearReminders([reminder.sessionId], reminder.dueAt);
-        await refresh();
+        await cancel([reminder.sessionId], reminder.dueAt);
       } catch (error) {
         report(error);
       }
     },
-    [refresh],
+    [cancel],
   );
 
   // The Host stores the reminders and delivers them when due: this window reads them on start and
   // whenever the Host heartbeat reports that its reminder list moved (set, cleared or fell due).
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- reads the Host's reminders and listens for reminder, project and notification setting changes while mounted
   useEffect(() => {
-    void refresh();
+    void refreshLocal();
     const policy = () => refreshPolicy();
     const releases = [
-      subscribeRemindersChanged(() => void refresh()),
+      subscribeRemindersChanged(() => void refreshLocal()),
+      subscribeGroupLock(policy),
       subscribeNotificationsEnabled(policy),
       subscribeNotificationEvents(policy),
       subscribeSoundsEnabled(policy),
@@ -144,55 +169,78 @@ export function useSessionReminders(
       revision.current++;
       for (const release of releases) release();
     };
-  }, [refresh]);
+  }, [refreshLocal]);
 
   // oxlint-disable-next-line bycoda/compiler-owns-memo -- this hook is uncompiled (it writes refs during render), so its effect dependencies need stable values
   const due = useMemo(
     () =>
       reminders.filter((reminder) => {
         const project = sessionNotificationProject(reminder.cwd);
-        if (!project || reminder.dueAt > now) return false;
+        if (!project || reminder.firedAt === null || byId.get(reminder.sessionId)?.fresh === false)
+          return false;
         const rule = getProjectNotificationRule(project.id, "reminders");
         return rule.enabled && reminder.dueAt > rule.after;
       }),
     // policyRevision: notification rules live outside React state.
-    [reminders, now, policyRevision],
+    [reminders, byId, policyRevision],
   );
 
   // The log keeps every due reminder, also when the banner was suppressed. Windows record
   // the same key and time, which the log stores once.
-  const logged = useRef(new Set<string>());
-  const bannered = useRef(new Set<string>());
+  const logged = useRef<Set<string> | null>(null);
+  const previousLists = useRef(lists);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the notification log, which lives outside React, in step with the due reminders
   useEffect(() => {
+    const previous = previousLists.current;
+    previousLists.current = lists;
+    // Reopening the app during the fresh-banner window must not announce it twice.
+    logged.current ??= new Set(
+      readNotificationHistory()
+        .filter((entry) => entry.kind === "reminder")
+        .map((entry) => entry.key),
+    );
     for (const reminder of due) {
       const key = reminderKey(reminder);
+      if (logged.current.has(key)) continue;
+      logged.current.add(key);
       // One window speaks for all of them; the Host fired the reminder exactly once.
-      if (!bannered.current.has(key) && reminderJustFired(reminder, Date.now())) {
-        bannered.current.add(key);
+      const owner = reminderOwner(reminder.sessionId);
+      const hostId = reminderHostId(reminder.sessionId);
+      const prior = owner ? previous.get(owner) : undefined;
+      // Only the initial remote snapshot needs a clock estimate. Once connected,
+      // the transition of this exact deadline is authoritative, even with clock skew.
+      const justFired = prior
+        ? prior.reminders.some(
+            (item) =>
+              item.sessionId === hostId && item.dueAt === reminder.dueAt && item.firedAt == null,
+          )
+        : reminderJustFired(reminder, Date.now());
+      if (justFired) {
         void isLeadWindow()
           .then((lead) => lead && notifyReminder(reminder))
           .catch((error) => console.warn("Reminder banner failed", error));
       }
-      if (logged.current.has(key)) continue;
-      logged.current.add(key);
       logNotification({
         kind: "reminder",
         key,
         title: reminder.title,
         label: "",
-        session: { id: reminder.sessionId, cwd: reminder.cwd, harness: reminder.harness },
+        session: {
+          id: hostId,
+          cwd: reminder.cwd,
+          harness: reminder.harness,
+        },
         occurredAt: reminder.dueAt,
         locked: isProjectLocked(reminder.cwd),
       });
     }
-  }, [due]);
+  }, [due, lists]);
 
   return {
     reminders,
-    due,
+    due: due.filter((reminder) => !isProjectLocked(reminder.cwd)),
     error,
-    refresh,
+    refresh: () => refresh(),
     /** Hides the failed load; the next one that fails shows it again. */
     dismissError: () => setError(null),
     schedule,
@@ -204,6 +252,14 @@ export function useSessionReminders(
 
 /** A failed load or listener, as the inline reminder state shows it. */
 const localError = (error: unknown) => describeLocalError(error, t("Couldn’t load reminders."));
+
+function requireRemoteRow(id: string, rows: ReadonlyMap<string, ReminderRow>) {
+  if (!reminderOwner(id)) return;
+  const row = rows.get(id);
+  if (!row || row.fresh === false || isProjectLocked(row.project))
+    throw new Error(t("Connect this project’s machine to load its sessions."));
+  return row;
+}
 
 function sameReminders(a: readonly SessionReminder[], b: readonly SessionReminder[]): boolean {
   return (

@@ -6,16 +6,21 @@ import { Skeleton } from "../../../shared/ui/Skeleton";
 import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
 import { useT } from "../../../shared/i18n";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { gitDiffIndex } from "../../../platform/tauri/fs";
 import { basename } from "../../../platform/tauri/fs";
 import { Popover, popupListClassName, type PopoverAnchor } from "../../../shared/ui/Popover";
+import {
+  readMachineAvailability,
+  useMachineReasons,
+} from "../../connections/public/machineAvailability";
+import { parseRemotePath } from "../../connections/public/remoteProjects";
 import { applyProjectDiffStats } from "../../source-control/public/useProjectDiffStats";
 import { summarizeGroupGit } from "../model/groupGit";
-import { isLocalProject } from "../model/recents";
 
 type Detail =
   | { state: "loading" }
+  | { state: "offline" }
   | { state: "error"; message: string }
   | {
       state: "ready";
@@ -49,10 +54,15 @@ async function loadDetail(path: string, isCancelled: () => boolean): Promise<Det
   }
 }
 
+function machineQueueKey(path: string): string {
+  return parseRemotePath(path)?.environmentId ?? "";
+}
+
 /**
  * Per-project branch, changed files and ahead/behind for a group. The sync
  * numbers need a full git index per project, so they are read only while this
- * popover is open, one project at a time.
+ * popover is open, one project at a time per machine so an offline or slow
+ * computer never stalls other machines' rows.
  */
 export function GroupGitPopover({
   anchor,
@@ -69,30 +79,90 @@ export function GroupGitPopover({
 }) {
   const t = useT();
   const [details, setDetails] = useState<Record<string, Detail>>({});
+  const detailsRef = useRef(details);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the newest rows readable by the loader below without restarting it
+  useEffect(() => {
+    detailsRef.current = details;
+  }, [details]);
   const key = paths.join("\0");
+  const machines = [...new Set(paths.map(machineQueueKey))].filter(Boolean);
+  const availability = useMachineReasons(machines).join(",");
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- reads per-machine Git details while open and reloads rows whose machine becomes available
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
-      for (const path of key ? key.split("\0") : []) {
-        if (cancelled) return;
-        if (!isLocalProject(path)) continue;
-        const detail = await loadDetail(path, () => cancelled);
-        if (!detail || cancelled) return;
-        setDetails((current) => ({ ...current, [path]: detail }));
+    const allPaths = key ? key.split("\0") : [];
+    const byMachine = new Map<string, string[]>();
+    const offlinePaths: string[] = [];
+    const recoveredPaths: string[] = [];
+
+    for (const path of allPaths) {
+      if (!readMachineAvailability(path).available) {
+        offlinePaths.push(path);
+        continue;
       }
-    })();
+      const existing = detailsRef.current[path];
+      if (existing?.state === "ready") continue;
+      if (existing?.state === "offline" || existing?.state === "error") {
+        recoveredPaths.push(path);
+      }
+      const queueKey = machineQueueKey(path);
+      const list = byMachine.get(queueKey);
+      if (list) list.push(path);
+      else byMachine.set(queueKey, [path]);
+    }
+
+    if (offlinePaths.length > 0 || recoveredPaths.length > 0) {
+      setDetails((current) => {
+        let changed = false;
+        const next = { ...current };
+        for (const path of offlinePaths) {
+          if (next[path]?.state !== "offline") {
+            next[path] = { state: "offline" };
+            changed = true;
+          }
+        }
+        for (const path of recoveredPaths) {
+          if (next[path]?.state !== "loading") {
+            next[path] = { state: "loading" };
+            changed = true;
+          }
+        }
+        return changed ? next : current;
+      });
+    }
+
+    for (const machinePaths of byMachine.values()) {
+      void (async () => {
+        for (const path of machinePaths) {
+          if (cancelled) return;
+          if (!readMachineAvailability(path).available) {
+            setDetails((current) =>
+              current[path]?.state === "offline"
+                ? current
+                : { ...current, [path]: { state: "offline" } },
+            );
+            continue;
+          }
+          const detail = await loadDetail(path, () => cancelled);
+          if (!detail || cancelled) return;
+          setDetails((current) => ({
+            ...current,
+            [path]: readMachineAvailability(path).available ? detail : { state: "offline" },
+          }));
+        }
+      })();
+    }
     return () => {
       cancelled = true;
     };
-  }, [key]);
+  }, [key, availability]);
 
   const summary = summarizeGroupGit(
     paths.map((path) => {
       const detail = details[path];
       const ready = detail?.state === "ready" ? detail : null;
       return {
-        remote: !isLocalProject(path),
         files: ready ? ready.files : null,
         ahead: ready?.hasUpstream ? ready.ahead : null,
         behind: ready?.hasUpstream ? ready.behind : null,
@@ -113,7 +183,7 @@ export function GroupGitPopover({
       <Text as="p" size="caption" tone="muted" className="px-2.5 pb-1 pt-1.5">
         <MetaLine
           items={[
-            t("{p0} of {p1} local projects loaded", { p0: summary.known, p1: summary.local }),
+            t("{p0} of {p1} projects loaded", { p0: summary.known, p1: summary.total }),
             summary.dirty > 0 && t("{p0} with uncommitted changes", { p0: summary.dirty }),
             summary.syncKnown > 0 &&
               (summary.ahead > 0 || summary.behind > 0) &&
@@ -123,7 +193,6 @@ export function GroupGitPopover({
       </Text>
       <ul>
         {paths.map((path) => {
-          const local = isLocalProject(path);
           const detail = details[path];
           return (
             <li key={path}>
@@ -138,9 +207,9 @@ export function GroupGitPopover({
                 <Text size="inherit" tone="inherit" wrap="anywhere" className="min-w-0 flex-1">
                   {basename(path)}
                 </Text>
-                {!local ? (
+                {detail?.state === "offline" ? (
                   <Text size="caption" tone="muted" className="shrink-0">
-                    {t("remote")}
+                    {t("Offline")}
                   </Text>
                 ) : !detail || detail.state === "loading" ? (
                   <Skeleton inline width="4rem" aria-hidden="true" className="shrink-0" />

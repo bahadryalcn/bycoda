@@ -22,9 +22,13 @@ import {
   type SessionFolder,
 } from "../../features/sessions/model/sessionFolders";
 import { orderLooseRows, type SessionOrder } from "../../features/sessions/model/sessionOrder";
-import type { SessionReminder } from "../../features/sessions/model/sessionReminders";
+import {
+  reminderSessionIdWith,
+  type SessionReminder,
+} from "../../features/sessions/model/sessionReminders";
 import { sessionStatusOrder } from "../../features/sessions/model/sessionStatusOrder";
 import { fuzzyIncludes, prepareFuzzyQuery } from "../../shared/lib/fuzzy";
+import { useRemoteSessionBindings } from "../../features/connections/public/useRemoteSessionBinding";
 import { sameProjectPath } from "../../features/projects/model/recents";
 import {
   firstSessionPerId,
@@ -89,6 +93,8 @@ export function useSidebarSessionList({
   pinnedSessionsCollapsed,
   pinnedOrder,
 }: SessionListOptions) {
+  const { sessionFor } = useRemoteSessionBindings();
+  const reminderSessionId = (row: SessionSummary) => reminderSessionIdWith(row, sessionFor);
   const [crewManaged, setCrewManaged] = useState<{
     cwd: string;
     ids: Set<string>;
@@ -179,14 +185,8 @@ export function useSidebarSessionList({
     draftAliasOf,
   );
   // Keep the complete loaded collection in the model; the shared window bounds the mounted rows.
-  const { reminderIds, reminderGroup, ungrouped, compareStatus } = (() => {
+  const { reminderIds, ungrouped, compareStatus } = (() => {
     const reminderIds = new Set(reminders.map((reminder) => reminder.sessionId));
-    const reminderGroup = {
-      sessionIds: [...reminders]
-        .sort((a, b) => a.dueAt - b.dueAt)
-        .map((reminder) => reminder.sessionId),
-      collapsed: reminderSessionsCollapsed,
-    };
     const loose = sessionFolders.length
       ? ungroupedAcrossOwners(
           filteredSessions,
@@ -200,7 +200,6 @@ export function useSidebarSessionList({
     });
     return {
       reminderIds,
-      reminderGroup,
       compareStatus,
       ungrouped: pinnedOrder?.length ? orderLooseRows(loose, pinnedOrder) : loose,
     };
@@ -212,15 +211,30 @@ export function useSidebarSessionList({
       const matches = new Set(visibleSessions);
       ungroupedVisible = ungrouped.filter((session) => matches.has(session));
     }
-    // Group assembly applies status order once, preserving saved pin order for equal ranks.
+    // Folders take the first row of an id. A reminder belongs to one particular
+    // Host, even when another copy has a row with that same id.
+    const ordinary = (row: SessionSummary) => !reminderIds.has(reminderSessionId(row));
+    const first = firstSessionPerId(visibleSessions);
     const builtList = buildSessionList(
-      firstSessionPerId(visibleSessions),
+      reminderIds.size ? first.filter(ordinary) : first,
       sessionFolders,
-      ungroupedVisible,
+      reminderIds.size ? ungroupedVisible.filter(ordinary) : ungroupedVisible,
       pinnedSessionsCollapsed,
-      reminderGroup,
+      undefined,
       compareStatus,
     );
+    if (reminderIds.size) {
+      const times = new Map(reminders.map((item) => [item.sessionId, item.dueAt]));
+      const sessions = visibleSessions
+        .filter((row) => !ordinary(row))
+        .sort(
+          (a, b) =>
+            compareStatus(a, b) ||
+            times.get(reminderSessionId(a))! - times.get(reminderSessionId(b))!,
+        );
+      if (sessions.length)
+        builtList.unshift({ kind: "reminders", collapsed: reminderSessionsCollapsed, sessions });
+    }
     // The Settled filter lists settled sessions in place instead of on the shelf.
     return sessionFilters.showSettled ? builtList : shelveSettled(builtList);
   })();

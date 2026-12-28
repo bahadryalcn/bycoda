@@ -26,10 +26,12 @@ import {
   useSessionLifecycleList,
 } from "../../../features/sessions/hooks/useSessionLifecycle";
 import {
-  localWaitingAgents,
+  localListedAgents,
   remoteLiveAgents,
   remoteSessionWait,
+  unopenedLocalSessions,
   withListedInput,
+  type HostReadMarks,
   type ListedInput,
   type RemoteRailSession,
 } from "../../../features/connections/model/remoteRailSessions";
@@ -88,15 +90,38 @@ export function useBusySessionIds(sessions: Session[]): Set<string> {
 /**
  * Waiting status per session id: busy with background work, idle with delegated
  * children running, or idle with a pending Host wake source. Listed host sessions
- * are keyed by their host id too, so remote project rows read the same map; a
- * local tab bound to a host session takes that row's Host wait and wake sources.
+ * are keyed by their host id too, so rows without a tab read the same map; a tab
+ * takes its row's Host wait and wake sources, and decides for its own id.
  */
 export function computeSessionWaits(
   sessions: readonly Session[],
-  listedRemote: readonly RemoteRailSession[] = [],
+  listed: readonly RemoteRailSession[] = [],
   now = Date.now(),
 ): Map<string, SessionWait> {
-  const listedById = new Map(listedRemote.map(({ session }) => [session.id, session]));
+  return withTabWaits(sessions, listedWaits(listed, now), now);
+}
+
+type ListedWaits = {
+  byId: ReadonlyMap<string, RemoteRailSession["session"]>;
+  waits: ReadonlyMap<string, SessionWait>;
+};
+
+/** The listed half of `computeSessionWaits`, which a change in an open session does not touch. */
+function listedWaits(listed: readonly RemoteRailSession[], now: number): ListedWaits {
+  const byId = new Map(listed.map(({ session }) => [session.id, session]));
+  const waits = new Map<string, SessionWait>();
+  for (const [id, row] of byId) {
+    const wait = remoteSessionWait(row, now);
+    if (wait) waits.set(id, wait);
+  }
+  return { byId, waits };
+}
+
+function withTabWaits(
+  sessions: readonly Session[],
+  { byId: listedById, waits: waitsById }: ListedWaits,
+  now: number,
+): Map<string, SessionWait> {
   const childrenByParent = new Map<string, Session[]>();
   for (const session of sessions) {
     const parentId = delegationParentOf(session)?.parentSessionId;
@@ -110,14 +135,12 @@ export function computeSessionWaits(
     const children = (childrenByParent.get(session.id) ?? []).filter((child) =>
       isDelegatedChildOf(child, session),
     );
-    const hostId = remoteSessionFor(session.id);
-    const wait = sessionWait(session, children, hostId ? listedById.get(hostId) : undefined, now);
+    const hostId = remoteSessionFor(session.id) ?? session.id;
+    const wait = sessionWait(session, children, listedById.get(hostId), now);
     if (wait) waits.set(session.id, wait);
   }
-  for (const [id, row] of listedById) {
-    const wait = remoteSessionWait(row, now);
-    if (wait) waits.set(id, wait);
-  }
+  const openIds = new Set(sessions.map((session) => session.id));
+  for (const [id, wait] of waitsById) if (!openIds.has(id)) waits.set(id, wait);
   return waits;
 }
 
@@ -156,11 +179,9 @@ export function useSessionWaits(
   listedRemote: readonly RemoteRailSession[] = [],
 ): ReadonlyMap<string, SessionWait> {
   const [now, setNow] = useState(() => Date.now());
-  const next = useMemo(
-    () => computeSessionWaits(sessions, listedRemote, now),
-    [sessions, listedRemote, now],
-  );
-  const expiry = nextWakeExpiry(listedRemote, now);
+  const listed = useMemo(() => listedWaits(listedRemote, now), [listedRemote, now]);
+  const next = useMemo(() => withTabWaits(sessions, listed, now), [sessions, listed, now]);
+  const expiry = useMemo(() => nextWakeExpiry(listedRemote, now), [listedRemote, now]);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Re-arm the timer until the next wake source expires so Activity updates even without session events.
   useEffect(() => {
     if (expiry === undefined) return;
@@ -283,8 +304,17 @@ export function useUnseenFinishedIds(
   sessions: Session[],
   busySessionIds: Set<string>,
   activeSessionId: Parameters<typeof useUnseenFinishedSessions>[2],
+  marks: HostReadMarks,
 ): Set<string> {
-  return useUnseenFinishedSessions(sessions, busySessionIds, activeSessionId);
+  const bindings = useRemoteSessionBindings();
+  const hostMark = useMemo(
+    () => (sessionId: string) => {
+      const hostId = bindings.sessionFor(sessionId) ?? sessionId;
+      return marks.unseen.has(hostId) ? true : marks.read.has(hostId) ? false : undefined;
+    },
+    [bindings, marks],
+  );
+  return useUnseenFinishedSessions(sessions, busySessionIds, activeSessionId, hostMark);
 }
 
 export interface LiveAgentStatusDeps {
@@ -318,7 +348,14 @@ export function useLiveAgentStatus({
   lockSnapshot,
   liveAgentsEnabled,
 }: LiveAgentStatusDeps) {
-  const sessionWaits = useSessionWaits(sessions, listedRemoteSessions);
+  const sessionWaits = useSessionWaits(
+    sessions,
+    useMemo(
+      // A Host that stopped answering holds nothing: its last waits are not shown as current.
+      () => [...listedRemoteSessions, ...listedLocalSessions.filter((row) => row.fresh)],
+      [listedRemoteSessions, listedLocalSessions],
+    ),
+  );
   const bindings = useRemoteSessionBindings();
   const { activitySessions, activityRemote } = useMemo(() => {
     const stale = new Set<string>();
@@ -347,6 +384,26 @@ export function useLiveAgentStatus({
         : unopenedRemote,
     };
   }, [bindings, listedRemoteSessions, projectedRemoteHostIds, sessions, unopenedRemote]);
+  const openHostIds = useStableState(
+    useMemo(
+      () => new Set(sessions.map((session) => bindings.sessionFor(session.id) ?? session.id)),
+      [bindings, sessions],
+    ),
+    setsEqual,
+  );
+  const unopenedLocal = useMemo(
+    () => unopenedLocalSessions(listedLocalSessions, openHostIds),
+    [listedLocalSessions, openHostIds],
+  );
+  // Apart from the open sessions: a change in one of those must not go through every listed row.
+  const remoteListedAgents = useMemo(
+    () => remoteLiveAgents(activityRemote, remoteUnseenFinishedIds),
+    [activityRemote, remoteUnseenFinishedIds],
+  );
+  const localAgents = useMemo(
+    () => localListedAgents(unopenedLocal, remoteUnseenFinishedIds),
+    [unopenedLocal, remoteUnseenFinishedIds],
+  );
   const nextLiveAgents = useMemo(
     () => [
       ...withListedInput(
@@ -354,21 +411,16 @@ export function useLiveAgentStatus({
         listedInputs,
         activitySessions,
       ),
-      ...remoteLiveAgents(activityRemote, remoteUnseenFinishedIds),
-      ...localWaitingAgents(
-        listedLocalSessions,
-        new Set(activitySessions.map((session) => bindings.sessionFor(session.id) ?? session.id)),
-      ),
+      ...remoteListedAgents,
+      ...localAgents,
     ],
     [
       activitySessions,
-      bindings,
       unseenFinishedIds,
       sessionWaits,
       listedInputs,
-      activityRemote,
-      remoteUnseenFinishedIds,
-      listedLocalSessions,
+      remoteListedAgents,
+      localAgents,
     ],
   );
   const stableLiveAgents = useStableState(nextLiveAgents, liveAgentsEqual);
@@ -385,8 +437,8 @@ export function useLiveAgentStatus({
     stringRecordsEqual,
   );
   const windowLiveAgents = useWindowLiveAgents(stableLiveAgents, ownedLiveSessionKeys);
-  // Conversations another window runs, including one whose tab closed there mid-turn. Unopened
-  // Host summaries have their own rows; sessions mounted here already report their own status.
+  // This computer's conversations without a tab here: another window runs them, or only the Host
+  // does. Unopened remote ones have their own rows; sessions mounted here report their own status.
   const otherWindowAgents = useStableState(
     useMemo(() => {
       const mounted = new Set(sessions.map((session) => session.id));
@@ -440,6 +492,7 @@ export function useLiveAgentStatus({
     stableLiveAgents,
     liveAgents,
     otherWindowAgents,
+    unopenedLocal,
     ownedLiveSessionKeys,
     sessionWaits,
     waitingPaths,
