@@ -7,6 +7,8 @@ export {
   isConnectionFailure,
   isHostAuthorizationRefusal,
   isLocalRefusal,
+  isPresentedConnectionOutage,
+  isTimeoutFailure,
   isTransientTransportError,
   isUnsupportedRemoteRoute,
   isWorkspaceNotRegisteredRefusal,

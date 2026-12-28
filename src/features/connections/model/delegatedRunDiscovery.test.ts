@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { Session } from "../../sessions";
 import type { HostSession, HostSessionSummary, RemoteMachine } from "./protocol";
 import { discoverDelegatedRuns, type DelegatedDiscoveryPort } from "./delegatedRunDiscovery";
@@ -145,6 +145,80 @@ it("reuses settled children only while the list etag and revision still match", 
   await poll();
   await poll();
   expect(reads).toBe(4);
+});
+
+it("reports running children as they are read, several at a time, without waiting for old ones", async () => {
+  const parent = { id: "parent", cwd: "/project" } as Session;
+  const summaries = Array.from({ length: 9 }, (_, i) => ({
+    id: `batch-${i}`,
+    status: i < 6 ? "idle" : "running",
+    updatedAt: i,
+  })) as HostSessionSummary[];
+  const pending = new Map<string, () => void>();
+  let most = 0;
+  const port: DelegatedDiscoveryPort = {
+    host: async () => ({
+      machine: { id: "machine", environmentId: "env" } as RemoteMachine,
+      projectId: "project",
+    }),
+    list: async (_machine, _project, owner) => (owner === "parent" ? summaries : []),
+    read: (_machine, id) =>
+      new Promise((resolve) => {
+        const answer = {
+          projectId: "project",
+          revision: 1,
+          status: summaries.find((summary) => summary.id === id)!.status,
+          updatedAt: 1,
+          session: {
+            id,
+            cwd: "/project",
+            title: id,
+            blocks: [],
+            modelSettings: {
+              delegationParent: JSON.stringify({
+                parentSessionId: "parent",
+                runId: id,
+                kind: "subagent",
+                model: "m",
+                startedAt: 1,
+              }),
+            },
+          },
+        } as unknown as HostSession;
+        pending.set(id, () => {
+          pending.delete(id);
+          resolve(answer);
+        });
+        most = Math.max(most, pending.size);
+      }),
+  };
+  const seen: string[] = [];
+  const found = discoverDelegatedRuns(
+    parent,
+    port,
+    new Map(),
+    () => true,
+    new Map(),
+    (child) => seen.push(child.id),
+  );
+  await vi.waitFor(() =>
+    expect([...pending.keys()].sort()).toEqual(["batch-6", "batch-7", "batch-8"]),
+  );
+  pending.get("batch-7")!();
+  // One answer is shown at once, while every other child is still being read.
+  await vi.waitFor(() => expect(seen).toEqual(["batch-7"]));
+  let done = false;
+  void found.then(
+    () => (done = true),
+    () => (done = true),
+  );
+  await vi.waitFor(() => {
+    for (const answer of pending.values()) answer();
+    expect(done).toBe(true);
+  });
+  expect(most).toBe(3);
+  // The result keeps the Host's order whatever order the reads finished in.
+  expect((await found).map((child) => child.id)).toEqual(summaries.map((summary) => summary.id));
 });
 
 it("reads a subagent's own subagents while it runs, and once more after it finishes", async () => {

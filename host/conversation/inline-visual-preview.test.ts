@@ -81,6 +81,25 @@ it("draws with the viewer's palette and names what would read badly in the conve
   expect(calm.next).toContain(`height ${calm.contentHeight}`);
 }, 30000);
 
+it("names a page that is cut at the side of a phone, and accepts one that reflows", async () => {
+  const preview = (columns: string) =>
+    previewInlineVisual(
+      {
+        title: "Before and after",
+        html: `<style>main{display:grid;gap:12px;grid-template-columns:${columns}}</style><main><p>Before</p><p>After</p></main>`,
+        height: 360,
+      },
+      { width: 728, dark: true },
+      () => true,
+      playwright,
+    );
+  const fixed = await preview("340px 340px");
+  expect(fixed.issues).toEqual([expect.stringMatching(/^On a 360px phone the page is \d+px wide/)]);
+  expect(fixed.width).toBe(728);
+  const fluid = await preview("repeat(auto-fit,minmax(min(100%,240px),1fr))");
+  expect(fluid).not.toHaveProperty("issues");
+}, 30000);
+
 it("reports unavailable optional runtime without installing or broadening permissions", async () => {
   await expect(
     previewInlineVisual(

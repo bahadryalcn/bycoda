@@ -84,6 +84,8 @@ async function loadBrowserWithBoundedSetup(
 const SMALL_TEXT_PX = 12;
 /** A few small labels are fine; past this share the page as a whole reads small. */
 const SMALL_TEXT_SHARE = 0.1;
+/** The narrowest phone the mobile app shows a visual on. */
+const PHONE_WIDTH = 360;
 
 type PageMeasurement = {
   height: number;
@@ -235,8 +237,17 @@ export async function previewInlineVisual(
       quality: 65,
       timeout: 5000,
     });
-    if (!(await authorized())) throw new Error("Session authority revoked.");
     const issues = view.scene ? [] : pageIssues(measured, visual.html);
+    // The owner may open the same conversation on a phone. Runs last: it changes the page's layout.
+    if (!view.scene && view.width > PHONE_WIDTH) {
+      await page.setViewportSize({ width: PHONE_WIDTH, height: contentHeight });
+      const needed = await frame.evaluate(() => document.documentElement.scrollWidth);
+      if (needed > PHONE_WIDTH + 1)
+        issues.push(
+          `On a ${PHONE_WIDTH}px phone the page is ${needed}px wide and is cut at the side. Use fluid widths, stack or wrap columns, and put wide tables in an overflow-x:auto element.`,
+        );
+    }
+    if (!(await authorized())) throw new Error("Session authority revoked.");
     return {
       title: visual.title,
       width: view.width,

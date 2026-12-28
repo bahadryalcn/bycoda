@@ -8,7 +8,6 @@ import { HarnessIcon } from "../../../../shared/ui/identity/HarnessIcon";
 import { MoreHorizontal } from "../../../../shared/ui/icons";
 import { Text } from "../../../../shared/ui/Text";
 import { AccountColorDot } from "../../../providers/public/accountIdentity";
-import { PROVIDER_ACCOUNT_COLORS } from "../../../providers/public/providerAccounts";
 import { useModelSource } from "../../../sessions/public/modelSource";
 import type { AccountGroup } from "./orderGrouping";
 import { entryAccountName } from "./useEntryAccount";
@@ -54,7 +53,7 @@ export function AccountGroupHeader({
           account={{
             id: account.id,
             provider: harness,
-            color: PROVIDER_ACCOUNT_COLORS.find((color) => color.id === account.color)?.id,
+            color: account.color,
           }}
         />
       ) : null}

@@ -376,7 +376,16 @@ describe("provider accounts", () => {
   });
 
   it("derives a stable fallback colour per account id", () => {
+    // A Host catalog carries the CSS value of the owner's pick instead of its palette id.
+    for (const { id, value } of PROVIDER_ACCOUNT_COLORS)
+      expect(providerAccountColor({ id: "account-a", provider: "claude", color: value }).id).toBe(
+        id,
+      );
     const first = providerAccountColor({ id: "account-a", provider: "claude" });
+    // Any other text from a Host never reaches a style.
+    expect(
+      providerAccountColor({ id: "account-a", provider: "claude", color: "url(https://x)" }),
+    ).toBe(first);
     expect(providerAccountColor({ id: "account-a", provider: "claude" })).toBe(first);
     expect(PROVIDER_ACCOUNT_COLORS).toContain(first);
     expect(providerAccountColor({ id: "default", provider: "claude" })).toBe(

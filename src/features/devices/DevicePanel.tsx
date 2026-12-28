@@ -21,9 +21,11 @@ import { recordUiLog } from "../diagnostics/public/uiLog";
 import { useImageObjectUrl } from "../../shared/hooks/useImageObjectUrl";
 import { useDeviceStatus } from "./hooks/useDeviceStatus";
 import { useDeviceLiveStream } from "./hooks/useDeviceLiveStream";
+import { useClearRecoveredOutage } from "./hooks/useClearRecoveredOutage";
 import { kindLabel, platformVersionLabel, stateLabel } from "./model/deviceLabels";
 import { createAnnotationDraftCache } from "./model/annotationDraftCache";
 import { createTouchSession, type TouchPoint, type TouchSession } from "./model/touchSession";
+import { isUnsentInput, resendUnsentInput } from "./model/resendUnsentInput";
 import {
   peekToolsDraftPart,
   subscribeToolsDraftTransfer,
@@ -403,6 +405,8 @@ function DevicePanelSurface({
   const queuedGestures = useRef(0);
   const capturePending = useRef<Promise<DeviceFrame> | null>(null);
   const inputRevision = useRef(0);
+  // Gestures up to this revision were made while the connection was down and are not sent late.
+  const undeliveredThrough = useRef(0);
   const mounted = useRef(true);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
@@ -817,6 +821,14 @@ function DevicePanelSurface({
       throw new Error("DEVICE_CONTROL_LEASE_INVALID");
     return lease;
   };
+  /** Whether input that waits for the connection still belongs to this device, lease and view. */
+  const inputWanted = (leaseId: string) =>
+    mounted.current &&
+    visibleRef.current &&
+    currentScope.current === scope &&
+    selectedRef.current === selected &&
+    controlLeaseRef.current?.leaseId === leaseId &&
+    controlLeaseRef.current.expiresAt > Date.now();
   const action = (command: DeviceAction) => {
     const deviceId = selected;
     void execute(
@@ -832,7 +844,10 @@ function DevicePanelSurface({
           setImageSize({ width: 0, height: 0 });
         }
         liveStream.expectFrame(selected);
-        const output = await api.action(selected, command, lease.leaseId);
+        const output = await resendUnsentInput(
+          () => api.action(selected, command, lease.leaseId),
+          () => inputWanted(lease.leaseId),
+        );
         // The video stream already shows the result; a still capture would only delay input.
         if (!isCurrent() || streaming) return { output, frame: undefined, error: undefined };
         if (live && capturePending.current) return { output, frame: undefined, error: undefined };
@@ -891,6 +906,7 @@ function DevicePanelSurface({
   ) => {
     if (!current()) return;
     setErrorOperation(operation);
+    if (isUnsentInput(cause)) undeliveredThrough.current = inputRevision.current;
     const message = presentRemoteError(cause, { explicit: true });
     // Screen mapping fails before dispatch. Only this rejection has a known input outcome.
     const screenFailure = message.split("DEVICE_SCREEN_SIZE_UNAVAILABLE:")[1];
@@ -922,12 +938,12 @@ function DevicePanelSurface({
     }
   };
   // Queues input behind earlier gestures; releasing control waits for all of it.
-  const enqueueInput = (run: () => Promise<void>) => {
-    inputRevision.current++;
+  const enqueueInput = (run: (undelivered: boolean) => Promise<void>) => {
+    const revision = ++inputRevision.current;
     queuedText.current = null;
     queuedGestures.current++;
     const next = inputQueue.current
-      .then(run)
+      .then(() => run(revision <= undeliveredThrough.current))
       .finally(() => {
         queuedGestures.current--;
         if (!queuedGestures.current) refreshAfterInput.current?.();
@@ -970,14 +986,17 @@ function DevicePanelSurface({
       mounted.current && currentScope.current === requestScope && selectedRef.current === deviceId;
     setInspection(undefined);
     setSelectedNode("");
-    enqueueInput(async () => {
+    enqueueInput(async (undelivered) => {
       if (queuedText.current?.command === command) queuedText.current = null;
-      if (!current() || !visibleRef.current) return;
+      if (undelivered || !current() || !visibleRef.current) return;
       try {
         const lease = await inputLease();
         if (!current() || (leaseId && lease.leaseId !== leaseId)) return;
         liveStream.expectFrame(deviceId);
-        const output = await api.action(deviceId, input, lease.leaseId);
+        const output = await resendUnsentInput(
+          () => api.action(deviceId, input, lease.leaseId),
+          () => inputWanted(lease.leaseId),
+        );
         if (!current()) return;
         setOutput(output);
         if (
@@ -1000,6 +1019,8 @@ function DevicePanelSurface({
   const startLiveTouch = (start: TouchPoint, pointerId: number, leaseId?: string) => {
     const touch = api.touch;
     if (!touch) return;
+    // The revision `enqueueInput` gives this touch below.
+    const revision = inputRevision.current + 1;
     const deviceId = selected;
     const requestScope = scope;
     const refreshStill = !streaming && !live;
@@ -1009,7 +1030,8 @@ function DevicePanelSurface({
       start,
       after: inputQueue.current,
       gate: async () => {
-        if (!current() || !visibleRef.current) return false;
+        if (revision <= undeliveredThrough.current || !current() || !visibleRef.current)
+          return false;
         try {
           const lease = await inputLease();
           if (!current() || (leaseId && lease.leaseId !== leaseId)) return false;
@@ -1022,7 +1044,9 @@ function DevicePanelSurface({
       },
       send: (phase, point) => {
         if (phase === "move" || phase === "up") liveStream.expectFrame(deviceId);
-        return touch(deviceId, { phase, x: point.x, y: point.y }, leaseId!);
+        const send = () => touch(deviceId, { phase, x: point.x, y: point.y }, leaseId!);
+        // Only the start may wait for the connection; a touch in progress never resumes late.
+        return phase === "down" ? resendUnsentInput(send, () => inputWanted(leaseId!)) : send();
       },
       onFailure: (cause) => reportGestureFailure(cause, "press", deviceId, current),
     });
@@ -1242,6 +1266,17 @@ function DevicePanelSurface({
     deviceStatus.clearFailure();
     void execute("status", api.status, setStatus);
   };
+  // Input can fail while video keeps playing, so only an answer on its request path ends the
+  // error: the device's own screen when one is selected, as it can sit behind another computer.
+  useClearRecoveredOutage(
+    error,
+    visible,
+    () =>
+      status?.running && selected
+        ? (capturePending.current ?? capture(selected, true))
+        : api.status().then(setStatus),
+    () => setError((shown) => (shown === error ? undefined : shown)),
+  );
   const shownError =
     error ??
     deviceStatus.visibleError ??

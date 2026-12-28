@@ -194,8 +194,9 @@ const remoteAccountCatalog = new URLSearchParams(location.search).has("remote-ac
           label: "Host default",
           status: remoteAccountState === "ready" ? ("ready" as const) : ("signed-out" as const),
         },
-        { id: "mac-work", label: "Mac work", isDefault: true },
-        { id: "mac-personal", label: "Mac personal" },
+        // A Host sends the palette's CSS value, not the palette id.
+        { id: "mac-work", label: "Mac work", isDefault: true, color: "hsl(142 55% 50%)" },
+        { id: "mac-personal", label: "Mac personal", color: "hsl(211 92% 62%)" },
       ],
     }
   : undefined;

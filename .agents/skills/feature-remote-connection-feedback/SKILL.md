@@ -53,7 +53,7 @@ features own their mutations, retained data, drafts and uncertain outcomes.
 - Suppress duplicate connection load notices only while that machine's session
   notice is mounted. Keep independent service/data/operation failures and their
   Retry controls.
-- Every down machine that is on is redialed, in view or not and with the window hidden
+- Every down machine that is on is redialed, in view or not, window hidden
   or not, at most 60 s apart; network change, wake and focus dial at once. Off,
   paused, sign-in and changed identity or host key are not dialed.
 - The owner-activity report (`model/ownerActivity.ts`) reaches only connected, enabled

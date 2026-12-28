@@ -53,3 +53,16 @@ inline/panel/full transitions using existing stable container mechanisms" (trans
 - MCP App cards follow the same look, owner: "fix the MCP app cards too" (translated). No frame
   around them; the title row stays, because it names the server the content comes from. The card's
   height is the app's reported height plus that row, and only inline reports count.
+
+## Visuals on the phone
+
+2026-12-28, owner: "interaction should always be on, this button is not needed. Reload can be shown
+more compactly in a better place. The preview must also fit every device" (translated).
+
+- No interaction switch in any HTML preview. Mail is the one exception to always-on scripts: its
+  content comes from strangers, so it is shown without scripts and without a control for it.
+- One title row holds reload, full screen and options as icons; nothing sits above or below the page.
+- The phone shows the whole page at the height it needs. The page is not scaled down to fit, since
+  that makes text unreadable; instead the tool rules ask for a layout that reflows and
+  `visuals.preview` reports a page wider than a 360px phone. Stored visuals are immutable and keep
+  their own columns.

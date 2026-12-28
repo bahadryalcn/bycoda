@@ -138,11 +138,16 @@ function validAccountColor(value: unknown): value is ProviderAccountColor {
   return PROVIDER_ACCOUNT_COLORS.some((color) => color.id === value);
 }
 
-/** Palette entry for an account: its own pick, else stable by provider and id. */
+/**
+ * Palette entry for an account: its own pick, else stable by provider and id. A Host catalog sends
+ * the pick as its CSS value, so both forms match; any other text falls back to the stable colour.
+ */
 export function providerAccountColor(
-  account: Pick<ProviderAccount, "id" | "color"> & { provider: HarnessId },
+  account: Pick<ProviderAccount, "id"> & { provider: HarnessId; color?: string },
 ): (typeof PROVIDER_ACCOUNT_COLORS)[number] {
-  const picked = PROVIDER_ACCOUNT_COLORS.find((color) => color.id === account.color);
+  const picked = PROVIDER_ACCOUNT_COLORS.find(
+    ({ id, value }) => id === account.color || value === account.color,
+  );
   if (picked) return picked;
   const key = `${account.provider}:${account.id}`;
   let hash = 0;
@@ -154,7 +159,7 @@ export function providerAccountColor(
 
 /** CSS colour for an account's dot. */
 export function providerAccountColorValue(
-  account: Pick<ProviderAccount, "id" | "color"> & { provider: HarnessId },
+  account: Parameters<typeof providerAccountColor>[0],
 ): string {
   return providerAccountColor(account).value;
 }

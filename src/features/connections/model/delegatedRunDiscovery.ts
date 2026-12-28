@@ -1,5 +1,6 @@
 import type { Session } from "../../sessions";
 import { sessionDelegationParent } from "../../../shared/model/host-contracts/delegation";
+import { forEachConcurrent } from "../../../shared/lib/concurrent";
 import type { HostSession, HostSessionSummary, RemoteMachine } from "./protocol";
 import { hostSessionCopy } from "./hostSessionCopy";
 import { sameProjectPath } from "../../projects/public/recents";
@@ -11,6 +12,9 @@ import { remoteSessionFor, remoteShellBoundTo, rememberRemoteSession } from "./c
 // Only an unchanged Host etag reuses the same summary object. A fresh list, a
 // different snapshot or an active child must go back through the sync reader.
 const settledReads = new WeakMap<HostSession, { summary: HostSessionSummary; child: Session }>();
+
+/** Requests one discovery keeps open at a time, the same as a machine's cold-sync budget. */
+const READS_AT_ONCE = 3;
 
 export type DelegatedDiscoveryPort = {
   host(cwd: string): Promise<{ machine: RemoteMachine; projectId: string }>;
@@ -26,6 +30,8 @@ export type DelegatedDiscoveryPort = {
  * Internal hydration only: callers never open a tab or change active selection.
  * A subagent's own subagents (one level, the Host's limit) are read while that
  * subtree runs and once it settles. A later parent revision can add another child.
+ * `onChild` gets each child as soon as it is read, running ones first: a conversation
+ * can own dozens of finished subagents, and the live ones must not wait for them.
  */
 export async function discoverDelegatedRuns(
   parent: Session,
@@ -33,6 +39,7 @@ export async function discoverDelegatedRuns(
   known: Map<string, HostSession>,
   isCurrent: () => boolean,
   nestedListed: Map<string, number> = new Map(),
+  onChild?: (child: Session) => void,
 ): Promise<Session[]> {
   const binding = hostSessionBinding(parent);
   // A conversation the Host has never created cannot have subagents: no request, no error.
@@ -52,7 +59,6 @@ export async function discoverDelegatedRuns(
     );
   // Children live under the parent's own project, not the folder's first row.
   const projectId = binding?.projectId ?? folderProjectId;
-  const children: Session[] = [];
   // A yielded subagent still needs polling while one of its children runs.
   const runningParents = new Set<string>();
   for (const other of known.values()) {
@@ -61,10 +67,16 @@ export async function discoverDelegatedRuns(
     if (owner) runningParents.add(owner.parentSessionId);
   }
   const nested: { id: string; revision: number; running: boolean }[] = [];
-  const adopt = async (ownerId: string): Promise<boolean> => {
+  /** The owner's children in the Host's order, whatever order their reads finished in. */
+  const adopt = async (ownerId: string, readsAtOnce: number): Promise<Session[]> => {
     const summaries = await port.list(machine.id, projectId, ownerId);
-    for (const summary of summaries) {
-      if (!isCurrent()) return false;
+    const adopted = new Map<HostSessionSummary, Session>();
+    const urgentFirst = [...summaries].sort(
+      (a, b) =>
+        Number(b.status === "running") - Number(a.status === "running") ||
+        (b.updatedAt || 0) - (a.updatedAt || 0),
+    );
+    const readChild = async (summary: HostSessionSummary) => {
       const previous = known.get(summary.id);
       const cached = previous && settledReads.get(previous);
       const reuse =
@@ -77,16 +89,16 @@ export async function discoverDelegatedRuns(
         !previous.session.pendingQuestion &&
         cached?.summary === summary;
       const host = reuse ? previous : await port.read(machine.id, summary.id, previous);
-      if (!isCurrent()) return false;
+      if (!isCurrent()) return;
       // Remembered before the filter: a listed session that is not this parent's child
       // is still asked for by revision on the next poll, never as a full snapshot again.
       known.set(summary.id, host);
       const link = sessionDelegationParent(host.session);
-      if (host.projectId !== projectId || link?.parentSessionId !== ownerId) continue;
+      if (host.projectId !== projectId || link?.parentSessionId !== ownerId) return;
       const child = adoptChild(host, reuse ? cached.child : undefined);
       if (host.status === "idle" && (!reuse || cached.child !== child))
         settledReads.set(host, { summary, child });
-      children.push(child);
+      adopted.set(summary, child);
       const running = host.status === "running" || runningParents.has(host.session.id);
       if (
         ownerId === hostParentId &&
@@ -95,8 +107,10 @@ export async function discoverDelegatedRuns(
       ) {
         nested.push({ id: host.session.id, revision: host.revision, running });
       }
-    }
-    return true;
+      onChild?.(child);
+    };
+    await forEachConcurrent(urgentFirst, readsAtOnce, readChild, isCurrent);
+    return summaries.flatMap((summary) => adopted.get(summary) ?? []);
   };
   const adoptChild = (host: HostSession, cached?: Session): Session => {
     // Always revalidate bindings, even when the displayed snapshot is unchanged.
@@ -139,11 +153,19 @@ export async function discoverDelegatedRuns(
     // The pane groups by its local parent identity while all commands retain Host IDs.
     return child;
   };
-  if (!(await adopt(hostParentId))) return [];
-  for (const { id, revision, running } of nested) {
-    if (!(await adopt(id))) return [];
-    if (running) nestedListed.delete(id);
-    else nestedListed.set(id, revision);
-  }
-  return children;
+  const children = await adopt(hostParentId, READS_AT_ONCE);
+  const grandchildren: Session[][] = [];
+  await forEachConcurrent(
+    nested,
+    READS_AT_ONCE,
+    async ({ id, revision, running }, index) => {
+      // One read each: the subagents already share the budget between them.
+      grandchildren[index] = await adopt(id, 1);
+      if (!isCurrent()) return;
+      if (running) nestedListed.delete(id);
+      else nestedListed.set(id, revision);
+    },
+    isCurrent,
+  );
+  return isCurrent() ? [...children, ...grandchildren.flat()] : [];
 }

@@ -76,8 +76,9 @@
   padding: 0;
   border-radius: 50%;
 }
+/* Mixed in oklab: oklch rotates the hue toward the theme's ink, which turned every account blue. */
 .identity[data-size] {
   color: var(--ui-tone-neutral-fg);
-  background: color-mix(in oklch, var(--badge-identity) 14%, var(--ui-tone-neutral-subtle));
-  border-color: color-mix(in oklch, var(--badge-identity) 26%, var(--ui-tone-neutral-border));
+  background: color-mix(in oklab, var(--badge-identity) 34%, var(--ui-tone-neutral-subtle));
+  border-color: color-mix(in oklab, var(--badge-identity) 55%, var(--ui-tone-neutral-border));
 }

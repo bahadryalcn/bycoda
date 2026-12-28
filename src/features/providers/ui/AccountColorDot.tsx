@@ -8,7 +8,8 @@ export function AccountColorDot({
   account,
   className = "size-2",
 }: {
-  account: Pick<ProviderAccount, "id" | "color"> & { provider: HarnessId };
+  /** `color` is a palette id, or the palette's CSS value from a Host catalog. */
+  account: Pick<ProviderAccount, "id"> & { provider: HarnessId; color?: string };
   className?: string;
 }) {
   return (

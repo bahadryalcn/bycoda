@@ -1636,6 +1636,9 @@ it("allows Host-owned controls on a Host without desktop receipt capability", as
 });
 const STALE_NOTICE = "Showing last loaded conversation. Updates have not been verified.";
 /** Nothing tells the owner that the conversation is old or could not be read. */
+/** The shown first-load placeholder; it announces itself only after the loading delay. */
+const sessionLoading = () =>
+  document.body.querySelector('[role="status"][aria-label="Loading session…"]');
 const expectNoReadNotice = () => {
   expect(document.body.textContent).not.toContain("Couldn’t refresh conversation");
   expect(document.body.textContent).not.toContain(STALE_NOTICE);
@@ -1660,7 +1663,7 @@ const readLog = () =>
 function expectConversationLoaded() {
   expect(answeredReads()).toBeGreaterThan(0);
   expect(document.body.textContent).toContain("Earlier reply");
-  expect(document.body.textContent).not.toContain("Loading session…");
+  expect(sessionLoading()).toBeNull();
   expectNoReadNotice();
 }
 const conversationLoaded = () => vi.waitFor(expectConversationLoaded);
@@ -2205,7 +2208,7 @@ it("keeps an unopened remote conversation docked while its transcript loads", as
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 550));
   });
-  expect(document.body.textContent).toContain("Loading session…");
+  expect(sessionLoading()).not.toBeNull();
   expect(document.body.textContent).not.toContain("Work on repo.");
 
   await act(async () => {
@@ -2214,7 +2217,7 @@ it("keeps an unopened remote conversation docked while its transcript loads", as
   });
   await settle();
   expect(document.body.textContent).toContain("Earlier message");
-  expect(document.body.textContent).not.toContain("Loading session…");
+  expect(sessionLoading()).toBeNull();
   expect(container.querySelector("[data-session-composer]")).toBe(composer);
 });
 
@@ -3474,7 +3477,7 @@ it("stops loading an uncached remote session while its machine is already offlin
         ),
     );
   expect(callsWhileOffline).toHaveLength(0);
-  expect(document.body.textContent).not.toContain("Loading session…");
+  expect(sessionLoading()).toBeNull();
   await vi.waitFor(
     () => expect(container.querySelector('[data-machine-unavailable="offline"]')).not.toBeNull(),
     { timeout: 4_000 },
@@ -5237,7 +5240,7 @@ it("shows loading until the initial owner tail is verified", async () => {
     release = resolve;
   });
   await render();
-  await vi.waitFor(() => expect(document.body.textContent).toContain("Loading session…"), {
+  await vi.waitFor(() => expect(sessionLoading()).not.toBeNull(), {
     timeout: 3_000,
   });
   expect(document.body.textContent).not.toContain("Earlier reply");
@@ -5356,7 +5359,7 @@ it("keeps the transcript on disconnect, shows one connection notice and reconnec
     expect(document.body.textContent).not.toContain("Earlier reply");
     expect(document.body.textContent).not.toContain("Can’t reach Home server");
   });
-  expect(document.body.textContent).not.toContain("Loading session…");
+  expect(sessionLoading()).toBeNull();
   expectNoReadNotice();
 });
 
@@ -5842,7 +5845,7 @@ it("reopens a cached conversation with its messages, without a loading view or a
   });
   expect(answeredReads(), readLog()).toBe(answered);
   expect(document.body.textContent).toContain("Earlier reply");
-  expect(document.body.textContent).not.toContain("Loading session…");
+  expect(sessionLoading()).toBeNull();
   expectNoReadNotice();
   syncDelay = undefined;
   await act(async () => release());

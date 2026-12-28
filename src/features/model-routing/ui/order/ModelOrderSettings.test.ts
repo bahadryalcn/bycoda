@@ -126,7 +126,6 @@ vi.mock("../../../providers/public/providerAccounts", async (importOriginal) => 
   ],
   defaultProviderAccountId: () => "default",
   PROVIDER_ACCOUNT_PROVIDERS: ["claude", "codex", "grok"],
-  PROVIDER_ACCOUNT_COLORS: [],
   supportsProviderAccounts: (harness: string) => ["claude", "codex", "grok"].includes(harness),
 }));
 

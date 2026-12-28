@@ -84,6 +84,31 @@ it("hydrates children and resumes background updates after the live sheet owner 
   }
 });
 
+it("shows each child as it is read and does not bring back one removed meanwhile", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const parent = { id: "p", cwd: "/p", modelSettings: {} } as Session;
+  const child = (id: string) => ({ id, cwd: "/p", modelSettings: {} }) as Session;
+  const [first, second] = [child("first"), child("second")];
+  resetSessionsStore([parent]);
+  let finish!: (children: Session[]) => void;
+  discover.mockImplementationOnce((...args: unknown[]) => {
+    (args[5] as (child: Session) => void)(first);
+    return new Promise((resolve) => (finish = resolve));
+  });
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Probe, { id: "p" })));
+    expect(getSessions()).toEqual([parent, first]);
+    await act(async () => setSessions([parent]));
+    await act(async () => finish([first, second]));
+    expect(getSessions()).toEqual([parent, second]);
+  } finally {
+    await act(async () => root.unmount());
+    resetSessionsStore([]);
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps 53 unchanged children stable and publishes only a changed child", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

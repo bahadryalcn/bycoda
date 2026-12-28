@@ -33,6 +33,7 @@ const WORKSPACE_READS = new Set([
   "git_blame",
   "list_skills",
   "list_skill_start_costs",
+  "list_skill_reach",
   "skill_groups_get",
   "list_claude_commands",
   "skill_catalog_install_status",

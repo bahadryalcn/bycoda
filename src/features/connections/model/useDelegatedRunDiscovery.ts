@@ -122,51 +122,57 @@ export function useDelegatedRunDiscovery(parentId: string, visible: boolean) {
         const before = new Map(getSessions().map((session) => [session.id, session]));
         const snapshot = before.get(parentId);
         if (!snapshot || snapshot.cwd !== cwd) return;
+        // Each child is offered once per load, so one removed after it was shown stays removed.
+        const offered = new Set<string>();
+        const publish = (children: readonly Session[]) => {
+          const changed = children.filter(
+            (child) =>
+              !offered.has(child.id) &&
+              (published.get(child) !== before.get(child.id) || !before.has(child.id)),
+          );
+          for (const child of children) offered.add(child.id);
+          if (!current || !changed.length) return;
+          setSessions((sessions) => {
+            const present = new Map(sessions.map((session) => [session.id, session]));
+            if (present.get(parentId)?.cwd !== snapshot.cwd) return sessions;
+            // A sheet's live owner publishes its own snapshots. A background poll
+            // must neither roll those back nor resurrect a child removed while
+            // the rest of this parent's children were being read.
+            const updates = new Map(
+              changed
+                .filter(
+                  (child) =>
+                    before.get(child.id) === present.get(child.id) &&
+                    !captureRemoteSessionActions(child.id)?.current(),
+                )
+                .map((child) => [child.id, child]),
+            );
+            if (!updates.size) return sessions;
+            const next = sessions.map((session) => {
+              const update = updates.get(session.id);
+              updates.delete(session.id);
+              // Discovery mirrors Host-owned children. Their running state comes from
+              // continuingElsewhere, even when an older shell still carries native busy.
+              if (!update) return session;
+              const merged = { ...session, ...update, busy: undefined };
+              published.set(update, merged);
+              return merged;
+            });
+            for (const child of updates.values()) published.set(child, child);
+            return [...next, ...updates.values()];
+          });
+        };
         const children = await discoverDelegatedRuns(
           snapshot,
           port,
           known,
           () => current,
           nestedListed,
+          (child) => publish([child]),
         );
         if (!current) return;
         failures = 0;
-        const changed = children.filter(
-          (child) => published.get(child) !== before.get(child.id) || !before.has(child.id),
-        );
-        if (!changed.length) {
-          setFailure(undefined);
-          return;
-        }
-        setSessions((sessions) => {
-          const present = new Map(sessions.map((session) => [session.id, session]));
-          if (present.get(parentId)?.cwd !== snapshot.cwd) return sessions;
-          // A sheet's live owner publishes its own snapshots. A background poll
-          // must neither roll those back nor resurrect a child removed while
-          // the rest of this parent's children were being read.
-          const updates = new Map(
-            changed
-              .filter(
-                (child) =>
-                  before.get(child.id) === present.get(child.id) &&
-                  !captureRemoteSessionActions(child.id)?.current(),
-              )
-              .map((child) => [child.id, child]),
-          );
-          if (!updates.size) return sessions;
-          const next = sessions.map((session) => {
-            const update = updates.get(session.id);
-            updates.delete(session.id);
-            // Discovery mirrors Host-owned children. Their running state comes from
-            // continuingElsewhere, even when an older shell still carries native busy.
-            if (!update) return session;
-            const merged = { ...session, ...update, busy: undefined };
-            published.set(update, merged);
-            return merged;
-          });
-          for (const child of updates.values()) published.set(child, child);
-          return [...next, ...updates.values()];
-        });
+        publish(children);
         setFailure(undefined);
       } catch (error) {
         failures = Math.min(4, failures + 1);

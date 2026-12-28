@@ -1,5 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { newSession } from "../../sessions/public/session";
+import { modelAccountIdentities } from "../../sessions/model/accountModelChoices";
+import { PROVIDER_ACCOUNT_COLORS } from "../../providers/public/providerAccounts";
 import { buildRemoteModelSource } from "./remoteModelSource";
 
 type SourceInput = Parameters<typeof buildRemoteModelSource>[0];
@@ -35,6 +37,20 @@ it("reports only providers the Host listed accounts for as known", () => {
 });
 
 it("keeps the CLI profile usable when the Host provides no named accounts", () => {
+  // Named accounts keep the colours their owner picked on that Host.
+  for (const { value } of PROVIDER_ACCOUNT_COLORS) {
+    const { accounts } = build({
+      models: {},
+      errors: {},
+      accounts: {
+        claude: [
+          { id: "personal", label: "Personal", color: value },
+          { id: "work", label: "Work" },
+        ],
+      },
+    });
+    expect(modelAccountIdentities("claude", accounts!.claude!)[0]?.accountColor).toBe(value);
+  }
   const cliProfile = { id: "default", label: "Host default" };
   const named = [{ id: "work", label: "Work", isDefault: true }];
   const source = build({

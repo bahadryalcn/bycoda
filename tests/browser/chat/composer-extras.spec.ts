@@ -2477,6 +2477,38 @@ test("saved subagent rows show only model and account names", async ({ page }) =
   }
 });
 
+test("remote account badges keep the hue of each Host account", async ({ page }) => {
+  await initializeChatLayout(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const theme of ["light", "dark"]) {
+    await page.setViewportSize({ width: 1280, height: 850 });
+    await page.goto(
+      `/tests/browser/chat/composer-extras.html?chat-layout&accounts&remote&remote-accounts=draft&theme=${theme}`,
+    );
+    await page.locator("[data-composer-model-controls] button[aria-haspopup]").first().click();
+    const picker = page.getByRole("dialog", { name: "Model and settings", exact: true });
+    await picker.locator("[data-model-account-menu]").click();
+    const painted = (name: RegExp) =>
+      picker
+        .getByRole("radio", { name })
+        .locator("[data-model-account-number]")
+        .evaluate((badge) => {
+          const context = document.createElement("canvas").getContext("2d")!;
+          context.fillStyle = getComputedStyle(badge).backgroundColor;
+          context.fillRect(0, 0, 1, 1);
+          const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+          return { red, green, blue };
+        });
+    const work = await painted(/^Mac work\b/);
+    const personal = await painted(/^Mac personal\b/);
+    expect(work.green).toBeGreaterThan(work.blue + 15);
+    expect(personal.blue).toBeGreaterThan(personal.green + 15);
+    await picker.screenshot({
+      path: `temp/verification/account-colors/remote-picker-${theme}.png`,
+    });
+  }
+});
+
 test("subagent picker shows only named Host accounts", async ({ page }) => {
   await initializeChatLayout(page);
   await page.emulateMedia({ reducedMotion: "reduce" });

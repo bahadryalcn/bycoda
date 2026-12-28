@@ -115,6 +115,7 @@ export const HOST_COMMANDS = new Set([
   "cancel_project_search",
   "list_skills",
   "list_skill_start_costs",
+  "list_skill_reach",
   "skill_policy_get",
   "skill_policy_set",
   "skill_groups_get",
@@ -163,6 +164,7 @@ export function runRemoteCommand(command: string, args: Record<string, unknown>)
 const MACHINE_COMMANDS = new Set([
   "list_skills",
   "list_skill_start_costs",
+  "list_skill_reach",
   "skill_export",
   "skill_import",
   "skill_catalog_install",
