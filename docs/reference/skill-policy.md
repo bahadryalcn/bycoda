@@ -48,7 +48,8 @@ same account would change with it. Each launch gets its own list instead:
 - Antigravity: `host/skills/antigravity-skill-view.ts` makes a folder with an `exclude` list
   for the disabled skills, only while one is off, and passes it with `--add-dir`. agy cannot
   leave out one skill of a plugin, so that plugin is excluded and the folder holds copies of
-  its other skills. A folder that cannot be made refuses the turn. agy does not read the
+  its other skills; the plugin's own agents and rules are missing from that process. A folder
+  that cannot be made refuses the turn. agy does not read the
   desktop app's `~/.gemini/antigravity/skills`, and an added account sees only project skills;
   both are named to it instead.
 - `@synced` plugins that a claude.ai login puts into an added account are off for the launch

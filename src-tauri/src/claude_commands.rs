@@ -247,6 +247,13 @@ mod tests {
                 install.to_string_lossy()
             ),
         );
+        // Claude loads an installed plugin only once a settings file enables it.
+        assert!(list_claude_commands_from(&project.0, Some(&home.0)).is_empty());
+        write(
+            &home.0,
+            ".claude/settings.json",
+            "{\"enabledPlugins\":{\"demo@market\":true}}",
+        );
         let found = list_claude_commands_from(&project.0, Some(&home.0));
         assert_eq!(found.len(), 1);
         assert_eq!(
