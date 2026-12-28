@@ -574,6 +574,8 @@ const handlers: Record<
   "workItems.search": handleGithubWorkItemsRpc,
   "workItems.get": handleGithubWorkItemsRpc,
   "projects.directory": handleProjectsRpc,
+  "projects.sessionLayout.read": handleProjectsRpc,
+  "projects.sessionLayout.apply": handleProjectsRpc,
   "projects.icons": handleProjectsRpc,
   "projects.browse": handleProjectsRpc,
   "projects.createDirectory": handleProjectsRpc,

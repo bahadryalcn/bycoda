@@ -319,6 +319,7 @@ import {
 } from "../model/sessionFolderCommand";
 import {
   loadSessionFolders,
+  subscribeSessionFolders,
   type SessionFolderTarget,
   type SessionFolder,
 } from "../model/sessionFolders";
@@ -2053,6 +2054,12 @@ export const Composer = memo(function Composer({
     setSessionFolders(loadSessionFolders(cwd));
     setSessionFolderOpen(true);
   }, [canUseSessionFolders, cwd]);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Reflect changes made from another device while the picker is open.
+  useEffect(() => {
+    if (!sessionFolderOpen) return;
+    return subscribeSessionFolders(cwd, () => setSessionFolders(loadSessionFolders(cwd)));
+  }, [cwd, sessionFolderOpen]);
 
   useEffect(() => {
     const el = ref.current;

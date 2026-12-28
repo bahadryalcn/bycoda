@@ -282,7 +282,7 @@ other" decision that no result returns to the sender. `sessions.start` may opt i
 the new conversation's first turn ends (finished, failed or stopped). Later turns send
 nothing and `sessions.message` still returns no result, so there is still no loop.
 `sessions.start` also accepts `title`, `effort` and `folder`. Placing a just-created
-conversation in its requested sidebar folder through the desktop relay needs no owner
+conversation in its requested sidebar folder on the owning Host needs no owner
 approval, and placement failure never fails the start. `sessions.wait` adds an
 approval-free read for waiting on 1 to 16 sessions under the same visibility rules as
 `sessions.read`.

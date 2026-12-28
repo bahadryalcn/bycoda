@@ -1,5 +1,6 @@
 import { normalizeProjectPath } from "../../projects/public/recents";
 import { savedRowPath } from "../../projects/public/projectRepositories";
+import { nativeLayout, readOrganization, saveOrganization } from "./sessionOrganizationCache";
 
 /**
  * Hand-arranged order of the sidebar's ungrouped rows, per project. The desktop
@@ -64,10 +65,15 @@ export function moveIdsInOrder(
   return [...rest.slice(0, index), ...moving, ...rest.slice(index)];
 }
 
-export function loadSessionOrder(cwd: string): SessionOrder {
+export function loadSessionOrder(cwd: string, single = false): SessionOrder {
   const key = storageKey(cwd);
   if (!key) return {};
-  const value = parseStore()[key];
+  const record = readOrganization(cwd, single);
+  if (record) return record.order;
+  return parseSessionOrder(parseStore()[key]);
+}
+
+export function parseSessionOrder(value: unknown): SessionOrder {
   if (!value || typeof value !== "object") return {};
   const out: SessionOrder = {};
   for (const list of ["loose", "pinned"] as const) {
@@ -79,9 +85,14 @@ export function loadSessionOrder(cwd: string): SessionOrder {
   return out;
 }
 
-export function saveSessionOrder(cwd: string, order: SessionOrder): void {
+export async function saveSessionOrder(cwd: string, order: SessionOrder): Promise<void> {
   const key = storageKey(cwd);
   if (!key) return;
+  if (nativeLayout(cwd)) {
+    const { loadSessionFolders } = await import("./sessionFolders");
+    const before = { folders: loadSessionFolders(cwd), order: loadSessionOrder(cwd) };
+    return saveOrganization(cwd, before, { ...before, order });
+  }
   try {
     const store = parseStore();
     if (!order.loose?.length && !order.pinned?.length) delete store[key];
@@ -94,7 +105,7 @@ export function saveSessionOrder(cwd: string, order: SessionOrder): void {
 
 function storageKey(cwd: string): string | null {
   if (!cwd || cwd === "~") return null;
-  // Both copies of one repository share the arrangement kept on this desktop.
+  // Legacy orders are keyed by the linked rail row until handover.
   return normalizeProjectPath(savedRowPath(cwd));
 }
 

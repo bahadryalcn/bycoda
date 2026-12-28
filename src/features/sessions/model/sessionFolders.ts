@@ -1,4 +1,12 @@
 import { isHexColor } from "../../../shared/lib/colorUtils";
+import {
+  nativeLayout,
+  queueFolderDraft,
+  readOrganization,
+  rebaseOrganizationCache,
+  saveOrganization,
+} from "./sessionOrganizationCache";
+import { loadSessionOrder, saveSessionOrder, type SessionOrder } from "./sessionOrder";
 import { compareSessionSummaries } from "./compareSessionSummaries";
 import type { SessionSummary } from "../data/sessionStore";
 import { normalizeProjectPath } from "../../projects/public/recents";
@@ -638,12 +646,37 @@ export function pruneSessionFolders(
   return changed || next.length !== folders.length ? next : folders;
 }
 
-export function loadSessionFolders(cwd: string): SessionFolder[] {
+export function loadSessionFolders(cwd: string, single = false): SessionFolder[] {
   const key = storageKey(cwd);
   if (!key) return [];
+  const record = readOrganization(cwd, single);
+  if (record) return record.folders;
   // Callers may edit the result; the parsed store is shared by later reads.
   const folders = parseStore()[key];
   return folders ? structuredClone(folders) : [];
+}
+
+/** Unsent tabs have no membership id yet. Create an empty destination before queueing them. */
+export async function placeOpenSessionInFolder(
+  cwd: string,
+  tabId: string,
+  hostId: string | undefined,
+  target: SessionFolderTarget,
+) {
+  const folders = loadSessionFolders(cwd);
+  if (target.kind === "existing" && !folders.some((folder) => folder.id === target.folderId))
+    throw new Error("Folder changed or was removed");
+  if (!hostId && nativeLayout(cwd)) {
+    const created = target.kind === "new" ? createEmptyFolder(folders, target.name) : undefined;
+    if (created) await saveSessionFolders(cwd, created.folders);
+    const folderId = target.kind === "existing" ? target.folderId : created!.id;
+    if (nativeLayout(cwd)) return queueFolderDraft(cwd, tabId, folderId);
+    return saveSessionFolders(
+      cwd,
+      addSessionToFolder(created?.folders ?? folders, folderId, tabId),
+    );
+  }
+  return saveSessionFolders(cwd, placeSessionInFolder(folders, hostId ?? tabId, target));
 }
 
 /**
@@ -652,9 +685,19 @@ export function loadSessionFolders(cwd: string): SessionFolder[] {
  * event handler or effect with an already computed list, never from inside a
  * state updater: updaters must stay pure and may be repeated or discarded.
  */
-export function saveSessionFolders(cwd: string, folders: SessionFolder[]): void {
+export async function saveSessionFolders(
+  cwd: string,
+  folders: SessionFolder[],
+  order?: SessionOrder,
+  displayed?: { folders: SessionFolder[]; order: SessionOrder },
+): Promise<void> {
   const key = storageKey(cwd);
   if (!key) return;
+  if (nativeLayout(cwd)) {
+    const before = displayed ?? { folders: loadSessionFolders(cwd), order: loadSessionOrder(cwd) };
+    return saveOrganization(cwd, before, { folders, order: order ?? before.order });
+  }
+  if (order) void saveSessionOrder(cwd, order).catch(() => undefined);
   try {
     const store = parseStore();
     if (folders.length === 0) delete store[key];
@@ -674,13 +717,14 @@ export function rebaseSessionFolderSettings(from: string, to: string, includeFol
   const newKey = storageKey(to);
   if (!oldKey || !newKey || oldKey === newKey) return;
   try {
+    if (nativeLayout()) rebaseOrganizationCache(oldKey, newKey);
     const folders = parseStore();
     if (includeFolders && oldKey in folders) {
       if (!(newKey in folders)) folders[newKey] = folders[oldKey];
       delete folders[oldKey];
       localStorage.setItem(KEY, JSON.stringify(folders));
     }
-    for (const storeKey of [PINNED_COLLAPSED_KEY, REMINDERS_COLLAPSED_KEY]) {
+    for (const storeKey of ["bycoda.sessionOrder", PINNED_COLLAPSED_KEY, REMINDERS_COLLAPSED_KEY]) {
       const raw = localStorage.getItem(storeKey);
       const parsed: unknown = raw ? JSON.parse(raw) : {};
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
@@ -756,12 +800,17 @@ export function subscribeSessionFolders(cwd: string, onChange: () => void): () =
     if (changed === key) onChange();
   };
   window.addEventListener(CHANGE_EVENT, listener);
+  if (nativeLayout()) {
+    void import("./sessionOrganizationSync")
+      .then(({ refreshSessionLayout }) => refreshSessionLayout(cwd))
+      .catch(() => undefined);
+  }
   return () => window.removeEventListener(CHANGE_EVENT, listener);
 }
 
 function storageKey(cwd: string): string | null {
   if (!cwd || cwd === "~") return null;
-  // Both copies of one repository share the arrangement kept on this desktop.
+  // Collapse flags and the pre-handover arrangement use the linked rail row.
   return normalizeProjectPath(savedRowPath(cwd));
 }
 
@@ -798,7 +847,7 @@ function parseStoreValue(raw: string): Record<string, SessionFolder[]> {
   }
 }
 
-function parseFolders(value: unknown): SessionFolder[] {
+export function parseFolders(value: unknown, preserveEmpty = false): SessionFolder[] {
   if (!Array.isArray(value)) return [];
   const out: SessionFolder[] = [];
   const seen = new Set<string>();
@@ -825,7 +874,7 @@ function parseFolders(value: unknown): SessionFolder[] {
     const { parentId: _parent, ...rest } = folder;
     return rest;
   });
-  return removeEmpty(linked);
+  return preserveEmpty ? linked : removeEmpty(linked);
 }
 
 function parseFolder(value: unknown): SessionFolder | null {

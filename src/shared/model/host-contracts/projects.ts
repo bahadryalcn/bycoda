@@ -1,4 +1,5 @@
 import { z } from "zod";
+export * from "./session-layout";
 export const ProjectIconGlyphSchema = z.strictObject({
   path: z.string(),
   highlight: z.string(),

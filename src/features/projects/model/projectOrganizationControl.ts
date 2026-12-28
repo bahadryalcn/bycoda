@@ -36,6 +36,7 @@ import {
   dissolveFolder,
   folderDepth,
   loadSessionFolders,
+  refreshSessionLayout,
   MAX_FOLDER_DEPTH,
   moveFolder,
   removeSessionFromFolder,
@@ -254,8 +255,8 @@ function rawMetadata() {
   return raw;
 }
 
-async function reviewedMetadata() {
-  return rawMetadata();
+async function reviewedMetadata(cwd: string) {
+  return JSON.stringify([rawMetadata(), loadSessionFolders(cwd), loadSessionOrder(cwd)]);
 }
 
 function privacySignature() {
@@ -295,7 +296,8 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
   const capture = async (context: ProjectOrganizationContext) => {
     assert(context);
     const privacy = privacySignature();
-    const raw = await reviewedMetadata();
+    await refreshSessionLayout(context.projectCwd);
+    const raw = await reviewedMetadata(context.projectCwd);
     const stored = await deps.sessions(context.projectCwd);
     assert(context);
     if (stored.length > 5000)
@@ -334,7 +336,7 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
       JSON.stringify([salt, scope(context), raw, privacy, sessions]),
     );
     assert(context);
-    if ((await reviewedMetadata()) !== raw || privacySignature() !== privacy)
+    if ((await reviewedMetadata(context.projectCwd)) !== raw || privacySignature() !== privacy)
       throw new Error("Desktop organization changed while reading; refresh it");
     const snapshot: ProjectOrganizationSnapshot = {
       environmentId: context.environmentId,
@@ -864,8 +866,12 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
           [list]: [...chosen, ...existing.filter((sessionId) => !chosen.includes(sessionId))],
         };
         save = () => saveSessionOrder(context.projectCwd, next);
-        verify = () =>
-          JSON.stringify(loadSessionOrder(context.projectCwd)) === JSON.stringify(next);
+        verify = () => {
+          const saved = loadSessionOrder(context.projectCwd);
+          return (["loose", "pinned"] as const).every(
+            (key) => JSON.stringify(saved[key] ?? []) === JSON.stringify(next[key] ?? []),
+          );
+        };
         break;
       }
       default: {
@@ -965,7 +971,10 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
         if (context.authorize && !(await context.authorize()))
           throw new Error("Organization authority revoked");
         assert(context);
-        if ((await reviewedMetadata()) !== stepCurrent.raw || privacySignature() !== initialPrivacy)
+        if (
+          (await reviewedMetadata(context.projectCwd)) !== stepCurrent.raw ||
+          privacySignature() !== initialPrivacy
+        )
           throw new Error("Desktop organization changed before saving");
       };
       let steps = [change];

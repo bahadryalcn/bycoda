@@ -20,6 +20,7 @@ import {
   placeSessionInFolder,
   saveSessionFolders,
 } from "../../sessions/model/sessionFolders";
+import { refreshSessionLayout } from "../../sessions/public/sessionFolders";
 import { normalizeNoteTags, noteTitle, type Note, type NoteUpsert } from "../../notes";
 import type { QuickLaunch } from "../../quick-composer/model/quickComposer";
 import type { Worktree, Worktrees } from "../../source-control/model/worktrees";
@@ -478,6 +479,7 @@ export async function handleAgentApp(
     }
     case "folders.list": {
       const cwd = requireProject(source);
+      await refreshSessionLayout(cwd);
       const folders = loadSessionFolders(cwd);
       return {
         cwd,
@@ -496,6 +498,7 @@ export async function handleAgentApp(
       if (!!folderId === !!newFolderName)
         throw new Error("Supply exactly one of folderId or newFolderName");
       await projectSession(source, sessionId, host);
+      await refreshSessionLayout(cwd);
       const folders = loadSessionFolders(cwd);
       if (folderId && !folders.some((folder) => folder.id === folderId))
         throw new Error("Folder was not found in this project");
@@ -504,7 +507,7 @@ export async function handleAgentApp(
         sessionId,
         folderId ? { kind: "existing", folderId } : { kind: "new", name: newFolderName! },
       );
-      saveSessionFolders(cwd, next);
+      await saveSessionFolders(cwd, next);
       const folder = next.find((entry) => entry.sessionIds.includes(sessionId));
       return { sessionId, folderId: folder?.id, folderName: folder?.name };
     }

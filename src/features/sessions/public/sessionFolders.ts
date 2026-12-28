@@ -21,3 +21,4 @@ export {
   setFolderIcon,
 } from "../model/sessionFolders";
 export type { FolderMoveTarget, SessionFolder } from "../model/sessionFolders";
+export { refreshSessionLayout } from "../model/sessionOrganizationSync";

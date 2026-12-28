@@ -831,6 +831,18 @@ export const HOST_RPC_METHODS = Object.freeze({
     projectsDto.ProjectsEmptyParamsSchema,
     projectsDto.ProjectDirectorySchema,
   ),
+  "projects.sessionLayout.read": {
+    ...projectOperation(projectsDto.SessionLayoutReadSchema, projectsDto.SessionLayoutResultSchema),
+    requiredCapability: projectsDto.SESSION_LAYOUT_CAPABILITY,
+  },
+  "projects.sessionLayout.apply": {
+    ...projectOperation(
+      projectsDto.SessionLayoutApplySchema,
+      projectsDto.SessionLayoutResultSchema,
+      true,
+    ),
+    requiredCapability: projectsDto.SESSION_LAYOUT_CAPABILITY,
+  },
   "projects.icons": {
     ...projectOperation(
       projectsDto.ProjectsEmptyParamsSchema,

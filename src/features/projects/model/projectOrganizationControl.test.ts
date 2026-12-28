@@ -292,7 +292,10 @@ it("creates/renames/moves/orders actual session folders and own conversations wi
   await f.patch({ kind: "folderSessions", folderId: first, sessionIds: ["s2", "s1"] });
   expect(loadSessionFolders("/alpha")[0].sessionIds).toEqual(["s2", "s1"]);
   await f.patch({ kind: "sessionMove", sessionId: "s2", folderId: null });
+  // The parser emits loose before pinned even when the phone saved pinned first.
+  await f.patch({ kind: "sessionOrder", list: "pinned", sessionIds: ["s1"] });
   await f.patch({ kind: "sessionOrder", list: "loose", sessionIds: ["s2", "s1"] });
+  expect(loadSessionOrder("/alpha").pinned).toEqual(["s1"]);
   expect(loadSessionOrder("/alpha").loose).toEqual(["s2", "s1"]);
   expect(loadSessionFolders("/private")).toEqual([
     { id: "private-folder", name: "Private", sessionIds: ["foreign"], collapsed: true },

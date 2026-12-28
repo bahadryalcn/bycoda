@@ -1,6 +1,10 @@
 import type { DesktopConcealedGroups, DesktopProjectDirectory } from "../../connections";
 import { getGroupLockView } from "../../group-lock/model/groupLock";
-import { NOTHING_LOCKED, type LockSnapshot } from "../../group-lock/model/lockState";
+import {
+  computeLockSnapshot,
+  NOTHING_LOCKED,
+  type LockSnapshot,
+} from "../../group-lock/model/lockState";
 import { pathKey, projectKey } from "../../../shared/lib/paths";
 import { projectDisplayName } from "./projectNames";
 import {
@@ -94,7 +98,7 @@ export function projectMobileDirectory(input: {
     // A workspace header stands for its root, so the root belongs to that group; the
     // root's own assignment says which group the workspace is nested in.
     const assigned = workspaceGroups.get(key) ?? input.assignments[key];
-    const folders = loadSessionFolders(cwd).map(
+    const folders = loadSessionFolders(cwd, true).map(
       ({
         id,
         name,
@@ -122,7 +126,7 @@ export function projectMobileDirectory(input: {
         };
       },
     );
-    const order = loadSessionOrder(cwd);
+    const order = loadSessionOrder(cwd, true);
     const displayName = projectDisplayName(cwd, labels);
     const explicitColor = resolveExplicitTabGroupColor(projectKey(cwd), colors, customColors);
     const monogram = monogramFor(displayName);
@@ -225,21 +229,20 @@ function concealedGroups(
   input: Parameters<typeof projectMobileDirectory>[0],
 ): DesktopConcealedGroups {
   const hiddenIds = input.hiddenGroupIds ?? new Set<string>();
+  const { lockedGroupIds: concealedIds } = computeLockSnapshot({
+    groups: input.groups,
+    assignments: input.assignments,
+    hasPassword: false,
+    unlocked: new Set(),
+    hiddenGroupIds: hiddenIds,
+  });
   const byId = new Map(input.groups.map((group) => [group.id, group]));
   const parentOf = (group: ProjectGroup): string | undefined =>
     projectGroupParentId(group, input.groups, input.assignments);
-  const underHidden = (group: ProjectGroup): boolean => {
-    let current: ProjectGroup | undefined = group;
-    for (let depth = 0; current && depth < 32; depth += 1) {
-      if (hiddenIds.has(current.id)) return true;
-      const parentId = parentOf(current);
-      current = parentId ? byId.get(parentId) : undefined;
-    }
-    return false;
-  };
+
   const lockedIds = new Set(
     input.groups
-      .filter((group) => input.lock.lockedGroupIds.has(group.id) && !underHidden(group))
+      .filter((group) => input.lock.lockedGroupIds.has(group.id) && !concealedIds.has(group.id))
       .map((group) => group.id),
   );
   // A project can have several protectors: the group it is filed in and each workspace it is the
@@ -252,7 +255,13 @@ function concealedGroups(
       if (group.id === groupId || group.id === parentId) return true;
       if (!input.lock.lockedGroupIds.has(group.id)) return true;
       const root = projectGroupWorkspaceRoot(group);
-      return input.assignments[key] !== group.id && !(root && pathKey(root) === key);
+      return (
+        input.assignments[key] !== group.id &&
+        !(root && pathKey(root) === key) &&
+        !Object.values(group.elsewhere ?? {}).some((known) =>
+          [...known.roots, ...known.members].includes(key),
+        )
+      );
     });
   };
   // A second build with nothing locked yields the rows the phone gets for an open group.
@@ -270,7 +279,7 @@ function concealedGroups(
           (project) => project.groupId === group.id && onlyProtectedBy(project.cwd, group.id),
         ),
       })),
-    order: open.groups.filter(({ id }) => !underHidden(byId.get(id)!)).map(({ id }) => id),
+    order: open.groups.filter(({ id }) => !concealedIds.has(id)).map(({ id }) => id),
     hidden: input.groups
       .filter((group) => hiddenIds.has(group.id) && input.lock.lockedGroupIds.has(group.id))
       .map((group) => ({ id: group.id, name: group.name, color: projectGroupColor(group) })),

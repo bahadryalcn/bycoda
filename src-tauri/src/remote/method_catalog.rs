@@ -350,6 +350,8 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "projects.clone"
             | "projects.clone.progress"
             | "projects.clone.start"
+            | "projects.sessionLayout.read"
+            | "projects.sessionLayout.apply"
             | "projects.clone.status"
             | "projects.clone.cancel"
             | "models.list"
@@ -584,6 +586,10 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "generic_acp_remove"
             | "generic_acp_save"
             | "handoff_history_save"
+            // A reminder lives on the Host that owns its session, on any computer.
+            | "sessionReminders.list"
+            | "sessionReminders.set"
+            | "sessionReminders.clear"
             // The desktop's own records live on this computer's Host; `local_host_only_method`
             // keeps every one of these away from other machines.
             | "harness.command"
@@ -598,9 +604,6 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "editorDrafts.clear"
             | "editorDrafts.inventory"
             | "editorDrafts.hide"
-            | "sessionReminders.list"
-            | "sessionReminders.set"
-            | "sessionReminders.clear"
             | "notes.list"
             | "notes.search"
             | "notes.images.save"
@@ -621,7 +624,7 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
     )
 }
 
-/// Methods only this computer's Host may answer: the desktop keeps its drafts, reminders, notes,
+/// Methods only this computer's Host may answer: the desktop keeps its drafts, notes,
 /// imports, usage and provider commands there, and only this machine's provider binaries,
 /// credentials and checkouts are meant by them. A remote machine never receives them.
 pub(super) fn local_host_only_method(method: &str) -> bool {
@@ -646,9 +649,6 @@ pub(super) fn local_host_only_method(method: &str) -> bool {
             | "editorDrafts.clear"
             | "editorDrafts.inventory"
             | "editorDrafts.hide"
-            | "sessionReminders.list"
-            | "sessionReminders.set"
-            | "sessionReminders.clear"
             | "notes.list"
             | "notes.search"
             | "notes.images.save"
@@ -705,7 +705,7 @@ mod tests {
         supported_remote_method,
     };
 
-    const LOCAL_HOST_ONLY: [&str; 39] = [
+    const LOCAL_HOST_ONLY: [&str; 36] = [
         "personal.accounts",
         "smartHome.status",
         "smartHome.save",
@@ -725,9 +725,6 @@ mod tests {
         "editorDrafts.clear",
         "editorDrafts.inventory",
         "editorDrafts.hide",
-        "sessionReminders.list",
-        "sessionReminders.set",
-        "sessionReminders.clear",
         "notes.list",
         "notes.search",
         "notes.images.save",
@@ -764,8 +761,11 @@ mod tests {
     }
 
     #[test]
-    fn acp_settings_and_handoff_archive_pass_to_any_machine() {
+    fn reminders_acp_settings_and_handoff_archive_pass_to_any_machine() {
         for method in [
+            "sessionReminders.list",
+            "sessionReminders.set",
+            "sessionReminders.clear",
             "generic_acp_list",
             "generic_acp_registry",
             "generic_acp_install",
