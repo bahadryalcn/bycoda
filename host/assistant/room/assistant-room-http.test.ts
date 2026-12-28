@@ -322,7 +322,7 @@ it("qualifies real Host session create, submit and status over Room HTTP", async
     answer: vi.fn(),
   };
   const engine = new HostEngine(store, { codex: provider });
-  vi.spyOn(engine.checkpoints, "begin").mockResolvedValue();
+  vi.spyOn(engine.checkpoints, "begin").mockResolvedValue(undefined);
   vi.spyOn(engine.checkpoints, "finish").mockResolvedValue();
   const server = await createHostServer(engine, ["codex"]);
   try {

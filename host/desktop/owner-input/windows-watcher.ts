@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { join } from "node:path";
 import { SHARE_ENV, Worker } from "node:worker_threads";
+import { LAUNCH_LOCK_SOURCE, launchWorkerData } from "../../execution/launch-queue";
 
 /** Minimal child-process contract shared by native watchers and test doubles. */
 export interface OwnerInputChild {
@@ -449,6 +450,7 @@ const BOOTSTRAP_CSHARP_B64 = Buffer.from(WINDOWS_OWNER_INPUT_CSHARP, "utf8").toS
 const OWNER_INPUT_WORKER_THREAD_SOURCE = `
 const { parentPort, workerData } = require("node:worker_threads");
 const { spawn, execFileSync } = require("node:child_process");
+${LAUNCH_LOCK_SOURCE}
 let child;
 let closed = false;
 const finish = (type, detail) => {
@@ -472,6 +474,7 @@ const kill = (sync) => {
   try { child.kill(); } catch {}
 };
 try {
+  launchLock.take();
   child = spawn(workerData.binary, workerData.args, {
     windowsHide: true,
     shell: false,
@@ -479,6 +482,8 @@ try {
   });
 } catch (error) {
   finish("error", { message: error instanceof Error ? error.message : String(error) });
+} finally {
+  launchLock.give();
 }
 if (child) {
   child.stdout.on("data", (chunk) => {
@@ -577,7 +582,7 @@ export function spawnWindowsOwnerInputWatcher(parentPid: number): OwnerInputChil
     eval: true,
     execArgv: [],
     env: SHARE_ENV,
-    workerData: { binary, args },
+    workerData: { binary, args, ...launchWorkerData },
   });
   worker.unref();
   worker.on(

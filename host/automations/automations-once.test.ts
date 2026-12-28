@@ -47,7 +47,7 @@ async function setup() {
     answer: vi.fn(),
   };
   const engine = new HostEngine(store, { claude: provider });
-  vi.spyOn(engine.checkpoints, "begin").mockResolvedValue();
+  vi.spyOn(engine.checkpoints, "begin").mockResolvedValue(undefined);
   vi.spyOn(engine.checkpoints, "finish").mockResolvedValue();
   const clock = { now: new Date("2026-10-05T08:00:00").getTime() };
   const automations = new HostAutomations(store, engine, () => clock.now);

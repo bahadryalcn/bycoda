@@ -1,6 +1,12 @@
+import { spawn } from "node:child_process";
 import { Worker } from "node:worker_threads";
 import { expect, it } from "vitest";
-import { LAUNCH_QUEUE_SOURCE, launchWorkerData, type LaunchPriority } from "./launch-queue";
+import {
+  guardMainThreadLaunches,
+  LAUNCH_QUEUE_SOURCE,
+  launchWorkerData,
+  type LaunchPriority,
+} from "./launch-queue";
 
 type LaunchQueue = {
   add(priority: LaunchPriority, launch: () => void): void;
@@ -146,3 +152,39 @@ it("goes on without the lock of a worker that never gave it back", async () => {
   expect(await worker.run()).toHaveLength(2);
   expect(Atomics.load(lock, 0)).toBe(0);
 });
+
+it.runIf(process.platform === "win32")(
+  "takes the lock for launches of the main thread, gives it back and never waits long",
+  async () => {
+    const lock = new Int32Array(launchWorkerData.launchLock);
+    Atomics.store(lock, 0, 0);
+    Atomics.store(lock, 1, 0);
+    const release = guardMainThreadLaunches();
+    const start = (file: string) => {
+      const child = spawn(file, ["--version"], { stdio: "ignore", windowsHide: true });
+      return new Promise<void>((resolve) => {
+        child.once("error", () => resolve());
+        child.once("exit", () => resolve());
+      });
+    };
+    try {
+      await start(process.execPath);
+      expect([...lock]).toEqual([0, 0]);
+      await start("bycoda-no-such-program");
+      expect([...lock]).toEqual([0, 0]);
+      // A worker that is still creating a process: the launch goes on after the limit and leaves
+      // the lock to its owner.
+      Atomics.store(lock, 0, 1);
+      const startedAt = performance.now();
+      const late = start(process.execPath);
+      const waited = performance.now() - startedAt;
+      expect(waited).toBeGreaterThanOrEqual(950);
+      expect(waited).toBeLessThan(5_000);
+      expect([...lock]).toEqual([1, 0]);
+      await late;
+    } finally {
+      release();
+      Atomics.store(lock, 0, 0);
+    }
+  },
+);

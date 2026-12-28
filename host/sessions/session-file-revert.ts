@@ -15,7 +15,7 @@ import {
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { setImmediate as yieldToHost } from "node:timers/promises";
 import { manifestChunks } from "../checkpoints/checkpoint-manifest-io";
-import { hostGitExec } from "../git/git-exec-pool";
+import { hostGitExec, withGitDeadline } from "../git/git-exec-pool";
 import { safeGitPath, workspacePath } from "../workspaces/workspace";
 import { writeFileAtomic } from "../storage/atomic-write";
 import { createRevertGuardSession, type RevertFileGuard } from "./session-file-revert-guard";
@@ -70,6 +70,8 @@ type Active = {
   gitBaseline: Map<string, GitBaselineEntry>;
   complete: boolean;
   scanError?: unknown;
+  /** Why the baseline is not complete, unless the turn was stopped while it was read. */
+  baselineError?: unknown;
   claimed: Map<string, Image>;
   prepared: Map<string, Image>;
   excluded: Map<string, string>;
@@ -1042,7 +1044,10 @@ export class SessionFileRevert {
     cwd = await realpath(cwd);
     if (this.active.get(session)?.turn.id === turnId) return;
     if (this.active.has(session))
-      await this.finish(session, cwd, this.active.get(session)!.turn.id, true);
+      // The end of an earlier turn has nothing to do with how long this one may wait.
+      await withGitDeadline(undefined, () =>
+        this.finish(session, cwd, this.active.get(session)!.turn.id, true),
+      );
     const index = await this.readIndex(session, cwd, true);
     if (index.turns.some((previous) => previous.id === turnId))
       throw new Error("File history turn was already recorded; a new turn ID is required");
@@ -1104,6 +1109,7 @@ export class SessionFileRevert {
     } catch (error) {
       active.complete = false;
       active.scanError = error;
+      active.baselineError = error;
       return;
     }
     if (!paths) {
@@ -1305,9 +1311,17 @@ export class SessionFileRevert {
           for (const [path, mark] of marks) active.excluded.set(path, await mark);
         }
       }
-    } catch {
+    } catch (error) {
       active.complete = false;
+      active.baselineError = error;
     }
+  }
+  /** Why this running turn cannot be undone; undefined when its baseline is complete. */
+  baselineFailure(session: string, turnId: string): string | undefined {
+    const active = this.active.get(session);
+    return active?.turn.id === turnId && active.baselineError !== undefined
+      ? message(active.baselineError)
+      : undefined;
   }
   /** Must run immediately before the session's structured write, paired with
    * claim after it. Post-edit provider events alone cannot prove a shared baseline. */

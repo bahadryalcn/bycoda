@@ -48,7 +48,7 @@ async function fixture() {
     answer: vi.fn(),
   };
   const engine = new HostEngine(store, { codex: provider });
-  vi.spyOn(engine.checkpoints, "begin").mockResolvedValue();
+  vi.spyOn(engine.checkpoints, "begin").mockResolvedValue(undefined);
   vi.spyOn(engine.checkpoints, "finish").mockResolvedValue();
   await writerWorkspaces(directory, async (id) => (await store.project(id)).cwd).attachEngine(
     engine,

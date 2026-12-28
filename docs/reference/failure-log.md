@@ -1097,6 +1097,17 @@ Test immediate reattachment and late open replies with all slots occupied.
 - **Rule:** Every worker that creates processes uses `launchQueue` with `launchWorkerData`, so
   that only one is created at a time. When a command "hangs", compare its `exit` with its `close`.
 
+### The launch lock did not cover the main thread
+
+- **What happened:** The fix above covered the two worker threads only. MCP servers, started
+  beside an agent on the Host's main thread, and three desktop helper workers still created
+  processes without the lock. A child that got the pipe of a finished `git config` this way made a
+  turn wait 51 seconds for its checkpoint, which then failed, and nothing told the owner that the
+  turn ran without an undo point.
+- **Rule:** A lock against handle inheritance covers every thread of the process, the main one
+  included. A finished Git command never waits long for a pipe that somebody else holds. Whatever
+  a turn waits for has one bound and says so in the conversation when it failed.
+
 ### A process that was exiting made the Windows job lose its proof
 
 - **What happened:** `exited_members_release_their_handles_and_retirement_stays_verified` failed
@@ -1219,3 +1230,20 @@ Test immediate reattachment and late open replies with all slots occupied.
   only CI ran it.
 - **Rule:** After changing a limit or default, run every test file that imports the module, not only
   the one with its name.
+
+### A test compared the order of messages from two ports
+
+- **What happened:** A test expected a cancelled child to report before five others had started.
+  Each child reports on its own `MessagePort`. On a fast Mac all reports arrived at once and the
+  main thread read them in another order.
+- **Rule:** Messages keep their order within one port only. Check order where it is decided, here in
+  the launch queue, and check only the outcome across ports.
+
+### A test counted on every job packet from Windows
+
+- **What happened:** The guardian publishes a receipt only for a verified retirement, which needs
+  every process packet of the Windows job. Windows documents these as best-effort. One parent-death
+  run on CI got no receipt within 15 seconds and failed, and the second try passed. A dropped packet
+  is the likely cause; the run kept no proof of it.
+- **Rule:** A test of a best-effort signal repeats the whole scenario up to three times and fails
+  only when every run misses it. A wrong receipt still fails at once.

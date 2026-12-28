@@ -1,8 +1,10 @@
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { afterEach, expect, it, vi } from "vitest";
+import { guardMainThreadLaunches } from "../execution/launch-queue";
 import { collectGitTimings, emptyGitTimings, GitExecPool } from "./git-exec-pool";
 import { processIsAlive } from "../execution/process.test-support";
 
@@ -444,6 +446,70 @@ async function expectTreeStopped(grandchild: number) {
     }
   }
 }
+
+// The incident: a process that is no part of the command held its pipes, and a turn waited for
+// the deadline of a Git command that had ended long before.
+it("returns the whole output of a Git command that ended while another process holds its pipes", async () => {
+  pool = new GitExecPool(1);
+  const directory = await markerDirectory();
+  const marker = join(directory, "holder");
+  const script = join(directory, "leak.cjs");
+  await writeFile(
+    script,
+    `const holder = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 20_000)"], { detached: true, windowsHide: true, stdio: "inherit" });
+    require("node:fs").writeFileSync(${JSON.stringify(marker)}, String(holder.pid));
+    process.stdout.write("x".repeat(300_000) + "end", () => process.exit(0));`,
+  );
+  const posix = (path: string) => `'${path.replaceAll("\\", "/")}'`;
+  try {
+    const { stdout } = await pool.exec(
+      "git",
+      ["-c", `alias.leak=!${posix(process.execPath)} ${posix(script)}`, "leak"],
+      { timeout: 8_000 },
+    );
+    expect(stdout).toHaveLength(300_003);
+    expect(stdout.endsWith("end")).toBe(true);
+    // It may be an agent: only the wait for it ends.
+    expect(processIsAlive(await waitForPid(marker))).toBe(true);
+  } finally {
+    const holder = await waitForPid(marker);
+    process.kill(holder, "SIGKILL");
+    await vi.waitFor(() => expectStopped(holder), { timeout: 5_000 });
+  }
+});
+
+it.runIf(process.platform === "win32")(
+  "keeps the pipes of a worker's command out of processes the main thread creates",
+  async () => {
+    pool = new GitExecPool(6);
+    const release = guardMainThreadLaunches();
+    const agents: ChildProcess[] = [];
+    const create = setInterval(() => {
+      if (agents.length < 25)
+        agents.push(
+          spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
+            windowsHide: true,
+            stdio: ["pipe", "pipe", "ignore"],
+          }),
+        );
+    }, 40);
+    try {
+      // Not named "git", so that the pool does not end the wait for a held pipe early.
+      const runs = await Promise.allSettled(
+        Array.from({ length: 60 }, () =>
+          pool!.exec(process.execPath, ["--version"], { timeout: 4_000, nativeTimeout: true }),
+        ),
+      );
+      expect(agents.length).toBeGreaterThan(5);
+      expect(runs.filter(({ status }) => status === "rejected")).toEqual([]);
+    } finally {
+      clearInterval(create);
+      for (const agent of agents) agent.kill();
+      release();
+    }
+  },
+  30_000,
+);
 
 it("stops grandchildren when a command times out", async () => {
   pool = new GitExecPool(1);

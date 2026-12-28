@@ -1,13 +1,102 @@
+import { tracingChannel } from "node:diagnostics_channel";
+import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps.ts";
+
 /** `urgent`: a turn or a kill waits for it. `background`: nobody waits for it. */
 export type LaunchPriority = "urgent" | "normal" | "background";
 
 /**
- * For every worker that creates processes. Two of them must not do it at the same moment: on
+ * For every thread that creates processes. Two of them must not do it at the same moment: on
  * Windows each new child inherits the pipes that the other thread has open for its own, so a
  * long-lived agent held the output of a finished Git command until that command's deadline. A
  * lock in shared memory lets one thread at a time create one and passes to the thread that waits.
  */
 export const launchWorkerData = { launchLock: new SharedArrayBuffer(8) };
+
+/** The main thread serves every request, so it goes on without the lock after this long. */
+const MAIN_THREAD_LOCK_LIMIT_MS = 1_000;
+
+/**
+ * Makes each `spawn` and `execFile` of the calling thread take the launch lock while the system
+ * creates the process. For the main thread, whose callers start processes directly. Only Windows
+ * hands open pipes to an unrelated child.
+ */
+export function guardMainThreadLaunches(): () => void {
+  if (process.platform !== "win32") return () => undefined;
+  const lock = new Int32Array(launchWorkerData.launchLock);
+  let held = false;
+  const take = () => {
+    const startedAt = monotonicNow();
+    let waiting = false;
+    for (;;) {
+      const state = Atomics.load(lock, 0);
+      if (state !== 1) {
+        if (Atomics.compareExchange(lock, 0, state, 1) !== state) continue;
+        held = true;
+        break;
+      }
+      const left = MAIN_THREAD_LOCK_LIMIT_MS - elapsedSince(startedAt);
+      if (left <= 0) break;
+      if (!waiting) Atomics.add(lock, 1, 1);
+      waiting = true;
+      Atomics.wait(lock, 0, 1, left);
+    }
+    if (waiting && Atomics.load(lock, 1) > 0) Atomics.sub(lock, 1, 1);
+  };
+  const give = () => {
+    if (!held) return;
+    held = false;
+    Atomics.store(lock, 0, Atomics.load(lock, 1) > 0 ? 2 : 0);
+    Atomics.notify(lock, 0);
+  };
+  // Node publishes `start` right before the system call, then either `end` or `error`.
+  const spawns = tracingChannel("child_process.spawn");
+  spawns.start.subscribe(take);
+  spawns.end.subscribe(give);
+  spawns.error.subscribe(give);
+  return () => {
+    spawns.start.unsubscribe(take);
+    spawns.end.unsubscribe(give);
+    spawns.error.unsubscribe(give);
+    give();
+  };
+}
+
+/** `launchLock.take()` and `.give()` for a worker that got `launchWorkerData`. Inline CommonJS. */
+export const LAUNCH_LOCK_SOURCE = `
+const launchLock = (() => {
+  const LOCK_LIMIT_MS = 30000;
+  const HANDOVER_LIMIT_MS = 100;
+  // [0]: 0 free, 1 taken, 2 left for the thread that waits. [1]: how many threads wait.
+  const lock = workerData?.launchLock && new Int32Array(workerData.launchLock);
+  /** Blocks this thread while another creates a process. A worker that died with the lock costs
+   * one wait of LOCK_LIMIT_MS, never the launch. */
+  function take() {
+    if (!lock || Atomics.compareExchange(lock, 0, 0, 1) === 0) return;
+    // Nobody took the handover: the thread that waited is gone.
+    if (Atomics.wait(lock, 0, 2, HANDOVER_LIMIT_MS) === "timed-out" && Atomics.load(lock, 0) === 2)
+      Atomics.store(lock, 1, 0);
+    Atomics.add(lock, 1, 1);
+    const limit = performance.now() + LOCK_LIMIT_MS;
+    for (;;) {
+      const state = Atomics.load(lock, 0);
+      if (state !== 1 && Atomics.compareExchange(lock, 0, state, 1) === state) break;
+      const left = limit - performance.now();
+      if (left <= 0) {
+        Atomics.store(lock, 0, 1);
+        break;
+      }
+      Atomics.wait(lock, 0, 1, left);
+    }
+    if (Atomics.load(lock, 1) > 0) Atomics.sub(lock, 1, 1);
+  }
+  function give() {
+    if (!lock) return;
+    Atomics.store(lock, 0, Atomics.load(lock, 1) > 0 ? 2 : 0);
+    Atomics.notify(lock, 0);
+  }
+  return { take, give };
+})();
+`;
 
 /**
  * Decides which process a worker creates next. Creating one blocks the worker's thread for as
@@ -24,15 +113,11 @@ export const launchWorkerData = { launchLock: new SharedArrayBuffer(8) };
  *
  * Inline CommonJS that reads `workerData`, as the worker sources that embed it.
  */
-export const LAUNCH_QUEUE_SOURCE = `
+export const LAUNCH_QUEUE_SOURCE = `${LAUNCH_LOCK_SOURCE}
 const launchQueue = (() => {
   const URGENT_RUN = 16;
   const NORMAL_RUN = 4;
   const REST = 2;
-  const LOCK_LIMIT_MS = 30000;
-  const HANDOVER_LIMIT_MS = 100;
-  // [0]: 0 free, 1 taken, 2 left for the thread that waits. [1]: how many threads wait.
-  const lock = workerData?.launchLock && new Int32Array(workerData.launchLock);
   const waiting = { urgent: [], normal: [], background: [] };
   let urgentRun = 0;
   let normalRun = 0;
@@ -67,44 +152,18 @@ const launchQueue = (() => {
       cancelNext = () => clearImmediate(immediate);
     }
   }
-  /** Blocks this thread while another creates a process. A worker that died with the lock costs
-   * one wait of LOCK_LIMIT_MS, never the launch. */
-  function takeLock() {
-    if (!lock || Atomics.compareExchange(lock, 0, 0, 1) === 0) return;
-    // Nobody took the handover: the thread that waited is gone.
-    if (Atomics.wait(lock, 0, 2, HANDOVER_LIMIT_MS) === "timed-out" && Atomics.load(lock, 0) === 2)
-      Atomics.store(lock, 1, 0);
-    Atomics.add(lock, 1, 1);
-    const limit = performance.now() + LOCK_LIMIT_MS;
-    for (;;) {
-      const state = Atomics.load(lock, 0);
-      if (state !== 1 && Atomics.compareExchange(lock, 0, state, 1) === state) break;
-      const left = limit - performance.now();
-      if (left <= 0) {
-        Atomics.store(lock, 0, 1);
-        break;
-      }
-      Atomics.wait(lock, 0, 1, left);
-    }
-    if (Atomics.load(lock, 1) > 0) Atomics.sub(lock, 1, 1);
-  }
-  function giveLock() {
-    if (!lock) return;
-    Atomics.store(lock, 0, Atomics.load(lock, 1) > 0 ? 2 : 0);
-    Atomics.notify(lock, 0);
-  }
   function next() {
     cancelNext = undefined;
     // Everything that waited was cancelled: do not block this thread for another one's launch.
     if (!(waiting.urgent.length || waiting.normal.length || waiting.background.length)) return;
     const priority = choose();
     const launch = waiting[priority].shift();
-    takeLock();
+    launchLock.take();
     const startedAt = performance.now();
     try {
       launch?.();
     } finally {
-      giveLock();
+      launchLock.give();
       const now = performance.now();
       if (priority !== "urgent") restUntil = now + (now - startedAt) * REST;
       schedule();

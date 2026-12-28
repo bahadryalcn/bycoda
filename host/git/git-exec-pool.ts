@@ -74,6 +74,8 @@ type CommandOptions = {
   /** Clones own a destination that must survive a successful exit racing with abort. */
   preserveSuccessfulExit?: boolean;
   streaming?: boolean;
+  /** How long the output may stay silent after the exit before a pipe still open is given up. */
+  heldPipeMs?: number;
 };
 /**
  * `network` is for long fetch/push/pull calls so they cannot starve short probes. `clone` is
@@ -116,6 +118,18 @@ export const emptyGitTimings = (): GitTimings => ({
   launchMs: 0,
   runMs: 0,
 });
+
+const deadlineScope = new AsyncLocalStorage<{ startedAt: number; ms: number } | undefined>();
+
+/**
+ * Ends every pool command that `work` submits at the latest `ms` after now, whatever its own
+ * timeout is, so that work somebody waits for has one bound. Without `ms` an outer bound does not
+ * apply to `work`.
+ */
+export function withGitDeadline<T>(ms: number | undefined, work: () => T): T {
+  return deadlineScope.run(ms === undefined ? undefined : { startedAt: monotonicNow(), ms }, work);
+}
+
 /** The timing as log fields. */
 export function gitTimingFields(timings: GitTimings) {
   return {
@@ -127,7 +141,7 @@ export function gitTimingFields(timings: GitTimings) {
   };
 }
 
-type ExecOptions = Omit<CommandOptions, "streaming"> & {
+type ExecOptions = Omit<CommandOptions, "streaming" | "heldPipeMs"> & {
   signal?: AbortSignal;
   lane?: Lane;
   /** Consume chunks synchronously with pipe backpressure. The caller owns output limits. */
@@ -152,6 +166,8 @@ type Reply = Result<string | ArrayBuffer> & {
   id: number;
   error?: Failure;
   launchTiming?: LaunchTiming;
+  /** Another process still had the output open after the command had ended. */
+  heldPipe?: boolean;
 };
 type Chunk = { id: number; stream: "stdout" | "stderr"; bytes: Uint8Array };
 
@@ -192,7 +208,7 @@ function childEnv(overrides) {
   return Object.assign(env, overrides);
 }
 
-function report(id, error, stdout, stderr, launchTiming) {
+function report(id, error, stdout, stderr, launchTiming, heldPipe) {
   const transfer = [];
   const output = (value) => {
     if (typeof value === "string") return value;
@@ -203,7 +219,7 @@ function report(id, error, stdout, stderr, launchTiming) {
     return bytes.buffer;
   };
   parentPort.postMessage({
-    id, stdout: output(stdout), stderr: output(stderr), launchTiming,
+    id, stdout: output(stdout), stderr: output(stderr), launchTiming, heldPipe,
     error: error && {
       name: error.name, message: error.message, code: error.code, killed: error.killed,
       signal: error.signal, cmd: error.cmd, errno: error.errno, path: error.path, syscall: error.syscall,
@@ -263,7 +279,9 @@ function run({ id, priority, file, program = file, args, options, deadline, canc
     return;
   }
 
-  let child, timer, killTimer, outcome, stopped, inputError, launchTiming;
+  let child, timer, killTimer, outcome, stopped, inputError, launchTiming, heldTimer;
+  // Counts what shows that the output is still moving.
+  let progress = 0, heldPipe = false;
   try {
     const launch = {
       cwd, windowsHide,
@@ -284,13 +302,15 @@ function run({ id, priority, file, program = file, args, options, deadline, canc
     if (streaming) {
       for (const stream of ["stdout", "stderr"]) {
         child[stream].on("data", (chunk) => {
+          progress++;
           child[stream].pause();
           const bytes = Uint8Array.from(chunk);
-          resumeOutput.get(id)[stream] = () => child[stream].resume();
+          resumeOutput.get(id)[stream] = () => { progress++; child[stream].resume(); };
           parentPort.postMessage({ id, stream, bytes }, [bytes.buffer]);
         });
       }
     } else {
+      for (const stream of ["stdout", "stderr"]) child[stream].on("data", () => { progress++; });
       collectOutput(child, "stdout", outcome, encoding, maxBuffer ?? 1024 * 1024);
       collectOutput(child, "stderr", outcome, encoding, maxBuffer ?? 1024 * 1024);
     }
@@ -313,8 +333,27 @@ function run({ id, priority, file, program = file, args, options, deadline, canc
   active.set(id, stop);
   if (priority === "urgent") launchQueue.urgentStarted();
   if (streaming) resumeOutput.set(id, {});
+  // An ended command wrote all its output, but "close" also waits for every other process that
+  // got its pipes: a daemon it started, or an unrelated child that Windows handed them to.
+  const releaseHeldPipes = () => {
+    const seen = progress;
+    heldTimer = setTimeout(() => {
+      // Timers run before the pipes are read, and a launch may have blocked this thread: look
+      // only after the loop has read what is there. A paused pipe still waits for its reader.
+      setImmediate(() => {
+        if (!active.has(id)) return;
+        if (progress !== seen || Object.keys(resumeOutput.get(id) ?? {}).length) return releaseHeldPipes();
+        heldPipe = true;
+        child.stdin?.destroy();
+        child.stdout.destroy();
+        child.stderr.destroy();
+      });
+    }, options.heldPipeMs);
+  };
+  child.once("exit", releaseHeldPipes);
   child.once("close", (code, signal) => {
     clearTimeout(timer);
+    clearTimeout(heldTimer);
     clearTimeout(killTimer);
     // A cooperative parent may exit on TERM while one of its helpers ignores it.
     if (process.platform !== "win32" && stopped === "ETIMEDOUT") killTree(child, "SIGKILL", false);
@@ -333,7 +372,7 @@ function run({ id, priority, file, program = file, args, options, deadline, canc
       failure.cmd = cmd;
       if (nativeTimeout && stopped === "ETIMEDOUT") failure.message = "Command failed: " + cmd + "\\n" + stderr;
     }
-    report(id, failure, stdout, stderr, launchTiming);
+    report(id, failure, stdout, stderr, launchTiming, heldPipe);
     if (closing && !active.size) parentPort.close();
   });
   child.stdin?.on("error", (error) => { inputError = error; });
@@ -400,6 +439,11 @@ type Job = {
 };
 
 type Slot = { worker: Worker; active: Map<number, Job>; exited: Promise<void>; error?: Error };
+
+/** Git has written everything when it ends, and what it leaves running has nothing to add. */
+const GIT_HELD_PIPE_MS = 500;
+/** Another program may leave the rest of its output to a child, so its silence must last longer. */
+const HELD_PIPE_MS = 5_000;
 
 /**
  * FIFO admission per lane. Slots stay held until children close.
@@ -473,9 +517,19 @@ export class GitExecPool {
   exec(
     file: string,
     args: readonly string[],
-    { signal, lane = "default", onOutput, ...options }: ExecOptions,
+    { signal, lane = "default", onOutput, ...requested }: ExecOptions,
   ): Promise<Result> {
     return new Promise((resolve, reject) => {
+      const bound = deadlineScope.getStore();
+      const options = bound
+        ? {
+            ...requested,
+            timeout: Math.min(
+              requested.timeout || Infinity,
+              Math.max(1, Math.ceil(bound.ms - elapsedSince(bound.startedAt))),
+            ),
+          }
+        : requested;
       if (
         !Number.isSafeInteger(options.timeout) ||
         options.timeout < (options.nativeTimeout ? 0 : 1) ||
@@ -508,6 +562,7 @@ export class GitExecPool {
         options: {
           ...options,
           streaming: !!onOutput,
+          heldPipeMs: isGit(file) ? GIT_HELD_PIPE_MS : HELD_PIPE_MS,
           // The Host reads git's messages, which follow the system language even with no locale
           // variable set. Last, because callers pass on the Host's own environment; only a caller
           // that replaces the whole environment keeps its own. Optional locks are off unless a
@@ -646,6 +701,11 @@ export class GitExecPool {
       }
       slot.active.delete(reply.id);
       this.recordTiming(job, reply.launchTiming);
+      if (reply.heldPipe)
+        log.warn("command output held open by another process", {
+          lane: job.command.lane,
+          command: commandLabel(job.command),
+        });
       const { stdout, stderr } = reply;
       const result = {
         stdout: typeof stdout === "string" ? stdout : Buffer.from(stdout),

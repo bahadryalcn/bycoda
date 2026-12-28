@@ -98,6 +98,7 @@ import { inspectConversationPath } from "../conversation/conversation-file-mutat
 import { migrateSkillPolicy, setSkillEnabled } from "../skills/skill-policy";
 import { readSkillGroupsAsync, saveSkillGroupsAsync } from "../skills/skill-groups";
 import { listSkillStartCosts } from "../skills/skill-start-cost";
+import { listSkillReach } from "../skills/skill-reach";
 import {
   installCatalogSkill,
   parseSkillInstallRequest,
@@ -193,6 +194,7 @@ export const WORKSPACE_COMMANDS = [
   "cancel_project_search",
   "list_skills",
   "list_skill_start_costs",
+  "list_skill_reach",
   "list_claude_commands",
   "skill_export",
   "skill_delete",
@@ -781,6 +783,10 @@ export class WorkspaceCommands {
         );
       case "list_skill_start_costs":
         return await listSkillStartCosts(
+          input.cwd === "" ? null : (await this.existing(input.cwd, true)).path,
+        );
+      case "list_skill_reach":
+        return await listSkillReach(
           input.cwd === "" ? null : (await this.existing(input.cwd, true)).path,
         );
       case "skill_policy_get":

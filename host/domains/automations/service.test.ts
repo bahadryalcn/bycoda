@@ -72,7 +72,7 @@ async function fixture(workspaces?: AutomationWorkspaceServices) {
     answer: vi.fn(),
   };
   const engine = new HostEngine(store, { claude: provider });
-  vi.spyOn(engine.checkpoints, "begin").mockResolvedValue();
+  vi.spyOn(engine.checkpoints, "begin").mockResolvedValue(undefined);
   vi.spyOn(engine.checkpoints, "finish").mockResolvedValue();
   cleanups.push(async () => {
     for (const finish of finishes) finish();

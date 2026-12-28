@@ -4,6 +4,7 @@ import { stat } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { SHARE_ENV, Worker } from "node:worker_threads";
 import { z } from "zod";
+import { LAUNCH_LOCK_SOURCE, launchWorkerData } from "../execution/launch-queue";
 import {
   privateRegions,
   paintMasks,
@@ -2873,6 +2874,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
 const BYPILOT_WORKER_THREAD_SOURCE = `
 const { parentPort, workerData } = require("node:worker_threads");
 const { spawn, execFileSync } = require("node:child_process");
+${LAUNCH_LOCK_SOURCE}
 let child;
 let closed = false;
 const finish = (type, detail) => {
@@ -2896,6 +2898,7 @@ const kill = (sync) => {
   try { child.kill(); } catch {}
 };
 try {
+  launchLock.take();
   child = spawn(workerData.binary, workerData.args, {
     windowsHide: true,
     shell: false,
@@ -2903,6 +2906,8 @@ try {
   });
 } catch (error) {
   finish("error", { message: error instanceof Error ? error.message : String(error) });
+} finally {
+  launchLock.give();
 }
 if (child) {
   child.stdout.on("data", (chunk) => {
@@ -2972,7 +2977,7 @@ const defaultSpawn: ByPilotSpawn = (binary, args) => {
     eval: true,
     execArgv: [],
     env: SHARE_ENV,
-    workerData: { binary, args },
+    workerData: { binary, args, ...launchWorkerData },
   });
   worker.unref();
   worker.on(

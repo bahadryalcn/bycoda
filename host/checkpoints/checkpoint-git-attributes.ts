@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { directGit } from "../git/direct-git";
-import { hostGitExec } from "../git/git-exec-pool";
+import { readGit } from "../git/git-read-retry";
 import { snapshotConfig } from "./checkpoint-git-files";
 import {
   hasGitConfigEnv,
@@ -17,14 +17,18 @@ const CONTENT_ATTRIBUTE = /filter|ident|working-tree-encoding/i;
 
 const run: SnapshotGit = async (cwd, args) =>
   (
-    await hostGitExec.exec("git", ["--no-pager", ...args], {
-      cwd,
-      lane: "turn",
-      encoding: "buffer",
-      windowsHide: true,
-      timeout: 15_000,
-      env: { GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" },
-    })
+    await readGit(
+      ["--no-pager", ...args],
+      {
+        cwd,
+        lane: "turn",
+        encoding: "buffer",
+        windowsHide: true,
+        timeout: 15_000,
+        env: { GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" },
+      },
+      true,
+    )
   ).stdout;
 
 let systemFile: { git: string; path: Promise<string | undefined> } | undefined;

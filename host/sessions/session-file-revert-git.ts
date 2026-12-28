@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstat, open, readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { hostGitExec } from "../git/git-exec-pool";
+import { readGit } from "../git/git-read-retry";
 import { contentAttributesMayApply } from "../checkpoints/checkpoint-git-attributes";
 
 /** Read-only Git probes must never take or contend on `.git/index.lock`. */
@@ -325,7 +325,7 @@ export async function readGitWorkspaceSnapshot(
     : {};
   const indexSigBefore = rawIndex.indexSig;
 
-  const statusPromise = hostGitExec.exec("git", statusArgs, {
+  const statusPromise = readGit(statusArgs, {
     cwd,
     lane: "turn",
     env: { ...GIT_READ_ENV, GIT_LITERAL_PATHSPECS: magic ? "0" : "1" },
@@ -336,7 +336,7 @@ export async function readGitWorkspaceSnapshot(
   });
   const prefixPromise =
     resolvedPrefix === undefined
-      ? hostGitExec.exec("git", ["rev-parse", "--show-prefix"], {
+      ? readGit(["rev-parse", "--show-prefix"], {
           cwd,
           lane: "turn",
           env: GIT_READ_ENV,
@@ -350,7 +350,7 @@ export async function readGitWorkspaceSnapshot(
   const parsedDirect = rawIndex.buf ? parseGitIndexStageEntries(rawIndex.buf) : undefined;
   const stagePromise = parsedDirect
     ? undefined
-    : hostGitExec.exec("git", ["ls-files", "-v", "--stage", "-z", "--", "."], {
+    : readGit(["ls-files", "-v", "--stage", "-z", "--", "."], {
         cwd,
         lane: "turn",
         env: { ...GIT_READ_ENV, GIT_LITERAL_PATHSPECS: "1" },
@@ -505,8 +505,7 @@ export async function findGitFilteredPaths(
     }
     const batch = cleanPaths.slice(start, end);
     start = end;
-    const result = await hostGitExec.exec(
-      "git",
+    const result = await readGit(
       ["check-attr", "--stdin", "-z", "filter", "ident", "working-tree-encoding"],
       {
         cwd,
@@ -560,7 +559,7 @@ export async function readGitBlobs(
       batchBytes += size;
       index++;
     }
-    const result = await hostGitExec.exec("git", ["cat-file", "--batch"], {
+    const result = await readGit(["cat-file", "--batch"], {
       cwd,
       lane: "turn",
       env: GIT_READ_ENV,

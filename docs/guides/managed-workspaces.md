@@ -316,6 +316,10 @@ sessions. Older, pruned or incomplete provider history disables the file option 
 keeping conversation-only editing available. Remote file restoration requires
 an updated Host advertising `sessions.edit-from-here.v1`.
 
+When Bycoda cannot record the files before a turn, for example because Git does not answer, the
+turn still runs and a line in the conversation says that its file changes may not be possible to
+undo, with the reason.
+
 The exact-rewind workflow below applies only when Exact Git rewind is on.
 
 Managed Git rewind restores the selected accepted user boundary's conversation,

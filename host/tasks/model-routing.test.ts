@@ -81,7 +81,7 @@ async function fixture() {
     answer: vi.fn(),
   };
   const engine = new HostEngine(store, { claude: provider });
-  vi.spyOn(engine.checkpoints, "begin").mockResolvedValue();
+  vi.spyOn(engine.checkpoints, "begin").mockResolvedValue(undefined);
   vi.spyOn(engine.checkpoints, "finish").mockResolvedValue();
   const tasks = new HostTasks(store, engine, () => now);
   const epics = new HostEpics(store, engine, tasks, () => now);

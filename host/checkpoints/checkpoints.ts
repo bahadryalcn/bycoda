@@ -24,7 +24,9 @@ import {
   gitTimingFields,
   hostGitExec,
   type GitTimings,
+  withGitDeadline,
 } from "../git/git-exec-pool";
+import { readGit } from "../git/git-read-retry";
 import type {
   CheckpointFileDiff,
   CheckpointStatus,
@@ -282,6 +284,12 @@ const overlap = (a: string, b: string) => {
   b = normalize(b);
   return a === b || a.startsWith(b + "/") || b.startsWith(a + "/");
 };
+/**
+ * All Git work of a turn's baseline together, as the prompt waits for it. Past this the turn runs
+ * without an undo point and says so.
+ */
+const BEGIN_GIT_MS = 45_000;
+const HEAD_GIT_MS = 10_000;
 /** `magic`: pathspecs carry explicit magic (each one `literal`), so the global literal mode is off. */
 async function git(
   cwd: string,
@@ -291,11 +299,11 @@ async function git(
   magic = false,
   signal?: AbortSignal,
 ): Promise<Buffer> {
-  const { stdout } = await hostGitExec.exec("git", ["--no-pager", ...args], {
+  const options = {
     cwd,
-    lane: "turn",
+    lane: "turn" as const,
     input,
-    encoding: "buffer",
+    encoding: "buffer" as const,
     windowsHide: true,
     timeout: 60_000,
     maxBuffer: 20 * 1024 * 1024,
@@ -306,7 +314,11 @@ async function git(
       GIT_TERMINAL_PROMPT: "0",
       ...(index ? { GIT_INDEX_FILE: index } : {}),
     },
-  });
+  };
+  const command = ["--no-pager", ...args];
+  const { stdout } = await (args[0] === "config" || args[0] === "rev-parse"
+    ? readGit(command, options, true)
+    : hostGitExec.exec("git", command, options));
   return stdout;
 }
 const addCheckout = (cwd: string, index: string, excludes: string[]) =>
@@ -611,7 +623,8 @@ export class HostCheckpoints {
     this.dropCachedRecord(session);
   }
   /** Lightweight default turn hooks: no private Git index, tree or refs. Call
-   * with the actual user block ID, which differs from the provider run ID. */
+   * with the actual user block ID, which differs from the provider run ID. Resolves with the
+   * reason when the turn runs without a complete baseline. */
   beginFilesTurn(
     session: string,
     cwd: string,
@@ -620,8 +633,8 @@ export class HostCheckpoints {
     /** The turn was stopped: end the baseline scan instead of reading every remaining file. */
     abandoned?: () => boolean,
     options?: { retryScan?: boolean },
-  ) {
-    return this.queue(session, [cwd], async () => {
+  ): Promise<string | undefined> {
+    const run = async () => {
       cwd = await realpath(cwd);
       await this.leases.publish(session, turn, cwd);
       try {
@@ -636,7 +649,8 @@ export class HostCheckpoints {
           ? null
           : checkedHead && checkedHead === previous?.head
             ? checkedHead
-            : await head(cwd);
+            : // The scan above may have used up the bound, and `head` reads a timeout as "no commit".
+              await withGitDeadline(HEAD_GIT_MS, () => head(cwd));
         const files = previous?.cwd === cwd ? previous.files : Object.create(null);
         // A new clean turn can review its own files without authorizing older
         // ambiguous aggregate entries. Preserve their restriction per file.
@@ -653,11 +667,13 @@ export class HostCheckpoints {
           noGit: !isGit,
           active: { id: turn, tree: "", dirty: Object.create(null), modes: Object.create(null) },
         });
+        return this.fileHistory.baselineFailure(session, turn);
       } catch (error) {
         await this.leases.release(session, turn);
         throw error;
       }
-    });
+    };
+    return this.queue(session, [cwd], () => withGitDeadline(BEGIN_GIT_MS, run));
   }
   finishFilesTurn(
     session: string,
@@ -1928,263 +1944,269 @@ export class HostCheckpoints {
       throw e;
     }
   }
+  /** Resolves with the reason when the turn runs without a complete baseline for its message. */
   begin(
     session: string,
     cwd: string,
     turn: string,
     userBlockId = turn,
     options?: { retryScan?: boolean },
-  ) {
+  ): Promise<string | undefined> {
     id(session);
     id(turn);
     let addedIndex: Promise<string | undefined> | undefined;
-    return this.queue(
-      session,
-      [cwd],
-      async ({ previous: queuedPrevious, waited, timings }) => {
-        cwd = await realpath(cwd);
-        const old = waited ? await this.load(session) : queuedPrevious;
-        if (old?.active?.id === turn && old.cwd === cwd) {
-          if (old.error) throw new Error(old.error);
-          return;
-        }
-        let previous = old;
-        if (old?.active) {
-          await this.finishNow(session, old.cwd, old.active.id, true, old).catch(() => undefined);
-          previous = await this.load(session);
-        }
-        const shared = await this.leases.publish(session, turn, cwd).catch((e) => {
-          throw new Error(`checkpoint-coordination: ${errorText(e)}`);
-        });
-        const isGit = await hasGit(cwd);
-        if (!isGit) {
-          const fhAt = monotonicNow();
-          await this.fileHistory.begin(session, cwd, turn, userBlockId, undefined, options);
-          if (timings) timings.fileHistoryMs = (timings.fileHistoryMs ?? 0) + elapsedSince(fhAt);
-          if (previous?.cwd === cwd) await this.retireResolved(session, previous);
-          const owned =
-            previous?.cwd === cwd && Object.keys(previous.files).length > 0 ? previous : undefined;
-          const record: Record = {
-            cwd,
-            head: owned ? owned.head : null,
-            noGit: true,
-            shared: shared || (owned?.shared ?? false),
-            files: owned?.files ?? Object.create(null),
-            active: { id: turn, tree: "", dirty: Object.create(null), modes: Object.create(null) },
-          };
-          // A turn whose capture failed left changes unrecorded. The error clears with this
-          // record, so the files carried forward must not read as a complete checkpoint.
-          if (owned?.error)
-            for (const pair of Object.values(record.files) as Pair[]) {
-              pair.exact = false;
-              pair.uncaptured ??= `an earlier turn's checkpoint failed (${owned.error})`;
-            }
-          const saveAt = monotonicNow();
-          await this.save(session, record);
-          if (timings) timings.saveMs = (timings.saveMs ?? 0) + elapsedSince(saveAt);
-          return;
-        }
-
-        // Overlap read-only Git repo config/probe with fileHistory.begin() to eliminate redundant
-        // `rev-parse` and `status` processes while keeping file-history startup errors unchanged.
-        const [hostOwnedRoot, hostOwnedExcludes] = await Promise.all([
-          this.fileHistory.isHostOwned(cwd, ""),
-          this.fileHistory.hostOwnedWithin(cwd),
-        ]);
-        const configPromise = snapshotConfig(cwd, git).then(
-          (value) => ({ ok: true as const, value }),
-          (error: unknown) => ({ ok: false as const, error }),
-        );
-        const probePromise = snapshotRepo(cwd, git).then(
-          (value) => ({ ok: true as const, value }),
-          (error: unknown) => ({ ok: false as const, error }),
-        );
-        const reuseOut: FileRevertBeginReuse = {};
-        // A folder without changes needs no `add` at all, so only start early where the last
-        // turn found some.
-        if (this.gitAddRoots.has(cwd)) {
-          addedIndex = Promise.all([configPromise, probePromise]).then(([config, probe]) =>
-            config.ok && probe.ok
-              ? this.addBesideStatus(cwd, session, {
-                  config: config.value,
-                  probe: probe.value,
-                  hostOwnedRoot,
-                  hostOwnedExcludes,
-                })
-              : undefined,
-          );
-          void addedIndex.catch(() => undefined);
-        }
-        let earlyPhase:
-          | Promise<{
-              record: Record;
-              owned: Record | undefined;
-              knownHead: string | null | undefined;
-              overlapSettled: PromiseSettledResult<boolean>;
-              snapshotSettled: PromiseSettledResult<string>;
-            }>
-          | undefined;
-
-        const runOverlapAndSnapshot = async (status?: FileRevertGitStatusSummary) => {
-          const probeAt = monotonicNow();
-          const [configSettled, probeSettled] = await Promise.all([configPromise, probePromise]);
-          if (timings) timings.probeMs = (timings.probeMs ?? 0) + elapsedSince(probeAt);
-          const knownHead = probeSettled.ok ? probeSettled.value.headOid : undefined;
-          if (previous?.cwd === cwd) {
-            await this.retireResolved(session, previous, undefined, knownHead);
+    const run = async ({ previous: queuedPrevious, waited, timings }: QueueContext) => {
+      cwd = await realpath(cwd);
+      const old = waited ? await this.load(session) : queuedPrevious;
+      if (old?.active?.id === turn && old.cwd === cwd) {
+        if (old.error) throw new Error(old.error);
+        return this.fileHistory.baselineFailure(session, turn);
+      }
+      let previous = old;
+      if (old?.active) {
+        const { id: unfinished } = old.active;
+        await withGitDeadline(undefined, () =>
+          this.finishNow(session, old.cwd, unfinished, true, old),
+        ).catch(() => undefined);
+        previous = await this.load(session);
+      }
+      const shared = await this.leases.publish(session, turn, cwd).catch((e) => {
+        throw new Error(`checkpoint-coordination: ${errorText(e)}`);
+      });
+      const isGit = await hasGit(cwd);
+      if (!isGit) {
+        const fhAt = monotonicNow();
+        await this.fileHistory.begin(session, cwd, turn, userBlockId, undefined, options);
+        if (timings) timings.fileHistoryMs = (timings.fileHistoryMs ?? 0) + elapsedSince(fhAt);
+        if (previous?.cwd === cwd) await this.retireResolved(session, previous);
+        const owned =
+          previous?.cwd === cwd && Object.keys(previous.files).length > 0 ? previous : undefined;
+        const record: Record = {
+          cwd,
+          head: owned ? owned.head : null,
+          noGit: true,
+          shared: shared || (owned?.shared ?? false),
+          files: owned?.files ?? Object.create(null),
+          active: { id: turn, tree: "", dirty: Object.create(null), modes: Object.create(null) },
+        };
+        // A turn whose capture failed left changes unrecorded. The error clears with this
+        // record, so the files carried forward must not read as a complete checkpoint.
+        if (owned?.error)
+          for (const pair of Object.values(record.files) as Pair[]) {
+            pair.exact = false;
+            pair.uncaptured ??= `an earlier turn's checkpoint failed (${owned.error})`;
           }
-          const owned =
-            previous?.cwd === cwd && Object.keys(previous.files).length > 0 ? previous : undefined;
-          const record: Record = {
-            cwd,
-            head: owned ? owned.head : (knownHead ?? null),
-            noGit: false,
-            shared: shared || (owned?.shared ?? false),
-            files: owned?.files ?? Object.create(null),
-            active: { id: turn, tree: "", dirty: Object.create(null), modes: Object.create(null) },
-          };
-          // A turn whose capture failed left changes unrecorded. The error clears with this
-          // record, so the files carried forward must not read as a complete checkpoint.
-          if (owned?.error)
-            for (const pair of Object.values(record.files) as Pair[]) {
-              pair.exact = false;
-              pair.uncaptured ??= `an earlier turn's checkpoint failed (${owned.error})`;
-            }
-          const save1At = monotonicNow();
-          await this.save(session, record);
-          if (timings) timings.saveMs = (timings.saveMs ?? 0) + elapsedSince(save1At);
+        const saveAt = monotonicNow();
+        await this.save(session, record);
+        if (timings) timings.saveMs = (timings.saveMs ?? 0) + elapsedSince(saveAt);
+        return this.fileHistory.baselineFailure(session, turn);
+      }
 
-          const overlapTask = (async () => {
-            const started = monotonicNow();
-            let markedShared = false;
-            try {
-              for (const other of await this.activeCandidates(session, cwd)) {
-                const cachedSummary = await this.cachedSummaryFor(other);
-                if (cachedSummary) {
-                  if (!cachedSummary.activeId) {
-                    this.legacyActive.delete(other);
-                    continue;
-                  }
-                  if (!overlap(cwd, cachedSummary.cwd)) continue;
-                  markedShared = true;
-                  if (cachedSummary.shared) continue;
-                }
-                const active = await this.load(other);
-                if (!active?.active) {
+      // Overlap read-only Git repo config/probe with fileHistory.begin() to eliminate redundant
+      // `rev-parse` and `status` processes while keeping file-history startup errors unchanged.
+      const [hostOwnedRoot, hostOwnedExcludes] = await Promise.all([
+        this.fileHistory.isHostOwned(cwd, ""),
+        this.fileHistory.hostOwnedWithin(cwd),
+      ]);
+      const configPromise = snapshotConfig(cwd, git).then(
+        (value) => ({ ok: true as const, value }),
+        (error: unknown) => ({ ok: false as const, error }),
+      );
+      const probePromise = snapshotRepo(cwd, git).then(
+        (value) => ({ ok: true as const, value }),
+        (error: unknown) => ({ ok: false as const, error }),
+      );
+      const reuseOut: FileRevertBeginReuse = {};
+      // A folder without changes needs no `add` at all, so only start early where the last
+      // turn found some.
+      if (this.gitAddRoots.has(cwd)) {
+        addedIndex = Promise.all([configPromise, probePromise]).then(([config, probe]) =>
+          config.ok && probe.ok
+            ? this.addBesideStatus(cwd, session, {
+                config: config.value,
+                probe: probe.value,
+                hostOwnedRoot,
+                hostOwnedExcludes,
+              })
+            : undefined,
+        );
+        void addedIndex.catch(() => undefined);
+      }
+      let earlyPhase:
+        | Promise<{
+            record: Record;
+            owned: Record | undefined;
+            knownHead: string | null | undefined;
+            overlapSettled: PromiseSettledResult<boolean>;
+            snapshotSettled: PromiseSettledResult<string>;
+          }>
+        | undefined;
+
+      const runOverlapAndSnapshot = async (status?: FileRevertGitStatusSummary) => {
+        const probeAt = monotonicNow();
+        const [configSettled, probeSettled] = await Promise.all([configPromise, probePromise]);
+        if (timings) timings.probeMs = (timings.probeMs ?? 0) + elapsedSince(probeAt);
+        const knownHead = probeSettled.ok ? probeSettled.value.headOid : undefined;
+        if (previous?.cwd === cwd) {
+          await this.retireResolved(session, previous, undefined, knownHead);
+        }
+        const owned =
+          previous?.cwd === cwd && Object.keys(previous.files).length > 0 ? previous : undefined;
+        const record: Record = {
+          cwd,
+          head: owned ? owned.head : (knownHead ?? null),
+          noGit: false,
+          shared: shared || (owned?.shared ?? false),
+          files: owned?.files ?? Object.create(null),
+          active: { id: turn, tree: "", dirty: Object.create(null), modes: Object.create(null) },
+        };
+        // A turn whose capture failed left changes unrecorded. The error clears with this
+        // record, so the files carried forward must not read as a complete checkpoint.
+        if (owned?.error)
+          for (const pair of Object.values(record.files) as Pair[]) {
+            pair.exact = false;
+            pair.uncaptured ??= `an earlier turn's checkpoint failed (${owned.error})`;
+          }
+        const save1At = monotonicNow();
+        await this.save(session, record);
+        if (timings) timings.saveMs = (timings.saveMs ?? 0) + elapsedSince(save1At);
+
+        const overlapTask = (async () => {
+          const started = monotonicNow();
+          let markedShared = false;
+          try {
+            for (const other of await this.activeCandidates(session, cwd)) {
+              const cachedSummary = await this.cachedSummaryFor(other);
+              if (cachedSummary) {
+                if (!cachedSummary.activeId) {
                   this.legacyActive.delete(other);
                   continue;
                 }
-                if (!overlap(cwd, active.cwd)) continue;
+                if (!overlap(cwd, cachedSummary.cwd)) continue;
                 markedShared = true;
-                if (!active.shared) {
-                  active.shared = true;
-                  await this.save(other, active);
-                }
+                if (cachedSummary.shared) continue;
               }
-              return markedShared;
-            } finally {
-              if (timings) timings.overlapMs = (timings.overlapMs ?? 0) + elapsedSince(started);
+              const active = await this.load(other);
+              if (!active?.active) {
+                this.legacyActive.delete(other);
+                continue;
+              }
+              if (!overlap(cwd, active.cwd)) continue;
+              markedShared = true;
+              if (!active.shared) {
+                active.shared = true;
+                await this.save(other, active);
+              }
             }
-          })();
-
-          const snapshotTask = (async () => {
-            const started = monotonicNow();
-            try {
-              if (!configSettled.ok) throw configSettled.error;
-              if (!probeSettled.ok) throw probeSettled.error;
-              return await this.snapshot(cwd, session, turn, "before", {
-                config: configSettled.value,
-                probe: probeSettled.value,
-                hostOwnedRoot,
-                hostOwnedExcludes,
-                status,
-                addedIndex,
-              });
-            } finally {
-              if (timings) timings.snapshotMs = (timings.snapshotMs ?? 0) + elapsedSince(started);
-            }
-          })();
-
-          const [overlapSettled, snapshotSettled] = await Promise.allSettled([
-            overlapTask,
-            snapshotTask,
-          ]);
-          return { record, owned, knownHead, overlapSettled, snapshotSettled };
-        };
-
-        const fhAt = monotonicNow();
-        await this.fileHistory.begin(session, cwd, turn, userBlockId, undefined, {
-          ...options,
-          hostOwnedExcludes,
-          reuseOut,
-          // Once `readGitWorkspaceSnapshot` finishes (after file-history stub persistence),
-          // run record save + overlap check + Git tree snapshot concurrently with `scanStat`.
-          onGitSnapshotReady: (status) => {
-            earlyPhase = runOverlapAndSnapshot(status);
-            void earlyPhase.catch(() => undefined);
-          },
-        });
-        if (timings) timings.fileHistoryMs = (timings.fileHistoryMs ?? 0) + elapsedSince(fhAt);
-
-        const baselineTask = (async () => {
-          const started = monotonicNow();
-          try {
-            const paths = hostOwnedRoot
-              ? []
-              : reuseOut.gitStatus
-                ? reuseOut.gitStatus.paths
-                : await discoverBeginGitPaths(cwd, git, async () => hostOwnedExcludes);
-            // The private tree below captures every dirty file. Exact bytes are an extra kept
-            // within the existing bounds; past them the baseline degrades instead of failing:
-            // later edits to a file without recorded bytes are listed but never undoable.
-            return await captureBeginDirtyBaseline({
-              cwd,
-              paths,
-              maxFiles: MAX_FILES,
-              maxBytes: MAX_BYTES,
-              maxBaselineBytes: MAX_BASELINE_BYTES,
-              isHostOwned: (dir, path) => this.fileHistory.isHostOwned(dir, path),
-              prefetched: reuseOut.baseline,
-            });
+            return markedShared;
           } finally {
-            if (timings) timings.baselineMs = (timings.baselineMs ?? 0) + elapsedSince(started);
+            if (timings) timings.overlapMs = (timings.overlapMs ?? 0) + elapsedSince(started);
           }
         })();
 
-        const [phaseResult, baselineSettled] = await Promise.all([
-          earlyPhase ?? runOverlapAndSnapshot(reuseOut.gitStatus),
-          baselineTask.then(
-            (value) => ({ status: "fulfilled" as const, value }),
-            (reason: unknown) => ({ status: "rejected" as const, reason }),
-          ),
-        ]);
-        const { record, owned, knownHead, overlapSettled, snapshotSettled } = phaseResult;
-        try {
-          if (overlapSettled.status === "fulfilled" && overlapSettled.value) {
-            record.shared = true;
+        const snapshotTask = (async () => {
+          const started = monotonicNow();
+          try {
+            if (!configSettled.ok) throw configSettled.error;
+            if (!probeSettled.ok) throw probeSettled.error;
+            return await this.snapshot(cwd, session, turn, "before", {
+              config: configSettled.value,
+              probe: probeSettled.value,
+              hostOwnedRoot,
+              hostOwnedExcludes,
+              status,
+              addedIndex,
+            });
+          } finally {
+            if (timings) timings.snapshotMs = (timings.snapshotMs ?? 0) + elapsedSince(started);
           }
-          if (overlapSettled.status === "rejected") throw overlapSettled.reason;
-          if (baselineSettled.status === "rejected") throw baselineSettled.reason;
-          if (snapshotSettled.status === "rejected") throw snapshotSettled.reason;
+        })();
 
-          const baseline = baselineSettled.value;
-          record.active!.dirty = baseline.dirty;
-          record.active!.modes = baseline.modes;
-          if (baseline.reason) {
-            record.active!.partial = {
-              reason: baseline.reason,
-              base: owned ? (knownHead ?? (await head(cwd))) : record.head,
-            };
-          }
-          record.active!.tree = snapshotSettled.value;
-        } catch (e) {
-          record.error = errorText(e);
+        const [overlapSettled, snapshotSettled] = await Promise.allSettled([
+          overlapTask,
+          snapshotTask,
+        ]);
+        return { record, owned, knownHead, overlapSettled, snapshotSettled };
+      };
+
+      const fhAt = monotonicNow();
+      await this.fileHistory.begin(session, cwd, turn, userBlockId, undefined, {
+        ...options,
+        hostOwnedExcludes,
+        reuseOut,
+        // Once `readGitWorkspaceSnapshot` finishes (after file-history stub persistence),
+        // run record save + overlap check + Git tree snapshot concurrently with `scanStat`.
+        onGitSnapshotReady: (status) => {
+          earlyPhase = runOverlapAndSnapshot(status);
+          void earlyPhase.catch(() => undefined);
+        },
+      });
+      if (timings) timings.fileHistoryMs = (timings.fileHistoryMs ?? 0) + elapsedSince(fhAt);
+
+      const baselineTask = (async () => {
+        const started = monotonicNow();
+        try {
+          const paths = hostOwnedRoot
+            ? []
+            : reuseOut.gitStatus
+              ? reuseOut.gitStatus.paths
+              : await discoverBeginGitPaths(cwd, git, async () => hostOwnedExcludes);
+          // The private tree below captures every dirty file. Exact bytes are an extra kept
+          // within the existing bounds; past them the baseline degrades instead of failing:
+          // later edits to a file without recorded bytes are listed but never undoable.
+          return await captureBeginDirtyBaseline({
+            cwd,
+            paths,
+            maxFiles: MAX_FILES,
+            maxBytes: MAX_BYTES,
+            maxBaselineBytes: MAX_BASELINE_BYTES,
+            isHostOwned: (dir, path) => this.fileHistory.isHostOwned(dir, path),
+            prefetched: reuseOut.baseline,
+          });
+        } finally {
+          if (timings) timings.baselineMs = (timings.baselineMs ?? 0) + elapsedSince(started);
         }
-        const save2At = monotonicNow();
-        await this.save(session, record);
-        if (timings) timings.saveMs = (timings.saveMs ?? 0) + elapsedSince(save2At);
-        if (record.error) throw new Error(record.error);
-      },
+      })();
+
+      const [phaseResult, baselineSettled] = await Promise.all([
+        earlyPhase ?? runOverlapAndSnapshot(reuseOut.gitStatus),
+        baselineTask.then(
+          (value) => ({ status: "fulfilled" as const, value }),
+          (reason: unknown) => ({ status: "rejected" as const, reason }),
+        ),
+      ]);
+      const { record, owned, knownHead, overlapSettled, snapshotSettled } = phaseResult;
+      try {
+        if (overlapSettled.status === "fulfilled" && overlapSettled.value) {
+          record.shared = true;
+        }
+        if (overlapSettled.status === "rejected") throw overlapSettled.reason;
+        if (baselineSettled.status === "rejected") throw baselineSettled.reason;
+        if (snapshotSettled.status === "rejected") throw snapshotSettled.reason;
+
+        const baseline = baselineSettled.value;
+        record.active!.dirty = baseline.dirty;
+        record.active!.modes = baseline.modes;
+        if (baseline.reason) {
+          record.active!.partial = {
+            reason: baseline.reason,
+            base: owned ? (knownHead ?? (await head(cwd))) : record.head,
+          };
+        }
+        record.active!.tree = snapshotSettled.value;
+      } catch (e) {
+        record.error = errorText(e);
+      }
+      const save2At = monotonicNow();
+      await this.save(session, record);
+      if (timings) timings.saveMs = (timings.saveMs ?? 0) + elapsedSince(save2At);
+      if (record.error) throw new Error(record.error);
+      return this.fileHistory.baselineFailure(session, turn);
+    };
+    return this.queue(
+      session,
+      [cwd],
+      (context) => withGitDeadline(BEGIN_GIT_MS, () => run(context)),
       true,
       "exclusive",
       "begin",

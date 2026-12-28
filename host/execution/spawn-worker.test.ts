@@ -256,17 +256,18 @@ it("retires an ipc child that is killed before the worker started it", async () 
 });
 
 it("settles a child killed before its turn to start came", async () => {
-  const order: string[] = [];
   const start = (priority: "normal" | "background") =>
     spawnOffMainThread(process.execPath, ["-e", "0"], { priority });
   const others = Array.from({ length: 5 }, () => start("normal"));
-  const all = others.map((child) => child.processSpawned.then(() => order.push("started")));
   const killed = start("background");
-  const closed = once(killed as never, "close").then(() => order.push("closed"));
+  const closed = once(killed as never, "close");
   killed.kill();
-  await Promise.all([...all, closed]);
+  // Each child reports on a port of its own, and two ports have no order between them. The
+  // launch queue's own test covers that a cancelled launch does not wait for the others.
+  expect(await closed).toEqual([null, "SIGTERM"]);
   expect(killed.pid).toBeUndefined();
-  expect(order.at(-1)).toBe("started");
+  await Promise.all(others.map((child) => child.processSpawned));
+  expect(others.every((child) => child.pid)).toBe(true);
 });
 
 it("reports an exit for an ipc child whose worker went away", async () => {

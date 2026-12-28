@@ -1,4 +1,7 @@
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { hostGitExec } from "./git/git-exec-pool";
 import type { SendTurnInput } from "../src/integrations/harness/core/types";
 import { cleanups, setup } from "./engine-support/engine.test-support";
 
@@ -137,6 +140,68 @@ it("still sends the message when the checkpoint fails", async () => {
   t.release();
   await t.engine.waitForRun(t.id, runId);
   expect(t.steps).toEqual(["process", "prompt"]);
+});
+
+const notices = async (t: Awaited<ReturnType<typeof setup>>) =>
+  (await t.store.session(t.id)).session.blocks.filter((block) => block.notice === "info");
+
+it("tells the owner in the conversation, before the prompt, that a turn has no undo point", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const t = await held("fails");
+  let shownBeforePrompt = 0;
+  const send = t.provider.send;
+  t.provider.send = vi.fn(async (input: SendTurnInput) => {
+    await send({
+      ...input,
+      beforePrompt: async () => {
+        await input.beforePrompt?.();
+        shownBeforePrompt = (await notices(t)).length;
+      },
+    });
+  });
+  const { runId } = await t.send();
+  t.release();
+  await t.engine.waitForRun(t.id, runId);
+  expect(shownBeforePrompt).toBe(1);
+  expect((await notices(t))[0].text).toContain("disk full");
+});
+
+it("also tells it when the file history swallowed the failed Git read", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const t = await held();
+  const folder = (await t.store.session(t.id)).session.cwd;
+  await hostGitExec.exec("git", ["init", "-q"], { cwd: folder, timeout: 20_000 });
+  await writeFile(join(folder, ".git", "index"), "garbage");
+  const { runId } = await t.send();
+  t.release();
+  await t.engine.waitForRun(t.id, runId);
+  expect(t.steps).toEqual(["process", "prompt"]);
+  const [notice, ...more] = await notices(t);
+  expect(more).toEqual([]);
+  expect(notice.text).toContain("index file smaller than expected");
+  expect(notice.text).not.toContain("--porcelain");
+});
+
+it("adds no notice to a turn whose undo point was made or that was stopped", async () => {
+  const made = await held();
+  const { runId } = await made.send();
+  made.release();
+  await made.engine.waitForRun(made.id, runId);
+  expect(await notices(made)).toEqual([]);
+
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const stopped = await held("fails");
+  const turn = await stopped.send();
+  await vi.waitFor(() => expect(stopped.steps).toEqual(["process"]));
+  await stopped.engine.command({
+    type: "cancel",
+    commandId: "stop",
+    sessionId: stopped.id,
+    runId: turn.runId,
+  });
+  stopped.release();
+  await stopped.engine.waitForRun(stopped.id, turn.runId).catch(() => undefined);
+  expect(await notices(stopped)).toEqual([]);
 });
 
 it("waits for the checkpoint before a provider that does not wait for it itself", async () => {

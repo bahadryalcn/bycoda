@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { join } from "node:path";
 import { SHARE_ENV, Worker } from "node:worker_threads";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
+import { LAUNCH_LOCK_SOURCE, launchWorkerData } from "../execution/launch-queue";
 import { WINDOWS_INVENTORY, parseWindows } from "./windows-inventory";
 import { readLinuxDesktopPresence } from "./linux-desktop-presence";
 import { hostWarnDeduped, type DedupedWarn } from "../diagnostics/log-dedupe";
@@ -66,6 +67,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
 const PRESENCE_WORKER_SOURCE = `
 const { parentPort, workerData } = require("node:worker_threads");
 const { spawn, execFileSync } = require("node:child_process");
+${LAUNCH_LOCK_SOURCE}
 let child;
 let closed = false;
 const finish = (type, detail) => {
@@ -89,6 +91,7 @@ const kill = (sync) => {
   try { child.kill(); } catch {}
 };
 try {
+  launchLock.take();
   child = spawn(workerData.binary, workerData.args, {
     windowsHide: true,
     shell: false,
@@ -96,6 +99,8 @@ try {
   });
 } catch (error) {
   finish("error", { message: error instanceof Error ? error.message : String(error) });
+} finally {
+  launchLock.give();
 }
 if (child) {
   child.stdout.on("data", (chunk) => {
@@ -173,7 +178,7 @@ const defaultSpawn: PresenceSpawn = (binary, args) => {
     eval: true,
     execArgv: [],
     env: SHARE_ENV,
-    workerData: { binary, args },
+    workerData: { binary, args, ...launchWorkerData },
   });
   worker.unref();
   worker.on(

@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { setProcessExecutionBackend } from "../../src/shared/lib/processExecution.node";
 import { hostGitExec, type GitExecPool } from "./git-exec-pool";
+import { guardMainThreadLaunches } from "../execution/launch-queue";
 import { setSpawnWorker } from "../execution/spawn-worker";
 
 const supportedOptions = new Set([
@@ -21,6 +22,7 @@ const supportedOptions = new Set([
 /** Register for the serving Host lifetime. Dispose before closing the workers. */
 export function registerHostProcessExecution(pool: GitExecPool = hostGitExec): () => void {
   setSpawnWorker(() => pool.processWorker());
+  const releaseLaunches = guardMainThreadLaunches();
   setProcessExecutionBackend((file, args, options) => {
     if (
       Object.keys(options).some((key) => !supportedOptions.has(key)) ||
@@ -50,5 +52,6 @@ export function registerHostProcessExecution(pool: GitExecPool = hostGitExec): (
   return () => {
     setProcessExecutionBackend(undefined);
     setSpawnWorker();
+    releaseLaunches();
   };
 }

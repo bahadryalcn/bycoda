@@ -254,7 +254,7 @@ async function setup() {
   const engine = new HostEngine(store, { claude: provider });
   // Legacy per-file checkpoints are independent of this fixture. Managed runs
   // below attach real retained turn-history capture through writerWorkspaces.
-  vi.spyOn(engine.checkpoints, "begin").mockResolvedValue();
+  vi.spyOn(engine.checkpoints, "begin").mockResolvedValue(undefined);
   vi.spyOn(engine.checkpoints, "finish").mockResolvedValue();
   const clock = { now: new Date("2026-10-05T08:00:00").getTime() };
   const workspaces = writerWorkspaces(directory, async (id) => (await store.project(id)).cwd);
