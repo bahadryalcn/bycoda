@@ -1086,12 +1086,8 @@ export class EnvironmentRuntime {
     entry.streamId = undefined;
     if (recovery) entry.resyncAttempts++;
     entry.refreshing = (async () => {
-      this.closingIds.add(previousId);
-      try {
-        await this.request("subscriptions.close", { subscriptionId: previousId });
-      } finally {
-        if (this.closingIds.delete(previousId)) this.notifySlotFreed();
-      }
+      // Retries a busy close: a dropped one would keep its native slot until the next reconnect.
+      await this.closeSubscription(previousId);
       if (this.disposed || entry.closed || generation !== this.stateValue.generation) return;
       // Deliberately omit old cursors: the last application stays visible until
       // this fresh snapshot is validated and committed through the registry.

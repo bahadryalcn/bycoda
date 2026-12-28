@@ -1779,6 +1779,43 @@ describe("environment logical runtime", () => {
     expect(runtime.reservedSubscriptionCount).toBe(0);
   });
 
+  it("retries the close of a refreshed subscription and then opens its replacement", async () => {
+    const clock = new TestClock();
+    const { runtime, port, emit, calls } = fixture(clock);
+    const base = vi.mocked(port.request).getMockImplementation()!;
+    let failCloseOnce = true;
+    vi.mocked(port.request).mockImplementation((method, params, options) => {
+      if (method === "subscriptions.close" && failCloseOnce) {
+        failCloseOnce = false;
+        return Promise.reject(
+          Object.assign(new Error("RPC_WS_OVERLOAD: busy"), {
+            code: "RPC_WS_OVERLOAD",
+            uncertain: false,
+          }),
+        );
+      }
+      return base(method, params, options);
+    });
+    runtime.retain(
+      { kind: "session", sessionId: "s-refresh-retry" },
+      { parse: (value) => value, commit: vi.fn() },
+    );
+    await flush();
+    emit(undefined, 1, {}, "resync-required");
+    await flush();
+    expect(calls("subscriptions.close")).toHaveLength(1);
+    expect(runtime.reservedSubscriptionCount).toBe(2);
+    clock.advance(200);
+    await flush();
+    const closed = calls("subscriptions.close").map(
+      ([, params]) => (params as { subscriptionId: string }).subscriptionId,
+    );
+    expect(closed).toHaveLength(2);
+    expect(closed[1]).toBe(closed[0]);
+    expect(calls("subscriptions.open")).toHaveLength(2);
+    expect(runtime.reservedSubscriptionCount).toBe(1);
+  });
+
   it("rotates unapplied subscription ids across generations so a stale open cannot duplicate or leak", async () => {
     const { runtime, port, receive, calls } = fixture();
     let resolveStaleOpen!: (value: { generation: number; result: unknown }) => void;

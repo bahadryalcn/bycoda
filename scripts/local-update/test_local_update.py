@@ -937,6 +937,7 @@ class LocalUpdateTests(unittest.TestCase):
                         self.assertEqual(installed['ProgramArguments'],
                                          ['/bin/sh', str(selected / 'macos-launch.sh'), str(engine),
                                           str(selected / 'host.mjs'), 'serve', '--port', '3776'])
+                        self.assertEqual(installed['ProcessType'], 'Interactive')
                         self.assertEqual(engine.read_bytes(), b'new node')
                         self.assertEqual((base / 'runtime-path').read_text().strip(), str(selected))
 

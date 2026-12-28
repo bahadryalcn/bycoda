@@ -7264,25 +7264,23 @@ mod git_stream_process_tests {
     #[test]
     fn failed_command_reports_stderr_or_exit_code() {
         let _test = TEST_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        // Not a deadline test: on a loaded machine the child alone needs several seconds to start.
+        let deadline = Duration::from_secs(60);
         let mut with_stderr = child("fs::git_stream_process_tests::failing_stderr_child");
         with_stderr.stderr(Stdio::piped());
         let error = git_stream_command(
             &TEST_STREAMS,
             with_stderr,
-            Instant::now() + Duration::from_secs(5),
+            Instant::now() + deadline,
             |_| Ok(()),
         )
         .unwrap_err();
         assert!(error.contains("fatal: index file corrupt"), "got: {error}");
 
         let silent = child("fs::git_stream_process_tests::failing_silent_child");
-        let error = git_stream_command(
-            &TEST_STREAMS,
-            silent,
-            Instant::now() + Duration::from_secs(5),
-            |_| Ok(()),
-        )
-        .unwrap_err();
+        let error =
+            git_stream_command(&TEST_STREAMS, silent, Instant::now() + deadline, |_| Ok(()))
+                .unwrap_err();
         assert_eq!(error, "Git command failed (exit code 42)");
     }
 

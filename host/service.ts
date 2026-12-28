@@ -106,7 +106,8 @@ const xml = (value: string) =>
       })[char]!,
   );
 
-/** `launcher` is the package's macos-launch.sh, which gives the Host the app's privacy access. */
+/** `launcher` is the package's macos-launch.sh, which gives the Host the app's privacy access.
+ * Without `ProcessType` launchd throttles the CPU and disk of the Host and every agent it runs. */
 export function launchAgent(options: ServiceOptions, path: string, launcher?: string): string {
   const args = [
     ...(launcher ? ["/bin/sh", launcher] : []),
@@ -126,6 +127,7 @@ export function launchAgent(options: ServiceOptions, path: string, launcher?: st
 <key>ProgramArguments</key><array>${args.map((arg) => `<string>${xml(arg)}</string>`).join("")}</array>
 <key>RunAtLoad</key><true/><key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
 <key>ThrottleInterval</key><integer>10</integer>
+<key>ProcessType</key><string>Interactive</string>
 <key>EnvironmentVariables</key><dict><key>PATH</key><string>${xml(path)}</string></dict>
 <key>StandardOutPath</key><string>${xml(join(options.directory, "host.log"))}</string>
 <key>StandardErrorPath</key><string>${xml(join(options.directory, "host.log"))}</string>

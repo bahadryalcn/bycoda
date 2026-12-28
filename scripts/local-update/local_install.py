@@ -542,6 +542,8 @@ def host_install(release, manifest, report):
         config['ProgramArguments'] = [arg.replace(actual_previous, str(runtime)) for arg in config['ProgramArguments']]
         config['EnvironmentVariables']['PATH'] = config['EnvironmentVariables']['PATH'].replace(actual_previous, str(runtime))
         domain = f'gui/{os.getuid()}'
+        # Older service files lack it; launchd then throttles the Host's CPU and disk.
+        config['ProcessType'] = 'Interactive'
         run(['launchctl', 'bootout', domain, str(plist)])
         try:
             # The package's launcher gives the Host bycoda's macOS privacy access.

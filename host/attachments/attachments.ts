@@ -1129,6 +1129,7 @@ const DERIVED_TABLES = new Set([
 ]);
 /** A pass that takes longer is discarded: references written since its start may be missed. */
 const SCAN_PASS_MAX_MS = 15 * 60 * 1000;
+const JOURNAL_TABLES = new Set(["session_journal", "session_journal_blocks"]);
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi;
 
 /** A reference authority must include external drafts/desktop consumers. Unknown
@@ -1183,7 +1184,7 @@ export async function collectAttachmentGarbage(
     let scan = resume?.scan;
     if (!scan) {
       // Flush may fail: never delete if the authoritative durable scan cannot run.
-      await store.flushAll();
+      await store.flushUnsaved();
       // Sample the writer before any reader takes its snapshot. A concurrent commit
       // after table discovery must invalidate the pass even if it added a new table.
       const dataVersion = resume
@@ -1214,6 +1215,9 @@ export async function collectAttachmentGarbage(
         ),
       ]);
       if (!external) return abandon();
+      // A settling turn moves its journal into `sessions`. Reading the journals first means a
+      // reference that moves during a sliced pass is seen in one of the two places.
+      tables.sort((a, b) => Number(JOURNAL_TABLES.has(b)) - Number(JOURNAL_TABLES.has(a)));
       scan = {
         candidates: new Set(entries.map((id) => id.toLowerCase())),
         referenced: new Set(Array.from(external, (id) => id.toLowerCase())),
@@ -1350,7 +1354,7 @@ export async function collectAttachmentGarbage(
       // Flush newly pending session state before the final revision check. Refresh
       // external ownership after all yields; nothing below this point awaits.
       if (!(await shouldContinue())) return [];
-      await store.flushAll();
+      await store.flushUnsaved();
       // Reserve the SQLite writer for the final check and unlink phase too: a
       // different connection cannot publish a new reference between them. Ledger
       // removals share this transaction rather than committing per file.

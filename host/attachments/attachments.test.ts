@@ -13,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../store";
+import type { HostSession } from "../../src/features/connections/model/protocol";
 import { initUsageLedgerTables } from "../usage/ledger-schema";
 import {
   writeAttachmentChunk,
@@ -847,6 +848,91 @@ it("ends a reference pass without reading tables once every candidate is in use"
   expect(prepare.mock.calls.some(([sql]) => /SELECT .*\* FROM "/.test(String(sql)))).toBe(false);
   expect(resume).toEqual({ pending: false, scan: undefined });
   for (const id of ids) expect(readFileSync(attachmentPath(store, id), "utf8")).toBe("abc");
+});
+
+it("keeps a file only a running turn's unsaved state names, without rewriting its conversation", async () => {
+  // Folding every journal held the database for 63 s on a 1.4 GB one while 30 requests waited.
+  const directory = mkdtempSync(join(tmpdir(), "attachment-gc-journal-"));
+  const store = new HostStore(join(directory, "host.db"));
+  cleanups.push(async () => {
+    await store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const used = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const orphan = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  for (const id of [used, orphan])
+    await writeAttachmentChunk(store, {
+      id,
+      offset: 0,
+      size: 3,
+      data: Buffer.from("abc").toString("base64"),
+    });
+  const project = await store.addProject("/gc", "GC");
+  const base = await store.save(
+    {
+      projectId: project.id,
+      revision: 1,
+      status: "running",
+      updatedAt: 100,
+      session: {
+        id: "running",
+        cwd: "/tmp",
+        title: "running",
+        harness: "codex",
+        model: "codex:test",
+        runtimeMode: "supervised",
+        blocks: [{ id: "a", role: "assistant", text: "before" }],
+      },
+    } as HostSession,
+    {},
+  );
+  const block = { ...base.session.blocks[0], text: `see ${used}` };
+  await store.save(
+    { ...base, revision: 2, session: { ...base.session, blocks: [block] } },
+    { edited: [block.id] },
+    { deferred: true, blockChanges: new Map([[block.id, block]]) },
+  );
+  const journaled = async () =>
+    (await store.db.prepare("SELECT session_id FROM session_journal").all()).length;
+  const removed = await collectAttachmentGarbage(
+    store,
+    () => new Set<string>(),
+    Date.now() + 8 * 24 * 60 * 60 * 1000,
+    undefined,
+    new Set([used, orphan]),
+    undefined,
+    undefined,
+    {},
+  );
+  expect(removed).toEqual([orphan]);
+  expect(readFileSync(attachmentPath(store, used), "utf8")).toBe("abc");
+  expect(await journaled()).toBe(1);
+});
+
+it("reads running turns before conversations, so a turn that settles mid-pass keeps its files", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "attachment-gc-order-"));
+  const store = new HostStore(join(directory, "host.db"));
+  cleanups.push(async () => {
+    await store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  const prepare = vi.spyOn(store.db, "prepare");
+  await collectAttachmentGarbage(
+    store,
+    () => new Set<string>(),
+    Date.now() + 8 * 24 * 60 * 60 * 1000,
+    undefined,
+    new Set([id]),
+    undefined,
+    undefined,
+    {},
+  );
+  const tables = prepare.mock.calls.flatMap(
+    ([sql]) => /"__attachment_scan_rowid", \* FROM "(\w+)"/.exec(String(sql))?.[1] ?? [],
+  );
+  expect(tables.slice(0, 2).sort()).toEqual(["session_journal", "session_journal_blocks"]);
+  expect(tables).toContain("sessions");
 });
 
 it("expands fast ledger pages and preserves a reference on the last page", async () => {
