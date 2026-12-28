@@ -4932,6 +4932,8 @@ export class HostEngine {
             ? { interrupted: true, reason: "Stopped by you." }
             : { error: "Interrupted: the turn could not start." },
         );
+      // A subagent that never started no longer holds its parent's queue.
+      else this.onUnblocked?.();
     } catch (error) {
       console.warn("Could not settle a turn whose dispatch failed:", error);
     }

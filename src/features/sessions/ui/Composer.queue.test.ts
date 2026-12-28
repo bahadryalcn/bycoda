@@ -530,11 +530,19 @@ describe("Shift+Tab queues while a turn runs", () => {
     );
   });
 
-  it.each(["shortcut", "button"])(
-    "queues behind running subagents after the turn through the %s",
-    async (action) => {
+  it.each([
+    ["shortcut", false],
+    ["button", false],
+    ["shortcut", true],
+    ["button", true],
+  ] as const)(
+    "queues behind running subagents after the turn through the %s (Host session: %s)",
+    async (action, remoteSession) => {
       const onSubmit = vi.fn(() => true);
-      const textarea = await renderComposer({ busy: false, subagentsRunning: true }, onSubmit);
+      const textarea = await renderComposer(
+        { busy: false, subagentsRunning: true, remoteSession },
+        onSubmit,
+      );
       await type(textarea, "extend the todo list");
       const button = container.querySelector<HTMLButtonElement>(
         '[data-usage-guide="queue-button"]',

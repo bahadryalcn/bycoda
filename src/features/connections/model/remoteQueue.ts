@@ -1,6 +1,7 @@
 import {
   canDispatchQueuedHead,
   canSteerQueuedHeadIntoBackground,
+  queuedHeadWaitsForSubagents,
   queuedSteerRoute,
   reorderQueuedMessages,
   restoreQueuedMessage,
@@ -226,8 +227,10 @@ export function shouldQueueRemoteMessage(input: {
   /** An earlier command is still in flight to the host. */
   working: boolean;
   asDraft: boolean;
+  /** The owner chose Queue while delegated subagents of the idle chat still run. */
+  behindSubagents?: boolean;
 }): boolean {
-  return !input.asDraft && (input.busy || input.working);
+  return !input.asDraft && (input.busy || input.working || !!input.behindSubagents);
 }
 
 /**
@@ -251,12 +254,21 @@ export function nextRemoteQueuedMessage(input: {
   canSteer?: boolean;
   /** Whether steering applies per-message model settings without restarting the turn. */
   steerAppliesSettings?: boolean;
+  /** Delegated subagents of the chat still run: the owner's head waits for them. */
+  subagentsRunning?: boolean;
+  /** Rows the owner sent or steered rather than queued: they never wait for subagents. */
+  sendNow?: ReadonlySet<string>;
 }): QueuedMessage | undefined {
   if (!input.loaded || !input.online || !input.canSend) return undefined;
   if (input.working || input.changing) return undefined;
-  if (canDispatchQueuedHead(input.session)) return input.session.queuedMessages?.[0];
-  if (!input.canSteer || !canSteerQueuedHeadIntoBackground(input.session)) return undefined;
   const head = input.session.queuedMessages?.[0];
+  if (canDispatchQueuedHead(input.session))
+    return input.subagentsRunning &&
+      queuedHeadWaitsForSubagents(head) &&
+      !input.sendNow?.has(head!.id)
+      ? undefined
+      : head;
+  if (!input.canSteer || !canSteerQueuedHeadIntoBackground(input.session)) return undefined;
   if (!head) return undefined;
   return queuedSteerRoute(input.session, head, !!input.steerAppliesSettings) === "join"
     ? head

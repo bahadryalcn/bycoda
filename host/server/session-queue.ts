@@ -3,6 +3,7 @@ import { version } from "../../package.json";
 import type { QueuedMessage } from "../../src/features/sessions/model/session";
 import {
   canSteerQueuedHeadIntoBackground,
+  queuedHeadWaitsForSubagents,
   queuedSteerRoute,
 } from "../../src/features/sessions/model/messageQueue";
 import { crewManagedSession } from "../crews/crew-managed-session";
@@ -99,7 +100,7 @@ export async function createSessionQueueRuntime(
         try {
           // Agent input does not authorize migrating a Native conversation.
           // Its existing desktop queue consumer retains delivery ownership.
-          const { messages } = await dependencies.sessionQueues.get(id);
+          const { messages, steeredRows } = await dependencies.sessionQueues.get(id);
           const head = messages[0];
           if (
             (head?.id.startsWith("agent_message_") || head?.id.startsWith("session_control_")) &&
@@ -115,7 +116,14 @@ export async function createSessionQueueRuntime(
             !(await hostRuns(id)) &&
             !(await usageLimited(id))
           )
-            return true;
+            // A message queued for after the subagents waits for the last one; a steer whose
+            // turn ended first does not.
+            return !(
+              head &&
+              queuedHeadWaitsForSubagents(head) &&
+              !steeredRows?.includes(head.id) &&
+              (await dependencies.engine.store.delegatedChildRunning(id))
+            );
           return !!head && !!(await backgroundSteerTarget(id, head));
         } catch {
           return false;
@@ -195,6 +203,8 @@ export async function createSessionQueueRuntime(
   dependencies.engine.onSettled = async (id, outcome) => {
     await dependencies.touchSessionWorkspace(id);
     await queueDrainer.settled(id, outcome);
+    // A subagent's end may release its parent's queue.
+    queueDrainer.kickWaiting();
     // Not awaited: the engine releases this turn only after the callback returns.
     void dependencies.engine.store.db
       .outsideScope(() => usageLimitFailover.settled(id, outcome))

@@ -108,11 +108,17 @@ type StoredQueue = SharedQueue & {
    * steers. Host-only and durable, so a retry or an edit never makes such a row the owner's.
    */
   agentRows?: string[];
+  /**
+   * Rows the owner steered. Host-only: when their run ends first they are sent at once, while a
+   * row the owner queued waits for the conversation's running subagents.
+   */
+  steeredRows?: string[];
   /** Client that set `editingId`, Host-only so a closing or expired window does not strand it. */
   editingClientId?: string;
 };
 const runOnlyRows = (queue: SharedQueue): string[] => (queue as StoredQueue).steerRunOnly ?? [];
 const agentRows = (queue: SharedQueue): string[] => (queue as StoredQueue).agentRows ?? [];
+const steeredRows = (queue: SharedQueue): string[] => (queue as StoredQueue).steeredRows ?? [];
 /** Whether the owner wrote this stored row. Only then may commands and references in it act. */
 const ownerWrote = (queue: SharedQueue, row: QueuedMessage): boolean =>
   !row.author &&
@@ -350,6 +356,7 @@ export class SessionQueues {
     const {
       steerRunOnly: _runOnly,
       agentRows: _agentRows,
+      steeredRows: _steeredRows,
       completionParts: _completionParts,
       editingClientId: _editingClientId,
       ...shared
@@ -532,6 +539,10 @@ export class SessionQueues {
       next.messages.some((row) => row.id === rowId),
     );
     (next as StoredQueue).agentRows = fromAgents.length ? fromAgents : undefined;
+    const steered = steeredRows(next).filter((rowId) =>
+      next.messages.some((row) => row.id === rowId),
+    );
+    (next as StoredQueue).steeredRows = steered.length ? steered : undefined;
     const completions = Object.entries((next as StoredQueue).completionParts ?? {}).filter(
       ([rowId]) => next.messages.some((row) => row.id === rowId),
     );
@@ -909,7 +920,10 @@ export class SessionQueues {
         status: queue.status ?? "active",
         ...(runId === undefined
           ? {}
-          : { steerWhenReady: { ...queue.steerWhenReady, [row.id]: runId } }),
+          : {
+              steerWhenReady: { ...queue.steerWhenReady, [row.id]: runId },
+              steeredRows: [...steeredRows(queue), row.id],
+            }),
         ...(options.runOnly ? { steerRunOnly: [...runOnlyRows(queue), row.id] } : {}),
         ...(options.agentText ? { agentRows: [...agentRows(queue), row.id] } : {}),
       } as StoredQueue;
@@ -933,7 +947,8 @@ export class SessionQueues {
       await this.save(id, {
         ...queue,
         steerWhenReady: { ...queue.steerWhenReady, [rowId]: runId },
-      });
+        steeredRows: [...new Set([...steeredRows(queue), rowId])],
+      } as StoredQueue);
     });
   }
   /**

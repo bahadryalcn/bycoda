@@ -9,6 +9,7 @@ import { memberAskTaskId } from "../crews/crew-member-ask";
 import { taskWords } from "../sessions/saved-words";
 import { createSessionQueueRuntime } from "./session-queue";
 import { PROJECTLESS_PROJECT_ID } from "../../src/shared/model/host-contracts/projectless-sessions";
+import { DELEGATION_PARENT_KEY } from "../../src/shared/model/host-contracts/delegation";
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
@@ -260,6 +261,91 @@ describe("crews in a queued row", () => {
     const t = await drain({});
     expect(t.crews.startRun).toHaveBeenCalledOnce();
     expect(t.crews.startRun.mock.calls[0]![1]).toBe("host:release");
+    t.turns[0].finish();
+  });
+});
+
+describe("a queued message while delegated subagents run", () => {
+  async function waitingBehindChild(steered = false) {
+    const t = await setup("claude");
+    const child = await t.engine.command({
+      type: "create",
+      commandId: "create-child",
+      workspaceMode: "current",
+      projectId: (await t.store.session(t.id)).projectId,
+      harness: "claude",
+      model: "claude:test",
+      runtimeMode: "supervised",
+    });
+    const value = await t.store.session(child.sessionId);
+    await t.store.save(
+      {
+        ...value,
+        revision: value.revision + 1,
+        session: {
+          ...value.session,
+          modelSettings: {
+            ...value.session.modelSettings,
+            [DELEGATION_PARENT_KEY]: JSON.stringify({
+              kind: "subagent",
+              parentSessionId: t.id,
+              runId: "run",
+              model: "claude:test",
+              startedAt: 1,
+            }),
+          },
+        },
+      },
+      { type: "test" },
+    );
+    const runtime = await createSessionQueueRuntime(
+      {
+        engine: t.engine,
+        sessionQueues: t.queues,
+        queueSessionKnown: async (id: string) => await t.store.sessionStatus(id),
+        touchSessionWorkspace: async () => {},
+        inHost: async () => true,
+        featureMeta: async (id: string) => await t.store.session(id),
+        tasks: { list: async () => [] },
+        epics: { list: async () => [] },
+        stewards: { list: async () => [] },
+        automations: { list: async () => [], runs: async () => [] },
+      } as never,
+      () => {},
+    );
+    cleanups.push(() => runtime.queueDrainer.close());
+    await runtime.queueDrainer.start();
+    await t.engine.command({
+      type: "send",
+      commandId: "child-work",
+      sessionId: child.sessionId,
+      text: "work",
+    });
+    await t.waitForTurnStart();
+    const row = { id: "row", text: "after the subagents", attachments: [] };
+    if (steered) {
+      await t.queues.park(t.id, "ended-run", row);
+      await t.queues.clearRun(t.id, "ended-run");
+    } else await t.queues.change(t.id, { messages: [] }, { messages: [row], status: "active" });
+    await runtime.queueDrainer.idle();
+    return t;
+  }
+
+  it("waits for the last one to end and is then sent", async () => {
+    const t = await waitingBehindChild();
+    expect(t.turns).toHaveLength(1);
+    expect((await t.queues.get(t.id)).messages.map((row) => row.id)).toEqual(["row"]);
+    t.turns[0].finish();
+    await t.waitForTurnStart(2);
+    expect(t.turns[1].input.text).toContain("after the subagents");
+    t.turns[1].finish();
+  });
+
+  it("does not hold a steer its turn could not take", async () => {
+    const t = await waitingBehindChild(true);
+    await t.waitForTurnStart(2);
+    expect(t.turns[1].input.text).toContain("after the subagents");
+    t.turns[1].finish();
     t.turns[0].finish();
   });
 });

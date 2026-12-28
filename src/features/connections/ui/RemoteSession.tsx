@@ -1,5 +1,6 @@
 import { Text } from "../../../shared/ui/Text";
 import { setSessions } from "../../sessions/public/sessionsStore";
+import { useDelegatedChildrenRunning } from "../../sessions/public/delegatedChildrenRunning";
 import { modelDisplayName } from "../../sessions/public/modelDisplayName";
 import { Toast } from "../../../shared/ui/ToastRegion";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
@@ -295,6 +296,7 @@ import {
   nextRemoteQueuedMessage,
   queueSessionFields,
   shouldQueueRemoteMessage,
+  steeringQueuedIds,
   leaseRetryDelay,
   type RemoteQueueDraft,
 } from "../model/remoteQueue";
@@ -1115,6 +1117,11 @@ function ConnectedRemoteSession({
   // decides through the shared queue of this host, not through a store that does not own it.
   const resolveDeliveryRef = useRef(queue.resolveDelivery);
   resolveDeliveryRef.current = queue.resolveDelivery;
+  const subagentsRunning = useDelegatedChildrenRunning(shell.id);
+  // Rows the owner sent or steered: when the turn ends first they go out at once, while a row
+  // the owner queued waits for the subagents.
+  const sendNowRows = useRef(new Set<string>());
+  for (const id of steeringQueuedIds(queue.queue) ?? []) sendNowRows.current.add(id);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Registers this session's shared-queue delivery resolver while mounted.
   useEffect(
     () =>
@@ -3449,10 +3456,12 @@ function ConnectedRemoteSession({
       !queue.loaded
     )
       return false;
+    const id = crypto.randomUUID();
+    sendNowRows.current.add(id);
     return (
       queue.enqueue({
         ...remoteIntentAuthority(turn),
-        id: crypto.randomUUID(),
+        id,
         text: turn.text,
         attachments: turn.attachments,
         intent: turn.intent,
@@ -4379,6 +4388,8 @@ function ConnectedRemoteSession({
         busy,
         working: sending || preparingRef.current || !!pending,
         asDraft,
+        behindSubagents:
+          subagentsRunning && !queuedId && !unsentId && options?.followUpBehavior === "queue",
       })
     ) {
       // Before the saved queue is read, or without a session to key it by,
@@ -4656,6 +4667,8 @@ function ConnectedRemoteSession({
     working,
     changing: !!changes,
     canSteer: remoteCanSteer && !!snapshot?.runId,
+    subagentsRunning,
+    sendNow: sendNowRows.current,
   });
   const steered = steeredId ? queue.queue.messages.find((row) => row.id === steeredId) : undefined;
   const steeredReady =

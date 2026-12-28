@@ -2731,6 +2731,21 @@ export class HostStore {
       return false;
     });
   }
+  /** Whether a delegated child of this conversation runs now, unwritten state first. */
+  async delegatedChildRunning(parentSessionId: string): Promise<boolean> {
+    return this.readScope(async () => {
+      const rows = await this.db
+        .prepare(
+          `SELECT id FROM session_state WHERE status='running' AND json_valid(summary)
+          AND json_extract(summary, '$.delegationParent.parentSessionId')=?`,
+        )
+        .all(parentSessionId);
+      return rows.some(({ id }) => {
+        const pending = this.readPendingValue(String(id));
+        return !pending || pending.status === "running";
+      });
+    });
+  }
   /** Exact run identities for admission, with unwritten state taking precedence. */
   async runningSessionRuns(): Promise<{ sessionId: string; projectId: string; runId: string }[]> {
     return this.readScope(async () => {

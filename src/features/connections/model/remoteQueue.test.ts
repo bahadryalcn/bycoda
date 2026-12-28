@@ -194,6 +194,21 @@ describe("nextRemoteQueuedMessage", () => {
     expect(nextRemoteQueuedMessage({ session: session({ busy: true }), ...ready })).toBeUndefined();
   });
 
+  it("holds the owner's head while subagents run, but not a report or a row sent for now", () => {
+    const held = { ...ready, subagentsRunning: true };
+    expect(nextRemoteQueuedMessage({ session: session(), ...held })).toBeUndefined();
+    expect(
+      nextRemoteQueuedMessage({ session: session(), ...held, sendNow: new Set(["a"]) })?.id,
+    ).toBe("a");
+    const report: RemoteQueue = {
+      messages: [{ ...draft("agent_message_1") }],
+      status: "active",
+    };
+    expect(nextRemoteQueuedMessage({ session: session({}, report), ...held })?.id).toBe(
+      "agent_message_1",
+    );
+  });
+
   it("steers a compatible head when only background commands hold the turn open", () => {
     const backgroundOnly = (overrides: Partial<Session> = {}, queue: RemoteQueue = queueOf("a")) =>
       session(

@@ -6,6 +6,7 @@ import { mergeModelSettings, modelEffortLabel, resolveModel } from "./models";
 import { hasMissingAttachment } from "./queuePersistence";
 import { isBackgroundOnly } from "./activityDock";
 import { inboxCardOf } from "./sentInboxCard";
+import { isSubagentReport } from "./subagentReports";
 import { executionUserIndex } from "./executionTurn";
 import type { Block, ModelTarget, QueuedMessage, Session, TurnIntent } from "./session";
 
@@ -267,7 +268,7 @@ export function canDispatchQueuedHead(session: Session): boolean {
  * the slowest sibling would leave the parent idle beside finished results.
  */
 export function queuedHeadWaitsForSubagents(head: QueuedMessage | undefined): boolean {
-  return head?.author?.kind !== "delegation";
+  return !isSubagentReport(head);
 }
 
 /**

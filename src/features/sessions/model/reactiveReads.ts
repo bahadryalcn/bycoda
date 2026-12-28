@@ -316,6 +316,17 @@ function delegatedRunIds(shell: Session[], parentId: string): string[] {
   );
 }
 
+/** `delegatedChildrenRunning`, live: whether queued messages of this session wait for a child. */
+export function useDelegatedChildrenRunning(parentId: string): boolean {
+  const members = useDelegationStructure(parentId, delegatedChildren, noSessions, sameSessionList);
+  return useSessionsSelector((sessions) =>
+    members.some((member) => {
+      const child = selectSessionById(sessions, member.id);
+      return !!child && delegatedStatus(child) === "running";
+    }),
+  );
+}
+
 /** The delegated subagents that work now. One that needs the user, or an advisor, is not counted. */
 export function useRunningDelegatedSubagents(parentId: string | undefined): SessionWait | null {
   const members = useDelegationStructure(parentId, delegatedChildren, noSessions, sameSessionList);

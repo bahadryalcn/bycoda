@@ -21,7 +21,8 @@ import { remoteSessionState } from "../model/remoteSessionState";
 import { mergeQueueChange, type SharedQueue } from "../model/sharedQueue";
 import { deliveryResolverFor } from "../../sessions/model/deliveryReview";
 import type { Block, Session } from "../../sessions/model/session";
-import { getSessions, resetSessionsStore } from "../../sessions/model/sessionsStore";
+import { getSessions, resetSessionsStore, setSessions } from "../../sessions/model/sessionsStore";
+import { DELEGATION_PARENT_KEY } from "../../../shared/model/host-contracts/delegation";
 import { rewindConversationBeforeMessage } from "../../sessions/model/conversationRewind";
 import { SHELL_FOLLOW_UP_PROMPT } from "../../sessions/model/shellRun";
 import type { AgentModel } from "../../sessions/model/models";
@@ -6553,6 +6554,36 @@ slow("queues a plain Send while the host turn runs, and sends the messages in or
   // The stub finishes a turn at once, so the second goes out after the first, never with it.
   await vi.waitFor(() => expect(sends()).toHaveLength(2), { timeout: 8_000 });
   expect(sentTexts()).toEqual(["first follow-up", "second follow-up"]);
+});
+
+slow("queues a message behind the running subagents of an idle host chat", async () => {
+  openExistingChat();
+  const child: Session = {
+    ...shell(),
+    id: "child",
+    busy: true,
+    modelSettings: {
+      [DELEGATION_PARENT_KEY]: JSON.stringify({
+        kind: "subagent",
+        parentSessionId: "host-session",
+        runId: "run",
+        model: "claude:sonnet-5",
+        startedAt: 1,
+      }),
+    },
+  };
+  rememberRemoteSession("child", "host-child");
+  await act(async () => setSessions([shell(), child]));
+  await render();
+  await settle();
+  await type("after the subagents");
+  await act(async () => byLabel("Queue message")!.click());
+  await settle();
+  expect(sends()).toHaveLength(0);
+  expect(queueCard()?.textContent).toContain("after the subagents");
+
+  await act(async () => setSessions([shell(), { ...child, busy: false }]));
+  await vi.waitFor(() => expect(sentTexts()).toEqual(["after the subagents"]), { timeout: 6_000 });
 });
 
 slow("holds the queue while the machine is unreachable and sends after it reconnects", async () => {

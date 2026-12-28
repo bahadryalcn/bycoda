@@ -1257,8 +1257,6 @@ export const Composer = memo(function Composer({
   const steerSupported = remote
     ? !!remoteFeatures?.steer
     : (adoptedSteerSupported ?? canSteerHarness(runningModelTarget?.harness ?? harness));
-  // Remote panes cannot see the delegated subagents, so only local sessions wait on them.
-  const localSubagentsRunning = subagentsRunning && !remote;
   // Workspace APIs route remote:// paths to their owning machine.
   const localCwd = executionCwd;
   const notesEnabled = useSyncExternalStore(subscribeNotesEnabled, loadNotesEnabled, () => true);
@@ -3895,7 +3893,7 @@ export const Composer = memo(function Composer({
       const applies = queueShortcutApplies({
         busy,
         backgroundOnly,
-        subagentsRunning: localSubagentsRunning,
+        subagentsRunning,
         allowBusySubmit,
         disabled: disabled || worktreeRemoved,
         popupOpen: false,
@@ -4593,7 +4591,7 @@ export const Composer = memo(function Composer({
     queueShortcutApplies({
       busy,
       backgroundOnly,
-      subagentsRunning: localSubagentsRunning,
+      subagentsRunning,
       allowBusySubmit,
       disabled: disabled || worktreeRemoved || workspaceSendBlocked,
       popupOpen: false,
@@ -4821,7 +4819,7 @@ export const Composer = memo(function Composer({
         canAttach={attachmentsSupported}
         remote={remote && !remoteFeatures?.steer}
         busy={busy}
-        waitingOnSubagents={!busy && localSubagentsRunning}
+        waitingOnSubagents={!busy && subagentsRunning}
         runningTarget={remote ? undefined : { harness, model, modelSettings, runningModelTarget }}
         account={{ harness, providerAccountId }}
         steerSupported={steerSupported}

@@ -2,6 +2,7 @@
 export {
   canDispatchQueuedHead,
   canSteerQueuedHeadIntoBackground,
+  queuedHeadWaitsForSubagents,
   liveTurnHarness,
   queuedHandoffWaitsForTurn,
   queuedNoteWaitsForTurn,
