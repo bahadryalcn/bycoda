@@ -894,16 +894,21 @@ it("keeps a file only a running turn's unsaved state names, without rewriting it
   );
   const journaled = async () =>
     (await store.db.prepare("SELECT session_id FROM session_journal").all()).length;
-  const removed = await collectAttachmentGarbage(
-    store,
-    () => new Set<string>(),
-    Date.now() + 8 * 24 * 60 * 60 * 1000,
-    undefined,
-    new Set([used, orphan]),
-    undefined,
-    undefined,
-    {},
-  );
+  const resume: Parameters<typeof collectAttachmentGarbage>[7] = {};
+  let removed: string[];
+  // A slow machine needs more than one slice; only the last one deletes.
+  do
+    removed = await collectAttachmentGarbage(
+      store,
+      () => new Set<string>(),
+      Date.now() + 8 * 24 * 60 * 60 * 1000,
+      undefined,
+      new Set([used, orphan]),
+      undefined,
+      undefined,
+      resume,
+    );
+  while (resume.pending);
   expect(removed).toEqual([orphan]);
   expect(readFileSync(attachmentPath(store, used), "utf8")).toBe("abc");
   expect(await journaled()).toBe(1);
@@ -918,16 +923,19 @@ it("reads running turns before conversations, so a turn that settles mid-pass ke
   });
   const id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   const prepare = vi.spyOn(store.db, "prepare");
-  await collectAttachmentGarbage(
-    store,
-    () => new Set<string>(),
-    Date.now() + 8 * 24 * 60 * 60 * 1000,
-    undefined,
-    new Set([id]),
-    undefined,
-    undefined,
-    {},
-  );
+  const resume: Parameters<typeof collectAttachmentGarbage>[7] = {};
+  do
+    await collectAttachmentGarbage(
+      store,
+      () => new Set<string>(),
+      Date.now() + 8 * 24 * 60 * 60 * 1000,
+      undefined,
+      new Set([id]),
+      undefined,
+      undefined,
+      resume,
+    );
+  while (resume.pending);
   const tables = prepare.mock.calls.flatMap(
     ([sql]) => /"__attachment_scan_rowid", \* FROM "(\w+)"/.exec(String(sql))?.[1] ?? [],
   );
