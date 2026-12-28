@@ -177,17 +177,25 @@ pub fn skill_policy_set(name: String, enabled: bool) -> Result<SkillPolicy, Stri
     let file = policy_file()?;
     let _file_guard = lock_policy(&file)?;
     let mut policy = read_policy(&file)?;
-    policy.disabled_names.retain(|n| n != &name);
+    apply_skill_switch(&mut policy, name, enabled);
+    write_policy(&file, &policy)?;
+    Ok(policy)
+}
+
+/// A plugin's skill can be off because of the name it shares, so turning it on clears both
+/// (the same rule as host/skills/skill-policy.ts).
+fn apply_skill_switch(policy: &mut SkillPolicy, name: String, enabled: bool) {
     if enabled {
+        let shared = name.rsplit(':').next().unwrap_or(&name).to_owned();
+        let cleared = |entry: &str| entry == name || entry == shared;
+        policy.disabled_names.retain(|entry| !cleared(entry));
         policy
             .disabled_paths
-            .retain(|p| legacy_skill_name(p).as_deref() != Some(name.as_str()));
-    } else {
+            .retain(|path| !legacy_skill_name(path).is_some_and(|entry| cleared(&entry)));
+    } else if !policy.disabled_names.contains(&name) {
         policy.disabled_names.push(name);
     }
     policy.disabled_names.sort();
-    write_policy(&file, &policy)?;
-    Ok(policy)
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
@@ -383,6 +391,14 @@ fn list_skills_from_provider(
         if root.is_dir() {
             add_root(root, "user", "antigravity");
         }
+        // What the `agy` CLI reads besides `.agents`; the desktop app uses the folder above.
+        for dir in [
+            ".gemini/config/skills",
+            ".gemini/antigravity-cli/skills",
+            ".gemini/skills",
+        ] {
+            add_root(home.join(dir), "user", "antigravity");
+        }
         let no_project = PathBuf::new();
         for (root, scope, namespace) in
             claude_plugin_skill_roots(home, project.unwrap_or(&no_project))
@@ -518,7 +534,8 @@ fn claude_plugin_enabled(home: &Path, project: &Path, plugin_id: &str) -> bool {
             return enabled;
         }
     }
-    true
+    // Claude loads an installed plugin only once a settings file enables it.
+    false
 }
 
 fn claude_settings_project_root(project: &Path) -> PathBuf {
@@ -1393,6 +1410,19 @@ mod tests {
     }
 
     #[test]
+    fn turning_on_a_plugin_skill_clears_the_name_it_shares() {
+        let mut policy = SkillPolicy {
+            disabled_names: vec!["other".into(), "review".into()],
+            disabled_paths: vec!["/gone/kit/0.9/review/SKILL.md".into()],
+        };
+        apply_skill_switch(&mut policy, "kit:review".into(), true);
+        assert_eq!(policy.disabled_names, ["other"]);
+        assert!(policy.disabled_paths.is_empty());
+        apply_skill_switch(&mut policy, "kit:review".into(), false);
+        assert_eq!(policy.disabled_names, ["kit:review", "other"]);
+    }
+
+    #[test]
     fn skill_policy_migration_uses_declared_name() {
         let root = tmp("policy-name");
         write_skill(&root.0, "folder-alias", "---\nname: actual-name\n---\nbody");
@@ -1768,6 +1798,21 @@ mod tests {
         let agy = skills.iter().find(|s| s.name == "agy-review").unwrap();
         assert_eq!(agy.source, "antigravity");
         assert_eq!(agy.scope, "user");
+        for dir in [
+            ".gemini/config/skills",
+            ".gemini/antigravity-cli/skills",
+            ".gemini/skills",
+        ] {
+            let name = dir.replace(['.', '/'], "-").trim_matches('-').to_string();
+            write_skill(
+                &home.0.join(dir),
+                &name,
+                &format!("---\nname: {name}\ndescription: agy CLI skill\n---\n"),
+            );
+            let skills = list_skills_from(Some(&project.0), Some(&home.0), None);
+            let found = skills.iter().find(|s| s.name == name).unwrap();
+            assert_eq!(found.source, "antigravity");
+        }
     }
 
     #[test]
@@ -1818,6 +1863,12 @@ mod tests {
         .unwrap();
 
         let skills = list_skills_from(Some(&project.0), Some(&home.0), None);
+        assert!(!skills
+            .iter()
+            .any(|skill| skill.name.starts_with("workflow-kit:")));
+        write_plugin_setting(&home.0, "settings.json", "workflow-kit@community", true);
+
+        let skills = list_skills_from(Some(&project.0), Some(&home.0), None);
         let skill = skills
             .iter()
             .find(|skill| skill.name == "workflow-kit:quick-plan")
@@ -1864,6 +1915,7 @@ mod tests {
 
         let nested = project.0.join("src");
         std::fs::create_dir_all(&nested).unwrap();
+        write_plugin_setting(&project.0, "settings.json", "workflow-kit@community", true);
         let matching = list_skills_from(Some(&nested), Some(&home.0), None);
         let skill = matching
             .iter()

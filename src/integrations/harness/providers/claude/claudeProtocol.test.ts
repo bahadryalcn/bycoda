@@ -239,7 +239,7 @@ describe("buildClaudeSpawnArgs", () => {
     expect(args).toContain("--allow-dangerously-skip-permissions");
   });
 
-  it("merges the bykit PreToolUse Bash hook into --settings when active", () => {
+  it("merges both bykit hooks into --settings when active, as bykit's own setup does", () => {
     const hookCommand = '"C:/Program Files/Bycoda/bin/bykit.exe" hook claude';
     const args = buildClaudeSpawnArgs({
       bykitHookCommand: hookCommand,
@@ -247,6 +247,12 @@ describe("buildClaudeSpawnArgs", () => {
     const settings = JSON.parse(args[args.indexOf("--settings") + 1]);
     expect(settings.hooks).toEqual({
       PreToolUse: [
+        {
+          matcher: "Bash|PowerShell|Grep",
+          hooks: [{ type: "command", command: hookCommand }],
+        },
+      ],
+      PostToolUse: [
         {
           matcher: "Bash|PowerShell|Grep",
           hooks: [{ type: "command", command: hookCommand }],
@@ -290,6 +296,9 @@ describe("buildClaudeSpawnArgs", () => {
       bykitHookCommand: hookCommand,
     });
     expect(JSON.parse(deduped[deduped.indexOf("--settings") + 1]).hooks.PreToolUse).toHaveLength(2);
+    expect(JSON.parse(deduped[deduped.indexOf("--settings") + 1]).hooks.PostToolUse).toHaveLength(
+      1,
+    );
   });
 
   it("only fills gaps in an existing Bykit matcher and keeps other hooks untouched", () => {
@@ -341,6 +350,12 @@ describe("buildClaudeSpawnArgs", () => {
         {
           matcher: "Bash|PowerShell",
           hooks: [{ type: "command", command: bycodaCommand }],
+        },
+      ],
+      PostToolUse: [
+        {
+          matcher: "Bash|PowerShell|Grep",
+          hooks: [{ type: "command", command: bykitCommand }],
         },
       ],
     });

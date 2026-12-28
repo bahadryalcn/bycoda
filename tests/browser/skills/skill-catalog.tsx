@@ -32,6 +32,19 @@ mockIPC((command, args = {}) => {
     const payload = (request.params ?? {}) as Record<string, unknown>;
     const input = (payload.args ?? {}) as Record<string, unknown>;
     calls.push({ ...payload });
+    if (payload.command === "list_skill_reach")
+      return {
+        agents: ["claude", "codex", "cursor", "grok"],
+        skills: {
+          "project-guide": [
+            params.get("reach") === "missing" ? "missing" : "listed",
+            "listed",
+            "search",
+            "unsupported",
+          ],
+          bykit: ["off", "off", "off", "off"],
+        },
+      };
     if (payload.command === "list_skill_start_costs")
       return HARNESSES.map((provider, index) => ({
         provider,
@@ -94,6 +107,17 @@ mockIPC((command, args = {}) => {
         source: "agents",
         path: "/fixture/.agents/skills/project-guide/SKILL.md",
       },
+      ...(params.has("reach")
+        ? [
+            {
+              name: "bykit",
+              description: "Use for bykit CLI commands, flags, edits and OS tips.",
+              scope: "builtin",
+              source: "bycoda",
+              path: "/fixture/.bycoda-host/skills/bykit/SKILL.md",
+            },
+          ]
+        : []),
     ];
   if (command === "skill_policy_get") return { disabledNames: [], disabledPaths: [] };
   if (command === "read_text_file") return document;

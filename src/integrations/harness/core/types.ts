@@ -46,8 +46,17 @@ export type HarnessEvent =
    * `running` marks a status row that is still in progress (compaction). Its
    * later event with the same `key` and `running: false` settles that same
    * row; an empty `text` then closes it without leaving a row behind.
+   * `notice` marks a row without a `key` that the reader must not miss: it stays out of the
+   * folded activity.
    */
-  | { type: "status"; text: string; key?: string; running?: boolean; retryAt?: number }
+  | {
+      type: "status";
+      text: string;
+      key?: string;
+      running?: boolean;
+      retryAt?: number;
+      notice?: "info";
+    }
   /** The provider refused the turn until its usage window resets (epoch ms). */
   | { type: "usage.limited"; resetsAt?: number; reason?: "model-credits" }
   /**
@@ -269,6 +278,8 @@ export type HarnessSessionInput = {
   onOriginalProcess?: (process: import("./child").ChildProcessHandle) => void;
   /** Current machine restrictions; never grants provider enablement. */
   skillPolicy?: import("./skillPolicy").SkillPolicy;
+  /** Every skill file on this machine for the working folder, whatever its switch says. */
+  installedSkills?: readonly { name: string; path: string; source?: string; scope?: string }[];
   sessionId: string;
   /** Original logical locator after a real local persistence ACK. Native still
    * validates actual construction/ownership; omission preserves unbound callers. */
@@ -295,6 +306,8 @@ export type HarnessSessionInput = {
   appAccess?: boolean;
   /** bycoda guidance for adapters with a process or thread instruction channel. */
   launchInstructions?: string;
+  /** Guidance that Claude follows best as a `CLAUDE.md`, where Claude Code itself keeps it. */
+  launchMemory?: string;
   onEvent: (event: HarnessEvent) => void;
 };
 

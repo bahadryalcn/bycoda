@@ -148,6 +148,16 @@ import {
   type ClaudeControlRequest,
 } from "./claudeProtocol";
 import { claudeNativeLaunch } from "./claudeNativeLaunch";
+import {
+  claudeMemory,
+  claudeSkillDelivery,
+  claudeSnapshotArgs,
+  claudeSnapshotRefused,
+  forgetClaudeSnapshot,
+  observeClaudeSkills,
+  resetClaudeSkillsForTest,
+} from "./claudeSkills";
+import type { ClaudeSkillDelivery } from "./claudeSpawnInput";
 import { bycodaMcpOnly, leanContext } from "../../core/nativeToolLimits";
 import { compactionPhaseFromSystem } from "./claudeCompaction";
 import {
@@ -254,6 +264,9 @@ const retirements = createProviderRetirementLedger("claude.main", killChild);
 
 type Live = {
   launchInstructions?: string;
+  launchMemory?: string;
+  /** What this process was started with, to compare with the list Claude reports. */
+  skills?: ClaudeSkillDelivery;
   operation?: object;
   /** Transcript replay has no process; it must never acquire a current child. */
   handle?: ChildProcessHandle;
@@ -476,7 +489,15 @@ export async function compactClaudeContext(input: CompactContextInput): Promise<
         const bridge = await conversationToolsBridge(input.sessionId);
         const bycodaHook = bycodaPreToolHookCommand(input, bridge);
         const mcpGeneration = bridge?.externalMcp?.generation;
-        const settingsKey = settingsKeyFor(input, chrome, mcpGeneration, bykitHook, bycodaHook);
+        const skills = await claudeSkillDelivery(input);
+        const settingsKey = settingsKeyFor(
+          input,
+          chrome,
+          mcpGeneration,
+          bykitHook,
+          bycodaHook,
+          skills?.key,
+        );
         let live = liveByThread.get(input.sessionId);
         if (!live || live.cwd !== input.cwd || live.settingsKey !== settingsKey) {
           live = await ensureLive(input);
@@ -1005,17 +1026,28 @@ async function ensureLive(input: HarnessSessionInput, initRetried = false): Prom
   const bycodaHook = bycodaPreToolHookCommand(input, bridge);
   const mcpGeneration = bridge?.externalMcp?.generation;
   assertProviderOperation(input.operationContext);
-  const settingsKey = settingsKeyFor(input, chrome, mcpGeneration, bykitHook, bycodaHook);
+  const skills = await claudeSkillDelivery(input);
+  assertProviderOperation(input.operationContext);
+  const settingsKey = settingsKeyFor(
+    input,
+    chrome,
+    mcpGeneration,
+    bykitHook,
+    bycodaHook,
+    skills?.key,
+  );
   const planning = input.intent === "plan";
   const existing = liveByThread.get(input.sessionId);
   const launchInstructions = input.launchInstructions ?? existing?.launchInstructions ?? "";
+  const launchMemory = input.launchMemory ?? existing?.launchMemory ?? "";
   if (
     existing &&
     existing.cwd === input.cwd &&
     !bykitLaunchChanged(existing.handle) &&
     existing.settingsKey === settingsKey &&
     existing.planning === planning &&
-    (existing.launchInstructions ?? "") === launchInstructions
+    (existing.launchInstructions ?? "") === launchInstructions &&
+    (existing.launchMemory ?? "") === launchMemory
   ) {
     if (existing.handle) observeProviderProcess(input, existing.handle);
     return existing;
@@ -1072,6 +1104,9 @@ async function ensureLive(input: HarnessSessionInput, initRetried = false): Prom
       resumeByThread.delete(input.sessionId);
     }
     const { path } = await resolveClaudeBinaryImpl();
+    const memory = leanContext(input.modelSettings)
+      ? undefined
+      : await claudeMemory(launchMemory, input.cwd, additionalDirsFor(input.sessionId));
     if (startingByThread.get(input.sessionId) !== startup)
       throw new Error("Provider startup cancelled");
     const liveRef: { current: Live | null } = { current: null };
@@ -1088,8 +1123,10 @@ async function ensureLive(input: HarnessSessionInput, initRetried = false): Prom
     const launch = {
       ...launchOptions(input, canResume ? resume?.sessionId : undefined, claudeSessionId),
       chrome,
+      ...(memory ? { memory } : {}),
       ...(bykitHook ? { bykitHookCommand: bykitHook } : {}),
       ...(bycodaHook ? { bycodaPreToolHookCommand: bycodaHook } : {}),
+      ...(skills ? { skills } : {}),
     };
 
     const live: Live = newLiveState({
@@ -1106,6 +1143,8 @@ async function ensureLive(input: HarnessSessionInput, initRetried = false): Prom
       claudeTasks,
     });
     live.launchInstructions = launchInstructions;
+    live.launchMemory = launchMemory;
+    live.skills = skills;
     liveRef.current = live;
     startup.live = live;
 
@@ -1172,12 +1211,17 @@ async function ensureLive(input: HarnessSessionInput, initRetried = false): Prom
 
     liveByThread.set(input.sessionId, live);
 
+    // Without its file the text still arrives, only in the place Claude follows less.
+    const systemPrompt = [launchInstructions, memory ? "" : launchMemory]
+      .filter(Boolean)
+      .join("\n");
     await spawnChild(
       handle,
       path,
       [
         ...buildClaudeSpawnArgs(launch),
-        ...(launchInstructions ? ["--append-system-prompt", launchInstructions] : []),
+        ...(systemPrompt ? ["--append-system-prompt", systemPrompt] : []),
+        ...claudeSnapshotArgs(input.sessionId, canResume && !!resume, systemPrompt),
       ],
       input.cwd,
       { provider: "claude", id: input.providerAccountId ?? "default" },
@@ -1211,6 +1255,11 @@ async function ensureLive(input: HarnessSessionInput, initRetried = false): Prom
   } catch (error) {
     clearStartupNotice();
     const failure = startup.live?.exitError ?? error;
+    if (claudeSnapshotRefused(failure) && startingByThread.get(input.sessionId) === startup) {
+      // The command line was refused before anything was sent, so a second start is safe.
+      await stopClaudeSession(input.sessionId, handle);
+      return ensureLive(input, initRetried);
+    }
     if (
       /No conversation found with session ID:/i.test(String(failure)) &&
       resumeByThread.has(input.sessionId)
@@ -1450,7 +1499,13 @@ function handleLine(sessionId: string, live: Live, line: string): void {
   ) {
     markInitialized(live);
     if (stringField(rec, "subtype") === "init") {
-      reportSessionCommands(sessionId, claudeInitCommands(rec));
+      reportSessionCommands(
+        sessionId,
+        observeClaudeSkills(claudeInitCommands(rec), live.skills, {
+          cwd: live.cwd,
+          providerAccountId: live.providerAccountId,
+        }),
+      );
       noteClaudeTurnStarted(live);
     }
   }
@@ -1543,6 +1598,7 @@ function handleLine(sessionId: string, live: Live, line: string): void {
       const compact = (stringField(rec, "subtype") ?? "").startsWith("compact");
       if (compact) {
         live.compactionConfirmed = true;
+        forgetClaudeSnapshot(sessionId);
         live.contextModel = undefined;
       }
       live.onEvent(
@@ -3122,6 +3178,7 @@ function settingsKeyFor(
   mcpGeneration?: number,
   bykitHook?: string,
   bycodaHook?: string,
+  skillsKey?: string,
 ): string {
   const account = input.providerAccountId ?? "default";
   const historyScope = input.privateDelegateHistory ? ":private" : "";
@@ -3139,7 +3196,7 @@ function settingsKeyFor(
     runtimeMode: input.runtimeMode,
     hooks: loadClaudeHooks(),
     // Folders are fixed at launch, so a change needs a fresh process.
-  })}:${additionalDirsFor(input.sessionId).join("|")}:${JSON.stringify(input.skillPolicy)}${claudeNativeLaunch(input).nativeReadOnly ? ":ro" : ""}${leanContext(input.modelSettings) ? ":lean" : ""}${bycodaMcpOnly(input.modelSettings) ? ":mcp" : ""}${mcpGeneration !== undefined ? `:mcpGen=${mcpGeneration}` : ""}${bykitHook ? `:bykitHook=${bykitHook}` : ""}${bycodaHook ? `:bycodaHook=${bycodaHook}` : ""}`;
+  })}:${additionalDirsFor(input.sessionId).join("|")}:${JSON.stringify(input.skillPolicy)}${claudeNativeLaunch(input).nativeReadOnly ? ":ro" : ""}${leanContext(input.modelSettings) ? ":lean" : ""}${bycodaMcpOnly(input.modelSettings) ? ":mcp" : ""}${mcpGeneration !== undefined ? `:mcpGen=${mcpGeneration}` : ""}${bykitHook ? `:bykitHook=${bykitHook}` : ""}${bycodaHook ? `:bycodaHook=${bycodaHook}` : ""}${skillsKey ? `:skills=${skillsKey}` : ""}`;
 }
 
 function launchOptions(
@@ -3200,4 +3257,5 @@ export function __claudeTestReset(): void {
   resumeByThread.clear();
   tasksByThread.clear();
   cancelledThreads.clear();
+  resetClaudeSkillsForTest();
 }

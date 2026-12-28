@@ -1,11 +1,12 @@
-import { dirname, join } from "node:path";
-import { homedir } from "node:os";
-import { providerAccountDir } from "../providers/provider-accounts";
+import { dirname } from "node:path";
 import { activeChildSessionPids } from "../../src/integrations/harness/core/child";
 import {
   configureClaudeBykitHook,
   configureClaudeChromeAccess,
 } from "../../src/integrations/harness/providers/claude/claude";
+import { conversationToolsBridge } from "../../src/integrations/harness/core/conversationToolsBridge";
+import { leanContext } from "../../src/integrations/harness/core/nativeToolLimits";
+import { sessionWorkCwd } from "../../src/features/sessions/model/session";
 import { BrowserProfiles } from "../browser/browser-profiles";
 import type { PlaywrightLauncher } from "../browser/browser-profile-import";
 import { BrowserRuntime } from "../browser/browser-runtime";
@@ -15,6 +16,7 @@ import { StudioService, findFfprobeOnPath } from "../studio/service";
 import type { StudioPlaywrightRuntime } from "../studio/browser/studio-browser";
 import { SessionBrowserRegistry } from "../browser/shared-browser";
 import { ConversationPreviewWorkflow } from "../conversation/conversation-preview";
+import { crewToolAllowed, crewToolProfileOf } from "../crews/crew-tools";
 import { DevServersService, type DevServerSessionAttribution } from "../dev-servers/dev-servers";
 import { DeviceHost } from "../devices/device-host";
 import { DevicePreviews } from "../devices/device-preview";
@@ -32,12 +34,16 @@ import { RuntimeLogMonitors } from "../execution/runtime-log-monitors";
 import { RuntimeLogsService } from "../execution/runtime-logs";
 import { RuntimeLogWaiter } from "../execution/runtime-log-wait";
 import { RuntimeTerminalLogs } from "../execution/runtime-terminal-logs";
-import { readBykitAutoUpdate } from "../bykit/bykit-hint";
+import { readBykitAutoUpdate, readBykitEnabled } from "../bykit/bykit-hint";
 import { resolveBykitHookCommand } from "../bykit/bykit-hook";
 import { setManagedBykitDataDir } from "../bykit/bykit-path";
 import { BykitUpdater } from "../bykit/bykit-updater";
 import { HeadlessPages } from "../headless/headless-pages";
 import { GenericAcpService } from "../providers/generic-acp";
+import { claudeConfigDir, connectClaudeSkills } from "../skills/claude-skill-launch";
+import { connectAntigravitySkills } from "../skills/antigravity-skill-view";
+import { configureFeatureSkills } from "../skills/skill-policy";
+import { skillNamesHint } from "../skills/skill-names-hint";
 import { HandoffHistoryStore } from "../tasks/handoff-history";
 import type { ServerBindings } from "./bindings";
 /**
@@ -167,15 +173,24 @@ export function createDevicesRuntime(
   void studio.initialize().catch(() => undefined);
   const conversationPreviews = new ConversationPreviewWorkflow();
   setManagedBykitDataDir(featureDirectory);
-  configureClaudeBykitHook(async (accountId, cwd) => {
-    const claudeConfigDir =
-      !accountId || accountId === "default"
-        ? process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude")
-        : /^[A-Za-z0-9_-]{1,80}$/.test(accountId)
-          ? ((await providerAccountDir("claude", accountId)) ?? undefined)
-          : undefined;
-    return resolveBykitHookCommand(dependencies.engine.store, "claude", { claudeConfigDir, cwd });
-  });
+  configureClaudeBykitHook(async (accountId, cwd) =>
+    resolveBykitHookCommand(dependencies.engine.store, "claude", {
+      claudeConfigDir: await claudeConfigDir(accountId),
+      cwd,
+    }),
+  );
+  connectClaudeSkills(featureDirectory);
+  connectAntigravitySkills(featureDirectory);
+  dependencies.engine.skillNames = async (session) =>
+    leanContext(session.modelSettings) ||
+    !crewToolAllowed(crewToolProfileOf(session.modelSettings), "skills.read") ||
+    !(await conversationToolsBridge(session.id))
+      ? ""
+      : skillNamesHint({ ...session, cwd: sessionWorkCwd(session), sessionId: session.id });
+  // An unreadable setting counts as on, like everywhere else bykit's switch is read.
+  configureFeatureSkills(async () =>
+    (await readBykitEnabled(dependencies.engine.store).catch(() => true)) ? [] : ["bykit"],
+  );
   const bykitUpdater = new BykitUpdater({
     dataDir: featureDirectory,
     readAutoUpdate: () => readBykitAutoUpdate(dependencies.engine.store).catch(() => true),

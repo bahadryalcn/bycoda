@@ -68,6 +68,7 @@ import {
   redactExitStderrLine,
 } from "../../core/exitDiagnostics";
 import { resolveAntigravityBinary, spawnChild, unwatchChild, watchChild } from "../../core/child";
+import { antigravitySkillDir } from "./antigravitySkills";
 import {
   antigravityElicitationForm,
   antigravityElicitationResponse,
@@ -163,6 +164,8 @@ type Live = {
   agyCli: boolean;
   /** Spawned with `--dangerously-skip-permissions`; a turn that wants otherwise recycles. */
   skipPermissions: boolean;
+  /** The added folder that keeps disabled skills out of this process. */
+  skillDir?: string;
   /** Auto-compact threshold the `agy acp` child was launched with; a turn that wants another recycles. */
   autoCompactWindow?: number;
   /** True when the ACP server version (>= 1.5.0) steers a running turn via `session/prompt`. */
@@ -344,14 +347,15 @@ export async function sendAntigravityTurn(input: SendTurnInput): Promise<void> {
             bykitLaunchChanged(current.handle))
         )
           current.stale = true;
-        if (
-          current?.agyCli &&
-          (current.skipPermissions !== agySkipsPermissions(input) ||
-            current.autoCompactWindow !== antigravityAutoCompactWindow(input.modelSettings))
-        )
-          current.stale = true;
         let live: Live;
         try {
+          if (
+            current?.agyCli &&
+            (current.skipPermissions !== agySkipsPermissions(input) ||
+              current.autoCompactWindow !== antigravityAutoCompactWindow(input.modelSettings) ||
+              current.skillDir !== (await antigravitySkillDir(input)))
+          )
+            current.stale = true;
           // This send owns the turn: it may recycle a stale or wrong-cwd
           // transport. A superseded step (cancel/stop/forget while queued) is a
           // quiet no-op, not an error.
@@ -792,6 +796,7 @@ async function startLive(
     const autoCompactWindow = agyCli
       ? antigravityAutoCompactWindow(input.modelSettings)
       : undefined;
+    const skillDir = agyCli ? await antigravitySkillDir(input) : undefined;
     if (retired()) throw new Error("Antigravity session stopped during startup");
     const handlers: AcpHandlers = {};
     const acp = new AcpClient(handle, handlers, {
@@ -868,7 +873,11 @@ async function startLive(
     await spawnChild(
       handle,
       path,
-      skipPermissions ? [...args, "--dangerously-skip-permissions"] : args,
+      [
+        ...args,
+        ...(skipPermissions ? ["--dangerously-skip-permissions"] : []),
+        ...(skillDir ? ["--add-dir", skillDir] : []),
+      ],
       antigravitySpawnCwd(path, input.cwd),
       input.providerAccountId
         ? { provider: "antigravity", id: input.providerAccountId }
@@ -992,6 +1001,7 @@ async function startLive(
       modeIds: offeredModeIds(setup),
       agyCli,
       skipPermissions,
+      skillDir,
       autoCompactWindow,
       steersWithPrompt: antigravitySteersWithPrompt(initResult),
       nativeSystemPrompt: Boolean(supportsSystemPromptAppend && input.launchInstructions?.trim()),

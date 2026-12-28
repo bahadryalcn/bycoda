@@ -177,6 +177,42 @@ export function allowedPiSkillPathsFromData(data: unknown, policy: SkillPolicy):
   return [...new Set(paths)];
 }
 
+/** Whether omp could list a skill that is off; only then is its launch filtered. */
+export const ompSkillsRestricted = (
+  policy: SkillPolicy | undefined,
+  installed: readonly { name: string; path: string }[] | undefined,
+): boolean => !!policy && !!installed?.some((skill) => skillDisabled(policy, skill));
+
+/**
+ * The names omp may list. It takes one `--skills` filter, so its own catalog is asked first: a
+ * filter made from our disk scan would drop the skills that only omp knows.
+ */
+export async function allowedOmpSkillNames(
+  cwd: string,
+  policy: SkillPolicy,
+  installed: readonly { name: string; path: string }[],
+  signal?: AbortSignal,
+  retirementOwnerKey?: string,
+): Promise<string[]> {
+  const data = await discoverCommands(
+    OMP_FLAVOR,
+    cwd,
+    "get_available_commands",
+    signal,
+    retirementOwnerKey,
+  );
+  // omp reports no paths, so a copy that is off by its path takes the whole name away.
+  const off = new Set(
+    installed.filter((skill) => skillDisabled(policy, skill)).map((skill) => skill.name),
+  );
+  return ompCommandsFromRpcData(data)
+    .filter((command) => command.origin === "skill")
+    .map((command) => command.name.replace(/^skill:/, ""))
+    .filter(
+      (name) => !off.has(name) && !skillDisabled(policy, { name }) && !/[,*?[\]{}!]/.test(name),
+    );
+}
+
 export function ompCommandsFromRpcData(data: unknown): NativeCommand[] {
   const commands = asRecord(data)?.commands;
   if (!Array.isArray(commands))

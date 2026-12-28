@@ -76,6 +76,34 @@ Groups work in the chat composer, the quick composer, a queued message's editor 
 
 AI grouping uses the selected skill grouping provider and model, falling back to the title-generation utility choice. Only skill names and descriptions are sent. Generation returns a proposal; existing groups change only when that proposal is explicitly applied.
 
+## Which agents get a skill
+
+The switch in **Settings > Skills** decides which skills agents get. An added account
+gets the same skills as the CLI's own login, while its sign-in, history and settings stay
+its own. A change applies from the next message. Turning a skill off also turns off every
+other copy of that name, including a plugin's; a plugin's full name (`plugin:skill`) covers
+only that copy.
+
+A skill's page says how each agent gets it:
+
+- **Listed at start**: the agent sees the skill's name and description and can pick it.
+- **Found by name through Bycoda**: the skill is in another agent's folder, or the agent
+  has no list Bycoda can check. Bycoda tells the agent the skill's name at the start of
+  the conversation and again after a change; the agent opens it through Bycoda.
+- **Only when you name it**: the skill is marked as manual.
+- **Did not arrive**: a session offered the skill and the agent did not list it. The
+  list shows a warning beside the switch. The next session of that account and project
+  checks again.
+- **Made for another agent**: the skill was installed for one provider, or it is one of
+  Codex's built-in skills about Codex itself.
+- **Off in Settings**: the skill belongs to a feature that is off, such as bykit.
+
+Claude Code plugins count only while Claude Code itself has them enabled. For an added
+account Bycoda hands over a plugin's skills, not its hooks, MCP servers or commands.
+Plugins that a claude.ai login syncs into an added account follow the choice you made in
+your own Claude Code: one that you turned off there stays off in Bycoda's conversations,
+unless the account's own settings turn it on.
+
 ## Check skill start cost
 
 In **Settings > Skills**, open **Start cost** and choose a provider. If several

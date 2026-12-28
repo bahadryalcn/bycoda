@@ -15,9 +15,9 @@ editable review request to the current chat draft. During markup, it uses the
 frozen screenshot with your marks and note. Check the image and message before
 selecting Send. The session model needs image support to inspect the screenshot.
 
-Skills show only the saved owner preference: the switch on a skill's page, and **Off**
-in the list. Bycoda does not observe skill readiness or activity, so the Skills
-screen does not display them.
+Skills show the saved owner preference (the switch on a skill's page, and **Off** in
+the list) and how each agent gets a skill that is on. See
+[Which agents get a skill](recommended-skills.md#which-agents-get-a-skill).
 
 ## Browser and desktop tools
 
@@ -44,9 +44,15 @@ after 15 idle minutes or when the Host stops. It needs bundled bykit 0.2.4 or ne
 
 ## bykit
 
-Bycoda uses the same CLI guidance as a standalone installation. The Host reads it
-from `bykit setup --print-instructions` and falls back to a short hint with older
-versions. The bundled `bykit` app skill supplies command flags and examples on demand.
+Bycoda tells every agent to read and search files with bykit instead of `cat`, `grep`
+and similar commands, followed by the command list of the installed bykit version. The
+Host reads that list from `bykit setup --print-instructions` and falls back to a short
+hint with older versions. Claude gets it as a `CLAUDE.md` of its own, outside your files
+and the account's folder, and also gets both bykit hooks. The bundled `bykit` app
+skill supplies command flags and examples on demand. While bykit is off in Settings,
+Bycoda gives agents neither the text, the hooks nor the skill, also in conversations that
+started before you turned it off. If your own instruction file, such as
+`~/.claude/CLAUDE.md`, has a bykit block, the agent is told to ignore it.
 
 When a provider already loads Bykit's managed instructions, Bycoda keeps the native
 block and adds only missing guidance. Compatible Bykit versions skip duplicate

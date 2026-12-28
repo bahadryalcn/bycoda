@@ -299,8 +299,8 @@ it("adds the instruction block only when bykit resolves", async () => {
   expect(hint).toContain("bykit run -- CMD");
   expect(hint).not.toContain("--help");
   expect(hint).not.toContain("Never write files");
-  expect(hint.length).toBeLessThanOrEqual(220);
-  expect(BYKIT_CHILD_HINT.length).toBeLessThanOrEqual(185);
+  expect(hint.length).toBeLessThanOrEqual(340);
+  expect(BYKIT_CHILD_HINT.length).toBeLessThanOrEqual(300);
   resetBykitCache();
   expect(await bykitHint(host, async () => undefined)).toBe("");
 });

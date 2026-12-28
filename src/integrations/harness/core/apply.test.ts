@@ -654,6 +654,17 @@ describe("streamed markdown", () => {
     expect(session.blocks[0]?.text).toBe("I'll read the file");
   });
 
+  it("keeps a status that the reader must not miss as a notice", () => {
+    const session = applyHarnessEvent(newSession("omp", "/tmp"), {
+      type: "status",
+      text: "No undo point",
+      notice: "info",
+    });
+    expect(session.blocks).toMatchObject([
+      { role: "system", text: "No undo point", notice: "info" },
+    ]);
+  });
+
   it("continues open prose through status rows, then completes it", () => {
     let session = newSession("omp", "/tmp");
     session = applyHarnessEvent(session, { type: "message.delta", text: "contributor（" });

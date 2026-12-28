@@ -8,7 +8,7 @@ import { readSkillGroupsAsync, type HostSkillGroup } from "./skill-groups";
 import { skillInvocationTokens } from "../../src/features/skills/model/skillTokens";
 import { SKILL_INVOCATION_GUIDANCE } from "../../src/integrations/harness/core/skillGuidance";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
-import { readSkillPolicyAsync } from "./skill-policy";
+import { readTurnSkillPolicy } from "./skill-policy";
 import {
   extractChatCitations,
   projectChatCitationsForProvider,
@@ -91,7 +91,7 @@ export async function prepareHostSkillPrompt(
   // their readable provider projection only after genuine owner skills resolve.
   text = prose;
   const own = skillText ?? text;
-  let policy = await readSkillPolicyAsync(home);
+  let policy = await readTurnSkillPolicy(home);
   let native = reportedSkillRestrictions(getReportedCommands(sessionId));
   assertSkillInvocationsEnabled(own, policy);
   assertSkillInvocationsEnabled(own, native);
@@ -103,7 +103,7 @@ export async function prepareHostSkillPrompt(
   const inventory = await listHostSkillCandidatesAsync(cwd, home);
   if (inventory.truncated)
     throw new Error("Skill discovery is incomplete; prompt preparation refused.");
-  policy = await readSkillPolicyAsync(home);
+  policy = await readTurnSkillPolicy(home);
   native = reportedSkillRestrictions(getReportedCommands(sessionId));
   assertSkillInvocationsEnabled(own, policy);
   assertSkillInvocationsEnabled(own, native);
@@ -140,7 +140,7 @@ export async function prepareHostSkillPrompt(
     if (skill.userInvocable === false)
       throw new Error(`Skill "${skill.name}" does not allow user invocation.`);
   if (!picked.length) return project(text);
-  const finalPolicy = await readSkillPolicyAsync(home);
+  const finalPolicy = await readTurnSkillPolicy(home);
   const finalNative = reportedSkillRestrictions(getReportedCommands(sessionId));
   assertSkillInvocationsEnabled(own, finalPolicy);
   assertSkillInvocationsEnabled(own, finalNative);

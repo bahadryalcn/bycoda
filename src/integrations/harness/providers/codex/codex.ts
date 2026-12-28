@@ -75,6 +75,7 @@ import {
   codexMode,
   codexSkillsFromList,
   codexSkillStatesFromList,
+  codexSharedSkillRoots,
   formatCodexDeveloperInstructions,
   mapApprovalRequest,
   codexSubagentStates,
@@ -1190,6 +1191,15 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       if (!config) throw new Error("Codex did not return its effective MCP configuration");
       mcpConfig = codexThreadMcpConfig(externalMcp, config, input.modelSettings, suppressBykit);
     }
+    const sharedSkills = codexSharedSkillRoots(input);
+    // Codex counts these folders for this process only, and answers requests in order, so the
+    // inventory below already includes them.
+    if (sharedSkills.length)
+      void startupRpc
+        .request("skills/extraRoots/set", { extraRoots: sharedSkills })
+        .catch((error: unknown) =>
+          console.warn("[codex] this version cannot add shared skill folders:", error),
+        );
     let skillConfig: Record<string, unknown> | undefined;
     if (input.skillPolicy) {
       // Neither read needs the other's answer, and the inventory only matters

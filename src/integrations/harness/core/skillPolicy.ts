@@ -2,7 +2,15 @@ import { skillInvocationTokens } from "../../../features/skills/model/skillToken
 import { withoutOutsideCommand } from "./ownerText";
 
 /** Machine-owned bycoda restrictions, intersected with the provider's own rules. */
-export type SkillPolicy = { disabledNames: string[]; disabledPaths: string[] };
+export type SkillPolicy = {
+  disabledNames: string[];
+  disabledPaths: string[];
+  /**
+   * Entries of `disabledNames` that a crew, provider or installation target added for one operation.
+   * They cover that name only, so a crew may allow `kit:review` and not `review`. Never stored.
+   */
+  exactNames?: string[];
+};
 export const EMPTY_SKILL_POLICY: SkillPolicy = { disabledNames: [], disabledPaths: [] };
 
 /** Invocation visibility is separate from an owner's full disable. */
@@ -33,6 +41,24 @@ export function skillPathKey(path: string): string {
     : normalized;
 }
 
+/** Adds restrictions of one operation. Each name covers itself only, not a plugin's copy. */
+export function restrictSkillPolicy(
+  policy: SkillPolicy,
+  added: { names: readonly string[]; paths?: readonly string[] },
+): SkillPolicy {
+  const exactNames = [
+    ...new Set([
+      ...(policy.exactNames ?? []),
+      ...added.names.filter((name) => !policy.disabledNames.includes(name)),
+    ]),
+  ];
+  return {
+    disabledNames: [...new Set([...policy.disabledNames, ...exactNames])],
+    disabledPaths: [...new Set([...policy.disabledPaths, ...(added.paths ?? [])])],
+    ...(exactNames.length ? { exactNames } : {}),
+  };
+}
+
 export function parseSkillPolicy(value: unknown): SkillPolicy {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Invalid skill policy");
@@ -57,11 +83,23 @@ export function parseSkillPolicy(value: unknown): SkillPolicy {
 // (opening a session filtered every skill against every disabled path, ~9 ms a click).
 const disabledPathKeys = new WeakMap<SkillPolicy, Set<string>>();
 
+/**
+ * The Skills switch covers every copy of a name, so `review` also turns off a plugin's
+ * `kit:review`. A plugin's full name turns off that plugin's copy only.
+ */
+export function skillNameDisabled(policy: SkillPolicy, name: string): boolean {
+  if (policy.disabledNames.includes(name)) return true;
+  const shared = name.slice(name.lastIndexOf(":") + 1);
+  return (
+    shared !== name && policy.disabledNames.includes(shared) && !policy.exactNames?.includes(shared)
+  );
+}
+
 export function skillDisabled(
   policy: SkillPolicy,
   skill: { name: string; path?: string },
 ): boolean {
-  if (policy.disabledNames.includes(skill.name)) return true;
+  if (skillNameDisabled(policy, skill.name)) return true;
   if (!skill.path || !policy.disabledPaths.length) return false;
   let keys = disabledPathKeys.get(policy);
   if (!keys) disabledPathKeys.set(policy, (keys = new Set(policy.disabledPaths.map(skillPathKey))));
@@ -71,7 +109,7 @@ export function skillDisabled(
 export function assertSkillInvocationsEnabled(text: string, policy: SkillPolicy): void {
   for (const token of skillInvocationTokens(text)) {
     const name = token.name.replace(/^skill:/, "");
-    if (policy.disabledNames.includes(name))
+    if (skillNameDisabled(policy, name))
       throw new Error(
         `Skill "${name}" is disabled in bycoda. Enable it in Skills before invoking it.`,
       );

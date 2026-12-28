@@ -47,10 +47,13 @@ import {
 import { generateAntigravitySessionTitle } from "../../src/integrations/harness/providers/antigravity/antigravityTitle";
 import { PI_FLAVOR, OMP_FLAVOR } from "../../src/integrations/harness/providers/pi/piFlavor";
 import { respondQuestion as respondPiQuestion } from "../../src/integrations/harness/providers/pi/piFamily";
-import { readSkillPolicy } from "../skills/skill-policy";
+import { featureSkillsOff, readSkillPolicy, withFeatureSkills } from "../skills/skill-policy";
 import { crewDeniedSkills, crewNativeInput } from "../crews/crew-native-tools";
 import { withSubagentSelection } from "./subagent-selection";
-import { withSkillPolicy } from "../../src/integrations/harness/core/skillPolicy";
+import {
+  restrictSkillPolicy,
+  withSkillPolicy,
+} from "../../src/integrations/harness/core/skillPolicy";
 import { leanContext } from "../../src/integrations/harness/core/nativeToolLimits";
 import { cancelGrokChatOnly, sendGrokChatOnly } from "./grok-chat-only";
 import { cancelGeminiChatOnly, sendGeminiChatOnly } from "./gemini-chat-only";
@@ -287,38 +290,41 @@ export function withMachineSkillPolicy(
     readonly import("../../src/features/skills/model/skillProviderScope").ProviderScopedSkill[];
   const preparedInputs = new WeakMap<
     HostPolicyInput,
-    { original: HostPolicyInput; candidates: Candidates }
+    { original: HostPolicyInput; candidates: Candidates; featuresOff: string[] }
   >();
   const apply = <T extends HostPolicyInput>(
     input: T,
     candidates: Candidates,
+    featuresOff: string[],
     mode: string = id,
   ): T => {
-    const machine = readPolicy();
+    const machine = withFeatureSkills(readPolicy(), featuresOff);
     const native = reportedSkillRestrictions(getReportedCommands(input.sessionId));
     const policy = withInstalledSkillScope(
-      {
-        disabledNames: [
-          ...new Set([
-            ...machine.disabledNames,
-            ...native.disabledNames,
-            ...crewDeniedSkills(input.modelSettings, candidates),
-          ]),
-        ],
-        disabledPaths: [...new Set([...machine.disabledPaths, ...native.disabledPaths])],
-      },
+      restrictSkillPolicy(machine, {
+        names: [...native.disabledNames, ...crewDeniedSkills(input.modelSettings, candidates)],
+        paths: native.disabledPaths,
+      }),
       id,
       candidates,
     );
     return "text" in input && typeof input.text === "string"
-      ? (withSkillPolicy(mode, { ...input, text: input.text }, policy) as T)
-      : { ...input, skillPolicy: policy };
+      ? (withSkillPolicy(
+          mode,
+          { ...input, text: input.text, installedSkills: candidates },
+          policy,
+        ) as T)
+      : { ...input, skillPolicy: policy, installedSkills: candidates };
   };
   const prepare = async <T extends HostPolicyInput>(input: T): Promise<T> => {
-    const candidates = (await installedSkills(input.cwd)).map((skill) => ({ ...skill }));
+    const [installed, featuresOff] = await Promise.all([
+      installedSkills(input.cwd),
+      featureSkillsOff(),
+    ]);
+    const candidates = installed.map((skill) => ({ ...skill }));
     const original = { ...input };
-    const prepared = apply(original, candidates);
-    preparedInputs.set(prepared, { original, candidates });
+    const prepared = apply(original, candidates, featuresOff);
+    preparedInputs.set(prepared, { original, candidates, featuresOff });
     return prepared;
   };
   const finish = <T extends HostPolicyInput>(input: T, mode: string = id): T => {
@@ -327,7 +333,7 @@ export function withMachineSkillPolicy(
     preparedInputs.delete(input);
     // Preserve exact prepared-object identity while refreshing restrictions from
     // original prose; an appended preparation instruction is never appended twice.
-    Object.assign(input, apply(receipt.original, receipt.candidates, mode));
+    Object.assign(input, apply(receipt.original, receipt.candidates, receipt.featuresOff, mode));
     return input;
   };
   const dispatch = <T extends HostPolicyInput, R>(

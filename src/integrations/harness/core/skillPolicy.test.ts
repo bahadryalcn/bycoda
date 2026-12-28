@@ -46,6 +46,20 @@ it("lists only the disabled paths that the names do not already cover", () => {
   expect(text).toContain('Disabled skill paths: ["/skills/claude-only/SKILL.md"].');
 });
 
+it("turns off a plugin's copy with the shared name, and one plugin's copy with its full name", () => {
+  const shared = { disabledNames: ["review"], disabledPaths: [] };
+  expect(skillDisabled(shared, { name: "kit:review" })).toBe(true);
+  expect(() => assertSkillInvocationsEnabled("/kit:review fix", shared)).toThrow("disabled");
+  const plugin = { disabledNames: ["kit:review"], disabledPaths: [] };
+  expect(skillDisabled(plugin, { name: "kit:review" })).toBe(true);
+  expect(skillDisabled(plugin, { name: "review" })).toBe(false);
+  expect(skillDisabled(plugin, { name: "other:review" })).toBe(false);
+  // A crew that allows only the plugin's copy denies `review` for itself, not for the plugin.
+  const crew = { ...shared, exactNames: ["review"] };
+  expect(skillDisabled(crew, { name: "review" })).toBe(true);
+  expect(skillDisabled(crew, { name: "kit:review" })).toBe(false);
+});
+
 it("blocks explicit slash, dollar and Pi invocations but allows quoted examples", () => {
   for (const text of ["/good-css fix", "$good-css fix", "/skill:good-css fix"])
     expect(() => assertSkillInvocationsEnabled(text, policy)).toThrow("disabled");

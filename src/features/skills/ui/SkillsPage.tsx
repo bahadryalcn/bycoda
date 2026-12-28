@@ -37,6 +37,7 @@ import { CreateSkillDialog } from "./CreateSkillDialog";
 import { NoteMarkdownEditor } from "../../notes/ui/NoteMarkdownEditor";
 import { MarkdownSource } from "../../sessions/ui/AgentMarkdown";
 import { SkillInspector } from "./SkillInspector";
+import { skillReachWarning, useSkillReach } from "./SkillReach";
 import styles from "./SkillsPage.module.css";
 import { t, useLocale } from "../../../shared/i18n";
 import { isImeComposition } from "../../../shared/lib/keyboard";
@@ -581,6 +582,13 @@ export function SkillsPage({
     }),
   ];
   const isOff = (copy: SkillCopy) => copyOff(copy, policies, disabledPaths, policyErrors);
+  const localReach = useSkillReach(remoteProject ? "" : cwd, undefined, policies.local);
+  const previewMachineId = previewMachine?.environmentId;
+  const previewReach = useSkillReach(
+    previewMachine ? previewMachine.cwd : remoteProject ? "" : cwd,
+    previewMachineId,
+    policies[previewMachineId ?? "local"],
+  );
   const entries = mergeSkillLibrary(lists);
   const overview = skillOverview(entries, isOff);
   const [selectedSource, setSource] = useState("");
@@ -813,6 +821,7 @@ export function SkillsPage({
         modified={drafts[skill.path] !== undefined}
         off={off}
         busy={policyTarget === JSON.stringify([machineId, skill.path])}
+        reachWarning={!machine && off === false ? skillReachWarning(localReach, entry.name) : null}
         group={
           <SkillRowGroupPicker
             name={entry.name}
@@ -1137,6 +1146,7 @@ export function SkillsPage({
               copyOn(shownList, previewSkill)?.path === previewSkill.path
             }
             off={isOff(shownCopy)}
+            reach={previewReach}
             policySaving={policySaving}
             onToggle={(enabled) => void onToggle(previewSkill, enabled, previewMachine)}
             saving={saving}

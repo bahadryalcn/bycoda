@@ -97,6 +97,7 @@ export type ClaudeCliHooks = Record<string, ClaudeHookMatcherEntry[]>;
 
 export type ClaudeCliSettings = {
   skillOverrides?: Record<string, "off">;
+  enabledPlugins?: Record<string, boolean>;
   env?: Record<string, string>;
   alwaysThinkingEnabled?: boolean;
   fastMode?: boolean;
@@ -106,6 +107,7 @@ export type ClaudeCliSettings = {
   /** Tokens, 100000–1000000; Claude Code caps it at the model's window. */
   autoCompactWindow?: number;
   hooks?: ClaudeCliHooks;
+  claudeMdExcludes?: string[];
 };
 
 export function stringField(
@@ -273,30 +275,31 @@ function normalizeImageMime(mime: string): string {
 }
 
 /**
- * Merges launch-time PreToolUse hooks (`bykit hook claude`, Bycoda `pre-tool-hook claude`)
+ * Merges the launch-time hooks of one event (`bykit hook claude`, Bycoda `pre-tool-hook claude`)
  * into inline `--settings` JSON without mutating caller settings or duplicating existing entries.
  * Claude Code merges `--settings` hooks additively with user/project/local settings files.
  */
-function mergeClaudePreToolUseHooks(
+function mergeClaudeToolHooks(
+  event: "PreToolUse" | "PostToolUse",
   existing: ClaudeCliHooks | undefined,
   commands: readonly [string | undefined, string[]][],
 ): ClaudeCliHooks | undefined {
   if (!commands.length) return existing;
-  const preToolUse = [...(existing?.PreToolUse ?? [])];
+  const entries = [...(existing?.[event] ?? [])];
   let changed = false;
   for (const [raw, tools] of commands) {
     const command = raw?.trim();
     if (!command) continue;
     const missing = tools.filter(
       (tool) =>
-        !preToolUse.some(
+        !entries.some(
           (entry) =>
             (!entry.matcher || entry.matcher === "*" || entry.matcher.split("|").includes(tool)) &&
             entry.hooks.some((hook) => hook.type === "command" && hook.command === command),
         ),
     );
     if (!missing.length) continue;
-    preToolUse.push({
+    entries.push({
       matcher: missing.join("|"),
       hooks: [{ type: "command", command }],
     });
@@ -305,7 +308,7 @@ function mergeClaudePreToolUseHooks(
   if (!changed) return existing;
   return {
     ...existing,
-    PreToolUse: preToolUse,
+    [event]: entries,
   };
 }
 
@@ -313,7 +316,11 @@ export function buildClaudeSpawnArgs(input: ClaudeSpawnInput): string[] {
   const args = ["--output-format", "stream-json", "--verbose", "--input-format", "stream-json"];
   if (input.chrome !== undefined && !input.isolated)
     args.push(input.chrome ? "--chrome" : "--no-chrome");
-  const disallowed = claudeDisallowedTools(input);
+  const skills = input.isolated || input.leanContext ? undefined : input.skills;
+  const hiddenSkills = [
+    ...new Set([...(input.disabledSkills ?? []), ...(skills?.hiddenNames ?? [])]),
+  ];
+  const disallowed = claudeDisallowedTools({ ...input, disabledSkills: hiddenSkills });
   if (disallowed.length) args.push("--disallowedTools", ...disallowed);
   if (input.allowedTools?.length) args.push("--allowedTools", ...input.allowedTools);
   if (input.isolated && input.nativeReadOnly) args.push("--tools", CLAUDE_READ_TOOLS);
@@ -335,24 +342,39 @@ export function buildClaudeSpawnArgs(input: ClaudeSpawnInput): string[] {
   }
   if (input.advisor === "off") env.CLAUDE_CODE_DISABLE_ADVISOR_TOOL = "1";
   if (input.leanContext) env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1";
+  const memory = input.isolated || input.leanContext ? undefined : input.memory;
+  if (memory) env.CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD = "1";
+  const bykitHook: [string | undefined, string[]] = [
+    input.bykitHookCommand,
+    ["Bash", "PowerShell", "Grep"],
+  ];
+  // `bykit setup` registers its command for both events; it shortens long output in the second.
   const hooks =
     input.isolated || input.settings?.disableAllHooks
       ? input.settings?.hooks
-      : mergeClaudePreToolUseHooks(input.settings?.hooks, [
-          [input.bykitHookCommand, ["Bash", "PowerShell", "Grep"]],
-          [input.bycodaPreToolHookCommand, ["Bash", "PowerShell"]],
-        ]);
+      : mergeClaudeToolHooks(
+          "PostToolUse",
+          mergeClaudeToolHooks("PreToolUse", input.settings?.hooks, [
+            bykitHook,
+            [input.bycodaPreToolHookCommand, ["Bash", "PowerShell"]],
+          ]),
+          [bykitHook],
+        );
   const settings: ClaudeCliSettings = {
     ...input.settings,
     ...(hooks ? { hooks } : {}),
-    ...(input.disabledSkills?.length
-      ? {
-          skillOverrides: Object.fromEntries(
-            input.disabledSkills.map((name) => [name, "off" as const]),
-          ),
-        }
+    ...(hiddenSkills.length
+      ? { skillOverrides: Object.fromEntries(hiddenSkills.map((name) => [name, "off" as const])) }
+      : {}),
+    // `skillOverrides` does not cover plugin skills, and a denied one stays in Claude's list. The
+    // Host replaces a plugin that has a disabled skill with a view that lacks it.
+    ...(skills?.disabledPlugins.length
+      ? { enabledPlugins: Object.fromEntries(skills.disabledPlugins.map((id) => [id, false])) }
       : {}),
     ...(Object.keys(env).length ? { env } : {}),
+    ...(memory?.excludes.length
+      ? { claudeMdExcludes: [...(input.settings?.claudeMdExcludes ?? []), ...memory.excludes] }
+      : {}),
     ...(input.isolated ? { disableAllHooks: true } : {}),
   };
   if (input.privateDelegateHistory || (input.isolated && !input.persistSession))
@@ -379,6 +401,11 @@ export function buildClaudeSpawnArgs(input: ClaudeSpawnInput): string[] {
   // One flag per folder: `--add-dir` is variadic and would otherwise swallow
   // whatever follows it.
   for (const dir of input.additionalDirs ?? []) args.push("--add-dir", dir);
+  if (skills) {
+    args.push("--add-dir", skills.addDir);
+    for (const dir of skills.pluginDirs) args.push("--plugin-dir", dir);
+  }
+  if (memory) args.push("--add-dir", memory.dir);
   if (input.resume) args.push("--resume", input.resume);
   if (input.sessionId) args.push("--session-id", input.sessionId);
   if (input.maxTurns) args.push("--max-turns", String(input.maxTurns));

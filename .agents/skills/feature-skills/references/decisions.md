@@ -23,3 +23,23 @@ Implementation interpretation: no provider receives skill bodies from the Host.
 Each invoked skill is one line with its `SKILL.md` path after the owner's
 message; a group lists its members and the model reads only the relevant ones.
 Composers keep `/name`; the Codex adapter converts it to `$name`.
+
+## The switch decides what agents really get
+
+Owner quote, 2026-12-28, after an added Claude account listed none of the owner's
+personal skills.
+
+> Açık/kapalı durumu Bycoda'nın Yetenekler ekranı belirlemeli, ajan da açık olanları
+> kendiliğinden bulup kullanabilmeli. […] Hook'lar komut çalıştırdığı için onları bana
+> sormadan taşıma.
+
+Implementation interpretation: each launch delivers the enabled skills without
+writing to the account's folder, a disabled name also covers plugin copies, and the
+screen reports what the agent listed.
+
+Owner quote, 2026-12-28, asked about hooks, `CLAUDE.md` and synced plugins.
+
+> bykit hook dışında gerek yok […] claude md kalsın gerek yok kapalı kalsın.
+
+Added accounts get no hook of the owner's but bykit's, which Bycoda adds itself, and no
+user-level `CLAUDE.md`. Synced plugins the owner turned off stay off there.

@@ -25,7 +25,7 @@ const entry = {
 
 const mounted: { root: Root; container: HTMLElement }[] = [];
 
-function renderRow(state: { modified?: boolean; off?: boolean }) {
+function renderRow(state: { modified?: boolean; off?: boolean; reachWarning?: string }) {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -37,6 +37,7 @@ function renderRow(state: { modified?: boolean; off?: boolean }) {
         selected: false,
         modified: state.modified ?? false,
         off: state.off ?? false,
+        reachWarning: state.reachWarning,
         busy: false,
         cells: null,
         previewId: "preview",
@@ -80,6 +81,11 @@ describe("SkillRow accessible state", () => {
     const off = renderRow({ off: true });
     expect(off.querySelector("[data-action-primary]")?.getAttribute("aria-label")).toBe(
       `Personal guide, ${t("Off")}`,
+    );
+
+    const unreached = renderRow({ reachWarning: "On, but it did not arrive" });
+    expect(unreached.querySelector("[data-action-primary]")?.getAttribute("aria-label")).toBe(
+      "Personal guide, On, but it did not arrive",
     );
   });
 

@@ -15,6 +15,31 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const { theme, width } of themeByWidth([1280, 800])) {
+  test(`skill reach ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/skills/skill-catalog.html?theme=${theme}&startCost&reach=missing`,
+    );
+    const row = page.getByRole("button", { name: /^project-guide, On, but it did not arrive/ });
+    await expect(row).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^bykit, On here, but its feature is off/ }),
+    ).toBeVisible();
+    await row.click();
+    const reach = page.getByLabel("How agents get this skill");
+    await expect(reach).toContainText("Did not arrive");
+    await expect(reach).toContainText("Claude Code");
+    await expect(reach).toContainText("Found by name through Bycoda");
+    expect(await reach.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+      true,
+    );
+    await page.screenshot({
+      path: `temp/verification/skill-delivery/reach-${theme}-${width}.png`,
+    });
+  });
+}
+
+for (const { theme, width } of themeByWidth([1280, 800])) {
   test(`skill start cost ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/tests/browser/skills/skill-catalog.html?theme=${theme}&startCost`);

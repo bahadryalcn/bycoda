@@ -5,7 +5,7 @@ import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { ActionHost, InlineMoreAction } from "../../../shared/ui/ActionHost";
 import { OverflowTooltip, Tooltip } from "../../../shared/ui/Tooltip";
-import { Check, CloudUpload, EyeOff, Pencil } from "../../../shared/ui/icons";
+import { Check, CloudUpload, EyeOff, Pencil, TriangleAlert } from "../../../shared/ui/icons";
 import type { SkillEntry, SkillMachine, SkillPresence } from "../model/skillLibrary";
 import styles from "./SkillsPage.module.css";
 
@@ -65,6 +65,7 @@ export function SkillRow({
   copy,
   group,
   toggle,
+  reachWarning,
 }: {
   entry: SkillEntry;
   selected: boolean;
@@ -92,12 +93,19 @@ export function SkillRow({
   group?: ReactNode;
   /** Inline on/off switch; without one (preference unknown) an off mark stands in. */
   toggle?: ReactNode;
+  /** Why the skill is on and an agent still does not get it. */
+  reachWarning?: string | null;
 }): ReactNode {
   useLocale();
   const { skill } = entry.primary;
   const statusId = useId();
   // The draft and off marks are visual only; fold them into the name so assistive technology announces them.
-  const accessibleName = [entry.name, modified ? t("Draft") : null, off ? t("Off") : null]
+  const accessibleName = [
+    entry.name,
+    modified ? t("Draft") : null,
+    off ? t("Off") : null,
+    reachWarning,
+  ]
     .filter(Boolean)
     .join(", ");
   return (
@@ -162,6 +170,13 @@ export function SkillRow({
         <Tooltip label={t("Off")} asChild>
           <Text as="span" size="inherit" tone="secondary" className="flex-none" aria-hidden="true">
             <EyeOff className="icon-xs" strokeWidth={1.5} />
+          </Text>
+        </Tooltip>
+      ) : null}
+      {reachWarning ? (
+        <Tooltip label={reachWarning} asChild>
+          <Text as="span" size="inherit" tone="secondary" className="flex-none" aria-hidden="true">
+            <TriangleAlert className="icon-xs" strokeWidth={1.5} />
           </Text>
         </Tooltip>
       ) : null}

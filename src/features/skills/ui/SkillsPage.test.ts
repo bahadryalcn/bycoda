@@ -477,7 +477,7 @@ describe("Settings skill preview", () => {
                 }
               },
             },
-            createElement(SkillsPage, { cwd: "D:/repo" }),
+            inClient(createElement(SkillsPage, { cwd: "D:/repo" })),
           ),
         ),
       );
@@ -547,16 +547,18 @@ describe("Settings skill preview", () => {
       const closeSettings = vi.fn();
       await act(async () =>
         root.render(
-          createElement(SettingsView, {
-            section: "skills",
-            cwd: "D:/repo",
-            sessions: [],
-            onClose: closeSettings,
-            onOpenSession: vi.fn(),
-            onArchiveSession: vi.fn(),
-            onDeleteSession: vi.fn(),
-            onOpenWhatsNew: vi.fn(),
-          }),
+          inClient(
+            createElement(SettingsView, {
+              section: "skills",
+              cwd: "D:/repo",
+              sessions: [],
+              onClose: closeSettings,
+              onOpenSession: vi.fn(),
+              onArchiveSession: vi.fn(),
+              onDeleteSession: vi.fn(),
+              onOpenWhatsNew: vi.fn(),
+            }),
+          ),
         ),
       );
       if (preview) await openPreview("Project guide");
@@ -661,16 +663,18 @@ describe("Settings skill preview", () => {
       const closeSettings = vi.fn();
       await act(async () =>
         root.render(
-          createElement(SettingsView, {
-            section: "skills",
-            cwd: "D:/repo",
-            sessions: [],
-            onClose: closeSettings,
-            onOpenSession: vi.fn(),
-            onArchiveSession: vi.fn(),
-            onDeleteSession: vi.fn(),
-            onOpenWhatsNew: vi.fn(),
-          }),
+          inClient(
+            createElement(SettingsView, {
+              section: "skills",
+              cwd: "D:/repo",
+              sessions: [],
+              onClose: closeSettings,
+              onOpenSession: vi.fn(),
+              onArchiveSession: vi.fn(),
+              onDeleteSession: vi.fn(),
+              onOpenWhatsNew: vi.fn(),
+            }),
+          ),
         ),
       );
       await openPreview("Project guide");
@@ -921,7 +925,7 @@ describe("Skills on connected machines", () => {
   }
 
   async function renderLocalProject() {
-    await act(async () => root.render(createElement(SkillsPage, { cwd: "D:/repo" })));
+    await act(async () => root.render(inClient(createElement(SkillsPage, { cwd: "D:/repo" }))));
     await act(async () => {});
     await act(async () => {});
   }
@@ -1021,7 +1025,7 @@ describe("Skills on connected machines", () => {
           ]
         : (expect(args.cwd).toBe(""), []),
     );
-    await act(async () => root.render(createElement(SkillsPage, { cwd: project.key })));
+    await act(async () => root.render(inClient(createElement(SkillsPage, { cwd: project.key }))));
     await act(async () => {});
     await act(async () => {});
 

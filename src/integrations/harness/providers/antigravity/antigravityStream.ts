@@ -36,6 +36,7 @@ import {
   streamModeRefusal,
   type StreamState,
 } from "./antigravityStreamProtocol";
+import { antigravitySkillDir } from "./antigravitySkills";
 
 /**
  * The stream-json transport: one `agy` process per Bycoda session, one NDJSON
@@ -182,7 +183,7 @@ export function antigravityTextLaunchModel(
   return antigravityLaunchModel(findModel(`antigravity:${nativeId}`), nativeId, settings);
 }
 
-function launchFor(input: SendTurnInput) {
+function launchFor(input: SendTurnInput, skillDir: string | undefined) {
   const model = antigravityLaunchModel(
     findModel(input.model),
     nativeModelId(input.model),
@@ -190,7 +191,7 @@ function launchFor(input: SendTurnInput) {
   );
   return {
     model: model || undefined,
-    addDirs: additionalDirsFor(input.sessionId),
+    addDirs: [...additionalDirsFor(input.sessionId), ...(skillDir ? [skillDir] : [])],
     runtimeMode: input.runtimeMode,
   };
 }
@@ -203,7 +204,7 @@ async function ensureLive(
   assertProviderOperation(input.operationContext);
 
   const sessionId = input.sessionId;
-  const launch = launchFor(input);
+  const launch = launchFor(input, await antigravitySkillDir(input));
   // Keyed on the flags, not the mode: two modes that launch alike share one.
   const accountId = input.providerAccountId ?? "default";
   const launchKey = JSON.stringify([input.cwd, accountId, antigravityStreamArgs(launch)]);

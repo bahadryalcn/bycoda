@@ -12,6 +12,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HarnessEvent, SendTurnInput } from "../../core/types";
 import { modelsFor, resetHarnessModelOverlays } from "../../../../features/sessions/model/models";
+import { configureAntigravitySkills } from "./antigravitySkills";
 
 const mock = vi.hoisted(() => {
   const listeners = new Map<string, (line: string) => void>();
@@ -656,6 +657,30 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     // A plan turn keeps asking, so the client can refuse its edits.
     await provider.send({ ...input, runtimeMode: "full-access", intent: "plan" });
     expect(spawnArgs()).toHaveLength(2);
+  });
+
+  it("starts agy without the disabled skills and relaunches when a switch changes", async () => {
+    mock.binaryArgs = ["acp"];
+    mock.autoPrompt = true;
+    configureAntigravitySkills(async ({ skillPolicy }) =>
+      skillPolicy?.disabledNames.length
+        ? `/views/${skillPolicy.disabledNames.join("-")}`
+        : undefined,
+    );
+    const off = (...disabledNames: string[]) => ({
+      ...input,
+      skillPolicy: { disabledNames, disabledPaths: [] },
+    });
+    const spawnArgs = () => mock.spawn.mock.calls.map((call) => (call as unknown[])[2]);
+    await provider.send(off("review"));
+    await provider.send(off("review"));
+    expect(spawnArgs()).toEqual([["acp", "--add-dir", "/views/review"]]);
+    await provider.send(off());
+    expect(spawnArgs().slice(1)).toEqual([["acp"]]);
+    configureAntigravitySkills(async () => Promise.reject(new Error("disk is full")));
+    await expect(provider.send(off("review"))).rejects.toThrow("disk is full");
+    expect(spawnArgs()).toHaveLength(2);
+    configureAntigravitySkills(undefined);
   });
 
   it("launches `agy acp` with the session's auto-compact window and relaunches when it changes", async () => {

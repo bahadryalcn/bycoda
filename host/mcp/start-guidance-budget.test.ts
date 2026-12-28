@@ -127,6 +127,8 @@ it("tells every role how to search and only capable roles how to get credentials
   for (const text of [texts.owner, texts.external])
     expect(text).toContain("Other MCP servers: bywire");
   for (const text of [texts.child, texts.advisor]) expect(text).not.toContain("bywire");
+  // Without this an agent never looked beyond the skills its own CLI lists.
+  expect(texts.owner).toContain("conversation:skills.search {query}, then skills.read {name}");
   // A grant for MCP servers alone is offered no other tool.
   const serversOnly = bycodaToolGuidance({ externalHub: true });
   expect(serversOnly).toContain("bywire({})");
@@ -203,16 +205,17 @@ it("measures the start payload by role and transport", async () => {
       expect(layers[2].length).toBeLessThanOrEqual(coreCeiling);
       expect(tools).toHaveLength(3);
       expect(skills.length).toBeLessThanOrEqual(175);
-      expect(BYKIT_HINT.length).toBeLessThanOrEqual(220);
-      expect(BYKIT_CHILD_HINT.length).toBeLessThanOrEqual(185);
+      // The binary caps its own commands; the Host's one-sentence rule adds about 110 characters.
+      expect(BYKIT_HINT.length).toBeLessThanOrEqual(340);
+      expect(BYKIT_CHILD_HINT.length).toBeLessThanOrEqual(300);
       for (const platform of ["win32", "darwin", "linux"] as const) {
         for (const rg of [true, false]) {
           expect(
             formatBykitHint({ platform, role: "owner", nativeTools: { rg }, harness }).length,
-          ).toBeLessThanOrEqual(220);
+          ).toBeLessThanOrEqual(340);
           expect(
             formatBykitHint({ platform, role: "child", nativeTools: { rg }, harness }).length,
-          ).toBeLessThanOrEqual(185);
+          ).toBeLessThanOrEqual(300);
         }
       }
       rows.push(

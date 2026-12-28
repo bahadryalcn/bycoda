@@ -152,6 +152,27 @@ export async function readSkillPolicyAsync(home = homedir()): Promise<SkillPolic
   }
 }
 
+/** Skills of a bycoda feature that has its own switch in Settings, while that switch is off. */
+let switchedOffFeatures: (() => Promise<string[]>) | undefined;
+export function configureFeatureSkills(read: (() => Promise<string[]>) | undefined): void {
+  switchedOffFeatures = read;
+}
+export const featureSkillsOff = async (): Promise<string[]> =>
+  (await switchedOffFeatures?.()) ?? [];
+
+/** The owner's switches plus features that are off. Never save this value as the policy. */
+export function withFeatureSkills(policy: SkillPolicy, off: readonly string[]): SkillPolicy {
+  return off.length
+    ? { ...policy, disabledNames: [...new Set([...policy.disabledNames, ...off])] }
+    : policy;
+}
+
+/** What applies to a conversation right now; every agent-facing read uses this one. */
+export async function readTurnSkillPolicy(home = homedir()): Promise<SkillPolicy> {
+  const [policy, off] = await Promise.all([readSkillPolicyAsync(home), featureSkillsOff()]);
+  return withFeatureSkills(policy, off);
+}
+
 export function saveSkillPolicy(value: unknown, home = homedir()): SkillPolicy {
   const policy = parseSkillPolicy(value);
   mkdirSync(policyDir(home), { recursive: true });
@@ -181,11 +202,14 @@ export async function setSkillEnabled(
   return serializePolicyMutation(() =>
     withPolicyLock(home, async () => {
       const policy = await readSkillPolicyAsync(home);
-      policy.disabledNames = policy.disabledNames.filter((entry) => entry !== name);
+      // A plugin's skill can be off because of the name it shares, so turning it on clears both.
+      const shared = name.slice(name.lastIndexOf(":") + 1);
+      const cleared = enabled ? [name, shared] : [name];
+      policy.disabledNames = policy.disabledNames.filter((entry) => !cleared.includes(entry));
       if (!enabled) policy.disabledNames.push(name);
       else
         policy.disabledPaths = policy.disabledPaths.filter(
-          (path) => skillNameForPath(path) !== name,
+          (path) => !cleared.includes(skillNameForPath(path)),
         );
       return saveSkillPolicyAsync(policy, home);
     }),

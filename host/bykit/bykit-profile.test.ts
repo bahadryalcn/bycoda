@@ -40,6 +40,25 @@ describe("formatBykitHint", () => {
   const platforms: NodeJS.Platform[] = ["win32", "darwin", "linux"];
   const nativeHarnesses = ["claude", "antigravity", "gemini", "codex", "opencode"] as const;
 
+  it("says that bykit replaces the shell's own readers, whatever text the binary ships", () => {
+    // Real Opus runs read files with cat and grep while the text only listed the commands.
+    const live = {
+      owner: "Join steps. For cat/grep/Get-Content:\nbykit find 'A|B' D\nbykit json F",
+      child: "bykit find 'A|B' D\nbykit json F",
+    };
+    for (const role of ["owner", "child"] as const) {
+      const hint = formatBykitHint({ role, harness: "claude", platform: "win32" }, live);
+      expect(hint).toMatch(/^Read and search files with bykit, never cat\/[^\n]*grep[^\n]*:\n/);
+      expect(hint).toContain("\nFiles: bykit read F G:10-80 H\nbykit json F");
+      expect(hint.match(/bykit find/g)).toHaveLength(1);
+      expect(hint).not.toContain("For cat/grep");
+      expect(hint.length).toBeLessThanOrEqual(340);
+    }
+    // A binary that cannot print its commands may not read several files at once.
+    expect(formatBykitHint({ harness: "claude" })).toMatch(/^Read and search files with bykit/);
+    expect(formatBykitHint({ harness: "claude" })).not.toContain("bykit read F G");
+  });
+
   it("gives providers a direct JSON query and a one-pass count before any tool lookup", () => {
     for (const harness of [undefined, "pi", ...nativeHarnesses]) {
       for (const platform of platforms) {
@@ -72,10 +91,10 @@ describe("formatBykitHint", () => {
         for (const harness of [undefined, "pi", ...nativeHarnesses]) {
           expect(
             formatBykitHint({ platform, role: "owner", nativeTools: { rg }, harness }).length,
-          ).toBeLessThanOrEqual(220);
+          ).toBeLessThanOrEqual(340);
           expect(
             formatBykitHint({ platform, role: "child", nativeTools: { rg }, harness }).length,
-          ).toBeLessThanOrEqual(185);
+          ).toBeLessThanOrEqual(300);
         }
       }
     }

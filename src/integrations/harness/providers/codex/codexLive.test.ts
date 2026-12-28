@@ -571,6 +571,31 @@ describe("codex live turn sequence", () => {
     },
   );
 
+  it("gives an added account the shared Codex skills without writing to its profile", async () => {
+    const installedSkills = [
+      { name: "aso", path: "/home/me/.codex/skills/aso/SKILL.md", source: "codex", scope: "user" },
+      { name: "seo", path: "/home/me/.codex/skills/seo/SKILL.md", source: "codex", scope: "user" },
+      {
+        name: "imagegen",
+        path: "/home/me/.codex/skills/.system/imagegen/SKILL.md",
+        source: "codex",
+        scope: "user",
+      },
+      {
+        name: "css",
+        path: "/home/me/.agents/skills/css/SKILL.md",
+        source: "agents",
+        scope: "user",
+      },
+    ];
+    const roots = () => parse().filter((m) => m.method === "skills/extraRoots/set");
+    const added = await startTurn("codex-added", { providerAccountId: "work", installedSkills });
+    // Codex reads `.agents` and its own system skills in every profile.
+    expect(roots().map((m) => m.params)).toEqual([{ extraRoots: ["/home/me/.codex/skills"] }]);
+    notify("turn/completed", { threadId: "thr_1", turn: { id: "turn_1", status: "completed" } });
+    await added.turn;
+  });
+
   it("uses the server-resolved model for native plan mode when selection is empty", async () => {
     const { turn } = await startTurn("native-plan-model", {
       model: "",

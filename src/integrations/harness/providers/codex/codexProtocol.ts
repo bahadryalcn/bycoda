@@ -35,7 +35,7 @@ import { formatShellIntent, inferShellIntent } from "../../core/shellIntent";
 import { buildRuntimeInfoBlock, buildWorkspaceFoldersBlock } from "../../core/runtimeContext";
 import { outsideCodexNames, withoutOutsideCodexLinks } from "../../core/ownerText";
 import { streamTextDelta } from "../../core/streamText";
-import type { HarnessEvent, HarnessFileChange } from "../../core/types";
+import type { HarnessEvent, HarnessFileChange, HarnessSessionInput } from "../../core/types";
 import { dollarTokenAt, slashTokenAt } from "../../../../features/skills/model/slashCommands";
 import { retainToolInspection } from "../../../../features/sessions/model/toolInspection";
 import { codexStructuredResultText } from "./codexStructuredResult";
@@ -362,6 +362,21 @@ export function codexSkillsFromList(
       out.set(skill.name, { name: skill.name, description: skill.description, path: skill.path });
   }
   return [...out.values()];
+}
+
+/**
+ * The owner's `~/.codex/skills` for a profile with its own CODEX_HOME. Every profile reads
+ * `.agents/skills` and carries its own system skills.
+ */
+export function codexSharedSkillRoots(
+  input: Pick<HarnessSessionInput, "providerAccountId" | "installedSkills">,
+): string[] {
+  if (!input.providerAccountId || input.providerAccountId === "default") return [];
+  const roots = (input.installedSkills ?? [])
+    .filter((skill) => skill.source === "codex" && skill.scope === "user")
+    .map((skill) => /^(.*)[\\/][^\\/]+[\\/]skill\.md$/i.exec(skill.path)?.[1] ?? "")
+    .filter((root) => root && !/[\\/]\.system$/.test(root));
+  return [...new Set(roots)];
 }
 
 export function codexSkillStatesFromList(

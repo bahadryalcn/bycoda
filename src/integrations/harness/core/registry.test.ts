@@ -269,6 +269,7 @@ describe("harness registry", () => {
     expect(sendTurn.mock.calls[0][0].skillPolicy).toEqual({
       disabledNames: ["targeted"],
       disabledPaths: ["/skills/targeted/SKILL.md"],
+      exactNames: ["targeted"],
     });
     await expect(sendHarnessTurn({ ...input, text: "$targeted inspect" })).rejects.toThrow(
       "disabled in bycoda",

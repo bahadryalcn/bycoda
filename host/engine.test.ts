@@ -4103,7 +4103,7 @@ describe("handoff context capacity", () => {
     it("keeps the earlier context after a Stop while the opened process waits to send", async () => {
       const { engine, store, provider, id } = await seedHandoff(16_384);
       let release!: () => void;
-      const hold = new Promise<void>((resolve) => (release = resolve));
+      const hold = new Promise<undefined>((resolve) => (release = () => resolve(undefined)));
       vi.spyOn(engine.checkpoints, "beginFilesTurn").mockImplementation(() => hold);
       const finish = vi.spyOn(engine.checkpoints, "finishFilesTurn");
       provider.awaitsBeforePrompt = true;

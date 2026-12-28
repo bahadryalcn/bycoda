@@ -14,10 +14,11 @@ import {
 } from "node:fs";
 import { lstat, open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { DiscoveredSkill } from "../../src/platform/tauri/fs";
 import { skillInvocationFlags } from "../../src/integrations/harness/core/skillPolicy";
 import { readStateFile, readStateFileSync } from "../storage/atomic-write";
+import { claudePluginSettings, installedPluginScope, pluginEnabled } from "./claude-plugins";
 
 /**
  * The file skills on this machine for a project, found the way the desktop
@@ -51,6 +52,13 @@ const HARNESS_DIRS: [string, string][] = [
   [".fx/skills", "fx"],
   [".grok/skills", "grok"],
   [".hermes/skills", "hermes"],
+];
+
+/** What the `agy` CLI reads besides `.agents`. The desktop app uses `.gemini/antigravity`. */
+const AGY_SKILL_DIRS = [
+  ".gemini/config/skills",
+  ".gemini/antigravity-cli/skills",
+  ".gemini/skills",
 ];
 
 const isDir = (path: string) => {
@@ -151,6 +159,10 @@ export function listHostSkillCandidates(
   return { skills, truncated };
 }
 
+/** Codex's built-in skills are about Codex itself. Other agents open one only by its name. */
+export const isCodexBuiltinSkill = (skill: { path: string }): boolean =>
+  /[\\/]\.codex[\\/]skills[\\/]\.system[\\/]/i.test(skill.path);
+
 /** Inventory has no provider; conversation discovery filters before precedence. */
 export function skillMatchesProvider(
   skill: Pick<DiscoveredSkill, "installProvider">,
@@ -230,6 +242,7 @@ function* listSkillRootsInOrder(project: string | null, home: string) {
   if (project) yield* add(join(project, ".gemini/antigravity/skills"), "project", "antigravity");
   const antigravity = join(home, ".gemini/antigravity/skills");
   if (isDir(antigravity)) yield* add(antigravity, "user", "antigravity");
+  for (const dir of AGY_SKILL_DIRS) yield* add(join(home, dir), "user", "antigravity");
   for (const plugin of claudePluginRoots(home, project)) {
     yield* add(plugin.root, plugin.scope, "claude", plugin.namespace);
   }
@@ -362,23 +375,13 @@ export function claudePluginRoots(
   }
   const plugins = (registry as { plugins?: Record<string, unknown> })?.plugins;
   if (!plugins || typeof plugins !== "object") return [];
-  const settings = [
-    ...(project
-      ? [join(project, ".claude/settings.local.json"), join(project, ".claude/settings.json")]
-      : []),
-    join(home, ".claude/settings.json"),
-  ];
-  const enabled = (id: string) => {
-    for (const path of settings) {
-      try {
-        const value = JSON.parse(readFileSync(path, "utf8"))?.enabledPlugins?.[id];
-        if (typeof value === "boolean") return value;
-      } catch {
-        /* no such settings file */
-      }
+  const settings = claudePluginSettings(project, join(home, ".claude")).map((path) => {
+    try {
+      return JSON.parse(readFileSync(path, "utf8")) as unknown;
+    } catch {
+      return undefined; // no such settings file
     }
-    return true;
-  };
+  });
   const resolveHome = (raw: string) =>
     raw === "~"
       ? home
@@ -389,7 +392,7 @@ export function claudePluginRoots(
           : join(home, raw);
   const roots: { root: string; scope: string; namespace: string }[] = [];
   for (const [id, installed] of Object.entries(plugins)) {
-    if (!enabled(id)) continue;
+    if (!pluginEnabled(settings, id)) continue;
     const namespace = id.includes("@") ? id.slice(0, id.lastIndexOf("@")) : id;
     if (!validName(namespace)) continue;
     const entries = Array.isArray(installed)
@@ -399,16 +402,8 @@ export function claudePluginRoots(
         : [];
     for (const entry of entries as Record<string, unknown>[]) {
       if (typeof entry?.installPath !== "string") continue;
-      const scopeValue = entry.scope;
-      let scope = "user";
-      if (scopeValue === "project" || scopeValue === "local") {
-        if (!project || typeof entry.projectPath !== "string") continue;
-        const owner = resolve(resolveHome(entry.projectPath));
-        const inside = resolve(project);
-        const child = relative(owner, inside);
-        if (child === ".." || child.startsWith(`..${sep}`) || isAbsolute(child)) continue;
-        scope = "project";
-      } else if (scopeValue !== undefined && scopeValue !== "user") continue;
+      const scope = installedPluginScope(entry, project, resolveHome);
+      if (!scope) continue;
       roots.push({ root: join(resolveHome(entry.installPath), "skills"), scope, namespace });
     }
   }
@@ -590,6 +585,7 @@ async function* listSkillRootsInOrderAsync(
   if (project) yield* add(join(project, ".gemini/antigravity/skills"), "project", "antigravity");
   const antigravity = join(home, ".gemini/antigravity/skills");
   yield* add(antigravity, "user", "antigravity");
+  for (const dir of AGY_SKILL_DIRS) yield* add(join(home, dir), "user", "antigravity");
   if (budget.remaining <= 0) {
     budget.truncated = true;
     return;
@@ -683,24 +679,15 @@ async function claudePluginRootsAsync(
   }
   const plugins = (registry as { plugins?: Record<string, unknown> })?.plugins;
   if (!plugins || typeof plugins !== "object") return [];
-  const settings = [
-    ...(project
-      ? [join(project, ".claude/settings.local.json"), join(project, ".claude/settings.json")]
-      : []),
-    join(home, ".claude/settings.json"),
-  ];
-  const enabled = async (id: string) => {
-    for (const path of settings) {
-      try {
-        await discoveryStat(path, budget);
-        const value = JSON.parse(await readFile(path, "utf8"))?.enabledPlugins?.[id];
-        if (typeof value === "boolean") return value;
-      } catch {
-        /* no such settings file */
-      }
+  const settings: unknown[] = [];
+  for (const path of claudePluginSettings(project, join(home, ".claude"))) {
+    try {
+      await discoveryStat(path, budget);
+      settings.push(JSON.parse(await readFile(path, "utf8")));
+    } catch {
+      /* no such settings file */
     }
-    return true;
-  };
+  }
   const resolveHome = (raw: string) =>
     raw === "~"
       ? home
@@ -715,7 +702,7 @@ async function claudePluginRootsAsync(
       budget.truncated = true;
       break;
     }
-    if (!(await enabled(id))) continue;
+    if (!pluginEnabled(settings, id)) continue;
     const namespace = id.includes("@") ? id.slice(0, id.lastIndexOf("@")) : id;
     if (!validName(namespace)) continue;
     const entries = Array.isArray(installed)
@@ -725,16 +712,8 @@ async function claudePluginRootsAsync(
         : [];
     for (const entry of entries as Record<string, unknown>[]) {
       if (typeof entry?.installPath !== "string") continue;
-      const scopeValue = entry.scope;
-      let scope = "user";
-      if (scopeValue === "project" || scopeValue === "local") {
-        if (!project || typeof entry.projectPath !== "string") continue;
-        const owner = resolve(resolveHome(entry.projectPath));
-        const inside = resolve(project);
-        const child = relative(owner, inside);
-        if (child === ".." || child.startsWith(`..${sep}`) || isAbsolute(child)) continue;
-        scope = "project";
-      } else if (scopeValue !== undefined && scopeValue !== "user") continue;
+      const scope = installedPluginScope(entry, project, resolveHome);
+      if (!scope) continue;
       roots.push({ root: join(resolveHome(entry.installPath), "skills"), scope, namespace });
     }
   }

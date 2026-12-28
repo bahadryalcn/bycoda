@@ -989,7 +989,7 @@ describe("Pi live session", () => {
     expect(events).toEqual([]);
   });
 
-  it("starts omp cleanly under skill restrictions without probing or passing --skill", async () => {
+  it("starts omp without asking for its catalog when no installed skill is off", async () => {
     const sessionId = "omp-restricted-skills";
     const base = {
       sessionId,
@@ -1042,6 +1042,55 @@ describe("Pi live session", () => {
 
     expect(mocks.spawnChild).toHaveBeenCalledTimes(1);
     expect(promptCommands()[1].message).toContain("replaces older bycoda restrictions");
+    await forgetSession(OMP_FLAVOR, sessionId);
+  });
+
+  it("keeps a skill that is off out of omp's own list, and lists it again once it is on", async () => {
+    const sessionId = "omp-disabled-skill";
+    mocks.request.mockImplementation(async (command: Record<string, unknown>) =>
+      command.type === "get_available_commands"
+        ? {
+            data: {
+              commands: [
+                { name: "security", source: "builtin" },
+                { name: "skill:review", source: "skill" },
+                { name: "skill:good-css", source: "skill" },
+                { name: "skill:by-path", source: "skill" },
+              ],
+            },
+          }
+        : { data: { sessionId: "omp_session" } },
+    );
+    const promptCommands = () =>
+      mocks.request.mock.calls
+        .map(([command]) => command)
+        .filter((command) => command.type === "prompt");
+    const turn = async (text: string, disabledNames: string[], disabledPaths: string[]) => {
+      const count = promptCommands().length;
+      const sent = sendTurn(OMP_FLAVOR, {
+        sessionId,
+        cwd: "/repo",
+        model: "omp:default",
+        runtimeMode: "supervised",
+        attachments: [],
+        onEvent: () => undefined,
+        text,
+        installedSkills: [
+          { name: "good-css", path: "/skills/good-css/SKILL.md" },
+          { name: "by-path", path: "/skills/by-path/SKILL.md" },
+        ],
+        skillPolicy: { disabledNames, disabledPaths },
+      });
+      await vi.waitFor(() => expect(promptCommands()).toHaveLength(count + 1));
+      for (const frame of mocks.frames) frame({ type: "agent_end" });
+      await sent;
+      return mocks.spawnChild.mock.calls.findLast(([id]) => id === sessionId)![2];
+    };
+    expect(await turn("First", ["good-css"], ["/skills/by-path/SKILL.md"])).toContain(
+      "--skills=review",
+    );
+    expect((await turn("Second", [], [])).join(" ")).not.toContain("--skills");
+    expect(mocks.spawnChild.mock.calls.filter(([id]) => id === sessionId)).toHaveLength(2);
     await forgetSession(OMP_FLAVOR, sessionId);
   });
 

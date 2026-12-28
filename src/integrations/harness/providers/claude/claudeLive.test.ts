@@ -77,6 +77,9 @@ const {
 } = await import("./claude");
 const { acceptAgentDefaults } =
   await import("../../../../features/settings/model/agentDefaultsStore");
+const { claudeMemoryExcludes, configureClaudeSkills, resetClaudeSkillsForTest } =
+  await import("./claudeSkills");
+const { getReportedCommands } = await import("../../core/reportedCommands");
 const { claudeWorkflowReferences, loadClaudeWorkflowArtifacts } =
   await import("./claudeWorkflowArtifacts");
 // Imports `claude.ts`, so it has to be loaded after the child mock like the rest.
@@ -114,7 +117,9 @@ async function startTurn(
     privateDelegateHistory?: boolean;
     privateDelegateReplay?: string;
     launchInstructions?: string;
+    launchMemory?: string;
     beforePrompt?: () => Promise<void>;
+    installedSkills?: { name: string; path: string }[];
   } = {},
 ) {
   const events: HarnessEvent[] = [];
@@ -131,7 +136,9 @@ async function startTurn(
     privateDelegateHistory: options.privateDelegateHistory,
     privateDelegateReplay: options.privateDelegateReplay,
     launchInstructions: options.launchInstructions,
+    launchMemory: options.launchMemory,
     beforePrompt: options.beforePrompt,
+    installedSkills: options.installedSkills,
     text: "explore the codebase",
     attachments: [],
     onEvent: (event) => {
@@ -4406,6 +4413,7 @@ it("gives a delegated child the bykit hook, and a read-only child none", async (
     // The MCP scope of a child is about MCP servers. The hook is a local command.
     expect(await hooksOf("s-child-hook", { mcpScope: "bycoda" })).toEqual({
       PreToolUse: [{ matcher: "Bash|PowerShell|Grep", hooks: [{ type: "command", command }] }],
+      PostToolUse: [{ matcher: "Bash|PowerShell|Grep", hooks: [{ type: "command", command }] }],
     });
     expect(accounts).toContain("account-work");
     expect(
@@ -4425,6 +4433,12 @@ it("injects the launch-time bykit hook only when enabled and Claude hooks are al
     const firstSettings = JSON.parse(firstArgs[firstArgs.indexOf("--settings") + 1]);
     expect(firstSettings.hooks).toEqual({
       PreToolUse: [
+        {
+          matcher: "Bash|PowerShell|Grep",
+          hooks: [{ type: "command", command: activeCommand }],
+        },
+      ],
+      PostToolUse: [
         {
           matcher: "Bash|PowerShell|Grep",
           hooks: [{ type: "command", command: activeCommand }],
@@ -4457,4 +4471,147 @@ it("injects the launch-time bykit hook only when enabled and Claude hooks are al
     acceptAgentDefaults({ agentDefaults: { version: 1, schemaVersion: 1, claudeHooks: true } });
     configureClaudeBykitHook(undefined);
   }
+});
+
+describe("skills and instructions of a launch", () => {
+  const offered = {
+    addDir: "/views/a/bycoda-skills",
+    pluginDirs: ["/views/a/plugins/kit"],
+    disabledPlugins: ["kit@market"],
+    hiddenNames: ["kit:review"],
+    offered: { "good-css": "good-css", "kit:plan": "kit:plan" } as Record<string, string>,
+    key: "one",
+  };
+  const settingsOf = (args: string[]) => JSON.parse(args[args.indexOf("--settings") + 1]);
+  const finish = async (turn: Promise<void>) => {
+    emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    await turn;
+  };
+  afterEach(() => resetClaudeSkillsForTest());
+
+  it("starts Claude with the Host's skill list and resumes with the new one after a change", async () => {
+    const missing: string[][] = [];
+    let current = offered;
+    configureClaudeSkills({
+      prepare: async () => current,
+      observed: (report) => missing.push(report.missing),
+    });
+    const options = { installedSkills: [{ name: "good-css", path: "/s/good-css/SKILL.md" }] };
+    const first = await startTurn("s-skills", options);
+    const args = spawned[spawned.length - 1];
+    expect(args.join(" ")).toContain(
+      "--add-dir /views/a/bycoda-skills --plugin-dir /views/a/plugins/kit",
+    );
+    expect(settingsOf(args)).toMatchObject({
+      enabledPlugins: { "kit@market": false },
+      skillOverrides: { "kit:review": "off" },
+    });
+    // Only what Claude lists is reported as reachable.
+    emit({ type: "system", subtype: "init", session_id: "sess_1", skills: ["good-css"] });
+    expect(missing[missing.length - 1]).toEqual(["kit:plan"]);
+    expect(getReportedCommands("s-skills")).toEqual([
+      { name: "good-css", kind: "skill", enabled: true },
+    ]);
+    await finish(first.turn);
+
+    // The same list keeps the running process; a changed one restarts it on the next message.
+    const starts = spawned.length;
+    const users = () => parse().filter((message) => message.type === "user").length;
+    const before = users();
+    const second = sendClaudeTurn({
+      sessionId: "s-skills",
+      cwd: "/repo",
+      model: "claude:claude-sonnet-5",
+      modelSettings: {},
+      runtimeMode: "supervised",
+      ...options,
+      text: "again",
+      onEvent: () => undefined,
+    });
+    await waitFor(() => users() > before, "second prompt");
+    await finish(second);
+    expect(spawned).toHaveLength(starts);
+    current = { ...offered, offered: {}, key: "two" };
+    await finish((await startTurn("s-skills", options)).turn);
+    expect(spawned).toHaveLength(starts + 1);
+    expect(spawned[spawned.length - 1]).toContain("--resume");
+  });
+
+  it("does not start a turn when a disabled skill could not be taken away", async () => {
+    configureClaudeSkills({ prepare: async () => Promise.reject(new Error("view is locked")) });
+    const starts = spawned.length;
+    await expect(
+      sendClaudeTurn({
+        sessionId: "s-skills-locked",
+        cwd: "/repo",
+        model: "claude:claude-sonnet-5",
+        runtimeMode: "supervised",
+        installedSkills: [],
+        text: "go",
+        onEvent: () => undefined,
+      }),
+    ).rejects.toThrow("view is locked");
+    expect(spawned).toHaveLength(starts);
+  });
+
+  it("gives Claude the memory text as a file and takes it away on the next message", async () => {
+    configureClaudeSkills({
+      prepare: async () => offered,
+      memoryDir: async (text) => `/views/${text.length}`,
+    });
+    const launch = async (launchMemory: string) => {
+      await finish((await startTurn("s-memory", { launchMemory })).turn);
+      return spawned[spawned.length - 1];
+    };
+    const on = await launch("Use bykit.");
+    expect(on.join(" ")).toContain("--add-dir /views/10");
+    expect(settingsOf(on)).toMatchObject({
+      env: { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
+    });
+    const off = await launch("");
+    expect(off).toContain("--resume");
+    expect(off.join(" ")).not.toContain("/views/10");
+    expect(settingsOf(off).env).toBeUndefined();
+  });
+
+  it("keeps the memory text when the Host cannot write its file", async () => {
+    configureClaudeSkills({
+      prepare: async () => offered,
+      memoryDir: async () => Promise.reject(new Error("disk is full")),
+    });
+    await finish((await startTurn("s-memory-lost", { launchMemory: "Use bykit." })).turn);
+    const args = spawned[spawned.length - 1];
+    expect(args[args.indexOf("--append-system-prompt") + 1]).toContain("Use bykit.");
+  });
+
+  it("keeps memory files of the owner's extra folders out, except around the project", () => {
+    const memory = claudeMemoryExcludes("C:\\work\\app", [
+      "C:\\work",
+      "C:\\work\\app\\web",
+      "D:\\docs",
+    ]);
+    expect(memory).toEqual([
+      "D:/docs/CLAUDE.md",
+      "D:/docs/CLAUDE.local.md",
+      "D:/docs/.claude/CLAUDE.md",
+      "D:/docs/.claude/rules/**",
+    ]);
+  });
+
+  it("replaces recorded start instructions on a resume only when they changed", async () => {
+    const launch = async (launchInstructions: string, effort: string) => {
+      const { turn } = await startTurn("s-snapshot", {
+        launchInstructions,
+        modelSettings: { effort },
+      });
+      await finish(turn);
+      return spawned[spawned.length - 1];
+    };
+    expect(await launch("Use bykit.", "low")).not.toContain("--system-prompt-snapshot");
+    // Claude still holds this exact text, so its cached prompt stays in use.
+    expect(await launch("Use bykit.", "high")).not.toContain("--system-prompt-snapshot");
+    const off = await launch("", "high");
+    expect(off.slice(off.indexOf("--system-prompt-snapshot"))[1]).toBe("off");
+    expect(off).not.toContain("--append-system-prompt");
+  });
 });

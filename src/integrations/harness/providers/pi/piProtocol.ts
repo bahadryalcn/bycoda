@@ -154,6 +154,8 @@ export function buildPiSpawnArgs(
     hubMcpOnly?: boolean;
     /** Authoritative enabled native paths; an empty array intentionally disables all skills. */
     skillPaths?: readonly string[];
+    /** The same for omp, whose catalog has names and no paths. */
+    skillNames?: readonly string[];
   },
 ): string[] {
   const args = ["--mode", "rpc"];
@@ -173,6 +175,8 @@ export function buildPiSpawnArgs(
     args.push("--no-skills");
     for (const path of input.skillPaths) args.push("--skill", path);
   }
+  if (flavor.id === "omp" && !input.isolated && input.skillNames)
+    args.push(input.skillNames.length ? `--skills=${input.skillNames.join(",")}` : "--no-skills");
   if (input.isolated || input.noSession) args.push("--no-session");
   if (!input.chatOnlyCwd && (input.isolated || input.noExtensions)) args.push("--no-extensions");
   if (input.isolated) {

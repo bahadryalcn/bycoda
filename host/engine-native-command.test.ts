@@ -26,6 +26,7 @@ vi.mock("../src/integrations/harness/core/conversationToolsBridge", async (impor
 vi.mock("./skills/prompt-skills", () => ({ prepareHostSkillPrompt: prepareSkill }));
 
 import { HostEngine } from "./engine";
+import * as bykit from "./bykit/bykit-hint";
 import { HostStore } from "./store";
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -144,4 +145,50 @@ describe("headless native command guidance", () => {
       ).toBe(text);
     },
   );
+
+  it("hands Claude the bykit text as memory and other agents as instructions", async () => {
+    const kit = vi.spyOn(bykit, "bykitHint").mockResolvedValue("Use bykit.");
+    cleanups.push(async () => kit.mockRestore());
+    const sent = async (harness: "codex" | "claude") => {
+      const { engine, turns, sessionId } = await setup(harness);
+      await engine.command({ type: "send", commandId: "send-kit", sessionId, text: "Go" });
+      await vi.waitFor(() => expect(turns).toHaveLength(1), { timeout: 10_000 });
+      return turns[0].input;
+    };
+    const claude = await sent("claude");
+    expect(claude.launchMemory).toBe("Use bykit.");
+    expect(claude.launchInstructions).not.toContain("Use bykit.");
+    const codex = await sent("codex");
+    expect(codex.launchMemory).toBeUndefined();
+    expect(codex.launchInstructions).toContain("Use bykit.");
+  });
+
+  it("sends skill names once and again after a switch changed them", async () => {
+    const { engine, store, turns, sessionId } = await setup("codex");
+    let names = "More enabled skills: shaders.";
+    engine.skillNames = async () => names;
+    const send = async (index: number) => {
+      await engine.command(
+        { type: "send", commandId: `send-names-${index}`, sessionId, text: `Step ${index}` },
+        undefined,
+        { ownerClient: true },
+      );
+      await vi.waitFor(() => expect(turns).toHaveLength(index), { timeout: 10_000 });
+      const { input, finish } = turns[index - 1];
+      input.onAccepted?.();
+      finish();
+      await vi.waitFor(
+        async () => expect((await store.session(sessionId)).status).not.toBe("running"),
+        { timeout: 10_000 },
+      );
+      return input;
+    };
+    expect((await send(1)).launchInstructions).toContain(names);
+    expect((await send(2)).launchInstructionsPending).toBe(false);
+    names = "More enabled skills: motion.";
+    const changed = await send(3);
+    expect(changed.launchInstructions).toContain("motion");
+    expect(changed.launchInstructions).not.toContain("shaders");
+    expect(changed.launchInstructionsPending).toBe(true);
+  });
 });

@@ -127,6 +127,7 @@ export async function startTurn(
     model?: string;
     resolvedModel?: string;
     skillPolicy?: { disabledNames: string[]; disabledPaths: string[] };
+    installedSkills?: { name: string; path: string; source?: string; scope?: string }[];
     modelSettings?: Record<string, string>;
     mcpConfig?: Record<string, unknown>;
   } = {},
@@ -144,6 +145,7 @@ export async function startTurn(
     model: options.model ?? "codex:gpt-5.4",
     modelSettings: options.modelSettings ?? {},
     skillPolicy: options.skillPolicy,
+    installedSkills: options.installedSkills,
     providerAccountId: options.providerAccountId,
     privateDelegateHistory: options.privateDelegateHistory,
     privateDelegateReplay: options.privateDelegateReplay,

@@ -11,7 +11,9 @@ separate states. Installation and same-name precedence never grant enablement.
 
 The Skills switch controls a **logical skill name on one machine**, across project,
 personal, provider and plugin copies. Disabling a winner must not load a shadowed
-copy. The preference applies to every bycoda provider on that machine, not to other
+copy. A bare name also covers every plugin's `plugin:name`; a plugin's full name covers
+only its own copy, and turning that row on clears the bare name it was off by. A feature
+that is off (bykit) adds its skill to the turn's policy, never to the stored file. The preference applies to every bycoda provider on that machine, not to other
 machines or external CLI sessions. Provider restrictions remain independently
 authoritative when the bycoda switch is enabled.
 
@@ -29,6 +31,42 @@ After migration the file is authoritative; a stale browser cache cannot restore 
 disabled entries. Missing state means no bycoda restrictions; invalid or unreadable
 state causes an error instead of silently re-enabling everything.
 
+## Delivery to Claude and Codex
+
+An account's own `CLAUDE_CONFIG_DIR` or `CODEX_HOME` has none of the owner's personal
+skills or plugins. Nothing is linked into that folder, because an open conversation of the
+same account would change with it. Each launch gets its own list instead:
+
+- Claude: `host/skills/claude-skill-view.ts` keeps one folder of links per account folder,
+  project and scope under `<data>/skill-views/` and passes it with `--add-dir` (every enabled
+  skill from any agent's folder, unprefixed) and `--plugin-dir` (plugins the profile lacks, skills and their
+  support folders only). Skills the profile lists itself are not linked twice. A plugin with
+  a disabled skill is turned off for the process and replaced by a view without that skill.
+  A link that cannot be removed refuses the turn; one that cannot be made is only reported.
+  Views unused for 30 days are removed at Host start, without following links.
+- Codex: `skills/extraRoots/set` names the shared folders for that process only.
+- Antigravity: `host/skills/antigravity-skill-view.ts` makes a folder with an `exclude` list
+  for the disabled skills, only while one is off, and passes it with `--add-dir`. agy cannot
+  leave out one skill of a plugin, so that plugin is excluded and the folder holds copies of
+  its other skills. A folder that cannot be made refuses the turn. agy does not read the
+  desktop app's `~/.gemini/antigravity/skills`, and an added account sees only project skills;
+  both are named to it instead.
+- `@synced` plugins that a claude.ai login puts into an added account are off for the launch
+  when the owner turned them off in `~/.claude`, unless the account's own settings name them.
+- Every agent but Claude: `host/skills/skill-names-hint.ts` names the enabled skills that the
+  agent's own list lacks in the session guidance, sent once and again only when it changes.
+  The agent opens one with `skills.read`. Delegated children keep their short guidance.
+- Claude gets the bykit text as a `CLAUDE.md` in a folder of its own (`memoryDir` in
+  `claude-skill-launch.ts`, `--add-dir`), because it follows it there more reliably than in the
+  system prompt. Memory files of the owner's extra folders stay unread, as before.
+- Claude repeats the first request's system prompt on resume. When the instructions
+  changed, the launch adds `--system-prompt-snapshot off`, so they reach open conversations.
+
+`host/skills/skill-reach.ts` answers `list_skill_reach` for the Skills screen from the same
+folder rules, corrected by what Claude's `init` listed (`observeClaudeSkills`). Claude's
+user-level `CLAUDE.md` and hooks are not delivered, by the owner's decision; Bycoda adds
+bykit's hooks itself.
+
 ## Enforcement by provider
 
 All twelve providers use the common turn boundary: explicit disabled `/name`,
@@ -37,13 +75,15 @@ are carried on model turns, including revocation of older bycoda restrictions.
 Native commands keep their complete argument string intact. Host search, exact
 reads, alternative-copy reads and skill prompt expansion enforce the same policy.
 
-| Provider                                                               | Additional native enforcement                                                                                                                                                                                                                                                                                                                                                                         |
-| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Codex                                                                  | Read effective native configuration and discovery, merge only disabled path overrides into thread start/resume configuration. Preserve existing native disables. Refresh native discovery and structured skill inputs; carry current restrictions in collaboration developer instructions. Rebind the process to the same conversation when policy changes. Never write the provider's global config. |
-| Claude                                                                 | Per-process `skillOverrides: off` and `--disallowedTools Skill(name)`; retain ordinary commands and enabled skills. Rebind to the same conversation when policy changes. Plugin visibility is not controlled by `skillOverrides`; the Skill denial and current restrictions still apply.                                                                                                              |
-| OpenCode                                                               | Append per-skill deny rules to session permissions, including full-access mode and resumed sessions. Permission update failures propagate.                                                                                                                                                                                                                                                            |
-| Pi                                                                     | Probe the provider's own catalog (including package resources), launch with `--no-skills` and explicit enabled `--skill` paths. Rebind when policy changes. Refuse incomplete catalogs that cannot preserve enabled skills safely.                                                                                                                                                                    |
-| OMP / Cursor / Grok / FX / Hermes / Antigravity / Gemini / generic ACP | Current instructions and bycoda-owned tools/invocation gates. The connected protocols do not provide a verified individual native skill-loading control (OMP's `get_available_commands` reports no skill paths and OMP has no `--skill` flag). These are instruction-level restrictions, not a guarantee against independent native discovery or arbitrary filesystem reads.                          |
+| Provider                                           | Additional native enforcement                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Codex                                              | Read effective native configuration and discovery, merge only disabled path overrides into thread start/resume configuration. Preserve existing native disables. Refresh native discovery and structured skill inputs; carry current restrictions in collaboration developer instructions. Rebind the process to the same conversation when policy changes. Never write the provider's global config. |
+| Claude                                             | Per-process `skillOverrides: off` and `--disallowedTools Skill(name)`; retain ordinary commands and enabled skills. Rebind to the same conversation when policy changes. `skillOverrides` does not cover plugin skills: their plugin is replaced by a view without the disabled one (see above).                                                                                                      |
+| OpenCode                                           | Append per-skill deny rules to session permissions, including full-access mode and resumed sessions. Permission update failures propagate.                                                                                                                                                                                                                                                            |
+| Pi                                                 | Probe the provider's own catalog (including package resources), launch with `--no-skills` and explicit enabled `--skill` paths. Rebind when policy changes. Refuse incomplete catalogs that cannot preserve enabled skills safely.                                                                                                                                                                    |
+| OMP                                                | When an installed skill is off, ask omp for its own catalog and launch with `--skills=<enabled names>`. Its catalog has names and no paths, so a copy that is off by path takes the whole name away. Rebind when the policy changes.                                                                                                                                                                  |
+| Antigravity                                        | An added folder's `.agents/skills.json` and `plugins.json` exclude the disabled skills for that process (see above). Rebind to the same conversation when the policy changes. agy's own files stay unchanged.                                                                                                                                                                                         |
+| Cursor / Grok / FX / Hermes / Gemini / generic ACP | Current instructions and bycoda-owned tools/invocation gates. The connected protocols do not provide a verified individual native skill-loading control. These are instruction-level restrictions, not a guarantee against independent native discovery or arbitrary filesystem reads.                                                                                                                |
 
 ## Startup cost estimate
 

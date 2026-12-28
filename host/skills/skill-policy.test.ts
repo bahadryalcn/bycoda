@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { execFileSync } from "node:child_process";
 import {
+  configureFeatureSkills,
   migrateSkillPolicy,
   readSkillPolicy,
   readSkillPolicyAsync,
@@ -229,4 +230,56 @@ it("releases the preference lock after a failed change and keeps the unreadable 
   expect(readFileSync(file, "utf8")).toBe("broken");
   saveSkillPolicy({ disabledNames: [], disabledPaths: [] }, home);
   expect((await setSkillEnabled("first", false, home)).disabledNames).toEqual(["first"]);
+});
+
+function plugin(home: string) {
+  const dir = join(home, "kit/skills/good-css");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "SKILL.md"), "---\nname: good-css\ndescription: CSS\n---\nplugin copy");
+  mkdirSync(join(home, ".claude/plugins"), { recursive: true });
+  writeFileSync(
+    join(home, ".claude/plugins/installed_plugins.json"),
+    JSON.stringify({ plugins: { "kit@market": [{ installPath: join(home, "kit") }] } }),
+  );
+  writeFileSync(
+    join(home, ".claude/settings.json"),
+    JSON.stringify({ enabledPlugins: { "kit@market": true } }),
+  );
+}
+
+it("covers a plugin's copy with the shared switch, and turns every copy on again from either row", async () => {
+  const { home, cwd } = fixture();
+  plugin(home);
+  const names = async () =>
+    (await searchHarnessSkills(cwd, {}, home)).skills.map((skill) => skill.name).sort();
+  expect(await names()).toEqual(["good-css", "good-css", "kit:good-css"]);
+  // The plugin was updated after it was turned off, so the stored path no longer exists.
+  saveSkillPolicy(
+    { disabledNames: ["good-css"], disabledPaths: [join(home, "kit/0.9/good-css/SKILL.md")] },
+    home,
+  );
+  expect(await names()).toEqual([]);
+  await expect(readHarnessSkill(cwd, { name: "kit:good-css" }, home)).rejects.toThrow("disabled");
+  // The plugin's row shows Off because of the shared name; turning it on must not be a no-op.
+  expect((await setSkillEnabled("kit:good-css", true, home)).disabledNames).toEqual([]);
+  expect(await names()).toEqual(["good-css", "good-css", "kit:good-css"]);
+  await setSkillEnabled("kit:good-css", false, home);
+  expect(await names()).toEqual(["good-css", "good-css"]);
+});
+
+it("keeps a feature's skill away from every agent-facing read while the feature is off", async () => {
+  const { home, cwd } = fixture();
+  let off = ["good-css"];
+  configureFeatureSkills(async () => off);
+  try {
+    expect((await searchHarnessSkills(cwd, {}, home)).skills).toEqual([]);
+    await expect(readHarnessSkill(cwd, { name: "good-css" }, home)).rejects.toThrow("disabled");
+    await expect(prepareHostSkillPrompt("/good-css fix", cwd, home)).rejects.toThrow("disabled");
+    // The owner's own switches stay as they are.
+    expect((await readSkillPolicyAsync(home)).disabledNames).toEqual([]);
+    off = [];
+    expect((await searchHarnessSkills(cwd, {}, home)).skills).toHaveLength(2);
+  } finally {
+    configureFeatureSkills(undefined);
+  }
 });

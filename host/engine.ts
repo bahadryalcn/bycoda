@@ -1,6 +1,7 @@
 import { resolveCanonicalProject } from "./domains/projects/work-visibility";
 import { sessionCompactSettings } from "../src/features/sessions/model/autoCompact";
 import { composeCommandAdmission } from "./execution/command-admission";
+import { unprotectedTurnNotice } from "./sessions/unprotected-turn";
 import { EngineOperations } from "./engine-operations";
 import { hostCompactionEvents } from "./sessions/compaction-events";
 import { admitRunDuration, finishRunDuration } from "./execution/run-duration";
@@ -1253,13 +1254,18 @@ export class HostEngine {
   /** The desktop part of the capabilities alone. The rest reads the model catalog, which starts CLIs. */
   desktopToolEnabled?: (session: Session) => Promise<boolean>;
   /**
+   * Names of enabled skills the agent's own list lacks. A child keeps its short guidance, and a
+   * size estimate goes without the names because reading them scans every skill folder.
+   */
+  skillNames?: (session: Session) => Promise<string>;
+  /**
    * `counted` is for a size estimate inside a transaction: it assumes every selected tool is
    * available, because asking reads the model catalog, which starts CLIs for up to 30 seconds.
    */
   private async turnHint(
     session: Session,
     counted = false,
-  ): Promise<{ hint: string; ownerInstructions: string }> {
+  ): Promise<{ hint: string; ownerInstructions: string; launchMemory?: string }> {
     // A delegated child never gets the owner's persona and style: it does not talk to the owner.
     const child = !!session.modelSettings?.[DELEGATION_PARENT_KEY];
     const delegation = decodeDelegationParent(session.modelSettings?.[DELEGATION_PARENT_KEY]);
@@ -1272,7 +1278,7 @@ export class HostEngine {
           : !chatOnly && delegation?.kind !== "advisor"
             ? "child"
             : null;
-    const [runtime, kit, owner] = await Promise.all([
+    const [runtime, kit, owner, skillNames] = await Promise.all([
       harnessRuntimeHints(
         session.id,
         session.modelSettings,
@@ -1291,10 +1297,21 @@ export class HostEngine {
           })
         : Promise.resolve(""),
       child ? Promise.resolve("") : Promise.resolve(this.ownerInstructions?.() ?? ""),
+      child || counted
+        ? ""
+        : this.skillNames?.(session).catch((error: unknown) => {
+            console.warn("[host] could not list the enabled skills:", error);
+            return "";
+          }),
     ]);
     const ownerInstructions = owner?.trim() ?? "";
     const shell = kit || (bykitRole ? await nativeSearchHint(session.harness) : "");
-    const baseHint = [runtime, shell].filter(Boolean).join("\n");
+    // Claude keeps to this text more reliably as a `CLAUDE.md`, where `bykit setup` puts it for
+    // Claude Code, than in its system prompt.
+    const launchMemory = session.harness === "claude" ? shell : undefined;
+    const baseHint = [runtime, skillNames, launchMemory === undefined ? shell : ""]
+      .filter(Boolean)
+      .join("\n");
     // Codex attaches runtime/workspace blocks in turn/start.additionalContext;
     // all other harnesses receive them with trusted session guidance.
     // Owner preferences always stay out of system/developer prompts across all harnesses.
@@ -1311,7 +1328,7 @@ export class HostEngine {
               session.modelSettings?.variant,
             additionalDirs: additionalDirsFor(session.id),
           });
-    return { hint, ownerInstructions };
+    return { hint, ownerInstructions, ...(launchMemory === undefined ? {} : { launchMemory }) };
   }
   private closing = false;
   private closePromise?: Promise<void>;
@@ -4050,7 +4067,8 @@ export class HostEngine {
                       : projectChatCitationsForProvider(request);
                   handoffPromptPrepared = true;
                   // A handoff starts a new provider thread, so its hint is sent again.
-                  const { hint } = await this.turnHint(value.session, true);
+                  const counted = await this.turnHint(value.session, true);
+                  const hint = [counted.hint, counted.launchMemory].filter(Boolean).join("\n");
                   const body = [rewindReplay, turnText].filter(Boolean).join("\n\n");
                   const codex = value.session.harness === "codex";
                   // The same wrapper as `handoffBlock`, so the budget counts all of it.
@@ -6529,6 +6547,7 @@ export class HostEngine {
             // Current checkouts and lightweight worktrees share the bounded journal.
             active.filesTurn = active.managed || !(await this.exactGitRewindEnabled());
             let checkpointing = Promise.resolve();
+            let unprotected: string | undefined;
             if (active.filesTurn || !active.managed) {
               markAgentStartup(session.id, "checkpointStarted");
               checkpointing = collectGitTimings(gitTimings, () =>
@@ -6543,12 +6562,16 @@ export class HostEngine {
                     )
                   : this.checkpoints.begin(session.id, session.cwd, runId!, userBlockId),
               ).then(
-                () => markAgentStartup(session.id, "checkpointed"),
+                (reason) => {
+                  unprotected = reason;
+                  markAgentStartup(session.id, "checkpointed");
+                },
                 (error) => {
                   // Lease publish I/O failures/timeouts (`checkpoint-coordination:`) are
                   // not a competing writer (publish marks overlap as shared and never
                   // refuses): warn and run without a baseline, like the renderer.
                   console.warn("Workspace checkpoint failed", error);
+                  unprotected = error instanceof Error ? error.message : String(error);
                   markAgentStartup(session.id, "checkpointed");
                 },
               );
@@ -6560,6 +6583,14 @@ export class HostEngine {
               await timeAgentStartupWait(session.id, "checkpointWaitMs", () => checkpointing);
               if (this.closing || active.cancelled || this.running.get(session.id) !== active)
                 throw new Error("Turn cancelled");
+              if (unprotected === undefined) return;
+              const notice = unprotectedTurnNotice(unprotected, session.blocks);
+              unprotected = undefined;
+              if (notice) {
+                this.event(session.id, runId!, { type: "status", text: notice, notice: "info" });
+                // Saved before the prompt goes out, whatever becomes of the turn.
+                await this.flush(session.id);
+              }
             };
             // Whether this turn may still reach its provider. The checkpoint can take a while,
             // so this runs before the process starts and again before the prompt goes out.
@@ -6698,10 +6729,13 @@ export class HostEngine {
                 harness: session.harness,
                 providerAccountId: session.providerAccountId,
               };
-              const { hint: latestHint, ownerInstructions } =
-                chatOnlyHistory === undefined
-                  ? await this.turnHint(session)
-                  : { hint: "", ownerInstructions: "" };
+              const {
+                hint: latestHint,
+                ownerInstructions,
+                launchMemory,
+              }: Awaited<ReturnType<HostEngine["turnHint"]>> = chatOnlyHistory === undefined
+                ? await this.turnHint(session)
+                : { hint: "", ownerInstructions: "" };
               const hint = pendingRuntimeHint(session.id, thread, latestHint);
               const codex = session.harness === "codex";
               const messageSources = codex
@@ -6763,6 +6797,7 @@ export class HostEngine {
                 ...(launchInstructions !== undefined
                   ? { launchInstructions, launchInstructionsPending: deliversHint }
                   : {}),
+                ...(launchMemory === undefined ? {} : { launchMemory }),
                 ...(ownerInstructions ? { ownerInstructions } : {}),
                 ...(codex && runtimeInstructions ? { runtimeInstructions } : {}),
                 // Async so a 20 MB image does not stall every other RPC.

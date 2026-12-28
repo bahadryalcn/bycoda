@@ -2,33 +2,29 @@ import { open } from "node:fs/promises";
 import { homedir } from "node:os";
 import { crewDeniedSkills } from "../crews/crew-native-tools";
 import { listHostSkillCandidatesAsync } from "./skills";
-import { readSkillPolicyAsync } from "./skill-policy";
-import { skillDisabled } from "../../src/integrations/harness/core/skillPolicy";
+import { readTurnSkillPolicy } from "./skill-policy";
+import {
+  restrictSkillPolicy,
+  skillDisabled,
+} from "../../src/integrations/harness/core/skillPolicy";
 import {
   getReportedCommands,
   reportedSkillRestrictions,
 } from "../../src/integrations/harness/core/reportedCommands";
 
-async function effectivePolicy(
+export async function effectiveSkillPolicy(
   home: string,
   sessionId: string | undefined,
   candidates: readonly { name: string }[],
   modelSettings?: Readonly<Record<string, string>>,
 ) {
-  const policy = await readSkillPolicyAsync(home);
+  const policy = await readTurnSkillPolicy(home);
   const native = reportedSkillRestrictions(getReportedCommands(sessionId));
-  return {
-    ...policy,
+  return restrictSkillPolicy(policy, {
     // A crew member's skill allowlist applies to these tools as it does to its provider turns.
-    disabledNames: [
-      ...new Set([
-        ...policy.disabledNames,
-        ...native.disabledNames,
-        ...crewDeniedSkills(modelSettings, candidates),
-      ]),
-    ],
-    disabledPaths: [...new Set([...policy.disabledPaths, ...native.disabledPaths])],
-  };
+    names: [...native.disabledNames, ...crewDeniedSkills(modelSettings, candidates)],
+    paths: native.disabledPaths,
+  });
 }
 
 const STOP_WORDS = new Set(["a", "an", "and", "for", "in", "of", "on", "or", "the", "to", "with"]);
@@ -55,7 +51,7 @@ export async function searchHarnessSkills(
   const query = (input.query ?? "").trim().toLowerCase();
   const terms = [...new Set(words(query))];
   const { skills: candidates, truncated } = await listHostSkillCandidatesAsync(cwd, home, provider);
-  const policy = await effectivePolicy(home, sessionId, candidates, modelSettings);
+  const policy = await effectiveSkillPolicy(home, sessionId, candidates, modelSettings);
   const matches = candidates
     .filter(
       (skill) =>
@@ -137,7 +133,8 @@ export async function readHarnessSkill(
       (!input.source || entry.source === input.source) &&
       (!input.scope || entry.scope === input.scope),
   );
-  const currentPolicy = () => effectivePolicy(home, sessionId, inventory.skills, modelSettings);
+  const currentPolicy = () =>
+    effectiveSkillPolicy(home, sessionId, inventory.skills, modelSettings);
   const policy = await currentPolicy();
   const allowed = matches.filter(
     (entry) =>

@@ -1,4 +1,7 @@
-import type { SkillPolicy } from "../../../integrations/harness/core/skillPolicy";
+import {
+  restrictSkillPolicy,
+  type SkillPolicy,
+} from "../../../integrations/harness/core/skillPolicy";
 
 export type ProviderScopedSkill = { name: string; path: string; installProvider?: string };
 
@@ -25,13 +28,8 @@ export function withInstalledSkillScope(
       )
       .map((skill) => skill.name),
   );
-  return {
-    disabledNames: [
-      ...new Set([
-        ...policy.disabledNames,
-        ...excluded.filter((skill) => !eligible.has(skill.name)).map((skill) => skill.name),
-      ]),
-    ],
-    disabledPaths: [...new Set([...policy.disabledPaths, ...excluded.map((skill) => skill.path)])],
-  };
+  return restrictSkillPolicy(policy, {
+    names: excluded.filter((skill) => !eligible.has(skill.name)).map((skill) => skill.name),
+    paths: excluded.map((skill) => skill.path),
+  });
 }

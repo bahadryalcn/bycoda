@@ -109,6 +109,14 @@ export function hasNativeFileTools(harness?: string): boolean {
   return !!harness && NATIVE_FILE_TOOL_HARNESSES.has(harness);
 }
 
+/**
+ * The binary's text names its commands and differs by version. That they replace the shell's own
+ * readers is the Host's rule: with only the list, Opus kept reading with `cat` and `for` loops.
+ */
+const BYKIT_RULE =
+  "Read and search files with bykit, never cat/sed/head/find/grep/rg/for loops/Get-Content. Join all steps in one command:";
+const BYKIT_SEARCH_AND_READ = ["Search: bykit find 'A|B' DIR", "Files: bykit read F G:10-80 H"];
+
 /** Formats the OS-, role-, and harness-specific bykit runtime guidance without overriding Bycoda browser tools. */
 export function formatBykitHint(
   options?: {
@@ -122,7 +130,18 @@ export function formatBykitHint(
   const profile = bykitPlatformProfile(options?.platform);
   const role = options?.role ?? "owner";
   const nativeFiles = hasNativeFileTools(options?.harness);
-  const commands = guidance[role];
+  const list = guidance[role].split("\n");
+  // Every binary that prints its own commands also reads several files in one call. Its heading and
+  // its own search and read lines would repeat these.
+  const commands = (
+    guidance === snapshot
+      ? [BYKIT_RULE, ...list]
+      : [
+          BYKIT_RULE,
+          ...BYKIT_SEARCH_AND_READ,
+          ...list.filter((line) => !/:$|^bykit (?:read |find ')/.test(line)),
+        ]
+  ).join("\n");
   const edit = bykitEditHint(profile, nativeFiles);
   return edit ? commands + " " + edit : commands;
 }

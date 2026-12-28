@@ -93,6 +93,10 @@ it("rejects arbitrary, system and plugin skill deletion", () => {
     join(home, ".claude/plugins/installed_plugins.json"),
     JSON.stringify({ plugins: { "kit@market": [{ installPath: plugin }] } }),
   );
+  writeFileSync(
+    join(home, ".claude/settings.json"),
+    JSON.stringify({ enabledPlugins: { "kit@market": true } }),
+  );
   writeFileSync(join(home, "SKILL.md"), "# unrelated");
   expect(() => deleteHostSkill(join(home, "SKILL.md"), null, home)).toThrow(/not one of/);
   expect(() =>

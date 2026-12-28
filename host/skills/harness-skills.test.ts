@@ -73,11 +73,17 @@ it("discovers project plugin skills inside nested workspaces and excludes siblin
   );
   const nested = join(cwd, "packages", "web");
   mkdirSync(nested, { recursive: true });
+  // Claude loads a plugin only once its settings enable it; being installed is not enough.
+  expect((await searchHarnessSkills(nested, {}, home)).skills).toEqual([]);
+  mkdirSync(join(cwd, ".claude"), { recursive: true });
+  writeFileSync(
+    join(cwd, ".claude/settings.json"),
+    JSON.stringify({ enabledPlugins: { "kit@market": true } }),
+  );
   expect((await searchHarnessSkills(nested, {}, home)).skills.map((entry) => entry.name)).toContain(
     "kit:review",
   );
   expect((await searchHarnessSkills(cwd + "-sibling", {}, home)).skills).toEqual([]);
-  mkdirSync(join(cwd, ".claude"), { recursive: true });
   writeFileSync(
     join(cwd, ".claude/settings.json"),
     JSON.stringify({ enabledPlugins: { "kit@market": false } }),

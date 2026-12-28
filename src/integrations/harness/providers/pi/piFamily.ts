@@ -55,7 +55,13 @@ import type {
   NativeCommand,
   NativeCommandProvider,
 } from "../../core/nativeCommands";
-import { allowedPiSkillPaths, discoverOmpCommands, ompCommandsFromRpcData } from "./piSkills";
+import {
+  allowedOmpSkillNames,
+  allowedPiSkillPaths,
+  discoverOmpCommands,
+  ompCommandsFromRpcData,
+  ompSkillsRestricted,
+} from "./piSkills";
 import { OMP_FLAVOR } from "./piFlavor";
 import { OmpCompactionError, ompSessionCompactionAvailable } from "../omp/ompCompaction";
 import { spawnChild, watchChild, writeChild } from "../../core/child";
@@ -773,7 +779,10 @@ async function ensureLive(
   const { starting, live: existing } = captured;
   const launchInstructions = input.launchInstructions ?? existing?.launchInstructions ?? "";
   input = { ...input, launchInstructions };
-  const nativeSkillPolicy = flavor.id === "pi" ? input.skillPolicy : undefined;
+  const nativeSkillPolicy =
+    flavor.id === "pi" || ompSkillsRestricted(input.skillPolicy, input.installedSkills)
+      ? input.skillPolicy
+      : undefined;
   const nativeSkillPolicyKey = JSON.stringify(nativeSkillPolicy);
   const key = JSON.stringify([
     input.cwd,
@@ -933,7 +942,10 @@ async function startLive(
       launchInstructions: input.launchInstructions,
       operation: input.operationContext?.operation,
       handle,
-      skillPolicyKey: flavor.id === "pi" ? JSON.stringify(input.skillPolicy) : undefined,
+      skillPolicyKey:
+        flavor.id === "pi" || ompSkillsRestricted(input.skillPolicy, input.installedSkills)
+          ? JSON.stringify(input.skillPolicy)
+          : undefined,
       chatOnly,
       delegateHistoryDirectory: input.delegateHistoryDirectory,
       rpc,
@@ -987,6 +999,22 @@ async function startLive(
       );
       skillPaths = await startupWait(attempt, attempt.skillProbe);
     }
+    let skillNames: string[] | undefined;
+    if (
+      flavor.id === "omp" &&
+      input.skillPolicy &&
+      input.installedSkills &&
+      ompSkillsRestricted(input.skillPolicy, input.installedSkills)
+    ) {
+      attempt.skillProbe = allowedOmpSkillNames(
+        input.cwd,
+        input.skillPolicy,
+        input.installedSkills,
+        attempt.controller.signal,
+        input.sessionId,
+      );
+      skillNames = await startupWait(attempt, attempt.skillProbe);
+    }
     attempt.controller.signal.throwIfAborted();
     const stderrTail: string[] = [];
     watchChild(
@@ -1033,6 +1061,7 @@ async function startLive(
           launchInstructions: input.launchInstructions,
           hubMcpOnly: flavor.id === "pi",
           ...(skillPaths ? { skillPaths } : {}),
+          ...(skillNames ? { skillNames } : {}),
         }),
         input.cwd,
         undefined,

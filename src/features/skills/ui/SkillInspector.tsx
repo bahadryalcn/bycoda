@@ -25,6 +25,8 @@ import { DescriptionItem, DescriptionList } from "../../../shared/ui/Description
 import { Segmented, Toggle } from "../../../shared/ui/settings";
 import styles from "./SkillsPage.module.css";
 import { skillSourceLabel } from "./skillSourceLabel";
+import { SkillReachDetails } from "./SkillReach";
+import type { SkillReach } from "../model/skillReachState";
 export function SkillInspector({
   previewId,
   previewSkill,
@@ -35,6 +37,7 @@ export function SkillInspector({
   policyKnown,
   policyInMachines,
   off,
+  reach,
   policySaving,
   onToggle,
   saving,
@@ -73,6 +76,8 @@ export function SkillInspector({
   policyKnown: boolean;
   policyInMachines: boolean;
   off: boolean | null;
+  /** How each agent gets the skill on the previewed machine; absent while unknown. */
+  reach?: SkillReach;
   policySaving: boolean;
   onToggle: (enabled: boolean) => void;
   saving: boolean;
@@ -194,7 +199,7 @@ export function SkillInspector({
               {off === null && !policyInMachines ? (
                 <Badge size="sm">{t("Policy unknown")}</Badge>
               ) : null}
-
+              {off === false ? <SkillReachDetails reach={reach} name={previewSkill.name} /> : null}
               {previewSkill.modelInvocable === false || previewSkill.userInvocable === false ? (
                 <Badge size="sm">
                   {previewSkill.modelInvocable === false

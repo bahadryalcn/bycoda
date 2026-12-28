@@ -618,7 +618,7 @@ export function applyHarnessEvent(
       }
       return event.key
         ? upsertKeyedStatus(session, event.key, event.text)
-        : appendStatus(session, event.text);
+        : appendStatus(session, event.text, event.notice);
     case "usage.limited":
       return {
         ...session,
@@ -1177,7 +1177,7 @@ function stampTurnDuration(blocks: Block[], endedAt: number): Block[] {
 }
 
 /** Status pings repeat; keep one row per run instead of stacking identical lines. */
-function appendStatus(session: Session, text: string): Session {
+function appendStatus(session: Session, text: string, notice?: "info"): Session {
   const trimmed = text.trim();
   if (!trimmed) return session;
   const last = [...session.blocks].reverse().find((block) => block.role !== "reasoning");
@@ -1186,6 +1186,7 @@ function appendStatus(session: Session, text: string): Session {
     id: crypto.randomUUID(),
     role: "system",
     text: trimmed,
+    ...(notice ? { notice } : {}),
   });
 }
 
