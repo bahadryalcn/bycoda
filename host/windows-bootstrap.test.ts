@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import {
   copyFileSync,
   readdirSync,
@@ -41,8 +41,9 @@ beforeAll(async () => {
     `import { appendFileSync } from 'node:fs';
 const action = process.argv[2];
 if (action === 'service' && process.argv[3] === 'install' && process.env.BYCODA_TEST_FAIL_INSTALL === '1') process.exit(9);
+if (action === 'service' && process.argv.includes('--replace') && process.env.BYCODA_TEST_HOST_KEEPS_RUNNING === '1') process.exit(3);
 if (action === '--version') console.log(${JSON.stringify(version)});
-else if (action === 'service') appendFileSync(process.env.BYCODA_TEST_EVENTS, 'service ' + process.argv[3] + '\\n');
+else if (action === 'service') appendFileSync(process.env.BYCODA_TEST_EVENTS, 'service ' + process.argv[3] + (process.argv.includes('--replace') ? ' --replace' : '') + '\\n');
 else if (action === 'connection-info') console.log(JSON.stringify({ port: 3774, pid: 123 }));
 else process.exit(1);
 `,
@@ -75,6 +76,10 @@ function Download-Bycoda([string] $Url, [string] $Destination) {
   $source = if ($Url.EndsWith('.sha256')) { ${psQuote(checksum)} } else { ${psQuote(archive)} }
   Copy-Item -LiteralPath $source -Destination $Destination
   Add-Content -LiteralPath ${psQuote(downloads)} -Value 'download'
+}
+function Start-Sleep([int] $Milliseconds) {
+  if ($env:BYCODA_TEST_WAITING) { [IO.File]::WriteAllText($env:BYCODA_TEST_WAITING, '') }
+  [Threading.Thread]::Sleep($Milliseconds)
 }
 ${windows ? "" : `function Protect-BycodaDirectory([string] $Path) { }`}
 `;
@@ -185,8 +190,7 @@ it.skipIf(!shell)(
     expect(existsSync(newRuntime.trim())).toBe(true);
     expect(readFileSync(fixture.events, "utf8").trim().split(/\r?\n/)).toEqual([
       "service install",
-      "service uninstall",
-      "service install",
+      "service install --replace",
     ]);
     expect(readFileSync(fixture.downloads, "utf8").trim().split(/\r?\n/)).toHaveLength(4);
     // The next upgrade removes it once the new service answers.
@@ -253,6 +257,53 @@ it.skipIf(!shell)(
 );
 
 it.skipIf(!shell)(
+  "leaves the old host and its service alone when it could not be stopped",
+  async () => {
+    const fixture = await install(false);
+    await fixture.run();
+    const previous = readFileSync(join(fixture.base, "runtime-path"), "utf8");
+    await expect(fixture.run(true, false, { BYCODA_TEST_HOST_KEEPS_RUNNING: "1" })).rejects.toThrow(
+      "Could not stop the old host service",
+    );
+    expect(readFileSync(join(fixture.base, "runtime-path"), "utf8")).toBe(previous);
+    // No rollback: it would stop and register again a Host that may still be serving.
+    expect(readFileSync(fixture.events, "utf8").trim()).toBe("service install");
+  },
+  90_000,
+);
+
+it.skipIf(!windows)(
+  "does not install the same version again after waiting for the installer that did",
+  async () => {
+    const fixture = await install(false);
+    await fixture.run();
+    const pointer = join(fixture.base, "runtime-path");
+    const installed = readFileSync(pointer, "utf8");
+    writeFileSync(pointer, join(fixture.base, "runtime", "0.0.1-win32-x64-old"));
+    const held = join(fixture.base, "held");
+    const release = join(fixture.base, "release");
+    const other = run(`
+$lock = [IO.File]::Open(${psQuote(join(fixture.base, "install.lock"))}, 'OpenOrCreate', 'ReadWrite', 'None')
+[IO.File]::WriteAllText(${psQuote(held)}, '')
+for ($i = 0; $i -lt 300 -and -not [IO.File]::Exists(${psQuote(release)}); $i++) { Start-Sleep -Milliseconds 100 }
+$lock.Dispose()
+`);
+    await vi.waitFor(() => expect(existsSync(held)).toBe(true), { timeout: 30_000 });
+    const waitingMark = join(fixture.base, "waiting");
+    const waiting = fixture.run(true, false, { BYCODA_TEST_WAITING: waitingMark });
+    await vi.waitFor(() => expect(existsSync(waitingMark)).toBe(true), { timeout: 30_000 });
+    // The other installer publishes this version, then lets go.
+    writeFileSync(pointer, installed);
+    writeFileSync(release, "");
+    await other;
+    expect(JSON.parse((await waiting).stdout)).toEqual({ port: 3774, pid: 123 });
+    expect(readFileSync(join(fixture.base, "runtime-path"), "utf8")).toBe(installed);
+    expect(readFileSync(fixture.events, "utf8")).not.toContain("--replace");
+  },
+  90_000,
+);
+
+it.skipIf(!shell)(
   "installs and upgrades from the package bundled with the desktop without downloading",
   async () => {
     const fixture = await install(false);
@@ -266,7 +317,6 @@ it.skipIf(!shell)(
     expect(timingLine).toBeDefined();
     const timing = JSON.parse(timingLine!.slice("BYCODA_TIMING ".length));
     expect(typeof timing.verifyMs).toBe("number");
-    expect(typeof timing.uninstallMs).toBe("number");
     expect(typeof timing.installMs).toBe("number");
     expect(typeof timing.connectMs).toBe("number");
     expect(readFileSync(join(fixture.base, "runtime-path"), "utf8")).not.toBe(oldRuntime);

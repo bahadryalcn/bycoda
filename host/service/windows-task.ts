@@ -38,7 +38,17 @@ if (-not [IO.File]::Exists($stableBinary) -or (Get-BycodaFileSha256 $stableBinar
     [IO.File]::Copy($sourceBinary, $stagedBinary)
     if ((Get-BycodaFileSha256 $stagedBinary) -ne $sourceHash) { throw 'The staged host executable checksum changed.' }
     if ([IO.File]::Exists($stableBinary)) {
-      [IO.File]::Replace($stagedBinary, $stableBinary, [Management.Automation.Language.NullString]::Value)
+      # The process that ran the old file was just ended; its handle can close a moment later.
+      for ($replaceAttempt = 1; ; $replaceAttempt++) {
+        try {
+          [IO.File]::Replace($stagedBinary, $stableBinary, [Management.Automation.Language.NullString]::Value)
+          break
+        } catch {
+          $replaceCause = $_.Exception.GetBaseException()
+          if ($replaceAttempt -ge 20 -or ($replaceCause -isnot [IO.IOException] -and $replaceCause -isnot [UnauthorizedAccessException])) { throw }
+          Start-Sleep -Milliseconds 250
+        }
+      }
     } else {
       [IO.File]::Move($stagedBinary, $stableBinary)
     }

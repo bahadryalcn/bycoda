@@ -121,7 +121,7 @@ it("does not read a refusal of a turned-off machine as an answer", () => {
 
 it("never marks a machine unreachable while this app updates its Host", () => {
   const updating =
-    "Machine is unreachable. This app is updating bycoda Host on this computer; it answers again in about a minute.";
+    "Machine is unreachable. bycoda Host on this computer is being updated; it answers again in about a minute.";
   reportRemoteLoad(project, "files");
   const before = readRemoteConnection("env");
   expect(before.status).toBe("connected");

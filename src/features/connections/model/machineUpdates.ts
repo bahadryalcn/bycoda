@@ -22,6 +22,8 @@ const POLL_MS = 1_000;
 /** Another connection setup holds the one SSH job; look again after it had time to finish. */
 const RETRY_MS = 30_000;
 const SSH_JOB_BUSY = "Another SSH connection is being set up";
+/** That computer is already being updated, by its own app or from a third computer. */
+const OTHER_INSTALL_BUSY = "Another host installation is running";
 
 type PendingUpdates = { version: string; environmentIds: string[] };
 
@@ -179,7 +181,8 @@ async function updateMachine(
     return { state: "updated" };
   } catch (reason) {
     const detail = errorText(reason);
-    if (detail.includes(SSH_JOB_BUSY)) return { state: "waiting" };
+    if (detail.includes(SSH_JOB_BUSY) || detail.includes(OTHER_INSTALL_BUSY))
+      return { state: "waiting" };
     return {
       state: "failed",
       error: sanitizeConnectionError(detail),

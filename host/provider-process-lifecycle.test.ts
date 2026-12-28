@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { spawn } from "node:child_process";
-import { ProviderProcessLifecycle } from "./provider-process-lifecycle";
+import { DISPOSABLE_SHUTDOWN_MS, ProviderProcessLifecycle } from "./provider-process-lifecycle";
 
 it("retains a closed original with unknown private retirement while an unrelated session drains", async () => {
   const original = spawn(process.execPath, ["-e", "process.exit(0)"], {
@@ -95,6 +95,38 @@ it("does not issue a late OS retirement request after the original real child al
   await lifecycle.retire(child, stop);
   await lifecycle.drainAll();
   expect(stop).not.toHaveBeenCalled();
+});
+
+it("gives up on a stuck model probe while stopping, but keeps waiting for a conversation", async () => {
+  // A Grok model probe without proof of its end held two updates until the forced exit.
+  const start = () =>
+    spawn(process.execPath, ["-e", "setInterval(()=>{},1000)"], {
+      stdio: "pipe",
+      windowsHide: true,
+    });
+  const probe = start();
+  const conversation = start();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const lifecycle = new ProviderProcessLifecycle();
+    lifecycle.register("probe", probe, new Promise<void>(() => {}), { disposable: true });
+    lifecycle.register("conversation", conversation, new Promise<void>(() => {}));
+    const retired = lifecycle.retire(probe, async () => {});
+    lifecycle.prepareShutdown();
+    await vi.advanceTimersByTimeAsync(DISPOSABLE_SHUTDOWN_MS - 1);
+    expect(lifecycle.pendingSessions()).toEqual(["probe", "conversation"]);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(retired).resolves.toBeUndefined();
+    await expect(lifecycle.drainSession("probe")).resolves.toBeUndefined();
+    expect(lifecycle.pendingSessions()).toEqual(["conversation"]);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("provider probe"));
+  } finally {
+    vi.useRealTimers();
+    warn.mockRestore();
+    probe.kill();
+    conversation.kill();
+  }
 });
 
 it.each(["rejection", "synchronous throw"] as const)(

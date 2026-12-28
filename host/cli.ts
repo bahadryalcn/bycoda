@@ -125,6 +125,57 @@ async function stopAppHost(ifIdle: boolean): Promise<void> {
     throw new Error("The app-owned Host has not exited after its shutdown.");
 }
 
+/**
+ * Stops the live Host and waits until its process released the data directory. Windows checks
+ * first that this user may change the scheduled task, while the Host still serves. Returns the
+ * stopped Host, or undefined when none was running.
+ */
+async function stopHostForServiceChange(): Promise<Running | undefined> {
+  const { preflightWindowsHostUninstall } = await import("./windows");
+  const { stopPosixHostForUninstall, stopWindowsHostForUninstall } = await import("./service");
+  const state = readRunning();
+  if (!state) {
+    await verifyHostStopped(directory);
+    return undefined;
+  }
+  // An already stopped Host gets the same access check inside the service script instead,
+  // which avoids another PowerShell launch.
+  if (process.platform === "win32") await preflightWindowsHostUninstall();
+  let exited = false;
+  const ifIdle = args.includes("--if-idle");
+  if (process.platform === "win32") {
+    const stopped = await stopWindowsHostForUninstall(state.pid, () =>
+      lifecycle(state, "stop", ifIdle),
+    );
+    if (!stopped) {
+      if (readHostRecord(directory)?.pid !== state.pid)
+        throw new Error("The host restarted during shutdown; retry service uninstall.");
+      exited = true;
+    }
+  } else {
+    await stopPosixHostForUninstall(() => lifecycle(state, "stop", ifIdle), {
+      ifIdle,
+      isUnreachable: (error) => error instanceof HostUnreachableError,
+    });
+  }
+  const stopStarted = monotonicNow();
+  while (
+    !exited &&
+    elapsedSince(stopStarted) < HOST_STOP_WAIT_MS &&
+    !hostStateReleased(directory, state.pid)
+  )
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  if (!exited && !hostStateReleased(directory, state.pid))
+    throw new Error("The old host did not finish shutting down; service paths were preserved.");
+  return state;
+}
+
+/** A Host that exited without its cleanup (forced exit) leaves its record behind. */
+function clearStoppedHostRecord(state: Running | undefined): void {
+  if (state && existsSync(statePath) && hostStateReleased(directory, state.pid))
+    rmSync(statePath, { force: true });
+}
+
 /** Keeps host.log bounded: past 10 MB it becomes host.log.old (one copy) before a new log starts. */
 function rotateHostLog(path: string): void {
   try {
@@ -238,15 +289,14 @@ Connect another computer using an SSH forward to the loopback port.`);
     console.log(JSON.stringify(result));
     return;
   }
-  const { protectWindowsDirectory, preflightWindowsHostUninstall } = await import("./windows");
+  const { protectWindowsDirectory } = await import("./windows");
   const {
     connectionInfo,
+    HOST_NOT_STOPPED_EXIT,
     installService,
     serviceRegistered,
     uninstallService,
     stopHostWithServicePolicy,
-    stopPosixHostForUninstall,
-    stopWindowsHostForUninstall,
     posixHostPath,
   } = await import("./service");
   if (parentPid && process.platform !== "win32")
@@ -352,45 +402,9 @@ Connect another computer using an SSH forward to the loopback port.`);
     }
     // Windows owns a launcher tree and its log handle. Drain work first.
     // Also stops a manually started host, or one the service manager left.
-    const state = readRunning();
-    if (!state) await verifyHostStopped(directory);
-    // Check before stopping a live Host. For an already stopped Host do the same
-    // access check inside the removal process to avoid another PowerShell launch.
-    else if (process.platform === "win32") await preflightWindowsHostUninstall();
-    let exitedState: Running | undefined;
-    if (state) {
-      if (process.platform === "win32") {
-        const stopped = await stopWindowsHostForUninstall(state.pid, () =>
-          lifecycle(state, "stop", args.includes("--if-idle")),
-        );
-        if (!stopped) {
-          if (readHostRecord(directory)?.pid !== state.pid)
-            throw new Error("The host restarted during shutdown; retry service uninstall.");
-          exitedState = state;
-        }
-      } else {
-        await stopPosixHostForUninstall(
-          () => lifecycle(state, "stop", args.includes("--if-idle")),
-          {
-            ifIdle: args.includes("--if-idle"),
-            isUnreachable: (error) => error instanceof HostUnreachableError,
-          },
-        );
-      }
-      const stopStarted = monotonicNow();
-      while (
-        !exitedState &&
-        elapsedSince(stopStarted) < HOST_STOP_WAIT_MS &&
-        !hostStateReleased(directory, state.pid)
-      )
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      if (!exitedState && !hostStateReleased(directory, state.pid))
-        throw new Error("The old host did not finish shutting down; service paths were preserved.");
-    }
+    const state = await stopHostForServiceChange();
     const notes = await uninstallService({ preflightStoppedTask: !state });
-    // A Host that exited without its cleanup (forced exit) leaves its record behind.
-    if (state && existsSync(statePath) && hostStateReleased(directory, state.pid))
-      rmSync(statePath, { force: true });
+    clearStoppedHostRecord(state);
     await verifyHostStopped(directory);
     if (!args.includes("--preserve-mode"))
       await commitServiceMode(directory, "app", serviceRegistered);
@@ -408,6 +422,23 @@ Connect another computer using an SSH forward to the loopback port.`);
   if (command === "service") {
     if (args[1] !== "install")
       throw new Error("Use: service install, service uninstall, or service status --json");
+    // An upgrade keeps the Windows task and changes its runtime in one step. Removing and
+    // registering it again took several more process starts while no Host was serving.
+    let replaced: { stopped: Running | undefined; stopMs: number } | undefined;
+    if (args.includes("--replace")) {
+      if (process.platform !== "win32")
+        throw new Error("service install --replace is only for Windows.");
+      const started = monotonicNow();
+      try {
+        const stopped = await stopHostForServiceChange();
+        replaced = { stopped, stopMs: Math.round(elapsedSince(started)) };
+      } catch (error) {
+        // The installer must not roll back here: the old Host may still be serving.
+        console.error(error instanceof Error ? error.message : String(error));
+        process.exitCode = HOST_NOT_STOPPED_EXIT;
+        return;
+      }
+    }
     const state = args.includes("--ssh-setup") ? await readLifecycleMode(directory) : undefined;
     const takingFence = state?.mode === "app" && state.persisted;
     const fence = join(directory, "app-install.lock");
@@ -434,6 +465,15 @@ Connect another computer using an SSH forward to the loopback port.`);
           port: servicePort,
           executable: process.execPath,
           entry: entryPath,
+          ...(replaced
+            ? {
+                replace: {
+                  preflight: !replaced.stopped,
+                  stopMs: replaced.stopMs,
+                  released: () => clearStoppedHostRecord(replaced?.stopped),
+                },
+              }
+            : {}),
         });
         const registered = await serviceRegistered();
         if (registered) await commitServiceMode(directory, "service", async () => registered);

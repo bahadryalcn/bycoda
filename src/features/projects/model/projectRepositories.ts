@@ -13,7 +13,8 @@ import { loadRecents, type RecentProject } from "./recents";
 const KEY = "bycoda.projectRepositories";
 const SEPARATE_KEY = "bycoda.projectLinkSeparate";
 const CHANGED = "bycoda:project-repositories-changed";
-const CONCURRENT_READS = 4;
+/** Few: every project is asked right after the app starts, when the Host is busiest. */
+const CONCURRENT_READS = 2;
 
 /** pathKey → repository id; "" for a folder known to have no hosted remote. */
 export type ProjectRepositories = Readonly<Record<string, string>>;

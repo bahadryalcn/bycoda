@@ -135,9 +135,8 @@ export async function preflightWindowsHostUninstall(): Promise<void> {
   await runPowerShell(windowsUninstallPreflightScript());
 }
 
-/** Called after graceful host shutdown. Release the entire owned launcher tree,
- * including legacy hosts that finished cleanup but retained native handles. */
-export function windowsUninstallScript(): string {
+/** Ends this user's Host task and its launcher tree, then runs `afterStop` on `$task`. */
+function taskReleaseScript(afterStop: string): string {
   return `
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $name = "Bycoda Host-$sid"
@@ -162,7 +161,27 @@ if ($null -ne $task) {
     }
   }
   Stop-ScheduledTask -TaskName $name -ErrorAction Stop
-  Unregister-ScheduledTask -TaskName $name -Confirm:$false
+${afterStop}
 }
 `;
+}
+
+/** Called after graceful host shutdown. Release the entire owned launcher tree,
+ * including legacy hosts that finished cleanup but retained native handles. */
+export function windowsUninstallScript(): string {
+  return taskReleaseScript("  Unregister-ScheduledTask -TaskName $name -Confirm:$false");
+}
+
+/**
+ * The same release for an upgrade, but the task stays registered for `windowsTaskScript`, which
+ * refuses a task that still runs. The scheduler reports a finished task a moment later.
+ */
+export function windowsTaskStopScript(): string {
+  return taskReleaseScript(`  for ($attempt = 0; $attempt -lt 60; $attempt++) {
+    $state = (Get-ScheduledTask -TaskName $name -ErrorAction Stop).State
+    if ($state -notin @('Running', 'Queued')) { break }
+    if ($attempt -eq 59) { throw 'The old host task did not stop.' }
+    Start-Sleep -Milliseconds 250
+  }
+  if ($state -eq 'Disabled') { Enable-ScheduledTask -TaskName $name -ErrorAction Stop | Out-Null }`);
 }

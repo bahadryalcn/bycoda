@@ -267,7 +267,7 @@ it("retries deferred local hydration once after a local Host update interruption
     if (id === sessions[1].id && !failedOnce) {
       failedOnce = true;
       throw new Error(
-        "Machine is unreachable. This app is updating bycoda Host on this computer; it answers again in about a minute.",
+        "Machine is unreachable. bycoda Host on this computer is being updated; it answers again in about a minute.",
       );
     }
     return sessions.find((session) => session.id === id) ?? null;

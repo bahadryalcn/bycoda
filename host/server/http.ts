@@ -41,6 +41,7 @@ import { createDeviceAdmission } from "./device-admission";
 import { endResponseAndAwaitWrite } from "./http-response-write";
 import { assertResponseFits, HostResultTooLargeError } from "./http-result-limit";
 import type { HttpToolRequest } from "./http-tool-context";
+import { requestLabel, type OpenRequests } from "./open-requests";
 import {
   dispatchOwnerRpc,
   hasOwnerRpcMethod,
@@ -247,7 +248,7 @@ export function createHttpRuntime(
   >,
 ) {
   let closing = false;
-  const requests = new Set<Promise<void>>();
+  const requests: OpenRequests = new Map();
   // Signals of /rpc calls still in flight, aborted when the Host starts closing.
   const liveRequests = new Set<AbortController>();
   const admitDevice = createDeviceAdmission(dependencies.engine.store);
@@ -1059,7 +1060,10 @@ export function createHttpRuntime(
           perfMetrics.recordDuration(dispatchMethod, performance.now() - dispatchStarted);
       }
     });
-    requests.add(accepted);
+    requests.set(accepted, {
+      label: requestLabel(request.method, request.url),
+      startedAt: monotonicNow(),
+    });
     void accepted
       .catch(() => {
         if (!response.destroyed) {

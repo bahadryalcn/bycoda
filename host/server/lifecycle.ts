@@ -7,6 +7,7 @@ import { closeClips } from "../social/clips/clip-runtime";
 import { startRuntimeSampler, stopRuntimeSampler } from "../diagnostics/request-trace";
 import type { ServerBindings } from "./bindings";
 import { bootPhase, readyWithin } from "./boot-phases";
+import { openRequestSummary } from "./open-requests";
 import {
   markSessionWorkCoverage,
   startSessionWork,
@@ -29,6 +30,12 @@ export function shutdownExitCode(reason: string, failed: boolean): number {
 }
 
 type ClosePromise = Promise<void> & { pendingDrains(): string[] };
+
+/**
+ * How long a stopping Host waits for open HTTP requests after it told them to stop. One that
+ * ignores the abort held the whole stop until the forced exit, which skips the database close.
+ */
+export const REQUEST_DRAIN_MS = 10_000;
 
 /**
  * Recovery services whose entry points await `ready` themselves, so a slow or wedged one
@@ -421,9 +428,22 @@ export async function createLifecycleRuntime(
       drain("xBrowser", async () => await dependencies.xBrowser.stop(dependencies.social));
       // Attach rejection handlers immediately while startup is still settling.
       const drained = Promise.all(pending);
-      const requested = Promise.allSettled(dependencies.requests).finally(() =>
-        pendingDrainLabels.delete("requests"),
-      );
+      let requestTimer: ReturnType<typeof setTimeout> | undefined;
+      const requested = Promise.race([
+        Promise.allSettled(dependencies.requests.keys()),
+        new Promise<PromiseSettledResult<void>[]>((resolve) => {
+          requestTimer = setTimeout(() => {
+            const reason = new Error(
+              `Requests still open after ${REQUEST_DRAIN_MS / 1000}s: ${openRequestSummary(dependencies.requests)}.`,
+            );
+            console.warn(`Host shutdown stopped waiting. ${reason.message}`);
+            resolve([{ status: "rejected", reason }]);
+          }, REQUEST_DRAIN_MS);
+        }),
+      ]).finally(() => {
+        clearTimeout(requestTimer);
+        pendingDrainLabels.delete("requests");
+      });
       pendingDrainLabels.add("requests");
       pendingDrainLabels.add("startup");
       await startup.catch(() => {});
@@ -471,8 +491,13 @@ export async function createLifecycleRuntime(
       // The 0.7.46 update's forced exit said only "requests"; name the calls still open.
       pendingDrains: () =>
         [...pendingDrainLabels].map((label) => {
-          const open = label === "requests" ? inflightRpcSummary() : "";
-          return open ? `requests (${open})` : label;
+          const open =
+            label === "requests"
+              ? openRequestSummary(dependencies.requests)
+              : label === "websocket"
+                ? inflightRpcSummary()
+                : "";
+          return open ? `${label} (${open})` : label;
         }),
     });
     return resourceClose;

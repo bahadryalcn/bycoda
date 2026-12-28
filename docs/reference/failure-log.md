@@ -1195,3 +1195,19 @@ Test immediate reattachment and late open replies with all slots occupied.
   young to be removed and the test failed.
 - **Rule:** When a test compares its own clock with a file time, set the clock from the real time
   after the file is written.
+
+### One open request or model probe held an update until the forced exit
+
+- **What happened:** A stopping Host waited without a limit for open HTTP requests and for proof
+  that a model probe had ended. Several updates took the full 45 seconds, ended without closing the
+  database, and the log said only "requests".
+- **Rule:** Every wait in the shutdown path has its own limit below `HOST_SHUTDOWN_DEADLINE_MS` and
+  names what it waited for. Only processes that run no conversation may be given up.
+
+### Two computers updated the same Host at once
+
+- **What happened:** The app on a Windows PC and a Mac connected to it over SSH installed the same
+  release there. The second installer gave up after 30 seconds and showed a failed update, although
+  the first had finished it.
+- **Rule:** Losing an installer lock is a wait, not a failure. After the wait, look at the installed
+  version again before replacing anything.

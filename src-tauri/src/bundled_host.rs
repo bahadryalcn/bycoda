@@ -26,6 +26,8 @@ const MAX_RETRY_INTERVAL: Duration = Duration::from_secs(60 * 60);
 pub(crate) const HOST_BOOT_GRACE: Duration = Duration::from_secs(120);
 const HOST_STARTING: &str = "The host is starting.";
 const OTHER_INSTALL: &str = "Another host update is being installed.";
+/// What the bootstrap script says when another installer kept its lock for the whole wait.
+const SCRIPT_LOCK_BUSY: &str = "Another host installation is running";
 const WAITING_FOR_SESSIONS: &str = "The host update waits until running sessions finish.";
 /// Machine-readable `reason` of a status deferred for running sessions. The
 /// renderer branches on this value; `message` is display text only.
@@ -53,6 +55,16 @@ struct RetryState {
     package: String,
     failures: u32,
     next_attempt: u64,
+}
+
+/// Losing the installer lock to another computer's update is a wait, not a failed update: it
+/// must neither show an error nor start the back-off that failures get.
+fn other_install_defers(error: String) -> Result<Option<&'static str>, String> {
+    if error.contains(SCRIPT_LOCK_BUSY) {
+        Ok(Some(OTHER_INSTALL))
+    } else {
+        Err(error)
+    }
 }
 
 fn retry_delay(failures: u32) -> Duration {
@@ -717,6 +729,21 @@ pub(crate) fn install_running(base: &Path) -> bool {
     install_lock_held(&base.join("app-install.lock"))
 }
 
+/// Whether an installer this app did not start is changing this computer's Host: another
+/// computer updating it over SSH. The Windows script keeps `install.lock` open without
+/// sharing for as long as it runs; the shell script takes no lock.
+#[cfg(windows)]
+pub(crate) fn remote_install_running(base: &Path) -> bool {
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    std::fs::File::open(base.join("install.lock"))
+        .is_err_and(|error| error.raw_os_error() == Some(ERROR_SHARING_VIOLATION))
+}
+
+#[cfg(not(windows))]
+pub(crate) fn remote_install_running(_base: &Path) -> bool {
+    false
+}
+
 impl InstallLock {
     pub(crate) fn acquire(base: &Path) -> Option<Self> {
         std::fs::create_dir_all(base).ok()?;
@@ -776,12 +803,20 @@ fn parse_installer_timing(stderr: &str) -> InstallerTiming {
         if let Some(json) = line.strip_prefix(TIMING_PREFIX) {
             if let Ok(value) = serde_json::from_str::<serde_json::Value>(json) {
                 timing.verify_ms = value.get("verifyMs").and_then(serde_json::Value::as_u64);
-                timing.uninstall_ms = value.get("uninstallMs").and_then(serde_json::Value::as_u64);
+                // A one-step replacement stops the Host itself and reports that in `stopMs`.
+                timing.uninstall_ms = value
+                    .get("uninstallMs")
+                    .and_then(serde_json::Value::as_u64)
+                    .or(timing.uninstall_ms);
                 timing.install_ms = value.get("installMs").and_then(serde_json::Value::as_u64);
                 timing.connect_ms = value.get("connectMs").and_then(serde_json::Value::as_u64);
             }
         } else if let Some(json) = line.strip_prefix(SERVICE_TIMING_PREFIX) {
             if let Ok(value) = serde_json::from_str::<serde_json::Value>(json) {
+                timing.uninstall_ms = value
+                    .get("stopMs")
+                    .and_then(serde_json::Value::as_u64)
+                    .or(timing.uninstall_ms);
                 timing.service_switch_ms = value
                     .get("serviceSwitchMs")
                     .and_then(serde_json::Value::as_u64);
@@ -1092,7 +1127,8 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
     } else {
         admitted_activity(&base, interrupt_approved)
     };
-    let job = job_pending(&base);
+    // Starting or repairing the service now would run into the other installer's switch.
+    let job = job_pending(&base) || remote_install_running(&base);
     let decision = plan(
         installed.as_deref(),
         &bundled,
@@ -1283,10 +1319,11 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
                 } else {
                     Err("The host installer finished, but the expected host runtime is not running. Installation will retry.".into())
                 }
-            })();
+            })()
+            .or_else(other_install_defers);
             match &result {
                 Ok(Some(reason)) => {
-                    log::info!("bundled host: idle stop declined: {reason}");
+                    log::info!("bundled host: installation deferred: {reason}");
                     record(status("deferred", Some((*reason).into())));
                     return Some(deferred_retry(reason));
                 }
@@ -1521,6 +1558,52 @@ mod tests {
         let error = installer_error(&stderr).unwrap();
         // The wrapped record's last line never named the command.
         assert!(error.contains("'Get-BycodaMissingCommand'"), "{error}");
+    }
+
+    #[test]
+    fn a_one_step_replacement_reports_its_stop_as_the_uninstall_phase() {
+        let timing = parse_installer_timing(
+            "BYCODA_SERVICE_TIMING {\"stopMs\":700,\"serviceSwitchMs\":420,\"listenMs\":910}\n\
+             BYCODA_TIMING {\"verifyMs\":310,\"installMs\":2100,\"connectMs\":40}\n",
+        );
+        assert_eq!(timing.uninstall_ms, Some(700));
+        assert_eq!(timing.install_ms, Some(2100));
+    }
+
+    #[test]
+    fn losing_the_install_lock_to_another_computer_is_a_wait_not_a_failure() {
+        // The 0.7.98 update reported this as a failed update although the Host was updated.
+        let script = include_str!("remote_bootstrap.ps1");
+        assert!(script.contains(SCRIPT_LOCK_BUSY));
+        assert_eq!(
+            other_install_defers(format!("{SCRIPT_LOCK_BUSY}. Try again shortly.")),
+            Ok(Some(OTHER_INSTALL))
+        );
+        assert_eq!(
+            other_install_defers("Disk full".into()),
+            Err("Disk full".into())
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn sees_another_installer_only_while_it_holds_the_script_lock() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let base = scratch("remote-install-lock");
+        std::fs::create_dir_all(&base).unwrap();
+        assert!(!remote_install_running(&base));
+        let lock = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .share_mode(0)
+            .open(base.join("install.lock"))
+            .unwrap();
+        assert!(remote_install_running(&base));
+        drop(lock);
+        // The script leaves the file behind; only an open handle means a running installer.
+        assert!(!remote_install_running(&base));
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

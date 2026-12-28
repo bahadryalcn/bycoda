@@ -15,7 +15,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::bundled_host::{
     install_running, job_pending, lifecycle_status, owner_state, probe_lifecycle_status,
-    running_port, LifecycleProbeError, OwnerState, HOST_BOOT_GRACE,
+    remote_install_running, running_port, LifecycleProbeError, OwnerState, HOST_BOOT_GRACE,
 };
 
 use crate::remote::{
@@ -365,7 +365,7 @@ fn probe_with_retry(data_dir: &Path) -> Result<(Value, Value), LifecycleProbeErr
 }
 
 fn updating(data_dir: &Path) -> bool {
-    install_running(data_dir) || job_pending(data_dir)
+    install_running(data_dir) || remote_install_running(data_dir) || job_pending(data_dir)
 }
 
 /// Polled by the app-wide notice. An install or update in progress stops the

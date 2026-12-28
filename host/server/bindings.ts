@@ -24,6 +24,7 @@ import type { BrowserRecordingService } from "../browser/browser-recording";
 import { ConversationDesktopControlTools } from "../conversation/conversation-desktop-control-tools";
 import type { AccountPlatformRuntime } from "./account-platform";
 import type { DecisionModelsService } from "../decision-models/decision-service";
+import type { OpenRequests } from "./open-requests";
 import { ConversationEpicTools } from "../conversation/conversation-epic-tools";
 import { ConversationSecretTools } from "../secrets/conversation-secret-tools";
 import type { PullRequestWatchEngine } from "../pull-requests/watch-engine";
@@ -430,6 +431,6 @@ export interface ServerBindings {
     ReturnType<typeof createAssistantRuntime>
   >["previousOwnerInstructions"];
   xBrowser: XBrowserSessions;
-  requests: Set<Promise<void>>;
+  requests: OpenRequests;
   observationCoverage: ReturnType<typeof createAssistantNativeRuntime>["observationCoverage"];
 }

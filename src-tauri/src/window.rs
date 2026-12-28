@@ -1283,6 +1283,8 @@ pub use primary_workspace::{
     is_primary_workspace, primary_workspace_label, PRIMARY_WORKSPACE_CHANGED,
 };
 pub(crate) mod exit_shutdown;
+#[cfg(target_os = "macos")]
+mod macos_relaunch;
 pub mod quit_finalization;
 pub use quit_finalization::{confirm_quit, request_quit};
 

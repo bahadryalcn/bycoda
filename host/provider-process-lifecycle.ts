@@ -4,6 +4,8 @@ import type { ProviderChild } from "./providers/provider-child";
 const PROVIDER_WRITE_TIMEOUT_MS = 90_000;
 /** How long the output of an exited process may still arrive before a stopping Host lets go. */
 const HELD_PIPE_GRACE_MS = 1_000;
+/** How long a stopping Host waits for a disposable process (a model or account probe). */
+export const DISPOSABLE_SHUTDOWN_MS = 8_000;
 
 type OwnedProcess = {
   sessionId: string;
@@ -17,6 +19,10 @@ type OwnedProcess = {
   retirementSettled: boolean;
   proof?: Promise<void>;
   proofState: "pending" | "verified" | "unknown";
+  disposable: boolean;
+  /** Settles only when a stopping Host gave up on a disposable process. */
+  abandoned: Promise<void>;
+  abandon: () => void;
 };
 
 /** Physical process completion is observed from close and actual stdin callbacks.
@@ -26,9 +32,19 @@ export class ProviderProcessLifecycle {
   private readonly byChild = new WeakMap<ProviderChild, OwnedProcess>();
   private stopping = false;
 
-  register(sessionId: string, child: ProviderChild, proof?: Promise<void>): void {
+  /**
+   * `disposable` marks a process that runs no conversation and owns no work, such as a model
+   * probe. Only for those may a stopping Host give up waiting for proof of their end.
+   */
+  register(
+    sessionId: string,
+    child: ProviderChild,
+    proof?: Promise<void>,
+    options: { disposable?: boolean } = {},
+  ): void {
     if (this.byChild.has(child)) throw new Error("Provider process is already owned.");
     let closed!: () => void;
+    let abandon!: () => void;
     const record: OwnedProcess = {
       sessionId,
       child,
@@ -42,9 +58,15 @@ export class ProviderProcessLifecycle {
       retirementSettled: false,
       proof,
       proofState: proof ? "pending" : "verified",
+      disposable: options.disposable === true,
+      abandoned: new Promise<void>((resolve) => {
+        abandon = resolve;
+      }),
+      abandon: () => abandon(),
     };
     this.byChild.set(child, record);
     this.processes.add(record);
+    if (this.stopping) this.abandonLater(record);
     void proof?.then(
       () => {
         record.proofState = "verified";
@@ -78,7 +100,29 @@ export class ProviderProcessLifecycle {
   prepareShutdown(): void {
     if (this.stopping) return;
     this.stopping = true;
-    for (const record of this.processes) if (record.exited) this.releaseHeldPipes(record);
+    for (const record of this.processes) {
+      if (record.exited) this.releaseHeldPipes(record);
+      this.abandonLater(record);
+    }
+  }
+
+  /** A probe that never confirmed its end held Host updates until the forced exit. */
+  private abandonLater(record: OwnedProcess): void {
+    if (!record.disposable) return;
+    const timer = setTimeout(() => {
+      if (!this.processes.delete(record)) return;
+      console.warn(
+        `Host shutdown stopped waiting for provider ${record.sessionId} (closed=${record.didClose}, proof=${record.proofState}).`,
+      );
+      // Not SIGKILL: on macOS and Linux this is the guard, which must still end the provider's
+      // own process group.
+      record.child.kill();
+      record.child.stdin.destroy();
+      record.child.stdout.destroy();
+      record.child.stderr.destroy();
+      record.abandon();
+    }, DISPOSABLE_SHUTDOWN_MS);
+    timer.unref();
   }
 
   /** Sessions with a process whose end is still unproven, for the shutdown log. */
@@ -170,15 +214,20 @@ export class ProviderProcessLifecycle {
     record.retirement = (async () => {
       let failure: unknown;
       try {
-        if (!record.didClose) await stop();
+        if (!record.didClose) await Promise.race([stop(), record.abandoned]);
       } catch (error) {
         failure = error;
       }
       // Even a failed OS request cannot make an unclosed child disappear from
       // ownership. The caller sees the failure only after physical work drains.
-      await record.closed;
-      await this.callbacks(record);
-      await record.proof;
+      await Promise.race([
+        record.abandoned,
+        (async () => {
+          await record.closed;
+          await this.callbacks(record);
+          await record.proof;
+        })(),
+      ]);
       if (failure !== undefined) throw failure;
     })();
     void record.retirement
@@ -196,12 +245,19 @@ export class ProviderProcessLifecycle {
 
   completion(child: ProviderChild): Promise<void> {
     const record = this.require(child);
-    return (async () => {
-      await record.closed;
-      await this.callbacks(record);
-      await record.retirement;
-      await record.proof;
-    })();
+    return this.ended(record);
+  }
+
+  private async ended(record: OwnedProcess): Promise<void> {
+    await Promise.race([
+      record.abandoned,
+      (async () => {
+        await record.closed;
+        await this.callbacks(record);
+        await record.retirement;
+        await record.proof;
+      })(),
+    ]);
   }
 
   drainAll(): Promise<void> {
@@ -223,14 +279,7 @@ export class ProviderProcessLifecycle {
     while (true) {
       const records = [...this.processes].filter(include);
       if (!records.length) break;
-      const outcomes = await Promise.allSettled(
-        records.map(async (record) => {
-          await record.closed;
-          await this.callbacks(record);
-          await record.retirement;
-          await record.proof;
-        }),
-      );
+      const outcomes = await Promise.allSettled(records.map((record) => this.ended(record)));
       for (const outcome of outcomes)
         if (outcome.status === "rejected") failures.push(outcome.reason);
       // All selected records now have terminal physical facts, including failures.

@@ -103,7 +103,7 @@ describe("runProviderOperation", () => {
   it("stops immediately without retrying or cancelling stale ids when the operation is gone or Host is updating", async () => {
     for (const message of [
       "This provider operation is no longer running.",
-      "Machine is unreachable. This app is updating bycoda Host on this computer; it answers again in about a minute.",
+      "Machine is unreachable. bycoda Host on this computer is being updated; it answers again in about a minute.",
     ]) {
       calls.length = 0;
       poll = async () => {

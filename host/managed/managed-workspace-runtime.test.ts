@@ -796,6 +796,20 @@ it("leaves a creation blocked before Git ran to its owner instead of retrying it
     id: operation.workspaceId,
     directoryState: "blocked",
   });
+  // One such record from November was still checked at every start weeks later.
+  const later = Date.now() + 8 * 24 * 60 * 60_000;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => later);
+  try {
+    expect(await boot.recover()).toEqual([]);
+  } finally {
+    clock.mockRestore();
+  }
+  expect(retry).not.toHaveBeenCalled();
+  expect(await boot.registry.getOperation(operation.id)).toMatchObject({ phase: "complete" });
+  expect(await boot.get(operation.workspaceId)).toMatchObject({
+    state: "abandoned",
+    directoryState: "removed",
+  });
 }, 60_000);
 
 it("accepts only transport-issued owner proof and fences every start while a workspace is reserved", async () => {

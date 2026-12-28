@@ -10,6 +10,7 @@ import {
   windowsScheduledTasksImport,
   windowsUninstallPreflightScript,
   windowsTaskScript,
+  windowsTaskStopScript,
   windowsUninstallScript,
 } from "./windows";
 import { elapsedSince, monotonicNow } from "../src/shared/lib/time/timestamps";
@@ -427,19 +428,38 @@ export function commandSucceeds(
 const START_WAIT_ATTEMPTS = 1800;
 const START_WAIT_POLL_MS = 100;
 
-export async function installService(
-  options: ServiceOptions,
-): Promise<{ port: number; pid: number }> {
-  // Never replace a running host: connecting must not interrupt agent turns.
-  try {
-    return await connectionInfo(options.directory);
-  } catch {
-    /* install/start */
+/** `service install --replace` ends with this when the old Host could not be stopped. */
+export const HOST_NOT_STOPPED_EXIT = 3;
+
+type ServiceReplacement = {
+  /** Check access to the task first; the caller had no live Host to check it for. */
+  preflight: boolean;
+  /** How long stopping the old Host took, for the timing report. */
+  stopMs: number;
+  /** Called once the old process tree is gone. */
+  released: () => void;
+};
+
+export async function installService({
+  replace,
+  ...options
+}: ServiceOptions & { replace?: ServiceReplacement }): Promise<{ port: number; pid: number }> {
+  if (replace) {
+    // The caller stopped the Host. Clear a forced exit's record, which would read as an owner
+    // of unknown state; the script below ends whatever the old launcher still holds.
+    replace.released();
+  } else {
+    // Never replace a running host: connecting must not interrupt agent turns.
+    try {
+      return await connectionInfo(options.directory);
+    } catch {
+      /* install/start */
+    }
+    // A booting Host owns the lease before it can answer connection-info.
+    if ((await probeHostOwner(options.directory)) === "active")
+      return waitForServiceConnection(options);
+    await verifyHostStopped(options.directory);
   }
-  // A booting Host owns the lease before it can answer connection-info.
-  if ((await probeHostOwner(options.directory)) === "active")
-    return waitForServiceConnection(options);
-  await verifyHostStopped(options.directory);
   const serviceSwitchStarted = monotonicNow();
   const path = posixHostPath();
   const run = async (command: string, args: string[], env = process.env) =>
@@ -512,8 +532,11 @@ export async function installService(
     await run("systemctl", ["--user", "daemon-reload"], env);
     await run("systemctl", ["--user", "enable", "--now", "bycoda-host.service"], env);
   } else if (process.platform === "win32") {
+    const stopOld = replace
+      ? `${replace.preflight ? windowsUninstallPreflightScript() : ""}\n${windowsTaskStopScript()}\n`
+      : "";
     await runPowerShell(
-      `${windowsCoreModulesImport}\n${windowsScheduledTasksImport}\n${windowsTaskScript(options, process.env.PATH ?? "")}`,
+      `${windowsCoreModulesImport}\n${windowsScheduledTasksImport}\n${stopOld}${windowsTaskScript(options, process.env.PATH ?? "")}`,
       { timeoutMs: WINDOWS_SERVICE_INSTALL_TIMEOUT_MS },
     );
   } else {
@@ -525,7 +548,7 @@ export async function installService(
   const listenMs = Math.round(elapsedSince(listenStarted));
   if (process.env.BYCODA_HOST_REPORT_TIMING === "1") {
     process.stderr.write(
-      `BYCODA_SERVICE_TIMING ${JSON.stringify({ serviceSwitchMs, listenMs })}\n`,
+      `BYCODA_SERVICE_TIMING ${JSON.stringify({ ...(replace ? { stopMs: replace.stopMs } : {}), serviceSwitchMs, listenMs })}\n`,
     );
   }
   return connection;

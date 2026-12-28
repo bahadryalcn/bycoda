@@ -46,6 +46,9 @@ export const inManagedWorkspace = (path: string, root: string) =>
   workspacePathKey(path) === workspacePathKey(root) ||
   workspacePathKey(path).startsWith(`${workspacePathKey(root)}${sep}`);
 
+/** A creation that never reached Git waits this long for its owner, then boot closes it. */
+const BLOCKED_CREATION_KEPT_MS = 7 * 24 * 60 * 60_000;
+
 /** One execution-host graph. Construct before exposing transports; recover before starts. */
 export function createManagedWorkspaceRuntime(
   store: HostStore,
@@ -618,6 +621,17 @@ export function createManagedWorkspaceRuntime(
                 .abandonUnmaterializedCreate(operation.workspaceId, false)
                 .catch(() => null))
             ) {
+              // Its owner had long enough. Settling re-checks that nothing is on disk or in Git;
+              // if it refuses, the creation stays as it is below.
+              if (
+                Date.now() - operation.updatedAt > BLOCKED_CREATION_KEPT_MS &&
+                (await registry
+                  .abandonUnmaterializedCreate(operation.workspaceId, true)
+                  .catch(() => null))
+              ) {
+                console.info(`Workspace creation ${operation.id} never started and was closed.`);
+                continue;
+              }
               // Nothing reached Git, so a retry only repeats the failed creation under the
               // repository's Git lock and held the Host's listen for every boot. It stays
               // recorded and fenced until its owner retries the request or cleans it up.

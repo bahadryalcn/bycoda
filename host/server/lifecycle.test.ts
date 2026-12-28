@@ -10,6 +10,7 @@ import {
   armShutdownDeadline,
   createLifecycleRuntime,
   readLifecycleActivity,
+  REQUEST_DRAIN_MS,
   shutdownExitCode,
 } from "./lifecycle";
 
@@ -28,7 +29,7 @@ const dependenciesWith = (overrides: Record<string, unknown>) => {
   const base: Record<string, unknown> = {
     server: new EventEmitter(),
     closing: false,
-    requests: [],
+    requests: new Map(),
     resumeUpdatedTurns: async () => [],
     ...overrides,
     engine: { store: { db: { outsideScope: (action: () => unknown) => action() } } },
@@ -165,6 +166,35 @@ describe("host shutdown drains", () => {
     await expect(runtime.closeResources()).rejects.toThrow(
       /Host resources did not all close cleanly \(devServers, tunnels\)/,
     );
+  });
+
+  it("stops waiting for a request that ignores the stop, and names it", async () => {
+    // The 0.7.100 update on a Mac waited the full 45 s for one unnamed request.
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const runtime = await createLifecycleRuntime(
+        dependenciesWith({
+          requests: new Map([
+            [new Promise<void>(() => undefined), { label: "POST /mcp", startedAt: 0 }],
+          ]),
+        }) as never,
+        () => undefined,
+      );
+      const closing = runtime.closeResources();
+      const outcome = closing.then(
+        () => "closed",
+        (error: Error) => error.message,
+      );
+      await vi.advanceTimersByTimeAsync(REQUEST_DRAIN_MS - 1);
+      expect(closing.pendingDrains()).toEqual([expect.stringMatching(/^requests \(POST \/mcp /)]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await outcome).toBe("Host resources did not all close cleanly (requests).");
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("POST /mcp"));
+      expect(closing.pendingDrains()).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

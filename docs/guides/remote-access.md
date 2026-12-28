@@ -701,7 +701,7 @@ The machine must remain awake. Manual `start` launches a detached process. `serv
 
 SSH-installed hosts have a launcher at `~/.bycoda-host/bin/bycoda-host`; use it in place of `node build/host/bycoda-host.mjs` in management commands. Linux services are named `bycoda-host.service`; macOS uses `com.bycoda.host`. A service manager can restart a stopped process, so use `service uninstall` rather than `stop` to keep the host stopped.
 
-On Windows, the launcher is `%USERPROFILE%\.bycoda-host\bin\bycoda-host.cmd`. The scheduled task is named `Bycoda Host-<user SID>`; `service uninstall` unregisters it and stops the host. Normal cancellation and shutdown stop the provider's process tree. A plain manual `start` is detached, but use `service install` for SSH-hosted Windows sessions so Task Scheduler owns the process independently of the SSH login.
+On Windows, the launcher is `%USERPROFILE%\.bycoda-host\bin\bycoda-host.cmd`. The scheduled task is named `Bycoda Host-<user SID>`; `service uninstall` unregisters it and stops the host. An update keeps the task and only changes what it starts. While another computer updates this one, the app here says that its host is updating. Normal cancellation and shutdown stop the provider's process tree. A plain manual `start` is detached, but use `service install` for SSH-hosted Windows sessions so Task Scheduler owns the process independently of the SSH login.
 
 ### Drive sessions from the terminal
 

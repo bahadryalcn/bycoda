@@ -257,7 +257,7 @@ it("retains a Git change while the last subscriber leaves and returns during a r
   expect(container.textContent).toBe("1:9");
 });
 
-it("loads all 20 project summaries while starting only four reads per machine at once", async () => {
+it("loads all 20 project summaries while starting only two background reads per machine at once", async () => {
   const paths = Array.from({ length: 20 }, (_, index) => `${cwd}/${index}`);
   const finish = new Map<string, (value: typeof original) => void>();
   api.stats.mockImplementation(
@@ -270,7 +270,7 @@ it("loads all 20 project summaries while starting only four reads per machine at
   }
   await act(async () => root.render(createElement(Overview)));
   const initiallyStarted = api.stats.mock.calls.length;
-  for (let batch = 0; batch < 5; batch += 1) {
+  for (let batch = 0; batch < 10; batch += 1) {
     await act(async () => {
       for (const [path, resolve] of finish) {
         finish.delete(path);
@@ -278,7 +278,7 @@ it("loads all 20 project summaries while starting only four reads per machine at
       }
     });
   }
-  expect(initiallyStarted).toBe(4);
+  expect(initiallyStarted).toBe(2);
   expect(api.stats).toHaveBeenCalledTimes(20);
   expect(container.textContent).toBe(paths.map((_, index) => index).join(","));
 });
@@ -305,9 +305,9 @@ it("prioritizes focused reads and drops queued work after its last subscriber le
   await act(async () => root.render(view(paths, true)));
   const started = api.stats.mock.calls.map(([path]) => path);
   await act(async () => root.render(view(paths.slice(0, 5), true)));
-  await act(async () => finish.splice(0).forEach((resolve) => resolve(original)));
-  await act(async () => finish.splice(0).forEach((resolve) => resolve(original)));
-  expect(started).toEqual([paths[6], ...paths.slice(0, 3)]);
+  for (let batch = 0; batch < 3; batch += 1)
+    await act(async () => finish.splice(0).forEach((resolve) => resolve(original)));
+  expect(started).toEqual([paths[6], paths[0]]);
   expect(api.stats.mock.calls.map(([path]) => path)).toEqual([paths[6], ...paths.slice(0, 5)]);
 });
 

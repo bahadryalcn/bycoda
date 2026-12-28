@@ -53,6 +53,8 @@ type ReadQueue = {
 };
 
 const MAX_READS_PER_MACHINE = 4;
+/** Rail and overview totals leave room for the reads the owner waits for after a reconnect. */
+const MAX_BACKGROUND_READS_PER_MACHINE = 2;
 const entries = new Map<string, Entry>();
 const queues = new Map<string | null, ReadQueue>();
 
@@ -133,8 +135,9 @@ function drainSoon(machineId: Entry["machineId"], queue: ReadQueue) {
   queueMicrotask(() => {
     queue.scheduled = false;
     for (const foreground of [true, false]) {
+      const limit = foreground ? MAX_READS_PER_MACHINE : MAX_BACKGROUND_READS_PER_MACHINE;
       for (const entry of queue.waiting) {
-        if (queue.running >= MAX_READS_PER_MACHINE) return;
+        if (queue.running >= limit) break;
         if (entry.activeListeners.size > 0 !== foreground) continue;
         queue.waiting.delete(entry);
         if (!entry.listeners.size || !readMachineAvailability(entry.cwd).available) continue;

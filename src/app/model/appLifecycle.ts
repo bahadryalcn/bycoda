@@ -187,7 +187,10 @@ let deferredUpdateWait: Promise<void> | null = null;
 
 function isLocalHostUpdateInterruption(error: unknown): boolean {
   const text = error instanceof Error ? error.message : String(error ?? "");
-  return text.includes("This app is updating bycoda Host") || isTransientBootHostError(error);
+  return (
+    text.includes("bycoda Host on this computer is being updated") ||
+    isTransientBootHostError(error)
+  );
 }
 
 /** Pause deferred local hydration briefly while a local Host upgrade settles, never indefinitely. */

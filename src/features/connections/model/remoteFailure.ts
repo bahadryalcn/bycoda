@@ -38,7 +38,7 @@ const NO_ACTIVE_SSH_TUNNEL =
 /** `LOCAL_HOST_UPDATING` from `transport_health.rs`: this app stopped the Host on this computer to
  * install its update, so the refused connect is a planned pause, not an outage. Nothing was sent. */
 const LOCAL_HOST_UPDATING =
-  /^(?:Error: )?Machine is unreachable\. This app is updating bycoda Host on this computer;/;
+  /^(?:Error: )?Machine is unreachable\. bycoda Host on this computer is being updated;/;
 /** A request whose connection was replaced mid-flight: not an outage, its outcome is unknown. */
 const SUPERSEDED = /Connection changed while the request was running/;
 /** `TimeoutError` after it was turned into text (`String(error)`). */

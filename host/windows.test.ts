@@ -13,6 +13,7 @@ import {
   runPowerShell,
   windowsTaskScript,
   windowsNodeSetupScript,
+  windowsTaskStopScript,
   windowsUninstallScript,
   windowsUninstallPreflightScript,
 } from "./windows";
@@ -350,8 +351,47 @@ it.skipIf(process.platform !== "win32")(
 function Get-ScheduledTask { param($TaskName, $ErrorAction) [PSCustomObject]@{ Principal = [PSCustomObject]@{ UserId = 'S-1-5-18' } } }
 function Stop-ScheduledTask { throw 'Should never stop another user' }
 try { ${windowsUninstallScript()} } catch { $_.Exception.Message }
+try { ${windowsTaskStopScript()} } catch { $_.Exception.Message }
 `);
-    expect(result).toContain("different user");
+    expect(result.match(/different user/g)).toHaveLength(2);
+  },
+);
+
+it.skipIf(process.platform !== "win32")(
+  "upgrades the runtime of a kept task once the scheduler reports it stopped",
+  async () => {
+    const directory = temporary();
+    const entry = join(directory, "runtime", "host.cjs");
+    mkdirSync(join(directory, "runtime"));
+    prepareLauncher(entry);
+    const result = JSON.parse(
+      await runPowerShell(`
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$script:reads = 0
+$script:events = @()
+$script:task = [PSCustomObject]@{ Principal = [PSCustomObject]@{ UserId = $sid }; State = 'Running'; Settings = [PSCustomObject]@{ Priority = 4 }; Actions = @([PSCustomObject]@{ Execute = 'C:\\no-such-launcher.exe'; Arguments = 'old' }) }
+function Get-ScheduledTask {
+  param($TaskName, $ErrorAction)
+  # The scheduler still says Running for a moment after the stop.
+  if ($script:events -contains 'stop' -and ++$script:reads -eq 3) { $script:task.State = 'Disabled' }
+  $script:task
+}
+function Stop-ScheduledTask { param($TaskName, $ErrorAction) $script:events += 'stop' }
+function Enable-ScheduledTask { param($TaskName, $ErrorAction) $script:events += 'enable'; $script:task.State = 'Ready' }
+function Unregister-ScheduledTask { throw 'An upgrade must keep the task' }
+function Register-ScheduledTask { throw 'An upgrade must keep the task' }
+function Set-ScheduledTask { param($TaskName, $Action, $ErrorAction) $script:events += 'set'; $script:task.Actions = @($Action) }
+function Start-ScheduledTask { param($TaskName) $script:events += 'start' }
+${fakeScheduler(ownerDescriptor)}
+${windowsTaskStopScript()}
+${windowsTaskScript({ directory, entry, executable: process.execPath, port: 3776 }, "")}
+@{ events = $script:events } | ConvertTo-Json -Compress
+`),
+    );
+    expect(result.events).toEqual(["stop", "enable", "set", "start"]);
+    expect(JSON.parse(readFileSync(join(directory, "service-launcher.json"), "utf8")).entry).toBe(
+      entry,
+    );
   },
 );
 

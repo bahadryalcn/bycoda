@@ -90,17 +90,24 @@ $temporary = $null
 $reportTiming = $env:BYCODA_HOST_REPORT_TIMING -eq '1'
 $timings = [ordered]@{}
 try {
-  # File sharing locks serialize separate SSH logons, too.
-  for ($attempt = 0; $attempt -lt 120; $attempt++) {
+  $pointer = Join-Path $base 'runtime-path'
+  $runtimeBeforeWait = if (Test-Path -LiteralPath $pointer) { [IO.File]::ReadAllText($pointer).Trim() } else { $null }
+  # File sharing locks serialize separate SSH logons, too. A whole update takes about a
+  # minute; giving up after 30 s reported it as failed. Stay well below the caller's 5 minutes.
+  for ($attempt = 0; $attempt -lt 360; $attempt++) {
     try {
       $lock = [IO.File]::Open((Join-Path $base 'install.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
       break
     } catch [IO.IOException] { Start-Sleep -Milliseconds 250 }
   }
   if ($null -eq $lock) { throw 'Another host installation is running. Try again shortly.' }
-  $pointer = Join-Path $base 'runtime-path'
   $existed = Test-Path -LiteralPath $pointer
   $previousRuntime = if ($existed) { [IO.File]::ReadAllText($pointer).Trim() } else { $null }
+  # The installer this one waited for just installed this very version. Installing it again
+  # would only stop the Host a second time.
+  if ($forceUpgrade -and -not $repair -and $previousRuntime -and $previousRuntime -ne $runtimeBeforeWait -and (Split-Path -Leaf $previousRuntime).StartsWith("$version-", [StringComparison]::OrdinalIgnoreCase)) {
+    $forceUpgrade = $false
+  }
   $launcherPath = Join-Path $base 'bin/bycoda-host.cmd'
   $previousLauncher = if (Test-Path -LiteralPath $launcherPath) { [IO.File]::ReadAllBytes($launcherPath) } else { $null }
   $published = $false
@@ -194,7 +201,10 @@ try {
   $entry = Join-Path $runtime 'host.mjs'
   $modePath = Join-Path $base 'lifecycle.json'
   $appMode = (Test-Path -LiteralPath $modePath) -and ((Get-Content -Raw -LiteralPath $modePath | ConvertFrom-Json).mode -eq 'app')
-  if (-not $noService -and -not $appMode -and $existed -and ($forceUpgrade -or $repair)) {
+  $hostStopped = $true
+  # An upgrade changes the task in one step below; only a repair registers it from nothing.
+  $replaceService = $forceUpgrade -and -not $repair -and -not $noService -and -not $appMode -and $existed
+  if (-not $noService -and -not $appMode -and $existed -and $repair) {
     $uninstallWatch = [Diagnostics.Stopwatch]::StartNew()
     & $node $entry service uninstall --preserve-mode | Out-Null
     $uninstallWatch.Stop()
@@ -212,10 +222,16 @@ try {
     } else {
       $installArgs = @('service', 'install', '--port', $hostPort)
       if (-not $bundledArchive) { $installArgs += '--ssh-setup' }
+      if ($replaceService) { $installArgs += '--replace' }
       $installWatch = [Diagnostics.Stopwatch]::StartNew()
       $installed = & $node $entry @installArgs
       $installWatch.Stop()
       $timings.installMs = $installWatch.ElapsedMilliseconds
+      if ($replaceService -and $LASTEXITCODE -eq 3) {
+        # The old Host may still be serving: leave it and its service alone.
+        $hostStopped = $false
+        throw 'Could not stop the old host service.'
+      }
       if ($LASTEXITCODE -ne 0) { throw 'Host service setup failed. Check the error above and sign in to the Windows desktop as the SSH user.' }
       $connectionArgs = @('connection-info')
       if (($installed | Select-Object -Last 1) -match '"enabledBackgroundService":true') {
@@ -263,7 +279,7 @@ try {
       [IO.File]::WriteAllText($pointer, $previousRuntime, (New-Object Text.UTF8Encoding($false)))
       if ($null -ne $previousLauncher) { [IO.File]::WriteAllBytes($launcherPath, $previousLauncher) }
     }
-    if (-not $noService -and -not $appMode -and $previousRuntime -and $runtime -ne $previousRuntime) {
+    if ($hostStopped -and -not $noService -and -not $appMode -and $previousRuntime -and $runtime -ne $previousRuntime) {
       & $node $entry service uninstall --preserve-mode | Out-Null
       if ($LASTEXITCODE -eq 0) {
         & (Join-Path $previousRuntime 'node.exe') (Join-Path $previousRuntime 'host.mjs') service install --port $hostPort | Out-Null

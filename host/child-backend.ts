@@ -1152,6 +1152,7 @@ export class HostChildBackend implements ChildBackend {
         id,
         child,
         child instanceof NativeGuardianChild ? child.retirement : workerGuard?.retirement,
+        { disposable: args.purpose === "management" },
       );
       if (runWriters && runPreparation)
         runWriters.observePreparedProcess(runPreparation, this.processLifecycles.completion(child));
@@ -1798,7 +1799,10 @@ export class HostChildBackend implements ChildBackend {
 
   /** Provider processes that still hold up a stop, for its log. */
   pendingShutdown(): string[] {
-    return this.processLifecycles.pendingSessions().map((id) => `provider ${id}`);
+    return [
+      ...this.processLifecycles.pendingSessions().map((id) => `provider ${id}`),
+      ...(this.startWork.size ? [`${this.startWork.size} provider start(s)`] : []),
+    ];
   }
 
   close(): Promise<void> {

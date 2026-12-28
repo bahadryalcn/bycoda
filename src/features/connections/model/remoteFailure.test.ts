@@ -306,7 +306,7 @@ describe("presentRemoteError", () => {
 
 describe("the Host on this computer while this app updates it", () => {
   const UPDATING =
-    "Machine is unreachable. This app is updating bycoda Host on this computer; it answers again in about a minute.";
+    "Machine is unreachable. bycoda Host on this computer is being updated; it answers again in about a minute.";
   const REFUSED =
     "Machine is unreachable. bycoda Host on this computer is not answering; it may still be starting or it is stopped.";
 

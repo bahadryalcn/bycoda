@@ -175,3 +175,16 @@ it("waits while another SSH setup is running", async () => {
   await vi.advanceTimersByTimeAsync(30_000);
   expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ tone: "success" }));
 });
+
+it("waits while the computer is being updated by another installer", async () => {
+  machines = [machine("studio")];
+  await approveHostUpdates("1.0.1");
+  job = { done: true, error: "Another host installation is running. Try again shortly." };
+  await start();
+  expect(states()).toEqual(["studio:waiting"]);
+  // The other installer finished it meanwhile, so nothing is installed a second time.
+  mocks.describe.mockResolvedValue({ buildIdentity: { version: "1.0.1" } });
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(states()).toEqual(["studio:updated"]);
+  expect(updated()).toHaveLength(1);
+});

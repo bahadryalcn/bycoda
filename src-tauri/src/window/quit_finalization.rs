@@ -263,6 +263,9 @@ fn finalize(app: AppHandle) {
         }
         ALLOW_EXIT.store(true, Ordering::SeqCst);
         match stored_finish() {
+            #[cfg(target_os = "macos")]
+            Finish::Restart => super::macos_relaunch::restart(&app),
+            #[cfg(not(target_os = "macos"))]
             Finish::Restart => app.restart(),
             Finish::InstallUpdate => hand_over_update_install(&app),
             Finish::Exit => app.exit(0),

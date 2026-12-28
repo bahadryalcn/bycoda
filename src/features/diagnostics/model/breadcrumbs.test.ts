@@ -80,7 +80,7 @@ describe("breadcrumbs", () => {
   it("names the fixed refusals of the Host on this computer", () => {
     expect(
       rpcErrorCode(
-        "Machine is unreachable. This app is updating bycoda Host on this computer; it answers again in about a minute.",
+        "Machine is unreachable. bycoda Host on this computer is being updated; it answers again in about a minute.",
       ),
     ).toBe("HOST_UPDATING");
     expect(

@@ -67,7 +67,7 @@ function isTerminalOperationLoss(error: unknown): boolean {
   const text = error instanceof Error ? error.message : String(error ?? "");
   return (
     text.includes("This provider operation is no longer running.") ||
-    text.includes("This app is updating bycoda Host") ||
+    text.includes("bycoda Host on this computer is being updated") ||
     text.includes("Host stopping")
   );
 }

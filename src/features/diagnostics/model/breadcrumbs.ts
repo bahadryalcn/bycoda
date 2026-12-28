@@ -96,7 +96,7 @@ export function rpcErrorCode(error: unknown): string {
     // Fixed refusals for the Host on this computer (`transport_health.rs`).
     if (
       error ===
-      "Machine is unreachable. This app is updating bycoda Host on this computer; it answers again in about a minute."
+      "Machine is unreachable. bycoda Host on this computer is being updated; it answers again in about a minute."
     )
       return "HOST_UPDATING";
     if (

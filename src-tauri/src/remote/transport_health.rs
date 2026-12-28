@@ -14,10 +14,10 @@ use std::time::{Duration, Instant};
 /// "Machine is unreachable" prefix it shares with `CONNECTION_REFUSED`.
 pub(super) const LOCAL_HOST_REFUSED: &str =
     "Machine is unreachable. bycoda Host on this computer is not answering; it may still be starting or it is stopped.";
-/// Refusal text for the Host on this computer while this app installs an update
-/// of it; same prefix as `LOCAL_HOST_REFUSED`.
+/// Refusal text for the Host on this computer while an update of it is
+/// installed; same prefix as `LOCAL_HOST_REFUSED`.
 pub(super) const LOCAL_HOST_UPDATING: &str =
-    "Machine is unreachable. This app is updating bycoda Host on this computer; it answers again in about a minute.";
+    "Machine is unreachable. bycoda Host on this computer is being updated; it answers again in about a minute.";
 
 /// The Host binds its port last, up to about 30 s after its process starts.
 /// A Host that still refuses after this window is treated as stopped, and
@@ -79,9 +79,13 @@ pub(super) fn should_wait_for_restart(method: &str, params: &serde_json::Value) 
         ))
 }
 
-/// The bundled-Host installer holds its lock while it replaces the Host on this computer.
+/// An installer holds its lock while it replaces the Host on this computer, whether this app
+/// or another computer started it.
 fn local_host_updating() -> bool {
-    crate::bundled_host::data_dir().is_some_and(|base| crate::bundled_host::install_running(&base))
+    crate::bundled_host::data_dir().is_some_and(|base| {
+        crate::bundled_host::install_running(&base)
+            || crate::bundled_host::remote_install_running(&base)
+    })
 }
 
 impl<'a> Exchange<'a> {
