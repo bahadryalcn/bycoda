@@ -5,6 +5,34 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.105]
+
+Update every computer you connect. An older version does not know the new privacy records and can show a hidden project.
+
+### Added
+
+- Session folders and manual order are stored on the Host, so every connected computer shows the same arrangement. Each device still remembers which folders you collapsed.
+- Projects on another computer show the logo they ship.
+- A reminder set on one computer shows and is announced on every connected one.
+- Archiving or deleting a conversation that is still working asks first, then stops its turn.
+- The sync line of a computer says which changes did not sync and which wait for privacy protection.
+
+### Changed
+
+- Working, waiting and finished come from the Host. A conversation started on another computer shows and announces the same way everywhere, and opening a finished one clears its mark on all of them.
+- A folder is one project however its path is written, such as `G:/app` and `G:\app`. Projects listed twice are joined with all their conversations when the Host starts after the update.
+- Changes made on two computers are joined field by field. When both changed the same field, the value the Host received first stays and a notice says so.
+- Hidden projects stay hidden on every connected computer. A protected project stays on its own computer until the Host has accepted the protection.
+
+### Fixed
+
+- A hidden or locked project no longer shows in some lists and agent tools, and deleting a group with its projects no longer deletes the data of a hidden one.
+- A refused delete of a running conversation no longer cancels its subagents, and a project with running work cannot be removed or renamed.
+- Several windows no longer announce the same event, and an answered question clears its notification.
+- Cleaning up unused attachments no longer blocks the Host for up to a minute on a large database.
+- macOS no longer limits the CPU and disk use of the background Host and its agents.
+- A live view whose refresh met a busy Host closes properly instead of holding its place until the next reconnect.
+
 ## [0.7.104]
 
 ### Added
