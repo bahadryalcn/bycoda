@@ -1719,9 +1719,7 @@ test("bulk Settle includes all 258 selected remote conversations", async ({ page
     "data-section-collapsed",
     "",
   );
-  // The Host takes 258 writes one at a time, and the list draws after each: a slow runner needs
-  // more than the usual ten seconds.
-  await expect(page.locator("[data-session-card]")).toHaveCount(0, { timeout: 40_000 });
+  await expect(page.locator("[data-session-card]")).toHaveCount(0);
 });
 for (const [remote, theme, width] of [
   [false, "light", 800],

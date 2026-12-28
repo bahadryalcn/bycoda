@@ -58,6 +58,8 @@ if (
   mockWindows("main");
   const local = params.has("local-bulk-settle");
   const machineId = local ? "fixture-local-host" : "office";
+  // Fixed once: a time taken at each list read counts as new activity and un-settles the rows.
+  const loadedAt = Date.now();
   const remoteSessions = [
     { id: "office-session", title: "Remote project conversation" },
     ...(params.has("bulk")
@@ -106,7 +108,7 @@ if (
           revision: 1,
           status: "idle",
           harness: "codex",
-          updatedAt: Date.now() - index * 1000,
+          updatedAt: loadedAt - index * 1000,
         }));
       }
       if (args.method === "workspace.run" && params.has("worktree-picker")) {
