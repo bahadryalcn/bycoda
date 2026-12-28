@@ -1589,7 +1589,7 @@ html[data-text-color]:not([data-text-color="theme"]) [data-tone="primary"] {
 }
 
 /* Linux/Windows: explicit sans + thin scrollbars. macOS keeps native overlay
-   scrollbars and default text rendering. */
+   scrollbars and default text rendering outside the transcript. */
 html:not(.is-mac),
 html:not(.is-mac) body,
 html:not(.is-mac) #root {
@@ -4630,6 +4630,15 @@ html:not(.theme-light) .markdown-code-token,
   --md-emphasis-color: var(--transcript-ink-emphasis);
 }
 
+:where([data-transcript-reply], .transcript-content) .agent-markdown {
+  --md-emphasis-color: color-mix(
+    in srgb,
+    var(--transcript-ink-body) 70%,
+    var(--transcript-ink-emphasis)
+  );
+  -webkit-font-smoothing: antialiased;
+}
+
 .agent-markdown p strong,
 .agent-markdown p em,
 .agent-markdown p [data-streamdown="strong"],
@@ -4643,6 +4652,12 @@ html:not(.theme-light) .markdown-code-token,
 .agent-markdown strong,
 .agent-markdown [data-streamdown="strong"] {
   font-weight: 700;
+}
+
+:is([data-transcript-reply], .transcript-content)
+  .agent-markdown
+  :is(strong, [data-streamdown="strong"]) {
+  font-weight: 600;
 }
 
 .agent-reasoning.agent-markdown p,
