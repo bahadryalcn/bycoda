@@ -13,13 +13,14 @@ import {
 } from "./projectGroups";
 import { knownProjectPaths, notifyProjectPathsChanged } from "./recents";
 
-// Device-local: a project's folder differs per machine, so the tag is not synced. A group's tag is.
+// Synced across computers by project sync id (`projectKind` sync table).
 const KINDS_KEY = "bycoda.projectKinds";
 
-function loadKinds(): Record<string, ModelRoutingScope> {
+/** Every project's own tag keyed by `pathKey(path)`, or `undefined` when they cannot be read. */
+export function readProjectKinds(): Record<string, ModelRoutingScope> | undefined {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(KINDS_KEY) ?? "{}");
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
     const kinds: Record<string, ModelRoutingScope> = {};
     for (const [key, value] of Object.entries(parsed)) {
       const kind = ModelRoutingScopeSchema.safeParse(value);
@@ -27,8 +28,12 @@ function loadKinds(): Record<string, ModelRoutingScope> {
     }
     return kinds;
   } catch {
-    return {};
+    return undefined;
   }
+}
+
+function loadKinds(): Record<string, ModelRoutingScope> {
+  return readProjectKinds() ?? {};
 }
 
 /** The project's own tag; `undefined` when untagged (it may still inherit its group's). */
@@ -36,9 +41,13 @@ export function projectKind(path: string): ModelRoutingScope | undefined {
   return loadKinds()[pathKey(path)];
 }
 
-/** Tags a project, or clears its own tag with `undefined`. */
+/**
+ * Tags a project, or clears its own tag with `undefined`. False when the tags cannot be saved, or
+ * cannot be read: writing then would drop every other project's tag.
+ */
 export function setProjectKind(path: string, kind: ModelRoutingScope | undefined): boolean {
-  const kinds = loadKinds();
+  const kinds = readProjectKinds();
+  if (!kinds) return false;
   if (kind) kinds[pathKey(path)] = kind;
   else delete kinds[pathKey(path)];
   try {

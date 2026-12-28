@@ -19,7 +19,7 @@ import {
   saveProjectGroupAssignments,
   saveProjectGroups,
 } from "../../projects/model/projectGroups";
-import { applyPushResult, markPullCompleted, markPulled, takeOutbox } from "./syncPeerState";
+import { applyPushResult, markPulled, takeOutbox } from "./syncPeerState";
 import { localMachineId } from "./syncMachineId";
 import {
   archiveProject,
@@ -109,7 +109,7 @@ describe("syncProjects", () => {
     captureLocalProjectChanges(MACHINE);
     // Not before the first pull: the host may hold a richer layout.
     expect(takeOutbox(MACHINE).some((op) => op.table === "railLayout")).toBe(false);
-    markPullCompleted(MACHINE);
+    markPulled(MACHINE, []);
     captureLocalProjectChanges(MACHINE);
     const layout = takeOutbox(MACHINE).find((op) => op.table === "railLayout");
     expect(layout?.value).toEqual({ order: [mine("/home/me/code/app")], pinned: [] });
@@ -401,7 +401,7 @@ describe("the host in a local folder's id", () => {
   it("is this machine's own host once known; records pushed before that are deleted, once", () => {
     rememberProject("/home/me/code/app");
     saveProjectRailOrder(["/home/me/code/app"]);
-    markPullCompleted(MACHINE);
+    markPulled(MACHINE, []);
     captureLocalProjectChanges(MACHINE);
     const before = mine("/home/me/code/app");
     expect(pathOps().map((op) => op.id)).toEqual([before]);
@@ -443,6 +443,47 @@ describe("the host in a local folder's id", () => {
     archiveProject("/home/me/code/app");
     captureLocalProjectChanges(MACHINE);
     expect(pathOps()[0].value).toMatchObject({ archived: true, hostEnvironmentId: "env-1" });
+  });
+
+  it("archiving a pinned project keeps its pin and rail slot on the Host and restores its local pin on unarchive", async () => {
+    setLocalHostEnvironmentId("env-1");
+    await rememberProject("/home/me/code/app");
+    await rememberProject("/home/me/code/other");
+    saveProjectRailOrder(["/home/me/code/app", "/home/me/code/other"]);
+    savePinnedProjects(["/home/me/code/app"]);
+    markPulled(MACHINE, []);
+    captureLocalProjectChanges(MACHINE);
+    settle();
+
+    const appId = "loc:env-1:/home/me/code/app";
+    const otherId = "loc:env-1:/home/me/code/other";
+    archiveProject("/home/me/code/app");
+    expect(loadPinnedProjects()).toEqual([]);
+
+    captureLocalProjectChanges(MACHINE);
+    // Archiving must not drop app's pin or position in railLayout.
+    expect(takeOutbox(MACHINE).some((op) => op.table === "railLayout")).toBe(false);
+    expect(pathOps()[0].value).toMatchObject({ archived: true });
+    settle();
+
+    // An incoming railLayout that still pins app must not put the archived project into active pins.
+    applyRemoteProjectRecords(MACHINE, [
+      {
+        table: "railLayout",
+        id: "rail",
+        rev: 10,
+        value: { order: [appId, otherId], pinned: [appId] },
+      },
+    ]);
+    expect(loadPinnedProjects()).toEqual([]);
+    expect(loadProjectRailOrder()).toEqual(["/home/me/code/other"]);
+
+    // Unarchiving restores the local pin and adopts the Host rail slot.
+    await rememberProject("/home/me/code/app");
+    expect(loadPinnedProjects()).toEqual(["/home/me/code/app"]);
+    captureLocalProjectChanges(MACHINE);
+    expect(loadProjectRailOrder()).toEqual(["/home/me/code/app", "/home/me/code/other"]);
+    expect(loadPinnedProjects()).toEqual(["/home/me/code/app"]);
   });
 });
 

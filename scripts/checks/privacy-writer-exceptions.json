@@ -2,6 +2,13 @@
   "version": 1,
   "exceptions": [
     {
+      "file": "src/features/group-lock/model/groupLock.ts",
+      "owner": "applyRemoteHiddenGroups",
+      "writer": "localStorage.setItem",
+      "expression": "localStorage.setItem(HIDDEN_KEY, serialized)",
+      "count": 1
+    },
+    {
       "file": "src/app/shell/ProjectRail.tsx",
       "owner": "renderProjectGroup",
       "writer": "updateProjectGroup",
@@ -194,7 +201,7 @@
       "file": "src/features/projects/model/projectGroups.ts",
       "owner": "unlinkProjectGroup",
       "writer": "updateProjectGroup",
-      "expression": "updateProjectGroup(id, (group) => { const { workspaceFile: _file, workspaceFolders: _folders, ...rest } = group; return { ...rest, syncedWorkspace: null }; })",
+      "expression": "updateProjectGroup(id, (group) => { const { workspaceFile: _file, workspaceFolders: _folders, ...rest } = group; return { ...rest, syncedWorkspace: group.syncedWorkspace ?? null }; })",
       "count": 1
     },
     {
@@ -286,20 +293,6 @@
       "owner": "purgeProject",
       "writer": "removeProjectGroupAssignment",
       "expression": "removeProjectGroupAssignment(path)",
-      "count": 1
-    },
-    {
-      "file": "src/features/sync/model/syncRemoteProjects.ts",
-      "owner": "addSyncedProject",
-      "writer": "fileAutomatically",
-      "expression": "fileAutomatically(groupId, [path])",
-      "count": 1
-    },
-    {
-      "file": "src/features/sync/model/syncRemoteProjects.ts",
-      "owner": "addSyncedProject",
-      "writer": "rememberImportedProjects",
-      "expression": "rememberImportedProjects([{ path, lastUsedAt: Date.now() }])",
       "count": 1
     },
     {

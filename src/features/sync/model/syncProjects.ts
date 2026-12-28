@@ -1,6 +1,6 @@
 import { pathKey } from "../../../shared/lib/paths";
 import { createStore } from "../../../shared/lib/store";
-import { parseRemotePath } from "../../connections/model/remoteProjects";
+import { parseRemotePath, remotePath } from "../../connections/model/remoteProjects";
 import {
   carryFilingState,
   loadProjectGroupAssignments,
@@ -9,6 +9,8 @@ import {
   saveProjectGroupAssignments,
 } from "../../projects/model/projectGroups";
 import {
+  forgetFormerPaths,
+  formerProjectPaths,
   isLocalProject,
   isRemoteProjectPath,
   knownProjectPaths,
@@ -21,9 +23,11 @@ import {
   notifyProjectPathsChanged,
   savePinnedProjects,
   saveProjectRailOrder,
+  setArchivedProjectPin,
 } from "../../projects/model/recents";
 import { dismissedProjectIds, dismissProjectIds } from "./syncAutoAdded";
 import { localMachineId } from "./syncMachineId";
+import { readRailLayout } from "./syncMerge";
 import { hasPulled, knownRecordIds, knownRecordValue, queueLocalChange } from "./syncPeerState";
 import {
   canonicalHostPath,
@@ -32,6 +36,7 @@ import {
   isLocationProjectId,
   machineProjectId,
   machineProjectIdPrefix,
+  projectIdLocation,
 } from "./syncProjectId";
 import type {
   SyncAssignmentValue,
@@ -45,6 +50,7 @@ import type {
 const PROJECT_ID_KEY = "bycoda.sync.localProjectIds.v3";
 const KNOWN_PATHS_KEY = "bycoda.sync.remoteProjectPaths.v2";
 const REMOTE_GROUPS_KEY = "bycoda.projectRemoteGroups";
+const DELETED_GROUPS_KEY = "bycoda.sync.deletedGroups.v1";
 const HOST_ENVIRONMENT_KEY = "bycoda.sync.localHostEnvironmentId";
 const RAIL_LAYOUT_ID = "rail";
 const hostEnvironmentChanges = createStore();
@@ -101,20 +107,17 @@ export function forgetProjectId(path: string): () => void {
   const { [pathKey(path)]: id, ...rest } = ids;
   if (!id) return () => {};
   dismissProjectIds([id]);
-  try {
-    localStorage.setItem(PROJECT_ID_KEY, JSON.stringify(rest));
-  } catch {
-    throw syncStorageError();
-  }
+  saveProjectIds(rest);
   return () => saveProjectIds(ids);
 }
 
+/** Throws when the ids cannot be saved: what protects a project is found through them. */
 function saveProjectIds(ids: Record<string, string>): void {
   try {
     const json = JSON.stringify(ids);
     if (localStorage.getItem(PROJECT_ID_KEY) !== json) localStorage.setItem(PROJECT_ID_KEY, json);
   } catch {
-    // ignored; the ids are derived again on the next capture
+    throw syncStorageError();
   }
 }
 
@@ -197,8 +200,10 @@ function removedProjectIds(onRail: ReadonlySet<string>): Set<string> {
 function offeredProjects(): [string, KnownProjectPath][] {
   const onRail = railProjectIds();
   const removed = removedProjectIds(onRail);
+  const waits = filedInMissingGroup();
   return Object.entries(loadKnownProjectPaths()).filter(
     ([projectId, entry]) =>
+      !waits(projectId) &&
       !onRail.has(projectId) &&
       !removed.has(projectId) &&
       !!entry &&
@@ -235,6 +240,47 @@ function currentHostFolders(known: ReadonlySet<string>): Set<string> {
     if (remote && known.has(remote.environmentId)) folders.add(canonicalHostPath(remote.hostPath));
   }
   return folders;
+}
+
+/**
+ * Whether a Host filed the project in a group that has not arrived here. That group may be hidden
+ * or locked, so the project is not shown until it does. Groups deleted since do not count.
+ */
+export function waitsForGroup(projectId: string): boolean {
+  return filedInMissingGroup()(projectId);
+}
+
+/** `waitsForGroup` for many projects, reading what is saved once. */
+function filedInMissingGroup(): (projectId: string) => boolean {
+  const filed = loadRecordMap<string>(REMOTE_GROUPS_KEY);
+  const present = new Set(loadProjectGroups().map((group) => group.id));
+  const deleted = loadRecordMap<true>(DELETED_GROUPS_KEY);
+  return (projectId) => {
+    const groupId = filed[projectId];
+    return typeof groupId === "string" && !present.has(groupId) && !deleted[groupId];
+  };
+}
+
+/** Remembers which of the missing groups that projects are filed in were deleted. */
+export function rememberDeletedGroups(isDeleted: (groupId: string) => boolean): void {
+  const known = loadRecordMap<true>(DELETED_GROUPS_KEY);
+  const present = new Set(loadProjectGroups().map((group) => group.id));
+  const next = Object.fromEntries(
+    Object.values(loadRecordMap<string>(REMOTE_GROUPS_KEY)).flatMap((groupId) =>
+      typeof groupId === "string" && !present.has(groupId) && (known[groupId] || isDeleted(groupId))
+        ? [[groupId, true as const]]
+        : [],
+    ),
+  );
+  if (Object.keys(next).length === 0 && Object.keys(known).length === 0) return;
+  try {
+    const json = JSON.stringify(next);
+    if (localStorage.getItem(DELETED_GROUPS_KEY) === json) return;
+    localStorage.setItem(DELETED_GROUPS_KEY, json);
+    notifyProjectPathsChanged();
+  } catch {
+    // ignored; found again on the next capture, and the projects stay out of sight until then
+  }
 }
 
 /** The group a Host last filed this project in, even when it is not on this rail yet. */
@@ -309,6 +355,34 @@ export function localProjectIdsByPath(): Record<string, string> {
   return loadProjectIds();
 }
 
+/** The rail path that a project on another machine has, or would have, here. */
+export function remoteOnlyProjectPath(
+  project: Pick<RemoteOnlyProject, "hostEnvironmentId" | "path">,
+): string {
+  return project.hostEnvironmentId && project.hostEnvironmentId !== localHostEnvironmentId()
+    ? remotePath(project.hostEnvironmentId, project.path)
+    : project.path;
+}
+
+/** The path key that each project id has, or would have, in this rail. */
+export function railKeyLookup(): (projectId: string) => string | undefined {
+  const onRail = new Map<string, string>();
+  for (const [key, id] of Object.entries(loadProjectIds())) onRail.set(id, key);
+  for (const path of knownProjectPaths()) {
+    const id = projectIdForPath(path);
+    if (id) onRail.set(id, pathKey(path));
+  }
+  const known = loadKnownProjectPaths();
+  return (projectId) => {
+    const key = onRail.get(projectId);
+    if (key) return key;
+    const location = known[projectId] ?? projectIdLocation(projectId);
+    if (typeof location?.path !== "string") return undefined;
+    if ("machineId" in location && location.machineId !== localMachineId()) return undefined;
+    return pathKey(remoteOnlyProjectPath(location));
+  };
+}
+
 /** The reverse lookup: which rail pathKey (if any) this machine has for a
  * given projectId. Used to apply an incoming record, which only carries the
  * projectId. */
@@ -352,24 +426,13 @@ function pathsToIds(paths: readonly string[]): string[] {
  * the older name-based scheme, and this desktop's own machine-based ids once
  * it has a host. */
 function lastHostLayout(
-  machineId: string,
+  known: SyncRailLayoutValue,
   hostEnvironmentId: string | undefined,
 ): SyncRailLayoutValue {
-  const raw = knownRecordValue(machineId, "railLayout", RAIL_LAYOUT_ID) as
-    | Partial<SyncRailLayoutValue>
-    | null
-    | undefined;
   const ownMachinePrefix = machineProjectIdPrefix(localMachineId());
-  const ids = (list: unknown): string[] =>
-    Array.isArray(list)
-      ? list.filter(
-          (item): item is string =>
-            typeof item === "string" &&
-            isLocationProjectId(item) &&
-            !(hostEnvironmentId && item.startsWith(ownMachinePrefix)),
-        )
-      : [];
-  return { order: ids(raw?.order), pinned: ids(raw?.pinned) };
+  const resolves = (id: string) =>
+    isLocationProjectId(id) && !(hostEnvironmentId && id.startsWith(ownMachinePrefix));
+  return { order: known.order.filter(resolves), pinned: known.pinned.filter(resolves) };
 }
 
 /** Merges the local rail order/pins into the last host layout so that, when
@@ -432,8 +495,13 @@ function idsToPaths(ids: readonly string[]): string[] {
   });
 }
 
+function activeIdsToPaths(ids: readonly string[]): string[] {
+  const archived = new Set(loadArchivedProjects().map((item) => pathKey(item.path)));
+  return idsToPaths(ids).filter((path) => !archived.has(pathKey(path)));
+}
+
 function applyRailOrder(order: readonly string[]): void {
-  const synced = idsToPaths(order);
+  const synced = activeIdsToPaths(order);
   const included = new Set(synced.map(pathKey));
   saveProjectRailOrder([
     ...synced,
@@ -480,16 +548,20 @@ export function captureLocalProjectChanges(machineId: string): void {
       return root ? [root] : [];
     }),
   ];
+  const recentKeys = new Set(loadRecents().map((item) => pathKey(item.path)));
   const archived = new Set(loadArchivedProjects().map((item) => pathKey(item.path)));
   const hostEnvironmentId = localHostEnvironmentId();
   const owners: Record<string, string> = {};
   const claimed = new Set<string>();
+  /** Non-archived projects currently on this rail; archived projects never claim rail layout slots or pins. */
+  const activeClaimed = new Set<string>();
   const claim = (path: string): string | undefined => {
     const key = pathKey(path);
     if (key in owners) return undefined;
     const projectId = projectIdForPath(path);
     if (!projectId || claimed.has(projectId)) return undefined;
     claimed.add(projectId);
+    if (recentKeys.has(key) && !archived.has(key)) activeClaimed.add(projectId);
     owners[key] = projectId;
     return projectId;
   };
@@ -526,6 +598,14 @@ export function captureLocalProjectChanges(machineId: string): void {
     };
     queueLocalChange(machineId, "projectPath", projectId, pathValue);
   }
+  forgetFormerPaths(new Set(Object.keys(owners)));
+  for (const path of Object.keys(formerProjectPaths())) {
+    // The folder left this path. The record stays, so that no other computer announces it again.
+    const id = isLocalProject(path) ? projectIdForPath(path) : undefined;
+    const value =
+      id && (knownRecordValue(machineId, "projectPath", id) as SyncProjectPathValue | null);
+    if (id && value) queueLocalChange(machineId, "projectPath", id, { ...value, archived: true });
+  }
   const previous = loadProjectIds();
   carryAssignments(previous, owners);
   dismissProjectIds(Object.values(previous).filter((id) => !claimed.has(id)));
@@ -540,13 +620,17 @@ export function captureLocalProjectChanges(machineId: string): void {
   }
   // An empty or smaller local layout must not replace a host layout this machine has not read yet.
   if (!hasPulled(machineId)) return;
-  const host = lastHostLayout(machineId, hostEnvironmentId);
+  const host = lastHostLayout(
+    readRailLayout(knownRecordValue(machineId, "railLayout", RAIL_LAYOUT_ID)),
+    hostEnvironmentId,
+  );
   // A project that just appeared here takes the slot and pin the host already
   // has for it; only later edits made on this machine count as local changes.
   const railOwned = loadRailOwned(machineId);
   const inHost = new Set([...host.order, ...host.pinned]);
-  const adopted = new Set([...claimed].filter((id) => !railOwned.has(id) && inHost.has(id)));
-  const owned = adopted.size > 0 ? new Set([...claimed].filter((id) => !adopted.has(id))) : claimed;
+  const adopted = new Set([...activeClaimed].filter((id) => !railOwned.has(id) && inHost.has(id)));
+  const owned =
+    adopted.size > 0 ? new Set([...activeClaimed].filter((id) => !adopted.has(id))) : activeClaimed;
   const layout = mergeRailLayout(
     host,
     pathsToIds(loadProjectRailOrder()),
@@ -557,13 +641,16 @@ export function captureLocalProjectChanges(machineId: string): void {
     applyRailOrder(layout.order);
     const pins = loadPinnedProjects();
     const pinnedKeys = new Set(pins.map(pathKey));
-    const newPins = idsToPaths(layout.pinned.filter((id) => adopted.has(id))).filter(
+    const newPins = activeIdsToPaths(layout.pinned.filter((id) => adopted.has(id))).filter(
       (path) => !pinnedKeys.has(pathKey(path)),
     );
     if (newPins.length > 0) savePinnedProjects([...pins, ...newPins]);
   }
-  if (claimed.size !== railOwned.size || [...claimed].some((id) => !railOwned.has(id))) {
-    saveRailOwned(machineId, claimed);
+  if (
+    activeClaimed.size !== railOwned.size ||
+    [...activeClaimed].some((id) => !railOwned.has(id))
+  ) {
+    saveRailOwned(machineId, activeClaimed);
   }
   queueLocalChange(machineId, "railLayout", RAIL_LAYOUT_ID, layout);
 }
@@ -577,6 +664,21 @@ function recordProjectId(value: SyncProjectPathValue): string | undefined {
   if (typeof value.machineId === "string" && value.machineId)
     return machineProjectId(value.machineId, value.path);
   return undefined;
+}
+
+/**
+ * Follows pins that other computers changed on projects archived here, so unarchiving restores the
+ * newest choice. `before` is the last layout read from the Host and `after` the one it holds now; a
+ * pin the Host never had stays as it is here.
+ */
+export function followArchivedPins(before: unknown, after: unknown): void {
+  const was = new Set(readRailLayout(before).pinned);
+  const now = new Set(readRailLayout(after).pinned);
+  const ids = loadProjectIds();
+  for (const { path } of loadArchivedProjects()) {
+    const id = ids[pathKey(path)];
+    if (id && was.has(id) !== now.has(id)) setArchivedProjectPin(path, now.has(id));
+  }
 }
 
 /** Applies incoming projectPath/railLayout records. Every project folder the
@@ -633,15 +735,18 @@ export function applyRemoteProjectRecords(machineId: string, records: readonly S
     } else if (record.table === "railLayout") {
       const value = record.value as SyncRailLayoutValue | null;
       if (!value || !Array.isArray(value.order) || !Array.isArray(value.pinned)) continue;
-      applyRailOrder(value.order);
-      // A pin of a project the layout does not cover (no id here, or not pushed yet) is kept.
+      const layout = readRailLayout(value);
+      const before = readRailLayout(knownRecordValue(machineId, "railLayout", RAIL_LAYOUT_ID));
+      applyRailOrder(layout.order);
+      // A pin of a project that neither this layout nor the one before it covers (no id here, or
+      // not pushed yet) is kept. One that was pinned before and is not now was unpinned.
       const ids = loadProjectIds();
-      const covered = new Set([...value.order, ...value.pinned]);
+      const covered = new Set([...layout.order, ...layout.pinned, ...before.pinned]);
       const keptPins = loadPinnedProjects().filter((path) => {
         const id = ids[pathKey(path)];
         return !id || !covered.has(id);
       });
-      savePinnedProjects([...idsToPaths(value.pinned), ...keptPins]);
+      savePinnedProjects([...activeIdsToPaths(layout.pinned), ...keptPins]);
     }
     // "project" records carry only an id, nothing to apply locally.
   }
@@ -649,5 +754,4 @@ export function applyRemoteProjectRecords(machineId: string, records: readonly S
     saveKnownProjectPaths(known);
     notifyProjectPathsChanged();
   }
-  void machineId;
 }

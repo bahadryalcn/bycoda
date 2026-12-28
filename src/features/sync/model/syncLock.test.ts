@@ -4,6 +4,7 @@ import { markPulled, takeOutbox } from "./syncPeerState";
 import {
   getGroupLockView,
   makeGroupLockable,
+  removeLockPassword,
   setLockPassword,
 } from "../../group-lock/model/groupLock";
 import type { SyncRecord } from "./syncProtocol";
@@ -158,7 +159,19 @@ describe("syncLock", () => {
     expect(takeOutbox(MACHINE).some((entry) => entry.table === "lock")).toBe(false);
   });
 
-  it("pushes a null record as a deliberate removal after a lock was known", () => {
+  it("pushes a null record after the known password was removed here", async () => {
+    await setLockPassword("correct horse battery staple");
+    captureLocalLockChanges(MACHINE);
+    const [{ value }] = takeOutbox(MACHINE);
+    markPulled(MACHINE, [{ table: "lock", id: "lock", rev: 1, value }]);
+    expect(await removeLockPassword("correct horse battery staple")).toEqual({ ok: true });
+    captureLocalLockChanges(MACHINE);
+    expect(takeOutbox(MACHINE).find((entry) => entry.table === "lock")?.value).toEqual({
+      record: null,
+    });
+  });
+
+  it("puts a password back that is missing here although nobody removed it", () => {
     markPulled(MACHINE, [
       {
         table: "lock",
@@ -175,9 +188,8 @@ describe("syncLock", () => {
         },
       },
     ]);
-    captureLocalLockChanges(MACHINE);
-    expect(takeOutbox(MACHINE).find((entry) => entry.table === "lock")?.value).toEqual({
-      record: null,
-    });
+    applyRemoteLockRecords(MACHINE, captureLocalLockChanges(MACHINE));
+    expect(takeOutbox(MACHINE)).toEqual([]);
+    expect(getGroupLockView().hasPassword).toBe(true);
   });
 });

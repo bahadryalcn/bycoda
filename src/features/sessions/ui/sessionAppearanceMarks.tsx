@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from "react";
+import { parseRemotePath } from "../../connections/public/remoteProjects";
+import { useRemoteSessionBindings } from "../../connections/public/useRemoteSessionBinding";
 import { ProjectLogoIcon } from "../../projects/public/ProjectLogoIcon";
 import { ProjectMascot } from "../../projects/public/ProjectMascot";
 import { railBackgroundColor, TAB_GROUP_COLORS } from "../../workspace/public/tabGroups";
@@ -10,10 +12,15 @@ import {
   subscribeSessionAppearance,
 } from "../model/sessionAppearance";
 
-export function useSessionAppearance(id: string | undefined) {
+/** The look saved for a session row. A session of another computer is stored under that
+ * computer's Host, whatever tab shows it here. */
+export function useSessionAppearance(id: string, cwd: string) {
+  const { sessionFor } = useRemoteSessionBindings();
+  const hostEnvironmentId = parseRemotePath(cwd)?.environmentId;
+  const sessionId = hostEnvironmentId ? (sessionFor(id) ?? id) : id;
   const value = useSyncExternalStore(
     subscribeSessionAppearance,
-    () => (id ? loadSessionAppearance(id) : undefined),
+    () => loadSessionAppearance(sessionId, hostEnvironmentId),
     () => undefined,
   );
   const color =

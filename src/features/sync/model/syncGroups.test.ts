@@ -3,7 +3,8 @@ import { applyRemoteGroupRecords, captureLocalGroupChanges } from "./syncGroups"
 import { captureLocalProjectChanges, localProjectIdsByPath } from "./syncProjects";
 import { localMachineId } from "./syncMachineId";
 import { rememberProject } from "../../projects/model/recents";
-import { applyPushResult, markPullCompleted, markPulled, takeOutbox } from "./syncPeerState";
+import { applyPushResult, markPulled, takeOutbox } from "./syncPeerState";
+import { settleRecords } from "./syncSettle";
 import { computeLockSnapshot } from "../../group-lock/model/lockState";
 import { effectiveProjectKinds } from "../../projects/model/projectKinds";
 import {
@@ -126,7 +127,18 @@ describe("syncGroups", () => {
     ]);
     captureLocalProjectChanges(MACHINE);
     captureLocalGroupChanges(MACHINE, localProjectIdsByPath());
-    expect(takeOutbox(MACHINE).some(({ table }) => table === "workspaceLayout")).toBe(false);
+    // Its own link goes under an id of its own, so that other computers protect that folder too.
+    const layouts = takeOutbox(MACHINE).filter(({ table }) => table === "workspaceLayout");
+    expect(layouts).toMatchObject([
+      {
+        id: `wallet@${localMachineId()}`,
+        value: {
+          groupId: "wallet",
+          rootProjectId: localProjectIdsByPath()["/mac"],
+          sourceMachineId: localMachineId(),
+        },
+      },
+    ]);
     expect(projectGroupWorkspaceRoot(loadProjectGroups()[0])).toBe("/mac");
   });
 
@@ -269,6 +281,10 @@ describe("syncGroups", () => {
       baseRev: 2,
       value: null,
     });
+    // Not sent yet: the Host's old filing must not come back.
+    captureLocalGroupChanges(MACHINE, ids);
+    expect(loadProjectGroupAssignments()).toEqual({});
+    expect(takeOutbox(MACHINE).find((op) => op.table === "assignment")?.value).toBeNull();
   });
 
   it("adopts a host assignment that arrived before this machine had the folder", () => {
@@ -391,13 +407,13 @@ describe("syncGroups", () => {
     it("takes the Host's filing after a conflict, even if applying it failed the first time", () => {
       fileAutomatically("home", [app]);
       captureLocalGroupChanges(MACHINE, ids);
-      const sent = queued();
       const current = filing("secret", 5);
-      applyPushResult(
-        MACHINE,
-        { rev: 5, applied: [], rejected: [{ table: "assignment", id: "proj-1", current }] },
-        sent,
-      );
+      const refused = settleRecords(MACHINE, [current], queued());
+      expect(refused).toMatchObject({ write: [current], lost: false });
+      // Writing the record failed, so nothing was marked: the change is refused and joined again.
+      expect(queued()).toMatchObject([{ baseRev: 0, value: { groupId: "home" } }]);
+      const { rebased } = settleRecords(MACHINE, [current], queued());
+      markPulled(MACHINE, [current], undefined, rebased);
       captureLocalGroupChanges(MACHINE, ids);
       expect(loadProjectGroupAssignments()[app]).toBe("secret");
       expect(queued()).toEqual([]);
@@ -535,7 +551,7 @@ describe("syncGroups", () => {
       { id: "g1", name: "A", collapsed: false },
       { id: "g2", name: "B", collapsed: false },
     ]);
-    markPullCompleted(MACHINE);
+    markPulled(MACHINE, []);
     captureLocalGroupChanges(MACHINE);
     const op = takeOutbox(MACHINE).find((o) => o.table === "groupOrder");
     expect(op).toMatchObject({ id: "groups", value: { order: ["g1", "g2"] } });

@@ -1,10 +1,10 @@
 import { pathKey } from "../../../shared/lib/paths";
 import {
   projectGroupIdForPath,
-  projectGroupParentId,
   projectGroupWorkspaceRoot,
   type ProjectGroup,
 } from "../../projects/model/projectGroups";
+import { protectionOf } from "./protection";
 
 /**
  * Which groups are open right now. Only the ids of groups the password has
@@ -71,8 +71,9 @@ export function isGroupLocked(
   return hasPassword && group.lockable === true && !unlocked.has(group.id);
 }
 
+/** What is protected on this computer, from its own groups and from what sync learned about them. */
 export function computeLockSnapshot(inputs: LockInputs): LockSnapshot {
-  const lockedGroupIds = new Set(
+  const own = new Set(
     inputs.groups
       .filter(
         (group) =>
@@ -81,20 +82,44 @@ export function computeLockSnapshot(inputs: LockInputs): LockSnapshot {
       )
       .map((group) => group.id),
   );
-  if (lockedGroupIds.size === 0) return NOTHING_LOCKED;
+  if (own.size === 0) return NOTHING_LOCKED;
+  const roots: [string, string][] = [];
+  const filings: [string, string][] = Object.entries(inputs.assignments);
   for (const group of inputs.groups) {
-    const parentId = projectGroupParentId(group, inputs.groups, inputs.assignments);
-    if (parentId && lockedGroupIds.has(parentId)) lockedGroupIds.add(group.id);
+    for (const key of rootKeys(group)) roots.push([group.id, key]);
+    for (const known of Object.values(group.elsewhere ?? {}))
+      for (const key of known.members) filings.push([key, group.id]);
   }
-  const lockedProjectKeys = new Set<string>();
-  for (const group of inputs.groups) {
-    const root = projectGroupWorkspaceRoot(group);
-    if (root && lockedGroupIds.has(group.id)) lockedProjectKeys.add(pathKey(root));
-  }
-  for (const [key, groupId] of Object.entries(inputs.assignments)) {
-    if (lockedGroupIds.has(groupId)) lockedProjectKeys.add(key);
-  }
-  return { lockedGroupIds, lockedProjectKeys };
+  const parents = inputs.groups.flatMap((group) =>
+    groupParentsElsewhere(group).map((parentId) => [group.id, parentId] as const),
+  );
+  const { groupIds, names } = protectionOf({ own, roots, filings, parents });
+  return { lockedGroupIds: groupIds, lockedProjectKeys: names };
+}
+
+/** Every root of the workspace. One linked to a folder here can have others on other computers. */
+function rootKeys(group: ProjectGroup): string[] {
+  return [
+    ...[projectGroupWorkspaceRoot(group), group.syncedWorkspace?.path].flatMap((root) =>
+      root ? [pathKey(root)] : [],
+    ),
+    ...Object.values(group.elsewhere ?? {}).flatMap((known) => known.roots),
+  ];
+}
+
+/** The groups that hold `group` where its root is not on this rail, so no filing here says so. */
+function groupParentsElsewhere(group: ProjectGroup): string[] {
+  const { path, parentId } = group.syncedWorkspace ?? {};
+  return [
+    ...(parentId && !path ? [parentId] : []),
+    ...Object.values(group.elsewhere ?? {}).flatMap((known) => known.parents),
+  ];
+}
+
+/** Every group that holds `group`, on any computer; the rail shows it in one of them at most. */
+export function groupParents(group: ProjectGroup, assignments: Record<string, string>): string[] {
+  const filed = rootKeys(group).flatMap((key) => assignments[key] ?? []);
+  return [...new Set([...filed, ...groupParentsElsewhere(group)])].filter((id) => id !== group.id);
 }
 
 export function isProjectLockedIn(snapshot: LockSnapshot, path: string): boolean {

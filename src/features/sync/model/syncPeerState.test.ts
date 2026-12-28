@@ -5,15 +5,19 @@ import {
   forgetRemovedSyncMachines,
   hasPendingOp,
   hasPulled,
+  hostSupportsTable,
   knownRecordIds,
   loadPeerState,
-  markPullCompleted,
+  markInvalidOps,
   markPulled,
   peerRev,
   queueLocalChange,
+  resetPeerHistory,
   setPeerRev,
   takeOutbox,
+  takePushableOutbox,
 } from "./syncPeerState";
+import { settleRecords } from "./syncSettle";
 
 function mockLocalStorage() {
   const data = new Map<string, string>();
@@ -43,12 +47,15 @@ describe("syncPeerState", () => {
         "bycoda.sync.seenAppearance.v2:",
         "bycoda.sync.seenAssignments.v2:",
         "bycoda.sync.seenGroups:",
+        "bycoda.sync.seenHiddenGroups:",
+        "bycoda.sync.seenProjectKinds.v1:",
+        "bycoda.sync.seenSessionAppearance.v1:",
         "bycoda.sync.railOwned.v2:",
       ])
         localStorage.setItem(`${prefix}${machine}`, "{}");
     localStorage.setItem("bycoda.sync.machineId", "self");
     expect(forgetRemovedSyncMachines([])).toBe(0);
-    expect(forgetRemovedSyncMachines(["kept"])).toBe(5);
+    expect(forgetRemovedSyncMachines(["kept"])).toBe(8);
     expect(localStorage.getItem("bycoda.sync.peer.v2:kept")).toBe("{}");
     expect(localStorage.getItem("bycoda.sync.railOwned.v2:kept")).toBe("{}");
     expect(localStorage.getItem("bycoda.sync.peer.v2:removed")).toBeNull();
@@ -127,7 +134,7 @@ describe("syncPeerState", () => {
     }
   });
 
-  it("settles a batch while preserving newer edits and unsent records in queue order", () => {
+  it("settles a batch while preserving newer edits, refused and unsent records in queue order", () => {
     for (const id of ["a", "b", "c", "d"])
       queueLocalChange(MACHINE, "group", id, { id, name: "sent" });
     const sent = takeOutbox(MACHINE);
@@ -140,28 +147,30 @@ describe("syncPeerState", () => {
       rev,
       value: { id, name: "host" },
     });
-    const adopted = applyPushResult(
+    applyPushResult(
       MACHINE,
       {
-        rev: 14,
         applied: [
           { table: "group", id: "b", rev: 11 },
           { table: "group", id: "a", rev: 12 },
         ],
-        rejected: [
-          { table: "group", id: "c", current: current("c", 13) },
-          { table: "group", id: "d", current: current("d", 14) },
-        ],
+        rejected: [],
+        rev: 12,
       },
       sent,
     );
-    expect(adopted).toEqual([current("d", 14)]);
+    const received = [current("c", 13), current("d", 14)];
+    const refused = sent.filter((op) => op.id === "c" || op.id === "d");
+    const settled = settleRecords(MACHINE, received, refused);
+    expect(settled).toMatchObject({ write: [current("d", 14)], lost: true });
+    // A refused change waits as it is until the Host's value is written here.
+    expect(takeOutbox(MACHINE).map((op) => op.baseRev)).toEqual([12, 0, 0, 0]);
+    markPulled(MACHINE, received, undefined, settled.rebased);
     expect(takeOutbox(MACHINE)).toEqual([
       { table: "group", id: "a", baseRev: 12, value: { id: "a", name: "newer" } },
       { table: "group", id: "c", baseRev: 13, value: { id: "c", name: "newer" } },
       { table: "group", id: "e", baseRev: 0, value: { id: "e", name: "unsent" } },
     ]);
-    expect(peerRev(MACHINE)).toBe(0);
   });
 
   it("queues a local change with baseRev 0 for a record never seen before", () => {
@@ -193,36 +202,6 @@ describe("syncPeerState", () => {
     // A local edit made after this pull is based on the pulled revision.
     queueLocalChange(MACHINE, "group", "g1", { id: "g1", name: "New", collapsed: false });
     expect(takeOutbox(MACHINE)[0].baseRev).toBe(2);
-  });
-
-  it("applyPushResult returns rejected records to adopt and clears applied/rejected from the outbox", () => {
-    queueLocalChange(MACHINE, "group", "g1", { id: "g1", name: "Mine", collapsed: false });
-    queueLocalChange(MACHINE, "group", "g2", { id: "g2", name: "Also mine", collapsed: false });
-    const sent = takeOutbox(MACHINE);
-    const toAdopt = applyPushResult(
-      MACHINE,
-      {
-        rev: 9,
-        applied: [{ table: "group", id: "g2", rev: 9 }],
-        rejected: [
-          {
-            table: "group",
-            id: "g1",
-            current: {
-              table: "group",
-              id: "g1",
-              rev: 7,
-              value: { id: "g1", name: "Theirs", collapsed: false },
-            },
-          },
-        ],
-      },
-      sent,
-    );
-    expect(toAdopt).toEqual([
-      { table: "group", id: "g1", rev: 7, value: { id: "g1", name: "Theirs", collapsed: false } },
-    ]);
-    expect(takeOutbox(MACHINE)).toEqual([]);
   });
 
   it("re-queueing a value identical to the last pulled value is a no-op", () => {
@@ -277,7 +256,7 @@ describe("syncPeerState", () => {
     expect(hasPulled(MACHINE)).toBe(false);
     queueLocalChange(MACHINE, "group", "g1", { id: "g1", name: "A" });
     expect(hasPulled(MACHINE)).toBe(false);
-    markPullCompleted(MACHINE);
+    markPulled(MACHINE, []);
     expect(hasPulled(MACHINE)).toBe(true);
   });
 
@@ -342,24 +321,72 @@ describe("syncPeerState", () => {
     expect(hasPendingOp(MACHINE, "group", "g1")).toBe(true);
   });
 
-  it("a rejected op with a newer pending edit keeps the edit rebased and adopts nothing", () => {
-    queueLocalChange(MACHINE, "group", "g1", { id: "g1", name: "A", collapsed: false });
-    const sent = takeOutbox(MACHINE);
-    queueLocalChange(MACHINE, "group", "g1", { id: "g1", name: "B", collapsed: false });
-    const current = {
-      table: "group" as const,
-      id: "g1",
-      rev: 7,
-      value: { id: "g1", name: "T", collapsed: false },
-    };
-    const adopted = applyPushResult(
-      MACHINE,
-      { rev: 7, applied: [], rejected: [{ table: "group", id: "g1", current }] },
-      sent,
+  it("quarantines invalid ops from takePushableOutbox until edited or the Host upgrades", () => {
+    queueLocalChange(MACHINE, "group", "bad", { id: "bad", name: "x".repeat(70_000) });
+    queueLocalChange(MACHINE, "group", "good", { id: "good", name: "Valid" });
+    const sent = takePushableOutbox(MACHINE);
+    expect(sent.map((op) => op.id)).toEqual(["bad", "good"]);
+
+    expect(markInvalidOps(MACHINE, [{ table: "group", id: "bad", error: "too large" }], sent)).toBe(
+      true,
     );
-    expect(adopted).toEqual([]);
-    expect(takeOutbox(MACHINE)).toEqual([
-      { table: "group", id: "g1", baseRev: 7, value: { id: "g1", name: "B", collapsed: false } },
-    ]);
+    // Repeated marking with the same reason is a no-op.
+    expect(markInvalidOps(MACHINE, [{ table: "group", id: "bad", error: "too large" }], sent)).toBe(
+      false,
+    );
+    // Still in outbox (protects pending local edit), but skipped by takePushableOutbox.
+    expect(takeOutbox(MACHINE).map((op) => op.id)).toEqual(["bad", "good"]);
+    expect(takePushableOutbox(MACHINE).map((op) => op.id)).toEqual(["good"]);
+
+    // Editing the quarantined op clears quarantine immediately.
+    queueLocalChange(MACHINE, "group", "bad", { id: "bad", name: "Short" });
+    expect(takePushableOutbox(MACHINE).map((op) => op.id)).toEqual(["bad", "good"]);
+
+    // Quarantine is also cleared when the Host advertises upgraded tables or resets history.
+    const nextSent = takePushableOutbox(MACHINE);
+    markInvalidOps(MACHINE, [{ table: "group", id: "bad", error: "too large" }], nextSent);
+    expect(takePushableOutbox(MACHINE).map((op) => op.id)).toEqual(["good"]);
+    markPulled(MACHINE, [], {
+      rev: 1,
+      complete: true,
+      supportedTables: ["group", "hiddenGroup"],
+    });
+    expect(takePushableOutbox(MACHINE).map((op) => op.id)).toEqual(["bad", "good"]);
+
+    markInvalidOps(MACHINE, [{ table: "group", id: "bad", error: "too large" }], nextSent);
+    resetPeerHistory(MACHINE);
+    expect(takePushableOutbox(MACHINE).map((op) => op.id)).toEqual(["bad", "good"]);
+  });
+
+  it("gates new sync tables on Host-advertised supportedTables while keeping legacy tables enabled", () => {
+    expect(hostSupportsTable(MACHINE, "group")).toBe(true);
+    expect(hostSupportsTable(MACHINE, "appearance")).toBe(true);
+    expect(hostSupportsTable(MACHINE, "workspaceLayout")).toBe(false);
+    expect(hostSupportsTable(MACHINE, "hiddenGroup")).toBe(false);
+    expect(hostSupportsTable(MACHINE, "projectKind")).toBe(false);
+    expect(hostSupportsTable(MACHINE, "sessionAppearance")).toBe(false);
+
+    markPulled(MACHINE, [], { rev: 1, complete: true, supportsWorkspaceLayout: true });
+    expect(hostSupportsTable(MACHINE, "workspaceLayout")).toBe(true);
+    expect(hostSupportsTable(MACHINE, "hiddenGroup")).toBe(false);
+
+    markPulled(MACHINE, [], {
+      rev: 2,
+      complete: true,
+      supportsWorkspaceLayout: true,
+      supportedTables: ["hiddenGroup", "projectKind", "sessionAppearance"],
+    });
+    expect(hostSupportsTable(MACHINE, "hiddenGroup")).toBe(true);
+    expect(hostSupportsTable(MACHINE, "projectKind")).toBe(true);
+    expect(hostSupportsTable(MACHINE, "sessionAppearance")).toBe(true);
+  });
+
+  it("drops a queued op with an id that no Host accepts, and keeps the others", () => {
+    const op = (id: string) => ({ table: "group", id, baseRev: 0, value: null });
+    localStorage.setItem(
+      `bycoda.sync.peer.v2:${MACHINE}`,
+      JSON.stringify({ rev: 1, pulled: true, outbox: [op("x".repeat(201)), op("kept")] }),
+    );
+    expect(takeOutbox(MACHINE).map(({ id }) => id)).toEqual(["kept"]);
   });
 });

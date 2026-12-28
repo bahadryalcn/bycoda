@@ -3,10 +3,13 @@ import {
   canonicalHostPath,
   folderName,
   hostProjectId,
+  hostSessionId,
   isLocationProjectId,
+  isSessionSyncId,
   machineProjectId,
   machineProjectIdPrefix,
 } from "./syncProjectId";
+import { SYNC_MAX_ID_LENGTH } from "./syncProtocol";
 
 describe("canonicalHostPath", () => {
   it("lower-cases Windows drive paths and uses forward slashes", () => {
@@ -52,5 +55,44 @@ describe("project ids", () => {
   it("show a folder by its name", () => {
     expect(folderName("G:\\Projects\\App\\")).toBe("App");
     expect(folderName("/Users/me/Site")).toBe("Site");
+  });
+
+  it("shortens a long path to a fixed hash, so every version names the folder alike", () => {
+    expect(hostProjectId("env-w", `/srv/${"a".repeat(200)}`)).toBe(
+      "loc:env-w:hash:dee877d1f987abf072abd10027254b5bfe7252fbf189203a1f84fdb23f10cd8e",
+    );
+  });
+
+  it("compacts paths over 200 chars deterministically while keeping loc: and machine prefixes", () => {
+    const deepWindows = `G:\\Projects\\${"nested-segment\\".repeat(18)}app`;
+    const deepWindowsSlash = `g:/projects/${"nested-segment/".repeat(18)}app/`;
+    const id = hostProjectId("env-12345678-1234-1234-1234-1234567890ab", deepWindows);
+    expect(id.length).toBeLessThanOrEqual(SYNC_MAX_ID_LENGTH);
+    expect(isLocationProjectId(id)).toBe(true);
+    expect(id).toBe(hostProjectId("env-12345678-1234-1234-1234-1234567890ab", deepWindowsSlash));
+    expect(id).not.toBe(
+      hostProjectId("env-12345678-1234-1234-1234-1234567890ab", `${deepWindows}-other`),
+    );
+
+    const posixA = `/Users/me/${"deep-folder/".repeat(18)}App`;
+    const posixB = `/Users/me/${"deep-folder/".repeat(18)}app`;
+    expect(hostProjectId("env-mac", posixA)).not.toBe(hostProjectId("env-mac", posixB));
+
+    const machineId = machineProjectId("machine-1", posixA);
+    expect(machineId.length).toBeLessThanOrEqual(SYNC_MAX_ID_LENGTH);
+    expect(machineId.startsWith(machineProjectIdPrefix("machine-1"))).toBe(true);
+  });
+
+  it("keys synced sessions by owning Host and session id, compacting over 200 chars", () => {
+    const id = hostSessionId("env-w", "sess-123");
+    expect(id).toBe("sess:env-w:sess-123");
+    expect(isSessionSyncId(id)).toBe(true);
+    expect(isSessionSyncId("loc:env-w:/a")).toBe(false);
+    expect(hostSessionId("env-w", "sess-123")).not.toBe(hostSessionId("env-m", "sess-123"));
+
+    const longSession = hostSessionId("env-w", "s".repeat(250));
+    expect(longSession.length).toBeLessThanOrEqual(SYNC_MAX_ID_LENGTH);
+    expect(isSessionSyncId(longSession)).toBe(true);
+    expect(longSession).toBe(hostSessionId("env-w", "s".repeat(250)));
   });
 });

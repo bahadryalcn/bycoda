@@ -1,141 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pathKey } from "../../../shared/lib/paths";
-
-const HOST = "host-1";
-
-/** What the desktop's Rust transport does to every JSON value passing
- * through it: object keys come out alphabetically sorted. */
-function sortDeep(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(sortDeep);
-  if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([key, item]) => [key, sortDeep(item)]),
-  );
-}
-
-const throughTransport = (value: unknown): any => sortDeep(JSON.parse(JSON.stringify(value)));
-
-type Row = { table: string; id: string; rev: number; value: unknown };
-
-/** A deliberately naive host: every accepted op bumps the revision, even a
- * redundant one, so a stable revision proves the clients stopped pushing. */
-function fakeHost(unknownTables: readonly string[] = []) {
-  let workspaceLayout = !unknownTables.includes("workspaceLayout");
-  let rev = 0;
-  const rows = new Map<string, Row>();
-  const pushedOps: { table: string; id: string; value: unknown }[] = [];
-  const request = async (method: string, rawParams: unknown): Promise<unknown> => {
-    const params = throughTransport(rawParams);
-    if (method === "sync.pull") {
-      const records = [...rows.values()]
-        .filter((row) => row.rev > params.sinceRev)
-        .sort((a, b) => a.rev - b.rev);
-      return throughTransport({ rev, records, workspaceLayout });
-    }
-    const applied: unknown[] = [];
-    const rejected: unknown[] = [];
-    for (const op of params.ops) {
-      pushedOps.push(op);
-      // An older host skips an op for a table it does not know.
-      if (unknownTables.includes(op.table) && !(op.table === "workspaceLayout" && workspaceLayout))
-        continue;
-      const key = `${op.table}:${op.id}`;
-      const existing = rows.get(key);
-      if ((existing?.rev ?? 0) !== op.baseRev) {
-        rejected.push({
-          table: op.table,
-          id: op.id,
-          current: existing ?? { table: op.table, id: op.id, rev: 0, value: null },
-        });
-        continue;
-      }
-      rev += 1;
-      rows.set(key, { table: op.table, id: op.id, rev, value: op.value });
-      applied.push({ table: op.table, id: op.id, rev });
-    }
-    return throughTransport({ rev, applied, rejected });
-  };
-  return {
-    request,
-    enableWorkspaceLayout: () => (workspaceLayout = true),
-    rev: () => rev,
-    /** Puts a record on the host as an earlier client left it. */
-    seed: (table: string, id: string, value: unknown) => {
-      rev += 1;
-      rows.set(`${table}:${id}`, { table, id, rev, value });
-      return rev;
-    },
-    ids: (table: string) =>
-      [...rows.values()]
-        .filter((row) => row.table === table)
-        .map((row) => row.id)
-        .sort(),
-    pushedOps,
-    value: (table: string, id: string) => rows.get(`${table}:${id}`)?.value,
-    tables: () => new Set([...rows.values()].map((row) => row.table)),
-  };
-}
-
-/** One desktop: its own localStorage and its own instances of every module
- * that keeps state in memory (machine id, lock settings). */
-async function makeDesktop(machineId: string) {
-  const data = new Map<string, string>([["bycoda.sync.machineId", machineId]]);
-  const storage = {
-    getItem: (key: string) => data.get(key) ?? null,
-    setItem: (key: string, value: string) => void data.set(key, value),
-    removeItem: (key: string) => void data.delete(key),
-  };
-  const use = () =>
-    Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true });
-  use();
-  vi.resetModules();
-  const client = await import("./syncClient");
-  const groups = await import("../../projects/model/projectGroups");
-  const recents = await import("../../projects/model/recents");
-  const lock = await import("../../group-lock/model/groupLock");
-  const projects = await import("./syncProjects");
-  const remoteProjects = await import("./syncRemoteProjects");
-  const appearance = await import("../../workspace/model/tabGroups");
-  const peerState = await import("./syncPeerState");
-  const cycle = async (host: ReturnType<typeof fakeHost>) => {
-    use();
-    await client.runSyncCycle(HOST, host.request);
-  };
-  const assignmentFor = (path: string) => {
-    use();
-    return groups.loadProjectGroupAssignments()[pathKey(path)];
-  };
-  const look = (path: string) => {
-    use();
-    const key = pathKey(path);
-    return {
-      label: appearance.resolveTabGroupLabel(key, appearance.loadTabGroupLabels(), "folder name"),
-      colorIndex: appearance.resolveTabGroupColorIndex(
-        key,
-        appearance.loadTabGroupColors(),
-        appearance.loadTabGroupCustomColors(),
-      ),
-      mascot: appearance.resolveTabGroupMascot(key, appearance.loadTabGroupMascots()),
-    };
-  };
-  return {
-    use,
-    storage,
-    cycle,
-    assignmentFor,
-    look,
-    client,
-    groups,
-    recents,
-    lock,
-    projects,
-    remoteProjects,
-    appearance,
-    peerState,
-  };
-}
+import {
+  asOlderBuild,
+  fakeHost,
+  HOST,
+  makeDesktop,
+  openTarget,
+  paged,
+  settles,
+  type Row,
+} from "./fixtures/syncDesktops";
 
 describe("sync over a key-sorting transport", () => {
   beforeEach(() => {
@@ -203,7 +77,7 @@ describe("sync over a key-sorting transport", () => {
     ).toBe("team");
     expect(guest.assignmentFor(`${root}/mobile`)).toBe("wallet");
 
-    owner.use();
+    owner.activate();
     owner.groups.unlinkProjectGroup("wallet");
     await owner.cycle(host);
     await guest.cycle(host);
@@ -286,7 +160,7 @@ describe("sync over a key-sorting transport", () => {
     expect(host.value("groupOrder", "groups")).toEqual(order);
 
     // Both libraries hold the union, and neither machine's data was dropped.
-    a.use();
+    a.activate();
     expect(
       a.groups
         .loadProjectGroups()
@@ -295,7 +169,7 @@ describe("sync over a key-sorting transport", () => {
     ).toEqual(["g1", "g2"]);
     expect(a.groups.loadProjectGroups().find((group) => group.id === "g1")?.collapsed).toBe(true);
     expect(a.lock.getGroupLockView().hasPassword).toBe(true);
-    b.use();
+    b.activate();
     expect(
       b.groups
         .loadProjectGroups()
@@ -444,7 +318,7 @@ describe("sync over a key-sorting transport", () => {
 
     const app = "remote://env-a/home/a/code/app";
     const site = "remote://env-a/home/a/code/site";
-    b.use();
+    b.activate();
     expect(
       b.recents
         .loadRecents()
@@ -479,7 +353,7 @@ describe("sync over a key-sorting transport", () => {
     expect(a.assignmentFor("/home/a/code/app")).toBe("g1");
 
     // An edit made on B's remote project reaches the machine where it is local.
-    b.use();
+    b.activate();
     b.groups.saveProjectGroups([
       ...b.groups.loadProjectGroups(),
       { id: "g2", name: "Side", collapsed: false },
@@ -492,14 +366,14 @@ describe("sync over a key-sorting transport", () => {
     expect(a.assignmentFor("/home/a/code/app")).toBe("g2");
 
     // Removing it on B is remembered: it is not added again, and A keeps its group.
-    b.use();
+    b.activate();
     b.recents.forgetProject(app);
     const revBeforeRemoval = host.rev();
     for (let round = 0; round < 3; round += 1) {
       await b.cycle(host);
       await a.cycle(host);
     }
-    b.use();
+    b.activate();
     expect(b.recents.loadRecents().map((item) => item.path)).not.toContain(app);
     expect(b.projects.remoteOnlyProjects()).toEqual([]);
     expect(opened).toHaveLength(2);
@@ -564,7 +438,7 @@ describe("sync over a key-sorting transport", () => {
     expect(host.ids("projectPath")).toEqual([SHOP, "loc:env-w:c:/work/tool"]);
 
     // M holds the folder, so it gets a local project in W's group; W's tool is opened remotely.
-    m.use();
+    m.activate();
     expect(
       m.recents
         .loadRecents()
@@ -578,7 +452,7 @@ describe("sync over a key-sorting transport", () => {
     expect(order.indexOf(local)).toBeLessThan(order.indexOf("remote://env-w/C:/work/tool"));
     expect(opened).toEqual(["env-w projects.open C:/work/tool"]);
 
-    w.use();
+    w.activate();
     expect(
       w.recents
         .loadRecents()
@@ -589,19 +463,19 @@ describe("sync over a key-sorting transport", () => {
     expect(w.assignmentFor(remote)).toBe("g");
 
     // Removing it on M is remembered: it is not adopted again, and W keeps its project.
-    m.use();
+    m.activate();
     m.recents.forgetProject(local);
     for (let round = 0; round < 3; round += 1) {
       await m.cycle(host);
       await w.cycle(host);
     }
-    m.use();
+    m.activate();
     expect(m.recents.loadRecents().map((item) => item.path)).toEqual([
       "remote://env-w/C:/work/tool",
     ]);
     expect(m.projects.remoteOnlyProjects()).toEqual([]);
     expect(m.projects.locallyAdoptableProjects()).toEqual([]);
-    w.use();
+    w.activate();
     expect(
       w.recents
         .loadRecents()
@@ -649,7 +523,7 @@ describe("sync over a key-sorting transport", () => {
       await w.cycle(host);
       await m.cycle(host);
     }
-    m.use();
+    m.activate();
     expect(m.recents.loadRecents().map((item) => item.path)).toEqual([remote]);
     expect(m.look(remote)).toEqual({ label: "ai ui-portal", colorIndex: 4, mascot: "cat" });
     expect(m.appearance.loadTabGroupLogos()).toEqual({});
@@ -669,33 +543,33 @@ describe("sync over a key-sorting transport", () => {
     expect(host.pushedOps.slice(settledOps)).toEqual([]);
     expect(host.rev()).toBe(settledRev);
 
-    m.use();
+    m.activate();
     m.appearance.saveTabGroupLabel(pathKey(remote), "portal");
     m.appearance.saveTabGroupCustomColor(pathKey(remote), "#AABBCC");
     await m.cycle(host);
     await w.cycle(host);
     expect(w.look(local)).toEqual({ label: "portal", colorIndex: null, mascot: "cat" });
-    w.use();
+    w.activate();
     expect(w.appearance.loadTabGroupCustomColors()[pathKey(local)]).toBe("#aabbcc");
     expect(w.appearance.loadTabGroupLogos()[pathKey(local)]).toBe("C:/logos/portal.png");
 
-    w.use();
+    w.activate();
     w.appearance.saveTabGroupLabel(pathKey(local), "");
     await w.cycle(host);
     await m.cycle(host);
     expect(m.look(remote).label).toBe("folder name");
-    m.use();
+    m.activate();
     expect(m.appearance.loadTabGroupCustomColors()[pathKey(remote)]).toBe("#aabbcc");
 
     // Resetting everything is a tombstone, and it clears the other side too.
-    w.use();
+    w.activate();
     w.appearance.saveTabGroupColor(pathKey(local), null);
     w.appearance.saveTabGroupMascot(pathKey(local), null);
     await w.cycle(host);
     await m.cycle(host);
     expect(host.value("appearance", id)).toBeNull();
     expect(m.look(remote)).toEqual({ label: "folder name", colorIndex: null, mascot: null });
-    m.use();
+    m.activate();
     expect(m.appearance.loadTabGroupCustomColors()).toEqual({});
 
     const finalRev = host.rev();
@@ -715,7 +589,7 @@ describe("sync over a key-sorting transport", () => {
 
     await a.cycle(host);
     await a.cycle(host);
-    a.use();
+    a.activate();
     expect(a.client.getSyncStatus(HOST)).toMatchObject({ state: "ok", pendingOps: 1 });
     expect(a.peerState.takeOutbox(HOST)).toEqual([
       { table: "appearance", id, baseRev: 0, value: { projectId: id, label: "My app" } },
@@ -728,29 +602,6 @@ describe("sync over a key-sorting transport", () => {
   });
 
   /** A machine saved on a desktop, whose host opens any folder asked for. */
-  const openTarget = (environmentId: string) => ({
-    environmentId,
-    name: environmentId,
-    request: async (_method: string, params: unknown) => {
-      const { cwd } = params as { cwd: string };
-      return { id: `host-${cwd}`, cwd, name: cwd.split("/").pop() };
-    },
-  });
-
-  const settles = async (
-    host: ReturnType<typeof fakeHost>,
-    desktops: { cycle: (h: typeof host) => Promise<void> }[],
-  ) => {
-    for (let round = 0; round < 4; round += 1)
-      for (const desktop of desktops) await desktop.cycle(host);
-    const rev = host.rev();
-    const ops = host.pushedOps.length;
-    for (let round = 0; round < 3; round += 1)
-      for (const desktop of desktops) await desktop.cycle(host);
-    expect(host.pushedOps.slice(ops)).toEqual([]);
-    expect(host.rev()).toBe(rev);
-  };
-
   it("same-named folders on two machines are two projects, each with its own group and name", async () => {
     const host = fakeHost();
     const onW = "G:/Projects/x/bycoda";
@@ -780,7 +631,7 @@ describe("sync over a key-sorting transport", () => {
       "loc:E_M:/Users/me/projects/bycoda",
       "loc:E_W:g:/projects/x/bycoda",
     ]);
-    m.use();
+    m.activate();
     expect(
       m.recents
         .loadRecents()
@@ -792,7 +643,7 @@ describe("sync over a key-sorting transport", () => {
     expect(m.look(onM).label).toBe("mono (mac)");
     expect(m.look(wOnM).label).toBe("mono (pc)");
     expect(m.projects.remoteOnlyProjects()).toEqual([]);
-    w.use();
+    w.activate();
     expect(
       w.recents
         .loadRecents()
@@ -835,12 +686,12 @@ describe("sync over a key-sorting transport", () => {
       });
       expect(host.value("assignment", id)).toEqual({ groupId: "g-ui", projectId: id });
       expect(host.value("appearance", id)).toEqual({ label: "ai ui-portal", projectId: id });
-      m.use();
+      m.activate();
       expect(m.recents.loadRecents().map((item) => item.path)).toEqual([onM]);
       expect(m.assignmentFor(onM)).toBe("g-ui");
       expect(m.look(onM).label).toBe("ai ui-portal");
       expect(m.projects.remoteOnlyProjects()).toEqual([]);
-      w.use();
+      w.activate();
       expect(w.recents.loadRecents().map((item) => item.path)).toEqual([
         "G:/Projects/Acme/WEB APPS/web-portal",
       ]);
@@ -956,7 +807,7 @@ describe("sync over a key-sorting transport", () => {
       projectId: "name:app",
     });
 
-    w.use();
+    w.activate();
     expect(
       w.recents
         .loadRecents()
@@ -984,7 +835,7 @@ describe("sync over a key-sorting transport", () => {
     const before = "loc:machine:machine-a:/home/a/code/app";
     expect(host.value("railLayout", "rail")).toEqual({ order: [before], pinned: [] });
 
-    a.use();
+    a.activate();
     a.projects.setLocalHostEnvironmentId("env-a");
     await settles(host, [a]);
     const after = "loc:env-a:/home/a/code/app";
@@ -992,8 +843,468 @@ describe("sync over a key-sorting transport", () => {
     expect(host.value("projectPath", after)).toMatchObject({ hostEnvironmentId: "env-a" });
     expect(host.value("assignment", after)).toEqual({ groupId: "g1", projectId: after });
     expect(host.value("railLayout", "rail")).toEqual({ order: [after], pinned: [] });
-    a.use();
+    a.activate();
     expect(a.recents.loadRecents().map((item) => item.path)).toEqual(["/home/a/code/app"]);
     expect(a.assignmentFor("/home/a/code/app")).toBe("g1");
+  });
+
+  it("archiving a pinned project on one desktop keeps its pin and place on the other and restores on unarchive", async () => {
+    const host = fakeHost();
+    const onW = "G:/Projects/pinned-app";
+    const otherW = "G:/Projects/other-app";
+    const onM = "remote://E_W/G:/Projects/pinned-app";
+    const otherM = "remote://E_W/G:/Projects/other-app";
+
+    const w = await makeDesktop("machine-w");
+    w.projects.setLocalHostEnvironmentId("E_W");
+    await w.recents.rememberProject(onW);
+    await w.recents.rememberProject(otherW);
+    w.recents.saveProjectRailOrder([onW, otherW]);
+    w.recents.savePinnedProjects([onW]);
+
+    const m = await makeDesktop("machine-m");
+    m.projects.setLocalHostEnvironmentId("E_M");
+    m.remoteProjects.setRemoteOpenTargets([openTarget("E_W")]);
+
+    await settles(host, [w, m]);
+    m.activate();
+    expect(m.recents.loadPinnedProjects()).toEqual([onM]);
+    expect(m.recents.loadProjectRailOrder()).toEqual([onM, otherM]);
+
+    // Windows archives the pinned project.
+    w.activate();
+    w.recents.archiveProject(onW);
+    expect(w.recents.loadPinnedProjects()).toEqual([]);
+    await settles(host, [w, m]);
+
+    // Mac keeps its pin and rail slot unchanged.
+    m.activate();
+    expect(m.recents.loadPinnedProjects()).toEqual([onM]);
+    expect(m.recents.loadProjectRailOrder()).toEqual([onM, otherM]);
+
+    // Windows unarchives it: its local pin and slot are restored.
+    w.activate();
+    await w.recents.rememberProject(onW);
+    expect(w.recents.loadPinnedProjects()).toEqual([onW]);
+    await settles(host, [w, m]);
+    w.activate();
+    expect(w.recents.loadPinnedProjects()).toEqual([onW]);
+    expect(w.recents.loadProjectRailOrder()).toEqual([onW, otherW]);
+  });
+
+  it("syncs hidden groups, project Work/Personal tags, and session appearance presets (excluding logos)", async () => {
+    const host = fakeHost();
+    const onW = "G:/Projects/app";
+    const onM = "remote://E_W/G:/Projects/app";
+
+    const w = await makeDesktop("machine-w");
+    w.projects.setLocalHostEnvironmentId("E_W");
+    await w.recents.rememberProject(onW);
+    w.groups.saveProjectGroups([{ id: "g-secret", name: "Secret", collapsed: false }]);
+    await w.lock.hideGroup("g-secret");
+    w.projectKinds.setProjectKind(onW, "work");
+    w.sessionAppearance.saveSessionAppearance("sess-1", {
+      color: "#112233",
+      tag: "work",
+      icon: "fox",
+      background: { color: "#223344", opacity: 45 },
+      logo: "G:/logos/local.png",
+    });
+
+    const m = await makeDesktop("machine-m");
+    m.projects.setLocalHostEnvironmentId("E_M");
+    m.remoteProjects.setRemoteOpenTargets([openTarget("E_W")]);
+
+    await settles(host, [w, m]);
+
+    m.activate();
+    expect(m.lock.getGroupLockView().savedHiddenGroupIds.has("g-secret")).toBe(true);
+    expect(m.projectKinds.projectKind(onM)).toBe("work");
+    expect(m.sessionAppearance.loadSessionAppearance("sess-1", "E_W")).toEqual({
+      color: "#112233",
+      tag: "work",
+      icon: "fox",
+      background: { color: "#223344", opacity: 45 },
+    });
+
+    // Mac edits tag, unhides group permanently, and updates session preset.
+    await m.lock.restoreHiddenGroup("g-secret", false);
+    m.projectKinds.setProjectKind(onM, "personal");
+    m.sessionAppearance.saveSessionAppearance(
+      "sess-1",
+      { color: 3, tag: "personal", icon: "cat" },
+      "E_W",
+    );
+    await settles(host, [m, w]);
+
+    w.activate();
+    expect(w.lock.getGroupLockView().savedHiddenGroupIds.has("g-secret")).toBe(false);
+    expect(w.projectKinds.projectKind(onW)).toBe("personal");
+    // Windows's local logo survives the remote preset update.
+    expect(w.sessionAppearance.loadSessionAppearance("sess-1")).toEqual({
+      color: 3,
+      tag: "personal",
+      icon: "cat",
+      logo: "G:/logos/local.png",
+    });
+  });
+
+  it("stays compatible with an older Host (no new tables, 200-char id cap) and syncs once upgraded", async () => {
+    const legacyHost = fakeHost(["hiddenGroup", "projectKind", "sessionAppearance"], {
+      legacyNoTables: true,
+      maxIdLength: 200,
+    });
+    const deepPath = `G:/Projects/${"very-long-segment/".repeat(14)}app`;
+    const remoteDeep = `remote://E_W/${deepPath}`;
+
+    const w = await makeDesktop("machine-w");
+    w.projects.setLocalHostEnvironmentId("E_W");
+    await w.recents.rememberProject(deepPath);
+    w.groups.saveProjectGroups([{ id: "g-secret", name: "Secret", collapsed: false }]);
+    await w.lock.hideGroup("g-secret");
+    w.projectKinds.setProjectKind(deepPath, "work");
+    w.sessionAppearance.saveSessionAppearance("s1", { color: 2, tag: "work" });
+
+    const m = await makeDesktop("machine-m");
+    m.projects.setLocalHostEnvironmentId("E_M");
+    m.remoteProjects.setRemoteOpenTargets([openTarget("E_W")]);
+
+    await w.cycle(legacyHost);
+    await w.cycle(legacyHost);
+    w.activate();
+    // Never sends unsupported tables to the older Host, and the >200-char path still syncs cleanly.
+    expect(
+      legacyHost.pushedOps.some((op) =>
+        ["hiddenGroup", "projectKind", "sessionAppearance"].includes(op.table),
+      ),
+    ).toBe(false);
+    // It cannot hold the hiding, so the hidden group and its place in the order wait here.
+    expect(legacyHost.ids("group")).toEqual([]);
+    expect(w.client.getSyncStatus(HOST)).toMatchObject({ state: "ok", pendingOps: 2 });
+    expect(legacyHost.ids("projectPath")).toHaveLength(1);
+    expect(legacyHost.ids("projectPath")[0]!.length).toBeLessThanOrEqual(200);
+
+    // Upgrade the Host: hidden groups, project kinds, and session appearance now sync to Mac.
+    legacyHost.upgradeHost();
+    await settles(legacyHost, [w, m]);
+
+    m.activate();
+    expect(m.recents.loadRecents().map((item) => item.path)).toEqual([remoteDeep]);
+    expect(m.lock.getGroupLockView().savedHiddenGroupIds.has("g-secret")).toBe(true);
+    expect(m.projectKinds.projectKind(remoteDeep)).toBe("work");
+    expect(m.sessionAppearance.loadSessionAppearance("s1", "E_W")).toEqual({
+      color: 2,
+      tag: "work",
+    });
+  });
+
+  it("first contact: a computer with a stale local name and color adopts the Host's newer appearance", async () => {
+    const host = fakeHost();
+    const onW = "G:/Projects/web-portal";
+    const onM = "remote://E_W/G:/Projects/web-portal";
+
+    const w = await makeDesktop("machine-w");
+    w.projects.setLocalHostEnvironmentId("E_W");
+    await w.recents.rememberProject(onW);
+    w.appearance.saveTabGroupLabel(pathKey(onW), "Host Portal");
+    w.appearance.saveTabGroupColor(pathKey(onW), 4);
+    w.projectKinds.setProjectKind(onW, "work");
+    await w.cycle(host);
+
+    // Mac already has the remote project on its rail with an older local label, color, and tag.
+    const m = await makeDesktop("machine-m");
+    m.projects.setLocalHostEnvironmentId("E_M");
+    await m.recents.rememberProject(onM);
+    m.appearance.saveTabGroupLabel(pathKey(onM), "Old Mac Name");
+    m.appearance.saveTabGroupColor(pathKey(onM), 1);
+    m.projectKinds.setProjectKind(onM, "personal");
+
+    await settles(host, [m, w]);
+
+    m.activate();
+    expect(m.look(onM)).toEqual({ label: "Host Portal", colorIndex: 4, mascot: null });
+    expect(m.projectKinds.projectKind(onM)).toBe("work");
+    w.activate();
+    expect(w.look(onW)).toEqual({ label: "Host Portal", colorIndex: 4, mascot: null });
+    expect(w.projectKinds.projectKind(onW)).toBe("work");
+  });
+
+  it("shows no group before the hiding that a later page of the same pull carries", async () => {
+    const host = fakeHost([], { environmentId: "E_W" });
+    const m = await makeDesktop("machine-m");
+    await m.cycle(host);
+    const synced = host.rev();
+    host.seed("group", "g-secret", { id: "g-secret", name: "Secret" });
+    host.seed("hiddenGroup", "g-secret", { groupId: "g-secret", hidden: true });
+    host.seed("group", "g-open", { id: "g-open", name: "Open" });
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let pulls = 0;
+    const breaking = paged(host, () => {
+      pulls += 1;
+      if (pulls === 2) throw new Error("page disconnected");
+    });
+    await expect(m.cycle(breaking)).rejects.toThrow("page disconnected");
+    warn.mockRestore();
+    expect(m.groups.loadProjectGroups()).toEqual([]);
+
+    // The pull goes on with the second page, and the group is written after its hiding.
+    const since: number[] = [];
+    const write = m.storage.setItem;
+    const order: string[] = [];
+    m.storage.setItem = (key, value) => {
+      if (value.includes("g-secret") && /hiddenGroups\.v1$|projectGroups$/.test(key))
+        order.push(key);
+      write(key, value);
+    };
+    await m.cycle(paged(host, (rev) => since.push(rev)));
+    expect(since[0]).toBe(synced + 1);
+    expect(order[0]).toMatch(/hiddenGroups/);
+    expect(m.groups.loadProjectGroups().map((group) => group.id)).toEqual(["g-secret", "g-open"]);
+    expect([...m.lock.getGroupLockView().hiddenGroupIds]).toEqual(["g-secret"]);
+  });
+
+  it("a computer without the group never unhides it elsewhere", async () => {
+    const host = fakeHost();
+    host.seed("hiddenGroup", "g-far", { groupId: "g-far", hidden: true });
+    const m = await makeDesktop("machine-m");
+    await settles(host, [m]);
+    expect(host.value("hiddenGroup", "g-far")).toEqual({ groupId: "g-far", hidden: true });
+  });
+
+  it("reads the history again after an upgrade that adds tables, and keeps a pending edit", async () => {
+    const host = fakeHost();
+    const onW = "G:/Projects/app";
+    const onM = "remote://E_W/G:/Projects/app";
+    const w = await makeDesktop("machine-w");
+    w.projects.setLocalHostEnvironmentId("E_W");
+    await w.recents.rememberProject(onW);
+    w.groups.saveProjectGroups([{ id: "g-secret", name: "Secret", collapsed: false }]);
+    await w.lock.hideGroup("g-secret");
+    w.projectKinds.setProjectKind(onW, "work");
+    w.sessionAppearance.saveSessionAppearance("s1", { color: 2 });
+    await w.cycle(host);
+    await w.cycle(host);
+
+    // The build before the new tables: it skips their records and moves past their revisions.
+    const m = await makeDesktop("machine-m");
+    m.projects.setLocalHostEnvironmentId("E_M");
+    await m.recents.rememberProject(onM);
+    const olderBuild = asOlderBuild(host);
+    await m.cycle(olderBuild);
+    await m.cycle(olderBuild);
+    expect(m.projectKinds.projectKind(onM)).toBeUndefined();
+    m.appearance.saveTabGroupLabel(pathKey(onM), "Edited before the upgrade");
+
+    const pulls: number[] = [];
+    await m.cycle(paged(host, (rev) => pulls.push(rev)));
+    expect(pulls).toContain(0);
+    expect(m.lock.getGroupLockView().hiddenGroupIds.has("g-secret")).toBe(true);
+    expect(m.projectKinds.projectKind(onM)).toBe("work");
+    expect(m.sessionAppearance.loadSessionAppearance("s1", "E_W")).toEqual({ color: 2 });
+    expect(m.look(onM).label).toBe("Edited before the upgrade");
+    pulls.length = 0;
+    await m.cycle(paged(host, (rev) => pulls.push(rev)));
+    expect(pulls).not.toContain(0);
+    await w.cycle(host);
+    expect(w.look(onW).label).toBe("Edited before the upgrade");
+    expect(w.lock.getGroupLockView().savedHiddenGroupIds.has("g-secret")).toBe(true);
+  });
+
+  it("keeps edits made while a push is in flight, in every table", async () => {
+    const host = fakeHost();
+    const app = "G:/Projects/app";
+    const site = "G:/Projects/site";
+    const APP = "loc:E_W:g:/projects/app";
+    const SITE = "loc:E_W:g:/projects/site";
+    const w = await makeDesktop("machine-w");
+    w.projects.setLocalHostEnvironmentId("E_W");
+    await w.recents.rememberProject(app);
+    await w.recents.rememberProject(site);
+    const groups = (name: string) => [
+      { id: "g1", name, collapsed: false },
+      { id: "g2", name: "Other", collapsed: false },
+    ];
+    w.groups.saveProjectGroups(groups("Start"));
+    await w.cycle(host);
+
+    const edit = async (step: "sent" | "later") => {
+      const later = step === "later";
+      w.groups.saveProjectGroups(groups(step));
+      w.groups.setProjectGroupAssignment(app, later ? "g2" : "g1");
+      if (later) await w.lock.restoreHiddenGroup("g2");
+      else await w.lock.hideGroup("g2");
+      w.appearance.saveTabGroupLabel(pathKey(app), step);
+      w.projectKinds.setProjectKind(app, later ? "personal" : "work");
+      w.sessionAppearance.saveSessionAppearance("s1", { icon: step });
+      w.recents.savePinnedProjects([later ? site : app]);
+    };
+    await edit("sent");
+    await w.cycle({
+      request: async (method, params) => {
+        const result = await host.request(method, params);
+        if (method === "sync.push") await edit("later");
+        return result;
+      },
+    });
+    await settles(host, [w]);
+
+    expect(w.groups.loadProjectGroups()[0].name).toBe("later");
+    expect(host.value("group", "g1")).toMatchObject({ name: "later" });
+    expect(w.assignmentFor(app)).toBe("g2");
+    expect(host.value("assignment", APP)).toMatchObject({ groupId: "g2" });
+    expect(w.lock.getGroupLockView().savedHiddenGroupIds.has("g2")).toBe(false);
+    expect(host.value("hiddenGroup", "g2")).toBeNull();
+    expect(w.look(app).label).toBe("later");
+    expect(host.value("appearance", APP)).toMatchObject({ label: "later" });
+    expect(host.value("projectKind", APP)).toMatchObject({ kind: "personal" });
+    expect(host.value("sessionAppearance", "sess:E_W:s1")).toMatchObject({ icon: "later" });
+    expect(w.recents.loadPinnedProjects()).toEqual([site]);
+    expect(host.value("railLayout", "rail")).toMatchObject({ pinned: [SITE] });
+  });
+
+  it("reads a project tag again when this computer's tags could not be read", async () => {
+    const host = fakeHost();
+    const app = "/home/m/app";
+    const m = await makeDesktop("machine-m");
+    m.projects.setLocalHostEnvironmentId("E_M");
+    await m.recents.rememberProject(app);
+    m.projectKinds.setProjectKind("/home/m/other", "personal");
+    await m.cycle(host);
+    host.seed("group", "g-new", { id: "g-new", name: "New" });
+    host.seed("projectKind", "loc:E_M:/home/m/app", {
+      projectId: "loc:E_M:/home/m/app",
+      kind: "work",
+    });
+    const read = m.storage.getItem;
+    m.storage.getItem = (key) => {
+      if (key === "bycoda.projectKinds") throw new Error("storage busy");
+      return read(key);
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await expect(m.cycle(host)).rejects.toThrow("could not be saved");
+    warn.mockRestore();
+    m.storage.getItem = read;
+    // Nothing of that pull is half applied.
+    expect(m.groups.loadProjectGroups()).toEqual([]);
+    await m.cycle(host);
+    expect(m.groups.loadProjectGroups().map((group) => group.id)).toEqual(["g-new"]);
+    expect(m.projectKinds.projectKind(app)).toBe("work");
+    expect(m.projectKinds.projectKind("/home/m/other")).toBe("personal");
+  });
+
+  it("first contact joins looks field by field and keeps an edit made during that pull", async () => {
+    const host = fakeHost();
+    const onW = "G:/Projects/web";
+    const onM = "remote://E_W/G:/Projects/web";
+    const w = await makeDesktop("machine-w");
+    w.projects.setLocalHostEnvironmentId("E_W");
+    await w.recents.rememberProject(onW);
+    w.appearance.saveTabGroupLabel(pathKey(onW), "Host name");
+    w.appearance.saveTabGroupMascot(pathKey(onW), "cat");
+    w.projectKinds.setProjectKind(onW, "work");
+    w.sessionAppearance.saveSessionAppearance("s1", { tag: "work", icon: "cat" });
+    await w.cycle(host);
+
+    const m = await makeDesktop("machine-m");
+    m.projects.setLocalHostEnvironmentId("E_M");
+    await m.recents.rememberProject(onM);
+    m.appearance.saveTabGroupLabel(pathKey(onM), "Old name");
+    m.appearance.saveTabGroupColor(pathKey(onM), 3);
+    m.projectKinds.setProjectKind(onM, "personal");
+    m.sessionAppearance.saveSessionAppearance("s1", { color: 5, icon: "old" }, "E_W");
+    let edited = false;
+    await m.cycle({
+      request: async (method, params) => {
+        const result = await host.request(method, params);
+        if (!edited) {
+          edited = true;
+          m.appearance.saveTabGroupMascot(pathKey(onM), "fox");
+          m.sessionAppearance.saveSessionAppearance("s1", { color: 5, icon: "fox" }, "E_W");
+        }
+        return result;
+      },
+    });
+    await settles(host, [m, w]);
+
+    for (const [desktop, path] of [
+      [m, onM],
+      [w, onW],
+    ] as const) {
+      expect(desktop.look(path)).toEqual({ label: "Host name", colorIndex: 3, mascot: "fox" });
+      expect(desktop.projectKinds.projectKind(path)).toBe("work");
+    }
+    const session = { color: 5, tag: "work", icon: "fox" };
+    expect(w.sessionAppearance.loadSessionAppearance("s1")).toEqual(session);
+    m.activate();
+    expect(m.sessionAppearance.loadSessionAppearance("s1", "E_W")).toEqual(session);
+  });
+
+  it("unarchiving follows an unpin made on another computer meanwhile", async () => {
+    const host = fakeHost();
+    const onW = "G:/Projects/app";
+    const w = await makeDesktop("machine-w");
+    w.projects.setLocalHostEnvironmentId("E_W");
+    await w.recents.rememberProject(onW);
+    await w.recents.rememberProject("G:/Projects/other");
+    w.recents.savePinnedProjects([onW]);
+    const m = await makeDesktop("machine-m");
+    m.projects.setLocalHostEnvironmentId("E_M");
+    m.remoteProjects.setRemoteOpenTargets([openTarget("E_W")]);
+    await settles(host, [w, m]);
+
+    w.activate();
+    w.recents.archiveProject(onW);
+    await settles(host, [w, m]);
+    m.activate();
+    m.recents.savePinnedProjects([]);
+    // Windows has an unsent rail change of its own, so its first push is refused.
+    await m.cycle(host);
+    w.activate();
+    await w.recents.rememberProject("G:/Projects/new");
+    w.recents.saveProjectRailOrder(["G:/Projects/new", "G:/Projects/other"]);
+    await settles(host, [w, m]);
+    w.activate();
+    await w.recents.rememberProject(onW);
+    expect(w.recents.loadPinnedProjects()).toEqual([]);
+    await settles(host, [w, m]);
+    expect(host.value("railLayout", "rail")).toMatchObject({ pinned: [] });
+    m.activate();
+    expect(m.recents.loadPinnedProjects()).toEqual([]);
+  });
+
+  it("sends a refused change again after the app restarts, not on every cycle", async () => {
+    const host = fakeHost();
+    let refuse = true;
+    let sent = 0;
+    const updating = {
+      request: async (method: string, params: any) => {
+        if (method !== "sync.push") return host.request(method, params);
+        const refused = params.ops.filter((op: Row) => refuse && op.id === "g1");
+        sent += params.ops.filter((op: Row) => op.id === "g1").length;
+        const result = (await host.request(method, {
+          ops: params.ops.filter((op: Row) => !refused.includes(op)),
+        })) as object;
+        return {
+          ...result,
+          invalid: refused.map((op: Row) => ({ table: op.table, id: op.id, error: "too large" })),
+        };
+      },
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const a = await makeDesktop("machine-a");
+    a.groups.saveProjectGroups([{ id: "g1", name: "Work", collapsed: false }]);
+    await a.cycle(updating);
+    await a.cycle(updating);
+    expect(sent).toBe(1);
+    expect(a.client.getSyncStatus(HOST).pendingOps).toBe(1);
+    expect(warn.mock.calls.flat().join()).toContain("group: too large");
+    warn.mockRestore();
+
+    refuse = false;
+    const restarted = await makeDesktop("machine-a", a.data);
+    await restarted.cycle(updating);
+    expect(host.value("group", "g1")).toEqual({ id: "g1", name: "Work" });
+    expect(restarted.client.getSyncStatus(HOST).pendingOps).toBe(0);
   });
 });

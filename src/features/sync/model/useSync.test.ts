@@ -15,6 +15,14 @@ import {
 } from "./useSync";
 import { LOCAL_SYNC_MACHINE_NAME } from "../../connections/model/localSync";
 
+// Privacy storage is read when its module loads. Unreadable, it holds back every group.
+vi.hoisted(() => {
+  Object.defineProperty(globalThis, "localStorage", {
+    value: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    configurable: true,
+  });
+});
+
 describe("syncMachineRoles", () => {
   const own = {
     id: "l",

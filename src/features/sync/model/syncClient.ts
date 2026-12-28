@@ -3,38 +3,64 @@ import {
   settleHeldRoomPrivacyProjection,
   withRoomPrivacyMutation,
 } from "../../group-lock/public/roomPrivacy";
+import { readSavedHiddenGroupIds } from "../../group-lock/public/hiddenGroups";
+import { readProjectKinds } from "../../projects/public/projectKinds";
 import { applyRemoteAppearanceRecords, captureLocalAppearanceChanges } from "./syncAppearance";
 import {
   applyRemoteGroupRecords,
   captureLocalGroupChanges,
   rememberOwnerChoices,
 } from "./syncGroups";
-import { applyRemoteLockRecords, captureLocalLockChanges } from "./syncLock";
+import { applyRemoteHiddenGroupRecords, captureLocalHiddenGroupChanges } from "./syncHiddenGroups";
+import {
+  applyRemoteLockRecords,
+  captureLocalLockChanges,
+  currentLockRecord,
+  isUnreadableLock,
+} from "./syncLock";
+import { applyRemoteProjectKindRecords, captureLocalProjectKindChanges } from "./syncProjectKinds";
 import {
   applyRemoteProjectRecords,
   captureLocalProjectChanges,
+  followArchivedPins,
   localProjectIdsByPath,
+  syncStorageError,
 } from "./syncProjects";
+import {
+  applyRemoteSessionAppearanceRecords,
+  captureLocalSessionAppearanceChanges,
+  localSessionPresets,
+} from "./syncSessionAppearance";
+import { saveSeenKeys } from "./syncSeenKeys";
+import { localValues, settleRecords } from "./syncSettle";
+import { sendableChanges } from "./syncPrivacy";
 import {
   adoptLocalProjects,
   autoAddRemoteProjects,
   nameAutoAddedProjects,
 } from "./syncRemoteProjects";
-import { canonicalJson } from "./canonicalJson";
 import {
   applyPushResult,
   batchLocalChanges,
   commitPeerState,
+  endFirstContact,
   hasPulled,
-  markPullCompleted,
+  hostSupportsTable,
+  knownRecordValue,
+  markInvalidOps,
   markPulled,
-  loadPeerState,
   adoptPeerEnvironment,
+  offersUnreadTables,
   openPeerState,
   peerRev,
+  refusedReasons,
+  rememberFirstContact,
   resetPeerHistory,
+  retryInvalidOpsOnce,
   takeOutbox,
+  takePushableOutbox,
 } from "./syncPeerState";
+import type { FirstContact, RebasedChange } from "./syncPeerState";
 import {
   nativeConnectionFailureCode,
   remoteErrorText,
@@ -45,8 +71,8 @@ import { ROOM_PRIVACY_NOT_CONFIRMED } from "../../connections/model/syncSummary"
 import { isBackgroundPollingSuspended } from "../../connections/public/remoteHealth";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 import { startForegroundPolling } from "../../../shared/lib/foregroundPolling";
-import { parseSyncRecord, syncPushBatches } from "./syncProtocol";
-import type { SyncPushResult, SyncRecord } from "./syncProtocol";
+import { parseSyncRecord, SYNC_TABLES, syncPushBatches } from "./syncProtocol";
+import type { SyncOp, SyncPushResult, SyncRecord, SyncTable } from "./syncProtocol";
 
 const mergedListeners = new Set<() => void>();
 
@@ -65,7 +91,14 @@ export type SyncStatus = {
   lastSyncAt?: number;
   lastError?: string;
   pendingOps: number;
+  /** Why the Host refuses some of the pending changes, while everything else syncs. */
+  refused?: string;
+  /** Some changes waited for more than one round for the Host to confirm what protects them. */
+  held?: boolean;
 };
+
+/** The changes that the privacy rule held back in the last round, by machine. */
+const heldChanges = new Map<string, ReadonlySet<string>>();
 
 const NOT_STARTED: SyncStatus = { state: "idle", pendingOps: 0 };
 const statuses = new Map<string, SyncStatus>();
@@ -122,20 +155,85 @@ function requireCurrent(current: () => boolean): void {
   if (!current()) throw new Error("SYNC_STOPPED");
 }
 
-async function applyIncoming(
+/**
+ * One step inside the privacy fence: queues what changed on this computer (`capture`), writes the
+ * `incoming` records it leaves to write, then runs `done`. Before records are written the capture
+ * runs once more, so an edit made while the requests were in flight is pending and not overwritten.
+ */
+async function syncLibrary(
   machineId: string,
-  records: readonly SyncRecord[],
   current: () => boolean,
+  capture: boolean,
+  done: () => void | Promise<void>,
+  incoming?: () => readonly SyncRecord[],
 ): Promise<void> {
   await withRoomPrivacyMutation(() =>
     duringSyncWrite(() => {
       requireCurrent(current);
-      applyRemoteProjectRecords(machineId, records);
-      applyRemoteGroupRecords(machineId, records);
-      applyRemoteAppearanceRecords(machineId, records);
-      applyRemoteLockRecords(machineId, records);
+      if (capture)
+        batchLocalChanges(machineId, () => {
+          const supports = (table: SyncTable) => hostSupportsTable(machineId, table);
+          captureLocalProjectChanges(machineId);
+          const projectIds = localProjectIdsByPath();
+          captureLocalGroupChanges(machineId, projectIds, supports("workspaceLayout"), !incoming);
+          if (supports("hiddenGroup")) captureLocalHiddenGroupChanges(machineId);
+          captureLocalAppearanceChanges(machineId, projectIds);
+          if (supports("projectKind")) captureLocalProjectKindChanges(machineId, projectIds);
+          if (supports("sessionAppearance")) captureLocalSessionAppearanceChanges(machineId);
+          applyRemoteLockRecords(machineId, captureLocalLockChanges(machineId));
+        });
+      const records = incoming?.() ?? [];
+      if (records.length > 0) {
+        requireReadableStores(records);
+        // Privacy first: a group must not show before its hiding or password is known here.
+        applyRemoteHiddenGroupRecords(machineId, records);
+        applyRemoteLockRecords(machineId, records);
+        applyRemoteProjectRecords(machineId, records);
+        applyRemoteGroupRecords(machineId, records);
+        applyRemoteAppearanceRecords(machineId, records);
+        applyRemoteProjectKindRecords(machineId, records);
+        applyRemoteSessionAppearanceRecords(machineId, records);
+      }
+      return done();
     }),
   );
+  requireCurrent(current);
+}
+
+/** Runs before the first write, so a store that cannot be read leaves nothing half applied. */
+function requireReadableStores(records: readonly SyncRecord[]): void {
+  const has = (table: SyncTable) => records.some((record) => record.table === table);
+  if (
+    (has("hiddenGroup") && !readSavedHiddenGroupIds()) ||
+    (has("projectKind") && !readProjectKinds()) ||
+    (has("sessionAppearance") && !localSessionPresets())
+  )
+    throw syncStorageError();
+  // Its groups would show unlocked here.
+  if (records.some(isUnreadableLock) && !currentLockRecord())
+    throw new Error(
+      "Library sync stopped because this app cannot read the password of the app lock.",
+    );
+}
+
+/** Before the first pull from a Host: nothing here has met its records yet. */
+async function beginFirstContact(machineId: string, current: () => boolean): Promise<void> {
+  await withRoomPrivacyMutation(() => {
+    requireCurrent(current);
+    rememberOwnerChoices(machineId);
+    rememberFirstContact(machineId, localValues());
+    // Left by an earlier Host at this address: they would let a record clear fields set only here.
+    for (const prefix of [
+      "bycoda.sync.seenAppearance.v2:",
+      "bycoda.sync.seenProjectKinds.v1:",
+      "bycoda.sync.seenSessionAppearance.v1:",
+      "bycoda.sync.heldSessionDeletions.v1:",
+    ] as const)
+      saveSeenKeys(prefix, machineId, {});
+  });
+  // Saved now: the next attempt of a pull that fails must still know what was edited during it.
+  await commitPeerState(machineId);
+  requireCurrent(current);
 }
 
 function asObject(result: unknown, method: string): Record<string, unknown> {
@@ -262,6 +360,7 @@ export async function runSyncCycle(
     }
   };
   let releasePeer: (() => void) | undefined;
+  let holding = false;
   try {
     if (typeof indexedDB !== "undefined")
       releasePeer = await openPeerState(machineId, () => requireCurrent(current));
@@ -279,7 +378,7 @@ export async function runSyncCycle(
       await settleHeldRoomPrivacyProjection();
       requireCurrent(current);
     }
-    await runSyncCycleInner(machineId, tracked, current);
+    holding = await runSyncCycleInner(machineId, tracked, current);
   } catch (caught) {
     const pendingOps = pendingCount(machineId);
     releasePeer?.();
@@ -324,186 +423,260 @@ export async function runSyncCycle(
       lastSyncAt: Date.now(),
       lastError: undefined,
       pendingOps: pendingCount(machineId),
+      refused: refusedReasons(machineId).join("; ") || undefined,
+      held: holding || undefined,
     });
   } finally {
     releasePeer?.();
   }
 }
 
+/** Changes the Host refused because another computer's newer value is there. */
+type RefusedPush = { rejected: SyncPushResult["rejected"]; sent: SyncOp[] };
+
+/**
+ * Pages of a pull that has not finished. Nothing in them is written or known yet, so no group can
+ * show before the hiding or password that a later page carries.
+ */
+type StagedPull = {
+  /** The finished revision this pull goes on from. */
+  start: number;
+  /** Where the next page starts. */
+  rev: number;
+  /** It reads the Host's whole history, so it also covers tables this build did not know before. */
+  full: boolean;
+  records: Readonly<Record<string, SyncRecord>>;
+  /** The Host history that the pages came from; its `environmentId` is absent on older Hosts. */
+  source?: { environmentId: string | undefined };
+};
+
+/**
+ * Interrupted pulls to go on with, in memory only: the pages may be larger than what this app can
+ * store. Only pages of a named history are kept, because a recreated Host reuses revision numbers.
+ */
+const interruptedPulls = new Map<string, StagedPull>();
+
+function startPull(machineId: string): StagedPull {
+  const start = hasPulled(machineId) ? peerRev(machineId) : 0;
+  return { start, rev: start, full: start === 0, records: {} };
+}
+
+/**
+ * Reads every page first and writes them in one step, together with the Host's values for refused
+ * changes. `baseline` is what was set here before the first request of this cycle.
+ */
 async function pullAndApply(
   machineId: string,
   request: SyncRequest,
   current: () => boolean,
+  baseline: FirstContact | undefined,
+  refused: RefusedPush = { rejected: [], sent: [] },
 ): Promise<void> {
+  const unsaved = () =>
+    new Error("Library sync progress could not be saved in this app. Retry sync.");
+  let staged = startPull(machineId);
+  const interrupted = interruptedPulls.get(machineId);
+  if (interrupted?.start === staged.start) staged = interrupted;
+  else interruptedPulls.delete(machineId);
   let untilRev: number | undefined;
-  let initial = !hasPulled(machineId);
-  const previouslySupportedLayout = loadPeerState(machineId).supportsWorkspaceLayout === true;
-  let learnedWorkspaceLayout = false;
+  // Pages leave out a record that changed while they were read, for example a new password. One
+  // answer that is not split shows what changed since them at a single moment, however much another
+  // computer writes meanwhile.
+  let paginated = true;
+  const readFrom = (next: StagedPull) => {
+    staged = next;
+    untilRev = undefined;
+    paginated = true;
+  };
   let restarted = false;
+  let restartedPages = false;
+  let supportsWorkspaceLayout = false;
+  let supportedTables: string[] | undefined;
   for (;;) {
-    const sinceRev = peerRev(machineId);
+    const sinceRev = staged.rev;
     const pullRaw = asObject(
       await request("sync.pull", {
         sinceRev,
-        paginated: true,
+        ...(paginated ? { paginated: true } : {}),
         ...(untilRev === undefined ? {} : { untilRev }),
       }),
       "sync.pull",
     );
     requireCurrent(current);
-    learnedWorkspaceLayout ||= !previouslySupportedLayout && pullRaw.workspaceLayout === true;
     if (!Number.isSafeInteger(pullRaw.rev))
       throw new Error("sync.pull returned an invalid revision");
-    if (Number(pullRaw.rev) < sinceRev) {
+    const rev = Number(pullRaw.rev);
+    const more = pullRaw.more === true;
+    const environmentId =
+      typeof pullRaw.environmentId === "string" ? pullRaw.environmentId : undefined;
+    if (staged.source && staged.source.environmentId !== environmentId) {
+      if (restartedPages) throw new Error("sync.pull changed its history while it was read");
+      restartedPages = true;
+      interruptedPulls.delete(machineId);
+      readFrom(startPull(machineId));
+      continue;
+    }
+    if (rev < sinceRev || (!more && rev < peerRev(machineId))) {
       // The machine's host was replaced or its database recreated: its
       // revisions restarted below what this desktop last saw. Start over once
       // as a first contact instead of refusing to sync with it forever.
       if (restarted || !resetPeerHistory(machineId))
         throw new Error("sync.pull returned an invalid revision");
-      await commitPeerState(machineId);
-      requireCurrent(current);
+      await beginFirstContact(machineId, current);
       restarted = true;
-      initial = true;
-      untilRev = undefined;
+      interruptedPulls.delete(machineId);
+      refused = { rejected: [], sent: [] };
+      readFrom(startPull(machineId));
       continue;
     }
-    if (pullRaw.more === true && Number(pullRaw.rev) <= sinceRev)
-      throw new Error("sync.pull did not advance its cursor");
+    if (more && rev <= sinceRev) throw new Error("sync.pull did not advance its cursor");
     if (
-      pullRaw.more === true &&
+      more &&
       (!Number.isSafeInteger(pullRaw.untilRev) ||
-        Number(pullRaw.untilRev) < Number(pullRaw.rev) ||
+        Number(pullRaw.untilRev) < rev ||
         (untilRev !== undefined && Number(pullRaw.untilRev) !== untilRev))
     )
       throw new Error("sync.pull returned an invalid page boundary");
-    const records = (Array.isArray(pullRaw.records) ? pullRaw.records : []).flatMap((entry) => {
-      const record = parseSyncRecord(entry);
-      return record ? [record] : [];
-    });
-    const pending = new Set(takeOutbox(machineId).map((op) => `${op.table}:${op.id}`));
-    if (records.length > 0) {
-      await applyIncoming(
-        machineId,
-        records.filter((record) => !pending.has(`${record.table}:${record.id}`)),
-        current,
-      );
+    supportsWorkspaceLayout = pullRaw.workspaceLayout === true;
+    supportedTables = Array.isArray(pullRaw.tables)
+      ? pullRaw.tables.filter((table): table is string => typeof table === "string")
+      : undefined;
+    if (!staged.full && offersUnreadTables(machineId, supportedTables, supportsWorkspaceLayout)) {
+      // An earlier build skipped these tables' records but moved past their revisions, or the Host
+      // has just learned them. Reading its history again also reaches those; pending edits stay.
+      rememberFirstContact(machineId, baseline ?? localValues());
+      await commitPeerState(machineId);
+      requireCurrent(current);
+      readFrom({ start: staged.start, rev: 0, full: true, records: {} });
+      continue;
     }
-    requireCurrent(current);
-    if (
-      !markPulled(machineId, records, {
-        rev: Number(pullRaw.rev),
-        complete: false,
-        supportsWorkspaceLayout: pullRaw.workspaceLayout === true,
-      })
-    )
-      throw new Error("Library sync progress could not be saved in this app. Retry sync.");
-    await commitPeerState(machineId);
-    requireCurrent(current);
-    if (pullRaw.more !== true) break;
-    untilRev = Number(pullRaw.untilRev);
+    const records = { ...staged.records };
+    for (const entry of Array.isArray(pullRaw.records) ? pullRaw.records : []) {
+      const record = parseSyncRecord(entry);
+      if (record) records[`${record.table}:${record.id}`] = record;
+    }
+    staged = { ...staged, rev, records, source: { environmentId } };
+    if (!more && untilRev === undefined) break;
+    paginated = more;
+    untilRev = more ? Number(pullRaw.untilRev) : undefined;
+    if (environmentId) interruptedPulls.set(machineId, staged);
   }
-  // A layout/assignment can arrive before the groups or folders it references.
-  // Reapply dependency records from the durable peer cache after all pages,
-  // including when an earlier pass stopped between pages.
-  if (initial || untilRev !== undefined || learnedWorkspaceLayout) {
-    const state = loadPeerState(machineId);
-    const pending = new Set(state.outbox.map((op) => `${op.table}:${op.id}`));
-    const replayTables =
-      initial || untilRev !== undefined
-        ? new Set(["groupOrder", "railLayout", "assignment", "appearance", "workspaceLayout"])
-        : new Set(["assignment"]);
-    const dependencies = Object.entries(state.recordValues).flatMap(([key, json]) => {
-      const split = key.indexOf(":");
-      const table = key.slice(0, split);
-      if (!replayTables.has(table) || pending.has(key)) return [];
-      try {
-        const record = parseSyncRecord({
-          table,
-          id: key.slice(split + 1),
-          rev: state.recordRevs[key],
-          value: JSON.parse(json),
-        });
-        return record ? [record] : [];
-      } catch {
-        return [];
-      }
-    });
-    if (dependencies.length) await applyIncoming(machineId, dependencies, current);
+
+  // What the Host holds now: the pages, and its values for refused changes when those are newer.
+  const received = new Map(Object.entries(staged.records));
+  for (const { current: record } of refused.rejected) {
+    const key = `${record.table}:${record.id}`;
+    if ((received.get(key)?.rev ?? -1) < record.rev) received.set(key, record);
   }
-  requireCurrent(current);
-  markPullCompleted(machineId);
-  if (!hasPulled(machineId))
-    throw new Error("Library sync completion could not be saved in this app. Retry sync.");
+  const refusedKeys = new Set(refused.rejected.map((entry) => `${entry.table}:${entry.id}`));
+  const refusedOps = refused.sent.filter((op) => refusedKeys.has(`${op.table}:${op.id}`));
+  let rebased: RebasedChange[] = [];
+  let lost = false;
+  const finish = () => {
+    const saved = markPulled(
+      machineId,
+      [...received.values()],
+      {
+        rev: staged.rev,
+        complete: true,
+        supportsWorkspaceLayout,
+        ...(supportedTables !== undefined ? { supportedTables } : {}),
+      },
+      rebased,
+    );
+    if (!saved) throw unsaved();
+  };
+  const settle = (): SyncRecord[] => {
+    const layout = received.get("railLayout:rail");
+    if (layout) followArchivedPins(knownRecordValue(machineId, "railLayout", "rail"), layout.value);
+    // The outbox changes only in `finish`: if writing fails, the next cycle joins the same values.
+    const settled = settleRecords(machineId, [...received.values()], refusedOps);
+    ({ rebased, lost } = settled);
+    return settled.write;
+  };
+  if (received.size > 0)
+    // On first contact the records decide: a local value is not newer just because it is here.
+    await syncLibrary(machineId, current, hasPulled(machineId), finish, settle);
+  else finish();
   await commitPeerState(machineId);
   requireCurrent(current);
+  interruptedPulls.delete(machineId);
+  if (lost) for (const listener of Array.from(mergedListeners)) listener();
 }
 
+/** Returns whether the privacy rule holds a change that it held in the last round as well. */
 async function runSyncCycleInner(
   machineId: string,
   request: SyncRequest,
   current: () => boolean,
-): Promise<void> {
+): Promise<boolean> {
+  retryInvalidOpsOnce(machineId);
+  // The Host may offer tables this computer has not read yet. What is set here now counts as older
+  // than their records; an edit made from the first request on does not.
+  const baseline = SYNC_TABLES.every((table) => hostSupportsTable(machineId, table))
+    ? undefined
+    : localValues();
   if (!hasPulled(machineId)) {
-    await withRoomPrivacyMutation(() => {
-      requireCurrent(current);
-      rememberOwnerChoices(machineId);
-    });
-    requireCurrent(current);
-    await pullAndApply(machineId, request, current);
+    await beginFirstContact(machineId, current);
+    await pullAndApply(machineId, request, current, baseline);
   }
-  const supportsWorkspaceLayout = loadPeerState(machineId).supportsWorkspaceLayout === true;
 
-  await withRoomPrivacyMutation(async () => {
-    duringSyncWrite(() =>
-      batchLocalChanges(machineId, () => {
-        requireCurrent(current);
-        captureLocalProjectChanges(machineId);
-        const projectIds = localProjectIdsByPath();
-        captureLocalGroupChanges(machineId, projectIds, supportsWorkspaceLayout);
-        captureLocalAppearanceChanges(machineId, projectIds);
-        captureLocalLockChanges(machineId);
-      }),
-    );
-    await commitPeerState(machineId);
+  await syncLibrary(machineId, current, true, () => {
+    endFirstContact(machineId);
+    return commitPeerState(machineId);
   });
-  requireCurrent(current);
 
-  const outbox = takeOutbox(machineId).filter(
-    (op) => supportsWorkspaceLayout || op.table !== "workspaceLayout",
-  );
-  const { batches, invalid } = syncPushBatches(outbox);
-  let invalidOps = invalid.length;
-  for (const batch of batches) {
-    const pushResult = parsePushResult(await request("sync.push", { ops: batch }));
-    requireCurrent(current);
-    applyPushResult(machineId, { ...pushResult, rejected: [] }, batch);
-    await commitPeerState(machineId);
-    requireCurrent(current);
-    // A refused change keeps its old revision until the Host's value is applied here. If that
-    // fails, the retry is refused again instead of replacing the Host's value.
-    const toAdopt = pushResult.rejected.length
-      ? applyPushResult(machineId, { ...pushResult, applied: [] }, batch)
-      : [];
-    if (toAdopt.length > 0) {
-      const overwrote = toAdopt.some((record) => {
-        const sent = batch.find((op) => op.table === record.table && op.id === record.id);
-        return !!sent && canonicalJson(sent.value) !== canonicalJson(record.value);
-      });
-      await applyIncoming(machineId, toAdopt, current);
-      requireCurrent(current);
-      if (overwrote) for (const listener of Array.from(mergedListeners)) listener();
-    }
-    await commitPeerState(machineId);
-    requireCurrent(current);
-    invalidOps += pushResult.invalid?.length ?? 0;
-  }
-  // Invalid outgoing values stay pending, but cannot starve unrelated incoming
-  // edits or deletions. pullAndApply protects every pending local record.
-  await pullAndApply(machineId, request, current);
-  if (invalidOps)
-    throw new Error(
-      "Some library changes exceed the sync limit or are invalid. They remain pending on this computer.",
+  const accepted = (op: SyncOp) => hostSupportsTable(machineId, op.table);
+  const quarantine = (entries: NonNullable<SyncPushResult["invalid"]>, sent: SyncOp[]): void => {
+    if (!markInvalidOps(machineId, entries, sent)) return;
+    const reasons = new Set(entries.map((entry) => `${entry.table}: ${entry.error}`));
+    console.warn(
+      `[sync] ${machineId} refused ${entries.length} change(s), kept here as pending until edited or the next app start (${[...reasons].join("; ")})`,
     );
+  };
+  const refused: RefusedPush = { rejected: [], sent: [] };
+  const push = async (ops: readonly SyncOp[]): Promise<void> => {
+    const { batches, invalid } = syncPushBatches(ops);
+    if (invalid.length > 0) {
+      quarantine(
+        invalid.map((op) => ({
+          table: op.table,
+          id: op.id,
+          error: "Sync op exceeds the batch transfer limit",
+        })),
+        invalid,
+      );
+      await commitPeerState(machineId);
+      requireCurrent(current);
+    }
+    for (const batch of batches) {
+      const pushResult = parsePushResult(await request("sync.push", { ops: batch }));
+      requireCurrent(current);
+      applyPushResult(machineId, pushResult, batch);
+      if (pushResult.invalid?.length) quarantine(pushResult.invalid, batch);
+      await commitPeerState(machineId);
+      requireCurrent(current);
+      refused.rejected.push(...pushResult.rejected);
+      refused.sent.push(...batch);
+    }
+  };
+  // Each accepted change may be the protection that others wait for. Every record goes once a cycle.
+  const keyOf = (op: SyncOp) => `${op.table}:${op.id}`;
+  const tried = new Set<string>();
+  let waiting: SyncOp[];
+  for (;;) {
+    waiting = takePushableOutbox(machineId).filter((op) => accepted(op) && !tried.has(keyOf(op)));
+    const ready = sendableChanges(machineId, waiting);
+    if (ready.length === 0) break;
+    for (const op of ready) tried.add(keyOf(op));
+    await push(ready);
+  }
+  const before = heldChanges.get(machineId);
+  heldChanges.set(machineId, new Set(waiting.map(keyOf)));
+  // Refused invalid ops stay pending (protecting the local value from overwrite) without
+  // throwing or blocking unrelated outgoing or incoming edits on subsequent cycles.
+  await pullAndApply(machineId, request, current, baseline, refused);
+  return waiting.some((op) => before?.has(keyOf(op)));
 }
 
 export const CYCLE_INTERVAL_MS = 30_000;

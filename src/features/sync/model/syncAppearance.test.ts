@@ -215,6 +215,30 @@ describe("syncAppearance", () => {
     expect(appearanceOps()).toEqual([]);
   });
 
+  it("first contact: an old local name or color adopts the host's appearance instead of overwriting it", () => {
+    rememberProject(PATH);
+    saveTabGroupLabel(KEY, "stale local name");
+    saveTabGroupColor(KEY, 1);
+    // Pulled before this machine had resolved the project id.
+    pull([record(5, { projectId: ID, label: "newer host name", colorIndex: 4 })]);
+    expect(loadTabGroupLabels()[KEY]).toBe("stale local name");
+    capture();
+    expect(appearanceOps()).toEqual([]);
+    expect(loadTabGroupLabels()[KEY]).toBe("newer host name");
+    expect(loadTabGroupColors()[KEY]).toBe(4);
+    // Subsequent local edits still push normally.
+    saveTabGroupLabel(KEY, "edited after contact");
+    capture();
+    expect(appearanceOps()).toEqual([
+      {
+        table: "appearance",
+        id: ID,
+        baseRev: 5,
+        value: { projectId: ID, label: "edited after contact", colorIndex: 4 },
+      },
+    ]);
+  });
+
   it("first contact: an old tombstone does not wipe a local rename", () => {
     rememberProject(PATH);
     saveTabGroupLabel(KEY, "mine");

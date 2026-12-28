@@ -2,10 +2,12 @@ import {
   automaticFilingKeys,
   loadProjectGroupAssignments,
   loadProjectGroups,
+  normalizeProjectGroup,
   ownerFilingChoices,
   projectGroupIncludesWorkspaceRoot,
   projectGroupWorkspaceRoot,
   projectGroupsReadable,
+  releaseProjectFiling,
   reorderProjectGroups,
   saveProjectGroupAssignments,
   saveProjectGroups,
@@ -17,6 +19,7 @@ import {
   localPathKeyForProjectId,
   localProjectIdsByPath,
   projectIdForPath,
+  rememberDeletedGroups,
   syncStorageError,
 } from "./syncProjects";
 import { isLocationProjectId } from "./syncProjectId";
@@ -26,14 +29,23 @@ import {
   hasPulled,
   knownRecordIds,
   knownRecordValue,
+  newestRecordValue,
   pendingLocalChange,
   queueLocalChange,
 } from "./syncPeerState";
+import {
+  automaticCopies,
+  captureSameFolders,
+  ownLayoutId,
+  placedElsewhere,
+  withKnownElsewhere,
+} from "./syncProtection";
 import type {
   SyncAssignmentValue,
   SyncGroupOrderValue,
   SyncGroupValue,
   SyncRecord,
+  SyncTable,
   SyncWorkspaceLayoutValue,
 } from "./syncProtocol";
 
@@ -129,7 +141,7 @@ function loadHostFilings(machineId: string): HostFilings | undefined {
   if (raw === null) return undefined;
   try {
     const { choices, waiting } = JSON.parse(raw) as HostFilings;
-    if (choices && waiting && typeof choices === "object" && typeof waiting === "object")
+    if ([choices, waiting].every((part) => !!part && typeof part === "object"))
       return { choices, waiting };
   } catch {
     // Reported below without the stored text.
@@ -162,8 +174,8 @@ function lastHostGroupOrder(machineId: string): string[] {
 }
 
 /** Drops per-machine fields. The portable workspace layout has its own record. */
-function syncableGroup(
-  group: SyncGroupValue & Pick<ProjectGroup, "syncedWorkspace">,
+export function syncableGroup(
+  group: SyncGroupValue & Pick<ProjectGroup, "syncedWorkspace" | "elsewhere">,
   projectIds?: Record<string, string>,
 ): SyncGroupValue {
   const {
@@ -171,6 +183,7 @@ function syncableGroup(
     workspaceFolders: _folders,
     collapsed: _collapsed,
     syncedWorkspace: _syncedWorkspace,
+    elsewhere: _elsewhere,
     ...rest
   } = group;
   if (projectIds && Array.isArray(group.memberOrder)) {
@@ -181,48 +194,78 @@ function syncableGroup(
   return rest;
 }
 
+/** What this build keeps of a group record. The per-machine fields count as its own: it drops them. */
+function readGroup(value: unknown): object {
+  const { workspaceFile, workspaceFolders, collapsed } = value as SyncGroupValue;
+  const kept = normalizeProjectGroup(value);
+  return { ...(kept && syncableGroup(kept)), workspaceFile, workspaceFolders, collapsed };
+}
+
+/**
+ * Desktops may independently link the same group to different folders. The first published layout
+ * serves other desktops; every other one publishes its link under an id of its own, so that all of
+ * them know every root. A desktop changes and removes only the records it published itself.
+ */
 function captureWorkspaceLayout(
   machineId: string,
   group: ProjectGroup,
   projectIds: Record<string, string>,
 ): void {
+  const queue = (id: string, value: SyncWorkspaceLayoutValue | null) =>
+    queueLocalChange(machineId, "workspaceLayout", id, value);
+  const ownId = ownLayoutId(group.id);
+  const known = knownRecordValue(machineId, "workspaceLayout", group.id) as
+    | SyncWorkspaceLayoutValue
+    | null
+    | undefined;
   if (group.workspaceFile) {
     const root = projectGroupWorkspaceRoot(group);
-    if (!root) return;
-    const rootKey = pathKey(root);
-    const rootProjectId = projectIds[rootKey];
+    const rootProjectId = root && projectIds[pathKey(root)];
     if (!rootProjectId) return;
-    const sourceMachineId = localMachineId();
-    const known = knownRecordValue(machineId, "workspaceLayout", group.id) as
-      | SyncWorkspaceLayoutValue
-      | null
-      | undefined;
-    // Desktops may independently link the same named group to different folders.
-    // Each keeps its local link and the first published layout serves other desktops.
-    if (known?.sourceMachineId && known.sourceMachineId !== sourceMachineId) return;
-    const includesRoot = projectGroupIncludesWorkspaceRoot(group);
-    queueLocalChange(machineId, "workspaceLayout", group.id, {
+    const link: SyncWorkspaceLayoutValue = {
       rootProjectId,
-      includesRoot,
-      sourceMachineId,
-    });
-  } else if (group.syncedWorkspace !== undefined) {
+      includesRoot: projectGroupIncludesWorkspaceRoot(group),
+      sourceMachineId: localMachineId(),
+    };
+    if (placedElsewhere(known)) {
+      queue(ownId, { ...link, groupId: group.id });
+      return;
+    }
+    queue(group.id, link);
+    // The Host may still refuse it for another computer's: until then the other record says it.
+    if (known?.rootProjectId !== rootProjectId) return;
+  } else {
     const workspace = group.syncedWorkspace;
-    queueLocalChange(
-      machineId,
-      "workspaceLayout",
-      group.id,
-      workspace && {
+    if (workspace === null && !placedElsewhere(known)) queue(group.id, null);
+    // Passed on to a Host that never had this workspace.
+    else if (workspace && known === undefined)
+      queue(group.id, {
         rootProjectId: workspace.rootProjectId,
         includesRoot: workspace.includesRoot,
         ...(workspace.sourceMachineId ? { sourceMachineId: workspace.sourceMachineId } : {}),
-      },
-    );
+      });
   }
+  if (newestRecordValue(machineId, "workspaceLayout", ownId) != null) queue(ownId, null);
 }
 
-/** Resolve layout references after a pull or after projects become available on the rail. */
-function applyWorkspaceLayouts(machineId: string, records: readonly SyncRecord[] = []): void {
+/** Removes this computer's own links of groups that are gone. */
+function retireOwnLayouts(machineId: string, localGroupIds: ReadonlySet<string>): void {
+  const suffix = ownLayoutId("");
+  for (const id of knownRecordIds(machineId, "workspaceLayout"))
+    if (id.endsWith(suffix) && !localGroupIds.has(id.slice(0, -suffix.length)))
+      queueLocalChange(machineId, "workspaceLayout", id, null);
+}
+
+/**
+ * Resolve layout references after a pull or after projects become available on the rail. With
+ * `withElsewhere`, also keeps on the groups what else protects their projects
+ * (`withKnownElsewhere`), in one write: a root that is replaced stays protected throughout.
+ */
+function applyWorkspaceLayouts(
+  machineId: string,
+  records: readonly SyncRecord[],
+  withElsewhere: boolean,
+): void {
   const incoming = new Map(
     records
       .filter((record) => record.table === "workspaceLayout")
@@ -236,12 +279,11 @@ function applyWorkspaceLayouts(machineId: string, records: readonly SyncRecord[]
   const paths = new Map<string, string>();
   const projectIds = localProjectIdsByPath();
   for (const path of knownProjectPaths()) {
-    const projectId = projectIds[pathKey(path)];
+    const projectId = projectIds[pathKey(path)] ?? projectIdForPath(path);
     if (projectId) paths.set(projectId, path);
   }
-  let changed = false;
-  const groups = loadProjectGroups().map((group) => {
-    if (group.workspaceFile) return group;
+  const stored = loadProjectGroups();
+  const linked = stored.map((group) => {
     const current = group.syncedWorkspace;
     // A locally recorded unlink or edit stays pending until its operation is applied.
     const value = (
@@ -251,10 +293,16 @@ function applyWorkspaceLayouts(machineId: string, records: readonly SyncRecord[]
           ? knownRecordValue(machineId, "workspaceLayout", group.id)
           : current
     ) as SyncWorkspaceLayoutValue | null | undefined;
+    if (group.workspaceFile) {
+      // The local link decides here. Another computer's root is kept only to lock it as well.
+      if (!placedElsewhere(value)) {
+        if (!current) return group;
+        const { syncedWorkspace: _released, ...own } = group;
+        return own;
+      }
+    }
     if (value === null) {
-      if (current === null) return group;
-      changed = true;
-      return { ...group, syncedWorkspace: null };
+      return current === null ? group : { ...group, syncedWorkspace: null };
     }
     if (
       !value ||
@@ -287,26 +335,31 @@ function applyWorkspaceLayouts(machineId: string, records: readonly SyncRecord[]
       current.parentId === parentId
     )
       return group;
-    changed = true;
     return {
       ...group,
       syncedWorkspace: { rootProjectId, includesRoot, sourceMachineId, path, parentId },
     };
   });
+  const groups = withElsewhere ? withKnownElsewhere(machineId, linked, records) : linked;
+  const changed = groups.some((group, index) => group !== stored[index]);
   if (changed && !saveProjectGroups(groups)) throw syncStorageError();
 }
 
 /** Queues every local group, and every assignment this machine can resolve
  * to a project sync id (`pathToProjectId`, from Task 7's id cache; an
- * assignment whose path has no id yet is simply skipped this cycle). */
+ * assignment whose path has no id yet is simply skipped this cycle).
+ * `withFilings` is false just before records are applied: a filing the owner
+ * changed since the last capture is recognized by `applyRemoteGroupRecords`
+ * and must win over the record, which a queued one based on it would not. */
 export function captureLocalGroupChanges(
   machineId: string,
   pathToProjectId: Record<string, string> = {},
   supportsWorkspaceLayout = true,
+  withFilings = true,
 ): void {
   // A store that cannot be read says nothing about what the owner deleted: queue no tombstones.
   if (!projectGroupsReadable()) return;
-  applyWorkspaceLayouts(machineId);
+  applyWorkspaceLayouts(machineId, [], false);
   const localGroups = loadProjectGroups();
   const seen = loadSeen("seenGroups", machineId);
   const localIds = new Set(localGroups.map((group) => group.id));
@@ -316,18 +369,29 @@ export function captureLocalGroupChanges(
       "group",
       group.id,
       syncableGroup(group, supportsWorkspaceLayout ? pathToProjectId : undefined),
+      false,
+      readGroup,
     );
     if (supportsWorkspaceLayout) captureWorkspaceLayout(machineId, group, pathToProjectId);
     seen.add(group.id);
   }
-  for (const id of knownRecordIds(machineId, "group")) {
-    if (seen.has(id) && !localIds.has(id)) {
+  for (const id of seen) {
+    if (!localIds.has(id) && isSentOrQueued(machineId, "group", id)) {
       queueLocalChange(machineId, "group", id, null);
-      if (supportsWorkspaceLayout && knownRecordValue(machineId, "workspaceLayout", id) != null)
+      const layout = knownRecordValue(machineId, "workspaceLayout", id) as
+        | SyncWorkspaceLayoutValue
+        | null
+        | undefined;
+      if (supportsWorkspaceLayout && layout && !placedElsewhere(layout))
         queueLocalChange(machineId, "workspaceLayout", id, null);
     }
   }
+  if (supportsWorkspaceLayout) {
+    retireOwnLayouts(machineId, localIds);
+    captureSameFolders(machineId);
+  }
   saveSeen("seenGroups", machineId, seen);
+  rememberDeletedGroups((id) => seen.has(id) || knownRecordValue(machineId, "group", id) === null);
   // An empty or smaller local order must not replace a host order this machine has not read yet.
   if (hasPulled(machineId)) {
     const order: SyncGroupOrderValue = {
@@ -339,7 +403,16 @@ export function captureLocalGroupChanges(
     };
     queueLocalChange(machineId, "groupOrder", GROUP_ORDER_ID, order);
   }
-  captureAssignments(machineId, pathToProjectId, localIds);
+  if (withFilings) captureAssignments(machineId, pathToProjectId, localIds);
+  applyWorkspaceLayouts(machineId, [], true);
+}
+
+/** Whether the Host holds the record, or may after an unsent change or one it never answered. */
+function isSentOrQueued(machineId: string, table: SyncTable, id: string): boolean {
+  return (
+    knownRecordValue(machineId, table, id) != null ||
+    !!pendingLocalChange(machineId, table, id)?.value
+  );
 }
 
 /** The Host's filing of a project, unless the Host has deleted its group. */
@@ -372,7 +445,9 @@ function captureAssignments(
   const imported = automaticFilingKeys(assignments);
   const choices = ownerFilingChoices();
   const waiting: HostFilings["waiting"] = {};
-  for (const [projectId, entry] of Object.entries(loadHostFilings(machineId)?.waiting ?? {})) {
+  const last = loadHostFilings(machineId);
+  const copyOf = new Map(automaticCopies().map(({ copyId, projectId }) => [copyId, projectId]));
+  for (const [projectId, entry] of Object.entries(last?.waiting ?? {})) {
     const key = keyById.get(projectId);
     if (key && assignments[key] === entry.groupId && (choices[key] ?? 0) === entry.choice)
       waiting[projectId] = entry;
@@ -391,7 +466,13 @@ function captureAssignments(
         continue;
       }
       const hostValue = hostFiling(machineId, projectId, localGroupIds);
-      if (hostValue && hostValue.groupId !== groupId) {
+      const source = copyOf.get(projectId);
+      // A copy that moved with its project here (`moveCopies`) moves on this Host as well, unless
+      // somebody filed it there on its own.
+      const moved =
+        source !== undefined &&
+        (!!queued || hostValue?.groupId === hostFiling(machineId, source, localGroupIds)?.groupId);
+      if (hostValue && hostValue.groupId !== groupId && !moved) {
         // An automatic filing never replaces another computer's, whatever was read or queued
         // before.
         if (queued) queueLocalChange(machineId, "assignment", projectId, hostValue, true);
@@ -410,9 +491,8 @@ function captureAssignments(
     queueLocalChange(machineId, "assignment", projectId, value, automatic);
     seen.add(projectId);
   }
-  const known = new Set(knownRecordIds(machineId, "assignment"));
   for (const [pathKeyValue, projectId] of Object.entries(pathToProjectId)) {
-    if (assigned.has(projectId) || !known.has(projectId)) continue;
+    if (assigned.has(projectId) || !isSentOrQueued(machineId, "assignment", projectId)) continue;
     if (seen.has(projectId)) {
       // Assigned here before and no longer: a deliberate local removal.
       queueLocalChange(machineId, "assignment", projectId, null);
@@ -420,8 +500,9 @@ function captureAssignments(
       continue;
     }
     // Never assigned here: the host's assignment arrived before this machine
-    // had the folder, so take it over instead of deleting it.
-    const hostValue = knownRecordValue(machineId, "assignment", projectId) as
+    // had the folder, so take it over instead of deleting it. A removal the Host does not have
+    // yet is the owner's.
+    const hostValue = newestRecordValue(machineId, "assignment", projectId) as
       | SyncAssignmentValue
       | null
       | undefined;
@@ -438,6 +519,52 @@ function captureAssignments(
   }
   saveFilings(machineId, seen, adopted ? assignments : undefined);
   saveHostFilings(machineId, { choices, waiting });
+}
+
+/**
+ * Files the copies of the projects in `records` (see `automaticCopies`) where those moved, and
+ * returns their path keys. One that the owner, or somebody on another computer, filed on its own
+ * stays there.
+ */
+function moveCopies(
+  machineId: string,
+  records: readonly SyncRecord[],
+  copies: ReturnType<typeof automaticCopies>,
+  assignments: Record<string, string>,
+  seen: Set<string>,
+  groupIds: ReadonlySet<string>,
+): string[] {
+  const incoming = new Map(
+    records.map(({ id, value }) => [id, value as SyncAssignmentValue | null]),
+  );
+  const groupOf = (id: string) =>
+    (knownRecordValue(machineId, "assignment", id) as SyncAssignmentValue | null | undefined)
+      ?.groupId;
+  const kept: string[] = [];
+  for (const { projectId, copyId, key } of copies) {
+    const value = incoming.get(projectId);
+    if (value === undefined || (value && !groupIds.has(value.groupId))) continue;
+    const before = groupOf(projectId);
+    const groupId = value?.groupId;
+    if (!incoming.has(copyId)) {
+      if (assignments[key] !== groupId && assignments[key] !== before) continue;
+      if ((groupOf(copyId) ?? before) !== before) continue;
+      queueLocalChange(
+        machineId,
+        "assignment",
+        copyId,
+        value && { ...value, projectId: copyId },
+        true,
+      );
+      if (groupId) assignments[key] = groupId;
+      else {
+        delete assignments[key];
+        seen.delete(copyId);
+      }
+    }
+    if (groupId && assignments[key] === groupId) kept.push(key);
+  }
+  return kept;
 }
 
 /** Applies incoming group and assignment records. A group tombstone
@@ -457,7 +584,8 @@ export function applyRemoteGroupRecords(machineId: string, records: readonly Syn
   // Read before any group changes.
   const previous = loadProjectGroupAssignments();
   const choices = assignmentRecords.length > 0 ? ownerFilingChoices() : {};
-  const hostFilings = assignmentRecords.length > 0 ? loadHostFilings(machineId) : undefined;
+  const last = assignmentRecords.length > 0 ? loadHostFilings(machineId) : undefined;
+  const copies = assignmentRecords.length > 0 ? automaticCopies() : [];
   if (groupRecords.length > 0) {
     let groups = loadProjectGroups();
     const seen = loadSeen("seenGroups", machineId);
@@ -467,11 +595,13 @@ export function applyRemoteGroupRecords(machineId: string, records: readonly Syn
       if (!value) {
         if (index >= 0) groups = groups.filter((_, i) => i !== index);
       } else if (index >= 0) {
-        const { workspaceFile, workspaceFolders, syncedWorkspace, collapsed } = groups[index];
+        const { workspaceFile, workspaceFolders, syncedWorkspace, elsewhere, collapsed } =
+          groups[index];
         const merged: ProjectGroup = {
           ...syncableGroup(value),
           collapsed,
           syncedWorkspace,
+          ...(elsewhere && { elsewhere }),
           ...(workspaceFile ? { workspaceFile, workspaceFolders } : {}),
         };
         groups = groups.map((group, i) => (i === index ? merged : group));
@@ -483,6 +613,8 @@ export function applyRemoteGroupRecords(machineId: string, records: readonly Syn
     }
     if (!saveProjectGroups(groups)) throw syncStorageError();
     saveSeen("seenGroups", machineId, seen);
+    const deleted = new Set(groupRecords.filter(({ value }) => !value).map(({ id }) => id));
+    rememberDeletedGroups((id) => deleted.has(id));
     if (!saveProjectGroupAssignments(loadProjectGroupAssignments())) throw syncStorageError();
   }
   const orderValue = records.find((record) => record.table === "groupOrder")?.value as
@@ -502,22 +634,22 @@ export function applyRemoteGroupRecords(machineId: string, records: readonly Syn
   if (
     groupRecords.length ||
     assignmentRecords.length ||
-    records.some(({ table }) => table === "workspaceLayout")
+    records.some(({ table }) => table === "workspaceLayout" || table === "projectPath")
   )
-    applyWorkspaceLayouts(machineId, records);
+    applyWorkspaceLayouts(machineId, records, true);
   if (assignmentRecords.length === 0) return;
   const assignments = loadProjectGroupAssignments();
   const seenAssignments = loadSeen("seenAssignments", machineId);
   const groupIds = new Set(loadProjectGroups().map((group) => group.id));
-  const waiting = { ...hostFilings?.waiting };
+  const waiting = { ...last?.waiting };
   let nowWaiting = false;
   for (const record of assignmentRecords) {
     const pathKeyValue = localPathKeyForProjectId(record.id);
     const value = record.value as SyncAssignmentValue | null;
     if (
       pathKeyValue &&
-      hostFilings &&
-      choices[pathKeyValue] !== hostFilings.choices[pathKeyValue] &&
+      last &&
+      choices[pathKeyValue] !== last.choices[pathKeyValue] &&
       // A choice of a group that this batch removed no longer exists, so it cannot be sent.
       assignments[pathKeyValue] === previous[pathKeyValue]
     )
@@ -545,6 +677,20 @@ export function applyRemoteGroupRecords(machineId: string, records: readonly Syn
       seenAssignments.delete(record.id);
     }
   }
-  if (nowWaiting) saveHostFilings(machineId, { choices: hostFilings?.choices ?? choices, waiting });
+  if (nowWaiting)
+    saveHostFilings(machineId, {
+      choices: last?.choices ?? choices,
+      waiting,
+    });
+  const moved = moveCopies(
+    machineId,
+    assignmentRecords,
+    copies,
+    assignments,
+    seenAssignments,
+    groupIds,
+  );
   saveFilings(machineId, seenAssignments, assignments);
+  // They keep following their project.
+  for (const key of moved) releaseProjectFiling(key);
 }

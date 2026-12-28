@@ -39,19 +39,65 @@ const snapshot = createObservedSnapshot(
   (notify) => subscribePreferenceChanges([SESSION_APPEARANCE_KEY], CHANGED, notify),
 );
 
-/** A saved conversation ID stays stable when the project folder moves. */
-export function sessionAppearanceKey(id: string): string {
-  return `session:${id}`;
+const LOCAL_PREFIX = "session:";
+const HOST_PREFIX = "session@";
+
+/** A saved conversation ID stays stable when the project folder moves. Sessions owned by another
+ * Host are qualified by that Host's environment id so two Hosts' session ids never collide. */
+export function sessionAppearanceKey(id: string, hostEnvironmentId?: string): string {
+  return hostEnvironmentId
+    ? `${HOST_PREFIX}${encodeURIComponent(hostEnvironmentId)}:${id}`
+    : `${LOCAL_PREFIX}${id}`;
 }
 
-export function loadSessionAppearance(id: string): SessionAppearance | undefined {
-  return snapshot.getSnapshot()[sessionAppearanceKey(id)];
+export function parseSessionAppearanceKey(
+  key: string,
+): { sessionId: string; hostEnvironmentId?: string } | undefined {
+  if (key.startsWith(LOCAL_PREFIX)) {
+    const sessionId = key.slice(LOCAL_PREFIX.length);
+    return sessionId ? { sessionId } : undefined;
+  }
+  if (key.startsWith(HOST_PREFIX)) {
+    const rest = key.slice(HOST_PREFIX.length);
+    const split = rest.indexOf(":");
+    if (split <= 0) return undefined;
+    try {
+      const hostEnvironmentId = decodeURIComponent(rest.slice(0, split));
+      const sessionId = rest.slice(split + 1);
+      return hostEnvironmentId && sessionId ? { hostEnvironmentId, sessionId } : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+export function loadSessionAppearance(
+  id: string,
+  hostEnvironmentId?: string,
+): SessionAppearance | undefined {
+  return snapshot.getSnapshot()[sessionAppearanceKey(id, hostEnvironmentId)];
+}
+
+/** Every stored session appearance entry, or `undefined` when storage is unreadable. */
+export function loadAllSessionAppearances():
+  | Readonly<Record<string, SessionAppearance>>
+  | undefined {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
 }
 
 export const subscribeSessionAppearance = snapshot.subscribe;
 
-export function saveSessionAppearance(id: string, appearance: SessionAppearance): void {
-  const key = sessionAppearanceKey(id);
+export function saveSessionAppearance(
+  id: string,
+  appearance: SessionAppearance,
+  hostEnvironmentId?: string,
+): void {
+  const key = sessionAppearanceKey(id, hostEnvironmentId);
   const next = { ...read() };
   const value = Object.fromEntries(
     Object.entries(appearance).filter(([, field]) => field !== undefined),
@@ -59,7 +105,7 @@ export function saveSessionAppearance(id: string, appearance: SessionAppearance)
   if (Object.keys(value).length) next[key] = value;
   else delete next[key];
   localStorage.setItem(SESSION_APPEARANCE_KEY, JSON.stringify(next));
-  window.dispatchEvent(new Event(CHANGED));
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(CHANGED));
 }
 
 export function sessionAppearanceColor(value: unknown) {

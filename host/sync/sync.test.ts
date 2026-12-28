@@ -6,6 +6,8 @@ import { HostStore } from "../store";
 import { syncDbTiming } from "../diagnostics/perf-metrics";
 import { handleSessionsRpc } from "../server/rpc-sessions";
 import { setTimeout as delay } from "node:timers/promises";
+import { hostProjectId } from "../../src/features/sync/model/syncProjectId";
+import { SYNC_TABLES } from "../../src/features/sync/model/syncProtocol";
 import { syncPull, syncPush } from "./sync";
 import { serializedResponse } from "./sync-transfer";
 
@@ -51,6 +53,13 @@ describe("syncPush / syncPull", () => {
       expect(JSON.parse(serializedResponse(page)!)).toEqual(page);
     }
     expect(serializedResponse(await syncPull(store.db, 0))).toBeUndefined();
+  });
+  it("names its history in every pull, so pages of a recreated database are told apart", async () => {
+    const [store, recreated] = [setup(), setup()];
+    const first = await syncPull(store.db, 0, {});
+    expect(first.environmentId).toBeTruthy();
+    expect((await syncPull(store.db, 0)).environmentId).toBe(first.environmentId);
+    expect((await syncPull(recreated.db, 0, {})).environmentId).not.toBe(first.environmentId);
   });
   it("resumes a paginated pull without splitting a shared legacy revision", async () => {
     const store = setup();
@@ -552,5 +561,66 @@ describe("syncPush / syncPull", () => {
     expect(result.rejected).toEqual([]);
     expect(result.applied).toHaveLength(1);
     expect((await syncPull(store.db, 0)).records.map((record) => record.id)).toContain("bad");
+  });
+
+  it("refuses only the op whose id is too long, supports the new tables, and advertises tables on pull", async () => {
+    const store = setup();
+    // An older desktop sends a long path as it is; current ones send its short id. Storing both
+    // would give one folder two records.
+    const longId = `loc:env-w:g:/projects/${"segment/".repeat(30)}app`;
+    const shortId = hostProjectId("env-w", `G:/Projects/${"segment/".repeat(30)}app`);
+    const projectPath = (id: string) => ({
+      table: "projectPath" as const,
+      id,
+      baseRev: 0,
+      value: {
+        projectId: id,
+        path: `G:/Projects/${"segment/".repeat(30)}app`,
+        archived: false,
+        hostEnvironmentId: "env-w",
+      },
+    });
+    const result = await syncPush(store.db, [
+      projectPath(longId),
+      projectPath(shortId),
+      {
+        table: "hiddenGroup",
+        id: "g-secret",
+        baseRev: 0,
+        value: { groupId: "g-secret", hidden: true },
+      },
+      {
+        table: "projectKind",
+        id: shortId,
+        baseRev: 0,
+        value: { projectId: shortId, kind: "work" },
+      },
+      {
+        table: "sessionAppearance",
+        id: "sess:env-w:s1",
+        baseRev: 0,
+        value: {
+          hostEnvironmentId: "env-w",
+          sessionId: "s1",
+          color: "#112233",
+          tag: "personal",
+          icon: "fox",
+          background: { color: "#112233", opacity: 35 },
+        },
+      },
+    ]);
+    expect(result.invalid).toMatchObject([{ table: "projectPath", id: longId }]);
+    expect(result.rejected).toEqual([]);
+    expect(result.applied).toHaveLength(4);
+
+    const pulled = await syncPull(store.db, 0, {});
+    expect(pulled.tables).toEqual([...SYNC_TABLES]);
+    expect(pulled.records.map((record) => `${record.table}:${record.id}`)).toEqual([
+      `projectPath:${shortId}`,
+      "hiddenGroup:g-secret",
+      `projectKind:${shortId}`,
+      "sessionAppearance:sess:env-w:s1",
+    ]);
+    expect(JSON.parse(serializedResponse(pulled)!)).toEqual(pulled);
   });
 });

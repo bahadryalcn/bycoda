@@ -14,6 +14,7 @@ import {
   inheritedGroupKind,
   inheritedProjectKind,
   projectKind,
+  readProjectKinds,
   setProjectKind,
 } from "./projectKinds";
 
@@ -34,6 +35,14 @@ describe("project kinds", () => {
     );
     expect(projectKind("G:/a")).toBeUndefined();
     expect(projectKind("G:/b")).toBe("work");
+    expect(readProjectKinds()).toEqual({ "g:/b": "work" });
+    for (const unreadable of ["{ corrupt", "[]"]) {
+      localStorage.setItem("bycoda.projectKinds", unreadable);
+      expect(readProjectKinds()).toBeUndefined();
+      // A tag written now would replace every other project's tag.
+      expect(setProjectKind("G:/a", "work")).toBe(false);
+      expect(localStorage.getItem("bycoda.projectKinds")).toBe(unreadable);
+    }
   });
 
   it("combines own tags over group tags, keyed for the Host", () => {

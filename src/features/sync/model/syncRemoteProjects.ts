@@ -3,7 +3,11 @@ import { withRoomPrivacyMutation } from "../../group-lock/model/roomPrivacyProje
 import type { t } from "../../../shared/i18n";
 import { pathKey } from "../../../shared/lib/paths";
 import { openRemoteProject, parseRemotePath } from "../../connections/model/remoteProjects";
-import { fileAutomatically, loadProjectGroups } from "../../projects/public/projectGroups";
+import {
+  fileAutomatically,
+  loadProjectGroups,
+  saveProjectGroups,
+} from "../../projects/public/projectGroups";
 import { autoNameOnConflict } from "../../projects/model/projectNames";
 import {
   isLocalProject,
@@ -16,6 +20,7 @@ import {
 import { MAX_STAT_FILES, resolveProjectLocation, type FileMtime } from "../../../platform/tauri/fs";
 import { dismissProjectIds, markAutoAdded, persistDismissed } from "./syncAutoAdded";
 import { knownRecordValue } from "./syncPeerState";
+import { rememberOpenedAs, withOpenedAs } from "./syncProtection";
 import {
   locallyAdoptableProjects,
   projectIdForPath,
@@ -24,6 +29,7 @@ import {
   syncedProject,
   syncedProjectGroupId,
   syncStorageError,
+  waitsForGroup,
   type RemoteOnlyProject,
 } from "./syncProjects";
 
@@ -148,21 +154,52 @@ function onRail(key: string): boolean {
 /**
  * Puts a synced project on the rail, after filing it in the group its Host last reported. A
  * project shown first would be visible, without its group's lock and tag, until the next capture.
+ * The root of a synced workspace, and another path that the machine has for the folder, are made
+ * known as such for the same reason; the latter also for a row that is there already.
  * The filing is automatic, so the Host's wins. The group is read here, not when the project was
  * offered: it can change while the folder opens.
  */
-function addSyncedProject(projectId: string, path: string): void {
-  if (!onRail(path)) {
-    const ownId = projectIdForPath(path);
-    const groupId = (ownId && syncedProjectGroupId(ownId)) ?? syncedProjectGroupId(projectId);
-    if (
-      groupId &&
-      loadProjectGroups().some((group) => group.id === groupId) &&
-      !fileAutomatically(groupId, [path])
-    )
+async function addSyncedProject(
+  projectId: string,
+  path: string,
+  current: () => boolean,
+  userInitiated = false,
+): Promise<void> {
+  await withRoomPrivacyMutation(() => {
+    requireCurrent(current);
+    rememberOpenedAs(projectId, path);
+    const known = loadProjectGroups();
+    const named = withOpenedAs(known, projectId, path);
+    if (named.some((group, index) => group !== known[index]) && !saveProjectGroups(named))
       throw syncStorageError();
-  }
-  rememberImportedProjects([{ path, lastUsedAt: Date.now() }]);
+    if (!onRail(path)) {
+      const ownId = projectIdForPath(path);
+      // The group may have left while the folder opened: a later cycle offers the project again.
+      if (!userInitiated && (waitsForGroup(projectId) || (ownId && waitsForGroup(ownId)))) return;
+      const groups = loadProjectGroups();
+      const rooted = groups.filter((group) => group.syncedWorkspace?.rootProjectId === projectId);
+      // Under another path than the Host's, a root is not found by its workspace: it is filed in it.
+      const renamedRootOf = ownId === projectId ? undefined : rooted[0]?.id;
+      const groupId =
+        (ownId && syncedProjectGroupId(ownId)) ?? syncedProjectGroupId(projectId) ?? renamedRootOf;
+      if (
+        groupId &&
+        groups.some((group) => group.id === groupId) &&
+        !fileAutomatically(groupId, [path])
+      )
+        throw syncStorageError();
+      // After the filing, which leaves the root of a workspace alone.
+      if (ownId === projectId && rooted.length > 0) {
+        const placed = groups.map((group) =>
+          group.syncedWorkspace && rooted.includes(group)
+            ? { ...group, syncedWorkspace: { ...group.syncedWorkspace, path } }
+            : group,
+        );
+        if (!saveProjectGroups(placed)) throw syncStorageError();
+      }
+    }
+    rememberImportedProjects([{ path, lastUsedAt: Date.now() }]);
+  });
 }
 
 async function addRemotely(
@@ -183,10 +220,7 @@ async function addRemotely(
   );
   // Appended, not opened: a background add must not reshuffle the rail or steal focus.
   requireCurrent(current);
-  await withRoomPrivacyMutation(() => {
-    requireCurrent(current);
-    addSyncedProject(projectId, remote.key);
-  });
+  await addSyncedProject(projectId, remote.key, current, userInitiated);
   requireCurrent(current);
   if (!onRail(remote.key)) throw new Error("The project rail is full");
   // The host names the folder by another path (a symlink, say): the project
@@ -321,10 +355,7 @@ export async function adoptLocalProjects(
     const path = normalizeProjectPath(project.path);
     if (!isLocalProject(path) || !(await exists(path))) continue;
     requireCurrent(current);
-    await withRoomPrivacyMutation(() => {
-      requireCurrent(current);
-      addSyncedProject(project.projectId, path);
-    });
+    await addSyncedProject(project.projectId, path, current);
     requireCurrent(current);
     if (!onRail(path) || projectIdForPath(path) !== project.projectId) continue;
     markAutoAdded(project.projectId, path);

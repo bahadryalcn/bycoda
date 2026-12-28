@@ -10,7 +10,7 @@ import {
 } from "../../projects/model/projectGroups";
 import { loadRecents, rememberProject, replaceProjectPath } from "../../projects/model/recents";
 import { applyRemoteGroupRecords, captureLocalGroupChanges, forgetSeenProject } from "./syncGroups";
-import { applyPushResult, markPullCompleted, takeOutbox } from "./syncPeerState";
+import { applyPushResult, markPulled, takeOutbox } from "./syncPeerState";
 import {
   captureLocalProjectChanges,
   localProjectIdsByPath,
@@ -61,7 +61,7 @@ beforeEach(async () => {
   await rememberProject(APP);
   setProjectGroupAssignment(APP, "team");
   for (const host of HOSTS) {
-    markPullCompleted(host);
+    markPulled(host, []);
     sync(host);
   }
 });

@@ -6,8 +6,12 @@ import {
   remoteRequest,
 } from "../../connections/model/connections";
 import type { RemoteMachine } from "../../connections/model/protocol";
-import { subscribeLockRecordChanges } from "../../group-lock/model/groupLock";
+import {
+  subscribeHiddenGroupsChanges,
+  subscribeLockRecordChanges,
+} from "../../group-lock/model/groupLock";
 import { subscribeProjectPathsChanged } from "../../projects/model/recents";
+import { subscribeSessionAppearance } from "../../sessions/model/sessionAppearance";
 import { isLocalSyncMachine } from "../../connections/model/localSync";
 import {
   boundedDrain,
@@ -279,6 +283,8 @@ export function startAppSync(): () => void {
     };
   const unsubscribePaths = subscribeProjectPathsChanged(onLocalChange);
   const unsubscribeLock = subscribeLockRecordChanges(onLocalChange);
+  const unsubscribeHiddenGroups = subscribeHiddenGroupsChanges(onLocalChange);
+  const unsubscribeSessionAppearance = subscribeSessionAppearance(onLocalChange);
   const wake = (catchUp: boolean) => {
     if (stopped || !ownership.isOwner()) return;
     const before = machines;
@@ -338,6 +344,8 @@ export function startAppSync(): () => void {
     nudger.cancel();
     unsubscribePaths();
     unsubscribeLock();
+    unsubscribeHiddenGroups();
+    unsubscribeSessionAppearance();
     unsubscribeRecovered();
     window.removeEventListener("online", onOnline);
     inventoryPolling.stop();

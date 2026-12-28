@@ -25,7 +25,6 @@ const guarded = new Set([
   "fileAutomatically",
   "importWorkspaceGroup",
   "purgeProject",
-  "addSyncedProject",
   "linkProjectGroup",
   "unlinkProjectGroup",
   "rememberImportedProjects",

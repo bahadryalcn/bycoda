@@ -40,8 +40,20 @@ group count. Settings remains the recovery path if the icon is overlooked.
   password. Restoring one group never unlocks other groups, even with the
   unlock-all option enabled.
 
-Hidden preferences belong to this device and persist across restarts. Other
-windows follow visibility changes; temporary visibility is not saved to disk.
+Hidden preferences persist across restarts and sync to your other computers.
+Other windows follow visibility changes; temporary visibility is not saved to
+disk and does not sync. A hidden or locked group and its projects stay on this
+computer until the Host has accepted the protection, so a Host that is too old
+to store hiding does not receive them. When that takes longer than one round,
+the computer's sync line says that some changes wait.
+
+A project is protected while anything known about it is hidden or locked: the
+group it is filed in, every workspace it belongs to on any of your computers, and
+the groups those workspaces are nested in. This also covers the folder's other
+names, such as the target of a symlink or its path before a rename. If two
+computers keep one workspace in different folders, hiding it, or a group that
+holds it on either computer, hides both folders everywhere. The projects show
+again once the last of these protections is gone.
 Hiding does not change group membership, delete data or stop agents. Password
 recovery keeps hidden preferences; groups can then be restored from Settings.
 This controls app visibility and does not encrypt files or transcripts on disk.

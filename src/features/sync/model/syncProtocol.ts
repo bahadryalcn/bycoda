@@ -15,9 +15,31 @@ export const SYNC_TABLES = [
   "workspaceLayout",
   "lock",
   "appearance",
+  "hiddenGroup",
+  "projectKind",
+  "sessionAppearance",
 ] as const;
 
 export type SyncTable = (typeof SYNC_TABLES)[number];
+
+/**
+ * Longest record id a Host accepts. Desktops shorten longer ids (`syncProjectId.ts`). The Host must
+ * keep refusing them: an older desktop sends a long folder path as it is, and storing that would
+ * give one folder two records.
+ */
+export const SYNC_MAX_ID_LENGTH = 200;
+
+/** Tables every sync-capable Host supported before capability negotiation (`tables` / `workspaceLayout`). */
+export const LEGACY_SYNC_TABLES: ReadonlySet<SyncTable> = new Set([
+  "project",
+  "projectPath",
+  "group",
+  "assignment",
+  "railLayout",
+  "groupOrder",
+  "lock",
+  "appearance",
+]);
 
 export type SyncProjectValue = { id: string; createdAt: number };
 /** Stored under its `projectId`: one record per folder, whoever pushes it. */
@@ -46,10 +68,26 @@ export type SyncGroupValue = {
   lockable?: boolean;
 };
 export type SyncAssignmentValue = { projectId: string; groupId: string };
+/**
+ * Stored under the group's id by the computer that linked it first. Any other computer that links
+ * the group to its own folder keeps its link under an id of its own, with the `groupId`.
+ */
 export type SyncWorkspaceLayoutValue = {
   rootProjectId: string;
   includesRoot: boolean;
   sourceMachineId?: string;
+  groupId?: string;
+};
+/**
+ * Also in the layout table, where older builds skip ids they do not know: two project ids name one
+ * folder, by another path to it or since a rename. The filing of `derivedId`, one of the two, is a
+ * copy or a leftover and says nothing by itself.
+ */
+export type SyncSameFolderValue = {
+  projectId: string;
+  sameAs: string;
+  derivedId?: string;
+  sourceMachineId: string;
 };
 export type SyncRailLayoutValue = { order: string[]; pinned: string[] };
 export type SyncGroupOrderValue = { order: string[] };
@@ -63,6 +101,25 @@ export type SyncAppearanceValue = {
   customColor?: string;
   mascot?: string;
 };
+/** Permanent hidden-group state for one group id. Temporary restores stay local. */
+export type SyncHiddenGroupValue = {
+  groupId: string;
+  hidden: true;
+};
+/** A project's own Work/Personal tag, separate from `appearance` so older desktops cannot strip it. */
+export type SyncProjectKindValue = {
+  projectId: string;
+  kind: "personal" | "work";
+};
+/** A session's synced appearance presets, keyed by owning Host and session id. Local logo/chat images never sync. */
+export type SyncSessionAppearanceValue = {
+  hostEnvironmentId: string;
+  sessionId: string;
+  color?: number | string;
+  tag?: "personal" | "work";
+  icon?: string;
+  background?: { color: string; opacity: number };
+};
 
 export type SyncRecordValue =
   | SyncProjectValue
@@ -72,8 +129,12 @@ export type SyncRecordValue =
   | SyncRailLayoutValue
   | SyncGroupOrderValue
   | SyncWorkspaceLayoutValue
+  | SyncSameFolderValue
   | SyncLockValue
-  | SyncAppearanceValue;
+  | SyncAppearanceValue
+  | SyncHiddenGroupValue
+  | SyncProjectKindValue
+  | SyncSessionAppearanceValue;
 
 /** One row in the host's sync store. `value === null` is a tombstone: the
  * record existed at an earlier revision and was deleted. */
@@ -131,7 +192,11 @@ export function syncPushBatches(ops: readonly SyncOp[]): {
 }
 
 export type SyncPullResult = {
+  /** Names the Host's history; revisions of another one mean nothing here. Absent on older Hosts. */
+  environmentId?: string;
   workspaceLayout?: boolean;
+  /** Sync tables this Host accepts; absent on older Hosts. */
+  tables?: SyncTable[];
   rev: number;
   records: SyncRecord[];
   more?: boolean;

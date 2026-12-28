@@ -12,7 +12,9 @@ import {
   saveTabGroupMascot,
 } from "../../workspace/model/tabGroups";
 import { localPathKeyForProjectId } from "./syncProjects";
-import { knownRecordValue, queueLocalChange } from "./syncPeerState";
+import { rebaseValue } from "./syncMerge";
+import { firstContactValue, newestRecordValue, queueLocalChange } from "./syncPeerState";
+import { loadSeenKeys, saveSeenKeys } from "./syncSeenKeys";
 import type { SyncAppearanceValue, SyncRecord } from "./syncProtocol";
 
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
@@ -20,36 +22,12 @@ const MAX_TEXT = 200;
 
 type Appearance = Omit<SyncAppearanceValue, "projectId">;
 
-const seenKey = (machineId: string) => `bycoda.sync.seenAppearance.v2:${machineId}`;
-
 /** projectId -> the path key under which this machine applied or captured that
  * project's appearance. Only such a project may be tombstoned: one merely
  * without a look here may carry another machine's rename. Bound to the path
  * key so a project that moved (remote project replaced by a local folder)
  * takes the host's look over instead of deleting it. */
-function loadSeen(machineId: string): Record<string, string> {
-  try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(seenKey(machineId)) ?? "{}");
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return Object.fromEntries(
-      Object.entries(parsed).filter(
-        (entry): entry is [string, string] => typeof entry[1] === "string",
-      ),
-    );
-  } catch {
-    return {};
-  }
-}
-
-function saveSeen(machineId: string, seen: Record<string, string>): void {
-  try {
-    const json = JSON.stringify(seen);
-    if (localStorage.getItem(seenKey(machineId)) !== json)
-      localStorage.setItem(seenKey(machineId), json);
-  } catch {
-    // ignored; re-learned on the next capture
-  }
-}
+const SEEN = "bycoda.sync.seenAppearance.v2:";
 
 type Stores = {
   labels: Record<string, string>;
@@ -83,6 +61,13 @@ function localAppearance(stores: Stores, key: string): Appearance {
     ...(customColor ? { customColor } : colorIndex != null ? { colorIndex } : {}),
     ...(mascot ? { mascot } : {}),
   };
+}
+
+/** Every look set on this computer, by path key. */
+export function localAppearances(): Record<string, Appearance> {
+  const stores = loadStores();
+  const keys = new Set(Object.values(stores).flatMap((store) => Object.keys(store)));
+  return Object.fromEntries([...keys].map((key) => [key, localAppearance(stores, key)]));
 }
 
 /** Keeps only the fields this build understands and can store. */
@@ -126,16 +111,30 @@ function writeAppearance(key: string, target: Appearance): void {
     saveTabGroupMascot(key, target.mascot ?? null);
 }
 
+/** The host's look and this computer's, joined the first time they meet for a project. */
+function adoptAppearance(machineId: string, key: string, host: Appearance): void {
+  const local = localAppearance(loadStores(), key);
+  const before = firstContactValue(machineId, "appearance", key);
+  const joined = rebaseValue("appearance", {
+    base: null,
+    shared: before === undefined ? local : before,
+    mine: local,
+    theirs: host,
+  });
+  writeAppearance(key, parseAppearance(joined));
+}
+
 /** Queues the appearance of every project this machine can resolve to a sync
  * id. A project without a custom look queues nothing, unless this machine
  * applied or pushed a look for it earlier: then the reset is a tombstone. A
  * host look this machine could not apply when it was pulled (the project was
- * not on its rail yet) is applied here first, so it is not read as a reset. */
+ * not on its rail yet) is joined with the local one here first, so it is
+ * neither read as a reset nor overwritten by an old local look. */
 export function captureLocalAppearanceChanges(
   machineId: string,
   pathToProjectId: Record<string, string> = {},
 ): void {
-  const previous = loadSeen(machineId);
+  const previous = loadSeenKeys(SEEN, machineId);
   // Rebuilt from the projects on the rail now: a project that left it and
   // comes back later must take the host's look, not delete it.
   const seen: Record<string, string> = {};
@@ -143,23 +142,23 @@ export function captureLocalAppearanceChanges(
   for (const [key, projectId] of Object.entries(pathToProjectId)) {
     let local = localAppearance(stores, key);
     const wasSeen = previous[projectId] === key;
-    if (isEmpty(local) && !wasSeen) {
-      const host = parseAppearance(knownRecordValue(machineId, "appearance", projectId));
-      if (isEmpty(host)) continue;
-      writeAppearance(key, host);
-      stores = loadStores();
-      local = localAppearance(stores, key);
-      if (isEmpty(local)) continue;
+    if (!wasSeen) {
+      const host = parseAppearance(newestRecordValue(machineId, "appearance", projectId));
+      if (!isEmpty(host)) {
+        adoptAppearance(machineId, key, host);
+        stores = loadStores();
+        local = localAppearance(stores, key);
+      } else if (isEmpty(local)) continue;
     }
     if (isEmpty(local)) {
-      queueLocalChange(machineId, "appearance", projectId, null);
+      queueLocalChange(machineId, "appearance", projectId, null, false, parseAppearance);
       continue;
     }
     const value: SyncAppearanceValue = { projectId, ...local };
-    queueLocalChange(machineId, "appearance", projectId, value);
+    queueLocalChange(machineId, "appearance", projectId, value, false, parseAppearance);
     seen[projectId] = key;
   }
-  saveSeen(machineId, seen);
+  saveSeenKeys(SEEN, machineId, seen);
 }
 
 /** Applies incoming appearance records through the regular save functions,
@@ -173,19 +172,21 @@ export function applyRemoteAppearanceRecords(
 ): void {
   const appearanceRecords = records.filter((record) => record.table === "appearance");
   if (appearanceRecords.length === 0) return;
-  const seen = loadSeen(machineId);
+  const seen = loadSeenKeys(SEEN, machineId);
   for (const record of appearanceRecords) {
     const key = localPathKeyForProjectId(record.id);
     if (!key) continue;
     const target = parseAppearance(record.value);
+    const met = seen[record.id] === key;
     if (isEmpty(target)) {
-      if (seen[record.id] !== key) continue;
+      if (!met) continue;
       writeAppearance(key, {});
       delete seen[record.id];
     } else {
-      writeAppearance(key, target);
+      if (met) writeAppearance(key, target);
+      else adoptAppearance(machineId, key, target);
       seen[record.id] = key;
     }
   }
-  saveSeen(machineId, seen);
+  saveSeenKeys(SEEN, machineId, seen);
 }

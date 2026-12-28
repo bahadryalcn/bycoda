@@ -1,5 +1,7 @@
 import { canonicalizeJsonText, canonicalJson } from "./canonicalJson";
 import { readPeerCheckpoint, removePeerCheckpoints, writePeerCheckpoint } from "./syncPeerDatabase";
+import { editRecord, type RecordReader } from "./syncMerge";
+import { LEGACY_SYNC_TABLES, SYNC_MAX_ID_LENGTH, SYNC_TABLES } from "./syncProtocol";
 import type {
   SyncOp,
   SyncPushResult,
@@ -15,7 +17,13 @@ type OutboxEntry = {
   value: SyncRecordValue | null;
   /** Local only, never sent: the owner did not make this change. */
   automatic?: true;
+  /** Local only, never sent: quarantined after rejection so it does not block other ops. */
+  invalid?: string;
 };
+/** Values set on this computer when a first pull began, by table and local key. */
+export type FirstContact = Partial<Record<SyncTable, Readonly<Record<string, object>>>>;
+/** What is left to send of a change once `record` was read: nothing when both are the same. */
+export type RebasedChange = { record: SyncRecord; value: SyncRecordValue | null };
 type PeerState = {
   rev: number;
   /** A pull from this peer has completed at least once. */
@@ -27,6 +35,11 @@ type PeerState = {
   /** The host environment these revisions came from. */
   environmentId?: string;
   supportsWorkspaceLayout?: boolean;
+  /** Tables that the Host advertised and this build knew when it last finished a pull. */
+  supportedTables?: string[];
+  firstContact?: FirstContact;
+  /** That first pull has finished; its values are needed until the next capture. */
+  firstContactRead?: true;
 };
 
 // Versioned: everything cached for the older name-based project ids is dropped,
@@ -73,9 +86,22 @@ function parseState(parsed: unknown): PeerState {
     pulled: typeof raw.pulled === "boolean" ? raw.pulled : rev > 0,
     recordRevs: raw.recordRevs && typeof raw.recordRevs === "object" ? raw.recordRevs : {},
     recordValues: raw.recordValues && typeof raw.recordValues === "object" ? raw.recordValues : {},
-    outbox: Array.isArray(raw.outbox) ? raw.outbox : [],
+    // Older builds queued a long folder path as it is. No Host ever accepted such an id, and the
+    // next capture queues the project under its short one.
+    outbox: Array.isArray(raw.outbox)
+      ? raw.outbox.filter((entry) => !(entry?.id?.length > SYNC_MAX_ID_LENGTH))
+      : [],
     ...(typeof raw.environmentId === "string" ? { environmentId: raw.environmentId } : {}),
     ...(raw.supportsWorkspaceLayout === true ? { supportsWorkspaceLayout: true } : {}),
+    ...(Array.isArray(raw.supportedTables)
+      ? {
+          supportedTables: raw.supportedTables.filter(
+            (table): table is string => typeof table === "string" && table.length > 0,
+          ),
+        }
+      : {}),
+    ...(raw.firstContact ? { firstContact: raw.firstContact } : {}),
+    ...(raw.firstContactRead ? { firstContactRead: true } : {}),
   };
 }
 
@@ -166,6 +192,10 @@ const PER_MACHINE_PREFIXES = [
   "bycoda.sync.seenAssignments.v2:",
   "bycoda.sync.filings:",
   "bycoda.sync.seenGroups:",
+  "bycoda.sync.seenHiddenGroups:",
+  "bycoda.sync.seenProjectKinds.v1:",
+  "bycoda.sync.seenSessionAppearance.v1:",
+  "bycoda.sync.heldSessionDeletions.v1:",
   "bycoda.sync.railOwned.v2:",
 ];
 
@@ -229,7 +259,7 @@ export function resetPeerHistory(machineId: string): boolean {
   const state = load(machineId);
   return save(machineId, {
     ...emptyState(),
-    outbox: state.outbox.map((entry) => ({ ...entry, baseRev: 0 })),
+    outbox: state.outbox.map(({ invalid: _invalid, ...entry }) => ({ ...entry, baseRev: 0 })),
     ...(state.environmentId ? { environmentId: state.environmentId } : {}),
   });
 }
@@ -247,16 +277,31 @@ export function adoptPeerEnvironment(machineId: string, environmentId: string): 
   if (state.environmentId === undefined) return save(machineId, { ...state, environmentId });
   return save(machineId, {
     ...emptyState(),
-    outbox: state.outbox.map((entry) => ({ ...entry, baseRev: 0 })),
+    outbox: state.outbox.map(({ invalid: _invalid, ...entry }) => ({ ...entry, baseRev: 0 })),
     environmentId,
   });
 }
 
-export function markPullCompleted(machineId: string): void {
+/** Remembers what was set here when a first pull began; an interrupted one keeps the earliest. */
+export function rememberFirstContact(machineId: string, values: FirstContact): void {
   const state = load(machineId);
-  if (state.pulled) return;
-  state.pulled = true;
-  save(machineId, state);
+  if (!state.firstContact) save(machineId, { ...state, firstContact: values });
+}
+
+/** What was set here when the first pull began: `null` for nothing, `undefined` when not known. */
+export function firstContactValue(
+  machineId: string,
+  table: SyncTable,
+  localKey: string,
+): object | null | undefined {
+  const values = load(machineId).firstContact?.[table];
+  return values && (values[localKey] ?? null);
+}
+
+/** Ends the first contact once its records are written and the joined values are queued. */
+export function endFirstContact(machineId: string): void {
+  const { firstContact: _values, firstContactRead, ...state } = load(machineId);
+  if (firstContactRead) save(machineId, state);
 }
 
 /**
@@ -264,17 +309,20 @@ export function markPullCompleted(machineId: string): void {
  * 0; otherwise the last revision we saw for it. A second edit to the same
  * record before it is pushed keeps the *original* baseRev — it still
  * describes what the host last showed us, not what we last wrote. Queuing the
- * same value again as the owner's makes an automatic change theirs.
+ * same value again as the owner's makes an automatic change theirs. `read` is
+ * what this build keeps of the known record; what it does not keep stays there.
  */
 export function queueLocalChange(
   machineId: string,
   table: SyncTable,
   id: string,
-  value: SyncRecordValue | null,
+  local: SyncRecordValue | null,
   automatic = false,
+  read?: RecordReader,
 ): void {
   const state = load(machineId);
   const key = recordKey(table, id);
+  const value = editRecord(table, knownRecordValue(machineId, table, id), local, read);
   const json = canonicalJson(value);
   const index = state.outbox.findIndex((entry) => entry.table === table && entry.id === id);
   if (index === -1) {
@@ -285,9 +333,18 @@ export function queueLocalChange(
       { table, id, baseRev, value, ...(automatic ? { automatic } : {}) },
     ];
   } else {
-    const { baseRev, value: queued, automatic: wasAutomatic } = state.outbox[index];
-    if (canonicalJson(queued) === json && (automatic || !wasAutomatic)) return;
-    const next = { table, id, baseRev, value, ...(automatic ? { automatic } : {}) };
+    const { baseRev, value: queued, automatic: wasAutomatic, invalid } = state.outbox[index];
+    const sameValue = canonicalJson(queued) === json;
+    if (sameValue && (automatic || !wasAutomatic)) return;
+    // Keeping the same value keeps any quarantine reason; a new value clears it so it retries.
+    const next: OutboxEntry = {
+      table,
+      id,
+      baseRev,
+      value,
+      ...(automatic ? { automatic } : {}),
+      ...(sameValue && invalid ? { invalid } : {}),
+    };
     state.outbox = state.outbox.map((entry, i) => (i === index ? next : entry));
   }
   const capture = captures.get(machineId);
@@ -316,6 +373,22 @@ export function knownRecordIds(machineId: string, table: SyncTable): string[] {
   );
 }
 
+/** Every record the host is last known to hold or to have deleted (`null`), read once. */
+export function knownRecordTables(machineId: string): Map<string, Map<string, unknown>> {
+  const tables = new Map<string, Map<string, unknown>>();
+  for (const [key, json] of Object.entries(load(machineId).recordValues)) {
+    const table = key.slice(0, key.indexOf(":"));
+    const records = tables.get(table) ?? new Map<string, unknown>();
+    tables.set(table, records);
+    try {
+      records.set(key.slice(table.length + 1), JSON.parse(json));
+    } catch {
+      // Unreadable: the same as never seen, as for `knownRecordValue`.
+    }
+  }
+  return tables;
+}
+
 /** The value the host is last known to hold for a record (`undefined` when never seen). */
 export function knownRecordValue(machineId: string, table: SyncTable, id: string): unknown {
   const stored = load(machineId).recordValues[recordKey(table, id)];
@@ -327,6 +400,15 @@ export function knownRecordValue(machineId: string, table: SyncTable, id: string
   }
 }
 
+/**
+ * The value the Host holds once the unsent change to it arrives. That change, a removal too, is newer
+ * than what the Host is known to hold, so an old look never comes back while it cannot be sent.
+ */
+export function newestRecordValue(machineId: string, table: SyncTable, id: string): unknown {
+  const pending = pendingLocalChange(machineId, table, id);
+  return pending ? pending.value : knownRecordValue(machineId, table, id);
+}
+
 export function takeOutbox(machineId: string): SyncOp[] {
   return load(machineId).outbox.map(({ table, id, baseRev, value }) => ({
     table,
@@ -336,47 +418,190 @@ export function takeOutbox(machineId: string): SyncOp[] {
   }));
 }
 
+const retriedInThisRun = new Set<string>();
+
+/** Sends refused changes again once per app start: the Host may have been updated since. */
+export function retryInvalidOpsOnce(machineId: string): void {
+  if (retriedInThisRun.has(machineId)) return;
+  retriedInThisRun.add(machineId);
+  const state = load(machineId);
+  if (!state.outbox.some((entry) => entry.invalid)) return;
+  state.outbox = withoutQuarantine(state.outbox);
+  save(machineId, state);
+}
+
+function withoutQuarantine(outbox: readonly OutboxEntry[]): OutboxEntry[] {
+  return outbox.map(({ invalid: _invalid, ...entry }) => entry);
+}
+
+/** Why the Host refuses changes that wait here, each reason once. */
+export function refusedReasons(machineId: string): string[] {
+  return [...new Set(load(machineId).outbox.flatMap((entry) => entry.invalid ?? []))];
+}
+
+/** Pending ops to send: refused ones wait for an edit, a Host with new tables or an app start. */
+export function takePushableOutbox(machineId: string): SyncOp[] {
+  return load(machineId)
+    .outbox.filter((entry) => !entry.invalid)
+    .map(({ table, id, baseRev, value }) => ({
+      table,
+      id,
+      baseRev,
+      value,
+    }));
+}
+
+/** Quarantines rejected invalid ops whose value still matches what was sent, so one invalid op
+ * cannot keep throwing or blocking unrelated ops on every sync cycle. */
+export function markInvalidOps(
+  machineId: string,
+  entries: readonly { table: string; id: string; error: string }[],
+  sent: readonly SyncOp[],
+): boolean {
+  if (!entries.length) return false;
+  const state = load(machineId);
+  const sentByKey = new Map(
+    sent.map((op) => [recordKey(op.table, op.id), canonicalJson(op.value)]),
+  );
+  const reasons = new Map<string, string>();
+  for (const entry of entries) {
+    if (typeof entry.table === "string" && typeof entry.id === "string") {
+      reasons.set(`${entry.table}:${entry.id}`, entry.error || "Invalid sync op");
+    }
+  }
+  let changed = false;
+  state.outbox = state.outbox.map((entry) => {
+    const key = recordKey(entry.table, entry.id);
+    const reason = reasons.get(key);
+    const sentJson = sentByKey.get(key);
+    if (!reason || sentJson === undefined || canonicalJson(entry.value) !== sentJson) return entry;
+    if (entry.invalid === reason) return entry;
+    changed = true;
+    return { ...entry, invalid: reason };
+  });
+  if (changed) save(machineId, state);
+  return changed;
+}
+
+/** Whether the peer's Host accepts records for `table`. Older Hosts omit `tables` on `sync.pull`. */
+export function hostSupportsTable(machineId: string, table: SyncTable): boolean {
+  if (LEGACY_SYNC_TABLES.has(table)) return true;
+  const state = load(machineId);
+  if (table === "workspaceLayout") {
+    return (
+      state.supportsWorkspaceLayout === true ||
+      state.supportedTables?.includes("workspaceLayout") === true
+    );
+  }
+  return state.supportedTables?.includes(table) === true;
+}
+
+/** Whether the Host offers a table whose earlier records this computer has never read. */
+export function offersUnreadTables(
+  machineId: string,
+  tables: readonly string[] | undefined,
+  workspaceLayout: boolean,
+): boolean {
+  return SYNC_TABLES.some(
+    (table) =>
+      !hostSupportsTable(machineId, table) &&
+      (tables?.includes(table) || (workspaceLayout && table === "workspaceLayout")),
+  );
+}
+
 /** Records a batch of records this peer just told us about: advances the
- * peer's revision watermark and each record's own last-known revision. */
+ * peer's revision watermark and each record's own last-known revision, and
+ * in the same write puts the `rebased` unsent changes on top of them. */
 export function markPulled(
   machineId: string,
   records: readonly SyncRecord[],
-  page?: { rev: number; complete: boolean; supportsWorkspaceLayout?: boolean },
+  page?: {
+    rev: number;
+    complete: boolean;
+    supportsWorkspaceLayout?: boolean;
+    supportedTables?: readonly string[];
+  },
+  rebased: readonly RebasedChange[] = [],
 ): boolean {
   const state = load(machineId);
   const previousRev = state.rev;
   const previouslyPulled = state.pulled;
   const previouslySupportedLayout = state.supportsWorkspaceLayout === true;
+  const previousTables = state.supportedTables ? JSON.stringify(state.supportedTables) : "";
   for (const record of records) {
     state.recordRevs[recordKey(record.table, record.id)] = record.rev;
     state.recordValues[recordKey(record.table, record.id)] = canonicalJson(record.value);
     state.rev = Math.max(state.rev, record.rev);
   }
+  if (rebased.length > 0) state.outbox = rebaseOutbox(state.outbox, rebased);
   if (page) state.rev = Math.max(state.rev, page.rev);
   if (page?.supportsWorkspaceLayout === true) state.supportsWorkspaceLayout = true;
   if (page?.supportsWorkspaceLayout === false) delete state.supportsWorkspaceLayout;
-  state.pulled ||= page?.complete !== false;
+  let clearedInvalid = false;
+  if (page?.supportedTables !== undefined) {
+    const offered = new Set(page.supportedTables);
+    const nextTables = SYNC_TABLES.filter((table) => offered.has(table));
+    const nextTablesJson = JSON.stringify(nextTables);
+    if (nextTablesJson !== previousTables) {
+      state.supportedTables = nextTables;
+      // An upgraded Host may now accept previously rejected ops.
+      if (state.outbox.some((entry) => entry.invalid)) {
+        state.outbox = withoutQuarantine(state.outbox);
+        clearedInvalid = true;
+      }
+    }
+  }
+  let finishedFirstContact = false;
+  if (page?.complete !== false) {
+    state.pulled = true;
+    if (state.firstContact && !state.firstContactRead) {
+      state.firstContactRead = true;
+      finishedFirstContact = true;
+    }
+  }
+  const currentTables = state.supportedTables ? JSON.stringify(state.supportedTables) : "";
   if (
     !records.length &&
+    !clearedInvalid &&
+    !finishedFirstContact &&
     state.rev === previousRev &&
     state.pulled === previouslyPulled &&
-    (state.supportsWorkspaceLayout === true) === previouslySupportedLayout
+    (state.supportsWorkspaceLayout === true) === previouslySupportedLayout &&
+    currentTables === previousTables
   )
     return true;
   return save(machineId, state);
 }
 
+function rebaseOutbox(
+  outbox: readonly OutboxEntry[],
+  rebased: readonly RebasedChange[],
+): OutboxEntry[] {
+  const next = new Map(outbox.map((entry) => [recordKey(entry.table, entry.id), entry]));
+  for (const { record, value } of rebased) {
+    const { table, id, rev: baseRev } = record;
+    const key = recordKey(table, id);
+    const json = canonicalJson(value);
+    if (json === canonicalJson(record.value)) {
+      next.delete(key);
+      continue;
+    }
+    const entry = next.get(key);
+    const { invalid: _invalid, ...rest } = entry ?? {};
+    // A quarantined change stays so only while its value is the one the Host refused.
+    const kept = entry && canonicalJson(entry.value) === json ? entry : rest;
+    next.set(key, { ...kept, table, id, baseRev, value });
+  }
+  return [...next.values()];
+}
+
 /**
- * Settles a push: applied ops update this peer's record revisions and
- * leave the outbox; rejected ops are dropped from the outbox too (retrying
- * them unchanged would just be rejected again) and returned so the caller
- * can apply the host's current value locally instead.
+ * Settles the applied part of a push: those ops update this peer's record
+ * revisions and leave the outbox. Rejected ops stay queued with their old
+ * revision until the pull that follows joins them with the host's values
+ * (`settleRecords`); if that never finishes they are rejected again.
  */
-export function applyPushResult(
-  machineId: string,
-  result: SyncPushResult,
-  sent: SyncOp[],
-): SyncRecord[] {
+export function applyPushResult(machineId: string, result: SyncPushResult, sent: SyncOp[]): void {
   const state = load(machineId);
   // Index once: scanning and rebuilding the entire outbox for each accepted
   // record makes a large sync quadratic on the renderer thread.
@@ -395,21 +620,6 @@ export function applyPushResult(
     state.recordRevs[key] = entry.rev;
     state.recordValues[key] = sentJson;
   }
-  const adopted: SyncRecord[] = [];
-  for (const entry of result.rejected) {
-    const key = recordKey(entry.table, entry.id);
-    const sentOp = sentByKey.get(key);
-    const pending = pendingByKey.get(key);
-    state.recordRevs[key] = entry.current.rev;
-    state.recordValues[key] = canonicalJson(entry.current.value);
-    if (pending && sentOp && canonicalJson(pending.value) !== canonicalJson(sentOp.value)) {
-      pendingByKey.set(key, { ...pending, baseRev: entry.current.rev });
-      continue;
-    }
-    pendingByKey.delete(key);
-    adopted.push(entry.current);
-  }
   state.outbox = [...pendingByKey.values()];
   save(machineId, state);
-  return adopted;
 }

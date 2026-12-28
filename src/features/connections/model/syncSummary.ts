@@ -9,6 +9,10 @@ export type SyncSummaryInput = {
   lastSyncAt?: number;
   lastError?: string;
   pendingOps: number;
+  /** Why the machine refuses some of the pending changes, while everything else syncs. */
+  refused?: string;
+  /** Some changes wait for longer than usual until the machine confirms what protects them. */
+  held?: boolean;
 };
 
 export type SyncSummary = { tone: "muted" | "warning" | "danger"; text: string };
@@ -17,6 +21,16 @@ export type SyncSummary = { tone: "muted" | "warning" | "danger"; text: string }
 export const ROOM_PRIVACY_NOT_CONFIRMED = "Room privacy protection is not confirmed";
 
 function core(status: SyncSummaryInput, now: number): SyncSummary {
+  if (status.refused && (status.state === "ok" || status.state === "syncing"))
+    return {
+      tone: "warning",
+      text: t("Some changes did not sync: {p0}", { p0: sanitizeConnectionError(status.refused) }),
+    };
+  if (status.held && (status.state === "ok" || status.state === "syncing"))
+    return {
+      tone: "warning",
+      text: t("Some changes wait until this computer confirms their privacy protection"),
+    };
   switch (status.state) {
     case "ok":
       return {

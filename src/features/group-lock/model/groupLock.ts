@@ -8,6 +8,7 @@ import {
 import {
   loadProjectGroupAssignments,
   loadProjectGroups,
+  projectGroupParentId,
   saveProjectGroups,
   updateProjectGroup,
   type ProjectGroup,
@@ -23,6 +24,7 @@ import {
 } from "./attemptThrottle";
 import {
   computeLockSnapshot,
+  groupParents,
   initialUnlocked,
   isProjectLockedIn,
   lockReducer,
@@ -35,6 +37,7 @@ import {
   groupLockSettingsReadable,
   parseGroupLockSettings,
   parseUnlockedIds,
+  withPasswordRecord,
   type GroupLockSettings,
 } from "./lockSettings";
 import { createPasswordRecord, verifyPassword, type PasswordRecord } from "./passwordRecord";
@@ -63,9 +66,11 @@ export type GroupLockView = {
   unsavedOptions: readonly string[];
   lock: LockSnapshot;
   hasPassword: boolean;
-  settings: Omit<GroupLockSettings, "record">;
+  settings: Omit<GroupLockSettings, "record" | "retiredSalts">;
   groups: readonly ProjectGroup[];
   hiddenGroupIds: ReadonlySet<string>;
+  /** Hidden groups and every group that one of them holds, on this or another computer. */
+  concealedGroupIds: ReadonlySet<string>;
   savedHiddenGroupIds: ReadonlySet<string>;
   hiddenGroupsAuthorized: boolean;
 };
@@ -170,9 +175,10 @@ function currentView(): GroupLockView {
   );
   // Unknown persisted protection conceals all groups until an authoritative read.
   if (!storageAvailable) for (const group of groups) hiddenGroupIds.add(group.id);
+  const assignments = loadProjectGroupAssignments(groups);
   let lock = computeLockSnapshot({
     groups,
-    assignments: loadProjectGroupAssignments(groups),
+    assignments,
     hasPassword: hasPassword || !storageAvailable,
     unlocked: new Set([...unlocked].filter((id) => !optimisticLocks.has(id))),
     hiddenGroupIds,
@@ -187,7 +193,7 @@ function currentView(): GroupLockView {
     lock = previousLock;
   }
   previousLock = lock;
-  const { record: _record, ...options } = settings;
+  const { record: _record, retiredSalts: _retired, ...options } = settings;
   view = {
     storageAvailable,
     unsavedOptions,
@@ -196,6 +202,13 @@ function currentView(): GroupLockView {
     settings: options,
     groups,
     hiddenGroupIds,
+    concealedGroupIds: computeLockSnapshot({
+      groups,
+      assignments,
+      hasPassword: false,
+      unlocked: new Set(),
+      hiddenGroupIds,
+    }).lockedGroupIds,
     savedHiddenGroupIds,
     hiddenGroupsAuthorized,
   };
@@ -315,6 +328,8 @@ function saveSettings(next: GroupLockSettings, requirePersistence = false): bool
 
 const lockRecordListeners = createStore<[PasswordRecord | null]>();
 let applyingRemoteLock = false;
+const hiddenGroupsListeners = createStore<[readonly string[]]>();
+let applyingRemoteHiddenGroups = false;
 
 export function subscribeLockRecordChanges(
   listener: (record: PasswordRecord | null) => void,
@@ -322,20 +337,95 @@ export function subscribeLockRecordChanges(
   return lockRecordListeners.subscribe(listener);
 }
 
+/** Fires when permanent hidden-group preferences change locally (never on temporary restore or remote sync apply). */
+export function subscribeHiddenGroupsChanges(
+  listener: (groupIds: readonly string[]) => void,
+): () => void {
+  return hiddenGroupsListeners.subscribe(listener);
+}
+
+/** Saved permanent hidden group ids, or `undefined` when privacy storage is unreadable. */
+export function readSavedHiddenGroupIds(): string[] | undefined {
+  if (!storageAvailable) return undefined;
+  try {
+    const raw = localStorage.getItem(HIDDEN_KEY);
+    const parsed: unknown = raw === null ? [] : JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.some((id) => typeof id !== "string")) return undefined;
+    return parsed;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Applies hidden-group updates learned from a peer without re-announcing them as local edits.
+ * Returns false when privacy storage is unavailable or cannot be written.
+ */
+export function applyRemoteHiddenGroups(updates: ReadonlyMap<string, boolean>): boolean {
+  const persisted = readSavedHiddenGroupIds();
+  if (!persisted) return false;
+  if (updates.size === 0) return true;
+  const next = new Set(persisted);
+  let changed = !sameSet(hiddenGroups, next);
+  let newlyHidden = false;
+  for (const [groupId, hidden] of updates) {
+    if (hidden) {
+      if (!next.has(groupId)) {
+        next.add(groupId);
+        changed = true;
+        newlyHidden = true;
+      }
+      if (temporarilyVisible.delete(groupId)) changed = true;
+    } else if (next.delete(groupId)) {
+      changed = true;
+      temporarilyVisible.delete(groupId);
+    }
+  }
+  if (!changed) return true;
+  const serialized = JSON.stringify([...next]);
+  try {
+    localStorage.setItem(HIDDEN_KEY, serialized);
+    if (localStorage.getItem(HIDDEN_KEY) !== serialized) return false;
+  } catch {
+    return false;
+  }
+  applyingRemoteHiddenGroups = true;
+  try {
+    hiddenGroups = next;
+    if (newlyHidden) hiddenGroupsAuthorized = false;
+    invalidate();
+  } finally {
+    applyingRemoteHiddenGroups = false;
+  }
+  return true;
+}
+
 /** Applies a password record (or its absence) learned from a peer, without
  * re-announcing it as a local change. Clearing the record also drops every
  * group's unlocked-in-memory state, same as `clearPassword` does when the
  * password is removed here directly; it does not touch any group's
- * `lockable` flag (that is a `ProjectGroup` field, synced separately). */
-export function applyRemoteLockRecord(record: PasswordRecord | null): void {
-  if (JSON.stringify(settings.record) === JSON.stringify(record)) return;
+ * `lockable` flag (that is a `ProjectGroup` field, synced separately).
+ * Returns false, with nothing changed, when the record cannot reach storage:
+ * a password held only in memory would be gone after a restart. */
+export function applyRemoteLockRecord(record: PasswordRecord | null): boolean {
+  const wanted = JSON.stringify(record);
+  if (
+    JSON.stringify(settings.record) === wanted &&
+    JSON.stringify(parseGroupLockSettings(readItem(SETTINGS_KEY)).record) === wanted
+  )
+    return true;
   applyingRemoteLock = true;
   try {
+    saveSettings(withPasswordRecord(settings, record), true);
     if (!record) {
       unlocked = new Set();
       temporarilyVisible.clear();
+      persistUnlocked();
+      invalidate();
     }
-    saveSettings({ ...settings, record });
+    return true;
+  } catch {
+    return false;
   } finally {
     applyingRemoteLock = false;
   }
@@ -423,7 +513,7 @@ export async function setLockPassword(password: string): Promise<void> {
       throw new Error(
         "Privacy settings changed. Review the current state before setting a password.",
       );
-    saveSettings({ ...settings, record }, true);
+    saveSettings(withPasswordRecord(settings, record), true);
     writeAttempts(NO_ATTEMPTS);
   });
 }
@@ -450,7 +540,7 @@ export type PasswordClearOutcome = "complete" | "not-saved" | "partial";
  */
 function clearPassword(): PasswordClearOutcome {
   try {
-    saveSettings({ ...settings, record: null }, true);
+    saveSettings(withPasswordRecord(settings, null), true);
   } catch {
     return "not-saved";
   }
@@ -510,6 +600,7 @@ function hideGroupNow(groupId: string): boolean {
   temporarilyVisible.delete(groupId);
   hiddenGroupsAuthorized = false;
   dispatch({ type: "replace", groupIds: [...unlocked] });
+  if (!applyingRemoteHiddenGroups) hiddenGroupsListeners.notify([...hiddenGroups]);
   return true;
 }
 
@@ -548,6 +639,7 @@ export function unhideGroupForRemote(groupId: string): Promise<boolean> {
     temporarilyVisible.delete(groupId);
     optimisticLocks.delete(groupId);
     dispatch({ type: "replace", groupIds: [...unlocked] });
+    if (!applyingRemoteHiddenGroups) hiddenGroupsListeners.notify([...hiddenGroups]);
     return true;
   });
 }
@@ -576,6 +668,7 @@ function restoreHiddenGroupNow(groupId: string, temporary: boolean): boolean {
   }
   optimisticLocks.delete(groupId);
   dispatch({ type: "unlock", groupIds: [groupId] });
+  if (!temporary && !applyingRemoteHiddenGroups) hiddenGroupsListeners.notify([...hiddenGroups]);
   return true;
 }
 
@@ -616,6 +709,19 @@ export function lockAllGroups(): Promise<void> {
   });
 }
 
+/**
+ * Groups that hold this one on another computer but not in this rail. Their lock keeps it closed
+ * here as well, and nothing in the rail would say which group to open.
+ */
+function unseenParents(groupId: string): string[] {
+  const groups = loadProjectGroups();
+  const group = groups.find((item) => item.id === groupId);
+  if (!group) return [];
+  const assignments = loadProjectGroupAssignments(groups);
+  const shown = projectGroupParentId(group, groups, assignments);
+  return groupParents(group, assignments).filter((id) => id !== shown);
+}
+
 /** Opens the group when the password is right, and expands it. */
 export async function unlockGroup(groupId: string, password: string): Promise<VerifyResult> {
   const revision = privacyRevision;
@@ -630,7 +736,9 @@ export async function unlockGroup(groupId: string, password: string): Promise<Ve
     if (privacyRevision !== revision || groupFingerprint(groupId) !== group)
       return staleVerification();
     const locked = currentView().lock.lockedGroupIds;
-    const ids = settings.unlockAll ? [...locked, groupId] : [groupId];
+    const ids = settings.unlockAll
+      ? [...locked, groupId]
+      : [groupId, ...unseenParents(groupId).filter((id) => locked.has(id))];
     for (const id of ids) optimisticLocks.delete(id);
     dispatch({ type: "unlock", groupIds: ids });
     updateProjectGroup(groupId, (group) => ({ ...group, collapsed: false }));

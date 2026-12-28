@@ -5,7 +5,7 @@ import { rememberSerializedResponse } from "./sync-transfer";
 type SyncDatabase = DatabaseSync | StoreDatabase;
 import type { DatabaseSync } from "node:sqlite";
 import { canonicalJson } from "../../src/features/sync/model/canonicalJson";
-import { SYNC_TABLES } from "../../src/features/sync/model/syncProtocol";
+import { SYNC_MAX_ID_LENGTH, SYNC_TABLES } from "../../src/features/sync/model/syncProtocol";
 import type {
   SyncOp,
   SyncPullResult,
@@ -14,6 +14,14 @@ import type {
   SyncRecordValue,
   SyncTable,
 } from "../../src/features/sync/model/syncProtocol";
+
+const SERIALIZED_SYNC_TABLES = JSON.stringify(SYNC_TABLES);
+
+/** Names this database's revisions: a recreated store counts from zero under another id. */
+async function historyId(db: SyncDatabase): Promise<{ environmentId?: string }> {
+  const row = await db.prepare("SELECT value FROM metadata WHERE key='environmentId'").get();
+  return row ? { environmentId: String(row.value) } : {};
+}
 
 async function currentRev(db: SyncDatabase): Promise<number> {
   const row = await db.prepare("SELECT value FROM metadata WHERE key='syncRev'").get();
@@ -73,6 +81,10 @@ export async function syncPull(
   const work = async () => {
     if (timing) timing.dbWaitMs = elapsedSince(queuedAt);
     const latest = await currentRev(db);
+    const history = await historyId(db);
+    const historyJson = history.environmentId
+      ? `"environmentId":${JSON.stringify(history.environmentId)},`
+      : "";
     const untilRev = Math.min(page?.untilRev ?? latest, latest);
     const maxBytes = Math.max(128 * 1024, Math.min(page?.maxBytes ?? 1024 * 1024, 8 * 1024 * 1024));
     const records: SyncRecord[] = [];
@@ -80,10 +92,18 @@ export async function syncPull(
     let bytes = 256;
     let revisionStart = 0;
     function finishPage(rev: number, more: boolean): SyncPullResult {
-      const result = { rev, records, more, untilRev, workspaceLayout: true };
+      const result: SyncPullResult = {
+        ...history,
+        rev,
+        records,
+        more,
+        untilRev,
+        workspaceLayout: true,
+        tables: [...SYNC_TABLES],
+      };
       rememberSerializedResponse(
         result,
-        `{"rev":${JSON.stringify(rev)},"records":[${encodedRecords.join(",")}],"more":${more},"untilRev":${JSON.stringify(untilRev)},"workspaceLayout":true}`,
+        `{${historyJson}"rev":${JSON.stringify(rev)},"records":[${encodedRecords.join(",")}],"more":${more},"untilRev":${JSON.stringify(untilRev)},"workspaceLayout":true,"tables":${SERIALIZED_SYNC_TABLES}}`,
       );
       return result;
     }
@@ -112,7 +132,9 @@ export async function syncPull(
         records.push(record);
       }
     }
-    return page ? finishPage(untilRev, false) : { rev: untilRev, records };
+    return page
+      ? finishPage(untilRev, false)
+      : { ...history, rev: untilRev, records, workspaceLayout: true, tables: [...SYNC_TABLES] };
   };
   // A pull only reads committed records: it runs on one read snapshot beside the writer queue.
   return db instanceof StoreDatabase ? db.readScope(work) : work();
@@ -149,7 +171,7 @@ function isValidOp(op: unknown): op is SyncOp {
   if (typeof op !== "object" || op === null) return false;
   const { table, id, baseRev, value } = op as Record<string, unknown>;
   if (!(SYNC_TABLES as readonly unknown[]).includes(table)) return false;
-  if (typeof id !== "string" || id.length === 0 || id.length > 200) return false;
+  if (typeof id !== "string" || id.length === 0 || id.length > SYNC_MAX_ID_LENGTH) return false;
   if (typeof baseRev !== "number" || !Number.isSafeInteger(baseRev) || baseRev < 0) return false;
   if (value === null) return true;
   if (typeof value !== "object" || Array.isArray(value)) return false;

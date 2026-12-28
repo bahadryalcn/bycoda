@@ -22,24 +22,29 @@ import { loadPeerState, peerRev, queueLocalChange } from "./syncPeerState";
 import { loadProjectGroups, saveProjectGroups } from "../../projects/model/projectGroups";
 import type { SyncRecord } from "./syncProtocol";
 
-function mockLocalStorage() {
-  const data = new Map<string, string>();
-  Object.defineProperty(globalThis, "localStorage", {
-    value: {
-      getItem: (key: string) => data.get(key) ?? null,
-      setItem: (key: string, value: string) => void data.set(key, value),
-      removeItem: (key: string) => void data.delete(key),
-    },
-    configurable: true,
-  });
-}
+const { mockLocalStorage } = vi.hoisted(() => {
+  const mockLocalStorage = () => {
+    const data = new Map<string, string>();
+    Object.defineProperty(globalThis, "localStorage", {
+      value: {
+        getItem: (key: string) => data.get(key) ?? null,
+        setItem: (key: string, value: string) => void data.set(key, value),
+        removeItem: (key: string) => void data.delete(key),
+      },
+      configurable: true,
+    });
+  };
+  // Privacy storage is read when its module loads. Unreadable, it holds back every group.
+  mockLocalStorage();
+  return { mockLocalStorage };
+});
 
 const MACHINE = "host-1";
 
 describe("runSyncCycle", () => {
   beforeEach(mockLocalStorage);
   it.each([70_000, 1_100_000])(
-    "pulls changes on repeated retries with an invalid %i-byte local group",
+    "quarantines an invalid %i-byte local group so valid pushes and pulls keep running without throwing",
     async (size) => {
       let revision = 3;
       const records: SyncRecord[] = [
@@ -47,6 +52,7 @@ describe("runSyncCycle", () => {
         { table: "group", id: "edited", rev: 2, value: { id: "edited", name: "Before" } },
         { table: "group", id: "deleted", rev: 3, value: { id: "deleted", name: "Delete me" } },
       ];
+      const pushedIds: string[] = [];
       const request = vi.fn(async (method: string, params: any) => {
         if (method === "sync.pull")
           return {
@@ -56,6 +62,7 @@ describe("runSyncCycle", () => {
         const applied = [];
         const invalid = [];
         for (const op of params.ops) {
+          pushedIds.push(op.id);
           if (op.id === "large" && op.value?.name.length > 64 * 1024)
             invalid.push({ table: op.table, id: op.id, error: "too large" });
           else applied.push({ table: op.table, id: op.id, rev: ++revision });
@@ -64,9 +71,10 @@ describe("runSyncCycle", () => {
       });
       await runSyncCycle(MACHINE, request);
       const name = "x".repeat(size);
-      saveProjectGroups(
-        loadProjectGroups().map((group) => (group.id === "large" ? { ...group, name } : group)),
-      );
+      saveProjectGroups([
+        ...loadProjectGroups().map((group) => (group.id === "large" ? { ...group, name } : group)),
+        { id: "valid-local", name: "Still syncs", collapsed: false },
+      ]);
       const log = vi.spyOn(console, "warn").mockImplementation(() => {});
       try {
         for (const cycle of [1, 2]) {
@@ -85,8 +93,12 @@ describe("runSyncCycle", () => {
           if (cycle === 1)
             records.push({ table: "group", id: "deleted", rev: ++revision, value: null });
           request.mockClear();
-          await expect(runSyncCycle(MACHINE, request)).rejects.toThrow("remain pending");
+          pushedIds.length = 0;
+          await runSyncCycle(MACHINE, request);
           expect(request.mock.calls.filter(([method]) => method === "sync.pull")).toHaveLength(1);
+          // Valid local edit pushed in cycle 1; quarantined op is not re-sent in cycle 2.
+          if (cycle === 1) expect(pushedIds).toContain("valid-local");
+          else expect(pushedIds).not.toContain("large");
           const groups = loadProjectGroups();
           expect(groups.find((group) => group.id === "edited")?.name).toBe(`Remote ${cycle}`);
           expect(groups.some((group) => group.id === "deleted")).toBe(false);
@@ -94,8 +106,20 @@ describe("runSyncCycle", () => {
           expect(
             loadPeerState(MACHINE).outbox.find((op) => op.id === "large")?.value,
           ).toMatchObject({ name });
-          expect(getSyncStatus(MACHINE).state).toBe("error");
+          expect(getSyncStatus(MACHINE).state).toBe("ok");
+          expect(getSyncStatus(MACHINE).pendingOps).toBe(1);
         }
+
+        // Fixing the oversized group clears quarantine and syncs it on the next cycle.
+        saveProjectGroups(
+          loadProjectGroups().map((group) =>
+            group.id === "large" ? { ...group, name: "Fixed" } : group,
+          ),
+        );
+        pushedIds.length = 0;
+        await runSyncCycle(MACHINE, request);
+        expect(pushedIds).toContain("large");
+        expect(getSyncStatus(MACHINE).pendingOps).toBe(0);
       } finally {
         log.mockRestore();
       }
@@ -149,15 +173,15 @@ describe("runSyncCycle", () => {
       write.call(localStorage, key, value);
     });
     const log = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const request = vi.fn(async () => ({
-      rev: 1,
-      more: true,
+    const request = vi.fn(async (_method: string, params: any) => ({
+      rev: Math.min(params.sinceRev + 1, 2),
+      more: params.sinceRev === 0,
       untilRev: 2,
       records: [],
     }));
     try {
       await expect(runSyncCycle(MACHINE, request)).rejects.toThrow("progress could not be saved");
-      expect(request).toHaveBeenCalledTimes(1);
+      expect(request.mock.calls.some(([method]) => method === "sync.push")).toBe(false);
       expect(peerRev(MACHINE)).toBe(0);
       expect(getSyncStatus(MACHINE).state).toBe("error");
     } finally {
@@ -305,6 +329,7 @@ describe("runSyncCycle", () => {
       if (method === "sync.push") return { rev: 2, applied: [], rejected: [] };
       if (params.sinceRev === 0)
         return {
+          environmentId: "db-1",
           rev: 1,
           more: true,
           untilRev: 2,
@@ -318,7 +343,9 @@ describe("runSyncCycle", () => {
           ],
         };
       if (failed) throw new Error("page disconnected");
+      if (params.sinceRev === 2) return { environmentId: "db-1", rev: 2, records: [] };
       return {
+        environmentId: "db-1",
         rev: 2,
         more: false,
         untilRev: 2,
@@ -335,11 +362,14 @@ describe("runSyncCycle", () => {
     const log = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       await expect(runSyncCycle(MACHINE, request)).rejects.toThrow("page disconnected");
-      expect(peerRev(MACHINE)).toBe(1);
       expect(loadPeerState(MACHINE).pulled).toBe(false);
+      // Nothing shows yet: a later page may hide or lock this group.
+      expect(loadProjectGroups()).toEqual([]);
       expect(request.mock.calls.some(([method]) => method === "sync.push")).toBe(false);
       failed = false;
+      request.mockClear();
       await runSyncCycle(MACHINE, request);
+      expect(request.mock.calls[0]).toMatchObject(["sync.pull", { sinceRev: 1 }]);
       expect(peerRev(MACHINE)).toBe(2);
       expect(loadProjectGroups().map((group) => group.name)).toEqual(
         expect.arrayContaining(["First", "Second"]),
@@ -349,16 +379,18 @@ describe("runSyncCycle", () => {
     }
   });
 
-  it("retains rejected oversized changes in the outbox and exposes a sync error", async () => {
+  it("quarantines rejected oversized changes without failing the cycle or blocking later cycles", async () => {
     queueLocalChange(MACHINE, "group", "large", {
       id: "large",
       name: "😀".repeat(20_000),
     });
-    const request = vi.fn(async (method: string) =>
+    const request = vi.fn(async (method: string, params: any) =>
       method === "sync.push"
         ? {
             rev: 0,
-            applied: [],
+            applied: params.ops
+              .filter((op: any) => op.id !== "large")
+              .map((op: any) => ({ table: op.table, id: op.id, rev: 1 })),
             rejected: [],
             invalid: [{ table: "group", id: "large", error: "too large" }],
           }
@@ -366,9 +398,15 @@ describe("runSyncCycle", () => {
     );
     const log = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      await expect(runSyncCycle(MACHINE, request)).rejects.toThrow("remain pending");
-      expect(getSyncStatus(MACHINE).state).toBe("error");
-      expect(getSyncStatus(MACHINE).pendingOps).toBeGreaterThan(0);
+      await runSyncCycle(MACHINE, request);
+      expect(getSyncStatus(MACHINE).state).toBe("ok");
+      expect(getSyncStatus(MACHINE).pendingOps).toBe(1);
+
+      // Next cycle does not re-send the unchanged quarantined op.
+      request.mockClear();
+      await runSyncCycle(MACHINE, request);
+      expect(request.mock.calls.some(([method]) => method === "sync.push")).toBe(false);
+      expect(getSyncStatus(MACHINE).state).toBe("ok");
     } finally {
       log.mockRestore();
     }
@@ -623,7 +661,7 @@ describe("runSyncCycle", () => {
         : { rev: 7, records: [] };
     await runSyncCycle(MACHINE, rejecting);
     expect(listener).toHaveBeenCalledTimes(1);
-    const pulling = async (method: string) => ({
+    const pulling = async () => ({
       rev: 9,
       records: [
         {

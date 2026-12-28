@@ -9,7 +9,26 @@ export type GroupLockSettings = {
   autoLockMinutes: AutoLockMinutes;
   /** One correct password opens every locked group. */
   unlockAll: boolean;
+  /**
+   * Salts of the passwords that were removed or replaced here, newest last. A password that is
+   * missing without its salt in this list was lost, not removed.
+   */
+  retiredSalts?: string[];
 };
+
+const MAX_RETIRED_SALTS = 20;
+
+/** `settings` with `record` as the password, remembering which one it takes the place of. */
+export function withPasswordRecord(
+  settings: GroupLockSettings,
+  record: PasswordRecord | null,
+): GroupLockSettings {
+  const { retiredSalts = [], record: previous, ...rest } = settings;
+  const retired = [...new Set([...retiredSalts, ...(previous ? [previous.salt] : [])])]
+    .filter((salt) => salt !== record?.salt)
+    .slice(-MAX_RETIRED_SALTS);
+  return { ...rest, record, ...(retired.length > 0 ? { retiredSalts: retired } : {}) };
+}
 
 export const GROUP_LOCK_SETTINGS_DEFAULT: GroupLockSettings = {
   record: null,
@@ -25,12 +44,16 @@ export function parseGroupLockSettings(raw: string | null): GroupLockSettings {
     const value: unknown = JSON.parse(raw);
     if (!value || typeof value !== "object") return GROUP_LOCK_SETTINGS_DEFAULT;
     const stored = value as Record<string, unknown>;
+    const retired = Array.isArray(stored.retiredSalts)
+      ? stored.retiredSalts.filter((salt): salt is string => typeof salt === "string")
+      : [];
     return {
       record: parsePasswordRecord(stored.record),
       relockOnLaunch: stored.relockOnLaunch !== false,
       startInPrivacyMode: stored.startInPrivacyMode === true,
       autoLockMinutes: parseAutoLockMinutes(stored.autoLockMinutes),
       unlockAll: stored.unlockAll === true,
+      ...(retired.length > 0 ? { retiredSalts: retired } : {}),
     };
   } catch {
     return GROUP_LOCK_SETTINGS_DEFAULT;

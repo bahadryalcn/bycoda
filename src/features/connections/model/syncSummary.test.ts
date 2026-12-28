@@ -55,6 +55,23 @@ it("shows other errors as danger with sanitized text and an unknown fallback", (
 });
 
 it("appends pending changes to every state", () => {
+  // The rest of the library syncs, so this is a warning and it stays visible between rounds.
+  for (const state of ["ok", "syncing"] as const)
+    expect(
+      summarizeSync(
+        { state, lastSyncAt: now, pendingOps: 1, refused: "value exceeds 64 KiB" },
+        now,
+      ),
+    ).toEqual({
+      tone: "warning",
+      text: "Some changes did not sync: value exceeds 64 KiB · 1 pending changes",
+    });
+  // Held back by this computer itself: never a plain "Synced".
+  for (const state of ["ok", "syncing"] as const)
+    expect(summarizeSync({ state, lastSyncAt: now, pendingOps: 5, held: true }, now)).toEqual({
+      tone: "warning",
+      text: "Some changes wait until this computer confirms their privacy protection · 5 pending changes",
+    });
   expect(summarizeSync({ state: "syncing", pendingOps: 3 }, now).text).toBe(
     "Syncing… · 3 pending changes",
   );

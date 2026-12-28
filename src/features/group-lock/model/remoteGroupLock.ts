@@ -47,7 +47,7 @@ export async function runRemoteGroupLockJob(
       // An unknown group, one that is not locked and a wrong password all answer "wrong".
       const view = getGroupLockView();
       const locked =
-        view.lock.lockedGroupIds.has(job.groupId) && !view.hiddenGroupIds.has(job.groupId);
+        view.lock.lockedGroupIds.has(job.groupId) && !view.concealedGroupIds.has(job.groupId);
       return reply(locked ? verdict : { result: "wrong" });
     }
     if (job.kind === "authorizeHidden")
