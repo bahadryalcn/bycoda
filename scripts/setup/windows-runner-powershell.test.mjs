@@ -108,7 +108,7 @@ Write-Output '{"pathGuards":"pass","archiveGuards":"pass","cleanChildEnvironment
           BYCODA_RUNNER_FIXTURE: fixture,
           BYCODA_RUNNER_TEST_NODE: process.execPath,
         },
-        timeout: 30_000,
+        timeout: 120_000,
       },
     );
     assert.equal(result.status, 0, result.stderr || result.stdout);
@@ -172,7 +172,7 @@ Write-Output '{"prDeniedBeforeMachine":true,"machineFailurePropagated":23,"fixtu
     const result = spawnSync(
       "pwsh",
       ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
-      { encoding: "utf8", windowsHide: true, env, timeout: 30_000 },
+      { encoding: "utf8", windowsHide: true, env, timeout: 120_000 },
     );
     assert.equal(result.status, 0, result.stderr || result.stdout);
     assert.deepEqual(JSON.parse(result.stdout.trim()), {

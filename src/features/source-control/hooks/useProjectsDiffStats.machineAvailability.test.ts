@@ -87,8 +87,9 @@ it("starts a focused local checkout and a different remote machine while another
   const started = gitDiffStats.mock.calls.map(([path]) => path);
   await act(async () => root.render(null));
   await act(async () => complete.forEach((resolve) => resolve(STATS)));
-  expect(started).toEqual([...paths.slice(0, 4), other, local]);
-  expect(gitDiffStats).toHaveBeenCalledTimes(6);
+  // Background reads leave two of a machine's four slots to checkouts on screen.
+  expect(started).toEqual([...paths.slice(0, 2), other, local]);
+  expect(gitDiffStats).toHaveBeenCalledTimes(4);
 });
 
 it("retries a queued Git change on reconnect even when its cached counts are recent", async () => {
@@ -100,9 +101,19 @@ it("retries a queued Git change on reconnect even when its cached counts are rec
       : new Promise((resolve) => finish.push(resolve)),
   );
   applyProjectDiffStats(cwd, STATS);
-  function Overview() {
-    useProjectsDiffStats(paths, true);
+  function BusyCheckout({ path }: { path: string }) {
+    useProjectDiffStats(path, true);
+    return null;
+  }
+  function Checkout() {
     return useProjectDiffStats(cwd, true)?.deletions;
+  }
+  // Only checkouts on screen can fill every slot of a machine.
+  function Overview() {
+    return [
+      ...paths.map((path) => createElement(BusyCheckout, { key: path, path })),
+      createElement(Checkout, { key: cwd }),
+    ];
   }
   await act(async () => root.render(createElement(Overview)));
   expect(container.textContent).toBe("3");

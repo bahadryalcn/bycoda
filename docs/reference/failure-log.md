@@ -1211,3 +1211,11 @@ Test immediate reattachment and late open replies with all slots occupied.
   the first had finished it.
 - **Rule:** Losing an installer lock is a wait, not a failure. After the wait, look at the installed
   version again before replacing anything.
+
+### A changed limit was tested only in the file with the same name
+
+- **What happened:** The number of background Git reads per machine fell from four to two. The test
+  next to the hook was updated, but a second test file of the same hook still expected four, and
+  only CI ran it.
+- **Rule:** After changing a limit or default, run every test file that imports the module, not only
+  the one with its name.
