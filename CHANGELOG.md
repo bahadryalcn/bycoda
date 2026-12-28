@@ -5,6 +5,22 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.103]
+
+### Changed
+
+- Updating the Host on Windows keeps its scheduled task and changes what it starts in one step, instead of removing the task and creating it again.
+- While another computer updates this one, the app says that its Host is updating.
+- A new workspace that never got created is closed after seven days.
+
+### Fixed
+
+- A Host update no longer waits up to 45 seconds for one open request or a model check.
+- When two computers update the same Host at once, the second one waits and then uses the new version, instead of showing a failed update.
+- A failed conversation is announced once. Its sound no longer repeats every time the app starts.
+- The finished notification waits for the last subagent, also for conversations on another computer.
+- Restarting the app after an update on macOS no longer leaves a second icon in the Dock.
+
 ## [0.7.102]
 
 ### Changed
