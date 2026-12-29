@@ -68,3 +68,11 @@ export async function hostFeatureRequest<T>(
   if (result.error) throw new Error(result.error);
   return result.result;
 }
+
+export async function embeddedBrowserScope() {
+  return { machineId: "fixture-machine", environmentId: "fixture-environment" };
+}
+
+export async function openDeviceMedia(): Promise<never> {
+  throw new Error("DEVICE_MEDIA_UNSUPPORTED");
+}

@@ -57,6 +57,7 @@ describe("Host websocket capabilities", () => {
     const { websocket } = createWebsocketRuntime({
       server: createServer(),
       engine: { store: { environmentId: "environment" } },
+      deviceHost: {},
       domainDispatcher: { methods: [] },
     } as never);
     await websocket.close();
@@ -77,6 +78,7 @@ describe("Host websocket capabilities", () => {
     const { websocket } = createWebsocketRuntime({
       server: createServer(),
       engine: { store: { environmentId: "environment" } },
+      deviceHost: {},
       domainDispatcher: { methods: [] },
     } as never);
     await websocket.close();

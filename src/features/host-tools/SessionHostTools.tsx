@@ -12,6 +12,7 @@ import {
   hostFeatureRequest,
   hostToolRequest,
   listHostToolMachines,
+  openDeviceMedia,
   subscribeDeviceVideo,
   deviceTouchAvailable,
   deviceViewerAvailable,
@@ -336,6 +337,11 @@ function ConversationHostTools({
         request("stream", cursor === undefined ? { deviceId } : { deviceId, cursor }),
       touchAvailable: () => deviceTouchAvailable(cwd, target),
       frameInputAvailable: () => deviceFrameInputAvailable(cwd, target),
+      openMedia:
+        target.kind === "deviceSource"
+          ? undefined
+          : (deviceId, onPacket, onClose) =>
+              openDeviceMedia(cwd, target, deviceId, onPacket, onClose),
       subscribeStream: (deviceId, onChunk, onError) =>
         subscribeDeviceVideo(cwd, target, deviceId, onChunk, onError),
       touch: async (deviceId, touch, leaseId) => {

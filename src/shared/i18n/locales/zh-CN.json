@@ -125,8 +125,6 @@
   "Every report requires approval.": "每份报告都需要批准。",
   "This address cannot open in the browser.": "无法在浏览器中打开此地址。",
   "The download was blocked.": "下载已被阻止。",
-  "Local previews only open addresses on this computer.": "本地预览只能打开此计算机上的地址。",
-  "This page did not load. Check that its server is running, then reload.": "此页面未能加载。请确认其服务器正在运行，然后重新加载。",
   "This page did not load. Check the address or its server, then reload.": "此页面未能加载。请检查地址或其服务器，然后重新加载。",
   "The page stopped working. Reload it.": "页面已停止运行。请重新加载。",
   "This page is now open in another window.": "此页面现已在另一个窗口中打开。",

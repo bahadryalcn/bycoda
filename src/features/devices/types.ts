@@ -14,6 +14,11 @@ export type {
 } from "../../shared/model/host-contracts/native-devices";
 /** Local rendering capability, negotiated separately from the legacy status payload. */
 export type DeviceHostStatus = HostDeviceStatus & { touchProtocol?: 1 };
+export interface DeviceMediaConnection {
+  send(message: string): Promise<void>;
+  close(): void;
+}
+
 export interface DevicePanelApi {
   touchAvailable?: () => Promise<boolean>;
   /** Whether press and swipe accept frame pixels, which lets the panel drive iOS screens. */
@@ -28,6 +33,12 @@ export interface DevicePanelApi {
   boot: (deviceId: string) => Promise<DeviceSummary>;
   capture: (deviceId: string) => Promise<DeviceFrame>;
   capturePreview?: (deviceId: string) => Promise<DeviceFrame>;
+  /** Binary device media socket (`devices.media.binary.v1`): framed H.264 video and live touch. */
+  openMedia?: (
+    deviceId: string,
+    onPacket: (packet: Uint8Array) => void,
+    onClose: () => void,
+  ) => Promise<DeviceMediaConnection>;
   /** Long-poll read of the device's H.264 video; absent or failing means still captures only. */
   stream?: (deviceId: string, cursor?: number) => Promise<DeviceStreamChunk>;
   subscribeStream?: (

@@ -166,7 +166,13 @@ export function hasActiveOverlay() {
   return entries.some((entry) => !entry.passive);
 }
 const overlayListeners = new Set<() => void>();
-/** Native surfaces below the web UI must hide while an interactive overlay owns the window. */
+/** Whether an interactive overlay can cover this node. The overlays the node sits in, and the
+ * ones below them, cannot. */
+export function hasOverlayAbove(node: Node) {
+  const own = entries.map((entry) => entry.root.contains(node)).lastIndexOf(true);
+  return entries.slice(own + 1).some((entry) => !entry.passive);
+}
+/** Native surfaces cover the web UI, so they must hide while an interactive overlay is above them. */
 export function subscribeActiveOverlay(listener: () => void): () => void {
   overlayListeners.add(listener);
   return () => {

@@ -6,7 +6,12 @@ const cachedRemoteSessionSummary = vi.fn();
 const machineCapabilities = vi.fn();
 const machineProjects = vi.fn();
 const hostProjectFor = vi.fn();
-vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (...args: unknown[]) => invoke(...args),
+  Channel: class {
+    onmessage?: (message: unknown) => void;
+  },
+}));
 vi.mock("./connections", () => ({
   remoteRequest: (...args: unknown[]) => remoteRequest(...args),
   cachedRemoteSessionSummary: (...args: unknown[]) => cachedRemoteSessionSummary(...args),
@@ -38,6 +43,7 @@ import {
   listHostToolMachines,
   captureVoiceToolHost,
   openBrowserFrameStream,
+  openDeviceMedia,
   subscribeDeviceVideo,
 } from "./hostFeatureClient";
 import {
@@ -72,7 +78,7 @@ describe("hostFeatureRequest", () => {
     );
     invoke.mockResolvedValue({ ...machine, environmentId: "replacement" });
     await expect(host.request("voice.tools.call", { threadId: "room" })).rejects.toThrow(
-      "captured Host",
+      "captured computer",
     );
     expect(remoteRequest).toHaveBeenCalledTimes(1);
   });
@@ -313,18 +319,50 @@ describe("explicit host tool targets", () => {
     machineCapabilities.mockResolvedValue(["browser.frames.binary.v1"]);
     const scope = { sessionId: "session-1", ownerPresentationScope: "presentation-1" };
     await openBrowserFrameStream("/repo", { kind: "project" }, scope);
-    await openBrowserFrameStream("/repo", { kind: "machine", machineId: mac.id }, scope);
+    const older = await openBrowserFrameStream(
+      "/repo",
+      { kind: "machine", machineId: mac.id },
+      scope,
+    );
+    // A Host without streamed input keeps the browser.input request.
+    expect(older.send).toBeUndefined();
+    machineCapabilities.mockResolvedValue(["browser.frames.binary.v1", "browser.input.stream.v1"]);
+    const events = vi.fn();
+    const streamed = await openBrowserFrameStream("/repo", { kind: "project" }, scope, events);
+    await streamed.send!('{"type":"input"}');
+    expect(invoke).toHaveBeenLastCalledWith("remote_browser_frames_send", {
+      viewerId: expect.anything(),
+      message: '{"type":"input"}',
+    });
     expect(invoke).toHaveBeenCalledWith("remote_browser_frames_open", {
       machineId: local.id,
       environmentId: local.environmentId,
       scope: { projectId: "owning-project", sessionId: "session-1" },
+      events: expect.objectContaining({ onmessage: events }),
     });
     expect(invoke).toHaveBeenCalledWith("remote_browser_frames_open", {
       machineId: mac.id,
       environmentId: mac.environmentId,
       scope: { ownerPresentationScope: "presentation-1" },
+      events: expect.anything(),
     });
     expect(remoteRequest).not.toHaveBeenCalled();
+    // A click's release must not overtake its press.
+    let accept!: () => void;
+    const messages: unknown[] = [];
+    invoke.mockImplementation((_command: string, args?: Record<string, unknown>) => {
+      messages.push(args?.message);
+      return messages.length === 1
+        ? new Promise<void>((resolve) => {
+            accept = resolve;
+          })
+        : Promise.resolve();
+    });
+    const sent = [streamed.send!("down"), streamed.send!("up")];
+    await vi.waitFor(() => expect(messages).toEqual(["down"]));
+    accept();
+    await Promise.all(sent);
+    expect(messages).toEqual(["down", "up"]);
   });
   beforeEach(() => {
     invalidateFeatureHosts();
@@ -440,7 +478,7 @@ describe("explicit host tool targets", () => {
         { kind: "machine", machineId: "mac" },
         "other-env",
       ),
-    ).rejects.toThrow("captured Host");
+    ).rejects.toThrow("captured computer");
     remoteRequest.mockImplementationOnce(async () => {
       invoke.mockResolvedValue([local, { ...mac, environmentId: "replaced" }]);
       return { ok: true };
@@ -454,7 +492,7 @@ describe("explicit host tool targets", () => {
         { kind: "machine", machineId: "mac" },
         "mac-env",
       ),
-    ).rejects.toThrow("captured Host");
+    ).rejects.toThrow("captured computer");
     expect(hostProjectFor).not.toHaveBeenCalled();
   });
   it("checks owner capability and captured machine again before any delayed dispatch", async () => {
@@ -471,7 +509,7 @@ describe("explicit host tool targets", () => {
     await vi.waitFor(() => expect(release).toBeTypeOf("function"));
     invoke.mockResolvedValue([local, { ...mac, environmentId: "new-environment" }]);
     release(["assistant.v1"]);
-    await expect(pending).rejects.toThrow("captured Host");
+    await expect(pending).rejects.toThrow("captured computer");
     expect(remoteRequest).not.toHaveBeenCalled();
     invalidateFeatureHosts();
     invoke.mockResolvedValue([local, mac]);
@@ -1009,5 +1047,150 @@ describe("subscribeDeviceVideo", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("openDeviceMedia", () => {
+  const local: RemoteMachine = {
+    id: "local",
+    name: "Desktop",
+    environmentId: "local-env",
+    endpoint: "http://127.0.0.1:3776",
+    localHost: true,
+  };
+  const mac: RemoteMachine = {
+    id: "mac",
+    name: "MacBook",
+    environmentId: "mac-env",
+    endpoint: "https://mac.example",
+  };
+
+  beforeEach(() => {
+    invalidateFeatureHosts();
+    invoke.mockReset().mockImplementation(async (command: string) => {
+      if (command === "local_host_connect") return local;
+      if (command === "remote_machines") return [local, mac];
+      if (command === "device_media_open") return "media-1";
+      return undefined;
+    });
+    remoteRequest.mockReset();
+    machineCapabilities.mockReset().mockResolvedValue(["device.host", "devices.media.binary.v1"]);
+    hostProjectFor.mockReset().mockResolvedValue({ id: "owning-project" });
+  });
+
+  it("refuses SSH device sources and Hosts without devices.media.binary.v1", async () => {
+    await expect(
+      openDeviceMedia(
+        "G:/repo",
+        { kind: "deviceSource", sourceId: "ssh:0123456789abcdef" },
+        "ssh:0123456789abcdef:ios:ABCD",
+        vi.fn(),
+        vi.fn(),
+      ),
+    ).rejects.toThrow("DEVICE_MEDIA_UNSUPPORTED");
+    expect(invoke).not.toHaveBeenCalledWith("device_media_open", expect.anything());
+
+    machineCapabilities.mockResolvedValue(["device.host", "transport.ws.devices.video.v1"]);
+    await expect(
+      openDeviceMedia("G:/repo", { kind: "local" }, "emulator-5554", vi.fn(), vi.fn()),
+    ).rejects.toThrow("DEVICE_MEDIA_UNSUPPORTED");
+    expect(invoke).not.toHaveBeenCalledWith("device_media_open", expect.anything());
+  });
+
+  it("opens native device media with project scope, forwards packets, sends messages and closes", async () => {
+    let channel: { onmessage?: (payload: unknown) => void } | undefined;
+    invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
+      if (command === "local_host_connect") return local;
+      if (command === "remote_machines") return [local, mac];
+      if (command === "device_media_open") {
+        channel = args?.packets as { onmessage?: (payload: unknown) => void };
+        return "media-42";
+      }
+      return undefined;
+    });
+    const onPacket = vi.fn();
+    const onClose = vi.fn();
+    const connection = await openDeviceMedia(
+      "G:/repo",
+      { kind: "project" },
+      "emulator-5554",
+      onPacket,
+      onClose,
+    );
+    expect(invoke).toHaveBeenCalledWith(
+      "device_media_open",
+      expect.objectContaining({
+        machineId: local.id,
+        environmentId: local.environmentId,
+        scope: { projectId: "owning-project" },
+        deviceId: "emulator-5554",
+      }),
+    );
+
+    const payload = new Uint8Array([2, 123, 125]);
+    channel?.onmessage?.(payload.buffer);
+    expect(onPacket).toHaveBeenCalledTimes(1);
+    expect([...onPacket.mock.calls[0]![0]]).toEqual([2, 123, 125]);
+
+    await connection.send('{"type":"keyframe"}');
+    expect(invoke).toHaveBeenCalledWith("device_media_send", {
+      mediaId: "media-42",
+      message: '{"type":"keyframe"}',
+    });
+
+    // Empty packet from native signals EOF.
+    channel?.onmessage?.(new ArrayBuffer(0));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await expect(connection.send('{"type":"keyframe"}')).rejects.toThrow("ended");
+  });
+
+  it("hands a lease to native before the touch sent in the same tick", async () => {
+    const connection = await openDeviceMedia(
+      "G:/repo",
+      { kind: "local" },
+      "emulator-5554",
+      vi.fn(),
+      vi.fn(),
+    );
+    let accept!: () => void;
+    const messages: unknown[] = [];
+    invoke.mockImplementation((_command: string, args?: Record<string, unknown>) => {
+      messages.push(args?.message);
+      return messages.length === 1
+        ? new Promise<void>((resolve) => {
+            accept = resolve;
+          })
+        : Promise.resolve();
+    });
+    const lease = connection.send("lease");
+    const touch = connection.send("touch");
+    await vi.waitFor(() => expect(messages).toEqual(["lease"]));
+    accept();
+    await Promise.all([lease, touch]);
+    expect(messages).toEqual(["lease", "touch"]);
+  });
+
+  it("opens explicit remote machine device media with empty scope and invokes close once", async () => {
+    const connection = await openDeviceMedia(
+      "G:/repo",
+      { kind: "machine", machineId: mac.id },
+      "ios-sim",
+      vi.fn(),
+      vi.fn(),
+    );
+    expect(invoke).toHaveBeenCalledWith(
+      "device_media_open",
+      expect.objectContaining({
+        machineId: mac.id,
+        environmentId: mac.environmentId,
+        scope: {},
+        deviceId: "ios-sim",
+      }),
+    );
+    connection.close();
+    connection.close();
+    expect(invoke.mock.calls.filter(([command]) => command === "device_media_close")).toEqual([
+      ["device_media_close", { mediaId: "media-1" }],
+    ]);
   });
 });

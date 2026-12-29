@@ -4,6 +4,12 @@ import { errorText } from "../../../shared/lib/errors";
 import { withTimeout } from "../../../shared/lib/withTimeout";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 import { DEVICE_STREAM_MAX_CHUNK_BYTES } from "../../../shared/model/host-contracts/native-devices";
+import {
+  encodeDeviceMediaKeyframe,
+  encodeDeviceMediaLease,
+  encodeDeviceMediaTouch,
+  parseDeviceMediaPacket,
+} from "../model/deviceMediaPacket";
 import { H264AccessUnits } from "../model/h264";
 import {
   DECODE_POLL_MS,
@@ -14,10 +20,22 @@ import {
   STREAM_RETRY_DELAYS_MS,
   STREAM_SLOW_RETRY_MS,
 } from "../model/liveStreamRecovery";
-import type { DeviceFrame, DevicePanelApi, DeviceStreamChunk } from "../types";
+import type { TouchPhase } from "../model/touchSession";
+import type {
+  DeviceFrame,
+  DeviceMediaConnection,
+  DevicePanelApi,
+  DeviceStreamChunk,
+} from "../types";
 
 type Size = { width: number; height: number };
 type LivePicture = Size & { aspect: number };
+
+export interface DeviceMediaTouchTransport {
+  readonly deviceId: string;
+  sendLease(leaseId: string): void;
+  sendTouch(phase: TouchPhase, x: number, y: number): number | undefined;
+}
 
 // Bound data waiting behind the decoder, including when a Host catches up in a burst.
 const PUSH_QUEUE_LIMIT = 8;
@@ -34,6 +52,8 @@ const INPUT_PROBE_MS = 500;
 const QUIET_STREAM_MS = 6000;
 /** Lets the subscription deliver a picture that the independent probe read first. */
 const PUSH_GRACE_MS = 500;
+/** Minimum gap between keyframe requests while the decoder waits to recover from lag. */
+const KEYFRAME_REQUEST_COOLDOWN_MS = 1000;
 
 function canFallBackToPolling(cause: unknown, setupFailed: boolean | undefined) {
   return (
@@ -42,56 +62,98 @@ function canFallBackToPolling(cause: unknown, setupFailed: boolean | undefined) 
   );
 }
 
+function canFallBackFromBinary(cause: unknown) {
+  return /DEVICE_MEDIA_UNSUPPORTED|unsupported (?:host method|remote operation)/i.test(
+    errorText(cause),
+  );
+}
+
+type BinaryOutcome =
+  | { kind: "closed"; cause: unknown }
+  | { kind: "ended"; code: string; retry: boolean }
+  | { kind: "decoderError"; cause: Error }
+  | { kind: "hidden" };
+
 /**
- * Follows the device screen as video: receives the Host's H.264 stream, decodes it with
- * WebCodecs and paints the newest picture on a canvas. `picture` gives the preview geometry
- * when video is available. A decoder that falls behind drops its backlog and resumes
- * at the next key picture. A transient failure (connection, timeout, decoder fault) turns
- * `picture` off, so still captures cover the gap, and retries from a fresh key picture with a
- * short backoff, then at a slow pace; a failure no retry fixes (unsupported device, revoked
- * authority, refused credential) ends the stream until viewing restarts. Silence is not a
- * failure: an unchanged screen produces no video, also after an input. Viewing only: no input
- * is sent from here.
+ * Follows the device screen as video: prefers the framed binary media socket
+ * (`devices.media.binary.v1`), decoding each Annex-B access unit directly with WebCodecs
+ * (`optimizeForLatency`, hardware when available) and painting only the newest picture on the next
+ * animation frame with no React state updates per picture. Falls back to `subscribeStream` /
+ * `stream` on older Hosts and SSH device sources.
+ *
+ * A decoder that falls behind drops its backlog and asks the Host for a fresh key picture.
+ * Transient failures retain the last frame and retry with backoff; fatal failures stop video so
+ * still captures take over.
  */
 export function useDeviceLiveStream({
+  openMedia,
   stream,
   subscribeStream,
   deviceId,
   enabled,
+  leaseId,
   onFrame,
   onInterrupted,
+  onMediaInputFailed,
+  onMediaSocketClosed,
 }: {
+  openMedia?: DevicePanelApi["openMedia"];
   stream: DevicePanelApi["stream"];
   subscribeStream?: DevicePanelApi["subscribeStream"];
   deviceId: string;
   enabled: boolean;
+  leaseId?: string;
   onFrame: (deviceId: string) => void;
   onInterrupted: (deviceId: string, lastFrame?: DeviceFrame) => void;
+  onMediaInputFailed?: (deviceId: string, seq: number, code: string) => void;
+  onMediaSocketClosed?: (deviceId: string, cause: unknown) => void;
 }) {
   const [live, setLive] = useState<{
     deviceId: string;
+    openMedia: DevicePanelApi["openMedia"];
     stream: DevicePanelApi["stream"];
     subscribeStream: DevicePanelApi["subscribeStream"];
     picture: LivePicture;
   }>();
+  const [touchReadyState, setTouchReadyState] = useState<{
+    deviceId: string;
+    openMedia: DevicePanelApi["openMedia"];
+    ready: boolean;
+  }>();
   const canvas = useRef<HTMLCanvasElement | null>(null);
   const latest = useRef<VideoFrame | null>(null);
+  const lastPainted = useRef<VideoFrame | null>(null);
   const expectFrame = useRef<((id: string) => void) | undefined>(undefined);
+  const mediaTransportRef = useRef<DeviceMediaTouchTransport | undefined>(undefined);
   const deviceSize = useRef<Size>({ width: 0, height: 0 });
+  const leaseIdRef = useRef(leaseId);
+  leaseIdRef.current = leaseId;
   const onFrameRef = useRef(onFrame);
   onFrameRef.current = onFrame;
   const onInterruptedRef = useRef(onInterrupted);
   onInterruptedRef.current = onInterrupted;
+  const onMediaInputFailedRef = useRef(onMediaInputFailed);
+  onMediaInputFailedRef.current = onMediaInputFailed;
+  const onMediaSocketClosedRef = useRef(onMediaSocketClosed);
+  onMediaSocketClosedRef.current = onMediaSocketClosed;
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the open binary device media socket's bound lease synchronized when the panel acquires or replaces a lease
+  useEffect(() => {
+    if (!leaseId || !enabled) return;
+    const transport = mediaTransportRef.current;
+    if (transport?.deviceId === deviceId) transport.sendLease(leaseId);
+  }, [leaseId, enabled, deviceId]);
 
   const paint = useCallback(() => {
     const frame = latest.current;
     const node = canvas.current;
-    if (!frame || !node) return;
+    if (!frame || !node || lastPainted.current === frame) return;
     if (node.width !== frame.displayWidth || node.height !== frame.displayHeight) {
       node.width = frame.displayWidth;
       node.height = frame.displayHeight;
     }
     node.getContext("2d")?.drawImage(frame, 0, 0);
+    lastPainted.current = frame;
   }, []);
 
   /** The picture on screen now, at the device's own pixel size. */
@@ -116,7 +178,7 @@ export function useDeviceLiveStream({
   useEffect(() => {
     if (
       !enabled ||
-      (!stream && !subscribeStream) ||
+      (!openMedia && !stream && !subscribeStream) ||
       !deviceId ||
       typeof VideoDecoder === "undefined"
     )
@@ -129,11 +191,14 @@ export function useDeviceLiveStream({
     const id = deviceId;
     let configured: string | undefined;
     let awaitingKey = true;
+    let preferHardware = true;
+    let decodedWithHardware = false;
     let timestamp = 0;
     let failures = 0;
     let healthyAt: number | undefined;
     let decoderFailure: Error | undefined;
     let interruptPoll: (() => void) | undefined;
+    let interruptBinary: ((outcome: BinaryOutcome) => void) | undefined;
     let frameTimer: ReturnType<typeof setTimeout> | undefined;
     let wake: (() => void) | undefined;
     let push: ReturnType<typeof openPush> | undefined;
@@ -152,12 +217,13 @@ export function useDeviceLiveStream({
         decoderFailure = new Error("Device video stopped updating");
         push?.interrupt();
         interruptPoll?.();
+        interruptBinary?.({ kind: "decoderError", cause: decoderFailure });
       }, DECODE_FRAME_MS);
     }
     expectFrame.current = (target) => {
       if (target === id && picture) push?.check();
     };
-    /** Resolves after `ms`, or at once when the session ends. */
+    /** Resolves after `ms`, or at once when the session ends or visibility returns. */
     const pause = (ms: number) =>
       new Promise<void>((resolve) => {
         const done = () => {
@@ -284,23 +350,35 @@ export function useDeviceLiveStream({
       clearFrameTimer();
       if (painting !== undefined) cancelAnimationFrame(painting);
       painting = undefined;
+      lastPainted.current = null;
       latest.current?.close();
       latest.current = null;
+    }
+    function clearTouchTransport() {
+      mediaTransportRef.current = undefined;
+      setTouchReadyState(undefined);
     }
     function stop() {
       if (cancelled) return;
       cancelled = true;
       expectFrame.current = undefined;
       interruptPoll?.();
+      interruptBinary?.({ kind: "closed", cause: new Error("Device media stream stopped") });
       document.removeEventListener("visibilitychange", onVisibilityChange);
       wake?.();
       push?.close();
+      clearTouchTransport();
       discardPicture();
       if (decoder.state !== "closed") decoder.close();
       setLive(undefined);
     }
     function onVisibilityChange() {
-      if (document.hidden) clearFrameTimer();
+      if (document.hidden) {
+        clearFrameTimer();
+        interruptBinary?.({ kind: "hidden" });
+      } else {
+        wake?.();
+      }
       push?.interrupt();
     }
     function openDecoder(): VideoDecoder {
@@ -308,6 +386,7 @@ export function useDeviceLiveStream({
         output: (frame) => {
           if (cancelled || own !== decoder || push?.failure) return frame.close();
           clearFrameTimer();
+          if (preferHardware) decodedWithHardware = true;
           latest.current?.close();
           latest.current = frame;
           healthyAt ??= monotonicNow();
@@ -319,7 +398,7 @@ export function useDeviceLiveStream({
           if (picture?.width !== width || picture.height !== height || picture.aspect !== aspect) {
             if (!picture) onFrameRef.current(id);
             picture = { width, height, aspect };
-            setLive({ deviceId: id, stream, subscribeStream, picture });
+            setLive({ deviceId: id, openMedia, stream, subscribeStream, picture });
           }
           painting ??= requestAnimationFrame(() => {
             painting = undefined;
@@ -332,6 +411,7 @@ export function useDeviceLiveStream({
           decoderFailure = cause ?? new Error("Video decoder failed");
           push?.interrupt();
           interruptPoll?.();
+          interruptBinary?.({ kind: "decoderError", cause: decoderFailure });
         },
       });
       return own;
@@ -361,8 +441,8 @@ export function useDeviceLiveStream({
       setLive(undefined);
     }
     /**
-     * Waits while the decoder is behind. A queue that stays full is real lag, not a burst, so
-     * its backlog is discarded and decoding resumes at the next key picture.
+     * Waits while the decoder is behind (legacy stream path). A queue that stays full is real
+     * lag, not a burst, so its backlog is discarded and decoding resumes at the next key picture.
      */
     async function relieveDecoder() {
       for (let waited = 0; decoder.decodeQueueSize > DECODE_QUEUE_LIMIT; waited += DECODE_POLL_MS) {
@@ -393,14 +473,185 @@ export function useDeviceLiveStream({
         interruptPoll = undefined;
       }
     }
+    async function runBinaryAttempt(
+      open: NonNullable<DevicePanelApi["openMedia"]>,
+    ): Promise<BinaryOutcome> {
+      let activeConn: DeviceMediaConnection | undefined;
+      let attemptClosed = false;
+      let earlyOutcome: BinaryOutcome | undefined;
+      let resolveDone: ((outcome: BinaryOutcome) => void) | undefined;
+      let inputReady = false;
+      let nextSeq = 1;
+      let lastSentLeaseId: string | undefined;
+      let keyframeRequestedAt: number | undefined;
+      let pendingKeyframeRequest = false;
+
+      const finishAttempt = (outcome: BinaryOutcome) => {
+        if (attemptClosed) return;
+        attemptClosed = true;
+        interruptBinary = undefined;
+        const conn = activeConn;
+        activeConn = undefined;
+        clearTouchTransport();
+        conn?.close();
+        if (!cancelled) {
+          const cause =
+            outcome.kind === "ended"
+              ? new Error(outcome.code)
+              : outcome.kind === "closed"
+                ? outcome.cause
+                : outcome.kind === "decoderError"
+                  ? outcome.cause
+                  : new Error("Device panel hidden");
+          onMediaSocketClosedRef.current?.(id, cause);
+        }
+        if (resolveDone) resolveDone(outcome);
+        else earlyOutcome = outcome;
+      };
+
+      const sendOnSocket = (message: string) => {
+        const conn = activeConn;
+        if (!conn || attemptClosed) return false;
+        void conn.send(message).catch((cause) => {
+          finishAttempt({ kind: "closed", cause });
+        });
+        return true;
+      };
+
+      const requestKeyframe = () => {
+        const now = monotonicNow();
+        if (
+          keyframeRequestedAt !== undefined &&
+          elapsedSince(keyframeRequestedAt) < KEYFRAME_REQUEST_COOLDOWN_MS
+        )
+          return;
+        keyframeRequestedAt = now;
+        if (!sendOnSocket(encodeDeviceMediaKeyframe())) pendingKeyframeRequest = true;
+      };
+
+      const onPacket = (raw: Uint8Array) => {
+        if (cancelled || attemptClosed || document.hidden) return;
+        const packet = parseDeviceMediaPacket(raw);
+        if (!packet) return;
+        if (packet.kind === 2) {
+          const message = packet.message;
+          if (message.type === "input") {
+            if (inputReady !== message.ready) {
+              inputReady = message.ready;
+              setTouchReadyState({ deviceId: id, openMedia, ready: inputReady });
+            }
+          } else if (message.type === "inputFailed") {
+            onMediaInputFailedRef.current?.(id, message.seq, message.code);
+          } else if (message.type === "ended") {
+            finishAttempt({ kind: "ended", code: message.code, retry: message.retry });
+          }
+          return;
+        }
+        if (decoderFailure) {
+          finishAttempt({ kind: "decoderError", cause: decoderFailure });
+          return;
+        }
+        const displayWidth = packet.displayWidth || packet.videoWidth;
+        const displayHeight = packet.displayHeight || packet.videoHeight;
+        if (displayWidth > 0 && displayHeight > 0)
+          deviceSize.current = { width: displayWidth, height: displayHeight };
+        if (packet.reset) {
+          clearFrameTimer();
+          if (decoder.state !== "closed") decoder.reset();
+          configured = undefined;
+          awaitingKey = true;
+          keyframeRequestedAt = undefined;
+        }
+        if (decoder.decodeQueueSize > DECODE_QUEUE_LIMIT) {
+          clearFrameTimer();
+          if (decoder.state !== "closed") decoder.reset();
+          configured = undefined;
+          awaitingKey = true;
+          if (!packet.key || !packet.codec) {
+            requestKeyframe();
+            return;
+          }
+        }
+        if (
+          packet.key &&
+          packet.codec &&
+          (packet.codec !== configured || decoder.state === "unconfigured")
+        ) {
+          try {
+            decoder.configure({
+              codec: packet.codec,
+              optimizeForLatency: true,
+              hardwareAcceleration: preferHardware ? "prefer-hardware" : "no-preference",
+            });
+            configured = packet.codec;
+          } catch (cause) {
+            decoderFailure = cause instanceof Error ? cause : new Error(String(cause));
+            finishAttempt({ kind: "decoderError", cause: decoderFailure });
+            return;
+          }
+        }
+        if (!configured || (awaitingKey && !packet.key)) return;
+        awaitingKey = false;
+        keyframeRequestedAt = undefined;
+        awaitPicture();
+        try {
+          decoder.decode(
+            new EncodedVideoChunk({
+              type: packet.key ? "key" : "delta",
+              timestamp: packet.ptsMicros,
+              data: packet.data,
+            }),
+          );
+        } catch (cause) {
+          decoderFailure = cause instanceof Error ? cause : new Error(String(cause));
+          finishAttempt({ kind: "decoderError", cause: decoderFailure });
+        }
+      };
+
+      const onClose = () => {
+        finishAttempt({ kind: "closed", cause: new Error("Device media stream closed.") });
+      };
+
+      interruptBinary = finishAttempt;
+      const conn = await open(id, onPacket, onClose);
+      if (cancelled || attemptClosed) {
+        conn.close();
+        return earlyOutcome ?? { kind: "closed", cause: new Error("Device media stream closed.") };
+      }
+      activeConn = conn;
+      mediaTransportRef.current = {
+        deviceId: id,
+        sendLease(nextLeaseId) {
+          if (!nextLeaseId || lastSentLeaseId === nextLeaseId) return;
+          if (sendOnSocket(encodeDeviceMediaLease(nextLeaseId))) lastSentLeaseId = nextLeaseId;
+        },
+        sendTouch(phase, x, y) {
+          if (attemptClosed || !activeConn) return undefined;
+          const seq = nextSeq++;
+          if (!sendOnSocket(encodeDeviceMediaTouch(seq, phase, x, y))) return undefined;
+          return seq;
+        },
+      };
+      if (leaseIdRef.current) mediaTransportRef.current.sendLease(leaseIdRef.current);
+      if (pendingKeyframeRequest) {
+        pendingKeyframeRequest = false;
+        sendOnSocket(encodeDeviceMediaKeyframe());
+      }
+      if (earlyOutcome) return earlyOutcome;
+      return new Promise<BinaryOutcome>((resolve) => {
+        resolveDone = resolve;
+      });
+    }
+
     const run = async () => {
+      let useBinary = !!openMedia;
       let cursor: number | undefined;
       let subscribe = subscribeStream;
       let splitBytes = 0;
       while (!cancelled) {
         try {
           if (document.hidden) {
-            // The Host stops an unread stream; resume from a key picture.
+            // The Host stops an unread stream; resume from a key picture when visible again.
             if (push) {
               push.close();
               push = undefined;
@@ -412,6 +663,44 @@ export function useDeviceLiveStream({
             continue;
           }
           if (decoderFailure) throw decoderFailure;
+          if (useBinary && openMedia) {
+            const outcome = await runBinaryAttempt(openMedia);
+            if (cancelled) return;
+            if (outcome.kind === "hidden") {
+              recover(true);
+              continue;
+            }
+            if (outcome.kind === "ended") {
+              // The Host may still record this device; that path reports its own refusal.
+              if (outcome.code === "DEVICE_STREAM_UNSUPPORTED" && (subscribe || stream)) {
+                useBinary = false;
+                recover(true);
+                continue;
+              }
+              if (!outcome.retry || isFatalStreamFailure(outcome.code)) return stop();
+              if (healthyAt !== undefined && elapsedSince(healthyAt) >= STREAM_HEALTHY_MS)
+                failures = 0;
+              const delay = STREAM_RETRY_DELAYS_MS[failures++] ?? STREAM_SLOW_RETRY_MS;
+              recover(true);
+              await pause(delay);
+              continue;
+            }
+            if (outcome.kind === "decoderError") {
+              if (preferHardware && !decodedWithHardware) preferHardware = false;
+              if (healthyAt !== undefined && elapsedSince(healthyAt) >= STREAM_HEALTHY_MS)
+                failures = 0;
+              const delay = STREAM_RETRY_DELAYS_MS[failures++] ?? STREAM_SLOW_RETRY_MS;
+              recover(true);
+              await pause(delay);
+              continue;
+            }
+            if (healthyAt !== undefined && elapsedSince(healthyAt) >= STREAM_HEALTHY_MS)
+              failures = 0;
+            const delay = STREAM_RETRY_DELAYS_MS[failures++] ?? STREAM_SLOW_RETRY_MS;
+            recover(true);
+            await pause(delay);
+            continue;
+          }
           if (subscribe) push ??= openPush(subscribe);
           const value = push ? await push.read(cursor) : await poll(cursor);
           if (cancelled) return;
@@ -458,7 +747,11 @@ export function useDeviceLiveStream({
             if (push?.failure) throw push.failure.cause;
             if (decoderFailure) throw decoderFailure;
             if (unit.key && unit.codec && unit.codec !== configured) {
-              decoder.configure({ codec: unit.codec, optimizeForLatency: true });
+              decoder.configure({
+                codec: unit.codec,
+                optimizeForLatency: true,
+                hardwareAcceleration: preferHardware ? "prefer-hardware" : "no-preference",
+              });
               configured = unit.codec;
             }
             if (!configured || (awaitingKey && !unit.key)) continue;
@@ -474,6 +767,22 @@ export function useDeviceLiveStream({
           }
         } catch (cause) {
           if (cancelled) return;
+          if (useBinary) {
+            interruptBinary = undefined;
+            clearTouchTransport();
+            if (canFallBackFromBinary(cause) && (subscribeStream || stream)) {
+              useBinary = false;
+              recover();
+              continue;
+            }
+            if (isFatalStreamFailure(cause)) return stop();
+            if (healthyAt !== undefined && elapsedSince(healthyAt) >= STREAM_HEALTHY_MS)
+              failures = 0;
+            const delay = STREAM_RETRY_DELAYS_MS[failures++] ?? STREAM_SLOW_RETRY_MS;
+            recover(true);
+            await pause(delay);
+            continue;
+          }
           const usePolling = push && stream && canFallBackToPolling(cause, push.failure?.setup);
           push?.close();
           push = undefined;
@@ -501,19 +810,26 @@ export function useDeviceLiveStream({
     document.addEventListener("visibilitychange", onVisibilityChange);
     run().catch(stop);
     return stop;
-  }, [enabled, stream, subscribeStream, deviceId, paint, snapshot]);
+  }, [enabled, openMedia, stream, subscribeStream, deviceId, paint, snapshot]);
 
   const canvasRef = useCallback(
     (node: HTMLCanvasElement | null) => {
+      if (canvas.current !== node) lastPainted.current = null;
       canvas.current = node;
       paint();
     },
     [paint],
   );
+  const socketTouchReady =
+    enabled &&
+    touchReadyState?.deviceId === deviceId &&
+    touchReadyState.openMedia === openMedia &&
+    touchReadyState.ready;
   return {
     picture:
       enabled &&
       live?.deviceId === deviceId &&
+      live.openMedia === openMedia &&
       live.stream === stream &&
       live.subscribeStream === subscribeStream
         ? live.picture
@@ -521,5 +837,10 @@ export function useDeviceLiveStream({
     canvasRef,
     expectFrame: (id: string) => expectFrame.current?.(id),
     snapshot,
+    socketTouchReady,
+    mediaTouch: () =>
+      socketTouchReady && mediaTransportRef.current?.deviceId === deviceId
+        ? mediaTransportRef.current
+        : undefined,
   };
 }

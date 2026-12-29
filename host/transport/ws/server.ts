@@ -63,6 +63,8 @@ import {
 } from "./server-helpers";
 import { isTunnelUpgradeUrl } from "../../dev-servers/dev-server-tunnel";
 import { isBrowserMediaUpgrade } from "../../browser/browser-media";
+import { isDeviceMediaUpgrade } from "../../devices/device-media";
+import { isEmbeddedBrowserUpgrade } from "../../browser/embedded/embedded-attach";
 import { DEVICE_PROOF_REFUSAL_HEADERS, type DeviceProofGate } from "../../security/device-proof";
 import {
   authorizeWith,
@@ -1133,7 +1135,13 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
 
   const upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     // `/ws-tunnel` has its own upgrade listener (dev-server-tunnel.ts).
-    if (isTunnelUpgradeUrl(request.url) || isBrowserMediaUpgrade(request.url)) return;
+    if (
+      isTunnelUpgradeUrl(request.url) ||
+      isBrowserMediaUpgrade(request.url) ||
+      isDeviceMediaUpgrade(request.url) ||
+      isEmbeddedBrowserUpgrade(request.url)
+    )
+      return;
     const remoteSource =
       socket instanceof Object && "remoteAddress" in socket
         ? String(socket.remoteAddress ?? "unknown")

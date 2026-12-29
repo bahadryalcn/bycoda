@@ -199,10 +199,16 @@ export interface DeviceStreamPorts {
   platform(): NodeJS.Platform;
   adb(): string;
   env(): NodeJS.ProcessEnv;
-  iosVideo?(
+  /** Complete pictures of the device's shared live session, from a key picture on. */
+  video?(
     id: string,
     signal: AbortSignal,
-    publish: (bytes: Buffer, display: { width: number; height: number }) => void,
+    publish: (
+      bytes: Buffer,
+      display: { width: number; height: number },
+      /** An existing decoder cannot continue with this picture. */
+      restart: boolean,
+    ) => void,
   ): Promise<void>;
   closed(): boolean;
   spawn?: typeof spawn;
@@ -227,7 +233,9 @@ export const DEVICE_STREAM_TIMING = {
 
 interface Recorder {
   platform: DeviceSummary["platform"];
-  simulator?: AbortController;
+  /** Pictures arrive whole from the live session; `screenrecord` output has no boundaries. */
+  framed: boolean;
+  live?: AbortController;
   readonly id: string;
   readonly buffer: H264GopBuffer;
   readonly waiters: Set<() => void>;
@@ -244,6 +252,32 @@ interface Recorder {
   timeLimit: boolean;
   diagnostic: string;
   idle?: ReturnType<typeof setTimeout>;
+}
+
+/** The platform of a running device this Host can show live, or the refusal for its viewer. */
+export async function liveDevicePlatform(
+  ports: Pick<DeviceStreamPorts, "device" | "platform" | "video">,
+  id: string,
+): Promise<DeviceSummary["platform"]> {
+  const device = await ports.device(id);
+  if (!device.booted)
+    throw new HostDomainRefusalError(
+      "DEVICE_OFF",
+      "conflict",
+      false,
+      "Boot the device before viewing",
+    );
+  if (
+    ports.platform() === "darwin" &&
+    device.platform === "ios" &&
+    !device.physical &&
+    !device.supportsFold &&
+    ports.video
+  )
+    return "ios";
+  if (!["win32", "darwin"].includes(ports.platform()) || device.platform !== "android")
+    throw new Error("DEVICE_STREAM_UNSUPPORTED: This device has no supported live video source.");
+  return "android";
 }
 
 /** One Host-owned H.264 source per viewed device, shared by cursor readers. */
@@ -283,6 +317,7 @@ export class DeviceStreams {
         recorder = {
           id,
           platform,
+          framed: !!this.ports.video,
           buffer: new H264GopBuffer(),
           waiters: new Set(),
           display: { width: 0, height: 0 },
@@ -324,26 +359,8 @@ export class DeviceStreams {
     return chunk;
   }
 
-  private async verifyDevice(id: string): Promise<DeviceSummary["platform"]> {
-    const device = await this.ports.device(id);
-    if (!device.booted)
-      throw new HostDomainRefusalError(
-        "DEVICE_OFF",
-        "conflict",
-        false,
-        "Boot the device before viewing",
-      );
-    if (
-      this.ports.platform() === "darwin" &&
-      device.platform === "ios" &&
-      !device.physical &&
-      !device.supportsFold &&
-      this.ports.iosVideo
-    )
-      return "ios";
-    if (!["win32", "darwin"].includes(this.ports.platform()) || device.platform !== "android")
-      throw new Error("DEVICE_STREAM_UNSUPPORTED: This device has no supported live video source.");
-    return "android";
+  private verifyDevice(id: string): Promise<DeviceSummary["platform"]> {
+    return liveDevicePlatform(this.ports, id);
   }
 
   /** Stops one recorder; adbd ends the device-side screenrecord when its client goes. */
@@ -352,7 +369,7 @@ export class DeviceStreams {
     if (!recorder) return;
     this.recorders.delete(id);
     clearTimeout(recorder.idle);
-    recorder.simulator?.abort();
+    recorder.live?.abort();
     const child = recorder.child;
     recorder.child = undefined;
     this.wake(recorder);
@@ -396,7 +413,7 @@ export class DeviceStreams {
           : undefined;
       const now = monotonicNow();
       if (found) {
-        if (recorder.platform === "ios")
+        if (recorder.framed)
           return reply(
             found.cursor,
             found.reset,
@@ -429,20 +446,19 @@ export class DeviceStreams {
       const continues = cursor !== undefined && cursor === recorder.buffer.end;
       if (left <= 0 || this.recorders.get(recorder.id) !== recorder)
         return reply(continues ? cursor : 0, !continues);
-      const retry =
-        recorder.child || recorder.simulator ? left : Math.max(1, recorder.retryAt - now);
+      const retry = recorder.child || recorder.live ? left : Math.max(1, recorder.retryAt - now);
       await this.wait(recorder, Math.min(left, retry), signal);
     }
   }
 
   private ensureRunning(recorder: Recorder): Promise<void> | undefined {
     if (recorder.error) throw recorder.error;
-    if (recorder.child || recorder.simulator || this.recorders.get(recorder.id) !== recorder)
+    if (recorder.child || recorder.live || this.recorders.get(recorder.id) !== recorder)
       return undefined;
     if (recorder.starting) return recorder.starting;
     if (monotonicNow() < recorder.retryAt) return undefined;
-    if (recorder.platform === "ios") {
-      void this.startSimulator(recorder).catch((cause: unknown) => {
+    if (recorder.framed) {
+      void this.startLive(recorder).catch((cause: unknown) => {
         recorder.error = cause instanceof Error ? cause : new Error(String(cause));
         this.wake(recorder);
       });
@@ -454,39 +470,46 @@ export class DeviceStreams {
     return recorder.starting;
   }
 
-  private async startSimulator(recorder: Recorder) {
+  private async startLive(recorder: Recorder) {
     const controller = new AbortController();
-    recorder.simulator = controller;
+    recorder.live = controller;
     let received = false;
     const deadline = setTimeout(() => controller.abort(), 12000);
     try {
-      await this.ports.iosVideo!(recorder.id, controller.signal, (bytes, display) => {
+      await this.ports.video!(recorder.id, controller.signal, (bytes, display, restart) => {
         if (controller.signal.aborted) return;
         recorder.display = display;
         recorder.lastDataAt = monotonicNow();
+        if (restart && received) recorder.buffer.endRun();
         recorder.buffer.append(bytes);
         if (recorder.buffer.hasGop) {
           received = true;
           recorder.failures = 0;
-          deadline.refresh();
+          clearTimeout(deadline);
         }
         if (recorder.buffer.retainedBytes > this.timing.maxBufferBytes) controller.abort();
         this.wake(recorder);
       });
     } catch (cause) {
-      recorder.diagnostic = cause instanceof Error ? cause.message : "Simulator stream failed";
+      recorder.diagnostic = cause instanceof Error ? cause.message : "Device stream failed";
     } finally {
       clearTimeout(deadline);
       controller.abort();
-      recorder.simulator = undefined;
+      recorder.live = undefined;
       if (this.recorders.get(recorder.id) === recorder) {
         recorder.buffer.endRun();
-        recorder.retryAt = monotonicNow() + this.timing.backoffMs;
-        if (!received && ++recorder.failures >= this.timing.maxFailures)
-          recorder.error = new Error(
-            "DEVICE_STREAM_UNSUPPORTED: " +
-              (recorder.diagnostic || "Simulator video did not provide a key frame."),
-          );
+        if (!received && recorder.platform === "android") {
+          // The live session cannot start on this device: use the platform recorder.
+          recorder.framed = false;
+          recorder.diagnostic = "";
+        } else {
+          recorder.retryAt = monotonicNow() + this.timing.backoffMs;
+          if (!received && ++recorder.failures >= this.timing.maxFailures)
+            recorder.error = new Error(
+              "DEVICE_STREAM_UNSUPPORTED: " +
+                (recorder.diagnostic || "The device did not provide a key frame."),
+            );
+        }
         this.wake(recorder);
       }
     }

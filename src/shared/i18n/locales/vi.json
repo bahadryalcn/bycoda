@@ -1565,8 +1565,6 @@
   "Review a crash report or weekly logs before they are sent automatically.": "Xem lại báo cáo sự cố hoặc nhật ký hằng tuần trước khi chúng được tự động gửi.",
   "This address cannot open in the browser.": "Địa chỉ này không mở được trong trình duyệt.",
   "The download was blocked.": "Đã chặn tệp tải xuống.",
-  "Local previews only open addresses on this computer.": "Bản xem trước cục bộ chỉ mở địa chỉ trên máy tính này.",
-  "This page did not load. Check that its server is running, then reload.": "Trang này chưa tải được. Hãy kiểm tra xem máy chủ của trang có đang chạy không, rồi tải lại.",
   "This page did not load. Check the address or its server, then reload.": "Trang này chưa tải được. Hãy kiểm tra địa chỉ hoặc máy chủ rồi tải lại.",
   "The page stopped working. Reload it.": "Trang đã ngừng hoạt động. Hãy tải lại.",
   "This page is now open in another window.": "Trang này hiện đang mở ở cửa sổ khác.",

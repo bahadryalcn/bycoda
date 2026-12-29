@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { isTauri } from "@tauri-apps/api/core";
 import { hostToolRequest, hostToolSupports } from "../../connections/public/hostFeatureClient";
-import { toolPreferences } from "../../host-tools/public/toolPreferences";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
@@ -135,9 +134,6 @@ export function BrowserProfileSettings() {
     const updated = await requestProfiles("update", { action, value });
     lastBrowserProfiles = updated;
     setState(updated);
-    toolPreferences.browserDevelopmentUsesImportedProfile.save(
-      updated.developmentProfileId != null,
-    );
   };
   /** `problem` is the translated sentence shown when the operation fails. */
   const run = (

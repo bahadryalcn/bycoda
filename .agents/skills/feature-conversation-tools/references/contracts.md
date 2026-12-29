@@ -45,12 +45,14 @@ presentation scope as `browser.frame`. The native viewer owns the saved route
 and retains the newest packet. The panel checks document identity around
 decode, and its existing frame RPC covers unsupported Hosts and Room views.
 
-Desktop local previews admit only verified local tool targets and loopback
-HTTP(S) addresses. An unmanaged native WebView draws directly into the
-window without the application IPC or asset protocols. It owns temporary
-browser data and is hidden behind workbench overlays or inactive tabs. The
-panel switches to the existing shared browser for annotations, recording and
-agent-visible page state.
+With this computer's Host, the desktop panel shows every HTTP(S) address in a
+native page (`embedded_browser_*`) without application IPC or asset protocols,
+hidden under overlays and inactive tabs and never closed by leaving the panel.
+Any failure to open it falls back to the Host stream. On Windows the agent acts
+on the same page; on macOS the agent's page stays on the Host. Selection shows
+the stream of that page. Input for streamed pages travels on the frames socket
+(`browser.input.stream.v1`) with the lease and document checks of
+`browser.input`, no success reply and no panel render per input.
 
 ## Draft transfer and recovery
 

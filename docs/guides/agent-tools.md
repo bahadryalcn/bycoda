@@ -179,7 +179,8 @@ Live view streams Android devices on Windows or macOS Hosts and single-display i
 simulators on a Mac. Select the device's machine once. The panel uses that Host
 connection whether you are at that computer or connected remotely. It can display the first decoded picture
 while the still capture is pending. On a Host that supports live touch, Android
-tracks your pointer while you drag. Other Hosts send a swipe when you release.
+and single-display iOS simulators track your pointer while you drag. Other Hosts and iOS
+devices send a swipe when you release.
 Older Hosts can use the previous video transport. Foldable iOS simulators and devices without
 working video request one preview at a time, about three times per second when idle.
 Current Hosts can send a smaller preview while accepting taps and typing. The panel discards
@@ -378,15 +379,27 @@ The desktop panel uses a binary frame stream when supported by the selected
 Host. It displays the most recent frame available and falls back to the
 regular frame request when the stream is unavailable.
 
-On Windows and macOS, entering a loopback address for this computer opens a
-direct local preview. Its keyboard, pointer, and scrolling go straight to the
-embedded browser. Use **Shared host browser** to open the current address in
-the Host when you need named viewports, element selection, recording, or a
-page the assistant can interact with. The shared browser opens its own page,
-with its own sign-in and form state. A link that asks for a new window opens
-in the same preview. Pages may embed frames from other sites, but the preview
-itself stays on this computer's addresses. For a selected remote computer,
-`localhost` always refers to that computer.
+On Windows and macOS, with this computer's Host, every web address opens as a
+native page inside the panel: it draws at full speed and your keyboard, pointer
+and scrolling go straight to it. Sign-ins follow the browser profile chosen in
+Settings. A link that asks for a new window opens in the same page. Leaving the
+panel hides the page and keeps it; a hidden page nothing uses closes after five
+idle minutes. Downloads follow the same rules as the Host browser.
+
+On Windows the assistant works on that same page. While it holds control, your
+input to the page is paused; the panel says so and **Take control** returns it
+to you. Element selection shows a picture of the page while you choose, then
+returns to the page. Page dialogs are answered in the page itself.
+
+On macOS the native page is yours alone. The assistant works on its own page in
+the Host browser, which the panel shows as a live picture. Use **Shared host
+browser** to open your address there when you need named viewports, element
+selection, recording, or a page the assistant can interact with; it has its own
+sign-in and form state.
+
+Remote computers, Rooms and mobile always show the Host browser as a live
+picture, and input is sent to it as you make it, without waiting for a reply.
+For a selected remote computer, `localhost` always refers to that computer.
 
 The assistant can record the conversation's browser as a short WebM video. Starting a
 recording needs the active control lease. After that, recording continues while the

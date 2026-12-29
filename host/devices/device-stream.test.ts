@@ -229,23 +229,23 @@ describe("DeviceStreams", () => {
   it.each(["subscription", "poll"])(
     "serves a Mac simulator through %s until its last viewer stops",
     async (mode) => {
-      let send!: Parameters<NonNullable<DeviceStreamPorts["iosVideo"]>>[2];
+      let send!: Parameters<NonNullable<DeviceStreamPorts["video"]>>[2];
       let source!: AbortSignal;
-      const iosVideo: DeviceStreamPorts["iosVideo"] = (_id, signal, publish) => {
+      const video: DeviceStreamPorts["video"] = (_id, signal, publish) => {
         source = signal;
         send = publish;
         return new Promise((resolve) =>
           signal.addEventListener("abort", () => resolve(), { once: true }),
         );
       };
-      const f = fixture({ platform: () => "darwin", iosVideo });
+      const f = fixture({ platform: () => "darwin", video });
       f.state.platform = "ios";
       const push = mode === "subscription" ? { signal: new AbortController().signal } : undefined;
       const first = f.streams.read("sim-1", undefined, undefined, push);
       await settle();
       const display = { width: 390, height: 844 };
       const key = Buffer.concat([SPS, PPS, idr(1)]);
-      send(key, display);
+      send(key, display, true);
       const chunk = await first;
       expect(chunk).toMatchObject({
         ...display,
@@ -253,7 +253,7 @@ describe("DeviceStreams", () => {
         base64: key.toString("base64"),
         ...(push ? { boundary: true } : {}),
       });
-      send(frame(2), display);
+      send(frame(2), display, false);
       expect(await f.streams.read("sim-1", chunk.cursor, undefined, push)).toMatchObject({
         reset: false,
         base64: frame(2).toString("base64"),
@@ -263,6 +263,50 @@ describe("DeviceStreams", () => {
       expect(source.aborted).toBe(true);
     },
   );
+
+  it("feeds Android viewers from the live session without a recorder or a settle wait", async () => {
+    let send!: Parameters<NonNullable<DeviceStreamPorts["video"]>>[2];
+    const f = fixture({
+      video: (_id, signal, publish) => {
+        send = publish;
+        return new Promise((resolve) => signal.addEventListener("abort", () => resolve()));
+      },
+    });
+    const opening = f.streams.read("emulator-5554", undefined);
+    await settle();
+    const display = { width: 1280, height: 2856 };
+    const key = Buffer.concat([SPS, PPS, idr(1)]);
+    send(key, display, true);
+    const first = await opening;
+    expect(first).toMatchObject({ ...display, reset: true, base64: key.toString("base64") });
+    // After a rotation the old cursor must not continue into the new pictures.
+    const turned = { width: 2856, height: 1280 };
+    const next = Buffer.concat([SPS, PPS, idr(2)]);
+    send(next, turned, true);
+    expect(await f.streams.read("emulator-5554", first.cursor)).toMatchObject({
+      ...turned,
+      reset: true,
+      base64: next.toString("base64"),
+    });
+    expect(f.children).toHaveLength(0);
+    await f.streams.stopAll();
+  });
+
+  it("records the screen when the live session cannot start", async () => {
+    const video = vi.fn(async () => {
+      throw new Error("scrcpy is not available");
+    });
+    const f = fixture({ video });
+    const opening = f.streams.read("emulator-5554", undefined);
+    await settle(1);
+    expect(f.children).toHaveLength(1);
+    f.children[0].write(SPS, PPS, idr(1));
+    await settle(8);
+    expect(await opening).toMatchObject({ reset: true });
+    // The session that failed is not tried again for this recorder.
+    expect(video).toHaveBeenCalledTimes(1);
+    await f.streams.stopAll();
+  });
 
   it("continues by cursor and answers an idle second with an empty chunk", async () => {
     const f = fixture();

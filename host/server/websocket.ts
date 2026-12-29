@@ -5,6 +5,7 @@ import { HOST_PROVIDER_DEFAULTS } from "../../src/shared/model/host-contracts/pr
 import { PROJECTLESS_SESSIONS_CAPABILITY } from "../../src/shared/model/host-contracts/projectless-sessions";
 import { SIDE_THREADS_CAPABILITY } from "../../src/shared/model/host-contracts/side-threads";
 import { SESSION_LAYOUT_CAPABILITY } from "../../src/shared/model/host-contracts/session-layout";
+import { DEVICE_MEDIA_CAPABILITY } from "../../src/shared/model/host-contracts/native-devices";
 import { SUBAGENT_MESSAGE_CAPABILITY } from "../../src/shared/model/host-contracts/subagent-message";
 import {
   SESSION_WORK_CAPABILITY,
@@ -29,6 +30,8 @@ import { requestingDeviceName } from "../desktop/remoteActivity";
 import { memoized } from "../desktop/requester-name";
 import type { ServerBindings } from "./bindings";
 import { attachBrowserMedia } from "../browser/browser-media";
+import { attachDeviceMedia } from "../devices/device-media";
+import { attachEmbeddedBrowser } from "../browser/embedded/embedded-attach";
 import { resolveBrowserScope } from "./rpc-browser";
 export function createWebsocketRuntime(
   dependencies: Pick<
@@ -50,6 +53,7 @@ export function createWebsocketRuntime(
     | "tasks"
     | "attachmentOwnership"
     | "sharedBrowser"
+    | "deviceHost"
     | "featureMeta"
   >,
 ) {
@@ -69,6 +73,7 @@ export function createWebsocketRuntime(
       HOST_PROVIDER_DEFAULTS,
       "transport.ws.devices.v1",
       "transport.ws.devices.video.v1",
+      DEVICE_MEDIA_CAPABILITY,
       "devices.touch.v1",
       "devices.recording.v1",
       "transport.ws.devices.preview.mobile.v1",
@@ -201,14 +206,75 @@ export function createWebsocketRuntime(
     open: async (params, token) =>
       await dependencies.engine.store.db.outsideScope(async () => {
         const scope = await resolveBrowserScope(dependencies, params);
-        return dependencies.sharedBrowser.openFrameStream(scope, token);
+        await dependencies.sharedBrowser.preparePage(scope, token);
+        return {
+          ...dependencies.sharedBrowser.openFrameStream(scope, token),
+          input: (event: Record<string, unknown>) =>
+            dependencies.engine.store.db.outsideScope(() =>
+              dependencies.sharedBrowser.dispatch("browser.input", { ...event, ...scope }, token),
+            ),
+        };
       }),
+  });
+  const { deviceHost } = dependencies;
+  const closeDeviceMedia = deviceHost.media
+    ? attachDeviceMedia({
+        server: dependencies.server,
+        environmentId: dependencies.engine.store.environmentId,
+        mobileIngressSecret: dependencies.mobileIngressSecret,
+        proof: (request, token) => dependencies.deviceProofGate(request, token),
+        authorized: async (token, scope) =>
+          await dependencies.engine.store.db.outsideScope(async () => {
+            if (!(await dependencies.engine.store.authenticated(token))) return false;
+            if (scope?.projectId) await dependencies.engine.store.project(scope.projectId);
+            return true;
+          }),
+        media: deviceHost.media,
+        lease: async (token, deviceId, leaseId) => {
+          const { db } = dependencies.engine.store;
+          // The owner a `devices.control.claim` of this credential is recorded under.
+          const owner = `paired:${createHash("sha256").update(token).digest("hex")}`;
+          const { control } = deviceHost;
+          return {
+            ended: await db.outsideScope(() => control.ended(deviceId, owner, leaseId)),
+            held: () =>
+              db.outsideScope(() =>
+                control.assert(deviceId, owner, leaseId).then(
+                  () => true,
+                  () => false,
+                ),
+              ),
+            press: (write) => db.outsideScope(() => control.touch(deviceId, owner, leaseId, write)),
+          };
+        },
+      })
+    : undefined;
+  // Only this computer's own desktop app may offer its native page to the Host.
+  const closeEmbeddedBrowser = attachEmbeddedBrowser({
+    server: dependencies.server,
+    environmentId: dependencies.engine.store.environmentId,
+    mobileIngressSecret: dependencies.mobileIngressSecret,
+    proof: (request, token) => dependencies.deviceProofGate(request, token),
+    authorized: async (token, scope) =>
+      await dependencies.engine.store.db.outsideScope(async () => {
+        const { store } = dependencies.engine;
+        if (!(await store.authenticated(token))) return false;
+        if ((await store.deviceAuthority(token))?.localDesktop !== true) return false;
+        await resolveBrowserScope(dependencies, scope);
+        return true;
+      }),
+    attach: async (scope, token, link, hello) =>
+      await dependencies.engine.store.db.outsideScope(() =>
+        dependencies.sharedBrowser.attachEmbedded(scope, token, link, hello),
+      ),
   });
   return {
     websocket: {
       ...websocket,
       close: async () => {
         closeBrowserMedia();
+        closeEmbeddedBrowser();
+        closeDeviceMedia?.();
         await tunnel.close();
         await websocket.close();
       },

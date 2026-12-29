@@ -32,6 +32,10 @@ export type BrowserViewState = {
   height?: number;
   viewport?: { width: number; height: number };
   liveFps?: number;
+  /** The native page the Host uses for this scope, when it uses one. */
+  embeddedId?: string;
+  /** Embedded page: an agent chose a size that differs from the panel's. */
+  viewportEmulated?: boolean;
   /** Pending page dialog; null or absent when none (absent on Hosts without `browser.dialog.v1`). */
   dialog?: BrowserPageDialog | null;
   /** Emulated page color scheme (Hosts with `browser.appearance.v1`). */

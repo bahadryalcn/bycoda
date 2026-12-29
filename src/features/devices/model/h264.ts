@@ -9,6 +9,19 @@ export type H264AccessUnit = {
 
 const hex = (value: number) => value.toString(16).padStart(2, "0");
 
+/** Extracts the WebCodecs AVC codec string (`avc1.PPCCLL`) from the first SPS NAL in Annex-B bytes. */
+export function spsCodecFromAnnexB(bytes: Uint8Array): string | undefined {
+  for (let index = 0; index + 3 < bytes.length; index++) {
+    if (bytes[index] !== 0 || bytes[index + 1] !== 0 || bytes[index + 2] !== 1) continue;
+    const header = index + 3;
+    const type = bytes[header] & 0x1f;
+    if (type === 7 && header + 3 < bytes.length)
+      return `avc1.${hex(bytes[header + 1])}${hex(bytes[header + 2])}${hex(bytes[header + 3])}`;
+    index = header;
+  }
+  return undefined;
+}
+
 /**
  * Cuts an Annex-B byte stream into access units. A unit ends where the next picture starts
  * (a non-slice NAL or a slice that begins at macroblock 0); the caller says when the end of

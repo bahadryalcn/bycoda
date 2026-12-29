@@ -5,6 +5,7 @@ import type { Duplex } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { WebSocket, WebSocketServer } from "ws";
 import { hostHeaderAllowed, rejectUpgrade } from "../transport/ws/server-helpers";
+import { browserInputLane } from "./browser-input";
 import type { SharedBrowser } from "./shared-browser";
 
 const PATH = "/ws-browser-frames";
@@ -14,8 +15,14 @@ const MAX_PACKET_BYTES = 2 * 1024 * 1024;
 const MAX_OUTSTANDING_FRAMES = 4;
 /** Pause while a viewer is behind; the newest frame is read once it caught up. */
 const BEHIND_MS = 5;
-type Reader = ReturnType<SharedBrowser["openFrameStream"]>;
-type Frame = NonNullable<Awaited<ReturnType<Reader["next"]>>>;
+/** A streamed input is text; the largest is one pasted piece with every character escaped. */
+const MAX_MESSAGE_BYTES = 64 * 1024;
+type FrameReader = ReturnType<SharedBrowser["openFrameStream"]>;
+type Reader = FrameReader & {
+  /** `browser.input` on the page this stream shows. */
+  input?: (params: Record<string, unknown>) => Promise<unknown>;
+};
+type Frame = NonNullable<Awaited<ReturnType<FrameReader["next"]>>>;
 
 export function isBrowserMediaUpgrade(url: string | undefined) {
   return url === PATH || url?.startsWith(`${PATH}?`) === true;
@@ -62,7 +69,7 @@ export function attachBrowserMedia(options: {
   const server = new WebSocketServer({
     noServer: true,
     perMessageDeflate: false,
-    maxPayload: 1024,
+    maxPayload: MAX_MESSAGE_BYTES,
   });
   const pending = new Set<Duplex>();
   let closing = false;
@@ -79,14 +86,34 @@ export function attachBrowserMedia(options: {
     let pendingBytes = 0;
     let acknowledgedAt = performance.now();
     const outstanding: number[] = [];
+    const authorized = async () => {
+      if (performance.now() < verifyAt) return true;
+      if (!(await options.authorized(token, scope))) return false;
+      verifyAt = performance.now() + 1000;
+      return true;
+    };
+    const lane =
+      reader.input &&
+      browserInputLane({
+        apply: reader.input,
+        authorized: async () => {
+          const allowed = await authorized();
+          if (!allowed) socket.terminate();
+          return allowed;
+        },
+        send: (message) => {
+          if (socket.readyState === WebSocket.OPEN)
+            socket.send(JSON.stringify(message), (error) => {
+              if (error) socket.terminate();
+            });
+        },
+      });
     socket.on("message", (data, binary) => {
-      if (
-        !binary ||
-        !Buffer.isBuffer(data) ||
-        data.length !== 1 ||
-        data[0] !== 0 ||
-        !outstanding.length
-      ) {
+      if (!binary) {
+        if (!lane?.push(data.toString())) socket.terminate();
+        return;
+      }
+      if (!Buffer.isBuffer(data) || data.length !== 1 || data[0] !== 0 || !outstanding.length) {
         socket.terminate();
         return;
       }
@@ -96,10 +123,7 @@ export function attachBrowserMedia(options: {
     try {
       while (socket.readyState === WebSocket.OPEN) {
         if (outstanding.length && performance.now() - acknowledgedAt > 5000) break;
-        if (performance.now() >= verifyAt) {
-          if (!(await options.authorized(token, scope))) break;
-          verifyAt = performance.now() + 1000;
-        }
+        if (!(await authorized())) break;
         // Read only what can be sent now: a page may never repaint, so a frame read and then
         // skipped would leave the viewer on an old picture.
         if (
@@ -132,6 +156,7 @@ export function attachBrowserMedia(options: {
         await delay(25);
       }
     } finally {
+      lane?.close();
       reader.release();
       socket.terminate();
     }

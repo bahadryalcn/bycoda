@@ -127,6 +127,211 @@ function position(
   return { x, y };
 }
 
+type CursorReport = (cursor: string) => void;
+const cursorLookups = new WeakMap<
+  BrowserInputPage,
+  { next?: { x: number; y: number; report: CursorReport } }
+>();
+
+/** Looks up the cursor without holding input back: one lookup runs per page and only the newest
+ * position waits for it. */
+function cursorLater(page: BrowserInputPage, x: number, y: number, report: CursorReport) {
+  const running = cursorLookups.get(page);
+  if (running) {
+    running.next = { x, y, report };
+    return;
+  }
+  const lookup: { next?: { x: number; y: number; report: CursorReport } } = {
+    next: { x, y, report },
+  };
+  cursorLookups.set(page, lookup);
+  void (async () => {
+    while (lookup.next) {
+      const point = lookup.next;
+      lookup.next = undefined;
+      const cursor = await cursorAt(page, point.x, point.y);
+      if (cursor) point.report(cursor);
+    }
+    cursorLookups.delete(page);
+  })().catch(() => cursorLookups.delete(page));
+}
+
+/** The cursor for the reply, or nothing when the caller takes it later through `onCursor`. A
+ * function cannot arrive over RPC, so only the Host's own input stream sets it. */
+function reportedCursor(
+  page: BrowserInputPage,
+  params: Record<string, unknown>,
+  x: number,
+  y: number,
+) {
+  if (typeof params.onCursor !== "function") return cursorAt(page, x, y);
+  cursorLater(page, x, y, params.onCursor as CursorReport);
+  return undefined;
+}
+
+/** The only keys a streamed input may set: nothing that selects a browser, a file or an element. */
+const STREAMED_KEYS = [
+  "kind",
+  "action",
+  "x",
+  "y",
+  "button",
+  "clickCount",
+  "modifiers",
+  "text",
+  "key",
+  "direction",
+];
+const MAX_QUEUED_INPUTS = 256;
+const BUSY_RETRY_MS = 5;
+const BUSY_LIMIT_MS = 2000;
+
+type StreamedInput = { seq: number; params: Record<string, unknown> };
+
+function parseStreamedInput(text: string): StreamedInput | undefined {
+  let message: any;
+  try {
+    message = JSON.parse(text);
+  } catch {
+    return;
+  }
+  const { type, seq, leaseId, documentId, input } = message ?? {};
+  const id = (value: unknown) => typeof value === "string" && value !== "" && value.length <= 128;
+  if (
+    type !== "input" ||
+    !Number.isSafeInteger(seq) ||
+    !id(leaseId) ||
+    (documentId !== undefined && !id(documentId)) ||
+    !input ||
+    typeof input !== "object"
+  )
+    return;
+  const params: Record<string, unknown> = {
+    leaseId,
+    ...(documentId ? { documentId } : {}),
+  };
+  for (const key of STREAMED_KEYS) if (input[key] !== undefined) params[key] = input[key];
+  return { seq, params };
+}
+
+/** Joins a newer move or scroll into one that still waits, so a slow page never builds a backlog. */
+function mergeInput(tail: StreamedInput | undefined, next: StreamedInput) {
+  if (!tail) return false;
+  const same = (key: string) => String(tail.params[key]) === String(next.params[key]);
+  if (!["kind", "action", "modifiers", "leaseId", "documentId"].every(same)) return false;
+  if (next.params.kind === "scroll") {
+    for (const axis of ["x", "y"])
+      tail.params[axis] = Math.max(
+        -2000,
+        Math.min(2000, Number(tail.params[axis] ?? 0) + Number(next.params[axis] ?? 0)),
+      );
+  } else if (
+    next.params.kind === "hover" ||
+    (next.params.kind === "pointer" && next.params.action === "move")
+  )
+    tail.params = next.params;
+  else return false;
+  tail.seq = next.seq;
+  return true;
+}
+
+const releases = (params: Record<string, unknown>) =>
+  params.kind === "pointer" && params.action === "up";
+
+/**
+ * Applies one viewer's streamed input in order, with no reply for success. `apply` is the same
+ * `browser.input` call an RPC makes, so lease and document checks are identical. After a failure
+ * the inputs behind it are dropped, except a pointer release.
+ */
+export function browserInputLane({
+  apply,
+  authorized,
+  send,
+}: {
+  apply: (params: Record<string, unknown>) => Promise<unknown>;
+  authorized: () => Promise<boolean>;
+  send: (message: Record<string, unknown>) => void;
+}) {
+  let queue: StreamedInput[] = [];
+  let running: Promise<void> | undefined;
+  let closed = false;
+  let held: Record<string, unknown> | undefined;
+  let lastCursor = "";
+  const onCursor = (cursor: string) => {
+    if (closed || cursor === lastCursor) return;
+    lastCursor = cursor;
+    send({ type: "cursor", cursor });
+  };
+  const failed = (seq: number, message: string) => {
+    queue = queue.filter((entry) => releases(entry.params));
+    if (!closed) send({ type: "inputFailed", seq, message });
+  };
+  // The page is busy with another request for a moment (a status read, an agent step).
+  const applyWhenFree = async (params: Record<string, unknown>) => {
+    for (const started = performance.now(); ;) {
+      try {
+        return await apply(params);
+      } catch (error) {
+        if (
+          (error as { code?: unknown }).code !== "BROWSER_BUSY" ||
+          performance.now() - started > BUSY_LIMIT_MS
+        )
+          throw error;
+        await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_MS));
+      }
+    }
+  };
+  const drain = async () => {
+    while (queue.length && !closed) {
+      const { seq, params } = queue.shift()!;
+      try {
+        if (!(await authorized()) || closed) return;
+        const result = (await applyWhenFree({ ...params, onCursor })) as
+          | { dialog?: unknown }
+          | undefined;
+        if (params.kind === "pointer" && params.action === "down") held = params;
+        else if (releases(params)) held = undefined;
+        // The page now holds a dialog; the viewer reads the status to show it.
+        if (result?.dialog) failed(seq, "BROWSER_DIALOG_PENDING");
+      } catch (error) {
+        const { code, message } = error as { code?: unknown; message?: string };
+        failed(seq, code === "BROWSER_DIALOG_PENDING" ? code : (message ?? "Browser input failed"));
+      }
+    }
+  };
+  const run = () => {
+    running ??= drain().finally(() => {
+      running = undefined;
+      if (queue.length && !closed) run();
+    });
+  };
+  return {
+    /** False for a message that is not a streamed input. */
+    push(text: string) {
+      const entry = parseStreamedInput(text);
+      if (!entry) return false;
+      if (mergeInput(queue.at(-1), entry)) return true;
+      if (queue.length >= MAX_QUEUED_INPUTS && !releases(entry.params))
+        failed(entry.seq, "Browser input queue is full. Wait for pending actions, then try again.");
+      else queue.push(entry);
+      run();
+      return true;
+    },
+    /** Drops waiting input and releases a button the viewer left pressed. Nothing is replayed. */
+    close() {
+      closed = true;
+      queue = [];
+      void (running ?? Promise.resolve())
+        .then(async () => {
+          if (held) await applyWhenFree({ ...held, action: "up" });
+          held = undefined;
+        })
+        // The lease or the page ended with the viewer; nothing is left to release.
+        .catch(() => {});
+    },
+  };
+}
+
 /** Applies one validated pointer, scroll, text or key action; pointer actions report the cursor. */
 export async function applyBrowserInput(
   page: BrowserInputPage,
@@ -151,7 +356,7 @@ export async function applyBrowserInput(
     const { x, y } = position(params, viewport, "Invalid hover position");
     if (!page.mouse.move) throw new Error("Pointer input is unavailable on this host browser");
     await page.mouse.move(x, y);
-    return cursorAt(page, x, y);
+    return reportedCursor(page, params, x, y);
   } else if (params.kind === "pointer") {
     const { x, y } = position(params, viewport, "Invalid pointer position");
     const button = params.button ?? "left";
@@ -175,7 +380,7 @@ export async function applyBrowserInput(
       if (params.action === "down") await page.mouse.down!(options);
       else if (params.action === "up") await page.mouse.up!(options);
     });
-    return cursorAt(page, x, y);
+    return reportedCursor(page, params, x, y);
   } else if (params.kind === "scroll") {
     const y = Number(params.y);
     const x = params.x === undefined ? 0 : Number(params.x);

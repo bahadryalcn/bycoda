@@ -9448,8 +9448,6 @@
   "Point at an element and click to select. Page actions are blocked. Use arrow keys and Enter on the preview; Escape cancels.": "चुनने के लिए किसी तत्व पर पॉइंट करके क्लिक करें। पृष्ठ कार्रवाइयाँ अवरुद्ध हैं। पूर्वावलोकन पर तीर कुंजियाँ और Enter दबाएं; Escape रद्द करता है।",
   "This address cannot open in the browser.": "यह पता ब्राउज़र में नहीं खुल सकता।",
   "The download was blocked.": "डाउनलोड रोक दिया गया।",
-  "Local previews only open addresses on this computer.": "स्थानीय पूर्वावलोकन केवल इस कंप्यूटर के पते खोलते हैं।",
-  "This page did not load. Check that its server is running, then reload.": "यह पेज लोड नहीं हुआ। जाँचें कि इसका सर्वर चल रहा है, फिर दोबारा लोड करें।",
   "This page did not load. Check the address or its server, then reload.": "यह पेज लोड नहीं हुआ। पता या उसका सर्वर जाँचें, फिर दोबारा लोड करें।",
   "The page stopped working. Reload it.": "पेज ने काम करना बंद कर दिया। इसे दोबारा लोड करें।",
   "This page is now open in another window.": "यह पेज अब दूसरी विंडो में खुला है।",

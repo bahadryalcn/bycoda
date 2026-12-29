@@ -1,11 +1,7 @@
 import { limitationText } from "./model/browserLimitations";
 import { errorText } from "../../shared/lib/errors";
 import { base64ImageBlob } from "../../shared/lib/imageBlob";
-import {
-  isLocalBrowserAddress,
-  resolveBrowserAddress,
-  validBrowserHome,
-} from "./model/browserAddress";
+import { resolveBrowserAddress, validBrowserHome } from "./model/browserAddress";
 import { browserDefaultViewport, toolPreferences } from "./model/toolPreferences";
 import {
   BROWSER_VIEWPORT_PRESETS,
@@ -34,6 +30,7 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { IS_MAC, IS_WIN } from "../../platform/tauri/platform";
 import type { RoomToolsUiContext } from "./toolsUiControl";
 import {
+  embeddedBrowserScope,
   hostFeatureRequest,
   hostToolRequest,
   hostToolSupports,
@@ -72,7 +69,8 @@ import {
   X,
 } from "../../shared/ui/icons";
 import { BrowserAddressInput, BrowserLiveToggle } from "./ui/BrowserControls";
-import { LocalBrowserSurface, type LocalBrowserPage } from "./ui/LocalBrowserSurface";
+import { EmbeddedBrowserSurface } from "./ui/EmbeddedBrowserSurface";
+import { useEmbeddedBrowser } from "./hooks/useEmbeddedBrowser";
 import { BrowserStartPage } from "./ui/BrowserStartPage";
 import { BrowserDialogBar } from "./ui/BrowserDialogBar";
 import { BrowserViewportMenu } from "./ui/BrowserViewportMenu";
@@ -96,6 +94,7 @@ import { useBrowserFrameUrl } from "./hooks/useBrowserFrameUrl";
 import { elementViewport, useBrowserFitViewport } from "./hooks/useBrowserFitViewport";
 import { useBrowserSelectionProbe } from "./hooks/useBrowserSelectionProbe";
 import { useBrowserFrameStream } from "./hooks/useBrowserFrameStream";
+import { useBrowserStreamInput } from "./hooks/useBrowserStreamInput";
 import { Disclosure } from "../../shared/ui/Disclosure";
 import {
   buildVisualAssistDraft,
@@ -179,21 +178,12 @@ function ProjectBrowserPanel({
   useLocale();
   const [state, setState] = useState<BrowserState>();
   const [url, setUrl] = useState(() => initialUrl ?? toolPreferences.browserHomeUrl.load());
-  const [localPage, setLocalPage] = useState<LocalBrowserPage>();
-  const localAddress = useRef("");
-  // WebKit keeps the last page that did load, so its own reload would skip a failed address.
-  const localLoadFailed = useRef(false);
-  const localPreviewAvailable =
-    localBrowserTarget && !roomSubject && isTauri() && (IS_WIN || IS_MAC);
-  const canUseLocal = (address: string) =>
-    localPreviewAvailable &&
-    !toolPreferences.browserDevelopmentUsesImportedProfile.load() &&
-    toolPreferences.browserViewport.load() === "fit" &&
-    isLocalBrowserAddress(address);
-  const startLocal = (address: string) => {
-    localAddress.current = address;
-    setLocalPage({ id: crypto.randomUUID(), address });
-  };
+  const nativeAvailable = localBrowserTarget && !roomSubject && isTauri() && (IS_WIN || IS_MAC);
+  // macOS pages have no emulated size, so a size chosen in Settings is shown by the Host there.
+  const canUseNative = (address: string) =>
+    nativeAvailable &&
+    /^https?:\/\//i.test(address) &&
+    (IS_WIN || toolPreferences.browserViewport.load() === "fit");
   const [frame, setFrame] = useState<Frame>();
   const [cursor, setCursor] = useState<string>();
   // Mounting always starts with a status read; controls wait for it instead of
@@ -307,6 +297,41 @@ function ProjectBrowserPanel({
   const completedComposition = useRef("");
   const suppressClick = useRef(false);
   const scopePromise = useRef<Promise<string> | undefined>(undefined);
+  /** Scope of a conversation panel that has no project on its Host; undefined otherwise. */
+  const ownerScope = () => {
+    if (sessionId && hostTarget.kind !== "project" && !annotationsAllowed)
+      scopePromise.current ??= crypto.subtle
+        .digest("SHA-256", new TextEncoder().encode(toolsSessionKey({ cwd, sessionId })))
+        .then((bytes) =>
+          Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join(""),
+        );
+    return scopePromise.current;
+  };
+  const embedded = useEmbeddedBrowser({
+    key: JSON.stringify([cwd, sessionId, hostToolTargetKey(hostTarget)]),
+    scope: async () =>
+      embeddedBrowserScope(cwd, hostTarget, {
+        sessionId,
+        ownerPresentationScope: await ownerScope(),
+      }),
+    onAddress: (address, previous) => {
+      setUrl((draft) => (draft === previous ? address : draft));
+      setError("");
+    },
+    onBlocked: (reason) =>
+      setError(
+        reason === "download"
+          ? t("The download was blocked.")
+          : t("This address cannot open in the browser."),
+      ),
+    onLoadFailed: () =>
+      setError(t("This page did not load. Check the address or its server, then reload.")),
+    onCrashed: () => setError(t("The page stopped working. Reload it.")),
+    onClosed: (reason) => {
+      if (reason === "replaced") setError(t("This page is now open in another window."));
+    },
+  });
+  const native = embedded.page;
   const noHostFeatures = { dialog: false, appearance: false };
   const [hostFeatures, setHostFeatures] = useState(noHostFeatures);
   const hostFeaturesRequest = useRef<
@@ -478,21 +503,8 @@ function ProjectBrowserPanel({
             : sessionId
               ? "browser.sessionScopes.v1"
               : "browser.shared";
-      if (
-        sessionId &&
-        hostTarget.kind !== "project" &&
-        !annotationsAllowed &&
-        !scopePromise.current
-      ) {
-        scopePromise.current = crypto.subtle
-          .digest("SHA-256", new TextEncoder().encode(toolsSessionKey({ cwd, sessionId })))
-          .then((bytes) =>
-            Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join(
-              "",
-            ),
-          );
-      }
-      const ownerPresentationScope = scopePromise.current ? await scopePromise.current : undefined;
+      const scoped = ownerScope();
+      const ownerPresentationScope = scoped ? await scoped : undefined;
       // Only a claim from a panel that can answer dialogs asks the Host to hold them for it.
       const holdsDialogs = method === "browser.claim" && (await readHostFeatures()).dialog;
       const parameters = {
@@ -752,12 +764,49 @@ function ProjectBrowserPanel({
       }
     }
   };
+  /** Takes this panel's lease when it does not hold one, for what only a controller may do. */
+  const ensureControl = async () => {
+    const current = latest.current;
+    if (
+      current?.controlling &&
+      (current.leaseDeadline == null || current.leaseDeadline > monotonicNow())
+    )
+      return;
+    const claimed = await request("browser.claim");
+    if (!claimed?.controlling)
+      throw new Error(
+        t("Browser control is unavailable. Try again when the other device releases it."),
+      );
+  };
+  /** False when the desktop cannot show this page, so the Host stream does. */
+  const openNative = async (address: string, intent?: "once" | "always") => {
+    const opened = await embedded.open(address, intent);
+    if (!opened) return false;
+    // A restored page names its own address; only a draft the person typed stays.
+    if (!intent)
+      setUrl((draft) =>
+        !draft || draft === toolPreferences.browserHomeUrl.load() ? embedded.address() : draft,
+      );
+    frameSequence.current++;
+    setFrame(undefined);
+    if (opened.agent) {
+      await request("browser.status").catch(() => {});
+      // A new page follows the panel unless Settings chose a size.
+      if (!opened.reused && toolPreferences.browserViewport.load() !== "fit") {
+        await ensureControl();
+        await request("browser.resize", browserDefaultViewport());
+      }
+    }
+    return true;
+  };
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
       generation.current++;
       pending.current = false;
+      // The first read was dropped with this mount; a remount has to ask again.
+      initialized.current = false;
       if (hoverTimer.current) clearTimeout(hoverTimer.current);
       if (inputFrameTimer.current) clearTimeout(inputFrameTimer.current);
       // The annotation scope can be transferred to another tools window.
@@ -776,13 +825,18 @@ function ProjectBrowserPanel({
       return;
     shownPreview.current = previewRequestId;
     initialized.current = true;
-    if (!previewRequestId && initialUrl && !mode.current && canUseLocal(initialUrl)) {
-      startLocal(initialUrl);
-      setBusy(false);
-      return;
-    }
     void action(async () => {
-      const status = await request("browser.status");
+      if (!previewRequestId && initialUrl && !mode.current && canUseNative(initialUrl))
+        if (await openNative(initialUrl, "once")) return;
+      let status: BrowserState | undefined;
+      try {
+        status = await request("browser.status");
+      } catch (cause) {
+        // A conversation without a message is unknown to the Host; its native page is still here.
+        const kept = native || previewRequestId ? undefined : embedded.remembered();
+        if (kept && canUseNative(kept) && (await openNative(kept))) return;
+        throw cause;
+      }
       if (!status) return;
       if (initialUrl && !previewRequestId) {
         const parsed = new URL(initialUrl);
@@ -801,18 +855,31 @@ function ProjectBrowserPanel({
         }
         return;
       }
-      if (previewRequestId && status.open && localPage) setLocalPage(undefined);
       if (status.url) {
         const address = status.url;
         setUrl((draft) =>
           first ||
           !draft ||
-          draft === localAddress.current ||
+          draft === embedded.address() ||
           draft === toolPreferences.browserHomeUrl.load()
             ? address
             : draft,
         );
       }
+      if (native) {
+        // A native page the agent cannot act on keeps the person's page; the agent's own is shown.
+        if (!previewRequestId || !status.open || native.agent) return;
+        embedded.leave();
+      }
+      // With an agent on the same page the Host names it; otherwise this window remembers it.
+      const restore = native
+        ? undefined
+        : status.open && IS_WIN
+          ? (status.url ?? undefined)
+          : previewRequestId && status.open
+            ? undefined
+            : embedded.remembered();
+      if (restore && canUseNative(restore) && (await openNative(restore))) return;
       if (status?.open) await request("browser.frame");
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -884,15 +951,31 @@ function ProjectBrowserPanel({
     !mode.current &&
     !!latest.current?.open &&
     latest.current.documentId === identity.documentId;
-  const liveEnabled = active && live && !!state?.open && !selecting && !localPage;
+  const streamInput = useBrowserStreamInput({
+    cursor: (next) => {
+      if (alive.current) setCursor(next);
+    },
+    failed: (message) => {
+      if (alive.current) void inputFailed(message);
+    },
+    lost: () => {
+      if (alive.current)
+        setNotice(t("Browser input was not sent because the page or control changed."));
+    },
+  });
+  const liveEnabled = active && live && !!state?.open && !selecting && !native;
   const nativeStream = useBrowserFrameStream({
     enabled: liveEnabled && !roomSubject,
     canvas: previewCanvas,
-    open: async () =>
-      openBrowserFrameStream(cwd, hostTarget, {
-        sessionId,
-        ownerPresentationScope: await scopePromise.current,
-      }),
+    open: () =>
+      streamInput.connect(async (onEvent) =>
+        openBrowserFrameStream(
+          cwd,
+          hostTarget,
+          { sessionId, ownerPresentationScope: await scopePromise.current },
+          onEvent,
+        ),
+      ),
     prepare: async (identity) => {
       if (!matchesStreamFrame(identity) && !pending.current && !queuedInputs.current)
         // A busy Host (an agent is acting) refuses this read; the next frame asks again.
@@ -933,15 +1016,16 @@ function ProjectBrowserPanel({
     },
   });
   useBrowserStatusPolling(
-    active && !!state?.open && (!live || nativeStream) && !selecting && !localPage,
+    active && !selecting && (native ? IS_WIN : !!state?.open && (!live || nativeStream)),
     async () => {
-      if (!pending.current && !queuedInputs.current && !liveReading.current)
-        await request("browser.status");
+      if (pending.current || queuedInputs.current || liveReading.current) return;
+      const status = await request("browser.status");
+      if (native && !native.agent && status?.embeddedId === native.id) embedded.joined();
     },
-    nativeStream ? 1500 : 60_000,
+    nativeStream || native ? 1500 : 60_000,
   );
   useBrowserControlRecovery(
-    active && !!state?.open && !state.controlling && !busy && !localPage,
+    active && !!state?.open && !state.controlling && !busy && !native,
     async () => {
       const current = latest.current;
       if (pending.current || !current?.open || current.controlling) return;
@@ -949,7 +1033,7 @@ function ProjectBrowserPanel({
     },
   );
   useBrowserLeaseKeepAlive(
-    active && !!state?.controlling && !localPage,
+    active && !!state?.controlling && (!native || selecting),
     state?.leaseDeadline,
     async () => {
       const current = latest.current;
@@ -1006,11 +1090,60 @@ function ProjectBrowserPanel({
         });
     }, 50);
   };
+  /** What the panel does when the Host refuses an input, however it was sent. */
+  const inputFailed = async (message: string) => {
+    inputEpoch.current++;
+    if (/Browser (?:document|view) changed\. Refresh before interacting\.$/.test(message)) {
+      // The Host rejected the input before dispatch. Only the frame can be retried.
+      if (pending.current || !activeRef.current) return;
+      if (inputFrameTimer.current) clearTimeout(inputFrameTimer.current);
+      inputFrameTimer.current = undefined;
+      await action(async () => {
+        const version = generation.current;
+        const stopped = () =>
+          !alive.current || !activeRef.current || version !== generation.current;
+        try {
+          await readFrameWithRetry(
+            () => (stopped() ? Promise.resolve(undefined) : request("browser.frame")),
+            stopped,
+          );
+        } catch (refreshError) {
+          if (stopped()) return;
+          inputBlockedRef.current = true;
+          setInputBlocked(true);
+          throw refreshError;
+        }
+      });
+      return;
+    }
+    // A page dialog opened before this input arrived; the dialog bar answers it and
+    // input stays usable, so the refusal is neither an error nor a blocked page.
+    if (message.includes("BROWSER_DIALOG_PENDING")) {
+      if (pending.current || !activeRef.current) return;
+      // The stream carries no page state; read it now so the dialog bar appears.
+      if (nativeStream) await request("browser.status").catch(() => {});
+      else scheduleInputFrame();
+      return;
+    }
+    inputBlockedRef.current = true;
+    if (alive.current) setInputBlocked(true);
+    if (alive.current) setError(message);
+  };
   const queueInput = (params: Record<string, unknown>, allowHidden = false) => {
     if (inputBlockedRef.current && !allowHidden) return;
     if (latest.current?.dialog) return;
     const expectedDocument = latest.current?.documentId ?? latest.current?.navigationId;
     const expectedLease = latest.current?.leaseId;
+    // Streamed input waits for nothing. Anything still queued goes first, to keep the order.
+    if (
+      !queuedInputs.current &&
+      alive.current &&
+      (activeRef.current || allowHidden) &&
+      latest.current?.controlling &&
+      expectedLease &&
+      streamInput.send(expectedLease, latest.current.documentId, params)
+    )
+      return;
     const coalescible =
       params.kind === "scroll" || (params.kind === "pointer" && params.action === "move");
     const previous = coalescedInput.current;
@@ -1081,40 +1214,7 @@ function ProjectBrowserPanel({
           });
           scheduleInputFrame();
         } catch (cause) {
-          inputEpoch.current++;
-          const message = errorText(cause);
-          if (/Browser (?:document|view) changed\. Refresh before interacting\.$/.test(message)) {
-            // The Host rejected the input before dispatch. Only the frame can be retried.
-            if (pending.current || !activeRef.current) return;
-            if (inputFrameTimer.current) clearTimeout(inputFrameTimer.current);
-            inputFrameTimer.current = undefined;
-            await action(async () => {
-              const version = generation.current;
-              const stopped = () =>
-                !alive.current || !activeRef.current || version !== generation.current;
-              try {
-                await readFrameWithRetry(
-                  () => (stopped() ? Promise.resolve(undefined) : request("browser.frame")),
-                  stopped,
-                );
-              } catch (refreshError) {
-                if (stopped()) return;
-                inputBlockedRef.current = true;
-                setInputBlocked(true);
-                throw refreshError;
-              }
-            });
-            return;
-          }
-          // A page dialog opened before this input arrived; the dialog bar answers it and
-          // input stays usable, so the refusal is neither an error nor a blocked page.
-          if (message.includes("BROWSER_DIALOG_PENDING")) {
-            if (!pending.current && activeRef.current) scheduleInputFrame();
-            return;
-          }
-          inputBlockedRef.current = true;
-          if (alive.current) setInputBlocked(true);
-          if (alive.current) setError(message);
+          await inputFailed(errorText(cause));
         }
       })
       .finally(() => {
@@ -1137,12 +1237,13 @@ function ProjectBrowserPanel({
     frameCurrent &&
     !inputBlocked;
   const canPageInput = canInput && !selecting;
-  const canUseHistory = active && !busy && (localPage != null || canPageInput);
+  // The native page takes no input while an agent conversation holds its control.
+  const agentHolds = !!native?.agent && state?.heldBy?.kind === "session" && !state.controlling;
+  const canUseHistory = active && !busy && (native ? !agentHolds : canPageInput);
   const navigateHistory = (direction: "back" | "forward") => {
     if (!canUseHistory) return;
-    if (localPage) {
-      void action(() => invoke("local_browser_preview_history", { id: localPage.id, direction }));
-    } else queueInput({ kind: "history", direction });
+    if (native) void action(() => embedded.history(direction));
+    else queueInput({ kind: "history", direction });
   };
   const pasteText = (event: ClipboardEvent) => {
     if (!canPageInput) return;
@@ -1198,46 +1299,47 @@ function ProjectBrowserPanel({
     const handle = (event: WheelEvent) => wheelHandler.current(event);
     element.addEventListener("wheel", handle, { passive: false });
     return () => element.removeEventListener("wheel", handle);
-  }, [Boolean(frame), localPage]);
+  }, [Boolean(frame), native, selecting]);
   const setupRequired = state?.runtime?.installed === false;
   const validUrl = !!resolveBrowserAddress(url, searchSettings);
 
-  const openWebsite = async (target = url.trim(), allowLocal = true) => {
+  /** Runs a viewport or appearance change on the native page, which needs no frame afterwards. */
+  const nativeRequest = async (method: string, params?: Record<string, unknown>) => {
+    if (method === "browser.frame") return;
+    await ensureControl();
+    return request(method, params);
+  };
+  const menuRequest = native ? nativeRequest : request;
+
+  const openWebsite = async (target = url.trim(), allowNative = true) => {
     const resolved = resolveBrowserAddress(target, searchSettings);
     if (!resolved || selecting) return;
-    if (allowLocal && canUseLocal(resolved)) {
-      if (localPage) {
-        await invoke("local_browser_preview_navigate", { id: localPage.id, address: resolved });
-      } else {
-        startLocal(resolved);
+    if (allowNative && canUseNative(resolved)) {
+      // The toolbar already says who holds it and offers to take over.
+      if (agentHolds) return;
+      let shown = true;
+      if (native) await embedded.navigate(resolved);
+      else shown = await openNative(resolved, "always");
+      if (shown) {
+        setUrl((draft) => (draft.trim() === target ? resolved : draft));
+        rememberBrowserUrl(resolved);
+        return;
       }
-      setUrl((draft) => (draft.trim() === target ? resolved : draft));
-      rememberBrowserUrl(resolved);
-      return;
     }
     const current = latest.current ?? (await request("browser.status"));
     if (!current) return;
     if (current.runtime?.installed === false) {
-      setLocalPage(undefined);
+      embedded.leave();
       throw new Error(t("Set up the browser on this computer, then open your website."));
     }
-    if (
-      !current.controlling ||
-      (current.leaseDeadline != null && current.leaseDeadline <= monotonicNow())
-    ) {
-      const claimed = await request("browser.claim");
-      if (!claimed?.controlling)
-        throw new Error(
-          t("Browser control is unavailable. Try again when the other device releases it."),
-        );
-    }
+    await ensureControl();
     if (
       await request("browser.open", {
         url: resolved,
         ...(isTauri() && !roomSubject ? { preview: true } : {}),
       })
     ) {
-      setLocalPage(undefined);
+      embedded.leave();
       setUrl((draft) => (draft.trim() === target ? resolved : draft));
       rememberBrowserUrl(resolved);
       if (!current.open && !(await request("browser.resize", openingViewport()))) return;
@@ -1266,7 +1368,7 @@ function ProjectBrowserPanel({
       setUrl(target);
       // An annotation in progress keeps its draft; the address waits for an explicit Open.
       if (selecting) throw new Error(t("Finish selection"));
-      await openWebsite(target, false);
+      await openWebsite(target);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, busy, navigation?.id]);
@@ -1285,7 +1387,7 @@ function ProjectBrowserPanel({
         await request("browser.frame");
     });
   };
-  useBrowserFitViewport(followsPanel && canPageInput && !error && !localPage, stage, (viewport) => {
+  useBrowserFitViewport(followsPanel && canPageInput && !error && !native, stage, (viewport) => {
     if (
       sameBrowserViewport(viewport, latest.current?.viewport) ||
       // Asked before and the Host kept another size; asking again would only reload the page.
@@ -1303,10 +1405,12 @@ function ProjectBrowserPanel({
     busy,
     setupRequired,
   });
-  const pageDialog = hostFeatures.dialog ? state?.dialog : undefined;
+  const nativeShown = !!native && !selecting;
+  // The native page shows its own dialog while it is on screen.
+  const pageDialog = hostFeatures.dialog && !nativeShown ? state?.dialog : undefined;
   // The native preview covers everything below the toolbar, tooltips included.
-  const tooltipSide = localPage ? "top" : undefined;
-  const shownLimitation = localPage ? undefined : limitation;
+  const tooltipSide = nativeShown ? "top" : undefined;
+  const shownLimitation = nativeShown ? undefined : limitation;
   const selectionHint = t(
     "Point at an element and click to select. Page actions are blocked. Use arrow keys and Enter on the preview; Escape cancels.",
   );
@@ -1386,10 +1490,16 @@ function ProjectBrowserPanel({
         >
           <StatusDot
             data-browser-status-dot=""
-            tone={localPage && !error ? "success" : statusTone}
+            tone={nativeShown && !error ? "success" : statusTone}
             appearance="solid"
             size="md"
-            title={localPage && !error ? t("Local") : statusLabel}
+            title={
+              agentHolds
+                ? t("An agent is using this page.")
+                : nativeShown && !error
+                  ? embedded.title || t("Live page")
+                  : statusLabel
+            }
           />
           <Button
             motion="none"
@@ -1423,7 +1533,7 @@ function ProjectBrowserPanel({
             busy={busy}
             selecting={selecting}
             setupRequired={
-              setupRequired && !canUseLocal(resolveBrowserAddress(url, searchSettings) ?? "")
+              setupRequired && !canUseNative(resolveBrowserAddress(url, searchSettings) ?? "")
             }
             validUrl={validUrl}
             searchEnabled={searchSettings.engine !== "disabled"}
@@ -1435,15 +1545,20 @@ function ProjectBrowserPanel({
             type="button"
             variant="ghost"
             iconOnly
-            label={localPage ? t("Reload") : !state && error ? t("Retry") : t("Refresh frame")}
+            label={native ? t("Reload") : !state && error ? t("Retry") : t("Refresh frame")}
             tooltipSide={tooltipSide}
-            disabled={busy || (!localPage && !state?.open && (!!state || !error))}
-            disabledReason={busy ? t("Working on the host…") : t("Open a website")}
+            disabled={busy || (native ? agentHolds : !state?.open && (!!state || !error))}
+            disabledReason={
+              busy
+                ? t("Working on the host…")
+                : agentHolds
+                  ? t("Take control to use this page.")
+                  : t("Open a website")
+            }
             onClick={() =>
               void action(async () => {
-                if (localPage) {
-                  if (localLoadFailed.current) await openWebsite(localAddress.current);
-                  else await invoke("local_browser_preview_reload", { id: localPage.id });
+                if (native) {
+                  await embedded.reload();
                   return;
                 }
                 const current = latest.current ?? (await request("browser.status"));
@@ -1459,7 +1574,7 @@ function ProjectBrowserPanel({
           </Button>
         </form>
         <div className="host-browser-view-actions" role="toolbar" aria-label={t("Browser")}>
-          {localPage ? (
+          {native && !native.agent ? (
             <Button
               type="button"
               variant="ghost"
@@ -1468,83 +1583,98 @@ function ProjectBrowserPanel({
               tooltipSide={tooltipSide}
               disabled={busy}
               disabledReason={t("Working on the host…")}
-              onClick={() =>
-                void action(async () => {
-                  const address = localLoadFailed.current
-                    ? localAddress.current
-                    : await invoke<string>("local_browser_preview_location", {
-                        id: localPage.id,
-                      }).catch(() => localAddress.current);
-                  await openWebsite(address, false);
-                })
-              }
+              onClick={() => void action(async () => openWebsite(await embedded.location(), false))}
             >
               <Globe className="icon-sm" aria-hidden />
             </Button>
           ) : (
             <>
-              <BrowserLiveToggle
-                live={live}
-                open={!!state?.open}
-                busy={busy}
-                selecting={selecting}
-                targetFps={nativeStream ? state?.liveFps : undefined}
-                onToggle={() => setLive((value) => !value)}
-              />
-              <Button
-                motion="none"
-                type="button"
-                variant="ghost"
-                iconOnly
-                label={selecting ? t("Cancel selection") : t("Select element and add to composer")}
-                tooltipDetails={selecting ? [selectionHint] : undefined}
-                pressed={selecting}
-                disabled={
-                  !selecting &&
-                  (!canInput || !sessionId || !frame?.navigationId || !annotationsAllowed)
-                }
-                disabledReason={
-                  selecting
-                    ? undefined
-                    : !annotationsAllowed
-                      ? t(
-                          "Browser selections can be attached only on this conversation's project host.",
-                        )
-                      : (inputDisabledReason ??
-                        t("Select a conversation and refresh the frame first."))
-                }
-                onClick={
-                  selecting
-                    ? cancelSelection
-                    : () =>
-                        void action(async () => {
-                          await inputQueue.current.catch(() => {});
-                          if (inputFrameTimer.current) {
-                            clearTimeout(inputFrameTimer.current);
-                            inputFrameTimer.current = undefined;
-                          }
-                          const fresh = await request("browser.frame");
-                          if (!fresh?.navigationId) return;
-                          const result = await request("browser.annotation.start", {
-                            navigationId: fresh.navigationId,
-                          });
-                          if (!result?.annotationId || !result.navigationId) return;
-                          mode.current = {
-                            id: result.annotationId,
-                            navigationId: result.navigationId,
-                          };
-                          setSelecting(true);
-                          setNotice("");
-                          setSelection(undefined);
-                        })
-                }
-              >
-                {selecting ? (
-                  <X className="icon-sm" aria-hidden />
-                ) : (
-                  <CursorMagicSelection className="icon-sm" aria-hidden />
-                )}
-              </Button>
+              {agentHolds ? (
+                // In the toolbar, because a bar over the page would resize it under the agent.
+                <Button
+                  type="button"
+                  size="sm"
+                  tooltip={t("An agent is using this page.")}
+                  tooltipSide={tooltipSide}
+                  disabled={busy}
+                  disabledReason={t("Working on the host…")}
+                  onClick={() => void action(() => request("browser.claim", { takeover: true }))}
+                >
+                  {t("Take control")}
+                </Button>
+              ) : native ? null : (
+                <BrowserLiveToggle
+                  live={live}
+                  open={!!state?.open}
+                  busy={busy}
+                  selecting={selecting}
+                  targetFps={nativeStream ? state?.liveFps : undefined}
+                  onToggle={() => setLive((value) => !value)}
+                />
+              )}
+              {agentHolds ? null : (
+                <Button
+                  motion="none"
+                  type="button"
+                  variant="ghost"
+                  iconOnly
+                  label={
+                    selecting ? t("Cancel selection") : t("Select element and add to composer")
+                  }
+                  tooltipDetails={selecting ? [selectionHint] : undefined}
+                  tooltipSide={tooltipSide}
+                  pressed={selecting}
+                  disabled={
+                    !selecting &&
+                    (!sessionId ||
+                      !annotationsAllowed ||
+                      (native ? busy || !state?.open : !canInput || !frame?.navigationId))
+                  }
+                  disabledReason={
+                    selecting
+                      ? undefined
+                      : !annotationsAllowed
+                        ? t(
+                            "Browser selections can be attached only on this conversation's project host.",
+                          )
+                        : (inputDisabledReason ??
+                          t("Select a conversation and refresh the frame first."))
+                  }
+                  onClick={
+                    selecting
+                      ? cancelSelection
+                      : () =>
+                          void action(async () => {
+                            await inputQueue.current.catch(() => {});
+                            if (inputFrameTimer.current) {
+                              clearTimeout(inputFrameTimer.current);
+                              inputFrameTimer.current = undefined;
+                            }
+                            // Selection happens on a picture of the page, which needs control.
+                            if (native) await ensureControl();
+                            const fresh = await request("browser.frame");
+                            if (!fresh?.navigationId) return;
+                            const result = await request("browser.annotation.start", {
+                              navigationId: fresh.navigationId,
+                            });
+                            if (!result?.annotationId || !result.navigationId) return;
+                            mode.current = {
+                              id: result.annotationId,
+                              navigationId: result.navigationId,
+                            };
+                            setSelecting(true);
+                            setNotice("");
+                            setSelection(undefined);
+                          })
+                  }
+                >
+                  {selecting ? (
+                    <X className="icon-sm" aria-hidden />
+                  ) : (
+                    <CursorMagicSelection className="icon-sm" aria-hidden />
+                  )}
+                </Button>
+              )}
               {selection || captures.length ? (
                 <Button
                   ref={selectionTrigger}
@@ -1552,6 +1682,7 @@ function ProjectBrowserPanel({
                   variant="ghost"
                   iconOnly
                   label={t("Selected browser element")}
+                  tooltipSide={tooltipSide}
                   aria-haspopup="dialog"
                   aria-expanded={selectionOpen}
                   selected={selectionOpen}
@@ -1561,38 +1692,42 @@ function ProjectBrowserPanel({
                 </Button>
               ) : null}
               {/* Page size and preview scale share one menu, labelled with the current size. */}
-              {active && state?.open && state.viewport ? (
+              {active && !agentHolds && state?.open && state.viewport ? (
                 <BrowserViewportMenu
                   viewport={state.viewport}
-                  fitted={followsPanel}
+                  fitted={native ? !state.viewportEmulated : followsPanel}
                   onFit={() => {
                     setFitChoice(true);
+                    if (native) {
+                      void action(() => nativeRequest("browser.resize", { fit: true }));
+                      return;
+                    }
                     const viewport = elementViewport(stage.current);
                     if (viewport) resizeToPanel(viewport);
                   }}
                   onFixedSize={() => setFitChoice(false)}
-                  disabled={!canPageInput}
+                  disabled={native ? busy : !canPageInput}
                   disabledReason={inputDisabledReason}
                   actualSize={actualSize}
-                  canScale={!!frame}
+                  canScale={!native && !!frame}
                   onActualSizeChange={setActualSize}
                   colorScheme={state.colorScheme}
                   onColorSchemeChange={
                     hostFeatures.appearance
                       ? (colorScheme: BrowserColorScheme) =>
                           void action(async () => {
-                            await request("browser.appearance", { colorScheme });
-                            await request("browser.frame");
+                            await menuRequest("browser.appearance", { colorScheme });
+                            await menuRequest("browser.frame");
                           }).catch(() => {})
                       : undefined
                   }
                   action={action}
-                  request={request}
+                  request={menuRequest}
                 />
               ) : null}
             </>
           )}
-          {frame || localPage || selection || captures.length > 0 ? (
+          {frame || native || selection || captures.length > 0 ? (
             <DecisionAssistTrigger<{ targetKey: string }>
               kind="visual"
               iconOnly
@@ -1601,9 +1736,9 @@ function ProjectBrowserPanel({
               tooltipSide={tooltipSide}
               cwd={hostTarget.kind === "local" ? undefined : cwd}
               machineId={hostTarget.kind === "machine" ? hostTarget.machineId : undefined}
-              scopeKey={`${cwd}:${hostToolTargetKey(hostTarget)}:${state?.navigationId ?? (localPage ? localAddress.current || url : state?.url || url)}`}
+              scopeKey={`${cwd}:${hostToolTargetKey(hostTarget)}:${state?.navigationId ?? (native ? embedded.address() || url : state?.url || url)}`}
               buildDraft={() => {
-                const targetUrl = localPage ? localAddress.current || url : state?.url || url;
+                const targetUrl = native ? embedded.address() || url : state?.url || url;
                 const targetKey = state?.navigationId ?? targetUrl;
                 return {
                   ...buildVisualAssistDraft({
@@ -1625,8 +1760,7 @@ function ProjectBrowserPanel({
               }}
               onApply={(choiceId, snapshot) => {
                 const liveTargetKey =
-                  state?.navigationId ??
-                  (localPage ? localAddress.current || url : state?.url || url);
+                  state?.navigationId ?? (native ? embedded.address() || url : state?.url || url);
                 if (snapshot && snapshot.targetKey !== liveTargetKey) return;
                 if (choiceId === "pass_no_regression") {
                   setNotice(t("UI regression review passed."));
@@ -1656,9 +1790,16 @@ function ProjectBrowserPanel({
       </div>
       <LiveText
         className="sr-only"
-        text={[statusLabel, notice, selecting ? selectionHint : ""].filter(Boolean).join(", ")}
+        text={[
+          statusLabel,
+          agentHolds ? t("An agent is using this page.") : "",
+          notice,
+          selecting ? selectionHint : "",
+        ]
+          .filter(Boolean)
+          .join(", ")}
       />
-      {setupRequired && !localPage ? (
+      {setupRequired && !native ? (
         <Text
           as="section"
           size="caption"
@@ -1696,7 +1837,7 @@ function ProjectBrowserPanel({
                 },
                 "host-browser-messages",
               )}
-              data-in-flow={localPage ? true : undefined}
+              data-in-flow={nativeShown ? true : undefined}
             >
               {error && !selectionOpen ? (
                 <InlineError className="host-browser-error" details={error}>
@@ -1738,27 +1879,15 @@ function ProjectBrowserPanel({
               ) : null}
             </div>
           ) : null}
-          {localPage ? (
-            <LocalBrowserSurface
-              page={localPage}
+          {native && !selecting ? (
+            <EmbeddedBrowserSurface
+              id={native.id}
               visible={active}
-              onLocation={(address) => {
-                const previous = localAddress.current;
-                localAddress.current = address;
-                localLoadFailed.current = false;
-                setUrl((draft) => (draft === previous ? address : draft));
-                setError("");
-              }}
-              onBlocked={() => setError(t("Local previews only open addresses on this computer."))}
-              onLoadFailed={() => {
-                localLoadFailed.current = true;
-                setError(
-                  t("This page did not load. Check that its server is running, then reload."),
-                );
-              }}
+              title={embedded.title}
               onFailure={() => {
+                embedded.leave();
                 setError(t("Browser unavailable"));
-                void action(() => openWebsite(localAddress.current, false));
+                void action(() => openWebsite(embedded.address(), false));
               }}
             />
           ) : frame ? (
@@ -2159,7 +2288,7 @@ function ProjectBrowserPanel({
             </div>
           ) : (
             <BrowserStartPage
-              disabled={busy || selecting || (setupRequired && !localPreviewAvailable)}
+              disabled={busy || selecting || (setupRequired && !nativeAvailable)}
               disabledReason={
                 busy
                   ? t("Working on the host…")

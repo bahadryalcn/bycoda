@@ -20,6 +20,7 @@ vi.mock("../connections/model/hostFeatureClient", () => ({
   hostFeatureRequest: vi.fn(),
   hostToolRequest: vi.fn(),
   listHostToolMachines: vi.fn(),
+  openDeviceMedia: vi.fn().mockRejectedValue(new Error("DEVICE_MEDIA_UNSUPPORTED")),
   subscribeDeviceVideo: vi.fn().mockRejectedValue(new Error("DEVICE_STREAM_UNSUPPORTED")),
 }));
 vi.mock("../../shared/lib/imageBlob", async () => {

@@ -1718,3 +1718,11 @@ applyRecordsDataset(snapshot);
 export async function openBrowserFrameStream(): Promise<never> {
   throw new Error("Native media is unavailable in this fixture");
 }
+
+export async function openDeviceMedia(): Promise<never> {
+  throw new Error("DEVICE_MEDIA_UNSUPPORTED");
+}
+
+export async function embeddedBrowserScope() {
+  return { machineId: "fixture-machine", environmentId: "fixture-environment" };
+}

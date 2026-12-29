@@ -37,8 +37,8 @@ function fakeHost(label: string) {
   return base;
 }
 
-function setup() {
-  const local = Object.assign(fakeHost("local"), { control: new DeviceControlLeases() });
+function setup(extra: object = {}) {
+  const local = Object.assign(fakeHost("local"), { control: new DeviceControlLeases(), ...extra });
   const remotes = new Map([
     [A, fakeHost("a")],
     [B, fakeHost("b")],
@@ -60,6 +60,16 @@ function setup() {
 }
 
 describe("routing by device id", () => {
+  it("offers live sessions only for this Host's own devices", async () => {
+    const watch = vi.fn(async () => ({ requestKey: () => {}, close: () => {} }));
+    const { router } = setup({ media: { watch, touch: vi.fn(), cancel: vi.fn() } });
+    const viewer = { picture: () => {}, input: () => {}, ended: () => {} };
+    await router.media.watch("emulator-5554", viewer);
+    await expect(router.media.watch(compositeDeviceId(A, "emulator-5554"), viewer)).rejects.toThrow(
+      "DEVICE_STREAM_UNSUPPORTED",
+    );
+    expect(watch.mock.calls).toEqual([["emulator-5554", viewer]]);
+  });
   it("sends plain ids to the local host unchanged", async () => {
     const { router, local, sources } = setup();
     await router.boot("emulator-5554", allow);

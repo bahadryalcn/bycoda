@@ -4,6 +4,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DevicePanel } from "./DevicePanel";
 import { trackObjectUrls } from "../../shared/lib/imageBlob.test-support";
+import {
+  DEVICE_MEDIA_CONTROL_KIND,
+  DEVICE_MEDIA_FLAG_KEY,
+  DEVICE_MEDIA_FLAG_RESET,
+  DEVICE_MEDIA_VIDEO_HEADER_BYTES,
+  DEVICE_MEDIA_VIDEO_KIND,
+} from "./model/deviceMediaPacket";
 import { DECODE_QUEUE_LIMIT } from "./model/liveStreamRecovery";
 import type { DeviceHostStatus, DevicePanelApi, DeviceStreamChunk } from "./types";
 
@@ -58,6 +65,11 @@ const makeApi = (stream: DevicePanelApi["stream"]): DevicePanelApi => ({
 /** Minimal WebCodecs stand-in: every decoded chunk yields one picture. */
 class FakeVideoDecoder {
   static configured: string[] = [];
+  static configs: Array<{
+    codec: string;
+    optimizeForLatency?: boolean;
+    hardwareAcceleration?: string;
+  }> = [];
   static decoded: string[] = [];
   static instances = 0;
   static resets = 0;
@@ -74,9 +86,14 @@ class FakeVideoDecoder {
   constructor(private init: { output: (frame: unknown) => void; error: (cause: Error) => void }) {
     FakeVideoDecoder.instances++;
   }
-  configure(config: { codec: string }) {
+  configure(config: {
+    codec: string;
+    optimizeForLatency?: boolean;
+    hardwareAcceleration?: string;
+  }) {
     this.state = "configured";
     FakeVideoDecoder.configured.push(config.codec);
+    FakeVideoDecoder.configs.push(config);
   }
   decode(value: { type: string }) {
     if (value.type === "broken" || FakeVideoDecoder.failNext) {
@@ -127,6 +144,7 @@ beforeEach(() => {
     },
   );
   FakeVideoDecoder.configured = [];
+  FakeVideoDecoder.configs = [];
   FakeVideoDecoder.decoded = [];
   FakeVideoDecoder.instances = 0;
   FakeVideoDecoder.resets = 0;
@@ -769,4 +787,471 @@ it("does not read again once viewing ends during a retry backoff", async () => {
   await advance(5000);
   expect(stream).toHaveBeenCalledTimes(1);
   root = createRoot(container);
+});
+
+const deltaBytes = [0, 0, 0, 1, 0x41, 0x9a, 0x01];
+
+function binaryVideoPacket(options: {
+  key?: boolean;
+  reset?: boolean;
+  videoWidth?: number;
+  videoHeight?: number;
+  displayWidth?: number;
+  displayHeight?: number;
+  ptsMicros?: bigint;
+  payload?: number[];
+}): Uint8Array {
+  const payload = options.payload ?? (options.key ? keyBytes : deltaBytes);
+  const bytes = new Uint8Array(DEVICE_MEDIA_VIDEO_HEADER_BYTES + payload.length);
+  const view = new DataView(bytes.buffer);
+  const flags =
+    (options.key ? DEVICE_MEDIA_FLAG_KEY : 0) | (options.reset ? DEVICE_MEDIA_FLAG_RESET : 0);
+  view.setUint8(0, DEVICE_MEDIA_VIDEO_KIND);
+  view.setUint8(1, flags);
+  view.setUint16(2, options.videoWidth ?? 50, false);
+  view.setUint16(4, options.videoHeight ?? 100, false);
+  view.setUint16(6, options.displayWidth ?? 100, false);
+  view.setUint16(8, options.displayHeight ?? 200, false);
+  view.setBigUint64(10, options.ptsMicros ?? 1000n, false);
+  bytes.set(payload, DEVICE_MEDIA_VIDEO_HEADER_BYTES);
+  return bytes;
+}
+
+function binaryControlPacket(message: unknown): Uint8Array {
+  const encoded = new TextEncoder().encode(JSON.stringify(message));
+  const bytes = new Uint8Array(1 + encoded.length);
+  bytes[0] = DEVICE_MEDIA_CONTROL_KIND;
+  bytes.set(encoded, 1);
+  return bytes;
+}
+
+function mediaSocket() {
+  const sessions: Array<{
+    deviceId: string;
+    packet: (bytes: Uint8Array) => void;
+    closeFromHost: () => void;
+    sent: unknown[];
+    send: ReturnType<typeof vi.fn>;
+    close: ReturnType<typeof vi.fn>;
+  }> = [];
+  const openMedia = vi.fn<NonNullable<DevicePanelApi["openMedia"]>>(
+    async (deviceId, onPacket, onClose) => {
+      const sent: unknown[] = [];
+      const send = vi.fn(async (message: string) => {
+        sent.push(JSON.parse(message));
+      });
+      const close = vi.fn();
+      sessions.push({
+        deviceId,
+        packet: onPacket,
+        closeFromHost: onClose,
+        sent,
+        send,
+        close,
+      });
+      return { send, close };
+    },
+  );
+  return { openMedia, sessions };
+}
+
+it("decodes binary media packets directly with hardware-preferred WebCodecs and paints newest frame on rAF", async () => {
+  const { openMedia, sessions } = mediaSocket();
+  const drawImage = vi.fn();
+  using _context = vi
+    .spyOn(HTMLCanvasElement.prototype, "getContext")
+    .mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+  const api = { ...makeApi(undefined), openMedia };
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await settle();
+  expect(sessions).toHaveLength(1);
+
+  await act(async () => {
+    sessions[0]!.packet(binaryVideoPacket({ key: true, ptsMicros: 1_000n }));
+  });
+  expect(FakeVideoDecoder.configs).toEqual([
+    { codec: "avc1.42c02a", optimizeForLatency: true, hardwareAcceleration: "prefer-hardware" },
+  ]);
+  expect(container.querySelector("canvas.device-panel-live")).not.toBeNull();
+  // First picture paints on mount; multiple later pictures before one animation frame coalesce
+  // to a single canvas draw with no React re-render per picture.
+  await act(async () => vi.advanceTimersByTimeAsync(20));
+  drawImage.mockClear();
+  await act(async () => {
+    sessions[0]!.packet(binaryVideoPacket({ key: false, ptsMicros: 17_000n }));
+    sessions[0]!.packet(binaryVideoPacket({ key: false, ptsMicros: 33_000n }));
+    sessions[0]!.packet(binaryVideoPacket({ key: false, ptsMicros: 50_000n }));
+  });
+  expect(FakeVideoDecoder.decoded).toEqual(["key", "delta", "delta", "delta"]);
+  expect(drawImage).not.toHaveBeenCalled();
+  await act(async () => vi.advanceTimersByTimeAsync(20));
+  expect(drawImage).toHaveBeenCalledTimes(1);
+});
+
+it("drops decoder backlog when falling behind and asks the Host for a key picture", async () => {
+  FakeVideoDecoder.stalled = true;
+  const { openMedia, sessions } = mediaSocket();
+  const api = { ...makeApi(undefined), openMedia };
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await settle();
+
+  await act(async () => {
+    sessions[0]!.packet(binaryVideoPacket({ key: true, ptsMicros: 1_000n }));
+    for (let i = 1; i <= DECODE_QUEUE_LIMIT + 3; i++) {
+      sessions[0]!.packet(binaryVideoPacket({ key: false, ptsMicros: BigInt(i * 16_000) }));
+    }
+  });
+  expect(FakeVideoDecoder.resets).toBe(1);
+  expect(FakeVideoDecoder.decoded).toEqual(["key", ...Array(DECODE_QUEUE_LIMIT).fill("delta")]);
+  expect(sessions[0]!.sent.filter((msg: any) => msg.type === "keyframe")).toEqual([
+    { type: "keyframe" },
+  ]);
+
+  FakeVideoDecoder.stalled = false;
+  await act(async () => {
+    sessions[0]!.packet(binaryVideoPacket({ key: true, ptsMicros: 500_000n }));
+  });
+  expect(FakeVideoDecoder.decoded.at(-1)).toBe("key");
+  expect(FakeVideoDecoder.configured).toEqual(["avc1.42c02a", "avc1.42c02a"]);
+});
+
+it("restarts the decoder cleanly on reset flag and skips non-key packets until a key picture arrives", async () => {
+  const { openMedia, sessions } = mediaSocket();
+  const api = { ...makeApi(undefined), openMedia };
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await settle();
+
+  await act(async () => {
+    sessions[0]!.packet(binaryVideoPacket({ key: true, ptsMicros: 1_000n }));
+  });
+  const canvasBefore = container.querySelector("canvas.device-panel-live");
+  expect(canvasBefore).not.toBeNull();
+
+  // Reset on a non-key packet drops decoder state and waits for a key picture.
+  await act(async () => {
+    sessions[0]!.packet(binaryVideoPacket({ key: false, reset: true, ptsMicros: 2_000n }));
+    sessions[0]!.packet(binaryVideoPacket({ key: false, ptsMicros: 3_000n }));
+  });
+  expect(FakeVideoDecoder.resets).toBe(1);
+  expect(FakeVideoDecoder.decoded).toEqual(["key"]);
+
+  // Reset carrying a key picture reconfigures and decodes in place without unmounting the canvas.
+  await act(async () => {
+    sessions[0]!.packet(binaryVideoPacket({ key: true, reset: true, ptsMicros: 4_000n }));
+  });
+  expect(FakeVideoDecoder.resets).toBe(2);
+  expect(FakeVideoDecoder.decoded).toEqual(["key", "key"]);
+  expect(container.querySelector("canvas.device-panel-live")).toBe(canvasBefore);
+});
+
+it("closes binary media while hidden and reconnects when visible again", async () => {
+  const { openMedia, sessions } = mediaSocket();
+  const api = { ...makeApi(undefined), openMedia };
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await settle();
+  await act(async () => {
+    sessions[0]!.packet(binaryVideoPacket({ key: true, ptsMicros: 1_000n }));
+  });
+  expect(container.querySelector("canvas.device-panel-live")).not.toBeNull();
+
+  Object.defineProperty(document, "hidden", { configurable: true, value: true });
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(sessions[0]!.close).toHaveBeenCalledTimes(1);
+  expect(container.querySelector("canvas.device-panel-live")).toBeNull();
+
+  Object.defineProperty(document, "hidden", { configurable: true, value: false });
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await settle();
+  expect(sessions).toHaveLength(2);
+  await act(async () => {
+    sessions[1]!.packet(binaryVideoPacket({ key: true, ptsMicros: 2_000n }));
+  });
+  expect(container.querySelector("canvas.device-panel-live")).not.toBeNull();
+});
+
+it("falls back to legacy devices.stream when binary media is unsupported", async () => {
+  const openMedia = vi
+    .fn<NonNullable<DevicePanelApi["openMedia"]>>()
+    .mockRejectedValue(new Error("DEVICE_MEDIA_UNSUPPORTED: Binary device media is unavailable."));
+  const stream = vi
+    .fn<NonNullable<DevicePanelApi["stream"]>>()
+    .mockResolvedValueOnce(chunk({ cursor: 22, reset: true, base64: keyPicture }))
+    .mockReturnValue(new Promise(() => {}));
+  const api = { ...makeApi(stream), openMedia };
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await settle();
+  expect(openMedia).toHaveBeenCalledOnce();
+  expect(stream).toHaveBeenCalledWith(device.id, undefined);
+  expect(FakeVideoDecoder.decoded).toEqual(["key"]);
+});
+
+it("uses the Host's fallback video when a device has no live session", async () => {
+  const { openMedia, sessions } = mediaSocket();
+  const stream = vi
+    .fn<NonNullable<DevicePanelApi["stream"]>>()
+    .mockResolvedValueOnce(chunk({ cursor: 22, reset: true, base64: keyPicture }))
+    .mockReturnValue(new Promise(() => {}));
+  const api = { ...makeApi(stream), openMedia };
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await settle();
+  await act(async () => {
+    sessions[0]!.packet(
+      binaryControlPacket({ type: "ended", code: "DEVICE_STREAM_UNSUPPORTED", retry: false }),
+    );
+  });
+  await settle();
+  expect(openMedia).toHaveBeenCalledOnce();
+  expect(stream).toHaveBeenCalledWith(device.id, undefined);
+  expect(FakeVideoDecoder.decoded).toEqual(["key"]);
+});
+
+it("streams live socket touch on iOS during a drag, merges moves per frame, enforces second-pointer rule and cancels on lost capture", async () => {
+  const { openMedia, sessions } = mediaSocket();
+  const iosDevice = { ...device, id: "ios-sim", name: "iPhone 16", platform: "ios" as const };
+  const api = {
+    ...makeApi(undefined),
+    status: vi.fn().mockResolvedValue({
+      ...status,
+      platform: "darwin",
+      platforms: [{ platform: "ios", available: true }],
+    }),
+    list: vi.fn().mockResolvedValue({ devices: [iosDevice], errors: [] }),
+    claimControl: vi.fn().mockResolvedValue({
+      deviceId: iosDevice.id,
+      leaseId: "ios-lease",
+      expiresAt: Date.now() + 60_000,
+    }),
+    controlStatus: vi.fn().mockResolvedValue({ deviceId: iosDevice.id, busy: false }),
+    openMedia,
+  };
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await settle();
+
+  await act(async () => {
+    sessions[0]!.packet(binaryControlPacket({ type: "input", ready: true }));
+    sessions[0]!.packet(
+      binaryVideoPacket({
+        key: true,
+        videoWidth: 390,
+        videoHeight: 844,
+        displayWidth: 390,
+        displayHeight: 844,
+        ptsMicros: 1_000n,
+      }),
+    );
+  });
+
+  const preview = container.querySelector<HTMLButtonElement>(".device-panel-preview-control")!;
+  Object.defineProperty(preview, "setPointerCapture", { configurable: true, value: vi.fn() });
+  vi.spyOn(preview, "getBoundingClientRect").mockReturnValue({
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    right: 200,
+    bottom: 400,
+    width: 200,
+    height: 400,
+    toJSON: () => ({}),
+  });
+  const touches = () => sessions[0]!.sent.filter((msg: any) => msg.type === "touch");
+
+  // Pointer down sends lease + down immediately without waiting for pointerup.
+  await act(async () => {
+    preview.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: 1,
+        button: 0,
+        clientX: 100,
+        clientY: 300,
+        bubbles: true,
+      }),
+    );
+  });
+  expect(sessions[0]!.sent).toContainEqual({ type: "lease", leaseId: "ios-lease" });
+  expect(touches()).toEqual([{ type: "touch", seq: 1, phase: "down", x: 0.5, y: 0.75 }]);
+
+  // A second pointer never disturbs the active touch.
+  await act(async () => {
+    preview.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: 2,
+        button: 0,
+        clientX: 20,
+        clientY: 20,
+        bubbles: true,
+      }),
+    );
+    preview.dispatchEvent(
+      new PointerEvent("pointermove", { pointerId: 2, clientX: 40, clientY: 40, bubbles: true }),
+    );
+  });
+  expect(touches()).toHaveLength(1);
+
+  // Multiple moves in one frame merge to the newest position and arrive BEFORE pointer up.
+  await act(async () => {
+    preview.dispatchEvent(
+      new PointerEvent("pointermove", { pointerId: 1, clientX: 100, clientY: 240, bubbles: true }),
+    );
+    preview.dispatchEvent(
+      new PointerEvent("pointermove", { pointerId: 1, clientX: 100, clientY: 160, bubbles: true }),
+    );
+    await vi.advanceTimersByTimeAsync(20);
+  });
+  expect(touches()).toEqual([
+    { type: "touch", seq: 1, phase: "down", x: 0.5, y: 0.75 },
+    { type: "touch", seq: 2, phase: "move", x: 0.5, y: 0.4 },
+  ]);
+
+  await act(async () => {
+    preview.dispatchEvent(
+      new PointerEvent("pointerup", {
+        pointerId: 1,
+        button: 0,
+        clientX: 100,
+        clientY: 100,
+        bubbles: true,
+      }),
+    );
+  });
+  expect(touches()).toEqual([
+    { type: "touch", seq: 1, phase: "down", x: 0.5, y: 0.75 },
+    { type: "touch", seq: 2, phase: "move", x: 0.5, y: 0.4 },
+    { type: "touch", seq: 3, phase: "up", x: 0.5, y: 0.25 },
+  ]);
+  expect(api.action).not.toHaveBeenCalled();
+
+  // Lost pointer capture cancels an active drag cleanly.
+  await act(async () => {
+    preview.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: 3,
+        button: 0,
+        clientX: 50,
+        clientY: 200,
+        bubbles: true,
+      }),
+    );
+    preview.dispatchEvent(new PointerEvent("lostpointercapture", { pointerId: 3, bubbles: true }));
+  });
+  expect(touches().slice(-2)).toEqual([
+    { type: "touch", seq: 4, phase: "down", x: 0.25, y: 0.5 },
+    { type: "touch", seq: 5, phase: "cancel", x: 0.25, y: 0.5 },
+  ]);
+  expect(api.action).not.toHaveBeenCalled();
+});
+
+it("aborts an active socket drag on socket loss without replaying as press or swipe", async () => {
+  const { openMedia, sessions } = mediaSocket();
+  const api = { ...makeApi(undefined), openMedia };
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await settle();
+  await act(async () => {
+    sessions[0]!.packet(binaryControlPacket({ type: "input", ready: true }));
+    sessions[0]!.packet(binaryVideoPacket({ key: true, ptsMicros: 1_000n }));
+  });
+
+  const preview = container.querySelector<HTMLButtonElement>(".device-panel-preview-control")!;
+  Object.defineProperty(preview, "setPointerCapture", { configurable: true, value: vi.fn() });
+  vi.spyOn(preview, "getBoundingClientRect").mockReturnValue({
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    right: 200,
+    bottom: 400,
+    width: 200,
+    height: 400,
+    toJSON: () => ({}),
+  });
+
+  await act(async () => {
+    preview.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: 1,
+        button: 0,
+        clientX: 100,
+        clientY: 300,
+        bubbles: true,
+      }),
+    );
+    preview.dispatchEvent(
+      new PointerEvent("pointermove", { pointerId: 1, clientX: 100, clientY: 200, bubbles: true }),
+    );
+  });
+  const sentBeforeDrop = sessions[0]!.sent.length;
+
+  // Socket drops mid-drag before the move animation frame fires.
+  await act(async () => {
+    sessions[0]!.closeFromHost();
+    await vi.advanceTimersByTimeAsync(20);
+    preview.dispatchEvent(
+      new PointerEvent("pointermove", { pointerId: 1, clientX: 100, clientY: 120, bubbles: true }),
+    );
+    preview.dispatchEvent(
+      new PointerEvent("pointerup", {
+        pointerId: 1,
+        button: 0,
+        clientX: 100,
+        clientY: 80,
+        bubbles: true,
+      }),
+    );
+  });
+  expect(sessions[0]!.sent).toHaveLength(sentBeforeDrop);
+  expect(api.action).not.toHaveBeenCalled();
+
+  // Stream reconnects after backoff.
+  await advance(600);
+  expect(sessions).toHaveLength(2);
+});
+
+it("handles inputFailed by clearing an invalid control lease without replaying the touch", async () => {
+  const { openMedia, sessions } = mediaSocket();
+  const api = { ...makeApi(undefined), openMedia };
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await settle();
+  await act(async () => {
+    sessions[0]!.packet(binaryControlPacket({ type: "input", ready: true }));
+    sessions[0]!.packet(binaryVideoPacket({ key: true, ptsMicros: 1_000n }));
+  });
+
+  const preview = container.querySelector<HTMLButtonElement>(".device-panel-preview-control")!;
+  Object.defineProperty(preview, "setPointerCapture", { configurable: true, value: vi.fn() });
+  vi.spyOn(preview, "getBoundingClientRect").mockReturnValue({
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    right: 200,
+    bottom: 400,
+    width: 200,
+    height: 400,
+    toJSON: () => ({}),
+  });
+
+  await act(async () => {
+    preview.dispatchEvent(
+      new PointerEvent("pointerdown", {
+        pointerId: 1,
+        button: 0,
+        clientX: 100,
+        clientY: 200,
+        bubbles: true,
+      }),
+    );
+    sessions[0]!.packet(
+      binaryControlPacket({
+        type: "inputFailed",
+        seq: 1,
+        code: "DEVICE_CONTROL_LEASE_INVALID",
+      }),
+    );
+  });
+  expect(button("Home").matches(':disabled, [aria-disabled="true"]')).toBe(true);
+  expect(api.action).not.toHaveBeenCalled();
 });

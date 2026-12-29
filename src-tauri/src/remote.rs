@@ -17,9 +17,13 @@ use tauri::{AppHandle, Emitter, Manager, State};
 pub(crate) mod account_pairing;
 pub(crate) mod account_routes;
 pub(crate) mod browser_frames;
+pub(crate) mod device_media;
+// Only the Windows page offers a Host connection.
 mod credential_store;
 pub(crate) mod device_proof;
 mod direct_routes;
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) mod embedded_browser;
 pub(crate) mod nearby;
 pub(crate) mod network_watch;
 pub(crate) mod own_networks;
@@ -70,6 +74,7 @@ struct WsCapability {
 #[derive(Default)]
 pub struct RemoteConnections {
     browser_frames: browser_frames::Streams,
+    device_media: device_media::Streams,
     changes: changes::Changes,
     reads: changes::Reads,
     pub(crate) store: Arc<Mutex<()>>,
@@ -97,6 +102,7 @@ impl RemoteConnections {
     /// every window.
     fn connection_lost(&self, app: &AppHandle, exit: remote_ssh::TunnelExit) {
         folder_access::stop_environment(&exit.environment_id);
+        self.device_media.stop_environment(&exit.environment_id);
         self.ws.invalidate_environment(&exit.environment_id);
         self.native_service_ws
             .invalidate_environment(&exit.environment_id);
@@ -106,6 +112,7 @@ impl RemoteConnections {
         let _ = app.emit(TUNNEL_EXIT_EVENT, exit);
     }
     pub fn shutdown(&self) {
+        self.device_media.shutdown();
         self.ws.shutdown();
         self.native_service_ws.shutdown();
         self.dev_listeners.shutdown();
@@ -120,6 +127,7 @@ impl RemoteConnections {
     }
     pub fn detach_window(&self, label: &str) {
         self.browser_frames.detach(label);
+        self.device_media.detach(label);
         self.ws.detach(label);
         self.ws.detach(&window_requests::owner(label));
     }
@@ -127,6 +135,7 @@ impl RemoteConnections {
     /// Ends the sockets of a machine whose route changed. The Host is still the
     /// same one, so what it supports stays known.
     fn retire_sockets(&self, machine_id: &str) {
+        self.device_media.stop_machine(machine_id);
         self.ws.invalidate_machine(machine_id);
         self.native_service_ws.invalidate_machine(machine_id);
         self.dev_listeners.stop_machine(machine_id);

@@ -14,7 +14,9 @@ import {
   DeviceAuthorityRevokedError,
   type DeviceEffectContext,
 } from "./device-authority";
-import { DeviceStreams } from "./device-stream";
+import { openAndroidSource } from "./android-source";
+import { DeviceSources, type SourceSubscription, type SourceViewer } from "./device-source";
+import { DeviceStreams, liveDevicePlatform } from "./device-stream";
 import {
   androidDeviceControl,
   androidPackageTarget,
@@ -31,7 +33,7 @@ import { AndroidDeviceTouch } from "./android-device-touch";
 import { DeviceControlLeases } from "./device-control-leases";
 import { iosCaptureDisplay } from "./ios-display";
 import { inspectionFingerprint, inspectionNodes, type InspectionNode } from "./device-inspection";
-import { readSimulatorVideo } from "./simulator-video";
+import { openSimulatorSource } from "./simulator-source";
 import { cachedExpoGo, expoPreviewUrl } from "./expo-go";
 import {
   androidRawPixels,
@@ -114,6 +116,13 @@ type DeviceDiscovery = DeviceDiscoverySources & {
   complete: Promise<void>;
   completedAt?: number;
 };
+/**
+ * Draws with the computer's GPU. Without a window the emulator otherwise selects software
+ * rendering, which drops frames in every animation. The emulator uses the last `-gpu` it is given.
+ */
+const GPU_RENDERING = ["-gpu", "host"];
+/** The emulator process ended by itself, so the same device may be booted another way. */
+class EmulatorExitedError extends Error {}
 const TEXT_SIZE_CATEGORY = {
   small: "small",
   default: "large",
@@ -317,6 +326,14 @@ function fittedFrame(fitted: {
     sourceHeight: fitted.sourceHeight,
   };
 }
+/** Live picture and input of this Host's own devices, for the device media socket. */
+export type DeviceMediaAccess = {
+  watch(id: string, viewer: SourceViewer): Promise<SourceSubscription>;
+  /** Applies one touch in call order. The caller owns the lease check. */
+  touch(id: string, holder: object, touch: DeviceTouch): void;
+  /** Lifts the pointer this holder still has down. */
+  cancel(id: string, holder: object): void;
+};
 /** One owner per host. No hub origin, daemon endpoint or token is returned to clients. */
 export class DeviceHost {
   readonly control = new DeviceControlLeases();
@@ -355,11 +372,9 @@ export class DeviceHost {
   private iosSupport?: { checkedAt: number; result: Promise<boolean> };
   private discovery?: DeviceDiscovery;
   private touchInventory?: { key: string; at: number; devices: Promise<DeviceSummary[]> };
-  /** Live H.264 view; long-poll reads stay outside the per-device lane. */
-  readonly streams = new DeviceStreams({
-    device: (id) => this.device(id, true),
-    platform: () => this.platform,
-    iosVideo: (id, signal, publish) => {
+  /** One live session per device: complete pictures and touch. */
+  private readonly sources = new DeviceSources({
+    device: (id) => {
       if (!this.origin)
         throw new HostDomainRefusalError(
           "DEVICE_SERVICE_STOPPED",
@@ -367,12 +382,43 @@ export class DeviceHost {
           false,
           "Device hub is stopped",
         );
-      return readSimulatorVideo(this.origin, id, signal, publish);
+      return liveDevicePlatform(this.streamPorts, id);
     },
+    open: async (id, platform, events, signal) => {
+      if (!this.origin) throw new Error("Device hub is stopped");
+      return platform === "ios"
+        ? openSimulatorSource(this.origin, id, events)
+        : openAndroidSource(
+            { adb: this.androidBinary("adb"), packageRoot: this.hubPackageRoot() },
+            id,
+            events,
+            signal,
+          );
+    },
+    closed: () => this.closing || this.disposed,
+  });
+  readonly media: DeviceMediaAccess = {
+    watch: (id, viewer) => this.sources.watch(id, viewer),
+    touch: (id, holder, touch) => {
+      if (this.capturePending.has(id)) this.interruptedCaptures.add(id);
+      if (this.lastCapture?.id === id) this.lastCapture = undefined;
+      this.sources.touch(id, holder, touch);
+    },
+    cancel: (id, holder) => this.sources.cancel(id, holder),
+  };
+  private readonly streamPorts: ConstructorParameters<typeof DeviceStreams>[0] = {
+    device: (id) => this.device(id, true),
+    platform: () => this.platform,
+    video: (id, signal, publish) =>
+      this.sources.pipe(id, signal, ({ data, display, restart }) =>
+        publish(data, display, restart),
+      ),
     adb: () => this.androidBinary("adb"),
     env: () => this.env,
     closed: () => this.closing || this.disposed,
-  });
+  };
+  /** Live H.264 view for polling clients; reads stay outside the per-device lane. */
+  readonly streams = new DeviceStreams(this.streamPorts);
   constructor(
     private readonly baseDir: string,
     private readonly options: {
@@ -610,6 +656,8 @@ export class DeviceHost {
     )
       return;
     if (!(await this.runningAndroid(id))) return;
+    // A viewer's live session already carries input; a second one would only cost time.
+    if (this.sources.live(id)) return;
     await assertDeviceAuthority(effect);
     if (this.closing || this.disposed || !this.origin) return;
     await this.androidTouch.prepare(this.hubPackageRoot(), id, leaseId, effect);
@@ -756,7 +804,7 @@ export class DeviceHost {
           ...(this.platform === "win32" ? ["--platform", "android"] : []),
         ],
         {
-          env: this.env,
+          env: this.hubEnv,
           cwd: this.dir("hub"),
           windowsHide: true,
           shell: false,
@@ -1418,17 +1466,49 @@ export class DeviceHost {
       }
     }, effect);
   }
-  /** A boot that fails or is revoked stops its emulator; a booted one is left running for the user. */
+  /** The hub boots Mac emulators itself and appends these arguments to its own. */
+  private get hubEnv(): NodeJS.ProcessEnv {
+    const env = this.env;
+    const extra = env.EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS ?? "";
+    // An owner's own renderer choice wins.
+    if (this.platform !== "darwin" || /(^|\s)-gpu(\s|$)/.test(extra)) return env;
+    return {
+      ...env,
+      EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS: [extra, ...GPU_RENDERING].filter(Boolean).join(" "),
+    };
+  }
   private async bootWindowsAndroid(
     device: DeviceSummary,
     effect?: DeviceEffectContext,
   ): Promise<DeviceSummary> {
-    const child = spawn(this.androidBinary("emulator"), ["-avd", device.name, "-no-window"], {
-      env: this.env,
-      windowsHide: true,
-      shell: false,
-      stdio: ["ignore", "ignore", "pipe"],
-    });
+    try {
+      return await this.bootEmulator(device, GPU_RENDERING, effect);
+    } catch (cause) {
+      if (!(cause instanceof EmulatorExitedError)) throw cause;
+      // A computer without a usable GPU still boots, with the emulator's own renderer.
+      return this.bootEmulator(device, [], effect);
+    }
+  }
+  /** A boot that fails or is revoked stops its emulator; a booted one is left running for the user. */
+  private async bootEmulator(
+    device: DeviceSummary,
+    rendering: string[],
+    effect?: DeviceEffectContext,
+  ): Promise<DeviceSummary> {
+    const child = spawn(
+      this.androidBinary("emulator"),
+      ["-avd", device.name, "-no-window", ...rendering],
+      {
+        env: this.env,
+        windowsHide: true,
+        shell: false,
+        // On a Mac the emulator outlives this Host: its own process group, and no pipe that
+        // breaks when the Host restarts.
+        ...(this.platform === "darwin"
+          ? { detached: true, stdio: "ignore" as const }
+          : { stdio: ["ignore", "ignore", "pipe"] as ["ignore", "ignore", "pipe"] }),
+      },
+    );
     let failure: Error | undefined;
     let log = "";
     child.once("error", (cause) => {
@@ -1448,7 +1528,9 @@ export class DeviceHost {
       while (Date.now() < deadline) {
         if (failure) throw failure;
         if (child.exitCode !== null || child.signalCode !== null)
-          throw failed("Android emulator exited before boot completed");
+          throw new EmulatorExitedError(
+            failed("Android emulator exited before boot completed").message,
+          );
         await assertDeviceAuthority(effect);
         const started = (await this.listWindowsAndroid(true)).find(
           (item) => item.name === device.name && item.booted,
@@ -1479,7 +1561,7 @@ export class DeviceHost {
   /** emulator.exe is a launcher for qemu, so the whole tree goes; cleanup never needs authority. */
   private async stopEmulator(child: ChildProcess) {
     if (child.exitCode !== null || child.signalCode !== null) return;
-    if (child.pid)
+    if (child.pid && this.platform === "win32")
       await deviceCommand("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
         env: this.env,
         timeoutMs: 10_000,
@@ -1506,6 +1588,15 @@ export class DeviceHost {
           effect,
         )
       ).json()) as { ok: boolean; id?: string; serial?: string; error?: string };
+      // The hub names an emulator process that ended by itself. It cannot boot without its
+      // configured renderer, so this Host starts that device directly.
+      if (
+        !result.ok &&
+        this.platform === "darwin" &&
+        device.platform === "android" &&
+        /^The emulator process for .* before coming online/s.test(result.error ?? "")
+      )
+        return this.bootEmulator(device, [], effect);
       if (!result.ok) throw new Error(result.error ?? "Device boot failed");
       return { ...device, id: result.serial ?? result.id ?? device.id, booted: true };
     }, effect);
@@ -2198,6 +2289,7 @@ export class DeviceHost {
       this.error = String(cause);
     });
     await this.streams.stopAll();
+    await this.sources.stopAll();
     if (child) await stopDeviceChild(child);
     this.child = undefined;
   }
@@ -2228,6 +2320,6 @@ type PublicSurface<T> = Pick<T, keyof T>;
  * The public surface callers use. `streams` is reduced to its public members, so a routing
  * object (the SSH device source router) can stand in for a `DeviceHost` without private state.
  */
-export type DeviceHostSurface = Omit<PublicSurface<DeviceHost>, "streams"> & {
+export type DeviceHostSurface = Omit<PublicSurface<DeviceHost>, "streams" | "media"> & {
   streams: PublicSurface<DeviceStreams>;
 };

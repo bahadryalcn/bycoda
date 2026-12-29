@@ -125,8 +125,6 @@
   "Every report requires approval.": "Her gönderim için onayın istenir.",
   "This address cannot open in the browser.": "Bu adres tarayıcıda açılamıyor.",
   "The download was blocked.": "İndirme engellendi.",
-  "Local previews only open addresses on this computer.": "Yerel önizleme yalnızca bu bilgisayardaki adresleri açar.",
-  "This page did not load. Check that its server is running, then reload.": "Bu sayfa yüklenmedi. Sunucusunun çalıştığını kontrol edip yeniden yükleyin.",
   "This page did not load. Check the address or its server, then reload.": "Bu sayfa yüklenmedi. Adresi veya sunucusunu kontrol edip yeniden yükleyin.",
   "The page stopped working. Reload it.": "Sayfa çalışmayı durdurdu. Yeniden yükleyin.",
   "This page is now open in another window.": "Bu sayfa artık başka bir pencerede açık.",

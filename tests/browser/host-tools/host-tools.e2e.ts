@@ -1427,3 +1427,42 @@ for (const { theme, width } of themeByWidth([800, 1280]))
       true,
     );
   });
+
+for (const { theme, width } of themeByWidth([800, 1280]))
+  test(`native browser page and agent control ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const captured = (name: string) =>
+      page.screenshot({
+        animations: "disabled",
+        path: `temp/verification/fast-surfaces/browser-${name}-${theme}-${width}.png`,
+      });
+    const slot = page.locator("[data-embedded-browser]");
+    const address = page.locator(".host-browser-toolbar input");
+    for (const native of ["agent", "person"]) {
+      await page.goto(`${fixture}?theme=${theme}&native=${native}`);
+      await selectTool(page, "bycoda browser");
+      await address.fill("https://example.test/");
+      await address.press("Enter");
+      await expect(slot).toBeVisible();
+      if (native === "agent") {
+        const takeControl = page.getByRole("button", { name: "Take control", exact: true });
+        await expect(takeControl).toBeVisible();
+        await captured("native-agent-holds");
+        // A page that changes size under the agent refuses the agent's next step.
+        const held = await slot.boundingBox();
+        await takeControl.click();
+        await expect(takeControl).toBeHidden();
+        expect(await slot.boundingBox()).toEqual(held);
+      }
+      await captured(`native-${native}`);
+      expect(await page.evaluate(() => (window as any).nativeBrowserCalls)).toContain(
+        "embedded_browser_layout",
+      );
+    }
+    await page.goto(`${fixture}?theme=${theme}`);
+    await selectTool(page, "bycoda browser");
+    await address.fill("https://example.test/");
+    await address.press("Enter");
+    await expect(page.locator(".host-browser-frame")).toBeVisible();
+    await captured("stream");
+  });

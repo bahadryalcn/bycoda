@@ -27,6 +27,231 @@ export interface TouchSessionOptions {
   onFailure: (cause: unknown, phase: TouchPhase) => void;
 }
 
+export interface SocketTouchSession extends TouchSession {
+  /** Reports a Host `inputFailed` for a message belonging to this gesture. */
+  fail(cause: unknown, seq?: number): void;
+  /** Ends the gesture immediately because the media socket closed; never writes to it. */
+  abort(cause: unknown): void;
+}
+
+export interface SocketTouchSessionOptions {
+  start: TouchPoint;
+  /** Earlier queued input; omit when nothing is ahead so `down` sends at once. */
+  after?: Promise<unknown>;
+  /** Checked just before `down`. Sync `true` sends `down` at once; `false` sends nothing. */
+  gate: () => boolean | Promise<boolean>;
+  /** Sends one touch phase immediately over the socket and returns its `seq`. */
+  send: (phase: TouchPhase, point: TouchPoint) => number | undefined;
+  /** Called once for the first send, Host `inputFailed`, or mid-drag socket failure. */
+  onFailure: (cause: unknown, phase: TouchPhase) => void;
+  scheduleFrame?: (callback: () => void) => number;
+  cancelFrame?: (handle: number) => void;
+}
+
+/**
+ * One live touch over the device media socket: `down`, `move` and `up` go out immediately without
+ * awaiting a Host reply, and consecutive moves merge so at most the newest position is sent per
+ * animation frame. Socket loss or `inputFailed` closes the gesture without replaying it.
+ */
+export function createSocketTouchSession(options: SocketTouchSessionOptions): SocketTouchSession {
+  const scheduleFrame =
+    options.scheduleFrame ?? ((callback: () => void) => requestAnimationFrame(callback));
+  const cancelFrame = options.cancelFrame ?? ((handle: number) => cancelAnimationFrame(handle));
+  let last = options.start;
+  let pendingMove: TouchPoint | undefined;
+  const state: { ending?: { phase: "up" | "cancel"; point: TouchPoint } } = {};
+  let started = false;
+  let moved = false;
+  let closed = false;
+  let failureReported = false;
+  let frameHandle: number | undefined;
+  let lastPhase: TouchPhase = "down";
+  const sentPhases = new Map<number, TouchPhase>();
+  let resolveDone!: (value: boolean) => void;
+  const done = new Promise<boolean>((resolve) => {
+    resolveDone = resolve;
+  });
+
+  const cancelScheduledFrame = () => {
+    if (frameHandle === undefined) return;
+    cancelFrame(frameHandle);
+    frameHandle = undefined;
+  };
+  const finish = (completed: boolean) => {
+    cancelScheduledFrame();
+    closed = true;
+    resolveDone(completed);
+  };
+  const reportOnce = (cause: unknown, phase: TouchPhase) => {
+    if (failureReported) return;
+    failureReported = true;
+    options.onFailure(cause, phase);
+  };
+  const dispatch = (phase: TouchPhase, point: TouchPoint): boolean => {
+    lastPhase = phase;
+    try {
+      const seq = options.send(phase, point);
+      if (seq !== undefined) sentPhases.set(seq, phase);
+      return true;
+    } catch (cause) {
+      reportOnce(cause, phase);
+      finish(false);
+      return false;
+    }
+  };
+  const flushMove = () => {
+    frameHandle = undefined;
+    if (closed || !started || !pendingMove) return;
+    const point = pendingMove;
+    pendingMove = undefined;
+    moved = true;
+    dispatch("move", point);
+  };
+  const scheduleMove = () => {
+    if (frameHandle !== undefined || closed || !started) return;
+    frameHandle = scheduleFrame(flushMove);
+  };
+  const endingPhase = () => state.ending?.phase;
+  const begin = () => {
+    if (closed || endingPhase() === "cancel") {
+      finish(false);
+      return;
+    }
+    if (!dispatch("down", options.start)) return;
+    started = true;
+    if (state.ending) {
+      const { phase, point } = state.ending;
+      if (phase === "cancel") {
+        try {
+          options.send("cancel", point);
+        } catch {
+          // Best-effort cancel.
+        }
+        finish(false);
+        return;
+      }
+      if (pendingMove) {
+        const movePoint = pendingMove;
+        pendingMove = undefined;
+        moved = true;
+        if (!dispatch("move", movePoint)) return;
+      }
+      finish(dispatch("up", point));
+      return;
+    }
+    if (pendingMove) scheduleMove();
+  };
+
+  if (!options.after) {
+    let allowed: boolean | Promise<boolean>;
+    try {
+      allowed = options.gate();
+    } catch (cause) {
+      reportOnce(cause, "down");
+      finish(false);
+      allowed = false;
+    }
+    if (allowed === true) begin();
+    else if (allowed === false) finish(false);
+    else {
+      void allowed.then(
+        (ok) => {
+          if (!ok) finish(false);
+          else begin();
+        },
+        (cause) => {
+          reportOnce(cause, "down");
+          finish(false);
+        },
+      );
+    }
+  } else {
+    void options.after
+      .catch(() => {})
+      .then(async () => {
+        if (closed || endingPhase() === "cancel") {
+          finish(false);
+          return;
+        }
+        const ok = await options.gate();
+        if (!ok || closed || endingPhase() === "cancel") {
+          finish(false);
+          return;
+        }
+        begin();
+      })
+      .catch((cause) => {
+        reportOnce(cause, "down");
+        finish(false);
+      });
+  }
+
+  return {
+    move(point) {
+      if (closed || state.ending) return;
+      last = point;
+      pendingMove = point;
+      if (started) scheduleMove();
+    },
+    end(phase, point) {
+      if (closed || state.ending) return;
+      const finalPoint = point ?? last;
+      state.ending = { phase, point: finalPoint };
+      cancelScheduledFrame();
+      if (!started) {
+        if (phase === "cancel") finish(false);
+        return;
+      }
+      if (phase === "cancel") {
+        try {
+          options.send("cancel", finalPoint);
+        } catch {
+          // Best-effort cancel.
+        }
+        finish(false);
+        return;
+      }
+      // Fast swipe finished before the first animation frame: keep the latest move so Android and
+      // iOS register a drag instead of a stationary tap.
+      if (!moved && pendingMove) {
+        const movePoint = pendingMove;
+        pendingMove = undefined;
+        moved = true;
+        if (!dispatch("move", movePoint)) return;
+      } else {
+        pendingMove = undefined;
+      }
+      finish(dispatch("up", finalPoint));
+    },
+    fail(cause, seq) {
+      if (closed) return;
+      const phase = (seq !== undefined ? sentPhases.get(seq) : undefined) ?? lastPhase;
+      reportOnce(cause, phase);
+      cancelScheduledFrame();
+      closed = true;
+      if (started) {
+        try {
+          options.send("cancel", last);
+        } catch {
+          // Socket may already be closed.
+        }
+      }
+      resolveDone(false);
+    },
+    abort(cause) {
+      if (closed) return;
+      cancelScheduledFrame();
+      closed = true;
+      if (started) reportOnce(cause, lastPhase);
+      resolveDone(false);
+    },
+    get closed() {
+      return closed || !!state.ending;
+    },
+    done,
+  };
+}
+
 /**
  * One live touch: `down` at once, at most one `move` in flight with newer ones merged, then an
  * ordered `up` or `cancel`. After a rejected request the Host may still hold the touch, so one

@@ -23,6 +23,7 @@ import { currentHostname, defaultRouteAddress } from "../mobile/mobile-network";
 import { mobileRoutesFromStatus } from "../mobile/mobile-routes";
 import { HOST_WS_READ_CAPABILITY } from "../transport/ws/server";
 import { agentDefaultsCapabilities } from "../settings-defaults/archive-capability";
+import { DEVICE_MEDIA_CAPABILITY } from "../../src/shared/model/host-contracts/native-devices";
 import { WORKSPACE_CAPABILITIES } from "../workspaces/workspace-contracts";
 import type { ServerBindings } from "./bindings";
 import { GROUP_LOCK_REMOTE_CAPABILITY } from "../../src/shared/model/host-contracts/group-lock";
@@ -172,6 +173,7 @@ export function createEnvironmentRuntime(
         HOST_WS_READ_CAPABILITY,
         "transport.ws.sessions.v2",
         "transport.ws.devices.video.v1",
+        DEVICE_MEDIA_CAPABILITY,
         "devices.touch.v1",
         "transport.ws.sessions.tail.v1",
         STREAM_REWIND_KEPT_CAPABILITY,
@@ -484,6 +486,7 @@ export function createEnvironmentRuntime(
         "browser.shared.setup",
         "browser.shared",
         "browser.frames.binary.v1",
+        "browser.embedded.v1",
         "browser.shared.viewport.v1",
         "browser.profiles.v1",
         BROWSER_DOWNLOADS_CAPABILITY,
@@ -494,6 +497,7 @@ export function createEnvironmentRuntime(
         "runtime.logs.monitors",
         "browser.annotation",
         "browser.input.v2",
+        "browser.input.stream.v1",
         "browser.dialog.v1",
         "browser.wait.v1",
         "browser.appearance.v1",

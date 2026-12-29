@@ -359,6 +359,10 @@ describe("device boundaries", () => {
         if (platform === "win32") expect(args.slice(-2)).toEqual(["--platform", "android"]);
         else expect(args).not.toContain("--platform");
         expect(spawn.mock.calls[0][2]).toMatchObject({ windowsHide: true, shell: false });
+        // The hub boots Mac emulators itself, so the renderer choice travels with its environment.
+        expect(spawn.mock.calls[0][2].env?.EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS).toBe(
+          platform === "darwin" ? "-gpu host" : undefined,
+        );
         await host.dispose();
       } finally {
         command.mockRestore();

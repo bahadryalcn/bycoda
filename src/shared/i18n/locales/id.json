@@ -2765,8 +2765,6 @@
   "Review a crash report or weekly logs before they are sent automatically.": "Tinjau laporan crash atau log mingguan sebelum dikirim otomatis.",
   "This address cannot open in the browser.": "Alamat ini tidak dapat dibuka di browser.",
   "The download was blocked.": "Unduhan diblokir.",
-  "Local previews only open addresses on this computer.": "Pratinjau lokal hanya membuka alamat di komputer ini.",
-  "This page did not load. Check that its server is running, then reload.": "Halaman ini tidak dimuat. Pastikan servernya berjalan, lalu muat ulang.",
   "This page did not load. Check the address or its server, then reload.": "Halaman ini tidak dimuat. Periksa alamat atau servernya, lalu muat ulang.",
   "The page stopped working. Reload it.": "Halaman berhenti berfungsi. Muat ulang.",
   "This page is now open in another window.": "Halaman ini sekarang terbuka di jendela lain.",

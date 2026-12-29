@@ -1,5 +1,3 @@
-import { isBrowserDevelopmentAddress } from "../../../shared/lib/browserProfile";
-
 export type BrowserSearchEngine = "disabled" | "duckduckgo" | "google" | "bing" | "custom";
 export type BrowserSearchSettings = { engine: BrowserSearchEngine; template: string };
 const controls = /\p{Cc}/u;
@@ -59,16 +57,5 @@ export function resolveBrowserAddress(
     return validBrowserHome(resolved) ? resolved : undefined;
   } catch {
     return undefined;
-  }
-}
-/** Direct native previews admit only local web servers, excluding the app's own dev origin. */
-export function isLocalBrowserAddress(address: string) {
-  try {
-    const url = new URL(address);
-    return (
-      isBrowserDevelopmentAddress(url) && url.port !== "1420" && !url.username && !url.password
-    );
-  } catch {
-    return false;
   }
 }

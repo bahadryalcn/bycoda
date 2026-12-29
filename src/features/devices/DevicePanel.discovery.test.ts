@@ -113,6 +113,34 @@ it("follows the requested emulator instead of the first connected phone", async 
   expect(api.boot).not.toHaveBeenCalled();
 });
 
+it("follows an emulator whose id changes when it starts or stops outside the panel", async () => {
+  const api = makeApi();
+  const scope = { cwd: "/repo", sessionId: crypto.randomUUID(), targetValue: "project" };
+  const retained = () =>
+    readToolsDraftTransfer(scope.cwd, scope.sessionId, scope.targetValue)?.device;
+  const stopped = { ...second, id: "Test_Phone", name: "Test_Phone", booted: false };
+  const running = { ...stopped, id: "emulator-5554", booted: true };
+  vi.mocked(api.list).mockResolvedValue({ devices: [stopped], errors: [] });
+  restoreToolsDraftTransfer(scope.cwd, scope.sessionId, scope.targetValue, {
+    device: {
+      selected: stopped.id,
+      app: "",
+      text: "Unsent text",
+      zoom: 1,
+      annotations: {},
+    },
+  });
+  await act(async () => root.render(createElement(DevicePanel, { api, transferScope: scope })));
+  expect(retained()?.selected).toBe(stopped.id);
+  vi.mocked(api.list).mockResolvedValue({ devices: [first, running], errors: [] });
+  await refreshDevices();
+  expect(retained()).toMatchObject({ selected: running.id, text: "Unsent text" });
+  expect(picker().getAttribute("aria-label")).toContain(running.name);
+  vi.mocked(api.list).mockResolvedValue({ devices: [first, stopped], errors: [] });
+  await refreshDevices();
+  expect(retained()).toMatchObject({ selected: stopped.id, text: "Unsent text" });
+});
+
 it("retains the restored target and frame through pending and failed status, then discovers that target", async () => {
   vi.useFakeTimers();
   const scope = restore();

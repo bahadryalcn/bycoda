@@ -174,6 +174,9 @@ const machineDevices = new Map([
     },
   ],
 ]);
+/** `?native=agent`: an agent holds the page the desktop shows natively, until taken over. */
+let agentHolds = new URLSearchParams(location.search).get("native") === "agent";
+
 export async function listHostToolMachines() {
   return toolMachines;
 }
@@ -631,6 +634,10 @@ export async function hostFeatureRequest<T>(
       result = "Device action completed";
       break;
     case "browser.claim":
+      if (params.takeover) {
+        agentHolds = false;
+        browser = { ...browser, open: true, url: browser.url ?? "https://example.test/" };
+      }
       browser = {
         ...browser,
         controlling: true,
@@ -671,7 +678,16 @@ export async function hostFeatureRequest<T>(
       );
       break;
     case "browser.status":
-      result = browser;
+      result = agentHolds
+        ? {
+            ...browser,
+            open: true,
+            url: browser.url ?? "https://example.test/",
+            controlling: false,
+            leaseId: undefined,
+            heldBy: { kind: "session", sessionId: "fixture-agent" },
+          }
+        : browser;
       break;
     case "browser.input":
       result = browser;
@@ -711,4 +727,12 @@ export async function hostFeatureRequest<T>(
 }
 export async function openBrowserFrameStream(): Promise<never> {
   throw new Error("Native media is unavailable in this fixture");
+}
+
+export async function embeddedBrowserScope() {
+  return { machineId: "fixture-machine", environmentId: "fixture-environment" };
+}
+
+export async function openDeviceMedia(): Promise<never> {
+  throw new Error("DEVICE_MEDIA_UNSUPPORTED");
 }

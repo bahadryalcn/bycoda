@@ -24,7 +24,13 @@ import { useDeviceLiveStream } from "./hooks/useDeviceLiveStream";
 import { useClearRecoveredOutage } from "./hooks/useClearRecoveredOutage";
 import { kindLabel, platformVersionLabel, stateLabel } from "./model/deviceLabels";
 import { createAnnotationDraftCache } from "./model/annotationDraftCache";
-import { createTouchSession, type TouchPoint, type TouchSession } from "./model/touchSession";
+import {
+  createSocketTouchSession,
+  createTouchSession,
+  type SocketTouchSession,
+  type TouchPoint,
+  type TouchSession,
+} from "./model/touchSession";
 import { isUnsentInput, resendUnsentInput } from "./model/resendUnsentInput";
 import {
   peekToolsDraftPart,
@@ -387,7 +393,17 @@ function DevicePanelSurface({
     height: number;
   } | null>(null);
   // The one live touch in progress; it owns a pointer, a target and a lease until it ends.
-  const liveTouch = useRef<{ session: TouchSession; pointerId: number } | null>(null);
+  const liveTouch = useRef<{
+    session: TouchSession | SocketTouchSession;
+    pointerId: number;
+    socket: boolean;
+  } | null>(null);
+  const recentSocketTouchSeqs = useRef(
+    new Map<number, { session?: SocketTouchSession; deviceId: string; reported: boolean }>(),
+  );
+  const reportSocketInputFailure = useRef<(deviceId: string, seq: number, code: string) => void>(
+    () => {},
+  );
   const scope = useMemo(() => ({}), [api]);
   const currentScope = useRef(scope);
   currentScope.current = scope;
@@ -589,6 +605,8 @@ function DevicePanelSurface({
   );
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+  const devicesRef = useRef(devices);
+  devicesRef.current = devices;
   const appliedDeviceRequest = useRef<string | undefined>(undefined);
   const requestId = deviceRequest?.id;
   const requestedDevice = deviceRequest?.deviceId;
@@ -628,6 +646,20 @@ function DevicePanelSurface({
       }
       const current = value.devices.find((device) => device.id === selectedRef.current);
       if (!current) {
+        // An emulator is listed by its AVD name while stopped and by its serial while running.
+        // Follow it when it starts or stops outside the panel, together with its unsent text.
+        const previousId = selectedRef.current;
+        const previous = devicesRef.current.find((device) => device.id === previousId);
+        const moved =
+          previousId && !annotating && !previous?.physical
+            ? findRequestedDevice(value.devices, previous?.name ?? previousId)
+            : undefined;
+        if (moved && !moved.physical) {
+          const { [previousId]: unsent, ...others } = inputDrafts.current;
+          if (unsent) inputDrafts.current = { [moved.id]: unsent, ...others };
+          selectDevice(moved.id, moved.booted, true);
+          return;
+        }
         if (selectedRef.current && transferScope && peekToolsDraftPart(transferScope, "device"))
           return;
         // Prefer a connected phone. Opening the panel does not send input or boot a device.
@@ -694,10 +726,12 @@ function DevicePanelSurface({
   }, [api, status?.running, applyDevices, visible, deviceStatus.reload, listAttempt]);
   // Video when the Host can stream this device; the still captures below are the fallback.
   const liveStream = useDeviceLiveStream({
+    openMedia: api.openMedia,
     stream: api.stream,
     subscribeStream: api.subscribeStream,
     deviceId: selected,
     enabled: visible && live && !!selected && !!status?.running,
+    leaseId: controlLease?.leaseId,
     onInterrupted: (deviceId, lastFrame) => {
       if (selectedRef.current !== deviceId) return;
       if (lastFrame) setFrame(lastFrame);
@@ -710,6 +744,15 @@ function DevicePanelSurface({
       setActionCompleted(false);
       if (errorOperationRef.current === "capture") setError(undefined);
     }, []),
+    onMediaInputFailed: (deviceId, seq, code) =>
+      reportSocketInputFailure.current(deviceId, seq, code),
+    onMediaSocketClosed: (deviceId, cause) => {
+      if (selectedRef.current !== deviceId) return;
+      recentSocketTouchSeqs.current.clear();
+      if (liveTouch.current?.socket && !liveTouch.current.session.closed) {
+        (liveTouch.current.session as SocketTouchSession).abort(cause);
+      }
+    },
   });
   const streaming = !!liveStream.picture;
   const screenSize = liveStream.picture ?? imageSize;
@@ -1014,6 +1057,111 @@ function DevicePanelSurface({
     if (command.type === "type")
       queuedText.current = { command, leaseId, deviceId, scope: requestScope };
   };
+  reportSocketInputFailure.current = (deviceId, seq, code) => {
+    const entry = recentSocketTouchSeqs.current.get(seq);
+    const cause = new Error(code);
+    const currentFor = (targetDeviceId: string) => () =>
+      mounted.current && currentScope.current === scope && selectedRef.current === targetDeviceId;
+    if (entry) {
+      if (entry.session && !entry.session.closed) {
+        entry.reported = true;
+        entry.session.fail(cause, seq);
+      } else if (!entry.reported) {
+        entry.reported = true;
+        reportGestureFailure(cause, "press", entry.deviceId, currentFor(entry.deviceId));
+      }
+      return;
+    }
+    if (selectedRef.current === deviceId) {
+      reportGestureFailure(cause, "press", deviceId, currentFor(deviceId));
+    }
+  };
+  // Live touch over the binary device media socket: sends down, move and up without awaiting a
+  // reply, keeping only the newest move per animation frame on both Android and iOS.
+  const startSocketLiveTouch = (start: TouchPoint, pointerId: number, initialLeaseId?: string) => {
+    const transport = liveStream.mediaTouch();
+    if (!transport || transport.deviceId !== selected) return false;
+    const revision = inputRevision.current + 1;
+    const deviceId = selected;
+    const requestScope = scope;
+    const current = () =>
+      mounted.current && currentScope.current === requestScope && selectedRef.current === deviceId;
+    let activeLeaseId = initialLeaseId;
+    const hasValidLeaseSync = () => {
+      const lease = controlLeaseRef.current;
+      return (
+        !!lease &&
+        lease.deviceId === deviceId &&
+        lease.expiresAt > Date.now() &&
+        (!activeLeaseId || lease.leaseId === activeLeaseId) &&
+        visibleRef.current &&
+        current()
+      );
+    };
+    const pendingSeqEntries: Array<{
+      session?: SocketTouchSession;
+      deviceId: string;
+      reported: boolean;
+    }> = [];
+    const session = createSocketTouchSession({
+      start,
+      after: queuedGestures.current > 0 ? inputQueue.current : undefined,
+      gate: () => {
+        if (revision <= undeliveredThrough.current || !current() || !visibleRef.current)
+          return false;
+        if (hasValidLeaseSync()) {
+          const lease = controlLeaseRef.current!;
+          activeLeaseId = lease.leaseId;
+          transport.sendLease(lease.leaseId);
+          return true;
+        }
+        return inputLease().then(
+          (lease) => {
+            if (!current() || (activeLeaseId && lease.leaseId !== activeLeaseId)) return false;
+            activeLeaseId = lease.leaseId;
+            transport.sendLease(lease.leaseId);
+            return true;
+          },
+          (cause) => {
+            reportGestureFailure(cause, "press", deviceId, current);
+            return false;
+          },
+        );
+      },
+      send: (phase, point) => {
+        const seq = transport.sendTouch(phase, point.x, point.y);
+        if (seq !== undefined) {
+          const record: { session?: SocketTouchSession; deviceId: string; reported: boolean } = {
+            session:
+              liveTouch.current?.pointerId === pointerId
+                ? (liveTouch.current.session as SocketTouchSession)
+                : undefined,
+            deviceId,
+            reported: false,
+          };
+          if (!record.session) pendingSeqEntries.push(record);
+          recentSocketTouchSeqs.current.set(seq, record);
+          if (recentSocketTouchSeqs.current.size > 64) {
+            const oldest = recentSocketTouchSeqs.current.keys().next().value;
+            if (oldest !== undefined) recentSocketTouchSeqs.current.delete(oldest);
+          }
+        }
+        return seq;
+      },
+      onFailure: (cause) => reportGestureFailure(cause, "press", deviceId, current),
+    });
+    for (const record of pendingSeqEntries) record.session = session;
+    const entry = { session, pointerId, socket: true };
+    liveTouch.current = entry;
+    enqueueInput(async () => {
+      const completed = await session.done;
+      if (liveTouch.current === entry) liveTouch.current = null;
+      if (!completed || !current()) return;
+      if (errorOperationRef.current === "press" || errorOperationRef.current === "swipe")
+        setError(undefined);
+    });
+    return true;
+  };
   // A Host that speaks the touch protocol follows the pointer while it moves, so scrolls and
   // drags track the finger. A failed live touch is reported, never replayed as press or swipe.
   const startLiveTouch = (start: TouchPoint, pointerId: number, leaseId?: string) => {
@@ -1050,7 +1198,7 @@ function DevicePanelSurface({
       },
       onFailure: (cause) => reportGestureFailure(cause, "press", deviceId, current),
     });
-    const entry = { session, pointerId };
+    const entry = { session, pointerId, socket: false };
     liveTouch.current = entry;
     // The queue holds later input until this touch has ended on the Host.
     enqueueInput(async () => {
@@ -1526,14 +1674,16 @@ function DevicePanelSurface({
       current = false;
     };
   }, [api, probeFrameInput, deviceStatus.reload]);
-  // Android takes device pixels directly; iOS needs a Host that maps frame pixels to points.
+  // Android takes device pixels directly; iOS accepts pointer input over the media socket or when
+  // the Host maps frame pixels to points.
   const pointerInput =
-    device?.platform === "android" || (device?.platform === "ios" && frameInputHost === api);
+    device?.platform === "android" ||
+    (device?.platform === "ios" && (liveStream.socketTouchReady || frameInputHost === api));
   const hasInspection = !!inspection;
   // A live touch belongs to one target, lease and fresh, controllable screen. Leaving any of them
   // (switch, hide, permission or lease loss, stale frame, annotation, inspection, resize) or
   // unmounting ends it with a cancel; the cancel still goes out under the touch's own lease.
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Release the Android pointer when its view or lease changes.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Release the live pointer when its view or lease changes.
   useEffect(
     () => () => liveTouch.current?.session.end("cancel"),
     [
@@ -1545,6 +1695,7 @@ function DevicePanelSurface({
       frameStale,
       hasInspection,
       liveTouchSupported,
+      liveStream.socketTouchReady,
       screenSize.width,
       screenSize.height,
     ],
@@ -1960,6 +2111,21 @@ function DevicePanelSurface({
                       target.focus({ preventScroll: true });
                       typingTarget.current = target;
                       target.setPointerCapture(event.pointerId);
+                      if (
+                        liveStream.socketTouchReady &&
+                        (device?.platform === "android" || device?.platform === "ios") &&
+                        (controlLease?.leaseId || agentControl)
+                      ) {
+                        gesture.current = null;
+                        if (
+                          startSocketLiveTouch(
+                            touchPoint(event, bounds),
+                            event.pointerId,
+                            controlLease?.leaseId,
+                          )
+                        )
+                          return;
+                      }
                       if (
                         liveTouchSupported &&
                         device?.platform === "android" &&

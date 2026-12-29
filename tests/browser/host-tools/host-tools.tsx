@@ -29,6 +29,25 @@ const locale = query.get("lang") === "tr" ? "tr" : "en";
 await setLanguagePreference(locale);
 await setDomainLanguagePreference("technical", locale);
 Object.assign(window, { hostToolCalls: calls });
+// `?native=agent|person` stands in for the desktop: web addresses open as native pages, which a
+// browser cannot draw, so their slot stays empty here.
+const native = query.get("native");
+if (native) {
+  const { mockIPC, mockWindows } = await import("@tauri-apps/api/mocks");
+  mockWindows("main");
+  Object.assign(window, { isTauri: true });
+  const nativeCalls: string[] = [];
+  Object.assign(window, { nativeBrowserCalls: nativeCalls });
+  mockIPC(
+    (command, args) => {
+      if (command.startsWith("embedded_browser_")) nativeCalls.push(command);
+      if (command !== "embedded_browser_open") return null;
+      const { id, address } = args as { id: string; address: string };
+      return { id, address, reused: false, agent: native === "agent" };
+    },
+    { shouldMockEvents: true },
+  );
+}
 Object.assign(window, {
   hostDeviceFixtureRestoreUnknown: () => {
     const current = readToolsDraftTransfer("G:/demo/example", "fixture-session", "project");

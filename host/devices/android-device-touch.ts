@@ -1,11 +1,6 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { access, readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { execFileAsync } from "../../src/shared/lib/processExecution.node";
+import type { ChildProcess } from "node:child_process";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import {
-  DEVICE_HUB_VERSION,
   DeviceTouchSchema,
   type DeviceTouch,
 } from "../../src/shared/model/host-contracts/native-devices";
@@ -15,13 +10,13 @@ import {
   type DeviceEffectContext,
 } from "./device-authority";
 import { deviceCommand } from "./device-process";
+import { openPinnedControl } from "./pinned-scrcpy";
 
-// The packet layout and control-only launch below were read from release 0.12.0 and checked
-// against the pinned release: its scrcpy wire code differs only by omitting default server options.
-const PINNED_HUB_VERSION = DEVICE_HUB_VERSION;
 const SERIAL = /^[A-Za-z0-9_.:-]{1,200}$/;
 const POINTER_ID = 0n;
-const ACTION = { down: 0, up: 1, move: 2, cancel: 3 } as const;
+/** Android MotionEvent action codes. */
+export const ANDROID_TOUCH_ACTION = { down: 0, up: 1, move: 2, cancel: 3 } as const;
+const ACTION = ANDROID_TOUCH_ACTION;
 const PRESSURE_FULL = 0xffff;
 const BUTTON_PRIMARY = 1;
 
@@ -56,7 +51,8 @@ export type AndroidTouchControl = {
   proc: Pick<ChildProcess, "once">;
   close(): Promise<void>;
 };
-type Point = { x: number; y: number; width: number; height: number };
+export type AndroidTouchPoint = { x: number; y: number; width: number; height: number };
+type Point = AndroidTouchPoint;
 type Session = {
   control: AndroidTouchControl;
   packageRoot: string;
@@ -99,7 +95,10 @@ export function parseAndroidDisplaySize(output: string): { width: number; height
   return { width, height };
 }
 
-/** scrcpy inject-touch message. Without video the server reads x and y as native pixels. */
+/**
+ * scrcpy inject-touch message. Without video the server reads x and y as native pixels; with
+ * video they are pixels of the current video size, and a message for another size is ignored.
+ */
 export function androidTouchPacket(action: number, point: Point): Buffer {
   const released = action === ACTION.up || action === ACTION.cancel;
   const packet = Buffer.alloc(32);
@@ -116,7 +115,10 @@ export function androidTouchPacket(action: number, point: Point): Buffer {
   return packet;
 }
 
-function toPoint(touch: DeviceTouch, size: { width: number; height: number }): Point {
+export function toAndroidPoint(
+  touch: Pick<DeviceTouch, "x" | "y">,
+  size: { width: number; height: number },
+): Point {
   return {
     x: Math.min(size.width - 1, Math.floor(touch.x * size.width)),
     y: Math.min(size.height - 1, Math.floor(touch.y * size.height)),
@@ -189,146 +191,6 @@ async function withinSendDeadline(work: Promise<void>): Promise<void> {
 }
 
 const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** The vendor defaults to `adb` on PATH and visible Windows consoles, so both are replaced. */
-function adbDependencies(adb: string) {
-  return {
-    runAdb: async (
-      serial: string,
-      args: string[],
-      options: { timeoutMs: number; signal?: AbortSignal },
-    ) => {
-      try {
-        const { stdout, stderr } = await execFileAsync(adb, ["-s", serial, ...args], {
-          timeout: options.timeoutMs,
-          signal: options.signal,
-          windowsHide: true,
-          maxBuffer: 8 * 1024 * 1024,
-          encoding: "utf8",
-          lane: "control",
-        });
-        return {
-          status: 0,
-          signal: null,
-          stdout,
-          stderr,
-          timedOut: false,
-          error: undefined,
-        };
-      } catch (caught) {
-        const error = caught as NodeJS.ErrnoException & {
-          code?: number | string | null;
-          signal?: NodeJS.Signals | null;
-          killed?: boolean;
-          stdout?: string;
-          stderr?: string;
-        };
-        const code = error?.code;
-        return {
-          status: typeof code === "number" ? code : null,
-          signal: error?.signal ?? null,
-          stdout: typeof error?.stdout === "string" ? error.stdout : "",
-          stderr: typeof error?.stderr === "string" ? error.stderr : "",
-          timedOut: Boolean(error?.killed && !options.signal?.aborted),
-          error: typeof code !== "number" ? error : undefined,
-        };
-      }
-    },
-    spawnAdb: (serial: string, args: string[]) =>
-      spawn(adb, ["-s", serial, ...args], {
-        stdio: ["ignore", "pipe", "pipe"],
-        windowsHide: true,
-        shell: false,
-      }),
-  };
-}
-
-const scrcpyServerDownloads = new Map<string, Promise<string>>();
-
-function abortError(signal: AbortSignal): Error {
-  return signal.reason instanceof Error
-    ? signal.reason
-    : new Error(signal.reason ? String(signal.reason) : "DEVICE_TOUCH_OPEN_ABORTED");
-}
-
-async function resolvePinnedScrcpyServer(vendor: string, signal: AbortSignal): Promise<string> {
-  if (signal.aborted) throw abortError(signal);
-  const bundledServer = join(vendor, "vendor/scrcpy-server-v4.0");
-  try {
-    await access(bundledServer);
-    return bundledServer;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException | null)?.code !== "ENOENT") throw error;
-  }
-  if (signal.aborted) throw abortError(signal);
-
-  let download = scrcpyServerDownloads.get(vendor);
-  if (!download) {
-    const serverEntry = pathToFileURL(join(vendor, "dist/scrcpy-server.js")).href;
-    const pending = (async () => {
-      const serverModule = (await import(/* @vite-ignore */ serverEntry)) as {
-        ensureScrcpyServer?: () => Promise<string>;
-      };
-      if (typeof serverModule.ensureScrcpyServer !== "function")
-        throw new Error("DEVICE_TOUCH_SERVER_UNAVAILABLE");
-      const serverPath = await serverModule.ensureScrcpyServer();
-      if (typeof serverPath !== "string" || !serverPath)
-        throw new Error("DEVICE_TOUCH_SERVER_UNAVAILABLE");
-      return serverPath;
-    })();
-    download = pending.finally(() => {
-      if (scrcpyServerDownloads.get(vendor) === download) scrcpyServerDownloads.delete(vendor);
-    });
-    // Callers may abort before the shared download settles; observe rejections to avoid unhandledRejection.
-    void download.catch(() => undefined);
-    scrcpyServerDownloads.set(vendor, download);
-  }
-
-  let onAbort: (() => void) | undefined;
-  try {
-    return await Promise.race([
-      download,
-      new Promise<never>((_resolve, reject) => {
-        if (signal.aborted) {
-          reject(abortError(signal));
-          return;
-        }
-        onAbort = () => reject(abortError(signal));
-        signal.addEventListener("abort", onAbort, { once: true });
-      }),
-    ]);
-  } finally {
-    if (onAbort) signal.removeEventListener("abort", onAbort);
-  }
-}
-
-async function openPinnedControl(
-  adb: string,
-  packageRoot: string,
-  serial: string,
-  signal: AbortSignal,
-): Promise<AndroidTouchControl> {
-  const manifest = JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")) as {
-    name?: unknown;
-    version?: unknown;
-  };
-  if (manifest.name !== "expo-device-hub" || manifest.version !== PINNED_HUB_VERSION)
-    throw new Error("DEVICE_TOUCH_UNSUPPORTED_HUB");
-  const vendor = join(packageRoot, "vendor/serve-emu");
-  const serverPath = await resolvePinnedScrcpyServer(vendor, signal);
-  if (signal.aborted) throw abortError(signal);
-  const entry = pathToFileURL(join(vendor, "dist/scrcpy.js")).href;
-  const scrcpy = (await import(/* @vite-ignore */ entry)) as {
-    startScrcpyControl(
-      options: { serial: string; signal: AbortSignal },
-      dependencies: ReturnType<typeof adbDependencies> & { ensureServer(): Promise<string> },
-    ): Promise<AndroidTouchControl>;
-  };
-  return scrcpy.startScrcpyControl(
-    { serial, signal },
-    { ...adbDependencies(adb), ensureServer: async () => serverPath },
-  );
-}
 
 /**
  * One control-only scrcpy session per device, owned by exactly one lease.
@@ -552,7 +414,7 @@ export class AndroidDeviceTouch {
         Math.min(OPEN_TIMEOUT_MS, expiresAt - monotonicNow()),
       );
       const size = this.displaySize(device.id, session);
-      const point = toPoint(touch, await size);
+      const point = toAndroidPoint(touch, await size);
       // Opening and reading the display can outlive the authority checked above.
       await this.authorize(device, leaseId, effect);
       assertNotExpired();
@@ -571,7 +433,7 @@ export class AndroidDeviceTouch {
       throw new Error("DEVICE_TOUCH_ORDER");
     }
     session.effect = effect;
-    const point = toPoint(touch, session.held);
+    const point = toAndroidPoint(touch, session.held);
     session.held = point;
     if (touch.phase === "cancel") {
       // The server may keep cancelled pointers in its table, so never reuse this session.

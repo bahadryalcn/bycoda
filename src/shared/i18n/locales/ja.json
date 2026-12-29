@@ -125,8 +125,6 @@
   "Every report requires approval.": "レポートごとに承認が必要です。",
   "This address cannot open in the browser.": "このアドレスはブラウザで開けません。",
   "The download was blocked.": "ダウンロードをブロックしました。",
-  "Local previews only open addresses on this computer.": "ローカルプレビューでは、このコンピューター上のアドレスのみ開けます。",
-  "This page did not load. Check that its server is running, then reload.": "このページを読み込めませんでした。サーバーが実行中であることを確認してから、再読み込みしてください。",
   "This page did not load. Check the address or its server, then reload.": "このページを読み込めませんでした。アドレスまたはサーバーを確認して、再読み込みしてください。",
   "The page stopped working. Reload it.": "ページが動作しなくなりました。再読み込みしてください。",
   "This page is now open in another window.": "このページは別のウィンドウで開かれています。",

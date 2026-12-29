@@ -125,8 +125,6 @@
   "Every report requires approval.": "Every report requires approval.",
   "This address cannot open in the browser.": "This address cannot open in the browser.",
   "The download was blocked.": "The download was blocked.",
-  "Local previews only open addresses on this computer.": "Local previews only open addresses on this computer.",
-  "This page did not load. Check that its server is running, then reload.": "This page did not load. Check that its server is running, then reload.",
   "This page did not load. Check the address or its server, then reload.": "This page did not load. Check the address or its server, then reload.",
   "The page stopped working. Reload it.": "The page stopped working. Reload it.",
   "This page is now open in another window.": "This page is now open in another window.",

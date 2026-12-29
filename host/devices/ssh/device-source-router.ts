@@ -1,5 +1,5 @@
 import type { DeviceEffectContext } from "../device-authority";
-import type { DeviceHost, DeviceHostSurface } from "../device-host";
+import type { DeviceHost, DeviceHostSurface, DeviceMediaAccess } from "../device-host";
 import type { RemoteDeviceOps } from "./ssh-device-host";
 import { compositeDeviceId, isSshSourceId, parseCompositeDeviceId } from "./ssh-endpoint";
 import type { SshDeviceSources, SshMachineEntry } from "./ssh-source-rpc";
@@ -17,6 +17,8 @@ export type DeviceSourceCalls = Pick<
 export type DeviceHostBinding = DeviceHostSurface & {
   readonly sources?: SshDeviceSources;
   source?(sourceId?: string): Promise<DeviceSourceCalls>;
+  /** Live sessions of this Host's own devices; absent in bindings without a local device host. */
+  readonly media?: DeviceMediaAccess;
 };
 
 /** The whole-host calls of one source; no id selects this Host. */
@@ -108,12 +110,24 @@ export function sshMachineArguments(
 export class DeviceSourceRouter implements DeviceHostBinding {
   readonly control: DeviceHost["control"];
   readonly streams: DeviceHostSurface["streams"];
+  readonly media: DeviceMediaAccess;
 
   constructor(
     private readonly local: DeviceHost,
     readonly sources: SshDeviceSources,
   ) {
     this.control = local.control;
+    this.media = {
+      ...local.media,
+      // One ssh session carries calls, not pictures: viewers of a source poll `devices.stream`.
+      watch: async (id, viewer) => {
+        if (parseCompositeDeviceId(id))
+          throw new Error(
+            "DEVICE_STREAM_UNSUPPORTED: A device on an SSH device source has no live session.",
+          );
+        return local.media.watch(id, viewer);
+      },
+    };
     this.streams = {
       read: (id, cursor, effect, push) =>
         this.route(id, (host, remoteId) => host.streams.read(remoteId, cursor, effect, push)),

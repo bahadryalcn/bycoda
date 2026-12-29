@@ -1,4 +1,5 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { t } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
 import { pathKey } from "../../../shared/lib/paths";
 import { withTimeout } from "../../../shared/lib/withTimeout";
@@ -17,6 +18,7 @@ import { acquireRemoteHostRuntime } from "./remoteMachineChannel";
 import { bindMachineEnvironment } from "./remoteLifecycle";
 import {
   DEVICE_ACTIONS_V2_CAPABILITY,
+  DEVICE_MEDIA_CAPABILITY,
   DEVICE_VIEWER_CAPABILITY,
   DeviceStreamChunkSchema,
   type DeviceStreamChunk,
@@ -260,27 +262,75 @@ async function explicitToolHost(target: Exclude<HostToolTarget, { kind: "project
   return pending;
 }
 
-/** Open the read-only native media socket on the same machine and scope as browser.frame. */
+export type EmbeddedBrowserScope = {
+  machineId: string;
+  environmentId: string;
+  projectId?: string;
+  sessionId?: string;
+  ownerPresentationScope?: string;
+};
+
+/** The same Host and scope as `browser.status`, for the desktop's native page. */
+export async function embeddedBrowserScope(
+  cwd: string,
+  target: HostToolTarget,
+  scope: { sessionId?: string; ownerPresentationScope?: string },
+): Promise<EmbeddedBrowserScope> {
+  const host = target.kind === "project" ? await featureHost(cwd, "browser.shared") : undefined;
+  const machine = target.kind === "project" ? host!.machine : await explicitToolHost(target);
+  return {
+    machineId: machine.id,
+    environmentId: machine.environmentId,
+    ...(host
+      ? { projectId: host.projectId, sessionId: scope.sessionId }
+      : { ownerPresentationScope: scope.ownerPresentationScope }),
+  };
+}
+
+/** Separate native calls may arrive out of order, so each send waits for the one before it. */
+function sendInOrder<T>(send: (message: T) => Promise<void>) {
+  let sent = Promise.resolve();
+  return (message: T) => {
+    const next = sent.then(() => send(message));
+    sent = next.catch(() => {});
+    return next;
+  };
+}
+
+/** Open the native media socket on the same machine and scope as browser.frame. `send` exists when
+ * the Host takes input on it; `onEvent` then receives its `cursor` and `inputFailed` messages. */
 export async function openBrowserFrameStream(
   cwd: string,
   target: HostToolTarget,
   scope: { sessionId?: string; ownerPresentationScope?: string },
+  onEvent: (message: string) => void = () => {},
 ) {
   const capability = "browser.frames.binary.v1";
   const host = target.kind === "project" ? await featureHost(cwd, capability) : undefined;
   const machine = target.kind === "project" ? host!.machine : await explicitToolHost(target);
   if (!host && !(await machineCapabilities(machine)).includes(capability))
     throw new Error("Binary browser frames are unavailable");
+  const takesInput = (await machineCapabilities(machine)).includes("browser.input.stream.v1");
+  const events = new Channel<string>();
+  events.onmessage = onEvent;
   const viewerId = await invoke<string>("remote_browser_frames_open", {
     machineId: machine.id,
     environmentId: machine.environmentId,
     scope: host
       ? { projectId: host.projectId, sessionId: scope.sessionId }
       : { ownerPresentationScope: scope.ownerPresentationScope },
+    events,
   });
   return {
     read: (after: number) => invoke<ArrayBuffer>("remote_browser_frames_read", { viewerId, after }),
     close: () => invoke<void>("remote_browser_frames_close", { viewerId }),
+    ...(takesInput
+      ? {
+          send: sendInOrder((message: string) =>
+            invoke<void>("remote_browser_frames_send", { viewerId, message }),
+          ),
+        }
+      : {}),
   };
 }
 
@@ -429,6 +479,75 @@ export async function deviceFrameInputAvailable(cwd: string, target: HostToolTar
   return capabilities.includes(DEVICE_ACTIONS_V2_CAPABILITY);
 }
 
+export interface DeviceMediaConnection {
+  send(message: string): Promise<void>;
+  close(): void;
+}
+
+/** Open the native binary device media socket on the same Host and scope as device reads. */
+export async function openDeviceMedia(
+  cwd: string,
+  target: HostToolTarget,
+  deviceId: string,
+  onPacket: (packet: Uint8Array) => void,
+  onClose: () => void,
+): Promise<DeviceMediaConnection> {
+  if (target.kind === "deviceSource")
+    throw new Error("DEVICE_MEDIA_UNSUPPORTED: SSH device sources use legacy device streams.");
+  let host: ResolvedHost | undefined;
+  let machine: RemoteMachine;
+  if (target.kind === "project") {
+    host = await projectHost(cwd);
+    machine = host.machine;
+  } else {
+    machine = await explicitToolHost(target);
+  }
+  const capabilities = await machineCapabilities(machine);
+  if (!capabilities.includes("device.host"))
+    throw new Error("DEVICE_STREAM_UNSUPPORTED: Device support is unavailable.");
+  if (!capabilities.includes(DEVICE_MEDIA_CAPABILITY))
+    throw new Error("DEVICE_MEDIA_UNSUPPORTED: Binary device media is unavailable.");
+  let closed = false;
+  const packets = new Channel<ArrayBuffer | Uint8Array>();
+  packets.onmessage = (payload) => {
+    if (closed) return;
+    const bytes = ArrayBuffer.isView(payload)
+      ? new Uint8Array(payload.buffer, payload.byteOffset, payload.byteLength)
+      : new Uint8Array(payload);
+    if (!bytes.byteLength) {
+      closed = true;
+      onClose();
+      return;
+    }
+    onPacket(bytes);
+  };
+  let mediaId: string;
+  try {
+    mediaId = await invoke<string>("device_media_open", {
+      machineId: machine.id,
+      environmentId: machine.environmentId,
+      scope: host ? { projectId: host.projectId } : {},
+      deviceId,
+      packets,
+    });
+  } catch (error) {
+    closed = true;
+    throw error;
+  }
+  return {
+    // A lease must reach the Host before its touch.
+    send: sendInOrder(async (message) => {
+      if (closed) throw new Error("Device media stream ended");
+      await invoke<void>("device_media_send", { mediaId, message });
+    }),
+    close: () => {
+      if (closed) return;
+      closed = true;
+      void invoke<void>("device_media_close", { mediaId }).catch(() => {});
+    },
+  };
+}
+
 /** Use the same resolved computer and authenticated connection as device reads. */
 export async function subscribeDeviceVideo(
   cwd: string,
@@ -503,7 +622,7 @@ async function ownerToolMachine(
     !machine.environmentId ||
     (expectedEnvironmentId && machine.environmentId !== expectedEnvironmentId)
   )
-    throw new Error("The captured Host is no longer available. Retry its original connection.");
+    throw new Error(t("The captured Host is no longer available. Retry its original connection."));
   return structuredClone(machine);
 }
 
@@ -559,7 +678,7 @@ export async function hostToolRequest<T>(
     const route = (value: RemoteMachine) =>
       JSON.stringify([value.id, value.environmentId, value.endpoint, value.ssh ?? null]);
     if (route(current) !== route(machine))
-      throw new Error("The captured Host connection changed. Retry its original connection.");
+      throw new Error(t("The captured Host connection changed. Retry its original connection."));
     // Owner requests carry canonical IDs already verified on this exact Host.
     // The Native expected-environment guard also fences endpoint resolution/disclosure.
     const result = await remoteRequest<T>(machine.id, method, params, false, false, environmentId);

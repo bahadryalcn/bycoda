@@ -33,6 +33,15 @@ import { browserDocument, type DocumentSession } from "./browser-document";
 import { BrowserRefs } from "./browser-read";
 import { BrowserScreencast, browserFrameCursor } from "./browser-screencast";
 import { browserShadowMasks, type BrowserDomNode } from "./browser-shadow-masks";
+import type { EmbeddedScope } from "./embedded/embedded-attach";
+import type {
+  EmbeddedCloseReason,
+  EmbeddedEvent,
+  EmbeddedHello,
+  EmbeddedLink,
+} from "./embedded/embedded-link";
+import { seedEmbeddedPage } from "./embedded/embedded-seed";
+import { EmbeddedTransport, type CdpTransport } from "./embedded/embedded-transport";
 import type {
   RuntimeLogSource,
   RuntimeLogLevel,
@@ -81,6 +90,18 @@ const DIALOG_HOLD_MS = 120_000;
 const WAIT_DEFAULT_MS = 10_000;
 const WAIT_MAX_MS = 30_000;
 const WAIT_POLL_MS = 100;
+/** How long a new native page waits for the running operation of its scope. */
+const ATTACH_WAIT_MS = 16_000;
+const CONNECT_TIMEOUT_MS = 10_000;
+/** Methods that work without a page, or that open or end one themselves. */
+const PAGELESS_METHODS = new Set([
+  "browser.status",
+  "browser.claim",
+  "browser.release",
+  "browser.open",
+  "browser.close",
+  "browser.dialog",
+]);
 /** Refusal text carries a stable code prefix so agents can match it. */
 const refuse = (code: string, message: string) => new Error(`${code}: ${message}`);
 type PageEvents = {
@@ -152,9 +173,11 @@ type Page = {
     mask?: unknown[];
     maskColor?: string;
     style?: string;
+    scale?: "css";
   }): Promise<Buffer>;
   context?: () => {
     newCDPSession(page: Page): Promise<BrowserCdpSession>;
+    storageState?(): Promise<BrowserProfileStorage>;
   };
   evaluate?: {
     <T, A>(callback: (arg: A) => T, arg: A): Promise<T>;
@@ -188,8 +211,19 @@ type Browser = {
   close(): Promise<void>;
   on?(event: "disconnected", listener: () => void): unknown;
 };
+/** What `connectOverCDP` returns: a browser that already has its context and page. */
+type ConnectedBrowser = {
+  contexts(): { pages(): Page[] }[];
+  close(): Promise<void>;
+};
 export type BrowserLoader = () => Promise<{
-  chromium: { launch(options: { headless: boolean }): Promise<Browser> };
+  chromium: {
+    launch(options: { headless: boolean }): Promise<Browser>;
+    connectOverCDP?(
+      transport: CdpTransport,
+      options: { noDefaults: boolean; timeout: number },
+    ): Promise<ConnectedBrowser>;
+  };
 }>;
 export type SharedBrowserOptions = {
   runtimeLogs?: RuntimeLogsService;
@@ -282,10 +316,19 @@ export function sharedBrowserUrl(input: unknown) {
 /** How long a recorder's fast request keeps every screencast picture acknowledged. */
 const FAST_ACK_MS = 1000;
 
-/** One host-owned browser context, optionally seeded from an owner-approved profile.
+/** The native page of the desktop's Browser panel. Playwright connects to it only when needed. */
+type EmbeddedPage = {
+  link: EmbeddedLink;
+  transport?: EmbeddedTransport;
+  /** Hands saved local storage to the first document of each origin. */
+  seeding?: (event: EmbeddedEvent) => void;
+};
+
+/** One browser page of one scope, optionally seeded from an owner-approved profile: the desktop's
+ * native page while one is attached, otherwise a page in the Host's own Chromium.
  * Mutations require a short lease. */
 export class SharedBrowser {
-  private browser?: Browser;
+  private browser?: Pick<Browser, "close">;
   private page?: Page;
   private maskSession?: BrowserCdpSession;
   private maskCache?: string[];
@@ -333,6 +376,13 @@ export class SharedBrowser {
   private profileOverride = false;
   private captureGeneration = 0;
   private viewport = { ...DEFAULT_VIEWPORT };
+  private viewportEmulated = false;
+  private embedded?: EmbeddedPage;
+  /** Address and profile of a native page that went away; an agent's next call reopens it here. */
+  private resume?: { url: string; profileId?: string };
+  private preparing?: Promise<void>;
+  private readonly releasing = new Set<Promise<void>>();
+  private lockTimer?: ReturnType<typeof setTimeout>;
   private logSource?: RuntimeLogSource;
   private detachPageListeners?: () => void;
   private detachLogListeners?: () => void;
@@ -479,6 +529,8 @@ export class SharedBrowser {
             ...status,
             ...(!granted ? { open: false } : {}),
             profileId: undefined,
+            surface: undefined,
+            embeddedId: undefined,
             url: null,
             logSourceId: undefined,
             navigationId: undefined,
@@ -547,6 +599,7 @@ export class SharedBrowser {
         return receipt.result;
       }
     }
+    if (!PAGELESS_METHODS.has(method)) await this.preparePage(context.agent);
     // Live viewing waits outside the operation gate so input is never held behind it.
     if (
       method === "browser.frame" &&
@@ -573,7 +626,7 @@ export class SharedBrowser {
         this.lease = undefined;
         this.annotation = undefined;
         // The holder is gone and cannot answer; do not keep the page blocked.
-        await this.settleDialog("dismiss");
+        await this.dismissUnanswerable();
       }
       const owner = fingerprint(credential);
       if (method === "browser.status") {
@@ -603,14 +656,14 @@ export class SharedBrowser {
             params.dialogs === true,
         };
         // A holder that cannot answer would leave the page blocked until the hold timer.
-        if (!this.lease.dialogs) await this.settleDialog("dismiss");
+        if (!this.lease.dialogs) await this.dismissUnanswerable();
         return this.status(owner);
       }
       if (method === "browser.release") {
         this.requireLease(owner, params);
         this.lease = undefined;
         this.annotation = undefined;
-        await this.settleDialog("dismiss");
+        await this.dismissUnanswerable();
         return this.status(owner);
       }
       if (method === "browser.open") {
@@ -645,6 +698,7 @@ export class SharedBrowser {
           );
         if (
           this.page &&
+          !this.embedded &&
           (!sameScope || this.profileId !== profile?.id || (!profile && !samePurpose))
         ) {
           // A new context prevents old-document state and logs from crossing a conversation or profile.
@@ -665,8 +719,13 @@ export class SharedBrowser {
           url,
           available: true,
         };
+        this.resume = undefined;
         try {
-          await this.ensurePage(profile?.storage);
+          if (this.embedded) {
+            if (this.profileId !== profile?.id || (!profile && !samePurpose))
+              await this.openEmbedded(this.embedded, profile);
+            if (!this.page) await this.connectEmbedded();
+          } else await this.ensurePage(profile?.storage);
           this.profileId = profile?.id;
           this.profileOverride = profileOverride;
         } catch (error) {
@@ -705,7 +764,7 @@ export class SharedBrowser {
         let frame: Buffer;
         try {
           const shot = await this.raceDialog(
-            page.screenshot({ type: "jpeg", quality, timeout: 5_000 }),
+            page.screenshot({ type: "jpeg", quality, timeout: 5_000, ...this.cssScale() }),
           );
           if (!("value" in shot)) return this.dialogFrame(owner);
           frame = shot.value;
@@ -765,6 +824,12 @@ export class SharedBrowser {
             false,
             "Open a shared browser first",
           );
+        if (params.fit === true && this.embedded) {
+          // The emulated size belongs to the connection; a new one shows the panel's own size.
+          await this.dropConnection("The page size changed.");
+          await this.connectEmbedded();
+          return this.status(owner);
+        }
         const viewport = sharedBrowserViewport(params.width, params.height);
         const page = this.page;
         if (!page.setViewportSize)
@@ -773,6 +838,7 @@ export class SharedBrowser {
           return this.status(owner);
         if (this.page !== page) throw new Error("Browser changed during viewport resize.");
         this.viewport = viewport;
+        this.viewportEmulated = !!this.embedded;
         this.documentId = randomUUID();
         this.invalidateSelection();
         void this.screencast.stop().catch(() => {});
@@ -909,6 +975,7 @@ export class SharedBrowser {
       throw new Error("Unsupported browser method");
     } finally {
       this.busy = false;
+      this.syncControl();
     }
   }
 
@@ -995,6 +1062,15 @@ export class SharedBrowser {
     } catch {
       // The page closed or crashed; nothing is waiting for the answer any more.
     }
+  }
+
+  /** Dismisses a dialog whose lease holder is gone, unless the person sees it on the native page. */
+  private async dismissUnanswerable() {
+    if (!this.shownNatively()) await this.settleDialog("dismiss");
+  }
+
+  private shownNatively() {
+    return !!this.embedded && !this.embedded.link.closed && this.embedded.link.page.shown;
   }
 
   private requireLiveLease(owner: string, params: Record<string, unknown>) {
@@ -1134,6 +1210,16 @@ export class SharedBrowser {
 
   /** A runaway script cannot be cancelled; drop the page so nothing keeps running in it. */
   private async recreatePageAfterRunawayScript() {
+    if (this.embedded) {
+      try {
+        // Replacing the native page ends its renderer, which stops the script.
+        const profile = await this.options.profiles?.resolve(this.profileId ?? "isolated", true);
+        await this.openEmbedded(this.embedded, profile);
+        return true;
+      } catch {
+        return false;
+      }
+    }
     const source = this.logSource;
     const viewport = this.viewport;
     await this.disposePage();
@@ -1199,15 +1285,26 @@ export class SharedBrowser {
   }
   /** Passive composer discovery must not renew a page's idle timeout or expose a lease. */
   activity() {
-    return { open: !!this.page, url: this.page?.url() ?? null, heldBy: this.holder() };
+    return { open: this.isOpen(), url: this.address(), heldBy: this.holder() };
+  }
+  private isOpen() {
+    return !!this.page || !!this.embedded;
+  }
+  private address() {
+    return this.page?.url() ?? this.embedded?.link.page.url ?? null;
   }
   private pageKey = () => `${this.documentId}|${this.page?.url()}`;
   private status(owner: string) {
     const downloads = this.downloads.recent(10);
+    const surface: "embedded" | "stream" | undefined = this.embedded
+      ? "embedded"
+      : this.page && "stream";
     return {
-      open: !!this.page,
+      open: this.isOpen(),
+      surface,
+      embeddedId: this.embedded?.link.id,
       logSourceId: this.logSource?.id,
-      url: this.page?.url() ?? null,
+      url: this.address(),
       controlling: this.lease?.owner === owner,
       leaseId: this.lease?.owner === owner ? this.lease.id : undefined,
       leaseExpiresAt: this.lease?.expiresAt,
@@ -1215,6 +1312,7 @@ export class SharedBrowser {
       leaseTtlMs: this.lease ? Math.max(0, this.lease.expiresAt - this.now()) : undefined,
       heldBy: this.holder(),
       viewport: { ...this.viewport },
+      ...(this.viewportEmulated ? { viewportEmulated: true } : {}),
       ...(this.profileId ? { profileId: this.profileId } : {}),
       navigationId: this.navigationId,
       documentId: this.documentId,
@@ -1624,6 +1722,7 @@ export class SharedBrowser {
         type: "jpeg",
         quality: frameQuality,
         timeout: 5_000,
+        ...this.cssScale(),
         mask: inspection.masks.map((selector) => page.locator!(selector)),
         maskColor: "#333333",
         // Also hide content overflowing private/closed shadow hosts. Playwright
@@ -1752,89 +1851,355 @@ export class SharedBrowser {
       });
       const page = await context.newPage();
       if (generation !== this.pageGeneration) throw new Error("Browser was closed during startup");
-      this.page = page;
-      const navigated = (frame: PageEvents["framenavigated"]) => {
-        if (this.page === page && generation === this.pageGeneration && !frame.parentFrame()) {
-          this.documentId = randomUUID();
-          this.invalidateSelection();
-          void this.screencast.stop().catch(() => {});
-        }
-      };
-      page.on?.("framenavigated", navigated);
-      // A held dialog is the one case where the page waits for a person or agent; every other
-      // dialog is dismissed at once, as the browser would without a listener.
-      const dialog = (handle: PageDialog) => {
-        const type = handle.type();
-        const lease = this.lease;
-        const held =
-          this.page === page &&
-          (type === "alert" || type === "confirm" || type === "prompt") &&
-          !!lease?.dialogs &&
-          lease.expiresAt > this.now();
-        if (!held) {
-          // A page that is leaving accepts so navigation is never blocked.
-          void (type === "beforeunload" ? handle.accept() : handle.dismiss()).catch(() => {});
-          return;
-        }
-        this.dismissDialogInBackground();
-        const id = randomUUID();
-        const timer = setTimeout(() => {
-          if (this.dialog?.id === id) this.dismissDialogInBackground();
-        }, DIALOG_HOLD_MS);
-        timer.unref?.();
-        this.dialog = {
-          id,
-          type: type as BrowserDialogInfo["type"],
-          message: truncateGraphemes(handle.message(), 2000),
-          ...(type === "prompt"
-            ? { defaultValue: truncateGraphemes(handle.defaultValue(), 2000) }
-            : {}),
-          handle,
-          timer,
-        };
-        for (const wake of this.dialogWaiters) wake();
-      };
-      page.on?.("dialog", dialog);
-      const download = (handle: PlaywrightDownload) => {
-        if (this.page !== page || generation !== this.pageGeneration) return;
-        void this.handlePageDownload(handle).catch((error: unknown) => {
-          console.error("Could not handle browser download:", error);
-        });
-      };
-      page.on?.("download", download);
-      this.detachPageListeners = () => {
-        page.off?.("framenavigated", navigated);
-        page.off?.("dialog", dialog);
-        page.off?.("download", download);
-      };
-      this.browser = browser;
-      this.idleTimer = setInterval(() => {
-        if (
-          !this.options.keepAlive &&
-          !this.busy &&
-          !this.annotation &&
-          (!this.lease || this.lease.expiresAt <= this.now()) &&
-          this.now() - this.lastUse > 5 * 60_000
-        ) {
-          this.busy = true;
-          void this.close()
-            .then(() => this.options.onIdleClosed?.())
-            .catch(() => {})
-            .finally(() => {
-              this.busy = false;
-            });
-        }
-      }, 30_000);
-      this.idleTimer.unref();
+      this.adoptPage(page, browser);
     } catch (error) {
       await browser.close();
       throw error;
     }
   }
+
+  /** Follows one page's documents, dialogs and downloads until it is disposed. */
+  private adoptPage(page: Page, browser: Pick<Browser, "close">) {
+    const generation = this.pageGeneration;
+    this.page = page;
+    const navigated = (frame: PageEvents["framenavigated"]) => {
+      if (this.page === page && generation === this.pageGeneration && !frame.parentFrame()) {
+        this.documentId = randomUUID();
+        this.invalidateSelection();
+        void this.screencast.stop().catch(() => {});
+      }
+    };
+    page.on?.("framenavigated", navigated);
+    // A held dialog is the one case where the page waits for a person or agent; every other
+    // dialog is dismissed at once, as the browser would without a listener.
+    const dialog = (handle: PageDialog) => {
+      const type = handle.type();
+      const lease = this.lease;
+      const answerable = !!lease?.dialogs && lease.expiresAt > this.now();
+      // On a visible native page the person sees the dialog itself and can answer it there.
+      const native = this.page === page && this.shownNatively();
+      const held =
+        this.page === page &&
+        (type === "alert" || type === "confirm" || type === "prompt") &&
+        (answerable || native);
+      if (!held) {
+        if (native && !answerable) return;
+        // A page that is leaving accepts so navigation is never blocked.
+        void (type === "beforeunload" ? handle.accept() : handle.dismiss()).catch(() => {});
+        return;
+      }
+      this.dismissDialogInBackground();
+      const id = randomUUID();
+      const timer = setTimeout(() => {
+        if (this.dialog?.id !== id) return;
+        this.dismissUnanswerable().catch((error: unknown) => {
+          console.error("Could not dismiss a browser page dialog:", error);
+        });
+      }, DIALOG_HOLD_MS);
+      timer.unref?.();
+      this.dialog = {
+        id,
+        type: type as BrowserDialogInfo["type"],
+        message: truncateGraphemes(handle.message(), 2000),
+        ...(type === "prompt"
+          ? { defaultValue: truncateGraphemes(handle.defaultValue(), 2000) }
+          : {}),
+        handle,
+        timer,
+      };
+      for (const wake of this.dialogWaiters) wake();
+    };
+    page.on?.("dialog", dialog);
+    const download = (handle: PlaywrightDownload) => {
+      if (this.page !== page || generation !== this.pageGeneration) return;
+      void this.handlePageDownload(handle).catch((error: unknown) => {
+        console.error("Could not handle browser download:", error);
+      });
+    };
+    page.on?.("download", download);
+    this.detachPageListeners = () => {
+      page.off?.("framenavigated", navigated);
+      page.off?.("dialog", dialog);
+      page.off?.("download", download);
+    };
+    this.browser = browser;
+    this.watchIdle();
+  }
+
+  private watchIdle() {
+    if (this.idleTimer) clearInterval(this.idleTimer);
+    this.idleTimer = setInterval(() => {
+      if (
+        !this.options.keepAlive &&
+        !this.busy &&
+        !this.annotation &&
+        !this.shownNatively() &&
+        (!this.lease || this.lease.expiresAt <= this.now()) &&
+        this.now() - this.lastUse > 5 * 60_000
+      ) {
+        this.busy = true;
+        void this.close("idle")
+          .then(() => this.options.onIdleClosed?.())
+          .catch(() => {})
+          .finally(() => {
+            this.busy = false;
+          });
+      }
+    }, 30_000);
+    this.idleTimer.unref();
+  }
+
+  /** An image of a native page has the screen's pixel density; clients expect CSS pixels. */
+  private cssScale() {
+    return this.embedded ? { scale: "css" as const } : {};
+  }
+
+  /**
+   * Shows this scope's page in the desktop's native view. An open Host page moves there with its
+   * address, cookies and local storage; a native page that outlived its connection is kept.
+   */
+  async attachEmbedded(link: EmbeddedLink, hello: EmbeddedHello, scope: EmbeddedScope) {
+    const started = monotonicNow();
+    while (this.busy || this.preparing) {
+      if (elapsedSince(started) > ATTACH_WAIT_MS) throw new Error("The browser stayed busy.");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    if (link.closed) return;
+    this.busy = true;
+    try {
+      this.lastUse = this.now();
+      const previous = this.embedded;
+      if (previous) {
+        await this.dropConnection("Another window shows this page.");
+        this.embedded = undefined;
+        previous.link.listeners = {};
+        previous.link.close("replaced");
+      }
+      const profiles = this.options.profiles;
+      const host = this.page;
+      const hostUrl = host?.url();
+      const adopted = !hello.page && host && /^https?:/.test(hostUrl ?? "") ? hostUrl! : undefined;
+      const url = hello.page?.url ?? adopted ?? sharedBrowserUrl(hello.address);
+      const selector = hello.page
+        ? (hello.page.profileId ?? "isolated")
+        : adopted
+          ? (this.profileId ?? "isolated")
+          : hello.profile;
+      const profile = await profiles?.resolve(selector, true, undefined, url);
+      const override = adopted ? this.profileOverride : !hello.page && hello.profile !== undefined;
+      const storage = adopted
+        ? await host?.context?.().storageState?.()
+        : profile?.kind === "persistent"
+          ? undefined
+          : profile?.storage;
+      const source = this.logSource;
+      if (host) await this.disposePage();
+      const entry: EmbeddedPage = { link };
+      this.embedded = entry;
+      this.resume = undefined;
+      this.followEmbedded(entry);
+      try {
+        if (!hello.page) await this.openEmbedded(entry, profile, { url, storage });
+        else if (link.closed) throw new Error("The embedded page closed.");
+      } catch (error) {
+        if (this.embedded === entry) this.embedded = undefined;
+        // The desktop could not show it; an agent still finds its page on the Host.
+        if (adopted || hello.page) this.resume = { url, profileId: profile?.id };
+        this.logSource = adopted || hello.page ? source : undefined;
+        throw error;
+      }
+      this.profileId = profile?.id;
+      this.profileOverride = override;
+      this.viewport = { ...link.page.viewport };
+      this.documentId = randomUUID();
+      this.invalidateSelection();
+      this.logSource = {
+        id: `browser:${randomUUID()}`,
+        kind: "browser",
+        label: this.options.logLabel ?? "Shared browser",
+        projectId: scope.projectId,
+        sessionId: scope.sessionId,
+        url,
+        available: true,
+      };
+      this.watchIdle();
+    } finally {
+      this.busy = false;
+      this.syncControl();
+    }
+    // Logs of a page under development start with its first load. Other pages stay free of
+    // DevTools until an agent or a viewer needs them.
+    if (isBrowserDevelopmentAddress(link.page.url))
+      await this.preparePage(false).catch(() => undefined);
+  }
+
+  /** Opens an empty native page for a profile, or one at `url` with its saved sign-ins. */
+  private async openEmbedded(
+    entry: EmbeddedPage,
+    profile: Awaited<ReturnType<BrowserProfiles["resolve"]>>,
+    first?: { url: string; storage?: BrowserProfileStorage },
+  ) {
+    await this.dropConnection("The browser profile changed.");
+    entry.seeding = undefined;
+    const storage = first ? first.storage : profile?.storage;
+    const persistent = profile?.kind === "persistent";
+    const seed =
+      !(persistent && !first?.storage) &&
+      !!storage &&
+      storage.cookies.length + storage.origins.length > 0;
+    const known = await this.options.profiles?.list();
+    await entry.link.open({
+      profile: persistent ? { kind: "persistent", id: profile.id } : { kind: "private" },
+      profileId: profile?.id,
+      ...(first && !seed ? { url: first.url } : {}),
+      ...(first ? { address: first.url } : {}),
+      persistentIds: (known?.profiles ?? [])
+        .filter(({ kind }) => kind === "persistent")
+        .map(({ id }) => id),
+    });
+    if (seed) entry.seeding = await seedEmbeddedPage(entry.link, storage);
+    if (first && seed) entry.link.navigate(first.url);
+    this.viewport = { ...entry.link.page.viewport };
+  }
+
+  private followEmbedded(entry: EmbeddedPage) {
+    const { link } = entry;
+    const current = () => this.embedded === entry;
+    link.listeners = {
+      location: () => {
+        // Playwright reports documents while it is connected.
+        if (!current() || this.page) return;
+        this.documentId = randomUUID();
+        this.invalidateSelection();
+      },
+      viewport: () => {
+        if (!current() || this.viewportEmulated) return;
+        this.viewport = { ...link.page.viewport };
+        this.invalidateSelection();
+        void this.screencast.stop().catch(() => {});
+      },
+      shown: () => {
+        // The person used the page until now, which no request told the Host.
+        this.lastUse = this.now();
+        if (link.page.shown || !this.dialog || this.holder()) return;
+        this.dismissDialogInBackground();
+      },
+      crashed: () => {
+        if (!current()) return;
+        // Restarting on its own would hide the crash; the next use or a reload does it.
+        this.dropConnection("The page crashed.").catch((error: unknown) => {
+          console.error("Could not release a crashed browser page:", error);
+        });
+      },
+      download: (download) => {
+        this.handlePageDownload(download).catch((error: unknown) => {
+          console.error("Could not handle browser download:", error);
+        });
+      },
+      event: (event) => {
+        entry.seeding?.(event);
+        entry.transport?.event(event);
+        // The person can answer the native dialog; nothing is left to hold then.
+        if (
+          event.method === "Page.javascriptDialogClosed" &&
+          event.sessionId === entry.transport?.pageSessionId &&
+          this.dialog
+        ) {
+          clearTimeout(this.dialog.timer);
+          this.dialog = undefined;
+        }
+      },
+      ended: () => {
+        if (!current()) return;
+        this.embedded = undefined;
+        const { url } = link.page;
+        if (/^https?:/.test(url)) this.resume = { url, profileId: this.profileId };
+        this.viewport = { ...DEFAULT_VIEWPORT };
+        this.dropConnection("The native page closed.").catch((error: unknown) => {
+          console.error("Could not release a closed browser page:", error);
+        });
+      },
+    };
+  }
+
+  /** Connects to the native page, or reopens on the Host the page a closed panel left behind. */
+  async preparePage(agent: boolean) {
+    // Work under way may be about a page that is gone by now. Its error is not this call's, and a
+    // release that still runs would take the new page with it.
+    for (let work; (work = this.preparing ?? this.releasing.values().next().value);)
+      await work.catch(() => undefined);
+    if (this.page || this.busy) return;
+    if (!this.embedded && !(agent && this.resume)) return;
+    this.preparing = (this.embedded ? this.connectEmbedded() : this.reopenOnHost()).finally(() => {
+      this.preparing = undefined;
+    });
+    await this.preparing;
+  }
+
+  private async connectEmbedded() {
+    const entry = this.embedded;
+    if (!entry) throw new Error("The native browser page closed.");
+    const generation = this.pageGeneration;
+    const { chromium } = await this.loader();
+    if (!chromium.connectOverCDP) throw new Error("This Host browser cannot use a native page.");
+    // DevTools cannot reach a page whose process ended; a native navigation starts a new one.
+    if (entry.link.crashed) entry.link.navigate(entry.link.page.url);
+    const transport = new EmbeddedTransport(entry.link);
+    entry.transport?.close();
+    entry.transport = transport;
+    try {
+      const browser = await chromium.connectOverCDP(transport, {
+        // The person's page keeps its own color scheme, downloads and focus.
+        noDefaults: true,
+        timeout: CONNECT_TIMEOUT_MS,
+      });
+      const page = browser.contexts()[0]?.pages()[0];
+      if (!page || generation !== this.pageGeneration || this.embedded !== entry) {
+        await browser.close();
+        throw new Error("The native browser page changed while connecting.");
+      }
+      // An agent types into the page while the person's keyboard focus is somewhere else.
+      await entry.link.call(
+        "Emulation.setFocusEmulationEnabled",
+        { enabled: true },
+        transport.pageSessionId,
+      );
+      this.adoptPage(page, browser);
+    } catch (error) {
+      transport.close();
+      if (entry.transport === transport) entry.transport = undefined;
+      throw error;
+    }
+    if (this.logSource && this.page) this.captureLogs(this.page, this.logSource);
+  }
+
+  private async reopenOnHost() {
+    const resume = this.resume;
+    if (!resume) return;
+    const profile = await this.options.profiles?.resolve(resume.profileId ?? "isolated", false);
+    await this.ensurePage(profile?.storage);
+    if (this.resume !== resume || !this.page) return;
+    this.resume = undefined;
+    this.profileId = profile?.id;
+    if (this.logSource) this.captureLogs(this.page, this.logSource);
+    await this.raceDialog(this.page.goto(resume.url, { timeout: 15_000, waitUntil: "commit" }));
+  }
+
+  /** The native page takes the person's input except while an agent conversation controls it. */
+  private syncControl() {
+    if (this.lockTimer) clearTimeout(this.lockTimer);
+    this.lockTimer = undefined;
+    if (!this.embedded) return;
+    const locked = this.holder()?.kind === "session";
+    this.embedded.link.lock(locked);
+    if (!locked) return;
+    this.lockTimer = setTimeout(() => this.syncControl(), this.lease!.expiresAt - this.now() + 10);
+    this.lockTimer.unref?.();
+  }
   reclaimable(at: number) {
     return (
       !this.busy &&
-      !this.page &&
+      !this.isOpen() &&
       !this.annotation &&
       (!this.lease || this.lease.expiresAt <= at) &&
       at - this.lastUse > 5 * 60_000
@@ -1844,7 +2209,8 @@ export class SharedBrowser {
     if (this.lease?.owner === fingerprint(credential)) {
       this.lease = undefined;
       this.annotation = undefined;
-      this.dismissDialogInBackground();
+      if (!this.shownNatively()) this.dismissDialogInBackground();
+      this.syncControl();
     }
   }
 
@@ -1988,7 +2354,11 @@ export class SharedBrowser {
       });
     };
     const close = () => {
-      if (active()) void this.disposePage().catch(() => {});
+      if (!active()) return;
+      const released = this.embedded
+        ? this.dropConnection("The browser connection ended.")
+        : this.disposePage();
+      void released.catch(() => {});
     };
     page.on?.("console", console);
     page.on?.("pageerror", pageerror);
@@ -2013,12 +2383,28 @@ export class SharedBrowser {
     this.detachLogListeners = undefined;
     if (this.logSource)
       this.options.runtimeLogs?.setSource({ ...this.logSource, available: false, reason });
-    this.logSource = undefined;
   }
 
-  private async disposePage() {
+  /** Ends Playwright's hold on the page. A native page itself, its profile and its log source stay. */
+  private async dropConnection(reason: string) {
+    const release = this.releasePage(reason);
+    this.releasing.add(release);
+    try {
+      await release;
+    } finally {
+      this.releasing.delete(release);
+    }
+    if (this.embedded && !this.embedded.link.closed)
+      this.viewport = { ...this.embedded.link.page.viewport };
+  }
+
+  /** `forget` also ends the conversation's claim on the page, which its next calls check. */
+  private async releasePage(reason: string, forget = false) {
     this.pageGeneration++;
-    await this.settleDialog("dismiss");
+    if (this.dialog && this.shownNatively()) {
+      clearTimeout(this.dialog.timer);
+      this.dialog = undefined;
+    } else await this.settleDialog("dismiss");
     this.colorScheme = "system";
     this.lastFrame = undefined;
     const maskSession = this.maskSession;
@@ -2033,17 +2419,15 @@ export class SharedBrowser {
       /* page already closed */
     }
     await this.screencast.stop();
-    this.stopCapture("The browser has closed. Retained logs remain available.");
+    this.stopCapture(reason);
+    if (forget) this.logSource = undefined;
     this.detachPageListeners?.();
     this.detachPageListeners = undefined;
-    if (this.idleTimer) clearInterval(this.idleTimer);
-    this.idleTimer = undefined;
     const browser = this.browser;
     this.page = undefined;
-    this.profileId = undefined;
-    this.profileOverride = false;
     this.browser = undefined;
-    this.viewport = { ...DEFAULT_VIEWPORT };
+    this.viewportEmulated = false;
+    if (this.embedded) this.embedded.transport = undefined;
     this.documentId = randomUUID();
     this.invalidateSelection();
     if (browser) {
@@ -2052,9 +2436,24 @@ export class SharedBrowser {
     }
   }
 
-  async close() {
+  private async disposePage() {
+    if (this.idleTimer) clearInterval(this.idleTimer);
+    this.idleTimer = undefined;
+    this.profileId = undefined;
+    this.profileOverride = false;
+    this.viewport = { ...DEFAULT_VIEWPORT };
+    await this.releasePage("The browser has closed. Retained logs remain available.", true);
+  }
+
+  async close(reason: EmbeddedCloseReason = "agent") {
     this.lease = undefined;
+    this.resume = undefined;
+    const link = this.embedded?.link;
+    this.embedded = undefined;
+    if (link) link.listeners = {};
     await this.disposePage();
+    link?.close(reason);
+    this.syncControl();
   }
 }
 
@@ -2121,6 +2520,12 @@ export class SessionBrowserRegistry {
               }
             },
           };
+        },
+        connectOverCDP: async (transport, options) => {
+          const { chromium } = await this.loader();
+          if (!chromium.connectOverCDP)
+            throw new Error("This Host browser cannot use a native page.");
+          return chromium.connectOverCDP(transport, options);
         },
       },
     });
@@ -2263,8 +2668,20 @@ export class SessionBrowserRegistry {
     }
     return result;
   }
+  /** Connects to a native page first; the stream then films that page. */
+  async preparePage(params: Record<string, unknown>, credential: string) {
+    await this.browser(params, credential).preparePage(false);
+  }
   openFrameStream(params: Record<string, unknown>, credential: string) {
     return this.browser(params, credential).openFrameStream();
+  }
+  async attachEmbedded(
+    scope: EmbeddedScope,
+    credential: string,
+    link: EmbeddedLink,
+    hello: EmbeddedHello,
+  ) {
+    await this.browser(scope, credential).attachEmbedded(link, hello, scope);
   }
   async dispatchForSession(method: string, params: Record<string, unknown>, credential: string) {
     if (params.ownerPresentationScope !== undefined || params.threadId !== undefined)

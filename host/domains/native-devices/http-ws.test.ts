@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { WebSocket } from "ws";
 import { expect, it, vi } from "vitest";
 import { DeviceHost } from "../../devices/device-host";
 import { DeviceControlLeases } from "../../devices/device-control-leases";
 import { DeviceStreams } from "../../devices/device-stream";
+import { DeviceSources } from "../../devices/device-source";
+import { DEVICE_MEDIA_PROTOCOL } from "../../../src/shared/model/host-contracts/native-devices";
 import { RPC_ERROR_CODES, WS_LIMITS } from "../../../src/shared/model/host-contracts";
 import { fixture, sha } from "../../devices/native-devices.test-support";
 
@@ -466,6 +470,65 @@ it("pushes successive device video chunks from one authenticated subscription", 
     accepted: true,
   });
   expect(read.mock.calls[2]?.[3]?.signal?.aborted).toBe(true);
+});
+
+it("serves the media socket beside the RPC socket under the claim of the same credential", async () => {
+  const f = await fixture("device-media-socket");
+  const deviceId = "emulator-5554";
+  const touches: string[] = [];
+  vi.spyOn(DeviceHost.prototype, "prepareTouch").mockResolvedValue(undefined);
+  vi.spyOn(DeviceSources.prototype, "watch").mockImplementation(async (_id, viewer) => {
+    viewer.input({ ready: true });
+    return { requestKey: () => {}, close: () => {} };
+  });
+  vi.spyOn(DeviceSources.prototype, "touch").mockImplementation((_id, _holder, { phase }) => {
+    touches.push(phase);
+  });
+  const cancel = vi.spyOn(DeviceSources.prototype, "cancel").mockReturnValue(undefined);
+  const open = (scope: string, token = f.device.token) =>
+    new WebSocket(
+      `${f.endpoint.replace("http:", "ws:")}/ws-device-media?deviceId=${deviceId}${scope}`,
+      DEVICE_MEDIA_PROTOCOL,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "x-bycoda-environment": f.store.environmentId,
+        },
+      },
+    );
+  const messages: object[] = [];
+  const media = open(`&projectId=${f.project.id}`);
+  media.on("message", (data: Buffer) => messages.push(JSON.parse(data.subarray(1).toString())));
+  const refused = await new Promise((resolve) => open("&projectId=absent").once("error", resolve));
+  expect(String(refused)).toContain("400");
+  const ws = await f.connect();
+  const { leaseId } = await ws.call("devices.control.claim", { deviceId, requestId: "media" });
+  const send = (message: object) => media.send(JSON.stringify(message));
+  send({ type: "lease", leaseId });
+  send({ type: "touch", seq: 1, phase: "down", x: 0.5, y: 0.5 });
+  await vi.waitFor(() => expect(touches).toEqual(["down"]));
+  cancel.mockClear();
+  await ws.call("devices.control.release", { deviceId, leaseId });
+  await vi.waitFor(() =>
+    expect(messages.at(-1)).toEqual({
+      type: "input",
+      ready: false,
+      reason: "DEVICE_CONTROL_LEASE_INVALID",
+    }),
+  );
+  expect(cancel).toHaveBeenCalled();
+  // Another credential cannot use this lease.
+  const again = await ws.call("devices.control.claim", { deviceId, requestId: "media-2" });
+  const foreign = open("", f.other.token);
+  const answers: object[] = [];
+  foreign.on("message", (data: Buffer) => answers.push(JSON.parse(data.subarray(1).toString())));
+  await once(foreign, "open");
+  foreign.send(JSON.stringify({ type: "lease", leaseId: again.leaseId }));
+  await vi.waitFor(() =>
+    expect(answers.at(-1)).toMatchObject({ reason: "DEVICE_CONTROL_LEASE_INVALID" }),
+  );
+  media.terminate();
+  foreign.terminate();
 });
 
 it("admits live touch only under the exact paired owner and device lease", async () => {

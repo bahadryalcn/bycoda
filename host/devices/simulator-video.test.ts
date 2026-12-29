@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { expect, it } from "vitest";
-import { readSimulatorVideo, SimulatorPictures } from "./simulator-video";
+import { readSimulatorVideo, SimulatorPictures, type SimulatorPicture } from "./simulator-video";
 
 function record(tag: number, data: number[]) {
   const header = Buffer.alloc(5);
@@ -21,10 +21,12 @@ const pictures = [
 
 it("retains partial headers and slices, skips the JPEG seed, and supplies codec parameters at keyframes", () => {
   const parser = new SimulatorPictures();
-  const frames: Buffer[] = [];
+  const frames: SimulatorPicture[] = [];
   const packet = Buffer.concat([record(4, [255, 216]), description, key, delta, description, key]);
   for (const byte of packet) parser.push(Buffer.from([byte]), (picture) => frames.push(picture));
-  expect(frames).toEqual([...pictures, Buffer.from([0, 0, 0, 1, 101, 128])]);
+  // A viewer may start at any key picture, so each one carries the parameters.
+  expect(frames.map(({ data }) => data)).toEqual([...pictures, pictures[0]]);
+  expect(frames.map((picture) => picture.key)).toEqual([true, false, true]);
 });
 
 it("rejects oversized packets and truncated NAL payloads", () => {
@@ -52,9 +54,9 @@ it("reads the private simulator feed over HTTP and cancels the open body on stop
   try {
     const origin = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
     await expect(
-      readSimulatorVideo(origin, "sim-1", controller.signal, (bytes, display) => {
+      readSimulatorVideo(origin, "sim-1", controller.signal, ({ data }, display) => {
         expect(display).toEqual({ width: 390, height: 844 });
-        seen.push(bytes);
+        seen.push(data);
         if (seen.length === 2) controller.abort();
       }),
     ).rejects.toThrow();

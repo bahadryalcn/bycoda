@@ -13,6 +13,8 @@ type Lease = {
   onIdle?: () => void;
   signal?: AbortSignal;
   unlisten?: () => void;
+  /** Aborted when this lease no longer gives control: released, taken over, revoked or expired. */
+  over: AbortController;
 };
 type Receipt = {
   owner: string;
@@ -37,6 +39,7 @@ export class DeviceControlLeases {
   private retire(lease: Lease, includeReceipts = true) {
     if (lease.inFlight) return;
     lease.unlisten?.();
+    lease.over.abort();
     for (const [key, receipt] of this.claims) if (receipt.lease === lease) this.claims.delete(key);
     if (includeReceipts)
       for (const [key, receipt] of this.receipts)
@@ -144,6 +147,7 @@ export class DeviceControlLeases {
       authorized: async () => !signal?.aborted && (await authorized()) && !signal?.aborted,
       inFlight: 0,
       signal,
+      over: new AbortController(),
     };
     this.leases.set(deviceId, lease);
     this.claims.set(key, { deviceId, lease });
@@ -167,6 +171,15 @@ export class DeviceControlLeases {
       lease.deadline <= this.now()
     )
       throw new Error("DEVICE_CONTROL_LEASE_INVALID");
+  }
+
+  /** Ends with this exact lease, so live input can lift its pointer without polling. */
+  async ended(deviceId: string, owner: string, leaseId: string): Promise<AbortSignal> {
+    await this.assert(deviceId, owner, leaseId);
+    const lease = this.leases.get(deviceId);
+    if (!lease || lease.owner !== owner || lease.id !== leaseId)
+      throw new Error("DEVICE_CONTROL_LEASE_INVALID");
+    return lease.over.signal;
   }
 
   async release(deviceId: string, owner: string, leaseId: string, beforeRelease?: () => void) {

@@ -20,16 +20,17 @@ const avd = {
   physical: false,
 };
 const tempDirs: string[] = [];
-function windowsHost() {
+function windowsHost(platform: "win32" | "darwin" = "win32") {
   const sdk = mkdtempSync(join(tmpdir(), "bycoda-win-boot-sdk-"));
   tempDirs.push(sdk);
   mkdirSync(join(sdk, "platform-tools"), { recursive: true });
-  writeFileSync(join(sdk, "platform-tools", "adb.exe"), "");
+  const suffix = platform === "win32" ? ".exe" : "";
+  writeFileSync(join(sdk, "platform-tools", `adb${suffix}`), "");
   mkdirSync(join(sdk, "emulator"), { recursive: true });
-  writeFileSync(join(sdk, "emulator", "emulator.exe"), "");
+  writeFileSync(join(sdk, "emulator", `emulator${suffix}`), "");
   const host = new DeviceHost("/nonexistent-bycoda-device-cache", {
     env: { ANDROID_HOME: sdk },
-    platform: "win32",
+    platform,
   });
   vi.spyOn(host as unknown as { device: () => Promise<unknown> }, "device").mockResolvedValue(avd);
   return host;
@@ -76,6 +77,72 @@ describe("Windows Android boot", () => {
     expect(calls.some((args) => args[0] === "-list-avds")).toBe(false);
     expect(calls.filter((args) => args[2] === "emu")).toHaveLength(1);
     expect(polls).toBe(4);
+  });
+  it("renders on the GPU and boots once more without it when that emulator exits", async () => {
+    vi.useFakeTimers();
+    vi.mocked(childProcesses.spawn).mockClear();
+    const first = emulatorProcess();
+    emulatorProcess();
+    vi.spyOn(deviceProcesses, "deviceCommand").mockImplementation(async (_exe, args) => {
+      if (args[0] === "devices")
+        return `List of devices attached\n${first.exitCode === null ? "" : "emulator-5554\tdevice\n"}`;
+      if (args[2] === "emu") return "Pixel\nOK\n";
+      return "1";
+    });
+    const booted = windowsHost().boot("Pixel");
+    await vi.advanceTimersByTimeAsync(500);
+    first.exitCode = 1;
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(booted).resolves.toMatchObject({ id: "emulator-5554", booted: true });
+    expect(vi.mocked(childProcesses.spawn).mock.calls.map(([, args]) => args)).toEqual([
+      ["-avd", "Pixel", "-no-window", "-gpu", "host"],
+      ["-avd", "Pixel", "-no-window"],
+    ]);
+  });
+  it("reports an emulator that exits with both renderers, without a third attempt", async () => {
+    vi.useFakeTimers();
+    vi.mocked(childProcesses.spawn).mockClear();
+    const [first, second] = [emulatorProcess(), emulatorProcess()];
+    vi.spyOn(deviceProcesses, "deviceCommand").mockResolvedValue("List of devices attached\n");
+    const assertion = expect(windowsHost().boot("Pixel")).rejects.toThrow(
+      /exited before boot completed.*no hypervisor/s,
+    );
+    await vi.advanceTimersByTimeAsync(500);
+    first.exitCode = 1;
+    second.stderr.write("PANIC: no hypervisor");
+    await vi.advanceTimersByTimeAsync(700);
+    second.exitCode = 1;
+    await vi.advanceTimersByTimeAsync(10_000);
+    await assertion;
+    expect(childProcesses.spawn).toHaveBeenCalledTimes(2);
+  });
+  it("boots a Mac emulator itself after the hub's GPU emulator exited", async () => {
+    vi.useFakeTimers();
+    vi.mocked(childProcesses.spawn).mockClear();
+    emulatorProcess();
+    vi.spyOn(deviceProcesses, "deviceCommand").mockImplementation(async (_exe, args) => {
+      if (args[0] === "devices") return "List of devices attached\nemulator-5554\tdevice\n";
+      return args[2] === "emu" ? "Pixel\nOK\n" : "1";
+    });
+    const host = windowsHost("darwin");
+    const request = vi.spyOn(host as unknown as { request: () => Promise<Response> }, "request");
+    request.mockResolvedValueOnce(
+      Response.json({
+        ok: false,
+        error: 'The emulator process for "Pixel" exited with code 1 before coming online.',
+      }),
+    );
+    const booted = host.boot("Pixel");
+    await vi.advanceTimersByTimeAsync(5000);
+    await expect(booted).resolves.toMatchObject({ id: "emulator-5554", booted: true });
+    expect(vi.mocked(childProcesses.spawn).mock.calls[0].slice(1)).toMatchObject([
+      ["-avd", "Pixel", "-no-window"],
+      { detached: true, stdio: "ignore" },
+    ]);
+    // Any other hub failure is reported as it is.
+    request.mockResolvedValueOnce(Response.json({ ok: false, error: "Unknown AVD" }));
+    await expect(host.boot("Pixel")).rejects.toThrow("Unknown AVD");
+    expect(childProcesses.spawn).toHaveBeenCalledTimes(1);
   });
   it("stops the emulator and reports its stderr when boot times out", async () => {
     vi.useFakeTimers();

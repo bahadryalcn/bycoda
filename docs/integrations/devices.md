@@ -10,7 +10,7 @@ Setup is an explicit UI action: installs `expo-device-hub@0.26.1` and optionally
 
 The host supplies detected Android SDK binary paths to its child processes. On a Mac with `/Applications/Xcode.app`, it supplies `DEVELOPER_DIR` when no explicit override exists, so an active CommandLineTools selection does not prevent simulator access. This does not change the system-wide `xcode-select` setting. iOS support requires a successful `xcrun --find simctl` probe; merely having `xcrun` is insufficient.
 
-Native Mac discovery includes available iOS simulators that have never been used, which the hub's recent-device list omits. Native Windows discovery uses `emulator.exe -list-avds` and `adb.exe devices`, avoiding the hub's incompatible `avdmanager.bat` invocation. Windows emulator boot runs without an emulator window and waits for Android's completed-boot property. Stopping the device host leaves booted simulators, emulators, and physical devices running.
+Native Mac discovery includes available iOS simulators that have never been used, which the hub's recent-device list omits. Native Windows discovery uses `emulator.exe -list-avds` and `adb.exe devices`, avoiding the hub's incompatible `avdmanager.bat` invocation. Windows emulator boot runs without an emulator window and waits for Android's completed-boot property. Emulators booted from Windows and macOS Hosts draw with `-gpu host`: without a window the emulator otherwise renders on the CPU, which drops pictures as soon as the computer is busy. If that emulator exits before it finished booting, the Host starts it once more without the flag. On a Mac the hub boots the emulator, so the flag travels in `EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS`; a `-gpu` choice already set there is kept. Stopping the device host leaves booted simulators, emulators, and physical devices running.
 
 The hub runs only on loopback in an owned hidden subprocess. Clients receive Android or iOS simulator H.264 video or bounded screenshot frames over the authenticated Host connection. Screenshot capture concurrency is one and frame size is capped at 4 MiB. Live viewing pauses when the panel is hidden.
 
@@ -80,6 +80,50 @@ Not verified by source tests: a real Mac or Linux server, Node detection under r
 
 ## Live stream
 
+### Media socket
+
+Hosts advertising `devices.media.binary.v1` serve `GET /ws-device-media?deviceId=…`
+(optionally `projectId`) with the subprotocol `bycoda.device-media.v1`. One socket
+carries the picture to one viewer and that viewer's touches back. The upgrade needs the
+paired bearer, the `x-bycoda-environment` header, device proof and an allowed host
+header; a browser origin is refused, and one Host serves at most eight viewers. Access is
+checked again every second.
+
+Host to client, binary, big endian:
+
+| Bytes                                                                 | Meaning                                                                          |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `u8` 1                                                                | One picture                                                                      |
+| `u8` flags                                                            | Bit 0: key picture. Bit 1: reset, drop the decoder and start here                |
+| `u16` video width, video height, display width, display height; `u64` | Encoded size, device display size, then the picture time in microseconds         |
+| the rest                                                              | One complete H.264 Annex-B access unit; key pictures carry SPS and PPS           |
+| `u8` 2, then UTF-8 JSON                                               | `input { ready, reason? }`, `inputFailed { seq, code }`, `ended { code, retry }` |
+
+Client to Host: the single byte `0` acknowledges one picture. JSON text is `lease { leaseId }`,
+`touch { seq, phase, x, y }` with `down`, `move`, `up` or `cancel` and coordinates from 0 to 1,
+or `keyframe`.
+
+All viewers of a device share one session, which stays ready for five seconds after the last
+one left. A new viewer first receives the pictures since the last key picture, so a still
+screen appears at once. A viewer with twelve unacknowledged pictures gets no queue: the Host
+drops to the next key picture and asks the encoder for one.
+
+Touches run in order and only failures are answered. The lease from `devices.control.claim` is
+asserted at `down`; after that its end, or a check once a second, cancels the held pointer, as
+do a closed socket and revoked access. A touch is never sent twice, and one viewer owns the
+pointer until its release.
+
+- **Android** (Windows and macOS Hosts) uses one scrcpy session from the pinned tool package for
+  picture and control: up to 60 pictures per second, 8 Mbit/s, long side 1280 px. A rotation
+  restarts the encoder and arrives as a reset.
+- **iOS simulators** (macOS Hosts) use the pinned hub's private video feed and input socket, so
+  a drag moves the page while the finger is down. The helper has no cancel: a cancelled touch is
+  lifted where it was last.
+- Other targets and devices of an SSH source end with `DEVICE_STREAM_UNSUPPORTED`; show
+  `devices.stream` or `devices.capture` for them.
+
+### RPC stream for other clients
+
 Hosts advertising `transport.ws.devices.video.v1` publish H.264 chunks as soon
 as they are ready on the authenticated `deviceVideo` subscription. A subscription
 starts at a key picture and its acknowledged window bounds queued frames. Closing
@@ -91,7 +135,7 @@ Android Hosts advertising `devices.touch.v1` take normalized `devices.touch`
 events under the active device lease. Clients dispatch `down`, coalesce pending
 `move` events, and finish with `up` or `cancel`. The Host uses a control-only
 scrcpy session from the pinned tool package. It prepares that session in the
-background when the desktop claims control and cancels a held pointer on lost
-authority. Keyboard and coordinate actions continue through `devices.action`.
+background when a client claims control of a device nobody watches over the media
+socket, and cancels a held pointer on lost authority. Keyboard and coordinate actions continue through `devices.action`.
 
-`devices.stream` is a long-poll read of a raw H.264 Annex-B stream. A single-display iOS simulator on macOS uses the pinned hub’s private AVCC feed. Android on Windows or macOS uses the platform recorder (`adb exec-out screenrecord`, long side at most 1280 px, 4 Mbit/s). It returns `{ cursor, reset, base64, width, height }`: pass `cursor` back to continue; `reset: true` means the bytes start at SPS, PPS and the latest IDR, so the decoder must be reset. `width`/`height` are the device display size for input mapping, not the video size. Simulator pictures are available as soon as they are complete. An Android read replies once the recorder has been quiet for about 8 ms (at most 40 ms after the first new byte), or with an empty chunk after one second; a response of exactly `DEVICE_STREAM_MAX_CHUNK_BYTES` raw bytes was cut by the cap. Other targets fail with `DEVICE_STREAM_UNSUPPORTED:`; callers then fall back to `devices.capture`. The recorder stops five seconds after the last read and with `devices.stop`. It is viewing only and is not an agent tool.
+`devices.stream` is a long-poll read of a raw H.264 Annex-B stream. It reads the same shared session as the media socket. If that session cannot start on an Android device, the platform recorder takes over (`adb exec-out screenrecord`, long side at most 1280 px, 4 Mbit/s). It returns `{ cursor, reset, base64, width, height }`: pass `cursor` back to continue; `reset: true` means the bytes start at SPS, PPS and the latest IDR, so the decoder must be reset. `width`/`height` are the device display size for input mapping, not the video size. Pictures are available as soon as they are complete. Only a read of the platform recorder, whose output has no picture boundaries, waits until it has been quiet for about 8 ms (at most 40 ms after the first new byte). A read without news returns an empty chunk after one second; a response of exactly `DEVICE_STREAM_MAX_CHUNK_BYTES` raw bytes was cut by the cap. Other targets fail with `DEVICE_STREAM_UNSUPPORTED:`; callers then fall back to `devices.capture`. The stream stops five seconds after the last read and with `devices.stop`. It is viewing only and is not an agent tool.

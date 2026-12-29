@@ -102,6 +102,24 @@ export const DeviceTouchSchema = z.strictObject({
   y: z.number().min(0).max(1),
 });
 export type DeviceTouch = z.infer<typeof DeviceTouchSchema>;
+/**
+ * Hosts advertising this serve `GET /ws-device-media`: one binary packet per complete picture and
+ * ordered touches without a reply. The layout is described in `docs/integrations/devices.md`.
+ */
+export const DEVICE_MEDIA_CAPABILITY = "devices.media.binary.v1";
+export const DEVICE_MEDIA_PROTOCOL = "bycoda.device-media.v1";
+/** Text messages a device media viewer sends. */
+export const DeviceMediaMessageSchema = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("lease"), leaseId: z.string().min(1).max(200) }),
+  z.strictObject({
+    type: z.literal("touch"),
+    seq: SafeCounterSchema,
+    ...DeviceTouchSchema.shape,
+  }),
+  z.strictObject({ type: z.literal("keyframe") }),
+]);
+export type DeviceMediaMessage = z.infer<typeof DeviceMediaMessageSchema>;
+export type DeviceMediaTouch = Extract<DeviceMediaMessage, { type: "touch" }>;
 const coordinate = SafeCounterSchema.max(20000);
 /**
  * `devices.actions.v2`: the coordinates are pixels of a captured frame of this size. The Host

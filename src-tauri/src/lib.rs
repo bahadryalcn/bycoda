@@ -64,7 +64,7 @@ mod macos;
 mod macos_background;
 mod mcp;
 pub use mcp::remote_config::maybe_run as maybe_run_mcp_config_helper;
-mod local_browser_preview;
+mod embedded_browser;
 mod menu;
 mod messaging;
 mod mobile_pty;
@@ -561,13 +561,13 @@ pub fn run() {
             |_context, request, responder| html_preview::respond_async(request, responder),
         )
         .invoke_handler(tauri::generate_handler![
-            local_browser_preview::local_browser_preview_open,
-            local_browser_preview::local_browser_preview_layout,
-            local_browser_preview::local_browser_preview_navigate,
-            local_browser_preview::local_browser_preview_reload,
-            local_browser_preview::local_browser_preview_history,
-            local_browser_preview::local_browser_preview_location,
-            local_browser_preview::local_browser_preview_close,
+            embedded_browser::embedded_browser_open,
+            embedded_browser::embedded_browser_layout,
+            embedded_browser::embedded_browser_navigate,
+            embedded_browser::embedded_browser_reload,
+            embedded_browser::embedded_browser_history,
+            embedded_browser::embedded_browser_location,
+            embedded_browser::embedded_browser_close,
             package_smoke::package_smoke_dom_proof,
             build_info::build_identity,
             remote::dev_access::remote_dev_server_url,
@@ -698,7 +698,11 @@ pub fn run() {
             remote::remote_request,
             remote::browser_frames::remote_browser_frames_open,
             remote::browser_frames::remote_browser_frames_read,
+            remote::browser_frames::remote_browser_frames_send,
             remote::browser_frames::remote_browser_frames_close,
+            remote::device_media::device_media_open,
+            remote::device_media::device_media_send,
+            remote::device_media::device_media_close,
             remote::host_connection_attach,
             remote::host_connection_detach,
             remote::host_connection_request,
@@ -1219,7 +1223,7 @@ pub fn run() {
             voice_screen::owner_gone(&label);
             dictation_island::owner_gone(handle, &label);
             dictation_key::window_gone(&label);
-            local_browser_preview::detach_window(&label);
+            embedded_browser::detach_window(&label);
             window_transfer::window_closed(handle, &label);
             handle
                 .state::<remote::RemoteConnections>()

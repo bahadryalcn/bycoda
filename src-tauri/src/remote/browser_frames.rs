@@ -1,8 +1,12 @@
-//! Read-only binary browser frames. Native preserves the saved Host route and keeps only its latest packet.
+//! Binary browser frames and streamed input. Native preserves the saved Host route, keeps only its
+//! latest packet and passes input text through in order.
 use super::*;
 use futures_util::{SinkExt, StreamExt};
-use tauri::{ipc::Response, WebviewWindow};
-use tokio::sync::{oneshot, watch};
+use tauri::{
+    ipc::{Channel, Response},
+    WebviewWindow,
+};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{self, Duration, Instant};
 use tokio_tungstenite::{
     connect_async_tls_with_config,
@@ -10,12 +14,16 @@ use tokio_tungstenite::{
 };
 
 const MAX_PACKET_BYTES: usize = 2 * 1024 * 1024;
+/** The Host refuses a longer message. */
+const MAX_INPUT_BYTES: usize = 64 * 1024;
+const QUEUED_INPUTS: usize = 256;
 const PROTOCOL: &str = "bycoda.browser-frames.v1";
 type Frame = Arc<(u32, Vec<u8>)>;
 
 struct Viewer {
     window: String,
     frames: watch::Receiver<Option<Frame>>,
+    input: mpsc::Sender<String>,
     _close: oneshot::Sender<()>,
 }
 
@@ -45,6 +53,7 @@ pub async fn remote_browser_frames_open(
     machine_id: String,
     environment_id: String,
     scope: Scope,
+    events: Channel<String>,
 ) -> Result<String, String> {
     let lookup_app = app.clone();
     let (machine, route) = tauri::async_runtime::spawn_blocking(move || {
@@ -121,6 +130,7 @@ pub async fn remote_browser_frames_open(
     with_current_ws_machine(&app, &state, &machine, || Ok(())).map_err(native_ws_failure)?;
     let (send, frames) = watch::channel(None);
     let (close, stopped) = oneshot::channel();
+    let (input, mut queued) = mpsc::channel::<String>(QUEUED_INPUTS);
     let id = uuid::Uuid::new_v4().to_string();
     {
         let mut viewers = state
@@ -136,6 +146,7 @@ pub async fn remote_browser_frames_open(
             Viewer {
                 window: window.label().to_owned(),
                 frames,
+                input,
                 _close: close,
             },
         );
@@ -145,11 +156,24 @@ pub async fn remote_browser_frames_open(
         let mut stopped = stopped;
         let mut sequence = 0_u32;
         let mut checked = Instant::now();
+        // Input must not restart the wait for the Host, or a silent socket would never end.
+        let mut deadline = Instant::now() + Duration::from_secs(5);
         loop {
             let message = tokio::select! {
                 _ = &mut stopped => break,
-                data = time::timeout(Duration::from_secs(5), socket.next()) => data,
+                Some(text) = queued.recv() => {
+                    if !matches!(
+                        time::timeout(Duration::from_secs(1), socket.send(Message::Text(text.into())))
+                            .await,
+                        Ok(Ok(()))
+                    ) {
+                        break;
+                    }
+                    continue;
+                }
+                data = time::timeout_at(deadline, socket.next()) => data,
             };
+            deadline = Instant::now() + Duration::from_secs(5);
             if checked.elapsed() >= Duration::from_secs(1) {
                 let check_app = app.clone();
                 let expected = machine.clone();
@@ -192,6 +216,11 @@ pub async fn remote_browser_frames_open(
                     }
                 }
                 Ok(Some(Ok(Message::Pong(_)))) => {}
+                Ok(Some(Ok(Message::Text(text)))) => {
+                    if events.send(text.to_string()).is_err() {
+                        break;
+                    }
+                }
                 _ => break,
             }
         }
@@ -237,6 +266,31 @@ pub async fn remote_browser_frames_read(
         Ok(result) => result.map_err(str::to_owned),
         Err(_) => Ok(Response::new(Vec::<u8>::new())),
     }
+}
+
+#[tauri::command]
+/// Queues one streamed input. Not async: the webview's calls then reach the socket in order.
+pub fn remote_browser_frames_send(
+    window: WebviewWindow,
+    state: State<'_, RemoteConnections>,
+    viewer_id: String,
+    message: String,
+) -> Result<(), String> {
+    if message.len() > MAX_INPUT_BYTES {
+        return Err("Browser input is too large".into());
+    }
+    let input = state
+        .browser_frames
+        .0
+        .lock()
+        .map_err(|_| "Browser stream state unavailable")?
+        .get(&viewer_id)
+        .filter(|viewer| viewer.window == window.label())
+        .map(|viewer| viewer.input.clone())
+        .ok_or("Browser stream ended")?;
+    input
+        .try_send(message)
+        .map_err(|_| "Browser input could not be sent".into())
 }
 
 #[tauri::command]

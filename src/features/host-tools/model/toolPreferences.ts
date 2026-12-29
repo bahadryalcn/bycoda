@@ -87,11 +87,6 @@ export const toolPreferences = {
     "https://duckduckgo.com/?q={query}",
     validBrowserSearchTemplate,
   ),
-  browserDevelopmentUsesImportedProfile: preference(
-    "browserDevelopmentUsesImportedProfile",
-    false,
-    boolean,
-  ),
   browserLiveView: preference("browserLiveView", true, boolean),
   browserActualSize: preference("browserActualSize", false, boolean),
   devicesEnabled: preference("devicesEnabled", true, boolean),

@@ -26,7 +26,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-deep-link = "2"
 open = "5.4.1"
 serde.workspace = true
-serde_json.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 jsonc-parser = { version = "0.34.0", features = ["cst", "serde_json"] }
 toml = "0.9.12"
 toml_edit = "=0.25.17"
@@ -183,7 +183,7 @@ objc2-foundation = { version = "0.3", features = [
   "NSURL",
   "NSURLRequest",
 ] }
-# Already in the tree through wry; the local browser preview decides its own navigations.
+# Already in the tree through wry; the embedded browser decides its own navigations.
 objc2-web-kit = { version = "0.3", default-features = false, features = [
   "std",
   "WKFrameInfo",

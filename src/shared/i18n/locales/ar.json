@@ -11371,8 +11371,6 @@
   "Point at an element and click to select. Page actions are blocked. Use arrow keys and Enter on the preview; Escape cancels.": "أشر إلى عنصر وانقر لتحديده. إجراءات الصفحة محجوبة. استخدم مفاتيح الأسهم وEnter في المعاينة؛ وEscape للإلغاء.",
   "This address cannot open in the browser.": "لا يمكن فتح هذا العنوان في المتصفح.",
   "The download was blocked.": "تم حظر التنزيل.",
-  "Local previews only open addresses on this computer.": "تفتح المعاينات المحلية العناوين الموجودة على هذا الحاسوب فقط.",
-  "This page did not load. Check that its server is running, then reload.": "لم يتم تحميل هذه الصفحة. تأكد من أن الخادم يعمل، ثم أعد التحميل.",
   "This page did not load. Check the address or its server, then reload.": "لم يتم تحميل هذه الصفحة. تحقق من العنوان أو الخادم، ثم أعد التحميل.",
   "The page stopped working. Reload it.": "توقفت الصفحة عن العمل. أعد تحميلها.",
   "This page is now open in another window.": "هذه الصفحة مفتوحة الآن في نافذة أخرى.",

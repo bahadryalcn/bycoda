@@ -125,8 +125,6 @@
   "Every report requires approval.": "Cada informe requiere aprobación.",
   "This address cannot open in the browser.": "Esta dirección no se puede abrir en el navegador.",
   "The download was blocked.": "Se bloqueó la descarga.",
-  "Local previews only open addresses on this computer.": "La vista previa local solo abre direcciones de este equipo.",
-  "This page did not load. Check that its server is running, then reload.": "Esta página no se cargó. Comprueba que su servidor esté en ejecución y vuelve a cargarla.",
   "This page did not load. Check the address or its server, then reload.": "Esta página no se cargó. Comprueba la dirección o su servidor y vuelve a cargarla.",
   "The page stopped working. Reload it.": "La página dejó de funcionar. Vuelve a cargarla.",
   "This page is now open in another window.": "Esta página ahora está abierta en otra ventana.",

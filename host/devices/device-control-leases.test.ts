@@ -31,6 +31,35 @@ describe("device control leases", () => {
       leases.claim("a", "paired:other", "other", allow, undefined, allow, heldBy),
     ).rejects.toThrow("DEVICE_CONTROL_BUSY");
   });
+  it("signals the end of a lease on release, takeover and revocation, not after a renewal", async () => {
+    const leases = new DeviceControlLeases();
+    const allow = async () => true;
+    const claimed = async (owner: string, requestId: string, signal?: AbortSignal) => {
+      const { leaseId } = await leases.claim("a", owner, requestId, allow, signal);
+      return { leaseId, ended: await leases.ended("a", owner, leaseId) };
+    };
+    const one = await claimed("paired:one", "1");
+    await expect(leases.ended("a", "paired:two", one.leaseId)).rejects.toThrow(
+      "DEVICE_CONTROL_LEASE_INVALID",
+    );
+    await leases.renew("a", "paired:one", one.leaseId);
+    expect(one.ended.aborted).toBe(false);
+    await leases.release("a", "paired:one", one.leaseId);
+    expect(one.ended.aborted).toBe(true);
+
+    const agent = await claimed("conversation:token:work", "2");
+    await leases.claim("a", "paired:one", "3", allow, undefined, allow, {
+      kind: "session",
+      sessionId: "work",
+    });
+    expect(agent.ended.aborted).toBe(true);
+
+    const access = new AbortController();
+    const other = await leases.claim("b", "paired:one", "4", allow, access.signal);
+    const ended = await leases.ended("b", "paired:one", other.leaseId);
+    access.abort();
+    expect(ended.aborted).toBe(true);
+  });
   it("isolates owners and devices, expires and checks revocation", async () => {
     let now = 0;
     let authorized = true;

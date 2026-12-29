@@ -1,17 +1,19 @@
 // @vitest-environment happy-dom
-import { act, Activity, createElement } from "react";
+import { act, Activity, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { BrowserPanel } from "./BrowserPanel";
 import { shownImage, trackObjectUrls } from "../../shared/lib/imageBlob.test-support";
 import { toolPreferences } from "./model/toolPreferences";
-import { LocalBrowserSurface } from "./ui/LocalBrowserSurface";
+import { EmbeddedBrowserSurface } from "./ui/EmbeddedBrowserSurface";
+import { Modal } from "../../shared/ui/Modal";
 import { listenWindowAsync } from "../../platform/tauri/listenWindow";
 import {
   hostFeatureRequest,
   hostToolRequest,
   hostToolSupports,
+  openBrowserFrameStream,
 } from "../connections/model/hostFeatureClient";
 
 vi.mock("../connections/model/hostFeatureClient", () => ({
@@ -19,6 +21,7 @@ vi.mock("../connections/model/hostFeatureClient", () => ({
   hostToolRequest: vi.fn(),
   hostToolSupports: vi.fn().mockResolvedValue(false),
   openBrowserFrameStream: vi.fn().mockRejectedValue(new Error("Binary frames unavailable")),
+  embeddedBrowserScope: vi.fn(async () => ({ machineId: "m", environmentId: "e" })),
 }));
 vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tauri-apps/api/core")>()),
@@ -58,89 +61,86 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
 });
-it("opens a local project directly and can open the same address on the shared Host", async () => {
-  const address = "http://localhost:3000/";
-  vi.mocked(isTauri).mockReturnValue(true);
-  vi.mocked(invoke).mockImplementation(async (command) =>
-    command === "local_browser_preview_location" ? address : undefined,
-  );
-  vi.mocked(hostFeatureRequest).mockResolvedValue({
-    open: true,
-    controlling: true,
-    url: address,
+/** The native side: opens any page, agent-capable or not, and accepts every command. */
+const nativePages = (answer: Record<string, unknown> = {}) =>
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    const { id, address } = (args ?? {}) as { id: string; address: string };
+    if (command === "embedded_browser_open")
+      return { id, address, reused: false, agent: false, ...answer };
+    if (command === "embedded_browser_location") return "https://example.test/after";
   });
+const nativeId = () =>
+  (
+    vi.mocked(invoke).mock.calls.find(([command]) => command === "embedded_browser_open")![1] as {
+      id: string;
+    }
+  ).id;
+const nativeEvent = (name: string, value: unknown) => {
+  const listener = vi
+    .mocked(listenWindowAsync)
+    .mock.calls.findLast(([event]) => event === `embedded-browser-${name}`)![1];
+  return act(async () => listener({ payload: [nativeId(), value] } as never));
+};
+const slotSelector = "[data-embedded-browser]";
+
+it("shows a web address natively, hides it without closing and can open it on the Host", async () => {
+  const address = "https://example.test/";
+  vi.mocked(isTauri).mockReturnValue(true);
+  nativePages();
+  vi.mocked(hostFeatureRequest).mockResolvedValue({ open: true, controlling: true, url: address });
   await act(async () =>
     root.render(createElement(BrowserPanel, { cwd: "/project", initialUrl: address })),
   );
   expect(invoke).toHaveBeenCalledWith(
-    "local_browser_preview_open",
-    expect.objectContaining({ address }),
+    "embedded_browser_open",
+    expect.objectContaining({ address, scope: { machineId: "m", environmentId: "e" } }),
   );
   expect(hostFeatureRequest).not.toHaveBeenCalled();
-  const slot = container.querySelector("[data-local-browser-preview]")!;
-  const measureSlot = vi.spyOn(slot, "getBoundingClientRect").mockReturnValue({
-    left: 20,
-    top: 40,
-    width: 640,
-    height: 400,
-  } as DOMRect);
+  const slot = container.querySelector(slotSelector)!;
+  vi.spyOn(slot, "getBoundingClientRect").mockReturnValue(new DOMRect(20, 40, 640, 400));
   window.dispatchEvent(new Event("resize"));
-  await act(async () => vi.advanceTimersByTimeAsync(50));
-  expect(invoke).toHaveBeenCalledWith(
-    "local_browser_preview_layout",
-    expect.objectContaining({ bounds: expect.objectContaining({ width: expect.any(Number) }) }),
-  );
-  measureSlot.mockClear();
-  await act(async () => vi.advanceTimersByTimeAsync(200));
-  expect(measureSlot).not.toHaveBeenCalled();
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  expect(invoke).toHaveBeenCalledWith("embedded_browser_layout", {
+    id: nativeId(),
+    bounds: { x: 20, y: 40, width: 640, height: 400 },
+  });
   await act(async () =>
     root.render(
       createElement(BrowserPanel, { cwd: "/project", initialUrl: address, active: false }),
     ),
   );
-  expect(invoke).toHaveBeenLastCalledWith(
-    "local_browser_preview_layout",
-    expect.objectContaining({ bounds: null }),
-  );
-  expect(invoke).not.toHaveBeenCalledWith("local_browser_preview_close", expect.anything());
+  expect(invoke).toHaveBeenLastCalledWith("embedded_browser_layout", {
+    id: nativeId(),
+    bounds: null,
+  });
   await act(async () =>
-    root.render(
-      createElement(BrowserPanel, { cwd: "/project", initialUrl: address, active: true }),
-    ),
+    root.render(createElement(BrowserPanel, { cwd: "/project", initialUrl: address })),
   );
   await act(async () => button("Reload").click());
-  expect(invoke).toHaveBeenCalledWith(
-    "local_browser_preview_reload",
-    expect.objectContaining({ id: expect.any(String) }),
-  );
+  expect(invoke).toHaveBeenCalledWith("embedded_browser_reload", { id: nativeId() });
   await act(async () => button("Shared bycoda browser").click());
   expect(hostFeatureRequest).toHaveBeenCalledWith(
     "/project",
     "browser.shared",
     "browser.open",
-    expect.objectContaining({ url: address }),
+    expect.objectContaining({ url: "https://example.test/after" }),
   );
-  expect(invoke).toHaveBeenCalledWith(
-    "local_browser_preview_close",
-    expect.objectContaining({ id: expect.any(String) }),
-  );
+  expect(container.querySelector(slotSelector)).toBeNull();
+  expect(invoke).not.toHaveBeenCalledWith("embedded_browser_close", expect.anything());
 });
 
 it("delivers the latest native bounds if the slot moves during an in-flight layout", async () => {
-  const page = { id: "preview", address: "http://localhost:3000/" };
   await act(async () =>
     root.render(
-      createElement(LocalBrowserSurface, {
-        page,
+      createElement(EmbeddedBrowserSurface, {
+        id: "preview",
         visible: true,
-        onLocation: vi.fn(),
-        onBlocked: vi.fn(),
-        onLoadFailed: vi.fn(),
+        title: "",
         onFailure: vi.fn(),
       }),
     ),
   );
-  const slot = container.querySelector("[data-local-browser-preview]")!;
+  const slot = container.querySelector(slotSelector)!;
   let release: (() => void) | undefined;
   vi.mocked(invoke).mockImplementationOnce(
     () =>
@@ -158,16 +158,122 @@ it("delivers the latest native bounds if the slot moves during an in-flight layo
   window.dispatchEvent(new Event("resize"));
   await act(async () => vi.advanceTimersByTimeAsync(100));
   await act(async () => release!());
-  expect(invoke).toHaveBeenLastCalledWith("local_browser_preview_layout", {
-    id: page.id,
+  expect(invoke).toHaveBeenLastCalledWith("embedded_browser_layout", {
+    id: "preview",
     bounds: { x: 40, y: 20, width: 320, height: 200 },
   });
 });
 
-it("falls back to the shared Host when the local WebView cannot start", async () => {
+it("keeps a draft conversation's page and offers control once an agent can use it", async () => {
+  vi.mocked(isTauri).mockReturnValue(true);
+  nativePages();
+  vi.mocked(hostFeatureRequest).mockRejectedValue(new Error("Session not found on this machine"));
+  const draft = { cwd: "/project", sessionId: "draft" };
+  await act(async () =>
+    root.render(createElement(BrowserPanel, { ...draft, initialUrl: "https://example.test/" })),
+  );
+  await act(async () => root.render(null));
+  nativePages({ reused: true });
+  await act(async () => root.render(createElement(BrowserPanel, draft)));
+  expect(container.querySelector(slotSelector)).not.toBeNull();
+  expect(container.textContent).not.toContain("Session not found");
+  expect(container.querySelector<HTMLInputElement>("[aria-label='Website address']")!.value).toBe(
+    "https://example.test/",
+  );
+  const page = vi
+    .mocked(invoke)
+    .mock.calls.findLast(([command]) => command === "embedded_browser_open")![1] as { id: string };
+  vi.mocked(hostFeatureRequest).mockResolvedValue({
+    open: true,
+    controlling: false,
+    url: "https://example.test/",
+    embeddedId: page.id,
+    heldBy: { kind: "session", sessionId: "draft" },
+  });
+  await act(async () => vi.advanceTimersByTimeAsync(2000));
+  expect(button("Take control")).toBeTruthy();
+});
+
+it("shows the native page inside a floating panel and hides it only under a dialog", async () => {
+  const surface = createElement(EmbeddedBrowserSurface, {
+    id: "preview",
+    visible: true,
+    title: "",
+    onFailure: vi.fn(),
+  });
+  const show = (dialog: boolean) =>
+    act(async () => {
+      root.render(
+        createElement(Modal, {
+          title: "Tools",
+          onClose: vi.fn(),
+          children: createElement(
+            Fragment,
+            null,
+            surface,
+            dialog &&
+              createElement(Modal, {
+                title: "Question",
+                onClose: vi.fn(),
+                children: "Sure?",
+              }),
+          ),
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(100);
+    });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(10, 20, 320, 200),
+  );
+  const shown = { id: "preview", bounds: { x: 10, y: 20, width: 320, height: 200 } };
+  await show(false);
+  expect(invoke).toHaveBeenLastCalledWith("embedded_browser_layout", shown);
+  await show(true);
+  expect(invoke).toHaveBeenLastCalledWith("embedded_browser_layout", {
+    id: "preview",
+    bounds: null,
+  });
+  await show(false);
+  expect(invoke).toHaveBeenLastCalledWith("embedded_browser_layout", shown);
+});
+
+it("keeps a page visible when its panel moves while a layout is in flight", async () => {
+  const surface = (key: string) =>
+    createElement(EmbeddedBrowserSurface, {
+      key,
+      id: "preview",
+      visible: true,
+      title: "",
+      onFailure: vi.fn(),
+    });
+  let release!: () => void;
+  vi.mocked(invoke).mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+  );
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(10, 20, 320, 200),
+  );
+  await act(async () => root.render(surface("floating")));
+  await act(async () => root.render(surface("docked")));
+  await act(async () => release());
+  expect(invoke).toHaveBeenLastCalledWith("embedded_browser_layout", {
+    id: "preview",
+    bounds: { x: 10, y: 20, width: 320, height: 200 },
+  });
+  await act(async () => root.render(null));
+  expect(invoke).toHaveBeenLastCalledWith("embedded_browser_layout", {
+    id: "preview",
+    bounds: null,
+  });
+});
+
+it("falls back to the Host stream when the native page cannot open", async () => {
   const address = "http://localhost:3000/";
   vi.mocked(isTauri).mockReturnValue(true);
-  vi.mocked(invoke).mockRejectedValueOnce(new Error("webview unavailable"));
+  vi.mocked(invoke).mockRejectedValue("EMBEDDED_FAILED: webview unavailable");
   vi.mocked(hostFeatureRequest).mockResolvedValue({ open: true, controlling: true, url: address });
   await act(async () =>
     root.render(createElement(BrowserPanel, { cwd: "/project", initialUrl: address })),
@@ -178,50 +284,65 @@ it("falls back to the shared Host when the local WebView cannot start", async ()
     "browser.open",
     expect.objectContaining({ url: address }),
   );
-  expect(container.querySelector("[data-local-browser-preview]")).toBeNull();
+  expect(container.querySelector(slotSelector)).toBeNull();
 });
 
-it("says so when a local page did not load and keeps the preview open", async () => {
+it("says so when a page did not load and opens it again on reload", async () => {
   const address = "http://localhost:3000/";
   vi.mocked(isTauri).mockReturnValue(true);
+  nativePages();
   await act(async () =>
     root.render(createElement(BrowserPanel, { cwd: "/project", initialUrl: address })),
   );
-  const { id } = vi
-    .mocked(invoke)
-    .mock.calls.find(([command]) => command === "local_browser_preview_open")![1] as { id: string };
   const failed = vi
     .mocked(listenWindowAsync)
-    .mock.calls.findLast(([event]) => event === "local-browser-preview-failed")![1];
-  await act(async () => failed({ payload: "another preview" } as never));
+    .mock.calls.findLast(([event]) => event === "embedded-browser-failed")![1];
+  await act(async () => failed({ payload: ["another page", "refused"] } as never));
   expect(container.textContent).not.toContain("This page did not load");
-  await act(async () => failed({ payload: id } as never));
+  await nativeEvent("failed", "refused");
   expect(container.textContent).toContain("This page did not load");
-  expect(container.querySelector("[data-local-browser-preview]")).not.toBeNull();
+  expect(container.querySelector(slotSelector)).not.toBeNull();
   await act(async () => button("Reload").click());
-  expect(invoke).toHaveBeenLastCalledWith("local_browser_preview_navigate", { id, address });
+  expect(invoke).toHaveBeenLastCalledWith("embedded_browser_navigate", {
+    id: nativeId(),
+    address,
+  });
 });
 
-it("opens localhost on the Host when development uses an imported profile", async () => {
-  const address = "http://localhost:3000/";
-  const preference = toolPreferences.browserDevelopmentUsesImportedProfile;
-  preference.save(true);
+it("says who holds an agent's page and takes control over from the panel", async () => {
+  const address = "https://example.test/";
   vi.mocked(isTauri).mockReturnValue(true);
-  vi.mocked(hostFeatureRequest).mockResolvedValue({ open: true, controlling: true, url: address });
-  try {
-    await act(async () =>
-      root.render(createElement(BrowserPanel, { cwd: "/project", initialUrl: address })),
-    );
-    expect(hostFeatureRequest).toHaveBeenCalledWith(
-      "/project",
-      "browser.shared",
-      "browser.open",
-      expect.objectContaining({ url: address }),
-    );
-    expect(invoke).not.toHaveBeenCalledWith("local_browser_preview_open", expect.anything());
-  } finally {
-    localStorage.removeItem(preference.key);
-  }
+  nativePages({ agent: true });
+  let held = true;
+  vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => {
+    if (method === "browser.claim") held = false;
+    return {
+      open: true,
+      url: address,
+      controlling: !held,
+      ...(held ? { heldBy: { kind: "session", sessionId: "agent" } } : { leaseId: "lease" }),
+    };
+  });
+  await act(async () =>
+    root.render(
+      createElement(BrowserPanel, { cwd: "/project", sessionId: "s", initialUrl: address }),
+    ),
+  );
+  expect(container.textContent).toContain("An agent is using this page.");
+  expect(button("Back").matches(":disabled, [aria-disabled=true]")).toBe(true);
+  await act(async () => button("Take control").click());
+  expect(hostFeatureRequest).toHaveBeenCalledWith(
+    "/project",
+    "browser.sessionScopes.v1",
+    "browser.claim",
+    expect.objectContaining({ takeover: true }),
+  );
+  expect(container.textContent).not.toContain("An agent is using this page.");
+  await act(async () => button("Back").click());
+  expect(invoke).toHaveBeenCalledWith("embedded_browser_history", {
+    id: nativeId(),
+    direction: "back",
+  });
 });
 
 it("uses the remote Host for its localhost address", async () => {
@@ -236,8 +357,9 @@ it("uses the remote Host for its localhost address", async () => {
     "browser.open",
     expect.objectContaining({ url: address }),
   );
-  expect(invoke).not.toHaveBeenCalledWith("local_browser_preview_open", expect.anything());
+  expect(invoke).not.toHaveBeenCalledWith("embedded_browser_open", expect.anything());
 });
+
 it("reads the agent's frame once when an empty mounted browser receives a preview", async () => {
   const render = (previewRequestId?: string) =>
     act(async () =>
@@ -2280,8 +2402,9 @@ it("syncs an already-open start page to the shared Host Browser when previewRequ
   );
 });
 
-it("switches off a local WebView preview to show the shared Host Browser on previewRequestId", async () => {
+it("shows the Host stream for an agent page the native one does not share", async () => {
   vi.mocked(isTauri).mockReturnValue(true);
+  nativePages();
   vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => ({
     open: true,
     url: "http://localhost:5173/agent-page",
@@ -2300,7 +2423,7 @@ it("switches off a local WebView preview to show the shared Host Browser on prev
       }),
     ),
   );
-  expect(container.querySelector("[data-local-browser-preview]")).toBeTruthy();
+  expect(container.querySelector("[data-embedded-browser]")).toBeTruthy();
   await act(async () =>
     root.render(
       createElement(BrowserPanel, {
@@ -2311,9 +2434,42 @@ it("switches off a local WebView preview to show the shared Host Browser on prev
       }),
     ),
   );
-  expect(container.querySelector("[data-local-browser-preview]")).toBeNull();
+  expect(container.querySelector("[data-embedded-browser]")).toBeNull();
   expect(container.querySelector("img")).toBeTruthy();
   expect(container.querySelector<HTMLInputElement>("input")?.value).toBe(
     "http://localhost:5173/agent-page",
   );
+});
+
+it("streams input over the frames socket without waiting and handles a refusal", async () => {
+  vi.mocked(isTauri).mockReturnValue(true);
+  vi.stubGlobal("createImageBitmap", vi.fn());
+  const send = vi.fn(async (_message: string) => {});
+  let refuse!: (message: string) => void;
+  vi.mocked(openBrowserFrameStream).mockImplementation(async (_cwd, _target, _scope, onEvent) => {
+    refuse = (message) => onEvent!(JSON.stringify({ type: "inputFailed", seq: 1, message }));
+    return { read: () => new Promise<ArrayBuffer>(() => {}), close: async () => {}, send };
+  });
+  vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) =>
+    frameAnswer(method, { documentId: "doc" }),
+  );
+  await act(async () =>
+    root.render(
+      createElement(BrowserPanel, { cwd: "remote://mac/project", sessionId: "streamed" }),
+    ),
+  );
+  const image = mockedImage();
+  await act(async () => {
+    image.click();
+    image.click();
+  });
+  expect(send.mock.calls.map(([message]) => JSON.parse(message))).toEqual([
+    expect.objectContaining({ type: "input", seq: 1, documentId: "doc" }),
+    expect.objectContaining({ seq: 2, input: expect.objectContaining({ kind: "click" }) }),
+  ]);
+  expect(inputCalls()).toHaveLength(0);
+  await act(async () => refuse("Claim browser control before changing it"));
+  expect(container.textContent).toContain("Claim browser control before changing it");
+  await act(async () => image.click());
+  expect(send).toHaveBeenCalledTimes(2);
 });

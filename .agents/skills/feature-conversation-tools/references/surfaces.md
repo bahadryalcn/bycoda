@@ -32,11 +32,16 @@ Paths are repository-root relative. Load the relevant domain below instead of tr
   document/input receipts, exact capture references and ephemeral DOM geometry.
   `src/shared/lib/browserAnnotation.ts` is the shared annotation wire shape.
   `browser-upload.ts` and `browser-agent-scripts.ts` own agent file uploads and page scripts.
+- Native Browser page: `src-tauri/src/embedded_browser/` owns the webview, its address rules,
+  profile folders and input lock. On Windows `src-tauri/src/remote/embedded_browser.rs` offers the
+  page to this computer's Host over `/ws-embedded-browser`, and `host/browser/embedded/` lets
+  `shared-browser.ts` drive it through Playwright without a debugging port. On macOS the page is
+  the person's only and the agent keeps the Host browser.
 
 - Shell: `src/features/host-tools/SessionHostTools.tsx`, `ToolsWorkspace.tsx`, `HostToolsWindow.tsx`, `ConversationToolsButton.tsx`, `toolsUiControl.ts`, `toolPaneState.ts`, `host-tools.css`, `tools-workspace.css` (basenames share the host-tools directory).
 - Target and transport: `src/features/connections/model/hostFeatureClient.ts`, `hostToolTarget.ts` in the same directory; follow authenticated Host domain services and `src-tauri/src/remote.rs` when transport changes.
 - Browser: `src/features/host-tools/BrowserPanel.tsx`, `BrowserInspectorNavigation.tsx`, `BrowserAnnotationDetails.tsx`, `browserComposer.ts` and related browser annotation styles. Keep frame/control/annotation lease identity and capture recovery distinct from merely opening a browser.
-- Devices: `src/features/devices/DevicePanel.tsx`, `deviceComposer.ts`, `deviceImageComposer.ts`, `types.ts` in that directory; header, options, setup and stage parts in `ui/`, the live video hook in `hooks/useDeviceLiveStream.ts` and the H.264 access-unit cutter in `model/h264.ts`. Discovery, boot/setup, preview, frame capture, the `devices.stream` video (still captures are its fallback) and device control have separate capability/failure states.
+- Devices: `src/features/devices/DevicePanel.tsx`, `deviceComposer.ts`, `deviceImageComposer.ts`, `types.ts` in that directory; header, options, setup and stage parts in `ui/`, the live video hook in `hooks/useDeviceLiveStream.ts` and the H.264 access-unit cutter in `model/h264.ts`. Discovery, boot/setup, preview, frame capture, live video and touch over `/ws-device-media` (`host/devices/device-media.ts`; `devices.stream` video, then still captures, are its fallbacks) and device control have separate capability/failure states.
 - Development servers: `src/features/host-tools/DevServersPanel.tsx` and `host/dev-servers/dev-servers.ts` own listener/process presentation and effects, runtime source association and intentional start/stop flow.
 - Logs/resource/process UI: `src/features/host-tools/RuntimeLogsPanel.tsx`, `runtimeLogsModel.ts`, `DiagnosticsPanel.tsx` in that directory own logs, samples, resource usage and process review/export; `logsComposer.ts` preserves attachment insertion. Follow each action to its actual Host implementation rather than inventing a shared RPC.
 - Mobile: inspect corresponding tools routes under `mobile/` and their active adapters. Source presence, simulator, physical-device and serving-Host evidence are separate.

@@ -125,8 +125,6 @@
   "Every report requires approval.": "Каждый отчёт требует подтверждения.",
   "This address cannot open in the browser.": "Этот адрес нельзя открыть в браузере.",
   "The download was blocked.": "Загрузка заблокирована.",
-  "Local previews only open addresses on this computer.": "Локальные предпросмотры открывают только адреса на этом компьютере.",
-  "This page did not load. Check that its server is running, then reload.": "Страница не загрузилась. Проверьте, что её сервер запущен, и перезагрузите страницу.",
   "This page did not load. Check the address or its server, then reload.": "Страница не загрузилась. Проверьте адрес или сервер и перезагрузите её.",
   "The page stopped working. Reload it.": "Страница перестала работать. Перезагрузите её.",
   "This page is now open in another window.": "Эта страница теперь открыта в другом окне.",

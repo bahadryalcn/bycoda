@@ -121,3 +121,46 @@ it("admits scoped owner reads, sends binary JPEG, and retires a revoked viewer",
     await new Promise<void>((resolve) => http.close(() => resolve()));
   }
 });
+
+it("applies streamed input on the frames socket and answers only a refusal", async () => {
+  const http = createServer();
+  const input = vi.fn(async (params: Record<string, unknown>) => {
+    if (params.kind === "text") throw new Error("Claim browser control before changing it");
+  });
+  const close = attachBrowserMedia({
+    server: http,
+    environmentId: "selected",
+    authorized: async () => true,
+    open: async () => ({ release: () => {}, next: async () => undefined, input }),
+  });
+  http.listen(0, "127.0.0.1");
+  await once(http, "listening");
+  const address = http.address();
+  if (!address || typeof address === "string") throw new Error("Test listener unavailable");
+  const socket = new WebSocket(
+    `ws://127.0.0.1:${address.port}/ws-browser-frames?projectId=p`,
+    "bycoda.browser-frames.v1",
+    { headers: { Authorization: `Bearer ${"q".repeat(43)}`, "x-bycoda-environment": "selected" } },
+  );
+  const received: unknown[] = [];
+  socket.on("message", (data) => received.push(JSON.parse(String(data))));
+  const send = (seq: number, value: Record<string, unknown>) =>
+    socket.send(JSON.stringify({ type: "input", seq, leaseId: "lease", input: value }));
+  try {
+    await once(socket, "open");
+    send(1, { kind: "key", key: "Enter" });
+    send(2, { kind: "text", text: "a" });
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+    expect(input).toHaveBeenCalledTimes(2);
+    expect(received[0]).toEqual({
+      type: "inputFailed",
+      seq: 2,
+      message: "Claim browser control before changing it",
+    });
+    socket.send("{}");
+    await once(socket, "close");
+  } finally {
+    close();
+    await new Promise<void>((resolve) => http.close(() => resolve()));
+  }
+});
