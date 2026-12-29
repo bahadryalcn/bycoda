@@ -33,13 +33,17 @@ export function subscribePreferenceChanges(
  */
 export function createStoredSetting<T>(options: StoredSettingOptions<T>) {
   let failureLogged = false;
-  const load = (): T => {
+  const loadResult = (): { ok: true; value: T } | { ok: false } => {
     try {
       const raw = localStorage.getItem(options.key);
-      return raw === null ? options.fallback : options.parse(raw);
+      return { ok: true, value: raw === null ? options.fallback : options.parse(raw) };
     } catch {
-      return options.fallback;
+      return { ok: false };
     }
+  };
+  const load = (): T => {
+    const result = loadResult();
+    return result.ok ? result.value : options.fallback;
   };
   const save = (value: T): boolean => {
     try {
@@ -70,7 +74,7 @@ export function createStoredSetting<T>(options: StoredSettingOptions<T>) {
       if (options.storageEvents) window.removeEventListener("storage", onStorage);
     };
   };
-  return { load, save, subscribe };
+  return { load, loadResult, save, subscribe };
 }
 
 export function storedFlag(

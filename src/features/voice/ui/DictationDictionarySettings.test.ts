@@ -261,6 +261,36 @@ it("rereads storage on save before pending storage events so sibling additions s
   expect(container.textContent).toContain("The dictionary is full at 500 terms.");
 });
 
+it("aborts save without wiping stored entries when reading storage throws before save", async () => {
+  const existing = [
+    { term: "FHIR", aliases: ["fire"] },
+    { term: "Bycoda", aliases: ["by coda"] },
+  ];
+  saveVoiceSettings({
+    ...loadVoiceSettings(),
+    dictationDictionary: existing,
+  });
+  await render();
+  await click("Add term");
+  await input("Preferred spelling", "NewTerm");
+
+  const originalGetItem = localStorage.getItem.bind(localStorage);
+  let failedOnce = false;
+  vi.spyOn(localStorage, "getItem").mockImplementation((key: string) => {
+    if (!failedOnce && key === "bycoda.voice") {
+      failedOnce = true;
+      throw new Error("Storage read error");
+    }
+    return originalGetItem(key);
+  });
+
+  await click("Save");
+  expect(failedOnce).toBe(true);
+  expect(loadVoiceSettings().dictationDictionary).toEqual(existing);
+  expect([...container.querySelectorAll("input")].some((i) => i.value === "NewTerm")).toBe(true);
+  expect(container.textContent).toContain("The term could not be saved. Your draft is kept.");
+});
+
 it("retains existing aliases, scope and conflict baseline across navigation; Cancel clears retained state", async () => {
   saveVoiceSettings({
     ...loadVoiceSettings(),

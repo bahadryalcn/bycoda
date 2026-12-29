@@ -345,6 +345,7 @@ const preference = createStoredSetting<VoiceSettings>({
   serialize: JSON.stringify,
 });
 export const loadVoiceSettings = preference.load;
+export const readVoiceSettingsResult = preference.loadResult;
 export const saveVoiceSettings = preference.save;
 export const subscribeVoiceSettings = preference.subscribe;
 export function useVoiceSettings() {

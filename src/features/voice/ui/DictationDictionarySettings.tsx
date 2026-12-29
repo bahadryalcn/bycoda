@@ -3,7 +3,7 @@ import { projectKey } from "../../../shared/lib/paths";
 import { isImeComposition } from "../../../shared/lib/keyboard";
 import { useState } from "react";
 import { useDictionaryDraft } from "../model/voiceSettingsDrafts";
-import { loadVoiceSettings, normalizeVoiceSettings } from "../model/voiceSettings";
+import { normalizeVoiceSettings, readVoiceSettingsResult } from "../model/voiceSettings";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
@@ -98,7 +98,13 @@ export function DictationDictionarySettings({
   const save = (asNew = false) => {
     if (!term.trim() || editing === null) return;
     // Reread storage at save time so pending storage events from sibling writes are not overwritten.
-    const latestSettings = loadVoiceSettings();
+    // Abort on a failed read rather than falling back to an empty list and wiping saved terms.
+    const latestResult = readVoiceSettingsResult();
+    if (!latestResult.ok) {
+      setSaveError(true);
+      return;
+    }
+    const latestSettings = latestResult.value;
     const current = latestSettings.dictationDictionary;
     const adding = editing === "new" || asNew;
     if (!asNew && editing !== "new" && JSON.stringify(current) !== editingRevision) {
@@ -123,7 +129,11 @@ export function DictationDictionarySettings({
     try {
       change(patch);
       const expected = normalizeVoiceSettings({ ...latestSettings, ...patch }).dictationDictionary;
-      if (JSON.stringify(loadVoiceSettings().dictationDictionary) !== JSON.stringify(expected))
+      const verified = readVoiceSettingsResult();
+      if (
+        !verified.ok ||
+        JSON.stringify(verified.value.dictationDictionary) !== JSON.stringify(expected)
+      )
         throw new Error("Preference not persisted");
       updateDraft({ editing: null });
       setSaveError(false);
@@ -141,15 +151,22 @@ export function DictationDictionarySettings({
     });
     if (!confirmed) return;
     // The list may have changed while the question was open, so find the entry again.
-    const current = loadVoiceSettings().dictationDictionary;
+    const currentResult = readVoiceSettingsResult();
+    if (!currentResult.ok) {
+      setRemoveError(true);
+      return;
+    }
+    const current = currentResult.value.dictationDictionary;
     const same = (other: Entry) => JSON.stringify(other) === JSON.stringify(entry);
     const target = current[index] && same(current[index]) ? index : current.findIndex(same);
     const dictationDictionary = current.filter((_, item) => item !== target);
     try {
       change({ dictationDictionary });
+      const verified = readVoiceSettingsResult();
       setRemoveError(
-        JSON.stringify(loadVoiceSettings().dictationDictionary) !==
-          JSON.stringify(dictationDictionary),
+        !verified.ok ||
+          JSON.stringify(verified.value.dictationDictionary) !==
+            JSON.stringify(dictationDictionary),
       );
     } catch {
       setRemoveError(true);
