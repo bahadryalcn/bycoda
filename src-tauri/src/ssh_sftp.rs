@@ -352,10 +352,36 @@ impl UnixProcessGroup {
         }
     }
 
-    fn mark_leader_reaped(&self) {
-        if let Ok(mut state) = self.state.lock() {
+    /// Reaps the leader with `try_wait` while holding `self.state` so no concurrent
+    /// close/signal can target the process group between reaping and marking `leader_reaped`.
+    fn try_reap_leader(
+        &self,
+        child: &mut std::process::Child,
+    ) -> std::io::Result<Option<std::process::ExitStatus>> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| std::io::Error::other("SFTP process group lock poisoned"))?;
+        let status = child.try_wait()?;
+        if status.is_some() {
             state.leader_reaped = true;
         }
+        Ok(status)
+    }
+
+    /// Reaps an already-exited leader with `wait` while holding `self.state` so no
+    /// concurrent close/signal can target the group after the leader is reaped.
+    fn wait_and_reap_leader(
+        &self,
+        child: &mut std::process::Child,
+    ) -> std::io::Result<std::process::ExitStatus> {
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| std::io::Error::other("SFTP process group lock poisoned"))?;
+        let status = child.wait()?;
+        state.leader_reaped = true;
+        Ok(status)
     }
 
     fn release_ownership(&self) {
@@ -441,15 +467,14 @@ impl UnixProcessGroup {
             }
         }
 
-        // Reap the leader only after all destructive signals have been sent.
+        // Reap the leader under `self.state` only after all destructive signals have been sent.
         let mut exited = child.is_none();
         if let Some(proc) = child.as_mut() {
             let reap_deadline = Instant::now() + Duration::from_millis(150);
             loop {
-                if let Ok(Some(exit_status)) = proc.try_wait() {
+                if let Ok(Some(exit_status)) = self.try_reap_leader(proc) {
                     status = Some(exit_status);
                     exited = true;
-                    self.mark_leader_reaped();
                     break;
                 }
                 if Instant::now() >= reap_deadline {
@@ -668,6 +693,9 @@ fn retire_process(
             let _ = send.send(None);
             return;
         }
+        // The process and its group/job are confirmed dead: release the registry
+        // slot before draining pipes so detached pipe holders cannot exhaust capacity.
+        drop(guard);
         let pipe_deadline = Instant::now() + NORMAL_EXIT_PIPE_GRACE;
         let results = match (
             input.finish(pipe_deadline),
@@ -683,11 +711,6 @@ fn retire_process(
             }),
             _ => None,
         };
-        if results.is_some() {
-            drop(guard);
-        } else {
-            std::mem::forget(guard);
-        }
         let _ = send.send(results);
     });
     receive.recv_timeout(RETIRE_TIMEOUT).ok().flatten()
@@ -882,8 +905,9 @@ fn run_spawned_command(
             std::thread::sleep(Duration::from_millis(15));
         }
         if settled_cleanly {
-            let status = child.wait().map_err(|_| "SFTP process failed")?;
-            job.mark_leader_reaped();
+            let status = job
+                .wait_and_reap_leader(&mut child)
+                .map_err(|_| "SFTP process failed")?;
             if job.is_alive() {
                 std::mem::forget(process_guard);
                 return Err("SFTP process retirement is unknown".into());
@@ -1787,21 +1811,51 @@ mod tests {
         assert!(!unix_group_alive(exit_desc_pid, false));
         assert!(unrelated.0.try_wait().unwrap().is_none());
 
-        // 4. Signal refuses to target a group once the leader has been reaped.
-        let group = UnixProcessGroup::new(999_999);
-        group.mark_leader_reaped();
-        assert!(!group.signal(libc::SIGKILL));
+        // 4. Concurrent window-close signal racing with leader reaping cannot signal after reap.
+        let mut quick_cmd = Command::new("sh");
+        quick_cmd.args(["-c", "exit 0"]);
+        hidden(&mut quick_cmd);
+        let mut quick_child = quick_cmd.spawn().unwrap();
+        let quick_group = Arc::new(UnixProcessGroup::new(quick_child.id()));
+        let race_start = Arc::new(std::sync::Barrier::new(2));
+        let reaped = Arc::new(AtomicBool::new(false));
+        let race_done = Arc::new(AtomicBool::new(false));
+        let sig_group = quick_group.clone();
+        let sig_start = race_start.clone();
+        let sig_reaped = reaped.clone();
+        let sig_done = race_done.clone();
+        let closer = std::thread::spawn(move || {
+            sig_start.wait();
+            while !sig_done.load(Ordering::Acquire) {
+                let already_reaped = sig_reaped.load(Ordering::Acquire);
+                let signaled = sig_group.signal(0);
+                if already_reaped {
+                    assert!(
+                        !signaled,
+                        "signal must never target group after leader reap"
+                    );
+                }
+            }
+        });
+        race_start.wait();
+        let _ = quick_group.wait_and_reap_leader(&mut quick_child).unwrap();
+        reaped.store(true, Ordering::Release);
+        assert!(!quick_group.signal(libc::SIGKILL));
+        std::thread::yield_now();
+        race_done.store(true, Ordering::Release);
+        closer.join().unwrap();
 
-        // 5. A child that switches process groups (setsid) and holds stderr open cannot hang finish().
+        // 5. A child that switches process groups via libc::setsid() and holds stderr open
+        // cannot hang finish() and does not leak its PROCESS_IDS capacity slot.
         let escaped_ready = root.join("escaped.pid");
-        let mut escaped_cmd = Command::new("sh");
-        escaped_cmd.args([
-            "-c",
-            &format!(
-                "setsid sh -c 'echo $$ > \"{}\"; sleep 30' >/dev/null & printf ok",
-                escaped_ready.display()
-            ),
-        ]);
+        let mut escaped_cmd = Command::new(std::env::current_exe().unwrap());
+        escaped_cmd
+            .args([
+                "--exact",
+                "ssh_sftp::tests::unix_setsid_descendant_helper",
+                "--nocapture",
+            ])
+            .env("BYCODA_TEST_SFTP_SETSID_PID", &escaped_ready);
         hidden(&mut escaped_cmd);
         escaped_cmd
             .stdin(Stdio::piped())
@@ -1809,13 +1863,19 @@ mod tests {
             .stderr(Stdio::piped());
         let started = Instant::now();
         let escaped_id = format!("unix-escaped-{}", uuid::Uuid::new_v4());
-        let operation = Operation::begin(escaped_id).unwrap();
+        let operation = Operation::begin(escaped_id.clone()).unwrap();
         let result = run_spawned_command(escaped_cmd, String::new(), &operation, None);
         assert!(
             result.is_err(),
             "escaped child holding stderr must fail closed rather than hanging"
         );
         assert!(started.elapsed() < Duration::from_secs(4));
+        assert!(!PROCESS_IDS
+            .get()
+            .unwrap()
+            .lock()
+            .unwrap()
+            .contains_key(&escaped_id));
         if let Ok(pid_text) = fs::read_to_string(&escaped_ready) {
             if let Ok(escaped_pid) = pid_text.trim().parse::<i32>() {
                 unsafe {
@@ -1826,6 +1886,32 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn unix_setsid_descendant_helper() {
+        let Ok(pid_path) = std::env::var("BYCODA_TEST_SFTP_SETSID_PID") else {
+            return;
+        };
+        use std::os::unix::process::CommandExt;
+        let mut grandchild = Command::new("sleep");
+        grandchild
+            .arg("30")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::inherit());
+        unsafe {
+            grandchild.pre_exec(|| {
+                if libc::setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let child = grandchild.spawn().unwrap();
+        fs::write(pid_path, format!("{}\n", child.id())).unwrap();
+        print!("ok");
     }
 
     #[test]
@@ -1841,6 +1927,56 @@ mod tests {
             .is_err());
         assert!(started.elapsed() < Duration::from_secs(1));
         drop(hold_tx);
+    }
+
+    #[test]
+    fn pipe_timeout_for_dead_process_releases_slot_across_more_than_capacity_runs() {
+        let mut holders = Vec::new();
+        for i in 0..10 {
+            let id = format!("pipe-timeout-capacity-{i}-{}", uuid::Uuid::new_v4());
+            let operation = Operation::begin(id.clone())
+                .unwrap_or_else(|e| panic!("iteration {i} exhausted SFTP capacity: {e}"));
+            #[cfg(windows)]
+            let job = Arc::new(crate::owned_process_job::OwnedProcessJob::new().unwrap());
+            #[cfg(unix)]
+            let job = {
+                let g = Arc::new(UnixProcessGroup::new(999_999));
+                g.release_ownership();
+                g
+            };
+            #[cfg(not(any(windows, unix)))]
+            let job = ();
+            PROCESS_IDS
+                .get_or_init(Default::default)
+                .lock()
+                .unwrap()
+                .insert(
+                    id.clone(),
+                    OwnedSftpProcess {
+                        cancelled: operation.cancelled.clone(),
+                        #[cfg(unix)]
+                        group: job.clone(),
+                        #[cfg(windows)]
+                        job: job.clone(),
+                    },
+                );
+            let guard = ProcessIdGuard(id.clone());
+            let input = PipeTask::spawn(|| Ok(()));
+            let output = PipeTask::spawn(Vec::new);
+            let (hold_tx, hold_rx) = std::sync::mpsc::channel::<()>();
+            holders.push(hold_tx);
+            let diagnostic = PipeTask::spawn(move || {
+                let _ = hold_rx.recv();
+                Vec::new()
+            });
+            assert!(retire_process(None, input, output, diagnostic, guard, job).is_none());
+            assert!(
+                !PROCESS_IDS.get().unwrap().lock().unwrap().contains_key(&id),
+                "dead process slot must be released even after pipe timeout (iteration {i})"
+            );
+            drop(operation);
+        }
+        drop(holders);
     }
 
     #[test]
