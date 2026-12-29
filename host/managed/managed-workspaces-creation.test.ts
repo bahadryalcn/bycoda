@@ -696,6 +696,66 @@ it.each(["EACCES", "EIO", "ENOTDIR"] as const)(
   },
 );
 
+it("boot recovery after EIO keeps a sibling worktree and its row when the user adds a file and locks it", async () => {
+  const f = await fixture();
+  const extra = makeRepo(f.parent, "extra-user-locked");
+  const realExtra = realpathSync(extra);
+  const save = f.store.saveWorkspaceReceipt.bind(f.store);
+  vi.spyOn(f.store, "saveWorkspaceReceipt").mockImplementation(async (scope, ...rest) => {
+    if (scope === "workspace.prepare.result") throw new Error("host crashed");
+    return save(scope, ...rest);
+  });
+  await expect(f.registry.prepare({ ...f.request, repositories: [extra] })).rejects.toThrow(
+    "host crashed",
+  );
+  const [operationId] = await f.store.uncommittedSiblingOperations();
+  const [sibling] = await f.store.workspaceSiblings({ operationId });
+
+  // First boot sees EIO: sibling row is preserved.
+  hooks.rollbackErrorFor = () => new Error("rollback failed (EIO)");
+  hooks.statErrorFor = (target) =>
+    target.toLowerCase() === realExtra.toLowerCase()
+      ? Object.assign(new Error("stat failed: EIO"), { code: "EIO" })
+      : undefined;
+  const warn1 = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await expect(f.registry.recoverSiblings()).resolves.toBeUndefined();
+  } finally {
+    warn1.mockRestore();
+  }
+  expect(await f.store.uncommittedSiblingOperations()).toEqual([operationId]);
+
+  // Access returns, and meanwhile the user added a file and locked the sibling worktree.
+  hooks.rollbackErrorFor = undefined;
+  hooks.statErrorFor = undefined;
+  const userFile = join(sibling.path, "user-work.txt");
+  writeFileSync(userFile, "important work\n");
+  gitAt(extra, "worktree", "lock", "--reason", "user work", sibling.path);
+
+  const warn2 = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await expect(f.registry.recoverSiblings()).resolves.toBeUndefined();
+    expect(warn2).toHaveBeenCalledWith(expect.stringContaining(sibling.path));
+  } finally {
+    warn2.mockRestore();
+  }
+  expect(existsSync(userFile)).toBe(true);
+  expect(readFileSync(userFile, "utf8")).toBe("important work\n");
+  expect(await f.store.uncommittedSiblingOperations()).toEqual([operationId]);
+
+  // Even a clean worktree with a user lock must be kept (not force-removed as half-finished).
+  rmSync(userFile, { force: true });
+  const warn3 = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await expect(f.registry.recoverSiblings()).resolves.toBeUndefined();
+    expect(warn3).toHaveBeenCalledWith(expect.stringContaining("locked"));
+  } finally {
+    warn3.mockRestore();
+  }
+  expect(existsSync(sibling.path)).toBe(true);
+  expect(await f.store.uncommittedSiblingOperations()).toEqual([operationId]);
+});
+
 it("rename follows into the sibling rows so the workspace stays removable", async () => {
   const f = await fixture();
   const extra = makeRepo(f.parent, "extra");

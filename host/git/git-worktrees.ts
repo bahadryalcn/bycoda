@@ -222,9 +222,11 @@ export type HostWorktree = {
 };
 export type HostWorktrees = { worktrees: HostWorktree[]; defaultRoot: string };
 
-function parse(text: string): HostWorktree[] {
-  const trees: HostWorktree[] = [];
-  let tree: HostWorktree | undefined;
+type RegisteredWorktree = HostWorktree & { lockReason?: string };
+
+function parseRegistrations(text: string): RegisteredWorktree[] {
+  const trees: RegisteredWorktree[] = [];
+  let tree: RegisteredWorktree | undefined;
   for (const field of text.split("\0")) {
     if (field.startsWith("worktree ")) {
       tree = {
@@ -237,6 +239,7 @@ function parse(text: string): HostWorktree[] {
       trees.push(tree);
     } else if (tree && (field === "locked" || field.startsWith("locked "))) {
       tree.locked = true;
+      tree.lockReason = field.startsWith("locked ") ? field.slice("locked ".length) : "";
     } else if (tree && field.startsWith("HEAD ")) {
       tree.head = field.slice(5);
     } else if (tree && field.startsWith("branch refs/heads/")) {
@@ -246,10 +249,14 @@ function parse(text: string): HostWorktree[] {
   return trees;
 }
 
+function parse(text: string): HostWorktree[] {
+  return parseRegistrations(text).map(({ lockReason: _lockReason, ...tree }) => tree);
+}
+
 /** Raw registrations of `repository` with a real `missing`: Git lists a deleted folder until it is pruned. */
-async function registrations(repository: string): Promise<HostWorktree[]> {
+async function registrations(repository: string): Promise<RegisteredWorktree[]> {
   return Promise.all(
-    parse((await creationGit(repository, LIST_ARGS)).stdout).map(async (tree) => ({
+    parseRegistrations((await creationGit(repository, LIST_ARGS)).stdout).map(async (tree) => ({
       ...tree,
       missing: !(await stat(tree.path).then(
         (info) => info.isDirectory(),
@@ -1267,20 +1274,32 @@ async function clearBrokenCheckout(repository: string, path: string) {
 }
 
 /**
- * Forced removal is only for a checkout a killed `worktree add` left locked; anything else must
- * be clean, so work someone put there is never destroyed by a rollback.
+ * Forced removal is only for a checkout a killed `worktree add` left locked (`initializing`) and
+ * still clean; user-locked or dirty checkouts are never destroyed by a rollback.
  */
-async function removeOwnedWorktree(repository: string, registered: HostWorktree): Promise<void> {
-  if (registered.locked) {
-    await creationGit(repository, ["worktree", "remove", "-f", "-f", "--", registered.path]);
+async function removeOwnedWorktree(
+  repository: string,
+  registered: RegisteredWorktree,
+): Promise<void> {
+  if (registered.missing) {
+    if (registered.locked) {
+      if (registered.lockReason !== "initializing")
+        throw new Error(`Worktree is locked and was kept: ${registered.path}`);
+      await creationGit(repository, ["worktree", "remove", "-f", "-f", "--", registered.path]);
+    }
     return;
   }
-  if (registered.missing) return;
   const status = await creationGit(registered.path, ["status", "--porcelain"]).then(
     ({ stdout }) => stdout.trim(),
     () => "unreadable",
   );
   if (status) throw new Error(`Worktree has uncommitted changes and was kept: ${registered.path}`);
+  if (registered.locked) {
+    if (registered.lockReason !== "initializing")
+      throw new Error(`Worktree is locked and was kept: ${registered.path}`);
+    await creationGit(repository, ["worktree", "remove", "-f", "-f", "--", registered.path]);
+    return;
+  }
   await creationGit(repository, ["worktree", "remove", "--", registered.path]);
 }
 
