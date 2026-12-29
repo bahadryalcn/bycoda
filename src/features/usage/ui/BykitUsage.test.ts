@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { it, expect, vi } from "vitest";
@@ -194,5 +196,29 @@ it("labels whole-turn totals, preserves unknown tokens, and distinguishes sessio
     expect(node.textContent).toContain("—");
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+it("names the actual localized Verify button label in both Bykit error messages across all full locale catalogs", () => {
+  const localesDir = resolve(process.cwd(), "src/shared/i18n/locales");
+  const fullCatalogs = readdirSync(localesDir)
+    .filter((file) => file.endsWith(".json") && file !== "es-419.json" && file !== "pt-BR.json")
+    .sort();
+  expect(fullCatalogs).toHaveLength(19);
+  for (const file of fullCatalogs) {
+    const catalog = JSON.parse(readFileSync(resolve(localesDir, file), "utf8")) as Record<
+      string,
+      string
+    >;
+    const verifyLabel = catalog.Verify;
+    expect(verifyLabel, `${file} Verify`).toBeTruthy();
+    expect(
+      catalog["Could not run the Bykit usage check. Choose Verify to try again."],
+      `${file} check error`,
+    ).toContain(verifyLabel);
+    expect(
+      catalog["Bykit usage report is unavailable right now. Choose Verify to try again."],
+      `${file} unavailable error`,
+    ).toContain(verifyLabel);
   }
 });
