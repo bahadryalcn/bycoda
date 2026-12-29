@@ -29,9 +29,17 @@ function workItem(repo: string, kind: GithubTaskKind) {
 }
 
 describe.each([
-  { provider: "gitlab", commandPrefix: "gitlab" },
-  { provider: "azuredevops", commandPrefix: "azure_devops" },
-] as const)("$provider inbox fetching", ({ provider, commandPrefix }) => {
+  {
+    provider: "gitlab",
+    commandPrefix: "gitlab",
+    nonMatchError: "No GitLab remote matches the configured host",
+  },
+  {
+    provider: "azuredevops",
+    commandPrefix: "azure_devops",
+    nonMatchError: "No Azure DevOps remote matches the configured organization",
+  },
+] as const)("$provider inbox fetching", ({ provider, commandPrefix, nonMatchError }) => {
   const list = vi.fn(async ({ kind }: { kind: GithubTaskKind }) => [workItem("", kind)]);
   let connected: boolean;
   const projects = [
@@ -66,7 +74,7 @@ describe.each([
         if (cwd === "/tmp/first") return " acme/web ";
         if (cwd === "/tmp/second") return "ACME/WEB";
         if (cwd === "/tmp/blank") return "  ";
-        throw new Error("not a provider repository");
+        throw new Error(nonMatchError);
       }
       if (
         command === `${commandPrefix}_list_work_items` ||
@@ -156,7 +164,7 @@ describe.each([
   });
 
   it.each([false, true])(
-    "keeps a successful batch when the other kind fails (assigned: %s)",
+    "keeps a successful batch while reporting the failed sibling kind (assigned: %s)",
     async (assignedToMe) => {
       list.mockImplementation(async ({ kind }) => {
         if (kind === "issue") throw new Error("issues unavailable");
@@ -171,24 +179,76 @@ describe.each([
             projectPath: "/tmp/first",
           },
         ],
-        errors: {},
+        errors: {
+          [provider]: assignedToMe
+            ? "Assigned (issue): issues unavailable"
+            : "acme/web (issue): issues unavailable",
+        },
       });
     },
   );
 
   it.each([false, true])(
-    "reports the first error when every fetch fails (assigned: %s)",
+    "reports scoped errors when every fetch fails (assigned: %s)",
     async (assignedToMe) => {
       list.mockImplementation(async ({ kind }) => {
         throw new Error(`${kind} unavailable`);
       });
 
+      const prefix = assignedToMe ? "Assigned" : "acme/web";
       await expect(listInboxItems(projects, { ...query, assignedToMe })).resolves.toEqual({
         items: [],
-        errors: { [provider]: "issue unavailable" },
+        errors: {
+          [provider]: `${prefix} (issue): issue unavailable\n${prefix} (pr): pr unavailable`,
+        },
       });
     },
   );
+
+  it("ignores missing folders, non-Git folders and remote paths without leaving a permanent error", async () => {
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command === "git_github_repositories") return ["github/repo"];
+      if (command === "git_github_work_items") return [];
+      if (command === `${commandPrefix}_status`) return { connected: true };
+      if (command.endsWith("_status")) return { connected: false };
+      if (command === `${commandPrefix}_repo`) {
+        const { cwd } = args as { cwd: string };
+        if (cwd === "/tmp/deleted") {
+          throw new Error("Cannot open working directory: No such file or directory (os error 2)");
+        }
+        if (cwd === "/tmp/plain") throw new Error("fatal: not a git repository");
+        if (cwd === "/tmp/timeout") {
+          throw new Error("Git timed out while reading repository remotes");
+        }
+        throw new Error(nonMatchError);
+      }
+      throw new Error(`Unexpected command: ${command}`);
+    });
+
+    await expect(
+      listInboxItems(
+        [{ path: "/tmp/deleted" }, { path: "/tmp/plain" }, { path: "remote:office:/srv/app" }],
+        query,
+      ),
+    ).resolves.toEqual({
+      items: [],
+      errors: {},
+    });
+    expect(
+      vi
+        .mocked(invoke)
+        .mock.calls.some(
+          ([cmd, arg]) =>
+            cmd === `${commandPrefix}_repo` &&
+            (arg as { cwd?: string })?.cwd?.startsWith("remote:"),
+        ),
+    ).toBe(false);
+
+    await expect(listInboxItems([{ path: "/tmp/timeout" }], query)).resolves.toEqual({
+      items: [],
+      errors: { [provider]: "/tmp/timeout: Git timed out while reading repository remotes" },
+    });
+  });
 
   it("returns an empty inbox when no local repositories resolve", async () => {
     await expect(listInboxItems([{ path: "/tmp/missing" }], query)).resolves.toEqual({

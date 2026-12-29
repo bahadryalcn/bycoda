@@ -12,7 +12,7 @@ import {
   forgetMissingGithubCheckout,
 } from "./githubRepositories";
 export { githubRepo, githubRepositories } from "./githubRepositories";
-import { pathKey } from "../../../shared/lib/paths";
+import { isRemoteProjectPath, pathKey } from "../../../shared/lib/paths";
 import { monotonicNow } from "../../../shared/lib/time/timestamps";
 import { isReadFresh } from "../../../shared/lib/readPolicy";
 import { isInboxProviderEnabled } from "../../settings/public/experimentalFeatures";
@@ -1347,9 +1347,28 @@ function isExpectedRepoDiscoveryNonMatch(
   provider: "gitlab" | "azuredevops",
   error: unknown,
 ): boolean {
-  const message = inboxErrorMessage(error).trim().toLowerCase();
-  if (provider === "gitlab") return message === "no gitlab remote matches the configured host";
-  return message === "no azure devops remote matches the configured organization";
+  const message = inboxErrorMessage(error).trim();
+  const lower = message.toLowerCase();
+  if (provider === "gitlab" && lower === "no gitlab remote matches the configured host")
+    return true;
+  if (
+    provider === "azuredevops" &&
+    lower === "no azure devops remote matches the configured organization"
+  )
+    return true;
+  // Stale recents (deleted folders) and non-Git folders must stay quiet like GitHub discovery.
+  if (
+    /^cannot open working directory: [^\r\n]+(?:\(os error [23]\)|not a directory)\s*$/i.test(
+      message,
+    )
+  )
+    return true;
+  if (
+    /not a git repository|^no git remotes found\s*$|\(os error 267\)/i.test(message) &&
+    !/executable|program|command not found|failed to (?:spawn|start)/i.test(message)
+  )
+    return true;
+  return false;
 }
 
 async function fetchRepositoryInboxItems(
@@ -1381,8 +1400,11 @@ async function fetchRepositoryInboxItems(
           listWorkItems: listAzureDevOpsWorkItems,
           toInboxItem: azureDevOpsWorkItemToInboxItem,
         };
+  const localProjects = projects.filter(
+    (project) => !isRemoteProjectPath(project.path) && !/^remote:/i.test(project.path),
+  );
   const discovery = await settleWithLimit(
-    projects.map((project) => async () => ({
+    localProjects.map((project) => async () => ({
       path: project.path,
       repo: (await findRepo(project.path)).trim(),
     })),
@@ -1422,7 +1444,7 @@ async function fetchRepositoryInboxItems(
           const retained = previous?.items ?? previousItems.filter((item) => item.kind === kind);
           sources.set(key, {
             items: retained,
-            error: `(${kind}): ${inboxErrorMessage(error)}`,
+            error: `Assigned (${kind}): ${inboxErrorMessage(error)}`,
             ...(previous?.limited ? { limited: true } : {}),
           });
         }
@@ -1482,7 +1504,7 @@ async function fetchRepositoryInboxItems(
   discovery.forEach((result, index) => {
     if (result.status !== "rejected") return;
     if (isExpectedRepoDiscoveryNonMatch(provider, result.reason)) return;
-    const path = projects[index]!.path;
+    const path = localProjects[index]!.path;
     discoveryErrors.push(`${path}: ${inboxErrorMessage(result.reason)}`);
     const prefix = `${normalizeProjectPath(path)}:`;
     const { sources: previousSources, items: previousItems } = readPrevious();
