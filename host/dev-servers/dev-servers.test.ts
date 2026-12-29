@@ -1950,7 +1950,7 @@ describe("natural close resource cleanup (#2227)", () => {
         exitCode: null as number | null,
         signalCode: null as NodeJS.Signals | null,
       });
-      a.children.push(child);
+      a.children.push(child as unknown as ChildProcess);
       return child as unknown as ChildProcess;
     });
     await a.service.startWorkspace(
@@ -1990,7 +1990,7 @@ describe("natural close resource cleanup (#2227)", () => {
         exitCode: null as number | null,
         signalCode: null as NodeJS.Signals | null,
       });
-      b.children.push(child);
+      b.children.push(child as unknown as ChildProcess);
       return child as unknown as ChildProcess;
     });
     await b.service.startWorkspace(
