@@ -153,6 +153,8 @@ export type AutomationRunTrigger = "scheduled" | "manual" | "event";
 
 export type AutomationRun = {
   taskId?: string;
+  /** The epic a plan automation's occurrence created. */
+  epicId?: string;
   /** A recipe occurrence: its version, step results and why it stopped. */
   recipe?: RecipeInstance;
   execution?: ModelRoutingTarget;

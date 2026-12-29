@@ -1242,6 +1242,168 @@ it("explains exhausted model skips before technical details in both history and 
   expect(document.body.textContent).toContain("first: belowLimit");
 });
 
+it("opens epic-only plan runs in history and inspector for the run's specific machine without false session reasons", async () => {
+  const remoteMachine = {
+    id: "remote-mac",
+    name: "Mac Studio",
+    endpoint: "https://mac.example",
+    environmentId: "env-remote",
+  };
+  const primaryPlan = hostRow({
+    id: "plan-local",
+    name: "Local nightly plan",
+    workRecipe: undefined,
+    hostAction: "plan",
+    host: { ...LOCAL_HOST },
+  });
+  const remotePlan = hostRow({
+    id: "plan-remote",
+    name: "Remote weekly plan",
+    cwd: "remote://env-remote/work/app",
+    workRecipe: undefined,
+    hostAction: "plan",
+    host: {
+      machineId: remoteMachine.id,
+      machineName: remoteMachine.name,
+      environmentId: remoteMachine.environmentId,
+      projectId: "proj-remote",
+    },
+  });
+  const runsByAutomation: Record<string, AutomationRun[]> = {
+    "plan-local": [
+      {
+        id: "epic-running",
+        automationId: "plan-local",
+        trigger: "scheduled",
+        scheduledFor: 1000,
+        createdAt: 1000,
+        status: "running",
+        epicId: "epic-1",
+      },
+      {
+        id: "epic-done",
+        automationId: "plan-local",
+        trigger: "scheduled",
+        scheduledFor: 2000,
+        createdAt: 2000,
+        status: "succeeded",
+        epicId: "epic-2",
+      },
+      {
+        id: "epic-skipped",
+        automationId: "plan-local",
+        trigger: "scheduled",
+        scheduledFor: 3000,
+        createdAt: 3000,
+        status: "skipped",
+        reason: "no_eligible_model",
+      },
+    ],
+    "plan-remote": [
+      {
+        id: "remote-epic-done",
+        automationId: "plan-remote",
+        trigger: "manual",
+        scheduledFor: 4000,
+        createdAt: 4000,
+        status: "succeeded",
+        epicId: "epic-remote-9",
+      },
+    ],
+  };
+
+  installFakeHost([primaryPlan, remotePlan]);
+  vi.spyOn(hostAutomationClient, "probeMachines").mockResolvedValue({
+    capable: [LOCAL_MACHINE, remoteMachine],
+    outdated: [],
+    unreachable: [],
+    unreachableMachines: [],
+    unreachableErrors: {},
+  });
+  vi.spyOn(hostAutomationClient, "listHostAutomationRuns").mockImplementation(
+    async (automation) => runsByAutomation[automation.id] ?? [],
+  );
+
+  const onOpenEpic = vi.fn();
+  await act(async () =>
+    root.render(
+      createElement(AutomationsView, {
+        ...props(),
+        onOpenEpic,
+      }),
+    ),
+  );
+  await act(async () => void (await Promise.resolve()));
+  await act(async () => void (await Promise.resolve()));
+
+  // Select local plan automation and check its history rows in HostRepeatDetail.
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[aria-label="Open Local nightly plan"]')!.click(),
+  );
+  await act(async () => void (await Promise.resolve()));
+
+  const runningRow = container.querySelector(
+    '[data-run-status="running"] button',
+  ) as HTMLButtonElement;
+  const doneRow = container.querySelector(
+    '[data-run-status="succeeded"] button',
+  ) as HTMLButtonElement;
+  const skippedRow = container.querySelector(
+    '[data-run-status="skipped"] button',
+  ) as HTMLButtonElement;
+  expect(runningRow.getAttribute("aria-disabled")).not.toBe("true");
+  expect(doneRow.getAttribute("aria-disabled")).not.toBe("true");
+  expect(skippedRow.getAttribute("aria-disabled")).toBe("true");
+  expect(container.textContent).not.toContain("This run has no session yet");
+
+  await act(async () => runningRow.click());
+  expect(onOpenEpic).toHaveBeenLastCalledWith({
+    machineId: LOCAL_HOST.machineId,
+    environmentId: LOCAL_HOST.environmentId,
+    projectId: LOCAL_HOST.projectId,
+    cwd: primaryPlan.cwd,
+    epicId: "epic-1",
+  });
+  await act(async () => doneRow.click());
+  expect(onOpenEpic).toHaveBeenLastCalledWith({
+    machineId: LOCAL_HOST.machineId,
+    environmentId: LOCAL_HOST.environmentId,
+    projectId: LOCAL_HOST.projectId,
+    cwd: primaryPlan.cwd,
+    epicId: "epic-2",
+  });
+
+  // Open inspector for the remote automation, then select the local automation so the inspector
+  // displays another automation's run and must still navigate to the remote machine and epic.
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[aria-label="Open Remote weekly plan"]')!.click(),
+  );
+  await act(async () => void (await Promise.resolve()));
+  const inspectRemote = container.querySelector<HTMLButtonElement>(
+    '[aria-label="Inspect Remote weekly plan"]',
+  );
+  expect(inspectRemote).not.toBeNull();
+  await act(async () => inspectRemote!.click());
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[aria-label="Open Local nightly plan"]')!.click(),
+  );
+  await act(async () => void (await Promise.resolve()));
+  await act(async () => void (await Promise.resolve()));
+
+  const openEpicBtn = [...document.querySelectorAll("button")].find(
+    (btn) => btn.textContent?.trim() === "Open epic",
+  );
+  expect(openEpicBtn).toBeTruthy();
+  await act(async () => openEpicBtn!.click());
+  expect(onOpenEpic).toHaveBeenLastCalledWith({
+    machineId: remoteMachine.id,
+    environmentId: remoteMachine.environmentId,
+    projectId: "proj-remote",
+    cwd: remotePlan.cwd,
+    epicId: "epic-remote-9",
+  });
+});
+
 it("keeps a failed run's full error outside its disabled session button", async () => {
   const error = "Complete failure detail. ".repeat(80);
   await openHistory("Failed history", [

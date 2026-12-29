@@ -55,6 +55,7 @@ export type AutomationInspectorProps = {
   onRun: (automation: Automation) => void;
   onEdit: (automation: Automation) => void;
   onOpenTask?: (automation: Automation, taskId: string) => void | Promise<void>;
+  onOpenEpic?: (automation: Automation, epicId: string) => void | Promise<void>;
   onOpenSession?: (automation: Automation, sessionId: string) => void | Promise<void>;
 };
 
@@ -145,6 +146,7 @@ export function AutomationInspector({
   onRun,
   onEdit,
   onOpenTask,
+  onOpenEpic,
   onOpenSession,
 }: AutomationInspectorProps) {
   useLocale();
@@ -208,6 +210,15 @@ export function AutomationInspector({
           onClick={() => void onOpenTask(automation, run.taskId!)}
         >
           {t("Open task")}
+        </Button>
+      ) : run.epicId && onOpenEpic ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          onClick={() => void onOpenEpic(automation, run.epicId!)}
+        >
+          {t("Open epic")}
         </Button>
       ) : run.sessionId && onOpenSession ? (
         <Button
