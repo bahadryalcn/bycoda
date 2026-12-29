@@ -575,6 +575,8 @@
   "Conversation deleted. Removing worktree…": "对话已删除。正在移除工作树…",
   "Could not delete conversation. Try again from its menu.": "无法删除对话。请从菜单重试。",
   "Conversation deleted. Its worktree was kept.": "对话已删除。工作树已保留。",
+  "Conversation deleted. An agent process may still be running.": "对话已删除。代理进程可能仍在运行。",
+  "Conversation deleted. Its worktree was kept because agent cleanup could not be confirmed.": "对话已删除。由于无法确认代理已清理，工作树已保留。",
   "Conversation deleted.": "对话已删除。",
   "Still working… {p0}s elapsed": "仍在处理中… 已用时 {p0} 秒",
   "Refresh workflows": "刷新工作流",

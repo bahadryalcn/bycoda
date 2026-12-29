@@ -575,6 +575,8 @@
   "Conversation deleted. Removing worktree…": "Unterhaltung gelöscht. Worktree wird entfernt…",
   "Could not delete conversation. Try again from its menu.": "Unterhaltung konnte nicht gelöscht werden. Erneut über ihr Menü versuchen.",
   "Conversation deleted. Its worktree was kept.": "Unterhaltung gelöscht. Ihr Worktree wurde beibehalten.",
+  "Conversation deleted. An agent process may still be running.": "Unterhaltung gelöscht. Ein Agent-Prozess läuft möglicherweise noch.",
+  "Conversation deleted. Its worktree was kept because agent cleanup could not be confirmed.": "Unterhaltung gelöscht. Ihr Worktree wurde beibehalten, weil das Beenden des Agenten nicht bestätigt werden konnte.",
   "Conversation deleted.": "Unterhaltung gelöscht.",
   "Still working… {p0}s elapsed": "Wird noch bearbeitet… {p0} s vergangen",
   "Refresh workflows": "Arbeitsabläufe aktualisieren",

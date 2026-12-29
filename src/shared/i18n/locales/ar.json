@@ -4631,6 +4631,8 @@
   "Conversation deleted. Removing worktree…": "حُذفت المحادثة. جارٍ إزالة الـ worktree…",
   "Could not delete conversation. Try again from its menu.": "تعذّر حذف المحادثة. حاول مجددًا من قائمتها.",
   "Conversation deleted. Its worktree was kept.": "حُذفت المحادثة، وأُبقي على الـ worktree الخاص بها.",
+  "Conversation deleted. An agent process may still be running.": "حُذفت المحادثة. قد لا تزال عملية وكيل قيد التشغيل.",
+  "Conversation deleted. Its worktree was kept because agent cleanup could not be confirmed.": "حُذفت المحادثة، وأُبقي على الـ worktree الخاص بها لأنه تعذّر تأكيد إيقاف عملية الوكيل.",
   "Conversation deleted.": "حُذفت المحادثة.",
   "Still working… {p0}s elapsed": "ما زال العمل جاريًا… مضى {p0} ث",
   "No repositories": "لا توجد مستودعات",

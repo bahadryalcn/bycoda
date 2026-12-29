@@ -9,12 +9,16 @@ import {
   type SetStateAction,
 } from "react";
 import { confirmSessionDelete } from "../../../features/sessions/model/confirmSessionDelete";
-import { createSessionRemover } from "../../../features/sessions/model/sessionRemoval";
+import {
+  createSessionRemover,
+  type SessionRemovalWarning,
+} from "../../../features/sessions/model/sessionRemoval";
 import {
   dismissSessionDeletionStatus,
   setSessionDeletionStatus,
   type SessionDeletionStatus,
   type SessionDeletionStage,
+  type SessionDeletionWarningKind,
 } from "../../../features/sessions/model/sessionDeletionStatus";
 import { type SessionDeleteChoice } from "../../../features/sessions/ui/DeleteSessionDialog";
 import { type Session, sessionDisplayTitle } from "../../../features/sessions/model/session";
@@ -205,7 +209,7 @@ export function useHistorySessionDelete(deps: HistorySessionDeleteDeps) {
       let deleteWorktreePath: string | undefined;
       let ownsDeleteConfirmation = false;
       // Provider/run cleanup that could not be confirmed (the delete still went ahead).
-      const cleanup: { warning?: string } = {};
+      const cleanup: { warning?: SessionRemovalWarning } = {};
       try {
         if (mode === "delete" && !skipDeleteConfirm) {
           deleteConfirmationPendingRef.current = true;
@@ -248,8 +252,8 @@ export function useHistorySessionDelete(deps: HistorySessionDeleteDeps) {
         const remover = createSessionRemover({
           mode,
           onProgress: progress,
-          onWarning: (detail) => {
-            cleanup.warning ??= detail;
+          onWarning: (warning) => {
+            cleanup.warning ??= warning;
           },
           scope: tabCloseScope,
           worktreeOf: tabWorktreeOf,
@@ -396,21 +400,24 @@ export function useHistorySessionDelete(deps: HistorySessionDeleteDeps) {
           stop: stopSessionForRemoval,
         });
         const removed = await remover.remove(sessionId);
-        let worktreeError: string | undefined;
+        let warningKind: SessionDeletionWarningKind | undefined = cleanup.warning?.kind;
+        let warningDetail: string | undefined = cleanup.warning?.detail;
         if (removed && deleteWorktreePath && seed && cleanup.warning) {
           // A process may still run in that checkout: removing it would be unsafe.
-          worktreeError = `Worktree kept because cleanup was not confirmed. ${cleanup.warning}`;
+          warningKind = "worktree-skipped";
+          warningDetail = cleanup.warning.detail;
         } else if (removed && deleteWorktreePath && seed) {
           progress("worktree");
           try {
             await onRemoveWorktree(seed.cwd, deleteWorktreePath, false);
           } catch (error) {
-            worktreeError = String(error);
+            warningKind = "worktree-failed";
+            warningDetail = errorText(error);
             toast.show({
               tone: "warning",
               title: t("The session was deleted. Its worktree was kept."),
               message: t("{p0}\n\nYou can manage it in Settings → Source Control → Worktrees.", {
-                p0: String(error),
+                p0: warningDetail,
               }),
             });
           }
@@ -419,7 +426,8 @@ export function useHistorySessionDelete(deps: HistorySessionDeleteDeps) {
           deletionStatus = {
             ...deletionStatus,
             outcome: "deleted",
-            error: worktreeError ?? cleanup.warning,
+            warning: warningKind,
+            error: warningDetail,
           };
           setSessionDeletionStatus(deletionStatus);
         }

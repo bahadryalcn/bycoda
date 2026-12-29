@@ -843,6 +843,8 @@
   "Conversation deleted. Removing worktree…": "Gesprek verwijderd. Worktree verwijderen…",
   "Could not delete conversation. Try again from its menu.": "Kon gesprek niet verwijderen. Probeer het opnieuw via het menu.",
   "Conversation deleted. Its worktree was kept.": "Gesprek verwijderd. De worktree is behouden.",
+  "Conversation deleted. An agent process may still be running.": "Gesprek verwijderd. Er draait mogelijk nog een agentproces.",
+  "Conversation deleted. Its worktree was kept because agent cleanup could not be confirmed.": "Gesprek verwijderd. De worktree is behouden omdat het afsluiten van de agent niet kon worden bevestigd.",
   "Conversation deleted.": "Gesprek verwijderd.",
   "Still working… {p0}s elapsed": "Nog bezig… {p0}s verstreken",
   "Refresh workflows": "Workflows vernieuwen",

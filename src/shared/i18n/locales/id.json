@@ -3371,6 +3371,8 @@
   "Conversation deleted. Removing worktree…": "Percakapan dihapus. Menghapus worktree…",
   "Could not delete conversation. Try again from its menu.": "Tidak dapat menghapus percakapan. Coba lagi dari menunya.",
   "Conversation deleted. Its worktree was kept.": "Percakapan dihapus. Worktree-nya dipertahankan.",
+  "Conversation deleted. An agent process may still be running.": "Percakapan dihapus. Proses agen mungkin masih berjalan.",
+  "Conversation deleted. Its worktree was kept because agent cleanup could not be confirmed.": "Percakapan dihapus. Worktree-nya dipertahankan karena penghentian agen belum dapat dipastikan.",
   "Conversation deleted.": "Percakapan dihapus.",
   "Still working… {p0}s elapsed": "Masih bekerja… {p0} detik berlalu",
   "Refresh workflows": "Muat ulang alur kerja",

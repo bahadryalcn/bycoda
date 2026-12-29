@@ -59,6 +59,15 @@ function DeletionNotice({ status }: { status: SessionDeletionStatus }) {
     deleting: t("Deleting conversation data…"),
     worktree: t("Conversation deleted. Removing worktree…"),
   };
+  const hasWarning = Boolean(status.warning || status.error);
+  const warningDetail =
+    status.warning === "provider-cleanup"
+      ? t("Conversation deleted. An agent process may still be running.")
+      : status.warning === "worktree-skipped"
+        ? t(
+            "Conversation deleted. Its worktree was kept because agent cleanup could not be confirmed.",
+          )
+        : t("Conversation deleted. Its worktree was kept.");
   return (
     <div className="shrink-0 px-3 py-1" data-session-deletion-detail>
       <TranscriptNotice
@@ -67,7 +76,7 @@ function DeletionNotice({ status }: { status: SessionDeletionStatus }) {
             ? "info"
             : status.outcome === "failed"
               ? "error"
-              : status.error
+              : hasWarning
                 ? "warning"
                 : "success"
         }
@@ -78,8 +87,8 @@ function DeletionNotice({ status }: { status: SessionDeletionStatus }) {
             ? stages[status.stage]
             : status.outcome === "failed"
               ? t("Could not delete conversation. Try again from its menu.")
-              : status.error
-                ? t("Conversation deleted. Its worktree was kept.")
+              : hasWarning
+                ? warningDetail
                 : t("Conversation deleted.")
         }
         extra={

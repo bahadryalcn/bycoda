@@ -5049,6 +5049,8 @@
   "Conversation deleted. Removing worktree…": "बातचीत हटाई गई। वर्कट्री हटाया जा रहा है…",
   "Could not delete conversation. Try again from its menu.": "बातचीत हटाई नहीं जा सकी। इसके मेनू से फिर कोशिश करें।",
   "Conversation deleted. Its worktree was kept.": "बातचीत हटाई गई। इसका वर्कट्री रखा गया है।",
+  "Conversation deleted. An agent process may still be running.": "बातचीत हटाई गई। एक एजेंट प्रक्रिया अभी भी चल रही हो सकती है।",
+  "Conversation deleted. Its worktree was kept because agent cleanup could not be confirmed.": "बातचीत हटाई गई। एजेंट क्लीनअप की पुष्टि नहीं हो पाने के कारण इसका वर्कट्री रखा गया है।",
   "Conversation deleted.": "बातचीत हटाई गई।",
   "Still working… {p0}s elapsed": "अभी काम जारी है… {p0} सेकंड बीते",
   "Repositories": "रिपॉज़िटरी",

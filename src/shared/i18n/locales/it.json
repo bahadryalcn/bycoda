@@ -2227,6 +2227,8 @@
   "Conversation deleted. Removing worktree…": "Conversazione eliminata. Rimozione del worktree…",
   "Could not delete conversation. Try again from its menu.": "Impossibile eliminare la conversazione. Riprova dal suo menu.",
   "Conversation deleted. Its worktree was kept.": "Conversazione eliminata. Il worktree è stato conservato.",
+  "Conversation deleted. An agent process may still be running.": "Conversazione eliminata. Un processo dell’agente potrebbe essere ancora in esecuzione.",
+  "Conversation deleted. Its worktree was kept because agent cleanup could not be confirmed.": "Conversazione eliminata. Il worktree è stato conservato perché non è stato possibile confermare la chiusura dell’agente.",
   "Conversation deleted.": "Conversazione eliminata.",
   "Still working… {p0}s elapsed": "Ancora al lavoro… trascorsi {p0}s",
   "Refresh workflows": "Aggiorna flussi di lavoro",

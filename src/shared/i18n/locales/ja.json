@@ -575,6 +575,8 @@
   "Conversation deleted. Removing worktree…": "会話を削除しました。ワークツリーを削除しています…",
   "Could not delete conversation. Try again from its menu.": "会話を削除できませんでした。メニューから再試行してください。",
   "Conversation deleted. Its worktree was kept.": "会話を削除しました。ワークツリーは保持されました。",
+  "Conversation deleted. An agent process may still be running.": "会話を削除しました。エージェントプロセスがまだ実行中の可能性があります。",
+  "Conversation deleted. Its worktree was kept because agent cleanup could not be confirmed.": "会話を削除しました。エージェントの終了を確認できなかったため、ワークツリーは保持されました。",
   "Conversation deleted.": "会話を削除しました。",
   "Still working… {p0}s elapsed": "処理を続行しています… {p0} 秒経過",
   "Refresh workflows": "ワークフローを更新",

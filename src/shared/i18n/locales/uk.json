@@ -843,6 +843,8 @@
   "Conversation deleted. Removing worktree…": "Розмову видалено. Видалення worktree…",
   "Could not delete conversation. Try again from its menu.": "Не вдалося видалити розмову. Спробуйте ще раз із її меню.",
   "Conversation deleted. Its worktree was kept.": "Розмову видалено. Її worktree збережено.",
+  "Conversation deleted. An agent process may still be running.": "Розмову видалено. Процес агента може досі працювати.",
+  "Conversation deleted. Its worktree was kept because agent cleanup could not be confirmed.": "Розмову видалено. Її worktree збережено, оскільки не вдалося підтвердити завершення агента.",
   "Conversation deleted.": "Розмову видалено.",
   "Still working… {p0}s elapsed": "Усе ще працює… минуло {p0} с",
   "Refresh workflows": "Оновити робочі процеси",

@@ -840,6 +840,8 @@
   "Conversation deleted. Removing worktree…": "Диалог удалён. Удаление рабочей копии…",
   "Could not delete conversation. Try again from its menu.": "Не удалось удалить диалог. Повторите из его меню.",
   "Conversation deleted. Its worktree was kept.": "Диалог удалён. Его рабочая копия сохранена.",
+  "Conversation deleted. An agent process may still be running.": "Диалог удалён. Процесс агента может всё ещё работать.",
+  "Conversation deleted. Its worktree was kept because agent cleanup could not be confirmed.": "Диалог удалён. Его рабочая копия сохранена, так как не удалось подтвердить завершение агента.",
   "Conversation deleted.": "Диалог удалён.",
   "Still working… {p0}s elapsed": "Всё ещё работает… прошло {p0} с",
   "Refresh workflows": "Обновить рабочие процессы",

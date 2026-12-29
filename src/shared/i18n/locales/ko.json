@@ -3894,6 +3894,8 @@
   "Conversation deleted. Removing worktree…": "대화가 삭제되었습니다. 워크트리 제거 중…",
   "Could not delete conversation. Try again from its menu.": "대화를 삭제하지 못했습니다. 대화 메뉴에서 다시 시도해 주세요.",
   "Conversation deleted. Its worktree was kept.": "대화가 삭제되었습니다. 워크트리는 유지되었습니다.",
+  "Conversation deleted. An agent process may still be running.": "대화가 삭제되었습니다. 에이전트 프로세스가 계속 실행 중일 수 있습니다.",
+  "Conversation deleted. Its worktree was kept because agent cleanup could not be confirmed.": "대화가 삭제되었습니다. 에이전트 정리를 확인할 수 없어 워크트리가 유지되었습니다.",
   "Conversation deleted.": "대화가 삭제되었습니다.",
   "Still working… {p0}s elapsed": "아직 작업 중… {p0}초 경과",
   "Workflow": "워크플로",

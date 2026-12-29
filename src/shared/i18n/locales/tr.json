@@ -632,6 +632,8 @@
   "Conversation deleted. Removing worktree…": "Konuşma silindi. Worktree kaldırılıyor…",
   "Could not delete conversation. Try again from its menu.": "Konuşma silinemedi. Menüsünden tekrar deneyin.",
   "Conversation deleted. Its worktree was kept.": "Konuşma silindi. Worktree korundu.",
+  "Conversation deleted. An agent process may still be running.": "Konuşma silindi. Bir ajan işlemi hâlâ çalışıyor olabilir.",
+  "Conversation deleted. Its worktree was kept because agent cleanup could not be confirmed.": "Konuşma silindi. Ajanın kapandığı doğrulanamadığı için worktree korundu.",
   "Conversation deleted.": "Konuşma silindi.",
   "Still working… {p0}s elapsed": "İşlem sürüyor… {p0} sn geçti",
   "Refresh workflows": "İş akışlarını yenile",

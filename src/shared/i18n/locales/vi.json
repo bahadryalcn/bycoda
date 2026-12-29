@@ -2213,6 +2213,8 @@
   "Conversation deleted. Removing worktree…": "Đã xóa cuộc trò chuyện. Đang gỡ worktree…",
   "Could not delete conversation. Try again from its menu.": "Không xóa được cuộc trò chuyện. Thử lại từ menu của nó.",
   "Conversation deleted. Its worktree was kept.": "Đã xóa cuộc trò chuyện. Worktree được giữ lại.",
+  "Conversation deleted. An agent process may still be running.": "Đã xóa cuộc trò chuyện. Tiến trình tác nhân có thể vẫn đang chạy.",
+  "Conversation deleted. Its worktree was kept because agent cleanup could not be confirmed.": "Đã xóa cuộc trò chuyện. Worktree được giữ lại vì không thể xác nhận đã dừng tác nhân.",
   "Conversation deleted.": "Đã xóa cuộc trò chuyện.",
   "Still working… {p0}s elapsed": "Vẫn đang làm… đã {p0} giây",
   "Refresh workflows": "Làm mới quy trình",

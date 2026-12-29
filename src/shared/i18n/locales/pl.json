@@ -843,6 +843,8 @@
   "Conversation deleted. Removing worktree…": "Rozmowa usunięta. Usuwanie drzewa roboczego…",
   "Could not delete conversation. Try again from its menu.": "Nie udało się usunąć rozmowy. Spróbuj ponownie z jej menu.",
   "Conversation deleted. Its worktree was kept.": "Rozmowa usunięta. Jej drzewo robocze zostało zachowane.",
+  "Conversation deleted. An agent process may still be running.": "Rozmowa usunięta. Proces agenta może nadal działać.",
+  "Conversation deleted. Its worktree was kept because agent cleanup could not be confirmed.": "Rozmowa usunięta. Jej drzewo robocze zostało zachowane, ponieważ nie udało się potwierdzić zakończenia agenta.",
   "Conversation deleted.": "Rozmowa usunięta.",
   "Still working… {p0}s elapsed": "Nadal pracuję… upłynęło {p0} s",
   "Refresh workflows": "Odśwież przepływy pracy",
