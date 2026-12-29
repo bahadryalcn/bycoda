@@ -616,6 +616,63 @@ describe("DecisionModelsSettings found on this computer", () => {
     expect(bodyText()).toContain("The scan is incomplete.");
   });
 
+  it("keeps a scope change pending after a failed scan so Scan again clears stale candidates on an incomplete empty result and stays consistent on reopen", async () => {
+    let cachedResult: {
+      found: DiscoveryCandidate[];
+      incomplete?: boolean;
+      scannedAt?: number;
+    } = {
+      found: [
+        {
+          id: "scope-a-model",
+          label: "Old scope model",
+          kind: "model_file",
+          detail: "D:\\OldModels\\clef.gguf",
+        },
+      ],
+      scannedAt: 1_000_000,
+    };
+    let scanCalls = 0;
+    const { client } = createClient({
+      results: async () => cachedResult,
+      scan: async () => {
+        scanCalls++;
+        if (scanCalls === 1) throw new Error("temporary scan failure");
+        cachedResult = { found: [], incomplete: true, scannedAt: 2_000_000 };
+        return cachedResult;
+      },
+    });
+    mounted = mountDecisionUi(createElement(DecisionModelsSettings, { client }));
+    await settleDecisionUi();
+    expect(bodyText()).toContain("Old scope model");
+
+    // Scope change triggers a first scan that errors.
+    clickButton("Scan settings");
+    await settleDecisionUi();
+    const portsInput = document.querySelector<HTMLInputElement>('input[placeholder="8080, 9000"]')!;
+    setInputValue(portsInput, "9090");
+    await settleDecisionUi();
+    clickButton("Save and scan");
+    await settleDecisionUi();
+    expect(scanCalls).toBe(1);
+    expect(bodyText()).toContain("This did not work. Try again.");
+
+    // Retrying with "Scan again" receives an incomplete empty result for the new scope and clears old candidates.
+    clickButton("Scan again");
+    await settleDecisionUi();
+    expect(scanCalls).toBe(2);
+    expect(bodyText()).not.toContain("Old scope model");
+    expect(bodyText()).toContain("The scan is incomplete.");
+
+    // Reopening the page matches the Host's cleared incomplete empty result without auto-rescanning.
+    unmountDecisionUi(mounted);
+    mounted = mountDecisionUi(createElement(DecisionModelsSettings, { client }));
+    await settleDecisionUi();
+    expect(scanCalls).toBe(2);
+    expect(bodyText()).not.toContain("Old scope model");
+    expect(bodyText()).toContain("The scan is incomplete.");
+  });
+
   it("shows cancellation failure while the original scan remains active", async () => {
     let finish!: (result: { found: DiscoveryCandidate[] }) => void;
 

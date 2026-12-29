@@ -31,6 +31,7 @@ export function useDecisionModels(client: DecisionModelsClient) {
   const alive = useRef(true);
   const scanFlight = useRef<Promise<void> | null>(null);
   const scanGeneration = useRef(0);
+  const scopeChangePending = useRef(false);
   const ownershipCheck = useRef<{ client: DecisionModelsClient; promise: Promise<boolean> } | null>(
     null,
   );
@@ -94,14 +95,16 @@ export function useDecisionModels(client: DecisionModelsClient) {
 
   const scan = useCallback(
     (options?: { scopeChanged?: boolean }) => {
+      if (options?.scopeChanged) scopeChangePending.current = true;
       if (scanFlight.current) return scanFlight.current;
       scanGeneration.current++;
       setScanning(true);
       setScanError(null);
-      const keepSameScope = !options?.scopeChanged;
       const operation = (async () => {
         try {
           const result = await client.discovery.scan({});
+          const keepSameScope = !scopeChangePending.current;
+          scopeChangePending.current = false;
           if (alive.current) {
             setFound((previous) =>
               keepSameScope && result.incomplete && result.found.length === 0
@@ -145,6 +148,7 @@ export function useDecisionModels(client: DecisionModelsClient) {
   }, [client, track]);
 
   useEffect(() => {
+    scopeChangePending.current = false;
     const cachedGeneration = scanGeneration.current;
     void reloadSources().catch(() => undefined);
     void reloadRouting();
