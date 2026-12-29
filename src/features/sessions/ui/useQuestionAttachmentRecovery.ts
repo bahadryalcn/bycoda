@@ -7,7 +7,39 @@ import {
   listQuestionAttachmentDrafts,
   questionAttachmentIdentity,
   reconcileQuestionAttachment,
+  type QuestionDraftAttachment,
 } from "../model/questionAttachments";
+
+export async function reconcileQuestionDraftAttachments(
+  prompt: UserQuestionPrompt,
+  sessionId: string | undefined,
+  scope: string,
+  attachments: QuestionDraft["attachments"],
+): Promise<Record<string, QuestionDraftAttachment[]>> {
+  const entries = await Promise.all(
+    Object.entries(attachments ?? {}).map(async ([questionId, files]) => {
+      const expected = questionAttachmentIdentity(prompt, questionId);
+      const resolved = await Promise.all(
+        files.map((file) => {
+          if (
+            file.questionCustody &&
+            (!expected ||
+              file.questionCustody.questionId !== expected ||
+              file.questionCustody.sessionId !== sessionId ||
+              file.questionCustody.scope !== scope)
+          )
+            return file;
+          return reconcileQuestionAttachment(file);
+        }),
+      );
+      return [
+        questionId,
+        resolved.filter((file): file is QuestionDraftAttachment => file !== null),
+      ] as const;
+    }),
+  );
+  return Object.fromEntries(entries);
+}
 
 export function useQuestionAttachmentRecovery(
   draft: QuestionDraft,
@@ -18,7 +50,12 @@ export function useQuestionAttachmentRecovery(
   scope: string | null,
   prompt: UserQuestionPrompt | undefined,
   setBusy: (value: boolean) => void,
-): { blocked: boolean; reconcileFailed: boolean; retry: () => void } {
+): {
+  blocked: boolean;
+  reconcileFailed: boolean;
+  clearReconcileFailure: () => void;
+  retry: () => void;
+} {
   const t = useT();
   const [blockedState, setBlockedState] = useState<{ scope: string | null; value: boolean }>({
     scope,
@@ -217,6 +254,13 @@ export function useQuestionAttachmentRecovery(
   return {
     blocked: (!!sessionId && !!prompt && !!scope && blocked) || foreignCustody,
     reconcileFailed,
+    clearReconcileFailure: () => {
+      setReconcileFailed(false);
+      if (reconcileErrorOwned.current) {
+        reconcileErrorOwned.current = false;
+        latestSetError(null);
+      }
+    },
     retry: () => {
       listErrorOwned.current = false;
       reconcileErrorOwned.current = false;

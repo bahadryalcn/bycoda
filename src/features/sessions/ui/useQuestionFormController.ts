@@ -33,7 +33,10 @@ import { pasteQuestionImages } from "./questionImagePaste";
 import { useAttachmentSink } from "./useComposerAttachments";
 import { useComposerFileDrop } from "./useComposerFileDrop";
 import { useQuestionAttachmentReader } from "./useQuestionAttachmentReader";
-import { useQuestionAttachmentRecovery } from "./useQuestionAttachmentRecovery";
+import {
+  reconcileQuestionDraftAttachments,
+  useQuestionAttachmentRecovery,
+} from "./useQuestionAttachmentRecovery";
 import { useQuestionFormDraft } from "./useQuestionFormDraft";
 
 // One shared empty list keeps `files` stable while a question has no attachments.
@@ -352,12 +355,18 @@ export function useQuestionFormController({
       }
     });
   };
-  const send = (reply: UserQuestionReply, action: QuestionDraft["pendingAction"] = "answer") => {
+  const send = (
+    reply: UserQuestionReply,
+    action: QuestionDraft["pendingAction"] = "answer",
+    options?: { reconcileVerified?: boolean },
+  ) => {
     const all = Object.values(draftRef.current.attachments ?? {}).flat();
     if (
       held ||
       (reply.kind === "answered" &&
-        ((recovery.reconcileFailed && all.some((file) => file.questionCustody)) ||
+        ((!options?.reconcileVerified &&
+          recovery.reconcileFailed &&
+          all.some((file) => file.questionCustody)) ||
           all.some((file) => file.missing)))
     )
       return;
@@ -420,6 +429,40 @@ export function useQuestionFormController({
         }))
       )
         return;
+      const remaining = Object.values(nextAttachments).flat();
+      if (recovery.reconcileFailed && draftKey && remaining.some((file) => file.questionCustody)) {
+        if (attachmentFlight.current) return;
+        attachmentFlight.current = true;
+        setReadingAttachments(true);
+        void reconcileQuestionDraftAttachments(prompt, sessionId, draftKey, nextAttachments)
+          .then((resolved) => {
+            attachmentFlight.current = false;
+            setReadingAttachments(false);
+            if (!mounted.current || submitted.current) return;
+            const updated = updateDraft((current) => ({
+              ...current,
+              attachments: resolved,
+            }));
+            if (!updated) return;
+            recovery.clearReconcileFailure();
+            send(
+              buildQuestionReply(questions, nextAnswers, nextCustom, resolved, nextNotes),
+              "dismiss",
+              { reconcileVerified: true },
+            );
+          })
+          .catch(() => {
+            attachmentFlight.current = false;
+            setReadingAttachments(false);
+            if (!mounted.current) return;
+            setAttachmentNotice(
+              t(
+                "Could not verify saved attachments for this question. Your draft is kept. Try again.",
+              ),
+            );
+          });
+        return;
+      }
       finish(nextAnswers, nextCustom, "dismiss");
       return;
     }

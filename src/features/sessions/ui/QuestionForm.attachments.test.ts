@@ -805,4 +805,112 @@ describe("question attachments", () => {
       }),
     );
   });
+
+  it("re-verifies step 1's valid file and submits the first answer in one Skip click when step 2 has a permanent pending file", async () => {
+    prompt = {
+      ...prompt,
+      questions: [
+        {
+          id: "q1",
+          prompt: "Step one question",
+          allowCustom: true,
+          multiSelect: false,
+          options: [],
+        },
+        {
+          id: "q2",
+          prompt: "Step two question",
+          allowCustom: true,
+          multiSelect: false,
+          options: [],
+        },
+      ],
+    };
+    const draftKey = questionDraftKey(scope, prompt);
+    const validFile = {
+      ...file,
+      id: "valid-step-1",
+      name: "valid.pdf",
+      missing: true as const,
+      questionCustody: {
+        sessionId: scope,
+        scope: draftKey,
+        questionId: questionAttachmentIdentity(prompt, "q1")!,
+        operationId: "op-valid-1",
+        claimId: "claim-valid-1",
+      },
+    };
+    const pendingFile = {
+      ...file,
+      id: "pending-step-2",
+      name: "stuck.pdf",
+      missing: true as const,
+      questionCustody: {
+        sessionId: scope,
+        scope: draftKey,
+        questionId: questionAttachmentIdentity(prompt, "q2")!,
+        operationId: "op-pending-2",
+        claimId: "claim-pending-2",
+      },
+    };
+    mocks.reconcile.mockImplementation(
+      async (candidate: { id: string; path?: string; missing?: true }) => {
+        if (candidate.id === pendingFile.id) throw new Error("Attachment record is still pending");
+        if (!candidate.missing && candidate.path === "C:/question-files/valid.pdf")
+          return candidate;
+        return { ...candidate, path: "C:/question-files/valid.pdf", missing: undefined };
+      },
+    );
+    mocks.invoke.mockImplementation(async (command: string) =>
+      command === "release_question_attachment"
+        ? { state: "released" }
+        : command === "retain_question_attachment"
+          ? { state: "retained" }
+          : undefined,
+    );
+    writeQuestionDraft(scope, prompt, {
+      step: 1,
+      answers: { q1: ["__custom__"], q2: ["__custom__"] },
+      custom: { q1: "First answer kept", q2: "Skipped step" },
+      attachments: { q1: [validFile as never], q2: [pendingFile as never] },
+    });
+    const onReply = vi.fn();
+    await act(async () => {
+      root.render(
+        createElement(QuestionForm, {
+          prompt,
+          draftScope: scope,
+          parentSessionId: scope,
+          sessionId: scope,
+          onReply,
+        }),
+      );
+    });
+    await act(async () => {});
+    expect(node.textContent).toContain(
+      "Could not verify saved attachments for this question. Your draft is kept. Try again.",
+    );
+    expect(button("Send answer").getAttribute("aria-disabled")).toBe("true");
+
+    // One click on Skip releases step 2's pending file, re-verifies step 1's valid file, retains
+    // it, and submits step 1's answer immediately.
+    await act(async () => button("Skip").click());
+    await act(async () => {});
+    expect(mocks.invoke).toHaveBeenCalledWith(
+      "release_question_attachment",
+      expect.objectContaining({ operationId: "op-pending-2", claimId: "claim-pending-2" }),
+    );
+    expect(mocks.invoke).toHaveBeenCalledWith(
+      "retain_question_attachment",
+      expect.objectContaining({ operationId: "op-valid-1", claimId: "claim-valid-1" }),
+    );
+    expect(onReply).toHaveBeenCalledTimes(1);
+    expect(onReply).toHaveBeenCalledWith(
+      prompt.requestId,
+      expect.objectContaining({
+        kind: "answered",
+        custom: { q1: "First answer kept" },
+      }),
+    );
+  });
 });

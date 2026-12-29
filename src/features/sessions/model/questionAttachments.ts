@@ -238,14 +238,14 @@ export function runQuestionAttachmentEffect(
   void (action === "retain" ? retainQuestionAttachments(files) : releaseQuestionAttachments(files))
     .then(() => {
       flight.current = false;
+      busy(false);
       commit();
     })
-    .catch((reason: unknown) => error(String(reason instanceof Error ? reason.message : reason)))
-    .finally(() => {
+    .catch((reason: unknown) => {
       flight.current = false;
       busy(false);
-    })
-    .catch(() => {});
+      error(String(reason instanceof Error ? reason.message : reason));
+    });
 }
 
 /** Question protocols carry text: every file must have a durable readable path. */
