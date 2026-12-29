@@ -73,6 +73,9 @@ import { confirmGitAction } from "../model/gitConfirmation";
 /** The `busy` key the menu's own actions hold while they run. */
 export const GIT_MENU_BUSY = "git-menu";
 
+/** Tracks feedback notices published by menu lookups so a clean reload clears only its own notice. */
+const lookupFeedbackNotices = new WeakSet<GitOperationFeedback>();
+
 /** What the changed-files list exposes so the menu can drive its commit box. */
 export type ChangesActions = {
   refreshPr?: () => void;
@@ -243,7 +246,7 @@ export function GitActionsMenu({
     applyData(next);
     const errors = lookupErrors(next);
     if (errors.length > 0) {
-      setGitFeedback(targetCwd, {
+      const feedback: GitOperationFeedback = {
         kind: "error",
         title: t("Couldn’t load Git options"),
         detail: errors.join("\n"),
@@ -251,9 +254,14 @@ export function GitActionsMenu({
           if (activeCwdRef.current !== targetCwd) return;
           await runLookups(targetCwd, "failed");
         },
-      });
-    } else if (mode === "failed") {
-      setGitFeedback(targetCwd, null);
+      };
+      lookupFeedbackNotices.add(feedback);
+      setGitFeedback(targetCwd, feedback);
+    } else {
+      const currentFeedback = gitPanelRuntime(targetCwd).state.feedback;
+      if (currentFeedback && lookupFeedbackNotices.has(currentFeedback)) {
+        setGitFeedback(targetCwd, null);
+      }
     }
   };
 

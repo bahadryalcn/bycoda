@@ -3782,4 +3782,41 @@ describe("GitActionsMenu lookup failure tracking and retry", () => {
     expect(container.textContent).not.toContain("stale failure after close");
     expect(container.textContent).not.toContain("Couldn’t load Git options");
   });
+
+  it("clears lookup feedback after a failed open, close, and fully successful reopen without clobbering unrelated feedback", async () => {
+    vi.mocked(gitDiffIndex).mockResolvedValue(index());
+    vi.mocked(gitOperationState).mockReset().mockResolvedValue(null);
+    vi.mocked(gitStashList).mockReset().mockResolvedValue([]);
+    vi.mocked(gitRemotes).mockReset().mockResolvedValue([]);
+    vi.mocked(gitTags).mockReset().mockRejectedValueOnce(new Error("tag read failed"));
+
+    await renderPanel();
+    await openBranchMenu();
+    expect(container.textContent).toContain("Couldn’t load Git options");
+
+    // Close the menu.
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Branch actions"]')!.click();
+    });
+
+    // Reopen with all lookups succeeding: old lookup error must be cleared.
+    vi.mocked(gitTags).mockReset().mockResolvedValue(["v1.0.0"]);
+    await openBranchMenu();
+    expect(container.textContent).not.toContain("Couldn’t load Git options");
+
+    // Close, publish an unrelated action error, and reopen cleanly: unrelated feedback stays.
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Branch actions"]')!.click();
+    });
+    const { setGitFeedback } = await import("../model/gitPanelState");
+    await act(async () => {
+      setGitFeedback("/repo", { kind: "error", title: "Unrelated push failure" });
+    });
+    expect(container.textContent).toContain("Unrelated push failure");
+    await openBranchMenu();
+    expect(container.textContent).toContain("Unrelated push failure");
+    await act(async () => {
+      setGitFeedback("/repo", null);
+    });
+  });
 });

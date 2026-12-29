@@ -8039,7 +8039,7 @@ fn git_stash_list_checked(root: &Path) -> Result<Vec<GitStashEntry>, String> {
         &["stash", "list", "--format=%gd%x00%H%x00%gs%x00%ct%x1e"],
     ) else {
         return match git_checked(root, &["rev-parse", "--is-inside-work-tree"]) {
-            Err(error) if error.to_lowercase().contains("not a git repository") => Ok(Vec::new()),
+            Err(error) if is_not_git_repository_error(&error) => Ok(Vec::new()),
             Err(error) => Err(error),
             Ok(()) => Err("Could not read Git stashes. Check repository access and retry.".into()),
         };
@@ -15336,17 +15336,27 @@ mod tests {
         );
         assert_eq!(git_remotes_checked(&empty_repo.0).unwrap(), Vec::new());
         assert_eq!(git_operation_state_checked(&empty_repo.0).unwrap(), None);
+        assert!(git_stash_list_checked(&empty_repo.0).unwrap().is_empty());
 
         let non_repo = tmp("git-checked-non-repo");
         assert_eq!(git_tags_checked(&non_repo.0).unwrap(), Vec::<String>::new());
         assert_eq!(git_remotes_checked(&non_repo.0).unwrap(), Vec::new());
         assert_eq!(git_operation_state_checked(&non_repo.0).unwrap(), None);
+        assert!(git_stash_list_checked(&non_repo.0).unwrap().is_empty());
 
         let broken = tmp("git-checked-broken");
-        std::fs::write(broken.0.join(".git"), "gitdir: ./missing-git-dir\n").unwrap();
+        std::fs::create_dir_all(broken.0.join("not-a-repo")).unwrap();
+        std::fs::write(broken.0.join(".git"), "gitdir: ./not-a-repo\n").unwrap();
         assert!(git_tags_checked(&broken.0).is_err());
         assert!(git_remotes_checked(&broken.0).is_err());
         assert!(git_operation_state_checked(&broken.0).is_err());
+        assert!(git_stash_list_checked(&broken.0).is_err());
+        assert!(is_not_git_repository_error(
+            "fatal: not a git repository (or any of the parent directories): .git"
+        ));
+        assert!(!is_not_git_repository_error(
+            "fatal: not a git repository: /repo/.git/worktrees/missing"
+        ));
     }
 
     #[test]
