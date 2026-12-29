@@ -96,7 +96,6 @@ const ADDRESS: &str = "BYCODA_SSH_HTTP_PROXY_ADDRESS";
 const CAPABILITY: &str = "BYCODA_SSH_HTTP_PROXY_CAPABILITY";
 const MAGIC: &[u8] = b"BYCODA_HTTP_PROXY_V1 ";
 const DEADLINE: Duration = Duration::from_secs(5);
-const MIN_ADDRESS_ATTEMPT_BUDGET: Duration = Duration::from_millis(200);
 const MAX_ACK_BYTES: usize = 32;
 const MAX_HEADER: usize = 16 * 1024;
 static RESOLVERS: AtomicUsize = AtomicUsize::new(0);
@@ -588,12 +587,11 @@ fn connect_addresses_with(
         }
         let left = remaining(deadline)?;
         let remaining_attempts = (addresses.len() - index) as u32;
-        let attempt_budget = if remaining_attempts > 1 {
-            (left / remaining_attempts)
-                .max(MIN_ADDRESS_ATTEMPT_BUDGET)
-                .min(left)
+        let share = left / remaining_attempts;
+        let attempt_budget = if share.is_zero() {
+            left.min(Duration::from_nanos(1))
         } else {
-            left
+            share
         };
         match connect(address, attempt_budget) {
             Ok(stream) => return Ok(stream),

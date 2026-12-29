@@ -586,6 +586,47 @@ fn multi_address_connect_budgets_attempts_so_a_slow_first_address_still_falls_ba
     drop(stream);
     server.join().unwrap();
 
+    // Tight global deadline (150ms across 2 addresses): first address is capped at
+    // remaining / addresses_left (~75ms) so the second address still gets a turn.
+    let tight_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let tight_good = tight_listener.local_addr().unwrap();
+    let tight_server = std::thread::spawn(move || {
+        let (_stream, _) = tight_listener.accept().unwrap();
+    });
+    let tight_deadline = Instant::now() + Duration::from_millis(150);
+    let mut tight_budgets = Vec::new();
+    let tight_stream = connect_addresses_with(
+        &[slow_addr, tight_good],
+        tight_deadline,
+        &state,
+        |address, budget| {
+            tight_budgets.push((*address, budget));
+            if *address == slow_addr {
+                std::thread::sleep(budget);
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "first address exhausted its share",
+                ))
+            } else {
+                TcpStream::connect_timeout(address, budget)
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(tight_budgets.len(), 2);
+    assert!(
+        tight_budgets[0].1 <= Duration::from_millis(75),
+        "first address budget exceeded its equal share under 150ms deadline: {:?}",
+        tight_budgets[0].1
+    );
+    assert!(
+        !tight_budgets[1].1.is_zero(),
+        "second address must still receive remaining time"
+    );
+    assert_eq!(tight_stream.peer_addr().unwrap(), tight_good);
+    drop(tight_stream);
+    tight_server.join().unwrap();
+
     // Empty address list surfaces Lookup, refusal surfaces Refused.
     assert_eq!(
         connect_addresses_with(
