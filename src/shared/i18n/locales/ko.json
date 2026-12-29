@@ -10166,6 +10166,7 @@
   "This UDF file contains an electronic signature. Saving edits will remove the signature.": "이 UDF 파일에는 전자 서명이 포함되어 있습니다. 편집 내용을 저장하면 서명이 제거됩니다.",
   "Unsigned UDF": "서명되지 않은 UDF",
   "This UDF file does not contain an electronic signature.": "이 UDF 파일에는 전자 서명이 없습니다.",
+  "This file changed on disk since you opened it. Your draft was kept.": "연 이후 디스크에서 이 파일이 변경되었습니다. 초안은 그대로 유지되었습니다.",
   "Align left": "왼쪽 맞춤",
   "Align center": "가운데 맞춤",
   "Align right": "오른쪽 맞춤",

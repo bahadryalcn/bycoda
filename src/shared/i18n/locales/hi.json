@@ -6452,6 +6452,7 @@
   "Unsigned UDF": "बिना हस्ताक्षरित UDF",
   "This UDF file contains an electronic signature. Saving edits will remove the signature.": "इस UDF फ़ाइल में इलेक्ट्रॉनिक हस्ताक्षर है। संपादन सहेजने पर हस्ताक्षर हट जाएगा।",
   "This UDF file does not contain an electronic signature.": "इस UDF फ़ाइल में इलेक्ट्रॉनिक हस्ताक्षर नहीं है।",
+  "This file changed on disk since you opened it. Your draft was kept.": "खोलने के बाद से यह फ़ाइल डिस्क पर बदल गई है। आपका ड्राफ़्ट सुरक्षित रखा गया है।",
   "No unsaved changes": "कोई बिना सहेजा बदलाव नहीं",
   "Converting document…": "दस्तावेज़ बदला जा रहा है…",
   "Couldn’t read this document": "यह दस्तावेज़ पढ़ा नहीं जा सका",

@@ -16082,6 +16082,7 @@
   "The document is not a readable UYAP UDF archive.": "Dokumen ini bukan arsip UYAP UDF yang dapat dibaca.",
   "This UDF file contains an electronic signature. Saving edits will remove the signature.": "File UDF ini berisi tanda tangan elektronik. Menyimpan perubahan akan menghapus tanda tangan tersebut.",
   "This UDF file does not contain an electronic signature.": "File UDF ini tidak berisi tanda tangan elektronik.",
+  "This file changed on disk since you opened it. Your draft was kept.": "File ini berubah di disk sejak Anda membukanya. Draf Anda tetap disimpan.",
   "Align left": "Rata kiri",
   "Align center": "Rata tengah",
   "Align right": "Rata kanan",

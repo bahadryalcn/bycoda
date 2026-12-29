@@ -9623,14 +9623,16 @@ pub async fn write_text_file(
     .await
 }
 
-/// Atomically replace a binary file (such as an edited .xlsx or .docx document)
-/// from a temporary file in the same directory.
+/// Atomically replace a binary file (such as an edited .xlsx or .udf document)
+/// from a temporary file in the same directory. With `expected_sha256` the save fails
+/// with `FILE_CHANGED` when the file on disk no longer matches what was opened.
 #[tauri::command]
 pub async fn write_binary_file(
     app: AppHandle,
     window: tauri::Window,
     path: String,
     data: String,
+    expected_sha256: Option<String>,
 ) -> Result<(), String> {
     use base64::Engine as _;
     let admission = admit_window_buffers(&window)?;
@@ -9639,9 +9641,27 @@ pub async fn write_binary_file(
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(data.as_bytes())
             .map_err(|e| format!("Invalid binary payload: {e}"))?;
-        write_bytes_atomic_checked(&path, &bytes, MAX_PREVIEW_BYTES, || Ok(()))
+        write_binary_bytes(&path, &bytes, expected_sha256.as_deref())
     })
     .await
+}
+
+fn write_binary_bytes(
+    path: &str,
+    bytes: &[u8],
+    expected_sha256: Option<&str>,
+) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    write_bytes_atomic_checked(path, bytes, MAX_PREVIEW_BYTES, || {
+        if let Some(expected) = expected_sha256 {
+            let current = std::fs::read(expand_home(path))
+                .map_err(|_| "FILE_CHANGED: file changed on disk.".to_string())?;
+            if format!("{:x}", Sha256::digest(&current)) != expected {
+                return Err("FILE_CHANGED: file changed on disk.".into());
+            }
+        }
+        Ok(())
+    })
 }
 
 pub(crate) fn write_text_file_sync(path: &str, content: &str) -> Result<(), String> {
@@ -15594,5 +15614,33 @@ mod spawn_gate_tests {
         let started = Instant::now();
         let _next = gate.wait_turn();
         assert!(started.elapsed() >= GIT_STARTUP_WINDOW - Duration::from_millis(20));
+    }
+}
+
+#[cfg(test)]
+mod write_binary_tests {
+    use super::*;
+    use sha2::{Digest, Sha256};
+
+    #[test]
+    fn a_file_changed_after_opening_is_not_overwritten() {
+        let dir =
+            std::env::temp_dir().join(format!("bycoda-write-binary-sha-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("report.xlsx");
+        let path_str = path.to_string_lossy().to_string();
+        std::fs::write(&path, b"original").unwrap();
+        let opened = format!("{:x}", Sha256::digest(b"original"));
+
+        std::fs::write(&path, b"external-edit").unwrap();
+        let err = write_binary_bytes(&path_str, b"our-edit", Some(&opened)).unwrap_err();
+        assert!(err.starts_with("FILE_CHANGED:"), "unexpected error: {err}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"external-edit");
+
+        let current = format!("{:x}", Sha256::digest(b"external-edit"));
+        write_binary_bytes(&path_str, b"our-edit", Some(&current)).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"our-edit");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

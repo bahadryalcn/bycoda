@@ -16081,6 +16081,7 @@
   "This UDF file contains an electronic signature. Saving edits will remove the signature.": "Цей файл UDF містить електронний підпис. Збереження правок видалить підпис.",
   "Unsigned UDF": "Непідписаний UDF",
   "This UDF file does not contain an electronic signature.": "Цей файл UDF не містить електронного підпису.",
+  "This file changed on disk since you opened it. Your draft was kept.": "Цей файл змінився на диску після відкриття. Вашу чернетку збережено.",
   "Align left": "Вирівняти ліворуч",
   "Align center": "Вирівняти по центру",
   "Align right": "Вирівняти праворуч",

@@ -16081,6 +16081,7 @@
   "This UDF file contains an electronic signature. Saving edits will remove the signature.": "Bu UDF dosyası elektronik imza içeriyor. Değişiklikleri kaydetmek imzayı kaldıracaktır.",
   "Unsigned UDF": "İmzasız UDF",
   "This UDF file does not contain an electronic signature.": "Bu UDF dosyasında elektronik imza bulunmuyor.",
+  "This file changed on disk since you opened it. Your draft was kept.": "Bu dosya açıldıktan sonra diskte değişti. Taslağınız korundu.",
   "Align left": "Sola hizala",
   "Align center": "Ortala",
   "Align right": "Sağa hizala",

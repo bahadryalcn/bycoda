@@ -288,7 +288,7 @@
               "title": "Read a preview or change the file",
               "body": [
                 "Open a file from a conversation to read it beside the chat. For Markdown, switch between Preview and Source to check the formatting and edit the markup. For HTML, save your changes before choosing Open in Chrome. If a text file is too large to edit, use Previous and Next in the read-only preview.",
-                "You can also preview PDFs, spreadsheets, CSV files, images, audio and video. In an editable .docx or .udf file, choose Unlock Word or Unlock UDF, make your changes and select Save. Saving a signed UYAP .udf removes its electronic signature. Keep the original if you need the signed copy.",
+                "You can also preview PDFs, spreadsheets, CSV files, images, audio and video. Word documents are view only; open them in the default app to edit them. In a .udf file, choose Unlock UDF, make your changes and select Save. Saving a signed UYAP .udf removes its electronic signature. Keep the original if you need the signed copy.",
                 "In a Git project, Git blame shows who last changed a line. In an inline diff, Stage change adds that block to the next commit. Revert change removes the edit. Read the block first."
               ]
             },

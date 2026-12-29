@@ -16081,6 +16081,7 @@
   "This UDF file contains an electronic signature. Saving edits will remove the signature.": "此 UDF 檔案包含電子簽名。儲存編輯將移除該簽名。",
   "Unsigned UDF": "未簽名的 UDF",
   "This UDF file does not contain an electronic signature.": "此 UDF 檔案不包含電子簽名。",
+  "This file changed on disk since you opened it. Your draft was kept.": "開啟後此檔案已在磁碟上變更。您的草稿已保留。",
   "Align left": "左對齊",
   "Align center": "居中對齊",
   "Align right": "右對齊",

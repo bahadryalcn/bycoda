@@ -16081,6 +16081,7 @@
   "The document is not a readable UYAP UDF archive.": "Tài liệu không phải tệp nén UYAP UDF đọc được.",
   "This UDF file contains an electronic signature. Saving edits will remove the signature.": "Tệp UDF này có chữ ký điện tử. Lưu chỉnh sửa sẽ xóa chữ ký.",
   "This UDF file does not contain an electronic signature.": "Tệp UDF này không có chữ ký điện tử.",
+  "This file changed on disk since you opened it. Your draft was kept.": "Tệp này đã thay đổi trên đĩa kể từ khi bạn mở. Bản nháp của bạn vẫn được giữ lại.",
   "Align left": "Căn trái",
   "Align center": "Căn giữa",
   "Align right": "Căn phải",

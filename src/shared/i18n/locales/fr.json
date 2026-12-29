@@ -16081,6 +16081,7 @@
   "This UDF file contains an electronic signature. Saving edits will remove the signature.": "Ce fichier UDF contient une signature électronique. L’enregistrement des modifications supprimera la signature.",
   "Unsigned UDF": "UDF non signé",
   "This UDF file does not contain an electronic signature.": "Ce fichier UDF ne contient pas de signature électronique.",
+  "This file changed on disk since you opened it. Your draft was kept.": "Ce fichier a changé sur le disque depuis son ouverture. Votre brouillon a été conservé.",
   "Align left": "Aligner à gauche",
   "Align center": "Centrer",
   "Align right": "Aligner à droite",

@@ -7536,6 +7536,7 @@
   "Legacy .doc files aren’t supported. Convert it to .docx, or open it in the default app.": "ملفات .doc القديمة غير مدعومة. حوّلها إلى .docx أو افتحها في التطبيق الافتراضي.",
   "This UDF file contains an electronic signature. Saving edits will remove the signature.": "يحتوي ملف UDF هذا على توقيع إلكتروني. سيؤدي حفظ التعديلات إلى إزالة التوقيع.",
   "This UDF file does not contain an electronic signature.": "لا يحتوي ملف UDF هذا على توقيع إلكتروني.",
+  "This file changed on disk since you opened it. Your draft was kept.": "تغيّر هذا الملف على القرص منذ فتحه. تم الاحتفاظ بمسودتك.",
   "No unsaved changes": "لا توجد تغييرات غير محفوظة",
   "Converting document…": "جارٍ تحويل المستند…",
   "Couldn’t read this document": "تعذّرت قراءة هذا المستند",

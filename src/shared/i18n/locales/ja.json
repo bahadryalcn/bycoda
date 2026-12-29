@@ -16081,6 +16081,7 @@
   "This UDF file contains an electronic signature. Saving edits will remove the signature.": "この UDF ファイルには電子署名が含まれています。編集を保存すると署名は削除されます。",
   "Unsigned UDF": "未署名の UDF",
   "This UDF file does not contain an electronic signature.": "この UDF ファイルには電子署名が含まれていません。",
+  "This file changed on disk since you opened it. Your draft was kept.": "開いた後にこのファイルはディスク上で変更されました。下書きは保持されています。",
   "Align left": "左揃え",
   "Align center": "中央揃え",
   "Align right": "右揃え",

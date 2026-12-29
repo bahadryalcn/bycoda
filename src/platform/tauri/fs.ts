@@ -1789,16 +1789,40 @@ export function writeTextFile(path: string, content: string): Promise<void> {
   return invoke<void>("write_text_file", { path, content });
 }
 
+export type WriteBinaryFileOptions = {
+  /** Refuse with `FILE_CHANGED` if the current local file bytes no longer match this SHA-256 hex digest. */
+  expectedSha256?: string;
+  /** Refuse with `FILE_CHANGED` if the remote target's Host version no longer matches at begin or commit. */
+  baseVersion?: string;
+};
+
+/** Reads the Host's current version token for a remote file, or `undefined` for local paths. */
+export async function readRemoteFileVersion(path: string): Promise<string | undefined> {
+  if (!isRemotePath(path)) return undefined;
+  const info = await invoke<{ size: number; version?: string }>("read_file_info", { path });
+  return typeof info?.version === "string" && info.version ? info.version : undefined;
+}
+
 /**
- * Atomically writes raw binary bytes (e.g. edited .xlsx or .docx files).
- * Local files use `write_binary_file`; remote files reuse the staged chunked upload.
+ * Atomically writes raw binary bytes (e.g. edited .xlsx or .udf files).
+ * Local files use `write_binary_file` (with a pre-rename SHA-256 check);
+ * remote files reuse the staged chunked upload (`write_file_begin`/`write_file_commit`) with
+ * `baseVersion` conflict protection on the original.
  */
-export async function writeBinaryFile(path: string, bytes: Uint8Array): Promise<void> {
+export async function writeBinaryFile(
+  path: string,
+  bytes: Uint8Array,
+  options?: WriteBinaryFileOptions,
+): Promise<void> {
   if (isRemotePath(path)) {
-    await writeLargeRemoteText(path, bytes);
+    await writeLargeRemoteText(path, bytes, options?.baseVersion);
     return;
   }
-  await invoke<void>("write_binary_file", { path, data: bytesToBase64(bytes) });
+  await invoke<void>("write_binary_file", {
+    path,
+    data: bytesToBase64(bytes),
+    ...(options?.expectedSha256 ? { expectedSha256: options.expectedSha256 } : {}),
+  });
 }
 
 /**
@@ -2012,7 +2036,7 @@ export function isConnectedMachinePath(path: string): boolean {
   return isRemotePath(path);
 }
 
-/** True for the Host's refusal to save over a file that changed after it was read. */
+/** True for the Host's or native FS refusal to save over a file that changed after it was read. */
 export function isFileChangedError(error: unknown): boolean {
   return /\bFILE_CHANGED\b/.test(error instanceof Error ? error.message : String(error));
 }

@@ -16081,6 +16081,7 @@
   "The document is not a readable UYAP UDF archive.": "Il documento non è un archivio UYAP UDF leggibile.",
   "This UDF file contains an electronic signature. Saving edits will remove the signature.": "Questo file UDF contiene una firma elettronica. Salvando le modifiche la firma verrà rimossa.",
   "This UDF file does not contain an electronic signature.": "Questo file UDF non contiene una firma elettronica.",
+  "This file changed on disk since you opened it. Your draft was kept.": "Questo file è cambiato su disco da quando lo hai aperto. La tua bozza è stata mantenuta.",
   "Align left": "Allinea a sinistra",
   "Align center": "Allinea al centro",
   "Align right": "Allinea a destra",

@@ -16081,6 +16081,7 @@
   "This UDF file contains an electronic signature. Saving edits will remove the signature.": "Dit UDF-bestand bevat een elektronische handtekening. Bij het opslaan van bewerkingen wordt de handtekening verwijderd.",
   "Unsigned UDF": "Niet-ondertekend UDF",
   "This UDF file does not contain an electronic signature.": "Dit UDF-bestand bevat geen elektronische handtekening.",
+  "This file changed on disk since you opened it. Your draft was kept.": "Dit bestand is op schijf gewijzigd sinds u het hebt geopend. Uw concept is bewaard.",
   "Align left": "Links uitlijnen",
   "Align center": "Centreren",
   "Align right": "Rechts uitlijnen",
