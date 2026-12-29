@@ -6707,6 +6707,7 @@
   "Saving recovery copy…": "Kurtarma kopyası kaydediliyor…",
   "Saved as new note": "Yeni not olarak kaydedildi",
   "Edit the unadmitted text before retrying.": "Yeniden denemeden önce kabul edilmeyen metni düzenleyin.",
+  "Resolve the conflict before retrying.": "Yeniden denemeden önce çakışmayı çözün.",
   "Document": "Belge",
   "Read document": "Belgeyi oku",
   "Insert": "Ekle",

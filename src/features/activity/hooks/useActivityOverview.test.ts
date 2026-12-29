@@ -132,7 +132,9 @@ it("exposes cloud fallback to machines, stale retained cloud totals, recovery, a
   mocks.machineRefs.mockReturnValue([{ id: "local", name: "This machine", local: true }]);
   mocks.loadCombinedActivity.mockResolvedValue({
     summary: localSummary,
-    machines: [{ id: "local", name: "This machine", local: true, totals: localSummary }],
+    machines: [
+      { id: "local", name: "This machine", local: true, status: "ok", totals: localSummary },
+    ],
   });
   mocks.getActivitySummary
     .mockRejectedValueOnce(new Error("cloud down"))
@@ -194,6 +196,41 @@ it("exposes cloud fallback to machines, stale retained cloud totals, recovery, a
     expect(latest.source).toBe("cloud");
     expect(latest.stale).toBe(false);
     expect(latest.fallback).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("reports summary as unavailable instead of zero totals when cloud and every machine fail to answer", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  const emptySummary = { today: 0, week: 0, month: 0, year: 0, last7Days: [] };
+  mocks.machineRefs.mockReturnValue([{ id: "local", name: "This machine", local: true }]);
+  mocks.loadCombinedActivity.mockResolvedValue({
+    summary: emptySummary,
+    machines: [{ id: "local", name: "This machine", local: true, status: "unavailable" }],
+  });
+  mocks.getActivitySummary.mockRejectedValue(new Error("cloud down"));
+
+  let latest!: ActivityOverview;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  function Probe() {
+    latest = useActivityOverview();
+    return createElement(ActivitySources, { overview: latest });
+  }
+
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    expect(latest.summary).toBeNull();
+    expect(latest.failed).toBe(true);
+    expect(latest.fallback).toBe(false);
+    expect(latest.stale).toBe(false);
+    expect(host.textContent).not.toContain("This machine only");
+    expect(host.textContent).not.toContain("This computer only");
+    expect(host.textContent).not.toContain("Account unavailable");
   } finally {
     await act(async () => root.unmount());
     host.remove();

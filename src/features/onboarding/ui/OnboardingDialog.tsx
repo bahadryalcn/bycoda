@@ -308,9 +308,9 @@ export default function OnboardingDialog({ onFinish, onImported, onOpenProject }
   );
 }
 
-type ProjectsFailure = { action: "load" | "import" | "add"; detail: string };
+type ProjectsFailure = { action: "load" | "import"; detail: string };
 
-function projectsFailureTitle(action: ProjectsFailure["action"]): string {
+function projectsFailureTitle(action: ProjectsFailure["action"] | "add"): string {
   switch (action) {
     case "load":
       return t("Could not read this computer’s conversation history.");
@@ -341,6 +341,7 @@ function Projects({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ProjectsFailure | null>(null);
+  const [addError, setAddError] = useState<string | null>(null);
   const [progress, setProgress] = useState<ImportProgress | null>(null);
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const [adding, setAdding] = useState(false);
@@ -413,7 +414,7 @@ function Projects({
     running.current = true;
     setAdding(true);
     onBusy(true);
-    setError((current) => (current?.action === "add" ? null : current));
+    setAddError(null);
     const remembered: string[] = [];
     try {
       const paths = await pickFolders();
@@ -422,7 +423,7 @@ function Projects({
         remembered.push(path);
       }
     } catch (reason) {
-      setError({ action: "add", detail: errorText(reason) });
+      setAddError(errorText(reason));
     } finally {
       if (remembered.length) {
         setAddedFolders((current) => [...new Set([...current, ...remembered])]);
@@ -465,6 +466,9 @@ function Projects({
               title={projectsFailureTitle(error.action)}
               detail={error.detail}
             />
+          ) : null}
+          {addError ? (
+            <ErrorNotice variant="banner" title={projectsFailureTitle("add")} detail={addError} />
           ) : null}
           {loading ? (
             <SkeletonList

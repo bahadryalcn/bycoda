@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { remoteRequest } from "../../connections/public/connections";
 import {
   checkHostBykitUpdate,
+  getHostBykitSnapshot,
   installHostBykitUpdate,
   loadHostBykitStatus,
   parseHostBykitStatus,
@@ -228,5 +229,75 @@ describe("bykit update status fields and RPC actions", () => {
       false,
       true,
     );
+  });
+
+  it("ignores stale load, check, and install results that settle after a newer request", async () => {
+    vi.mocked(invoke).mockResolvedValue({ id: "local-host" });
+    const base = {
+      available: true,
+      enabled: true,
+      source: "managed" as const,
+      platform: "windows" as const,
+      missingTools: [],
+    };
+    const deferred = <T>() => {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>((done) => {
+        resolve = done;
+      });
+      return { promise, resolve };
+    };
+
+    // 1. Stale load resolving after a newer retry load must not overwrite the store.
+    const firstLoad = deferred<unknown>();
+    const retryLoad = deferred<unknown>();
+    vi.mocked(remoteRequest)
+      .mockReturnValueOnce(firstLoad.promise)
+      .mockReturnValueOnce(retryLoad.promise);
+    const p1 = loadHostBykitStatus();
+    const p2 = loadHostBykitStatus();
+    retryLoad.resolve({ bykitStatus: { ...base, version: "0.5.0" } });
+    await p2;
+    expect(getHostBykitSnapshot().status?.version).toBe("0.5.0");
+    firstLoad.resolve({ bykitStatus: { ...base, version: "0.4.0" } });
+    await p1;
+    expect(getHostBykitSnapshot().status?.version).toBe("0.5.0");
+
+    // 2. Stale check resolving after a newer install must not overwrite the installed version.
+    const slowCheck = deferred<unknown>();
+    const fastInstall = deferred<unknown>();
+    vi.mocked(remoteRequest)
+      .mockReturnValueOnce(slowCheck.promise)
+      .mockReturnValueOnce(fastInstall.promise);
+    const pCheck = checkHostBykitUpdate();
+    const pInstall = installHostBykitUpdate();
+    fastInstall.resolve({
+      bykitStatus: { ...base, version: "0.6.0", latestVersion: "0.6.0", updateAvailable: false },
+    });
+    await pInstall;
+    expect(getHostBykitSnapshot().status?.version).toBe("0.6.0");
+    slowCheck.resolve({
+      bykitStatus: { ...base, version: "0.5.0", latestVersion: "0.6.0", updateAvailable: true },
+    });
+    await pCheck;
+    expect(getHostBykitSnapshot().status?.version).toBe("0.6.0");
+    expect(getHostBykitSnapshot().status?.updateAvailable).toBe(false);
+
+    // 3. A load that starts and ends while an install runs must not make the install result stale.
+    const slowInstall = deferred<unknown>();
+    const lateLoad = deferred<unknown>();
+    vi.mocked(remoteRequest)
+      .mockReturnValueOnce(slowInstall.promise)
+      .mockReturnValueOnce(lateLoad.promise)
+      .mockResolvedValueOnce({ bykitStatus: { ...base, version: "0.6.0", updating: true } });
+    const pSlowInstall = installHostBykitUpdate();
+    const pLateLoad = loadHostBykitStatus();
+    await loadHostBykitStatus();
+    slowInstall.resolve({ bykitStatus: { ...base, version: "0.7.0" } });
+    await pSlowInstall;
+    expect(getHostBykitSnapshot().status?.version).toBe("0.7.0");
+    lateLoad.resolve({ bykitStatus: { ...base, version: "0.6.0" } });
+    await pLateLoad;
+    expect(getHostBykitSnapshot().status?.version).toBe("0.7.0");
   });
 });

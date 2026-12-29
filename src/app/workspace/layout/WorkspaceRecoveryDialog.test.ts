@@ -33,7 +33,17 @@ afterEach(async () => {
   host.remove();
   vi.unstubAllGlobals();
 });
-const render = (pending: boolean, sessions = false) =>
+const render = (
+  pending: boolean,
+  sessions = false,
+  options: {
+    records?: NonNullable<Props["editorDraftRecords"]>;
+    hiddenRecords?: NonNullable<Props["editorDraftRecovery"]>["hiddenRecords"];
+    error?: string | null;
+    hiddenError?: string | null;
+    refreshHidden?: () => Promise<void>;
+  } = {},
+) =>
   act(async () =>
     root.render(
       createElement(WorkspaceRecoveryDialog, {
@@ -44,9 +54,9 @@ const render = (pending: boolean, sessions = false) =>
               workspace: { sessions: [{ id: "s1" }] },
             } as unknown as NonNullable<Props["recovery"]>)
           : null,
-        editorDraftRecords: sessions
-          ? ([{}] as unknown as NonNullable<Props["editorDraftRecords"]>)
-          : [],
+        editorDraftRecords:
+          options.records ??
+          (sessions ? ([{}] as unknown as NonNullable<Props["editorDraftRecords"]>) : []),
         onClose,
         onOpen: async () => {},
         onRemove: async () => {},
@@ -54,6 +64,10 @@ const render = (pending: boolean, sessions = false) =>
         editorDraftRecovery: {
           available: true,
           pendingKeys: new Set(pending ? ["draft"] : []),
+          hiddenRecords: options.hiddenRecords ?? [],
+          error: options.error ?? null,
+          hiddenError: options.hiddenError ?? null,
+          refreshHidden: options.refreshHidden,
         } as unknown as NonNullable<Props["editorDraftRecovery"]>,
       }),
     ),
@@ -96,4 +110,35 @@ it("preserves tab and panel naming when multiple recovery kinds are available", 
   expect(label?.textContent).toBe("Sessions");
   expect(label?.getAttribute("aria-controls")).toBe(panel.id);
   expect(panel.hasAttribute("aria-label")).toBe(false);
+});
+
+it("keeps the File drafts tab reachable when recoverable sessions exist and all file drafts are hidden", async () => {
+  const refreshHidden = vi.fn(async () => {});
+  await render(false, true, {
+    records: [],
+    hiddenRecords: [{}] as unknown as NonNullable<Props["editorDraftRecovery"]>["hiddenRecords"],
+    refreshHidden,
+  });
+  expect(refreshHidden).toHaveBeenCalledTimes(1);
+  const tabs = [...document.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
+  expect(tabs).toEqual(["Sessions", "File drafts0"]);
+
+  const fileTab = document.querySelector<HTMLButtonElement>(
+    '[role="tab"][data-tab-value="files"]',
+  )!;
+  await act(async () => fileTab.click());
+  expect(document.getElementById("workspace-recovery-panel-files")?.textContent).toContain(
+    "Retained file drafts",
+  );
+});
+
+it("omits the File drafts tab when recoverable sessions exist and neither visible nor hidden drafts are stored", async () => {
+  const refreshHidden = vi.fn(async () => {});
+  await render(false, true, {
+    records: [],
+    hiddenRecords: [],
+    refreshHidden,
+  });
+  expect(refreshHidden).toHaveBeenCalledTimes(1);
+  expect(document.querySelector('[role="tablist"]')).toBeNull();
 });

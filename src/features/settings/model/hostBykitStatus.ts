@@ -38,10 +38,20 @@ let storeSnapshot: HostBykitStoreSnapshot = {
 };
 const storeListeners = createStore();
 let inflightInstall: Promise<HostBykitStatus | null> | null = null;
+let statusRequestSeq = 0;
+let latestAppliedStatusSeq = 0;
 
 function patchStore(patch: Partial<HostBykitStoreSnapshot>) {
   storeSnapshot = { ...storeSnapshot, ...patch };
   storeListeners.notify();
+}
+
+function publishStatus(seq: number, parsed: HostBykitStatus | null): HostBykitStatus | null {
+  if (seq > latestAppliedStatusSeq) {
+    latestAppliedStatusSeq = seq;
+    if (parsed) patchStore({ status: parsed });
+  }
+  return parsed;
 }
 
 export function getHostBykitSnapshot(): HostBykitStoreSnapshot {
@@ -122,24 +132,22 @@ async function localHost(): Promise<RemoteMachine> {
 
 /** Reads verified bykit readiness from this computer's Host; returns `null` on older Hosts. */
 export async function loadHostBykitStatus(): Promise<HostBykitStatus | null> {
+  const seq = ++statusRequestSeq;
   const machine = await localHost();
   const response = await remoteRequest<unknown>(machine.id, "host.settings.get", {
     includeUsage: false,
   });
-  const parsed = parseHostBykitStatus(response);
-  if (parsed) patchStore({ status: parsed });
-  return parsed;
+  return publishStatus(seq, parseHostBykitStatus(response));
 }
 
 /** Checks GitHub for a newer bykit release on this computer's Host without downloading it. */
 export async function checkHostBykitUpdate(): Promise<HostBykitStatus | null> {
+  const seq = ++statusRequestSeq;
   patchStore({ checking: true });
   try {
     const machine = await localHost();
     const response = await remoteRequest<unknown>(machine.id, "bykit.update.check", {});
-    const parsed = parseHostBykitStatus(response);
-    if (parsed) patchStore({ status: parsed });
-    return parsed;
+    return publishStatus(seq, parseHostBykitStatus(response));
   } finally {
     patchStore({ checking: false });
   }
@@ -153,9 +161,8 @@ export function installHostBykitUpdate(): Promise<HostBykitStatus | null> {
     try {
       const machine = await localHost();
       const response = await remoteRequest<unknown>(machine.id, "bykit.update.install", {});
-      const parsed = parseHostBykitStatus(response);
-      if (parsed) patchStore({ status: parsed });
-      return parsed;
+      // A read that began while the install ran saw the old version, so order this by its end.
+      return publishStatus(++statusRequestSeq, parseHostBykitStatus(response));
     } finally {
       inflightInstall = null;
       patchStore({ updating: false });
@@ -167,6 +174,7 @@ export function installHostBykitUpdate(): Promise<HostBykitStatus | null> {
 
 /** Persists the Host's automatic bykit update policy and returns the refreshed status. */
 export async function saveHostBykitAutoUpdate(enabled: boolean): Promise<HostBykitStatus | null> {
+  const seq = ++statusRequestSeq;
   const machine = await localHost();
   const response = await remoteRequest<unknown>(
     machine.id,
@@ -175,7 +183,5 @@ export async function saveHostBykitAutoUpdate(enabled: boolean): Promise<HostByk
     false,
     true,
   );
-  const parsed = parseHostBykitStatus(response);
-  if (parsed) patchStore({ status: parsed });
-  return parsed;
+  return publishStatus(seq, parseHostBykitStatus(response));
 }

@@ -1,4 +1,5 @@
 import type { t as appT } from "../../../shared/i18n";
+import { pathKey } from "../../../shared/lib/paths";
 
 export const NOTIFICATION_CATEGORIES = [
   { id: "pullRequests", label: "Pull requests / Merge requests" },
@@ -95,8 +96,9 @@ function readNotificationPreferences(strict: boolean): Preferences {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new Error("Project notification preferences are unavailable.");
     }
-    const entries = Object.entries(parsed).flatMap(([id, value]) => {
-      if (!id || !value || typeof value !== "object" || Array.isArray(value)) return [];
+    const normalized: Preferences = {};
+    for (const [rawId, value] of Object.entries(parsed)) {
+      if (!rawId || !value || typeof value !== "object" || Array.isArray(value)) continue;
       const disabled = Array.isArray(value.disabled)
         ? NOTIFICATION_CATEGORIES.map(({ id }) => id).filter((category) =>
             value.disabled.includes(category),
@@ -115,21 +117,19 @@ function readNotificationPreferences(strict: boolean): Preferences {
             : [];
         }),
       );
-      return [
-        [
-          id,
-          {
-            disabled,
-            ...(validMute ? { mutedUntil } : {}),
-            ...(typeof resumedAt === "number" && Number.isFinite(resumedAt) && resumedAt >= 0
-              ? { resumedAt }
-              : {}),
-            ...(Object.keys(enabledAfter).length ? { enabledAfter } : {}),
-          },
-        ],
-      ];
-    });
-    lastKnownPreferences = Object.fromEntries(entries);
+      const id = rawId.startsWith("local:") ? `local:${pathKey(rawId.slice(6))}` : rawId;
+      if (!(id in normalized) || rawId === id) {
+        normalized[id] = {
+          disabled,
+          ...(validMute ? { mutedUntil } : {}),
+          ...(typeof resumedAt === "number" && Number.isFinite(resumedAt) && resumedAt >= 0
+            ? { resumedAt }
+            : {}),
+          ...(Object.keys(enabledAfter).length ? { enabledAfter } : {}),
+        };
+      }
+    }
+    lastKnownPreferences = normalized;
     preferencesReadFailed = false;
     return lastKnownPreferences;
   } catch (error) {

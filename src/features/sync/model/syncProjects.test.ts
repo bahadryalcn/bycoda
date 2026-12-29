@@ -601,4 +601,22 @@ describe("remote:// rail projects", () => {
     });
     expect(loadProjectGroupAssignments()[pathKey("/home/me/code/app")]).toBe("g1");
   });
+
+  it("normalizes legacy extended Windows drive keys in stored local project ids", () => {
+    localStorage.setItem(
+      "bycoda.sync.localProjectIds.v3",
+      JSON.stringify({
+        "//?/g:/only-legacy": "id-legacy",
+        "//?/g:/both": "id-old",
+        "g:/both": "id-new",
+        "g:/both-reversed": "id-new",
+        "//?/g:/both-reversed": "id-old",
+      }),
+    );
+    expect(localProjectIdsByPath()).toEqual({
+      "g:/only-legacy": "id-legacy",
+      "g:/both": "id-new",
+      "g:/both-reversed": "id-new",
+    });
+  });
 });

@@ -29,7 +29,7 @@ import "./sessionNotes.css";
 import { SurfaceSelection } from "../../sessions/ui/SurfaceSelection";
 import { errorText } from "../../../shared/lib/errors";
 import { foldSearchText } from "../../../shared/lib/searchFold";
-import { t, useLocale } from "../../../shared/i18n";
+import { t, useLocale, useT } from "../../../shared/i18n";
 import {
   BookOpen,
   Link,
@@ -602,7 +602,7 @@ const PanelNoteEditor = memo(function PanelNoteEditor({
   availableTags: string[];
   onLink: (id: string, parent?: NoteInputWork) => Promise<boolean>;
 }) {
-  useLocale();
+  const t = useT();
   const draftKey = `${sessionId}:${note.id}`;
   const [restored] = useState(() => {
     const draft = editorDrafts.get(draftKey) ?? { title: note.title, body: note.body, base: note };
@@ -1087,18 +1087,22 @@ const PanelNoteEditor = memo(function PanelNoteEditor({
             disabled:
               recovering ||
               saving ||
+              conflict ||
               Boolean(restored.unadmittedInputs?.length) ||
               Boolean(noteTitleError(title)),
             disabledReason: recovering
               ? t("Saving recovery copy…")
-              : restored.unadmittedInputs?.length
-                ? t("Edit the unadmitted text before retrying.")
-                : noteTitleError(title)
-                  ? noteTitleError(title)!
-                  : t("Saving…"),
+              : conflict
+                ? t("Resolve the conflict before retrying.")
+                : restored.unadmittedInputs?.length
+                  ? t("Edit the unadmitted text before retrying.")
+                  : noteTitleError(title)
+                    ? noteTitleError(title)!
+                    : t("Saving…"),
             onClick: () => {
               if (
                 !inputOwner.allowed() ||
+                conflictRef.current ||
                 restored.unadmittedInputs?.length ||
                 noteTitleError(titleRef.current)
               )

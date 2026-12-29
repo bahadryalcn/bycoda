@@ -216,6 +216,10 @@ export function useEditorDraftRecovery(dependencies: Dependencies) {
         if (forgotten) releaseEditorDraftRestore(forgotten.documentId);
         if (mounted.current) {
           setRecords((previous) => previous.filter((row) => editorDraftRecoveryKey(row) !== key));
+          setHiddenRecords((previous) => [
+            record,
+            ...previous.filter((row) => editorDraftRecoveryKey(row) !== key),
+          ]);
           setErrors((previous) => {
             const next = new Set(previous);
             next.delete(key);

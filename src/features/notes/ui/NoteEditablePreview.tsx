@@ -145,6 +145,9 @@ export function NoteEditablePreview({
   const handleButtonRef = useRef<HTMLButtonElement>(null);
 
   const lastSyncedRef = useRef<string | null>(null);
+  const lastPropValueRef = useRef<string | null>(null);
+  const syncedDomMarkdownRef = useRef<string | null>(null);
+  const needsImageResolveRef = useRef(false);
   const syncGenerationRef = useRef(0);
   const composingRef = useRef(false);
   const closedRef = useRef(false);
@@ -181,16 +184,14 @@ export function NoteEditablePreview({
 
   const writingCanvas = writeOnBlank && isEmpty;
 
-  const syncEditorDom = useCallback((editor: HTMLDivElement, markdown: string) => {
+  const resolveEditorImages = useCallback((editor: HTMLDivElement) => {
     const generation = ++syncGenerationRef.current;
-    editor.innerHTML = markdownToEditableHtml(markdown);
-    setIsEmpty(markdown.trim().length === 0);
     for (const img of editor.querySelectorAll<HTMLImageElement>("img[data-md-src]")) {
       const asset = img.getAttribute("data-md-src") ?? "";
       if (!isNoteImagePath(asset)) continue;
       const cached = peekNoteImagePath(asset);
       if (cached) {
-        img.src = cached;
+        if (img.src !== cached) img.src = cached;
         continue;
       }
       img.removeAttribute("src");
@@ -213,14 +214,41 @@ export function NoteEditablePreview({
     }
   }, []);
 
+  const syncEditorDom = useCallback(
+    (editor: HTMLDivElement, markdown: string) => {
+      editor.innerHTML = markdownToEditableHtml(markdown);
+      setIsEmpty(markdown.trim().length === 0);
+      syncedDomMarkdownRef.current = editableDomToMarkdown(editor, {
+        lineEnding: markdown.includes("\r\n") ? "\r\n" : "\n",
+        trailingNewline: markdown.endsWith("\n"),
+      });
+      resolveEditorImages(editor);
+    },
+    [resolveEditorImages],
+  );
+
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- syncs external Markdown note value into the contentEditable DOM without clobbering local edits
   useLayoutEffect(() => {
     const editor = editorRef.current;
     if (!editor) return;
-    if (lastSyncedRef.current === value) return;
+    const propChanged = lastPropValueRef.current !== value;
+    lastPropValueRef.current = value;
+    if (lastSyncedRef.current === value) {
+      if (needsImageResolveRef.current) {
+        needsImageResolveRef.current = false;
+        resolveEditorImages(editor);
+      }
+      return;
+    }
+    if (!propChanged && lastSyncedRef.current !== null) {
+      needsImageResolveRef.current = false;
+      resolveEditorImages(editor);
+      return;
+    }
+    needsImageResolveRef.current = false;
     lastSyncedRef.current = value;
     syncEditorDom(editor, value);
-  }, [value, syncEditorDom]);
+  }, [value, syncEditorDom, resolveEditorImages]);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- registers the Notes preview state observer for draft admission and checkpoint coordination
   useLayoutEffect(() => {
@@ -265,6 +293,21 @@ export function NoteEditablePreview({
   useEffect(
     () => () => {
       syncGenerationRef.current += 1;
+      needsImageResolveRef.current = true;
+      const editor = editorRef.current;
+      const currentDom = editor
+        ? editableDomToMarkdown(editor, {
+            lineEnding: valueRef.current.includes("\r\n") ? "\r\n" : "\n",
+            trailingNewline: valueRef.current.endsWith("\n"),
+          })
+        : null;
+      if (
+        !composingRef.current &&
+        lastSyncedRef.current === valueRef.current &&
+        (currentDom === null || currentDom === syncedDomMarkdownRef.current)
+      ) {
+        lastSyncedRef.current = null;
+      }
       callbacksRef.current.onEditingChange(false);
     },
     [],
@@ -296,6 +339,7 @@ export function NoteEditablePreview({
     setIsEmpty(next.trim().length === 0);
     if (next === lastSyncedRef.current) return;
     lastSyncedRef.current = next;
+    syncedDomMarkdownRef.current = next;
     callbacksRef.current.onChange(next);
   }, [readOnly, syncEditorDom]);
 
