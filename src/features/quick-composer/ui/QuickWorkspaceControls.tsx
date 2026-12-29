@@ -54,7 +54,14 @@ export function QuickWorkspaceControls({
     props.current = { value, onChange, onOpenChange, onClose, onError, canOpen };
   });
   const cwd = value.tree?.path ?? value.cwd ?? "";
-  const { branches, settled, unreachable } = useProjectBranchesState(cwd, enabled && !!cwd);
+  const {
+    branches,
+    settled,
+    unreachable,
+    error: branchError,
+    refreshing: branchRefreshing,
+    refresh: refreshBranches,
+  } = useProjectBranchesState(cwd, enabled && !!cwd);
   const base = value.base || resolvedBase || branches?.current || "HEAD";
 
   const cancel = () => {
@@ -165,16 +172,19 @@ export function QuickWorkspaceControls({
       props.current.onError?.(workspaceErrorDetails(error));
     }
   };
+  const canRetryBranch = Boolean(branchError && !branches?.current);
   const disabled = !enabled || !ready || !branches?.current;
+  const branchDisabled = !enabled || !ready || (!branches?.current && !canRetryBranch);
+  const branchUnavailableReason = branchError
+    ? t("Couldn’t load branches for this project.")
+    : unreachable
+      ? t("This machine is unreachable")
+      : undefined;
   const disabledReason = !enabled
     ? t("Close the current picker or wait for the session to start.")
     : !ready
       ? t("Workspace options are unavailable.")
-      : unreachable
-        ? t("This machine is unreachable")
-        : settled && !branches?.current
-          ? t("No repo")
-          : undefined;
+      : (branchUnavailableReason ?? (settled && !branches?.current ? t("No repo") : undefined));
   const Icon = resolvedMode === "worktree" ? FolderTree : Folder;
   const label = resolvedMode === "worktree" ? t("New worktree") : t("Current checkout");
   return (
@@ -186,7 +196,7 @@ export function QuickWorkspaceControls({
         startIcon={<Icon className="icon-sm shrink-0" />}
         disabled={disabled}
         disabledReason={disabledReason}
-        loading={!settled && !!cwd && enabled}
+        loading={(!settled || branchRefreshing) && !!cwd && enabled}
         aria-label={t("Workspace {p0}", { p0: label })}
         aria-haspopup="dialog"
         aria-expanded={open === "workspace"}
@@ -204,9 +214,13 @@ export function QuickWorkspaceControls({
           resolvedMode === "worktree"
             ? t("From {p0}", { p0: base })
             : branches?.current ||
-              (unreachable ? t("Unavailable") : settled ? t("No repo") : t("Loading…"))
+              (branchError || unreachable
+                ? t("Unavailable")
+                : settled
+                  ? t("No repo")
+                  : t("Loading…"))
         }
-        title={unreachable ? t("This machine is unreachable") : undefined}
+        title={branchUnavailableReason}
         aria-label={
           resolvedMode === "worktree"
             ? t("Create worktree from {p0}", { p0: base })
@@ -214,17 +228,21 @@ export function QuickWorkspaceControls({
         }
         aria-haspopup="dialog"
         aria-expanded={open === "branch" || open === "base"}
-        loading={!settled}
-        disabled={disabled}
-        disabledReason={disabledReason}
+        loading={!settled || branchRefreshing}
+        disabled={branchDisabled}
+        disabledReason={branchDisabled ? disabledReason : undefined}
         worktree={!!value.tree && !value.tree.isMain}
         onMouseDown={(event) => {
           event.preventDefault();
-          beginClick(resolvedMode === "worktree" ? "base" : "branch");
+          if (!canRetryBranch) beginClick(resolvedMode === "worktree" ? "base" : "branch");
         }}
-        onClick={(event) =>
-          void show(resolvedMode === "worktree" ? "base" : "branch", event.currentTarget)
-        }
+        onClick={(event) => {
+          if (canRetryBranch) {
+            void refreshBranches();
+            return;
+          }
+          void show(resolvedMode === "worktree" ? "base" : "branch", event.currentTarget);
+        }}
       />
     </div>
   );

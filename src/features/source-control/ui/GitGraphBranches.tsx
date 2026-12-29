@@ -302,7 +302,7 @@ export function GitGraphBranches({
             </div>
           );
         })}
-        {!loading && branches.length === 0 ? (
+        {!loading && !error && branches.length === 0 ? (
           <EmptyState
             size="inline"
             kind={deferredQuery ? "filtered" : "empty"}

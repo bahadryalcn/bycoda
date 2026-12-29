@@ -9,6 +9,10 @@ import type { QuickGitResult } from "../model/quickGitPopup";
 const bridge = vi.hoisted(() => ({
   result: (_event: { payload: QuickGitResult }) => {},
   repo: true,
+  unreachable: false,
+  error: null as string | null,
+  refreshing: false,
+  refresh: vi.fn(async () => {}),
   target: undefined as unknown,
 }));
 vi.mock("@tauri-apps/api/core", () => ({
@@ -30,6 +34,10 @@ vi.mock("../../source-control/hooks/useProjectBranches", () => ({
   useProjectBranchesState: () => ({
     settled: true,
     branches: bridge.repo ? { current: "main" } : null,
+    unreachable: bridge.unreachable,
+    error: bridge.error,
+    refreshing: bridge.refreshing,
+    refresh: bridge.refresh,
   }),
 }));
 let root: Root;
@@ -67,6 +75,10 @@ beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.mocked(invoke).mockResolvedValue(undefined);
   bridge.repo = true;
+  bridge.unreachable = false;
+  bridge.error = null;
+  bridge.refreshing = false;
+  bridge.refresh.mockClear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -225,4 +237,46 @@ it("handles native blur before DOM mousedown and still allows switching pickers"
   );
   await act(async () => button("Workspace Current checkout").click());
   expect(request().request.kind).toBe("workspace");
+});
+
+it("handles a local branch read error without claiming the machine is offline and recovers on refresh", async () => {
+  bridge.repo = false;
+  bridge.unreachable = true;
+  bridge.error = "permission denied";
+  await render();
+
+  const workspaceBtn = button("Workspace Current checkout");
+  const branchBtn = button("Choose branch");
+  expect(workspaceBtn.getAttribute("aria-disabled")).toBe("true");
+  expect(workspaceBtn.getAttribute("aria-description")).toBe(
+    "Couldn’t load branches for this project.",
+  );
+  expect(workspaceBtn.getAttribute("aria-description")).not.toContain("unreachable");
+  expect(branchBtn.textContent).toContain("Unavailable");
+  await act(async () => {
+    branchBtn.focus();
+  });
+  const tip = document.querySelector('[role="tooltip"]')?.textContent ?? "";
+  expect(tip).toBe("Couldn’t load branches for this project.");
+  expect(tip).not.toContain("unreachable");
+  await act(async () => {
+    branchBtn.blur();
+  });
+
+  // Clicking the branch trigger retries loading branches instead of opening a broken popup.
+  await act(async () => branchBtn.click());
+  expect(bridge.refresh).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "quick_git_open")).toHaveLength(0);
+
+  // After a good refresh, controls recover and show the branch normally.
+  bridge.repo = true;
+  bridge.unreachable = false;
+  bridge.error = null;
+  await render();
+  expect(workspaceBtn.getAttribute("aria-disabled")).toBeNull();
+  expect(branchBtn.textContent).toContain("main");
+  await act(async () => {
+    branchBtn.focus();
+  });
+  expect(document.querySelector('[role="tooltip"]')).toBeNull();
 });
