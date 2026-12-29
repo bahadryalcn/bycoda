@@ -1315,3 +1315,46 @@ it("does not hold a different terminal behind another one's teardown", async () 
     host.remove();
   }
 });
+
+it("explains exited terminal menu actions as closed instead of waiting for startup", async () => {
+  const { host, root } = setup();
+  const dockToolbarTarget = document.createElement("div");
+  document.body.append(dockToolbarTarget);
+  let onExit: ((code: number | null) => void) | undefined;
+  pty.subscribePty.mockImplementationOnce((...args: unknown[]) => {
+    onExit = args[2] as (code: number | null) => void;
+    return () => {};
+  });
+  try {
+    await act(async () => {
+      root.render(
+        createElement(TerminalView, {
+          id: "exit-menu-test",
+          cwd: "/tmp",
+          active: true,
+          dockToolbarTarget,
+        }),
+      );
+    });
+    await act(async () => {
+      onExit?.(0);
+    });
+    const opener = dockToolbarTarget.querySelector<HTMLButtonElement>(
+      'button[aria-label="Terminal pane actions"]',
+    )!;
+    expect(opener).not.toBeNull();
+    await act(async () => opener.click());
+    const suggestions = document.querySelector<HTMLButtonElement>(
+      '[role="menuitem"][aria-label="Command suggestions"]',
+    )!;
+    expect(suggestions).not.toBeNull();
+    expect(suggestions.getAttribute("aria-disabled")).toBe("true");
+    expect(suggestions.getAttribute("aria-description")).toBe("Terminal is closed.");
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    host.remove();
+    dockToolbarTarget.remove();
+  }
+});

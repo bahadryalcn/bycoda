@@ -48,6 +48,7 @@ export function TerminalTools({
   mode: requestedMode,
   onModeChange,
   ready,
+  closed = false,
   suggestionsAllowed = true,
   remoteShell,
   onEnableShellIntegration,
@@ -68,6 +69,7 @@ export function TerminalTools({
   mode: TerminalTool;
   onModeChange: (mode: TerminalTool) => void;
   ready: boolean;
+  closed?: boolean;
   suggestionsAllowed?: boolean;
   remoteShell?: Pick<
     SshShellController,
@@ -344,7 +346,11 @@ export function TerminalTools({
   const showSuggestionsItem = !!remoteShell || ((!toolbarTarget || inDock) && suggestionsAllowed);
   const savedFontChanged =
     !!onResetFontSize && savedFontSize !== undefined && fontSize !== savedFontSize;
-  const notReadyReason = !ready ? t("Wait for the terminal to finish starting.") : undefined;
+  const notReadyReason = !ready
+    ? closed
+      ? t("Terminal is closed.")
+      : t("Wait for the terminal to finish starting.")
+    : undefined;
   const alternateReason = alternate
     ? t("Unavailable while a full-screen terminal program is open.")
     : undefined;

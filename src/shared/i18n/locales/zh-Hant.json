@@ -5315,6 +5315,7 @@
   "Abandon pending start": "放棄待啟動項",
   "Review startup scripts": "稽核啟動指令碼",
   "Wait for the terminal to finish starting.": "請等待終端機完成啟動。",
+  "Terminal is closed.": "終端機已關閉。",
   "Unavailable while a full-screen terminal program is open.": "開啟全螢幕終端機程式時無法使用。",
   "Close terminal search before sending selected text.": "傳送選取的文字前請先關閉終端機搜尋。",
   "Select text in the terminal first.": "請先在終端機中選取文字。",

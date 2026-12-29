@@ -6511,6 +6511,7 @@
   "Abandon pending start": "Abbandona avvio in attesa",
   "Review startup scripts": "Controlla script di avvio",
   "Wait for the terminal to finish starting.": "Attendi che il terminale termini l’avvio.",
+  "Terminal is closed.": "Il terminale è chiuso.",
   "Unavailable while a full-screen terminal program is open.": "Non disponibile mentre è aperto un programma da terminale a schermo intero.",
   "Close terminal search before sending selected text.": "Chiudi la ricerca nel terminale prima di inviare il testo selezionato.",
   "Select text in the terminal first.": "Seleziona prima del testo nel terminale.",

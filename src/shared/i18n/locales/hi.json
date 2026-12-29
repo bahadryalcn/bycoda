@@ -6674,6 +6674,7 @@
   "About shell suggestions": "शेल सुझावों के बारे में",
   "Review startup scripts": "स्टार्टअप स्क्रिप्ट की समीक्षा करें",
   "Wait for the terminal to finish starting.": "टर्मिनल के शुरू होने की प्रतीक्षा करें।",
+  "Terminal is closed.": "टर्मिनल बंद है।",
   "Unavailable while a full-screen terminal program is open.": "फ़ुल-स्क्रीन टर्मिनल प्रोग्राम खुला होने पर उपलब्ध नहीं है।",
   "Close terminal search before sending selected text.": "चयनित टेक्स्ट भेजने से पहले टर्मिनल खोज बंद करें।",
   "Select text in the terminal first.": "पहले टर्मिनल में टेक्स्ट चुनें।",

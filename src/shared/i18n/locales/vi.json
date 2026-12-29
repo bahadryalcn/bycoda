@@ -6500,6 +6500,7 @@
   "Abandon pending start": "Bỏ lượt khởi động đang chờ",
   "Review startup scripts": "Xem lại script khởi động",
   "Wait for the terminal to finish starting.": "Hãy đợi terminal khởi động xong.",
+  "Terminal is closed.": "Terminal đã đóng.",
   "Unavailable while a full-screen terminal program is open.": "Không khả dụng khi một chương trình terminal toàn màn hình đang mở.",
   "Close terminal search before sending selected text.": "Đóng tìm kiếm trong terminal trước khi gửi văn bản đã chọn.",
   "Select text in the terminal first.": "Hãy chọn văn bản trong terminal trước.",

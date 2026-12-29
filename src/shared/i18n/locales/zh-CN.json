@@ -5315,6 +5315,7 @@
   "Abandon pending start": "放弃待启动项",
   "Review startup scripts": "审核启动脚本",
   "Wait for the terminal to finish starting.": "请等待终端完成启动。",
+  "Terminal is closed.": "终端已关闭。",
   "Unavailable while a full-screen terminal program is open.": "打开全屏终端程序时不可用。",
   "Close terminal search before sending selected text.": "发送所选文本前请先关闭终端搜索。",
   "Select text in the terminal first.": "请先在终端中选择文本。",

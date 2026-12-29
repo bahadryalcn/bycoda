@@ -5315,6 +5315,7 @@
   "Abandon pending start": "保留中の開始を破棄",
   "Review startup scripts": "起動スクリプトを確認",
   "Wait for the terminal to finish starting.": "ターミナルの起動が完了するまでお待ちください。",
+  "Terminal is closed.": "ターミナルは閉じられています。",
   "Unavailable while a full-screen terminal program is open.": "全画面のターミナルプログラムが開いている間は利用できません。",
   "Close terminal search before sending selected text.": "選択したテキストを送信する前にターミナル検索を閉じてください。",
   "Select text in the terminal first.": "先にターミナルでテキストを選択してください。",

@@ -691,6 +691,7 @@ export function TerminalView({
         mode={tool}
         onModeChange={setTool}
         ready={shellReady}
+        closed={Boolean(startupMessage) || exitCode !== undefined}
         suggestionsAllowed={!privateTerminal}
         integrated={integrated}
         autoIntegration={shellIntegration === "auto"}

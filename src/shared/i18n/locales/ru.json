@@ -5794,6 +5794,7 @@
   "Abandon pending start": "Отменить ожидающий запуск",
   "Review startup scripts": "Проверить стартовые скрипты",
   "Wait for the terminal to finish starting.": "Дождитесь завершения запуска терминала.",
+  "Terminal is closed.": "Терминал закрыт.",
   "Unavailable while a full-screen terminal program is open.": "Недоступно, пока открыта полноэкранная программа в терминале.",
   "Close terminal search before sending selected text.": "Закройте поиск в терминале перед отправкой выделенного текста.",
   "Select text in the terminal first.": "Сначала выделите текст в терминале.",

@@ -5835,6 +5835,7 @@
   "Abandon pending start": "Abandon pending start",
   "Review startup scripts": "Review startup scripts",
   "Wait for the terminal to finish starting.": "Wait for the terminal to finish starting.",
+  "Terminal is closed.": "Terminal is closed.",
   "Unavailable while a full-screen terminal program is open.": "Unavailable while a full-screen terminal program is open.",
   "Close terminal search before sending selected text.": "Close terminal search before sending selected text.",
   "Select text in the terminal first.": "Select text in the terminal first.",

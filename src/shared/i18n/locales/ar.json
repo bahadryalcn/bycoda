@@ -7663,6 +7663,7 @@
   "About shell suggestions": "حول اقتراحات الصدفة",
   "Review startup scripts": "مراجعة نصوص البدء",
   "Wait for the terminal to finish starting.": "انتظر حتى يكتمل تشغيل الطرفية.",
+  "Terminal is closed.": "الطرفية مغلقة.",
   "Unavailable while a full-screen terminal program is open.": "غير متاح أثناء فتح برنامج طرفية بملء الشاشة.",
   "Close terminal search before sending selected text.": "أغلق البحث في الطرفية قبل إرسال النص المحدد.",
   "Select text in the terminal first.": "حدد نصًا في الطرفية أولاً.",

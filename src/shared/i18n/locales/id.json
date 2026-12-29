@@ -2584,6 +2584,7 @@
   "Review pending request ({p0})": "Tinjau permintaan tertunda ({p0})",
   "Review startup scripts": "Tinjau skrip awal",
   "Wait for the terminal to finish starting.": "Tunggu hingga terminal selesai dimulai.",
+  "Terminal is closed.": "Terminal sudah ditutup.",
   "Unavailable while a full-screen terminal program is open.": "Tidak tersedia saat program terminal layar penuh sedang terbuka.",
   "Close terminal search before sending selected text.": "Tutup pencarian terminal sebelum mengirim teks yang dipilih.",
   "Select text in the terminal first.": "Pilih teks di terminal terlebih dahulu.",

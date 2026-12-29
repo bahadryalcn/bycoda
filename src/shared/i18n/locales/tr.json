@@ -5630,6 +5630,7 @@
   "Abandon pending start": "Bekleyen başlatmadan vazgeç",
   "Review startup scripts": "Başlangıç betiklerini incele",
   "Wait for the terminal to finish starting.": "Terminalin başlamasının bitmesini bekleyin.",
+  "Terminal is closed.": "Terminal kapalı.",
   "Unavailable while a full-screen terminal program is open.": "Tam ekran bir terminal programı açıkken kullanılamaz.",
   "Close terminal search before sending selected text.": "Seçili metni göndermeden önce terminal aramasını kapatın.",
   "Select text in the terminal first.": "Önce terminalde metin seçin.",

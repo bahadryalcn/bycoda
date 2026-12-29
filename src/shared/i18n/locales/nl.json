@@ -5835,6 +5835,7 @@
   "Abandon pending start": "Openstaande start afbreken",
   "Review startup scripts": "Opstartscripts beoordelen",
   "Wait for the terminal to finish starting.": "Wacht tot de terminal klaar is met starten.",
+  "Terminal is closed.": "De terminal is gesloten.",
   "Unavailable while a full-screen terminal program is open.": "Niet beschikbaar terwijl een volledig scherm-terminalprogramma is geopend.",
   "Close terminal search before sending selected text.": "Sluit het zoeken in de terminal voordat je geselecteerde tekst verstuurt.",
   "Select text in the terminal first.": "Selecteer eerst tekst in de terminal.",

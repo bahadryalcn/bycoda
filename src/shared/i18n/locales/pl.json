@@ -5835,6 +5835,7 @@
   "Abandon pending start": "Porzuć oczekujący start",
   "Review startup scripts": "Przejrzyj skrypty startowe",
   "Wait for the terminal to finish starting.": "Poczekaj, aż terminal zakończy uruchamianie.",
+  "Terminal is closed.": "Terminal jest zamknięty.",
   "Unavailable while a full-screen terminal program is open.": "Niedostępne, gdy otwarty jest pełnoekranowy program terminalowy.",
   "Close terminal search before sending selected text.": "Zamknij wyszukiwanie w terminalu przed wysłaniem zaznaczonego tekstu.",
   "Select text in the terminal first.": "Najpierw zaznacz tekst w terminalu.",

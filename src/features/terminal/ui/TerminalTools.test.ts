@@ -312,12 +312,13 @@ it("explains every gated terminal menu action, updates reasons across gates, and
       },
     },
   } as unknown as Terminal;
-  const renderTools = (props: { ready: boolean; mode: "search" | null }) =>
+  const renderTools = (props: { ready: boolean; closed?: boolean; mode: "search" | null }) =>
     act(async () =>
       root.render(
         createElement(TerminalTools, {
           terminal,
           ready: props.ready,
+          closed: props.closed,
           mode: props.mode,
           onModeChange,
           suggestionsAllowed: true,
@@ -411,6 +412,23 @@ it("explains every gated terminal menu action, updates reasons across gates, and
     expect(menuItem("Bash suggestions").getAttribute("aria-description")).toBe(
       "Bash 4.4+, ls/cd/pwd/git",
     );
+
+    // 4) Exited / closed terminal separates closed from startup wait.
+    await renderTools({ ready: false, closed: true, mode: null });
+    for (const label of [
+      "Command suggestions",
+      "Bash suggestions",
+      "Zsh suggestions",
+      "PowerShell suggestions",
+      "Review startup scripts",
+    ]) {
+      const row = menuItem(label);
+      expect(row.getAttribute("aria-disabled")).toBe("true");
+      expect(row.getAttribute("aria-description")).toBe("Terminal is closed.");
+      expect(row.getAttribute("aria-description")).not.toBe(
+        "Wait for the terminal to finish starting.",
+      );
+    }
   } finally {
     await act(async () => root.unmount());
     host.remove();

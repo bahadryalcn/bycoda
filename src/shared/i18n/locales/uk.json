@@ -5835,6 +5835,7 @@
   "Abandon pending start": "Скасувати очікуваний запуск",
   "Review startup scripts": "Перевірити скрипти запуску",
   "Wait for the terminal to finish starting.": "Зачекайте, доки термінал завершить запуск.",
+  "Terminal is closed.": "Термінал закрито.",
   "Unavailable while a full-screen terminal program is open.": "Недоступно, доки відкрито повноекранну програму в терміналі.",
   "Close terminal search before sending selected text.": "Закрийте пошук у терміналі перед надсиланням виділеного тексту.",
   "Select text in the terminal first.": "Спочатку виділіть текст у терміналі.",
