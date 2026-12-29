@@ -83,6 +83,8 @@
   "Send a message in this conversation before setting a reminder.": "Надішліть повідомлення в цій розмові перед встановленням нагадування.",
   "Metadata or status changed": "Метадані або статус змінилися",
   "Data sharing history": "Історія передавання даних",
+  "Keeps the latest 30 receipts on this computer. File previews stay available only for the 5 most recent entries in the sending window during this session.": "На цьому комп’ютері зберігаються останні 30 записів. Попередній перегляд файлів доступний лише для 5 останніх записів у вікні надсилання протягом цієї сесії.",
+  "File preview is unavailable. Previews are not saved and stay available only for the 5 most recent entries in the sending window during this session.": "Попередній перегляд файлу недоступний. Перегляди не зберігаються і доступні лише для 5 останніх записів у вікні надсилання протягом цієї сесії.",
   "View history": "Переглянути історію",
   "No data has been sent yet.": "Дані ще не надсилалися.",
   "Call appearance": "Вигляд дзвінка",

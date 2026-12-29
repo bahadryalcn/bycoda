@@ -30,6 +30,8 @@
   "Steady": "Fisso",
   "Sweep": "Scorrimento",
   "Data sharing history": "Cronologia dei dati condivisi",
+  "Keeps the latest 30 receipts on this computer. File previews stay available only for the 5 most recent entries in the sending window during this session.": "Conserva le ultime 30 ricevute su questo computer. Le anteprime dei file restano disponibili solo per le 5 voci più recenti nella finestra di invio durante questa sessione.",
+  "File preview is unavailable. Previews are not saved and stay available only for the 5 most recent entries in the sending window during this session.": "Anteprima del file non disponibile. Le anteprime non vengono salvate e restano disponibili solo per le 5 voci più recenti nella finestra di invio durante questa sessione.",
   "No data has been sent yet.": "Non è stato ancora inviato alcun dato.",
   "ASCII silhouette": "Sagoma ASCII",
   "Side questions": "Domande a parte",

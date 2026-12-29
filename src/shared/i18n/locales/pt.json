@@ -83,6 +83,8 @@
   "Send a message in this conversation before setting a reminder.": "Envie uma mensagem nesta conversa antes de definir um lembrete.",
   "Metadata or status changed": "Metadados ou status alterados",
   "Data sharing history": "Histórico de envio de dados",
+  "Keeps the latest 30 receipts on this computer. File previews stay available only for the 5 most recent entries in the sending window during this session.": "Mantém os últimos 30 comprovantes neste computador. As prévias de arquivos ficam disponíveis apenas para as 5 entradas mais recentes na janela de envio durante esta sessão.",
+  "File preview is unavailable. Previews are not saved and stay available only for the 5 most recent entries in the sending window during this session.": "Prévia do arquivo indisponível. As prévias não são salvas e ficam disponíveis apenas para as 5 entradas mais recentes na janela de envio durante esta sessão.",
   "View history": "Ver histórico",
   "No data has been sent yet.": "Nenhum dado foi enviado ainda.",
   "Call appearance": "Aparência da chamada",

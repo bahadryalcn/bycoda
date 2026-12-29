@@ -83,6 +83,8 @@
   "Send a message in this conversation before setting a reminder.": "Stuur eerst een bericht in dit gesprek voordat je een herinnering instelt.",
   "Metadata or status changed": "Metadata of status gewijzigd",
   "Data sharing history": "Geschiedenis van gegevensdeling",
+  "Keeps the latest 30 receipts on this computer. File previews stay available only for the 5 most recent entries in the sending window during this session.": "Bewaart de laatste 30 ontvangstbewijzen op deze computer. Bestandsvoorbeelden blijven tijdens deze sessie alleen beschikbaar voor de 5 meest recente vermeldingen in het verzendende venster.",
+  "File preview is unavailable. Previews are not saved and stay available only for the 5 most recent entries in the sending window during this session.": "Bestandsvoorbeeld is niet beschikbaar. Voorbeelden worden niet opgeslagen en blijven tijdens deze sessie alleen beschikbaar voor de 5 meest recente vermeldingen in het verzendende venster.",
   "View history": "Geschiedenis bekijken",
   "No data has been sent yet.": "Er zijn nog geen gegevens verzonden.",
   "Call appearance": "Gespreksweergave",

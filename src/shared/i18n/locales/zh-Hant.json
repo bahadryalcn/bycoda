@@ -83,6 +83,8 @@
   "Send a message in this conversation before setting a reminder.": "設定提醒之前，請先在此對話中傳送一條訊息。",
   "Metadata or status changed": "後設資料或狀態已更改",
   "Data sharing history": "資料傳送歷史",
+  "Keeps the latest 30 receipts on this computer. File previews stay available only for the 5 most recent entries in the sending window during this session.": "此電腦會保留最近 30 筆紀錄。檔案預覽僅在目前工作階段的傳送視窗中，針對最近 5 筆項目提供。",
+  "File preview is unavailable. Previews are not saved and stay available only for the 5 most recent entries in the sending window during this session.": "無法預覽檔案。預覽不會儲存，僅在目前工作階段的傳送視窗中，針對最近 5 筆項目提供。",
   "View history": "檢視歷史記錄",
   "No data has been sent yet.": "尚未傳送任何資料。",
   "Call appearance": "通話外觀",

@@ -83,6 +83,8 @@
   "Send a message in this conversation before setting a reminder.": "Hatırlatıcı ayarlamadan önce bu konuşmada bir mesaj gönderin.",
   "Metadata or status changed": "Meta veriler veya durum değişti",
   "Data sharing history": "Gönderim geçmişi",
+  "Keeps the latest 30 receipts on this computer. File previews stay available only for the 5 most recent entries in the sending window during this session.": "Bu bilgisayarda en son 30 kayıt saklanır. Dosya önizlemeleri bu oturum süresince gönderen pencerede yalnızca en son 5 kayıt için kullanılabilir.",
+  "File preview is unavailable. Previews are not saved and stay available only for the 5 most recent entries in the sending window during this session.": "Dosya önizlemesi kullanılamıyor. Önizlemeler kaydedilmez ve bu oturum süresince gönderen pencerede yalnızca en son 5 kayıt için kullanılabilir.",
   "View history": "Geçmişi görüntüle",
   "No data has been sent yet.": "Henüz veri gönderilmedi.",
   "Call appearance": "Görüşme görünümü",

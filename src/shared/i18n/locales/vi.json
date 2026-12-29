@@ -26,6 +26,8 @@
   "Retry lookup": "Tìm lại",
   "Could not find mail server settings for this domain. Enter them manually or choose a provider.": "Không tìm thấy cài đặt máy chủ thư cho tên miền này. Hãy nhập thủ công hoặc chọn nhà cung cấp.",
   "Data sharing history": "Lịch sử chia sẻ dữ liệu",
+  "Keeps the latest 30 receipts on this computer. File previews stay available only for the 5 most recent entries in the sending window during this session.": "Lưu giữ 30 biên nhận gần nhất trên máy tính này. Bản xem trước tệp chỉ khả dụng cho 5 mục gần nhất trong cửa sổ gửi trong phiên này.",
+  "File preview is unavailable. Previews are not saved and stay available only for the 5 most recent entries in the sending window during this session.": "Bản xem trước tệp không khả dụng. Bản xem trước không được lưu và chỉ khả dụng cho 5 mục gần nhất trong cửa sổ gửi trong phiên này.",
   "No data has been sent yet.": "Chưa gửi dữ liệu nào.",
   "ASCII silhouette": "Bóng ASCII",
   "Review report": "Xem lại báo cáo",

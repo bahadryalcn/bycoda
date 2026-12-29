@@ -24,10 +24,12 @@ export function SharingDetailsView({
   destination,
   linkedToAccount,
   files,
+  unavailableFilesNote,
 }: {
   destination: string;
   linkedToAccount: boolean;
   files?: readonly SharingFile[];
+  unavailableFilesNote?: string;
 }) {
   return (
     <div className="grid gap-4">
@@ -43,7 +45,11 @@ export function SharingDetailsView({
           )}
         </DescriptionItem>
       </DescriptionList>
-      {files?.length ? (
+      {files === undefined && unavailableFilesNote ? (
+        <Text as="p" size="caption" tone="muted">
+          {unavailableFilesNote}
+        </Text>
+      ) : files?.length ? (
         <div className="grid gap-2">
           {files.map((file) => (
             <Disclosure

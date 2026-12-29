@@ -73,6 +73,35 @@ it("restores metadata after restart and scopes it to its account", async () => {
   stop();
 });
 
+it("caps history at 30 receipts and keeps file previews only for the 5 most recent entries", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-10T10:00:00Z"));
+  const queue = createTransferQueue(createSharingHistory(true));
+  queue.accountChanged("account-a");
+  for (let i = 1; i <= 31; i += 1) {
+    vi.setSystemTime(new Date(Date.UTC(2026, 10, 10, 10, 0, i)));
+    await queue.run(
+      {
+        ...details,
+        destination: `https://account.test/v1/diagnostics/reports/${i}`,
+        files: [jsonSharingFile(`report-${i}.json`, { index: i })],
+      },
+      fixed("auto"),
+      async () => undefined,
+    );
+  }
+  const entries = queue.history();
+  expect(entries).toHaveLength(30);
+  expect(entries[0]?.destination).toBe("https://account.test/v1/diagnostics/reports/31");
+  expect(entries[29]?.destination).toBe("https://account.test/v1/diagnostics/reports/2");
+  for (let i = 0; i < 5; i += 1) {
+    expect(entries[i]?.files).toHaveLength(1);
+  }
+  for (let i = 5; i < 30; i += 1) {
+    expect(entries[i]?.files).toBeUndefined();
+  }
+});
+
 it("records only confirmed deliveries", async () => {
   const queue = createTransferQueue();
   queue.accountChanged("account-a");

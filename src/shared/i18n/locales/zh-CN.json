@@ -83,6 +83,8 @@
   "Send a message in this conversation before setting a reminder.": "设置提醒之前，请先在此对话中发送一条消息。",
   "Metadata or status changed": "元数据或状态已更改",
   "Data sharing history": "数据发送历史",
+  "Keeps the latest 30 receipts on this computer. File previews stay available only for the 5 most recent entries in the sending window during this session.": "此电脑保留最近 30 条记录。文件预览仅在当前会话中发送窗口的最近 5 条记录内可用。",
+  "File preview is unavailable. Previews are not saved and stay available only for the 5 most recent entries in the sending window during this session.": "文件预览不可用。预览不会被保存，仅在当前会话中发送窗口的最近 5 条记录内可用。",
   "View history": "查看历史记录",
   "No data has been sent yet.": "尚未发送任何数据。",
   "Call appearance": "通话外观",

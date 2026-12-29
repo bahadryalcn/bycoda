@@ -83,6 +83,8 @@
   "Send a message in this conversation before setting a reminder.": "Перед установкой напоминания отправьте сообщение в этот диалог.",
   "Metadata or status changed": "Изменились метаданные или статус",
   "Data sharing history": "История передачи данных",
+  "Keeps the latest 30 receipts on this computer. File previews stay available only for the 5 most recent entries in the sending window during this session.": "На этом компьютере хранятся последние 30 записей. Предпросмотр файлов доступен только для 5 последних записей в отправляющем окне в течение этой сессии.",
+  "File preview is unavailable. Previews are not saved and stay available only for the 5 most recent entries in the sending window during this session.": "Предпросмотр файла недоступен. Предпросмотры не сохраняются и доступны только для 5 последних записей в отправляющем окне в течение этой сессии.",
   "View history": "Смотреть историю",
   "No data has been sent yet.": "Данные пока не отправлялись.",
   "Call appearance": "Вид звонка",

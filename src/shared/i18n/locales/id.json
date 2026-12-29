@@ -1806,6 +1806,8 @@
   "Data export requested": "Ekspor data diminta",
   "Data sharing canceled.": "Berbagi data dibatalkan.",
   "Data sharing history": "Riwayat berbagi data",
+  "Keeps the latest 30 receipts on this computer. File previews stay available only for the 5 most recent entries in the sending window during this session.": "Menyimpan 30 tanda terima terbaru di komputer ini. Pratinjau file hanya tersedia untuk 5 entri terbaru di jendela pengirim selama sesi ini.",
+  "File preview is unavailable. Previews are not saved and stay available only for the 5 most recent entries in the sending window during this session.": "Pratinjau file tidak tersedia. Pratinjau tidak disimpan dan hanya tersedia untuk 5 entri terbaru di jendela pengirim selama sesi ini.",
   "Deactivate": "Nonaktifkan",
   "Deactivate account": "Nonaktifkan akun",
   "Deactivate your account?": "Nonaktifkan akun Anda?",

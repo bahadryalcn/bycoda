@@ -2219,6 +2219,8 @@
   "Share anonymous token totals": "익명 토큰 합계 공유",
   "Share active time": "활성 시간 공유",
   "Data sharing history": "데이터 공유 기록",
+  "Keeps the latest 30 receipts on this computer. File previews stay available only for the 5 most recent entries in the sending window during this session.": "이 컴퓨터에 최근 30개의 영수증을 보관합니다. 파일 미리보기는 이 세션 동안 전송한 창의 최근 5개 항목에서만 볼 수 있습니다.",
+  "File preview is unavailable. Previews are not saved and stay available only for the 5 most recent entries in the sending window during this session.": "파일 미리보기를 사용할 수 없습니다. 미리보기는 저장되지 않으며 이 세션 동안 전송한 창의 최근 5개 항목에서만 볼 수 있습니다.",
   "Groups and projects": "그룹 및 프로젝트",
   "Restoring the previous shortcut failed: {p0}": "이전 단축키를 복원하지 못했습니다: {p0}",
   "Secrets": "보안 정보",

@@ -93,6 +93,8 @@
   "Steady": "स्थिर",
   "Sweep": "स्वीप",
   "Data sharing history": "डेटा साझाकरण इतिहास",
+  "Keeps the latest 30 receipts on this computer. File previews stay available only for the 5 most recent entries in the sending window during this session.": "इस कंप्यूटर पर नवीनतम 30 रसीदें रखी जाती हैं। फ़ाइल पूर्वावलोकन इस सत्र के दौरान भेजने वाली विंडो में केवल 5 सबसे हालिया प्रविष्टियों के लिए उपलब्ध रहते हैं।",
+  "File preview is unavailable. Previews are not saved and stay available only for the 5 most recent entries in the sending window during this session.": "फ़ाइल पूर्वावलोकन उपलब्ध नहीं है। पूर्वावलोकन सहेजे नहीं जाते और इस सत्र के दौरान भेजने वाली विंडो में केवल 5 सबसे हालिया प्रविष्टियों के लिए उपलब्ध रहते हैं।",
   "No data has been sent yet.": "अभी तक कोई डेटा नहीं भेजा गया है।",
   "ASCII silhouette": "ASCII छाया",
   "Side questions": "साइड प्रश्न",

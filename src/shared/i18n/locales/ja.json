@@ -83,6 +83,8 @@
   "Send a message in this conversation before setting a reminder.": "リマインダーを設定する前に、この会話でメッセージを送信してください。",
   "Metadata or status changed": "メタデータまたはステータスが変更されました",
   "Data sharing history": "データ送信履歴",
+  "Keeps the latest 30 receipts on this computer. File previews stay available only for the 5 most recent entries in the sending window during this session.": "このコンピューターには最新 30 件の履歴が保存されます。ファイルのプレビューは、このセッション中に送信元のウィンドウで最新 5 件のみ表示できます。",
+  "File preview is unavailable. Previews are not saved and stay available only for the 5 most recent entries in the sending window during this session.": "ファイルのプレビューは利用できません。プレビューは保存されず、このセッション中に送信元のウィンドウで最新 5 件のみ表示できます。",
   "View history": "履歴を表示",
   "No data has been sent yet.": "データはまだ送信されていません。",
   "Call appearance": "通話画面の表示",

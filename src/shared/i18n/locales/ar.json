@@ -28,6 +28,8 @@
   "Steady": "ثابت",
   "Sweep": "مسح ضوئي",
   "Data sharing history": "سجل مشاركة البيانات",
+  "Keeps the latest 30 receipts on this computer. File previews stay available only for the 5 most recent entries in the sending window during this session.": "يحتفظ بآخر 30 إيصالاً على هذا الكمبيوتر. تبقى معاينات الملفات متاحة فقط لآخر 5 إدخالات في نافذة الإرسال خلال هذه الجلسة.",
+  "File preview is unavailable. Previews are not saved and stay available only for the 5 most recent entries in the sending window during this session.": "معاينة الملف غير متاحة. لا يتم حفظ المعاينات وتبقى متاحة فقط لآخر 5 إدخالات في نافذة الإرسال خلال هذه الجلسة.",
   "No data has been sent yet.": "لم تُرسَل أي بيانات بعد.",
   "ASCII silhouette": "ظل ASCII",
   "Side questions": "أسئلة جانبية",
