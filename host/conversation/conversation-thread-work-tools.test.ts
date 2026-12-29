@@ -49,6 +49,9 @@ function fixture(source = pool) {
           if (sql.startsWith("INSERT")) {
             if (receipts.has(one)) return { changes: 0 };
             receipts.set(one, two);
+          } else if (sql.startsWith("DELETE")) {
+            if (receipts.get(one) !== two) return { changes: 0 };
+            receipts.delete(one);
           } else receipts.set(two, one);
           return { changes: 1 };
         },
@@ -349,6 +352,85 @@ it("qualifies project state before review and checks scope again before the effe
   expect(f.approve).toHaveBeenCalledOnce();
   expect(f.tasks.save).not.toHaveBeenCalled();
   expect(captures).toBe(2);
+
+  // Restoring scope and retrying with the same requestId against the same store requires fresh
+  // review and executes once instead of staying permanently uncertain.
+  const retried = await f
+    .service()
+    .call("tasks.create", input, f.principal, f.authorized, "scope-test");
+  expect(retried).toMatchObject({ projectId: "p", expectedAbsent: true });
+  expect(f.approve).toHaveBeenCalledTimes(2);
+  expect(f.tasks.save).toHaveBeenCalledOnce();
+});
+
+it("clears the pending receipt on pre-entry work-hash and model-pool refusals so the same requestId can retry with fresh review", async () => {
+  // 1. Second work-hash check inside qualification fails before mutation.
+  const hashFixture = fixture();
+  const initialTask = { id: "task", projectId: "p", title: "Old", status: "todo", updatedAt: 1 };
+  hashFixture.records = [initialTask];
+  let reads = 0;
+  hashFixture.tasks.list.mockImplementation(async () => {
+    reads++;
+    // 1st read: pre-approval, 2nd read: post-approval hash check, 3rd read: inside qualify.
+    if (reads === 3) return [{ ...initialTask, title: "Concurrent edit" }];
+    return [initialTask];
+  });
+  await expect(
+    hashFixture
+      .service()
+      .call(
+        "tasks.update",
+        { taskId: "task", title: "New" },
+        hashFixture.principal,
+        hashFixture.authorized,
+        "hash-retry",
+      ),
+  ).rejects.toThrow("Work changed during qualification");
+  expect(hashFixture.tasks.save).not.toHaveBeenCalled();
+  expect(hashFixture.approve).toHaveBeenCalledOnce();
+
+  // Retrying with the same requestId once state stabilizes requires fresh review and succeeds once.
+  const updated = await hashFixture
+    .service()
+    .call(
+      "tasks.update",
+      { taskId: "task", title: "New" },
+      hashFixture.principal,
+      hashFixture.authorized,
+      "hash-retry",
+    );
+  expect(updated).toMatchObject({ title: "New" });
+  expect(hashFixture.approve).toHaveBeenCalledTimes(2);
+  expect(hashFixture.tasks.save).toHaveBeenCalledOnce();
+
+  // 2. Second model-pool check inside qualification fails before mutation.
+  const dynamicPool = { rows: [...pool.rows] };
+  const poolFixture = fixture(dynamicPool);
+  let poolChecks = 0;
+  const originalApprove = poolFixture.approve.getMockImplementation()!;
+  poolFixture.approve.mockImplementationOnce(async (operation) => {
+    const decision = await originalApprove(operation);
+    // Swap the matching pool row id before qualification resolves execution again.
+    dynamicPool.rows = [poolRow({ id: "row-replaced" }), pool.rows[1]!];
+    poolChecks++;
+    return decision;
+  });
+  await expect(
+    poolFixture
+      .service()
+      .call("tasks.create", input, poolFixture.principal, poolFixture.authorized, "pool-retry"),
+  ).rejects.toThrow("model pool changed during approval");
+  expect(poolChecks).toBe(1);
+  expect(poolFixture.tasks.save).not.toHaveBeenCalled();
+  expect(poolFixture.approve).toHaveBeenCalledOnce();
+
+  // Retrying with the same requestId against the same store requires fresh review and saves once.
+  const created = await poolFixture
+    .service()
+    .call("tasks.create", input, poolFixture.principal, poolFixture.authorized, "pool-retry");
+  expect(created).toMatchObject({ projectId: "p", expectedAbsent: true });
+  expect(poolFixture.approve).toHaveBeenCalledTimes(2);
+  expect(poolFixture.tasks.save).toHaveBeenCalledOnce();
 });
 
 it("rejects a model outside the pool for task, epic and automation creation", async () => {
