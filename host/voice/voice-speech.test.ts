@@ -165,3 +165,92 @@ it("reports ElevenLabs failures as a final chunk without leaking details", async
     error: "ElevenLabs has no credits left for this account.",
   });
 });
+
+it.each(["done", "error", "overflow"] as const)(
+  "unblocks another lease once synthesis ends (%s), lets the owner drain before expiry, and expires stale reads",
+  async (outcome) => {
+    vi.useFakeTimers();
+    const child = worker();
+    service = new VoiceSpeechService();
+    const loading = service.start({ python: "python", ttsPath: "models" });
+    child.stdout.write('{"ready":true}\n');
+    await loading;
+
+    const first = service.speak("lease-a", "Merhaba");
+    // While lease-a is actively synthesizing, lease-b is still blocked.
+    expect(() => service.speak("lease-b", "Hello")).toThrow("another window");
+
+    if (outcome === "done") {
+      child.stdout.write(JSON.stringify({ id: first.id, audio: "AAAA", sampleRate: 48000 }) + "\n");
+      child.stdout.write(JSON.stringify({ id: first.id, done: true }) + "\n");
+    } else if (outcome === "error") {
+      child.stdout.write(JSON.stringify({ id: first.id, error: "worker boom" }) + "\n");
+    } else {
+      for (let i = 0; i < 411; i++)
+        child.stdout.write(
+          JSON.stringify({ id: first.id, audio: "AAAA", sampleRate: 48000 }) + "\n",
+        );
+    }
+    await vi.advanceTimersByTimeAsync(1);
+
+    // Lease B can now speak immediately while lease A's ended entry awaits draining.
+    const second = service.speak("lease-b", "Hello");
+    // Active-owner exclusion stays enforced while lease B is synthesizing.
+    expect(() => service.speak("lease-a", "Again")).toThrow("another window");
+    // Owner-only retrieval is preserved across both entries.
+    await expect(service.next("lease-b", first.id)).rejects.toThrow("expired");
+    await expect(service.next("lease-a", second.id)).rejects.toThrow("expired");
+
+    // Lease A drains its ended entry before expiry without interrupting lease B.
+    const write = vi.spyOn(child.stdin, "write");
+    if (outcome === "done") {
+      expect(await service.next("lease-a", first.id)).toEqual({ audio: "AAAA", sampleRate: 48000 });
+      expect(await service.next("lease-a", first.id)).toEqual({ done: true });
+    } else if (outcome === "error") {
+      expect(await service.next("lease-a", first.id)).toEqual({ done: true, error: "worker boom" });
+    } else {
+      expect(await service.next("lease-a", first.id)).toEqual({
+        done: true,
+        error: "Speech playback fell behind and was stopped. Try again.",
+      });
+    }
+    await expect(service.next("lease-a", first.id)).rejects.toThrow("expired");
+    // Cancelling an already-drained or ended id never cancels lease B's active synthesis.
+    service.cancel("lease-a", first.id);
+    expect(write).not.toHaveBeenCalledWith(JSON.stringify({ cancel: second.id }) + "\n");
+
+    // Lease B still completes normally.
+    const readingB = service.next("lease-b", second.id);
+    child.stdout.write(JSON.stringify({ id: second.id, audio: "BBBB", sampleRate: 48000 }) + "\n");
+    expect(await readingB).toEqual({ audio: "BBBB", sampleRate: 48000 });
+    child.stdout.write(JSON.stringify({ id: second.id, done: true }) + "\n");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await service.next("lease-b", second.id)).toEqual({ done: true });
+
+    // An undrained ended entry expires after the bounded drain grace period.
+    const third = service.speak("lease-a", "Unread");
+    if (outcome === "done") {
+      child.stdout.write(JSON.stringify({ id: third.id, done: true }) + "\n");
+    } else if (outcome === "error") {
+      child.stdout.write(JSON.stringify({ id: third.id, error: "late error" }) + "\n");
+    } else {
+      for (let i = 0; i < 411; i++)
+        child.stdout.write(
+          JSON.stringify({ id: third.id, audio: "AAAA", sampleRate: 48000 }) + "\n",
+        );
+    }
+    await vi.advanceTimersByTimeAsync(1);
+    const activeB = service.speak("lease-b", "Active while A expires");
+    // Advance past drain grace while keeping lease B alive via chunk delivery.
+    await vi.advanceTimersByTimeAsync(10_000);
+    child.stdout.write(JSON.stringify({ id: activeB.id, audio: "CCCC", sampleRate: 48000 }) + "\n");
+    await vi.advanceTimersByTimeAsync(10_000);
+    child.stdout.write(JSON.stringify({ id: activeB.id, audio: "DDDD", sampleRate: 48000 }) + "\n");
+    await vi.advanceTimersByTimeAsync(10_001);
+    // Stale read for lease A's undrained entry is now rejected.
+    await expect(service.next("lease-a", third.id)).rejects.toThrow("expired");
+    // Lease B's active synthesis was not affected.
+    expect(await service.next("lease-b", activeB.id)).toEqual({ audio: "CCCC", sampleRate: 48000 });
+    expect(await service.next("lease-b", activeB.id)).toEqual({ audio: "DDDD", sampleRate: 48000 });
+  },
+);
