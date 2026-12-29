@@ -430,7 +430,11 @@ export function useQuestionFormController({
       )
         return;
       const remaining = Object.values(nextAttachments).flat();
-      if (recovery.reconcileFailed && draftKey && remaining.some((file) => file.questionCustody)) {
+      if (
+        draftKey &&
+        remaining.some((file) => file.questionCustody) &&
+        (recovery.reconcileFailed || remaining.some((file) => file.questionCustody && file.missing))
+      ) {
         if (attachmentFlight.current) return;
         attachmentFlight.current = true;
         setReadingAttachments(true);

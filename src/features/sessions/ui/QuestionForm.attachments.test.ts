@@ -913,4 +913,135 @@ describe("question attachments", () => {
       }),
     );
   });
+
+  it("verifies step 1's valid file and sends once when Skip is clicked while initial verification is still running", async () => {
+    prompt = {
+      ...prompt,
+      questions: [
+        {
+          id: "q1",
+          prompt: "Step one question",
+          allowCustom: true,
+          multiSelect: false,
+          options: [],
+        },
+        {
+          id: "q2",
+          prompt: "Step two question",
+          allowCustom: true,
+          multiSelect: false,
+          options: [],
+        },
+      ],
+    };
+    const draftKey = questionDraftKey(scope, prompt);
+    const validFile = {
+      ...file,
+      id: "valid-in-flight-1",
+      name: "valid.pdf",
+      missing: true as const,
+      questionCustody: {
+        sessionId: scope,
+        scope: draftKey,
+        questionId: questionAttachmentIdentity(prompt, "q1")!,
+        operationId: "op-valid-flight-1",
+        claimId: "claim-valid-flight-1",
+      },
+    };
+    const pendingFile = {
+      ...file,
+      id: "pending-in-flight-2",
+      name: "stuck.pdf",
+      missing: true as const,
+      questionCustody: {
+        sessionId: scope,
+        scope: draftKey,
+        questionId: questionAttachmentIdentity(prompt, "q2")!,
+        operationId: "op-pending-flight-2",
+        claimId: "claim-pending-flight-2",
+      },
+    };
+    let resolveInitialValid!: (value: unknown) => void;
+    let rejectInitialPending!: (error: Error) => void;
+    let initialValidDeferred = true;
+    let initialPendingDeferred = true;
+    mocks.reconcile.mockImplementation(
+      (candidate: { id: string; path?: string; missing?: true }) => {
+        if (candidate.id === pendingFile.id) {
+          if (initialPendingDeferred) {
+            initialPendingDeferred = false;
+            return new Promise((_resolve, reject) => {
+              rejectInitialPending = reject;
+            });
+          }
+          return Promise.reject(new Error("Attachment record is still pending"));
+        }
+        if (initialValidDeferred) {
+          initialValidDeferred = false;
+          return new Promise((resolve) => {
+            resolveInitialValid = resolve;
+          });
+        }
+        if (!candidate.missing && candidate.path === "C:/question-files/valid.pdf") {
+          return Promise.resolve(candidate);
+        }
+        return Promise.resolve({
+          ...candidate,
+          path: "C:/question-files/valid.pdf",
+          missing: undefined,
+        });
+      },
+    );
+    mocks.invoke.mockImplementation(async (command: string) =>
+      command === "release_question_attachment"
+        ? { state: "released" }
+        : command === "retain_question_attachment"
+          ? { state: "retained" }
+          : undefined,
+    );
+    writeQuestionDraft(scope, prompt, {
+      step: 1,
+      answers: { q1: ["__custom__"], q2: ["__custom__"] },
+      custom: { q1: "First answer during verify", q2: "Skipped step" },
+      attachments: { q1: [validFile as never], q2: [pendingFile as never] },
+    });
+    const onReply = vi.fn();
+    await act(async () => {
+      root.render(
+        createElement(QuestionForm, {
+          prompt,
+          draftScope: scope,
+          parentSessionId: scope,
+          sessionId: scope,
+          onReply,
+        }),
+      );
+    });
+    // Initial verification is still running (no failure banner yet, validFile still has missing=true).
+    expect(node.textContent).not.toContain("Could not verify saved attachments");
+
+    // Click Skip while the first verification is still in flight.
+    await act(async () => button("Skip").click());
+    await act(async () => {});
+
+    // Finish the delayed initial verification promises as well: must still have sent exactly once.
+    await act(async () => {
+      resolveInitialValid({
+        ...validFile,
+        path: "C:/question-files/valid.pdf",
+        missing: undefined,
+      });
+      rejectInitialPending(new Error("Attachment record is still pending"));
+    });
+    await act(async () => {});
+
+    expect(onReply).toHaveBeenCalledTimes(1);
+    expect(onReply).toHaveBeenCalledWith(
+      prompt.requestId,
+      expect.objectContaining({
+        kind: "answered",
+        custom: { q1: "First answer during verify" },
+      }),
+    );
+  });
 });
