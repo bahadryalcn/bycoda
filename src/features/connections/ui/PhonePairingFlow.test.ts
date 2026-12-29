@@ -110,6 +110,24 @@ it("says where the code works and the one thing that widens it", async () => {
   expect(button("Get Tailscale")).toBeDefined();
   await shown({ tailscale });
   expect(container.textContent).toContain("Turn on Tailscale on your phone first.");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  await shown({
+    lan: {
+      mode: "lan",
+      state: "unavailable",
+      reason: "The saved mobile port (63888) is in use. Free port 63888 and retry.",
+    },
+    tailscale,
+  });
+  expect(container.textContent).toContain("Turn on Tailscale on your phone first.");
+  expect(container.textContent).toContain(
+    "The saved mobile port (63888) is in use. Free port 63888 and retry.",
+  );
+  await shown({
+    lan: { mode: "lan", state: "unavailable", addresses: [] },
+    tailscale,
+  });
+  expect(container.querySelector('[role="alert"]')).toBeNull();
 });
 
 it("copies the same pairing code the QR shows, for the phone's Paste pairing code", async () => {

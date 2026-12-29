@@ -182,6 +182,7 @@ function CodeReach({ access }: { access: PhoneAccess }) {
         {hint}
       </Text>
       {!routes.includes("tailscale") && !tailscale?.addresses?.length ? <GetTailscale /> : null}
+      {!routes.includes("lan") && lan?.reason ? <Alert tone="warning">{lan.reason}</Alert> : null}
       {lan?.networkHint && routes.includes("lan") ? (
         <Alert tone="warning">{lan.networkHint}</Alert>
       ) : null}

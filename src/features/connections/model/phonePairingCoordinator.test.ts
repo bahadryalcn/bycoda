@@ -126,6 +126,50 @@ describe("desktop phone pairing ownership", () => {
     expect(shownCode(old.flow).endpoint).toBe(LAN.endpoint);
   });
 
+  it("drops a stale ready LAN route and preserves its failure cause when LAN enable rejects while Tailscale succeeds", async () => {
+    const { flow, api } = fixture({ lan: LAN, tailscale: TAILSCALE });
+    api.enable.mockImplementation(async (_machine, mode) => {
+      if (mode === "lan") throw new Error("The saved mobile port (63888) is in use.");
+      return TAILSCALE;
+    });
+    await flow.open(local);
+    await flow.showCode();
+    const snapshot = flow.getSnapshot();
+    expect(snapshot.stage).toBe("qr");
+    if (snapshot.stage !== "qr") throw new Error("expected qr stage");
+    expect(snapshot.access.lan).toMatchObject({
+      mode: "lan",
+      state: "unavailable",
+      reason: "The saved mobile port (63888) is in use.",
+    });
+    expect(snapshot.access.lan?.endpoint).toBeUndefined();
+    expect(shownCode(flow)).toMatchObject({
+      endpoint: TAILSCALE.endpoint,
+      lanKey: tailscaleKey,
+    });
+    expect(shownCode(flow).routes).toBeUndefined();
+  });
+
+  it("issues a Tailscale-only QR while preserving returned LAN unavailability reason", async () => {
+    const lanUnavailable: MobileAccessStatus = {
+      mode: "lan",
+      state: "unavailable",
+      reason: "The saved mobile port (63888) is in use. Free port 63888 and retry.",
+    };
+    const { flow } = fixture(
+      { lan: { state: "setup-required" }, tailscale: TAILSCALE },
+      { lan: lanUnavailable, tailscale: TAILSCALE },
+    );
+    await flow.open(local);
+    await flow.showCode();
+    const snapshot = flow.getSnapshot();
+    expect(snapshot.stage).toBe("qr");
+    if (snapshot.stage !== "qr") throw new Error("expected qr stage");
+    expect(snapshot.access.lan).toEqual(lanUnavailable);
+    expect(shownCode(flow).endpoint).toBe(TAILSCALE.endpoint);
+    expect(shownCode(flow).routes).toBeUndefined();
+  });
+
   it("issues no ticket when no network could be opened, and can retry on another address", async () => {
     const failed: MobileAccessStatus = {
       state: "unavailable",
