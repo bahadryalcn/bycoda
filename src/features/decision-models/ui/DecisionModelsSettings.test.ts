@@ -459,6 +459,71 @@ describe("DecisionModelsSettings found on this computer", () => {
     expect(mocks.scan).toHaveBeenCalledTimes(1);
   });
 
+  it("shows Stop after starting a runtime-backed folder source across reload and remount", async () => {
+    let running = false;
+    const folderSource = (): DecisionSource =>
+      source({
+        id: "folder-1",
+        name: "Folder Clef",
+        endpoint: undefined,
+        status: running ? "ready" : "stopped",
+        local: {
+          modelPath: "C:\\Models\\clef.gguf",
+          runtimePath: "C:\\Models\\llama-server.exe",
+        },
+      });
+    const { client } = createClient({});
+    client.sources.list = vi.fn(async () => ({ sources: [folderSource()] }));
+    client.local.start = vi.fn(async () => {
+      running = true;
+      return { state: "running" as const, sourceId: "folder-1" };
+    });
+    client.local.stop = vi.fn(async () => {
+      running = false;
+      return { state: "stopped" as const, sourceId: "folder-1" };
+    });
+
+    const openMenu = async () => {
+      act(() =>
+        document.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!.click(),
+      );
+      await settleDecisionUi();
+    };
+    const menuItem = (label: string) =>
+      Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+        (node) => node.textContent?.trim() === label,
+      );
+
+    mounted = mountDecisionUi(createElement(DecisionModelsSettings, { client }));
+    await settleDecisionUi();
+
+    await openMenu();
+    expect(menuItem("Start")).toBeDefined();
+    act(() => menuItem("Start")!.click());
+    await settleDecisionUi();
+    expect(client.local.start).toHaveBeenCalledWith({ id: "folder-1" });
+
+    // After reload, the menu offers Stop.
+    await openMenu();
+    expect(menuItem("Stop")).toBeDefined();
+    expect(menuItem("Start")).toBeUndefined();
+
+    // Remounting while still running still reflects Ready and offers Stop.
+    unmountDecisionUi(mounted);
+    mounted = mountDecisionUi(createElement(DecisionModelsSettings, { client }));
+    await settleDecisionUi();
+    await openMenu();
+    expect(menuItem("Stop")).toBeDefined();
+
+    // Stopping returns the menu to Start after reload.
+    act(() => menuItem("Stop")!.click());
+    await settleDecisionUi();
+    expect(client.local.stop).toHaveBeenCalledWith({ id: "folder-1" });
+    await openMenu();
+    expect(menuItem("Start")).toBeDefined();
+    expect(menuItem("Stop")).toBeUndefined();
+  });
+
   it("keeps earlier results visible until cancellation settles the original scan", async () => {
     let finish!: (result: { found: DiscoveryCandidate[]; incomplete: boolean }) => void;
 

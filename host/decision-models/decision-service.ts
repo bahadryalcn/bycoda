@@ -192,7 +192,29 @@ export class DecisionModelsService implements DecisionService {
   }
 
   async listSources(): Promise<DecisionSource[]> {
-    return (await this.load()).sources;
+    const sources = (await this.load()).sources;
+    return Promise.all(sources.map((source) => this.projectLocalSource(source)));
+  }
+
+  /**
+   * Projects live installer liveness onto copies of runtime-backed local sources without
+   * writing runtime state to config.json. External services and stored error/missing states keep
+   * their persisted semantics.
+   */
+  private async projectLocalSource(source: DecisionSource): Promise<DecisionSource> {
+    if (
+      source.kind !== "local" ||
+      !source.local?.runtimePath ||
+      typeof this.installer.status !== "function"
+    )
+      return source;
+    const live = await this.installer.status(source);
+    if (live.state === "running") return { ...source, status: "ready" };
+    if (live.state === "stopped") {
+      return source.status === "error" ? source : { ...source, status: "stopped" };
+    }
+    if (live.state === "error") return { ...source, status: "error" };
+    return source.status === "ready" ? { ...source, status: "stopped" } : source;
   }
 
   async addSource(input: DecisionSourceInput, apiKey?: string): Promise<DecisionSource> {

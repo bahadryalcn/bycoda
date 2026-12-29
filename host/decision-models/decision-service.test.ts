@@ -171,6 +171,82 @@ describe("DecisionModelsService without sources", () => {
       vi.unstubAllGlobals();
     }
   });
+  it("projects live installer status in listSources across start, stop and process exit without persisting liveness", async () => {
+    let lastChild: (EventEmitter & { kill: ReturnType<typeof vi.fn> }) | undefined;
+    const spawnImpl = vi.fn(() => {
+      const child = new EventEmitter() as EventEmitter & { kill: ReturnType<typeof vi.fn> };
+      child.kill = vi.fn(() => {
+        child.emit("exit", 0, null);
+        return true;
+      });
+      lastChild = child;
+      return child;
+    });
+    const runtime = new LocalRuntime({
+      spawnImpl: spawnImpl as unknown as typeof spawn,
+      fetchImpl: (async () => new Response("{}", { status: 200 })) as unknown as typeof fetch,
+      allocatePort: async () => 45141,
+    });
+    const installer = createLocalInstaller({
+      root: join(directory, "local"),
+      catalog: () => ({ version: 1, providers: [] }) as never,
+      runtime,
+    });
+    const modelPath = join(directory, "clef.gguf");
+    const runtimePath = join(directory, "llama-server.exe");
+    writeFileSync(modelPath, "gguf");
+    writeFileSync(runtimePath, "bin");
+    const instance = new DecisionModelsService({ directory, secrets, localInstaller: installer });
+    const folderSource = await instance.addSource({
+      ...localClef,
+      local: { modelPath, runtimePath },
+    });
+    const external = await instance.addSource({
+      name: "External Ollama",
+      kind: "local",
+      adapter: "ollama-systemone",
+      endpoint: "http://127.0.0.1:11434/api/systemone",
+    });
+    const missing = await instance.addSource({
+      name: "Missing folder model",
+      kind: "local",
+      adapter: "systemone",
+      local: { modelPath: join(directory, "gone.gguf"), runtimePath },
+    });
+
+    // Present on disk but not running maps to stopped; external and missing keep stored unknown.
+    const initial = await instance.listSources();
+    expect(initial.find((s) => s.id === folderSource.id)?.status).toBe("stopped");
+    expect(initial.find((s) => s.id === external.id)?.status).toBe("unknown");
+    expect(initial.find((s) => s.id === missing.id)?.status).toBe("unknown");
+
+    // Start -> listSources reports ready, without writing "ready" into config.json.
+    await instance.startLocal(folderSource.id);
+    expect((await instance.listSources()).find((s) => s.id === folderSource.id)?.status).toBe(
+      "ready",
+    );
+    const persisted = JSON.parse(readFileSync(join(directory, "config.json"), "utf8")) as {
+      sources: { id: string; status: string }[];
+    };
+    expect(persisted.sources.find((s) => s.id === folderSource.id)?.status).toBe("unknown");
+
+    // Stop -> listSources returns to stopped.
+    await instance.stopLocal(folderSource.id);
+    expect((await instance.listSources()).find((s) => s.id === folderSource.id)?.status).toBe(
+      "stopped",
+    );
+
+    // Start again, then simulate an unexpected process exit / idle shutdown -> refresh sees stopped.
+    await instance.startLocal(folderSource.id);
+    expect((await instance.listSources()).find((s) => s.id === folderSource.id)?.status).toBe(
+      "ready",
+    );
+    lastChild!.emit("exit", 0, null);
+    expect((await instance.listSources()).find((s) => s.id === folderSource.id)?.status).toBe(
+      "stopped",
+    );
+    await instance.close();
+  });
   it("keeps cached candidates when an incomplete retry has no new results", async () => {
     const candidate = { id: "model:cached", label: "Cached model", kind: "model_file" as const };
     const scan = vi
