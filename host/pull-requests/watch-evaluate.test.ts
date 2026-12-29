@@ -585,6 +585,28 @@ describe("watch evaluation: remarks", () => {
     expect(run(first.watch, {}, { comments }).events).toEqual([]);
   });
 
+  it("does not hide numeric or #/* bot comments as emoji acknowledgements, while still hiding keycap sequences", () => {
+    const comments = [
+      comment("keycap", "2026-12-09T10:01:00Z", "helper[bot]", "1️⃣ #️⃣ *️⃣"),
+      comment("ack-keycap", "2026-12-09T10:01:00Z", "helper[bot]", "Received 1️⃣"),
+      comment("status-500", "2026-12-09T10:02:00Z", "ci[bot]", "500"),
+      comment("received-401", "2026-12-09T10:03:00Z", "ci[bot]", "Received 401"),
+      comment("hash-issue", "2026-12-09T10:04:00Z", "ci[bot]", "#500"),
+      comment("star-only", "2026-12-09T10:05:00Z", "ci[bot]", "*"),
+      comment("received-hash", "2026-12-09T10:06:00Z", "ci[bot]", "Received #"),
+    ];
+    const result = run(settled(), {}, { comments });
+    expect(result.events).toHaveLength(1);
+    const [event] = result.events;
+    expect(event?.kind === "remarks" && event.items.map((item) => item.id)).toEqual([
+      "status-500",
+      "received-401",
+      "hash-issue",
+      "star-only",
+      "received-hash",
+    ]);
+  });
+
   it("reports a comment at the mark only once, by id", () => {
     const watch = settled({ remarksThrough: "2026-12-09T10:05:00.000Z", remarkIds: ["a"] });
     const result = run(

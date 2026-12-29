@@ -7,8 +7,14 @@ import { useNoteImageInsertion } from "./useNoteImageInsertion";
 
 const pickImageFiles = vi.hoisted(() => vi.fn());
 const saveNoteImagesFromPaths = vi.hoisted(() => vi.fn());
-const noteImageApplicationErrors = vi.hoisted(() => vi.fn(() => []));
-const noteImageFailures = vi.hoisted(() => vi.fn(() => []));
+const noteImageApplicationErrors = vi.hoisted(() =>
+  vi.fn<
+    (_outcome: unknown) => { asset: { name: string; markdownPath: string }; message: string }[]
+  >(() => []),
+);
+const noteImageFailures = vi.hoisted(() =>
+  vi.fn<(_outcome: unknown) => { name: string; reason: string }[]>(() => []),
+);
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
 }));

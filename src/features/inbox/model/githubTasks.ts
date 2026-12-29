@@ -180,7 +180,7 @@ export type GithubWorkItemQuery = {
 };
 
 export type InboxQuery = Omit<GithubWorkItemQuery, "kind"> & {
-  githubKinds?: GithubTaskKind[];
+  githubKinds?: readonly GithubTaskKind[];
   linearHiddenTeamIds?: string[];
   jiraHiddenProjectIds?: string[];
   jiraAssignees?: string[];
