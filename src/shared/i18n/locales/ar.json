@@ -12283,6 +12283,7 @@
   "Import cancelled.": "أُلغي الاستيراد.",
   "{p0} conversations could not be imported.": "تعذّر استيراد {p0} محادثات.",
   "Could not import {p0}.": "تعذّر استيراد {p0}.",
+  "1 project folder added.": "تمت إضافة مجلد مشروع واحد.",
   "{p0} project folders added.": "تمت إضافة {p0} مجلدات مشاريع.",
   "Open a remote project": "فتح مشروع بعيد",
   "The import is finished. Use Finish setup.": "اكتمل الاستيراد. استخدم «إنهاء الإعداد».",

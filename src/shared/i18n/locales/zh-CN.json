@@ -11736,6 +11736,7 @@
   "Computer access": "计算机访问",
   "{p0} conversations imported across {p1} projects.": "已在 {p1} 个项目中导入 {p0} 个对话。",
   "{p0} conversations could not be imported.": "{p0} 个对话无法导入。",
+  "1 project folder added.": "已添加 1 个项目文件夹。",
   "{p0} project folders added.": "已添加 {p0} 个项目文件夹。",
   "An account is optional. You can sign in later in Settings → Account.": "账户为可选项。稍后可在“设置 → 账户”中登录。",
   "Choose categories per project. Sounds and desktop alerts follow the application settings above. Mute pauses alerts without changing categories; unread items stay in Inbox.": "按项目选择类别。声音和桌面提醒遵循上方的应用设置。静音会暂停提醒但不更改类别；未读项目保留在收件箱中。",

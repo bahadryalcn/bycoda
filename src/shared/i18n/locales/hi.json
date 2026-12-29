@@ -7930,6 +7930,7 @@
   "Import cancelled.": "आयात रद्द किया गया।",
   "{p0} conversations could not be imported.": "{p0} बातचीत आयात नहीं हो सकीं।",
   "Could not import {p0}.": "{p0} आयात नहीं हो सका।",
+  "1 project folder added.": "1 प्रोजेक्ट फ़ोल्डर जोड़ा गया।",
   "{p0} project folders added.": "{p0} प्रोजेक्ट फ़ोल्डर जोड़े गए।",
   "Open a remote project": "रिमोट प्रोजेक्ट खोलें",
   "The import is finished. Use Finish setup.": "आयात पूरा हो गया। सेटअप समाप्त करें उपयोग करें।",

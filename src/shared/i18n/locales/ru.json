@@ -11688,6 +11688,7 @@
   "Computer access": "Доступ к компьютеру",
   "{p0} conversations imported across {p1} projects.": "Импортировано диалогов: {p0} по проектам: {p1}.",
   "{p0} conversations could not be imported.": "Не удалось импортировать диалогов: {p0}.",
+  "1 project folder added.": "Добавлена 1 папка проекта.",
   "{p0} project folders added.": "Добавлено папок проектов: {p0}.",
   "Save to apply the permission you chose on this device.": "Сохраните, чтобы применить выбранное на этом устройстве разрешение.",
   "Reading the permission saved on this device.": "Чтение разрешения, сохранённого на этом устройстве.",

@@ -11744,6 +11744,7 @@
   "Computer access": "Доступ до комп’ютера",
   "{p0} conversations imported across {p1} projects.": "Імпортовано {p0} розмов у {p1} проєктах.",
   "{p0} conversations could not be imported.": "Не вдалося імпортувати розмов: {p0}.",
+  "1 project folder added.": "Додано 1 теку проєкту.",
   "{p0} project folders added.": "Додано тек проєктів: {p0}.",
   "An account is optional. You can sign in later in Settings → Account.": "Акаунт необов’язковий. Пізніше можна увійти в розділі «Налаштування → Акаунт».",
   "Choose categories per project. Sounds and desktop alerts follow the application settings above. Mute pauses alerts without changing categories; unread items stay in Inbox.": "Обирайте категорії для кожного проєкту. Вимкнення звуку призупиняє сповіщення; непрочитані елементи залишаються в Скриньці.",

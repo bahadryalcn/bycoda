@@ -11744,6 +11744,7 @@
   "Computer access": "Computertoegang",
   "{p0} conversations imported across {p1} projects.": "{p0} gesprekken geïmporteerd over {p1} projecten.",
   "{p0} conversations could not be imported.": "{p0} gesprekken konden niet worden geïmporteerd.",
+  "1 project folder added.": "1 projectmap toegevoegd.",
   "{p0} project folders added.": "{p0} projectmappen toegevoegd.",
   "An account is optional. You can sign in later in Settings → Account.": "Een account is optioneel. U kunt later inloggen via Instellingen → Account.",
   "Choose categories per project. Sounds and desktop alerts follow the application settings above. Mute pauses alerts without changing categories; unread items stay in Inbox.": "Kies categorieën per project. Dempen pauzeert meldingen; ongelezen items blijven in de Inbox.",

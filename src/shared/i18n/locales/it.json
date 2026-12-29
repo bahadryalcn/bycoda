@@ -11907,6 +11907,7 @@
   "Start tour": "Avvia giro",
   "{p0} conversations imported across {p1} projects.": "{p0} conversazioni importate in {p1} progetti.",
   "{p0} conversations could not be imported.": "Impossibile importare {p0} conversazioni.",
+  "1 project folder added.": "1 cartella di progetto aggiunta.",
   "{p0} project folders added.": "{p0} cartelle di progetto aggiunte.",
   "An account is optional. You can sign in later in Settings → Account.": "L’account è facoltativo. Puoi accedere in seguito da Impostazioni → Account.",
   "Choose categories per project. Sounds and desktop alerts follow the application settings above. Mute pauses alerts without changing categories; unread items stay in Inbox.": "Scegli le categorie per progetto. Silenziare sospende gli avvisi; i non letti restano nella posta in arrivo.",

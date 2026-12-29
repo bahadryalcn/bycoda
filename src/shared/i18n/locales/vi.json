@@ -11903,6 +11903,7 @@
   "Start tour": "Bắt đầu giới thiệu",
   "{p0} conversations imported across {p1} projects.": "Đã nhập {p0} cuộc trò chuyện trong {p1} dự án.",
   "{p0} conversations could not be imported.": "Không nhập được {p0} cuộc trò chuyện.",
+  "1 project folder added.": "Đã thêm 1 thư mục dự án.",
   "{p0} project folders added.": "Đã thêm {p0} thư mục dự án.",
   "An account is optional. You can sign in later in Settings → Account.": "Tài khoản là tùy chọn. Bạn có thể đăng nhập sau trong Cài đặt → Tài khoản.",
   "Choose categories per project. Sounds and desktop alerts follow the application settings above. Mute pauses alerts without changing categories; unread items stay in Inbox.": "Chọn danh mục theo dự án. Tắt tiếng sẽ dừng cảnh báo; mục chưa đọc vẫn trong Hộp thư đến.",

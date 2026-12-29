@@ -9428,6 +9428,7 @@
   "Start tour": "둘러보기 시작",
   "{p0} conversations imported across {p1} projects.": "프로젝트 {p1}개에서 대화 {p0}개를 가져왔습니다.",
   "{p0} conversations could not be imported.": "대화 {p0}개를 가져오지 못했습니다.",
+  "1 project folder added.": "프로젝트 폴더 1개가 추가되었습니다.",
   "{p0} project folders added.": "프로젝트 폴더 {p0}개가 추가되었습니다.",
   "An account is optional. You can sign in later in Settings → Account.": "계정은 선택 사항입니다. 나중에 설정 → 계정에서 로그인할 수 있습니다.",
   "Open shortcuts": "단축키 열기",

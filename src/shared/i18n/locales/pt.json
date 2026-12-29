@@ -11736,6 +11736,7 @@
   "Computer access": "Acesso ao computador",
   "{p0} conversations imported across {p1} projects.": "{p0} conversas importadas em {p1} projetos.",
   "{p0} conversations could not be imported.": "Não foi possível importar {p0} conversas.",
+  "1 project folder added.": "1 pasta de projeto adicionada.",
   "{p0} project folders added.": "{p0} pastas de projeto adicionadas.",
   "An account is optional. You can sign in later in Settings → Account.": "A conta é opcional. Pode iniciar sessão mais tarde em Configurações → Conta.",
   "Choose categories per project. Sounds and desktop alerts follow the application settings above. Mute pauses alerts without changing categories; unread items stay in Inbox.": "Escolha categorias por projeto. Sons e alertas da área de trabalho seguem as configurações do aplicativo acima. Silenciar pausa os alertas sem alterar as categorias; itens não lidos permanecem na caixa de entrada.",

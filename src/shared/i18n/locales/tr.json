@@ -11740,6 +11740,7 @@
   "Computer access": "Bilgisayar erişimi",
   "{p0} conversations imported across {p1} projects.": "{p1} projede {p0} konuşma içe aktarıldı.",
   "{p0} conversations could not be imported.": "{p0} konuşma içe aktarılamadı.",
+  "1 project folder added.": "1 proje klasörü eklendi.",
   "{p0} project folders added.": "{p0} proje klasörü eklendi.",
   "An account is optional. You can sign in later in Settings → Account.": "Hesap isteğe bağlıdır. Daha sonra Ayarlar → Hesap bölümünden giriş yapabilirsiniz.",
   "Choose categories per project. Sounds and desktop alerts follow the application settings above. Mute pauses alerts without changing categories; unread items stay in Inbox.": "Kategorileri proje başına seçin; sessize alma uyarıları duraklatır, okunmamışlar Gelen kutusunda kalır.",

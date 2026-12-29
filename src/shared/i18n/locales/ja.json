@@ -11736,6 +11736,7 @@
   "Computer access": "コンピューターへのアクセス",
   "{p0} conversations imported across {p1} projects.": "{p1} 件のプロジェクトで {p0} 件の会話をインポートしました。",
   "{p0} conversations could not be imported.": "{p0} 件の会話をインポートできませんでした。",
+  "1 project folder added.": "1 件のプロジェクトフォルダーを追加しました。",
   "{p0} project folders added.": "{p0} 件のプロジェクトフォルダーを追加しました。",
   "An account is optional. You can sign in later in Settings → Account.": "アカウントは任意です。後から「設定 → アカウント」でサインインできます。",
   "Choose categories per project. Sounds and desktop alerts follow the application settings above. Mute pauses alerts without changing categories; unread items stay in Inbox.": "カテゴリーはプロジェクトごとに選択します。サウンドとデスクトップ通知は上のアプリ設定に従います。ミュートはカテゴリーを変更せずに通知を一時停止します。未読の項目は受信トレイに残ります。",

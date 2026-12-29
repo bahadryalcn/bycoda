@@ -11744,6 +11744,7 @@
   "Computer access": "Computer access",
   "{p0} conversations imported across {p1} projects.": "{p0} conversations imported across {p1} projects.",
   "{p0} conversations could not be imported.": "{p0} conversations could not be imported.",
+  "1 project folder added.": "1 project folder added.",
   "{p0} project folders added.": "{p0} project folders added.",
   "An account is optional. You can sign in later in Settings → Account.": "An account is optional. You can sign in later in Settings → Account.",
   "Choose categories per project. Sounds and desktop alerts follow the application settings above. Mute pauses alerts without changing categories; unread items stay in Inbox.": "Choose categories per project. Mute pauses alerts; unread items stay in Inbox.",

@@ -11736,6 +11736,7 @@
   "Computer access": "計算機訪問",
   "{p0} conversations imported across {p1} projects.": "已在 {p1} 個專案中匯入 {p0} 個對話。",
   "{p0} conversations could not be imported.": "{p0} 個對話無法匯入。",
+  "1 project folder added.": "已新增 1 個專案資料夾。",
   "{p0} project folders added.": "已新增 {p0} 個專案資料夾。",
   "An account is optional. You can sign in later in Settings → Account.": "賬戶並非必填。稍後可在「設定 → 賬戶」中登入。",
   "Choose categories per project. Sounds and desktop alerts follow the application settings above. Mute pauses alerts without changing categories; unread items stay in Inbox.": "按專案選擇類別。聲音和桌面提醒遵循上方的應用設定。靜音會暫停提醒但不更改類別；未讀專案保留在收件箱中。",
