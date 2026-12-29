@@ -4,6 +4,7 @@ import { DescriptionItem, DescriptionList } from "../../../shared/ui/Description
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { t } from "../../../shared/i18n";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
 import { ConfirmMorph } from "../../../shared/ui/ConfirmMorph";
@@ -116,6 +117,7 @@ export function SshGroupSettings({
       if (mounted.current) setBusy(false);
     }
   };
+  const savedInheritance = useStableCallback(() => server.metadata.sshInheritance);
   const load = useCallback(async () => {
     const generation = ++loadEpoch.current;
     setLoading(true);
@@ -141,14 +143,15 @@ export function SshGroupSettings({
         initializedRef.current = true;
         setInitialized(true);
       }
-    } else if (server.metadata.sshInheritance) {
+    } else if (savedInheritance()) {
       // Allow explicit unbinding or group replacement even when the currently saved group
       // can no longer resolve (e.g. deleted group or over-budget environment).
-      setExpected(server.metadata.sshInheritance);
+      const inheritance = savedInheritance()!;
+      setExpected(inheritance);
       if (!initializedRef.current) {
-        setSelected(server.metadata.sshInheritance.groupId);
-        setFields(server.metadata.sshInheritance.fields);
-        setEnvironment(server.metadata.sshInheritance.environment);
+        setSelected(inheritance.groupId);
+        setFields(inheritance.fields);
+        setEnvironment(inheritance.environment);
         initializedRef.current = true;
         setInitialized(true);
       }
@@ -158,7 +161,7 @@ export function SshGroupSettings({
       setProblem(connectionProblem(t("Could not load the SSH group settings."), failed.reason));
     setPreview(undefined);
     setLoading(false);
-  }, [server.id]);
+  }, [server.id, savedInheritance]);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- loads native SSH group inventory while this settings panel is mounted
   useEffect(() => {
     mounted.current = true;
