@@ -15,6 +15,7 @@ it("does not refresh sibling session streams when another session of the project
   let notify!: () => void;
   const store = {
     environmentId: "env",
+    attachmentDir: "attachments",
     db: { subscribeMutationTopics },
     projectVersion: () => versions.project,
     versions: {
@@ -78,6 +79,7 @@ it("prunes stream version entries of retired targets on the aging timer, not onl
   try {
     const store = {
       environmentId: "env",
+      attachmentDir: "attachments",
       db: { subscribeMutationTopics },
       projectVersion: () => 1,
       versions: { scope: () => 1, session: () => 1 },
@@ -151,6 +153,7 @@ function environmentRuntime(layoutStore?: HostStore) {
   };
   const store = {
     environmentId: "env",
+    attachmentDir: "attachments",
     db: {
       subscribeMutationTopics,
       outsideScope: async (run: () => unknown) => await run(),
@@ -387,6 +390,7 @@ it("routes registry, crew, watch and session storage changes", async ({ onTestFi
   let notifyTopics!: (topics: ReadonlySet<StoreMutationTopic>) => void;
   const store = {
     environmentId: "env",
+    attachmentDir: "attachments",
     db: {
       subscribeMutationTopics: (listener: typeof notifyTopics) => {
         notifyTopics = listener;
@@ -545,6 +549,7 @@ it("wakes only session streams for a live save, without the environment or globa
   const versions = { a: 1, b: 1 };
   const store = {
     environmentId: "env",
+    attachmentDir: "attachments",
     db: { subscribeMutationTopics },
     projectVersion: () => 1,
     versions: { scope: () => 1, session: (id: string) => (id === "a" ? versions.a : versions.b) },
