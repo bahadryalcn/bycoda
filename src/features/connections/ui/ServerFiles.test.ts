@@ -543,3 +543,83 @@ it("binds recovery resume/discard authorization to the exact recovery and overwr
     await second.cleanup();
   }
 });
+
+it("clears upload replacement consent when navigating to another remote directory or back", async () => {
+  const context = await setup();
+  try {
+    await context.list();
+    native.open.mockResolvedValueOnce("C:/chosen.txt");
+    await act(async () => context.button("Upload").click());
+    const checkbox = () => context.host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    await act(async () => checkbox().click());
+    expect(checkbox().checked).toBe(true);
+    expect(context.button("Upload file").disabled).toBe(false);
+
+    // Navigating into another directory clears consent bound to the prior directory.
+    native.invoke.mockImplementation(async (command: string) =>
+      command === "ssh_sftp_list" ? [{ name: "other.txt", kind: "file" }] : [],
+    );
+    await act(async () => context.button("folder").click());
+    expect(checkbox().checked).toBe(false);
+    expect(context.button("Upload file").getAttribute("aria-disabled")).toBe("true");
+
+    // Returning to the original directory must not resurrect cleared consent.
+    native.invoke.mockImplementation(async (command: string) =>
+      command === "ssh_sftp_list" ? initialEntries : [],
+    );
+    await act(async () =>
+      context.host
+        .querySelector<HTMLButtonElement>('button[aria-label="Parent directory"]')!
+        .click(),
+    );
+    expect(checkbox().checked).toBe(false);
+    expect(context.button("Upload file").getAttribute("aria-disabled")).toBe("true");
+  } finally {
+    await context.cleanup();
+  }
+});
+
+it("clears resume replacement consent when closing review or switching recoveries", async () => {
+  const context = await setup([
+    {
+      id: "recovery-a",
+      direction: "upload",
+      localPath: "C:/a.txt",
+      remotePath: "/dir-a/name.txt",
+      partialBytes: 5,
+    },
+    {
+      id: "recovery-b",
+      direction: "upload",
+      localPath: "C:/b.txt",
+      remotePath: "/dir-b/name.txt",
+      partialBytes: 5,
+    },
+  ]);
+  try {
+    const reviewButtons = () =>
+      Array.from(context.host.querySelectorAll("button")).filter(
+        (element) => element.textContent === "Review resume",
+      );
+    const checkbox = () => context.host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    await act(async () => reviewButtons()[0]!.click());
+    await act(async () => checkbox().click());
+    expect(checkbox().checked).toBe(true);
+    expect(context.button("Resume").disabled).toBe(false);
+
+    // Switching to another recovery clears consent.
+    await act(async () => reviewButtons()[1]!.click());
+    expect(checkbox().checked).toBe(false);
+    expect(context.button("Resume").getAttribute("aria-disabled")).toBe("true");
+
+    // Closing review and reopening the same recovery requires fresh consent.
+    await act(async () => checkbox().click());
+    expect(checkbox().checked).toBe(true);
+    await act(async () => context.button("Close").click());
+    await act(async () => reviewButtons()[1]!.click());
+    expect(checkbox().checked).toBe(false);
+    expect(context.button("Resume").getAttribute("aria-disabled")).toBe("true");
+  } finally {
+    await context.cleanup();
+  }
+});
