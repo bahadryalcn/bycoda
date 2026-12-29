@@ -238,7 +238,7 @@ export function QuickWorkspaceControls({
         }}
         onClick={(event) => {
           if (canRetryBranch) {
-            void refreshBranches();
+            void refreshBranches?.();
             return;
           }
           void show(resolvedMode === "worktree" ? "base" : "branch", event.currentTarget);
