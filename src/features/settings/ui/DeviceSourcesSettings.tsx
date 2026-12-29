@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { errorText } from "../../../shared/lib/errors";
-import { t, useLocale } from "../../../shared/i18n";
+import { useT } from "../../../shared/i18n";
 import { Badge } from "../../../shared/ui/Badge";
 import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
@@ -46,15 +46,18 @@ function sourceStatus(source: string) {
 
 /** This computer's Host switch for agent device tools; the Host refuses them while off. */
 export function AgentDevicesRow({ description }: { description: string }) {
-  useLocale();
+  const t = useT();
   const [enabled, setEnabled] = useState(() => lastAgentDevicesEnabled);
   const [confirmed, setConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [reload, setReload] = useState(0);
-  const [error, setError] = useState<{ kind: "read" | "save"; detail: string }>();
+  const [error, setError] = useState<
+    { kind: "read"; detail: string } | { kind: "save"; detail: string; desired: boolean }
+  >();
+  const desktop = isTauri();
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sync the mounted switch with the local Host setting and discard late replies when it closes.
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!desktop) return;
     let active = true;
     setError(undefined);
     loadHostAgentDevices().then(
@@ -76,7 +79,7 @@ export function AgentDevicesRow({ description }: { description: string }) {
     return () => {
       active = false;
     };
-  }, [reload]);
+  }, [desktop, reload]);
   const onChange = (next: boolean) => {
     setSaving(true);
     setError(undefined);
@@ -86,7 +89,7 @@ export function AgentDevicesRow({ description }: { description: string }) {
           lastAgentDevicesEnabled = value;
           setEnabled(value);
         },
-        (reason: unknown) => setError({ kind: "save", detail: errorText(reason) }),
+        (reason: unknown) => setError({ kind: "save", detail: errorText(reason), desired: next }),
       )
       .finally(() => setSaving(false));
   };
@@ -103,12 +106,16 @@ export function AgentDevicesRow({ description }: { description: string }) {
             action={
               error.kind === "read"
                 ? { label: t("Retry"), onClick: () => setReload((value) => value + 1) }
-                : undefined
+                : { label: t("Retry"), onClick: () => onChange(error.desired) }
             }
           >
             {error.kind === "read"
               ? t("Could not check agent access to devices.")
               : t("Could not save changes")}
+          </SettingsFeedback>
+        ) : desktop && !confirmed ? (
+          <SettingsFeedback state="loading">
+            {t("Checking agent access to devices…")}
           </SettingsFeedback>
         ) : undefined
       }
@@ -129,6 +136,7 @@ export function AgentDevicesRow({ description }: { description: string }) {
 }
 
 function PlatformIcons({ status }: { status: SourceStatus }) {
+  const t = useT();
   if (status.state === "error") return null;
   const platforms = status.state === "ready" ? status.status.platforms : [];
   return (
@@ -158,7 +166,7 @@ function PlatformIcons({ status }: { status: SourceStatus }) {
 
 /** Where the Devices panel finds simulators: this computer and each saved bycoda machine. */
 export function DeviceSourcesGroup() {
-  useLocale();
+  const t = useT();
   const [machines, setMachines] = useState(() => lastDeviceMachines);
   const [loadError, setLoadError] = useState("");
   const [reload, setReload] = useState(0);
@@ -267,11 +275,9 @@ export function DeviceSourcesGroup() {
     const name = machine?.name ?? t("This computer");
     const description = removed
       ? t("Removed from the Devices panel.")
-      : status.state === "error"
-        ? t("Unreachable: {p1}", { p1: status.message })
-        : machine
-          ? (machine.ssh?.target ?? machine.endpoint)
-          : t("Simulators and emulators installed on this computer.");
+      : machine
+        ? (machine.ssh?.target ?? machine.endpoint)
+        : t("Simulators and emulators installed on this computer.");
     return (
       <Row
         key={source}
@@ -289,6 +295,17 @@ export function DeviceSourcesGroup() {
         }
         description={description}
         descriptionVisible
+        feedback={
+          !removed && status.state === "error" ? (
+            <SettingsFeedback
+              state="error"
+              details={status.message}
+              action={{ label: t("Retry"), onClick: () => void check(source, false) }}
+            >
+              {t("Could not reach this device source.")}
+            </SettingsFeedback>
+          ) : undefined
+        }
       >
         <span className="flex items-center gap-2">
           {removed ? null : <PlatformIcons status={status} />}
@@ -365,12 +382,13 @@ export function DeviceSourcesGroup() {
         ) : loadError ? (
           <SettingsFeedback
             state="error"
+            details={loadError}
             action={{
               label: t("Retry"),
               onClick: () => setReload((value) => value + 1),
             }}
           >
-            {t("Could not load saved computers: {p1}", { p1: loadError })}
+            {t("Could not load saved computers.")}
           </SettingsFeedback>
         ) : ssh.error ? (
           <SettingsFeedback

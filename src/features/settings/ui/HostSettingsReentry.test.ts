@@ -9,6 +9,7 @@ const mock = vi.hoisted(() => ({
   request: vi.fn(),
   machines: vi.fn(),
   devices: vi.fn(),
+  saveDevices: vi.fn(),
   supports: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
@@ -23,7 +24,7 @@ vi.mock("../../connections/public/hostFeatureClient", () => ({
 }));
 vi.mock("../model/hostAgentDevices", () => ({
   loadHostAgentDevices: mock.devices,
-  saveHostAgentDevices: vi.fn(),
+  saveHostAgentDevices: mock.saveDevices,
 }));
 
 let container: HTMLDivElement;
@@ -146,6 +147,81 @@ it("shows known device sources and access while the Host confirms them", async (
   );
   expect(toggle?.getAttribute("aria-checked")).toBe("true");
   expect(toggle?.disabled).toBe(true);
+});
+
+it("explains initial verification and retries the failed desired toggle value on save failure", async () => {
+  let resolveInitial!: (value: boolean) => void;
+  mock.devices.mockReturnValue(
+    new Promise<boolean>((resolve) => {
+      resolveInitial = resolve;
+    }),
+  );
+  await act(async () => root.render(createElement(AgentDevicesRow, { description: "" })));
+  const toggle = () =>
+    container.querySelector<HTMLButtonElement>('[aria-label="Agents can use devices"]')!;
+  expect(toggle().disabled).toBe(true);
+  await vi.waitFor(() =>
+    expect(container.textContent).toContain("Checking agent access to devices…"),
+  );
+
+  await act(async () => resolveInitial(false));
+  expect(toggle().disabled).toBe(false);
+  expect(container.textContent).not.toContain("Checking agent access to devices…");
+
+  mock.saveDevices.mockRejectedValueOnce(new Error("RPC_WS_REMOTE: write denied"));
+  await act(async () => toggle().click());
+  expect(mock.saveDevices).toHaveBeenCalledExactlyOnceWith(true);
+  expect(container.textContent).toContain("Could not save changes");
+  expect(toggle().getAttribute("aria-checked")).toBe("false");
+
+  mock.saveDevices.mockResolvedValueOnce(true);
+  const retry = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (node) => node.textContent === "Retry",
+  )!;
+  expect(retry).toBeTruthy();
+  await act(async () => retry.click());
+  expect(mock.saveDevices).toHaveBeenNthCalledWith(2, true);
+  expect(container.textContent).not.toContain("Could not save changes");
+  expect(toggle().getAttribute("aria-checked")).toBe("true");
+});
+
+it("keeps technical list and probe errors behind Details instead of interpolating them into row descriptions", async () => {
+  const listReason = "RPC_WS_UNAVAILABLE: ECONNREFUSED 127.0.0.1:9999";
+  mock.machines.mockRejectedValueOnce(new Error(listReason));
+  mock.request.mockResolvedValue({ platforms: [] });
+  await act(async () => root.render(createElement(DeviceSourcesGroup)));
+  expect(container.textContent).toContain("Could not load saved computers.");
+  expect(container.textContent).not.toContain(listReason);
+  const listDetails = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (node) => node.textContent === "Details",
+  )!;
+  expect(listDetails).toBeTruthy();
+  await act(async () => listDetails.click());
+  expect(document.body.textContent).toContain(listReason);
+
+  const probeReason = "RPC_WS_TIMEOUT: simctl probe exited 137";
+  mock.machines.mockResolvedValueOnce([
+    { id: "mac-1", name: "Studio Mac", endpoint: "https://studio.local:3778" },
+  ]);
+  mock.request.mockImplementation((_cwd, _cap, _method, _params, target) =>
+    target.kind === "machine"
+      ? Promise.reject(new Error(probeReason))
+      : Promise.resolve({ platforms: [] }),
+  );
+  const retryList = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (node) => node.textContent === "Retry",
+  )!;
+  await act(async () => retryList.click());
+  expect(container.textContent).toContain("Studio Mac");
+  expect(container.textContent).toContain("https://studio.local:3778");
+  expect(container.textContent).toContain("Could not reach this device source.");
+  expect(container.textContent).not.toContain(probeReason);
+  const probeDetails = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (node) => node.textContent === "Details",
+  )!;
+  expect(probeDetails).toBeTruthy();
+  await act(async () => probeDetails.click());
+  expect(document.body.textContent).toContain(probeReason);
 });
 
 it("reports a load failure with Retry on AgentDevicesRow instead of a save error", async () => {
