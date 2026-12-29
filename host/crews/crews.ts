@@ -14,7 +14,13 @@ import {
 import { bindSessionWork } from "../work/session-adapter";
 import { taskWords } from "../sessions/saved-words";
 import { crewTaskPrompt } from "./crew-task-prompt";
-import { CrewRoutingWait, resolveCrewCandidate, retryCrewCoordinatorRouting } from "./crew-routing";
+import {
+  CrewRoutingRetryGate,
+  CrewRoutingWait,
+  resolveCrewCandidate,
+  retryCrewCoordinatorRouting,
+} from "./crew-routing";
+import { readModelRouting } from "../model-routing/storage";
 export { CrewRoutingWait } from "./crew-routing";
 import { flatMapAsync, mapAsync } from "../async-collections";
 import { isApprovalOccurrenceId } from "../../src/shared/model/approvalOccurrence";
@@ -150,8 +156,11 @@ export class HostCrews {
   }
   private timer?: ReturnType<typeof setInterval>;
   private unsubscribeCrewMutations?: () => void;
+  private unsubscribeRoutingMutations?: () => void;
   private schedulerDirty = true;
   private schedulerMutationGeneration = 0;
+  private routingModelsGeneration = 0;
+  private readonly routingRetryGate = new CrewRoutingRetryGate();
   private readonly coordinatorLaunches = new Map<string, Promise<CrewRun>>();
   readonly ready: Promise<void>;
   constructor(
@@ -183,6 +192,12 @@ export class HostCrews {
       call: (action, input, projectId) => this.call(action, input, projectId),
     });
     tasks.crewCanStart = (task) => crewTaskCanStart(this.store, tasks, task);
+    this.unsubscribeRoutingMutations = this.store.db.subscribeMutationTopics?.((topics) => {
+      if (topics.has("models")) {
+        this.routingModelsGeneration++;
+        this.schedulerDirty = true;
+      }
+    });
   }
   start() {
     if (this.closing || this.timer) return;
@@ -214,11 +229,23 @@ export class HostCrews {
     if (this.disposal) return this.disposal;
     this.closing = true;
     this.stop();
+    this.unsubscribeRoutingMutations?.();
+    this.unsubscribeRoutingMutations = undefined;
     this.disposal = (async () => {
       await this.ready;
       while (this.pending.size) await Promise.allSettled(this.pending);
     })();
     return this.disposal;
+  }
+  private coordinatorWaitKey(runId: string) {
+    return `coordinator:${runId}`;
+  }
+  private assignmentWaitKey(runId: string, requestId: string) {
+    return `assignment:${runId}:${requestId}`;
+  }
+  private async routingRevision(): Promise<string> {
+    const routing = await readModelRouting(this.store);
+    return `${routing.version}:${this.routingModelsGeneration}`;
   }
   /** Request authority follows preparation, never an accepted child's lifetime. */
   withAuthorization<T>(authorized: () => Promise<boolean>, work: () => Promise<T>): Promise<T> {
@@ -808,14 +835,25 @@ export class HostCrews {
         : retained;
     }
     if (!reserved.created) return run;
-    if (run.routingWait) return run;
+    if (run.routingWait) {
+      this.routingRetryGate.recordWait(
+        this.coordinatorWaitKey(run.id),
+        this.now(),
+        run.routingWait.nextResetAt,
+        await this.routingRevision(),
+      );
+      return run;
+    }
     if (!principal || newConversation) return await this.launchCoordinator(run);
     return { ...run, instructions: `${this.instructions(run)}\n\n${ask.CREW_TOOL_INSTRUCTIONS}` };
   }
-  private launchCoordinator(run: CrewRun): Promise<CrewRun> {
+  private launchCoordinator(
+    run: CrewRun,
+    options?: { scheduled?: boolean; routingRevision?: string },
+  ): Promise<CrewRun> {
     const existing = this.coordinatorLaunches.get(run.id);
     if (existing) return existing;
-    const launch = this.track(() => this.launchCoordinatorOwned(run));
+    const launch = this.track(() => this.launchCoordinatorOwned(run, options));
     this.coordinatorLaunches.set(run.id, launch);
     void launch.then(
       () => this.coordinatorLaunches.delete(run.id),
@@ -846,16 +884,32 @@ export class HostCrews {
     if (!run.definition.policy.allowSubagents) return { mode: "off" };
     return run.sourceTaskId ? (await this.tasks.get(run.sourceTaskId))?.helpers : undefined;
   }
-  private async launchCoordinatorOwned(run: CrewRun) {
+  private async launchCoordinatorOwned(
+    run: CrewRun,
+    options?: { scheduled?: boolean; routingRevision?: string },
+  ) {
     if (!run.launch) throw new Error("No retained coordinator launch");
     if (run.routingWait && !run.coordinatorSessionId) {
+      const key = this.coordinatorWaitKey(run.id);
+      const revision = options?.routingRevision ?? (await this.routingRevision());
+      if (
+        options?.scheduled &&
+        !this.routingRetryGate.canAttempt(key, this.now(), run.routingWait.nextResetAt, revision)
+      )
+        return run;
       run = await retryCrewCoordinatorRouting(
         this.store,
         run,
         this.now,
         (memberId) => this.candidate(run.projectId, run.definition, memberId),
         (current) => this.update(current),
+        {
+          ignoreWaitWindow: !options?.scheduled,
+          onWait: (wait) =>
+            this.routingRetryGate.recordWait(key, this.now(), wait.nextResetAt, revision),
+        },
       );
+      if (!run.routingWait) this.routingRetryGate.clear(key);
       if (run.routingWait || run.coordinatorSessionId || run.status !== "active") return run;
     }
     if (run.status === "paused" && run.error)
@@ -1093,8 +1147,15 @@ export class HostCrews {
           await this.update(current);
         }
       });
+      this.routingRetryGate.recordWait(
+        this.assignmentWaitKey(run.id, waitId),
+        this.now(),
+        error.nextResetAt,
+        await this.routingRevision(),
+      );
       throw error;
     });
+    this.routingRetryGate.clear(this.assignmentWaitKey(run.id, waitId));
     const { selected, reviewChoice } = pair;
     const reviewer = run.definition.agents.find((agent) => agent.role === "reviewer")!;
     const coordinator = await this.coordinatorSession(run.coordinatorSessionId!, projectId);
@@ -1843,11 +1904,26 @@ export class HostCrews {
       if (active.length > 0) this.schedulerDirty = true;
       else if (this.unsubscribeCrewMutations && generation === this.schedulerMutationGeneration)
         this.schedulerDirty = false;
+      const activeWaitKeys = new Set<string>();
+      for (const run of active) {
+        if (run.routingWait && !run.coordinatorSessionId)
+          activeWaitKeys.add(this.coordinatorWaitKey(run.id));
+        for (const request of run.messages) {
+          if (
+            !request.resolvedAt &&
+            !Object.prototype.hasOwnProperty.call(run.notifications, `request:${request.id}`) &&
+            request.routingWait
+          )
+            activeWaitKeys.add(this.assignmentWaitKey(run.id, request.id));
+        }
+      }
+      this.routingRetryGate.prune(activeWaitKeys);
+      const routingRevision = activeWaitKeys.size ? await this.routingRevision() : undefined;
       const failures: Array<{ runId: string; error: unknown }> = [];
       for (const run of active) {
         if (this.closing) return;
         try {
-          await this.tickRun(run);
+          await this.tickRun(run, routingRevision);
         } catch (error) {
           if (error instanceof RequestAuthorizationError) throw error;
           failures.push({ runId: run.id, error });
@@ -1875,7 +1951,7 @@ export class HostCrews {
       this.busy = false;
     }
   }
-  private async tickRun(run: CrewRun) {
+  private async tickRun(run: CrewRun, routingRevision?: string) {
     if (run.routingWait && !run.coordinatorSessionId) {
       if (run.sourceTaskId) {
         // Point read of the one source task; the project's task history is never listed per tick.
@@ -1886,7 +1962,7 @@ export class HostCrews {
         )
           return;
       }
-      await this.launchCoordinator(run);
+      await this.launchCoordinator(run, { scheduled: true, routingRevision });
       return;
     }
     let lead;
@@ -1939,9 +2015,15 @@ export class HostCrews {
         !Object.prototype.hasOwnProperty.call(run.notifications, `request:${m.id}`),
     )) {
       if (request.routingWait) {
+        const key = this.assignmentWaitKey(run.id, request.id);
+        const revision = routingRevision ?? (await this.routingRevision());
         if (
-          request.routingWait.nextResetAt !== undefined &&
-          this.now() < request.routingWait.nextResetAt
+          !this.routingRetryGate.canAttempt(
+            key,
+            this.now(),
+            request.routingWait.nextResetAt,
+            revision,
+          )
         )
           continue;
         try {
@@ -1951,8 +2033,28 @@ export class HostCrews {
             request.routingWait.memberId,
             request.routingWait.required,
           );
+          this.routingRetryGate.clear(key);
         } catch (error) {
-          if (error instanceof CrewRoutingWait) continue;
+          if (error instanceof CrewRoutingWait) {
+            const now = this.now();
+            this.routingRetryGate.recordWait(key, now, error.nextResetAt, revision);
+            if (
+              error.nextResetAt !== undefined &&
+              error.nextResetAt > now &&
+              error.nextResetAt !== request.routingWait.nextResetAt
+            ) {
+              await this.store.transaction(async () => {
+                const current = await readCrewRun(this.store, run.id);
+                if (!current || current.projectId !== run.projectId || current.status !== "active")
+                  return;
+                const entry = current.messages.find((m) => m.id === request.id);
+                if (!entry?.routingWait || entry.resolvedAt) return;
+                entry.routingWait = { ...entry.routingWait, nextResetAt: error.nextResetAt };
+                await this.update(current);
+              });
+            }
+            continue;
+          }
           throw error;
         }
       }

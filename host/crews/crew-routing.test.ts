@@ -87,6 +87,7 @@ async function setup(entries: ModelRoutingEntry[]) {
   };
   wireCrewWorkEngine(store, engine as unknown as HostEngine);
   let left = 100;
+  let resetsAt: number | undefined = 5000;
   let now = 1000;
   const routing = createModelRoutingService({
     store,
@@ -96,7 +97,7 @@ async function setup(entries: ModelRoutingEntry[]) {
       available: () => true,
       signedIn: () => true,
       accountKind: () => undefined,
-      quota: () => ({ leftPercent: left, resetsAt: 5000 }),
+      quota: () => ({ leftPercent: left, resetsAt }),
     }),
   });
   vi.mocked(hostModelRoutingService).mockReturnValue(routing);
@@ -184,6 +185,9 @@ async function setup(entries: ModelRoutingEntry[]) {
     setLeft: (value: number) => {
       left = value;
     },
+    setResetsAt: (value: number | undefined) => {
+      resetsAt = value;
+    },
     setNow: (value: number) => {
       now = value;
     },
@@ -265,6 +269,102 @@ it("holds exhausted coordinator without session creation and retries with same r
   expect(resumed!.coordinatorCandidate!.model).toBe("worker");
   expect(resumed!.coordinatorSessionId).toBe("lead-session");
 });
+it("backs off repeated unknown or elapsed coordinator waits, honors a later reset, and clears on routing change", async () => {
+  const f = await setup([{ ...entry("worker"), minRemainingPercent: 50 }]);
+  f.setLeft(10);
+  f.setResetsAt(undefined);
+  await f.crews.save(
+    {
+      ...f.definition,
+      agents: f.definition.agents.map((agent) =>
+        agent.id === "lead"
+          ? { ...agent, selection: "automatic", modelChoice: { kind: "order" } }
+          : agent,
+      ),
+    },
+    1000,
+  );
+  const resolve = vi.spyOn(f.routing, "resolve");
+  await f.crews.startRun(f.project.id, "crew", "Work", "waiting-backoff", "supervised");
+  resolve.mockClear();
+
+  // Absent reset: 10 ticks across 15s should stay sparse (at most 1 retry, not 10).
+  let clock = 1000;
+  for (let i = 0; i < 10; i++) {
+    clock += 1500;
+    f.setNow(clock);
+    await f.crews.tick();
+  }
+  expect(resolve.mock.calls.length).toBeLessThanOrEqual(1);
+
+  // Elapsed reset returned on the next allowed attempt stays backed off for 30s.
+  resolve.mockClear();
+  f.setResetsAt(clock - 1000);
+  for (let i = 0; i < 20; i++) {
+    clock += 1500;
+    f.setNow(clock);
+    await f.crews.tick();
+  }
+  expect(resolve.mock.calls.length).toBeLessThanOrEqual(1);
+
+  // Newly returned future reset is honored and persisted without probing before it.
+  resolve.mockClear();
+  const futureReset = clock + 120_000;
+  f.setResetsAt(futureReset);
+  clock += 60_000;
+  f.setNow(clock);
+  await f.crews.tick();
+  expect(resolve).toHaveBeenCalledTimes(1);
+  expect((await readCrewRun(f.store, "waiting-backoff"))?.routingWait).toEqual({
+    nextResetAt: futureReset,
+  });
+
+  resolve.mockClear();
+  for (let i = 0; i < 10; i++) {
+    clock += 5000;
+    f.setNow(clock);
+    await f.crews.tick();
+  }
+  expect(resolve).not.toHaveBeenCalled();
+
+  // Reaching the future reset with available quota launches once.
+  f.setLeft(100);
+  f.setNow(futureReset);
+  await f.crews.tick();
+  await f.crews.tick();
+  const launched = await readCrewRun(f.store, "waiting-backoff");
+  expect(launched?.routingWait).toBeUndefined();
+  expect(launched?.coordinatorSessionId).toBe("lead-session");
+  expect(
+    f.engine.command.mock.calls.filter(([cmd]) => (cmd as { type?: string }).type === "create"),
+  ).toHaveLength(1);
+
+  // Relevant routing change clears backoff immediately on a fresh waiting run.
+  f.setLeft(10);
+  f.setResetsAt(undefined);
+  await f.crews.startRun(f.project.id, "crew", "Work 2", "waiting-routing-change", "supervised");
+  resolve.mockClear();
+  f.setNow(futureReset + 1500);
+  await f.crews.tick();
+  expect(resolve).not.toHaveBeenCalled();
+  const routingState = await readModelRouting(f.store);
+  await saveModelRouting(
+    f.store,
+    () => ({
+      ...routingState,
+      entries: [{ ...entry("worker"), minRemainingPercent: 0 }],
+    }),
+    routingState.version,
+    futureReset + 2000,
+  );
+  f.setLeft(100);
+  f.setNow(futureReset + 2500);
+  await f.crews.tick();
+  expect(resolve).toHaveBeenCalledTimes(1);
+  expect((await readCrewRun(f.store, "waiting-routing-change"))?.coordinatorSessionId).toBe(
+    "lead-session",
+  );
+});
 it("does not create assignments when all routing entries are ineligible", async () => {
   const f = await setup([{ ...entry("worker"), minRemainingPercent: 50 }]);
   await f.start();
@@ -309,6 +409,81 @@ it("does not create assignments when all routing entries are ineligible", async 
       (message) => message.id === "routing:assignment",
     )!.resolvedAt,
   ).toBe(5000);
+});
+it("backs off assignment routing waits without blocking explicit retries or unrelated notices", async () => {
+  const f = await setup([{ ...entry("worker"), minRemainingPercent: 50 }]);
+  await f.start();
+  const source = (await (f.tasks as unknown as HostTasks).list()).find(
+    (task: HostTask) => task.crewExecutionId === "run",
+  )!;
+  source.status = "running";
+  source.sessionId = "lead-session";
+  f.setLeft(10);
+  f.setResetsAt(undefined);
+  await expect(f.assign()).rejects.toBeInstanceOf(CrewRoutingWait);
+  const resolve = vi.spyOn(f.routing, "resolve");
+  resolve.mockClear();
+  f.engine.command.mockClear();
+
+  // Unrelated notice still delivers immediately while assignment wait is backed off.
+  await f.crews.call(
+    "crews.request",
+    { runId: "run", requestId: "owner-note", text: "Unrelated question" },
+    f.project.id,
+  );
+  let clock = 2500;
+  f.setNow(clock);
+  await f.crews.tick();
+  expect(resolve).not.toHaveBeenCalled();
+  expect(f.engine.command).toHaveBeenCalledTimes(1);
+  expect(f.engine.command).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: "send",
+      text: expect.stringContaining("Unrelated question"),
+    }),
+  );
+
+  // Explicit assign retry is never blocked by scheduler backoff.
+  await expect(f.assign()).rejects.toBeInstanceOf(CrewRoutingWait);
+  expect(resolve).toHaveBeenCalled();
+
+  // Sparse scheduler attempts across absent and elapsed resets.
+  resolve.mockClear();
+  for (let i = 0; i < 10; i++) {
+    clock += 1500;
+    f.setNow(clock);
+    await f.crews.tick();
+  }
+  expect(resolve.mock.calls.length).toBeLessThanOrEqual(2);
+
+  // Newly returned future reset is honored until it arrives, then one retry notice is sent.
+  resolve.mockClear();
+  const futureReset = clock + 120_000;
+  f.setResetsAt(futureReset);
+  clock += 60_000;
+  f.setNow(clock);
+  await f.crews.tick();
+  expect(resolve).toHaveBeenCalled();
+  resolve.mockClear();
+  for (let i = 0; i < 10; i++) {
+    clock += 5000;
+    f.setNow(clock);
+    await f.crews.tick();
+  }
+  expect(resolve).not.toHaveBeenCalled();
+
+  f.engine.command.mockClear();
+  f.setLeft(100);
+  f.setNow(futureReset);
+  await f.crews.tick();
+  await f.crews.tick();
+  expect(f.engine.command).toHaveBeenCalledTimes(1);
+  expect(f.engine.command).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: "send",
+      text: expect.stringContaining("Model routing is ready to retry now."),
+    }),
+  );
 });
 
 it("keeps equal fixed worker and reviewer models usable as separate sessions", async () => {
