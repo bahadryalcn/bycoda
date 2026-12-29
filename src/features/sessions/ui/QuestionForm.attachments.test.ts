@@ -5,13 +5,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Attachment } from "../model/session";
 import type { UserQuestionPrompt } from "../model/userQuestion";
 import { pendingPasteCount } from "../model/pasteMarkers";
-import { resolveQuestionDraft } from "../model/questionDrafts";
+import {
+  questionDraftKey,
+  resolveQuestionDraft,
+  writeQuestionDraft,
+} from "../model/questionDrafts";
+import { questionAttachmentIdentity } from "../model/questionAttachments";
 import { QuestionForm } from "./QuestionForm";
 
 const mocks = vi.hoisted(() => ({
   pick: vi.fn(),
   fromFiles: vi.fn(),
   prepare: vi.fn(),
+  listDrafts: vi.fn(),
+  reconcile: vi.fn(),
   drop: undefined as
     | undefined
     | {
@@ -28,6 +35,8 @@ vi.mock("../model/attachments", async (original) => ({
 vi.mock("../model/questionAttachments", async (original) => ({
   ...(await original<typeof import("../model/questionAttachments")>()),
   prepareQuestionAttachments: mocks.prepare,
+  listQuestionAttachmentDrafts: mocks.listDrafts,
+  reconcileQuestionAttachment: mocks.reconcile,
 }));
 vi.mock("./useComposerFileDrop", () => ({
   useComposerFileDrop: (options: NonNullable<typeof mocks.drop>) => {
@@ -107,6 +116,8 @@ beforeEach(() => {
   mocks.pick.mockResolvedValue([file]);
   mocks.fromFiles.mockResolvedValue([file]);
   mocks.prepare.mockImplementation(async (files: Attachment[]) => files);
+  mocks.listDrafts.mockResolvedValue([]);
+  mocks.reconcile.mockImplementation(async (item: Attachment) => item);
   scope = `question-attachment-test-${++sequence}`;
   prompt = {
     requestId: sequence,
@@ -480,7 +491,10 @@ describe("question attachments", () => {
     expect(button("Attach files").getAttribute("aria-disabled")).toBe("true");
     act(() => button("Attach files").click());
     expect(mocks.pick).toHaveBeenCalledTimes(1);
-    expect(button("Send answer").disabled).toBe(true);
+    expect(button("Send answer").getAttribute("aria-disabled")).toBe("true");
+    expect(button("Send answer").getAttribute("aria-description")).toContain(
+      "Wait for the current attachments to finish loading",
+    );
     act(() =>
       node
         .querySelector("form")!
@@ -488,7 +502,7 @@ describe("question attachments", () => {
     );
     expect(onReply).not.toHaveBeenCalled();
     await act(async () => finish([file]));
-    expect(button("Send answer").disabled).toBe(false);
+    expect(button("Send answer").getAttribute("aria-disabled")).toBeNull();
     act(() => button("Send answer").click());
     expect(onReply).toHaveBeenCalledWith(
       prompt.requestId,
@@ -504,5 +518,188 @@ describe("question attachments", () => {
     render();
     expect(button("Attach files")).toBeUndefined();
     expect(mocks.drop?.enabled).toBe(false);
+  });
+
+  it("explains a missing attachment on step 1 when restored on step 2, and allows repair and submit", async () => {
+    prompt = {
+      ...prompt,
+      questions: [
+        {
+          id: "q1",
+          prompt: "Step one question",
+          allowCustom: true,
+          multiSelect: false,
+          options: [],
+        },
+        {
+          id: "q2",
+          prompt: "Step two question",
+          allowCustom: true,
+          multiSelect: false,
+          options: [],
+        },
+      ],
+    };
+    const missingFile: Attachment = { ...file, id: "missing-1", missing: true };
+    writeQuestionDraft(scope, prompt, {
+      step: 1,
+      answers: { q1: ["__custom__"], q2: ["__custom__"] },
+      custom: { q1: "step one text", q2: "step two text" },
+      attachments: { q1: [missingFile] },
+    });
+    const onReply = render();
+    expect(node.textContent).toContain("2 / 2");
+    expect(node.textContent).toContain(
+      "An attachment on step 1 is missing. Remove or re-attach it before sending.",
+    );
+    expect(button("Send answer").getAttribute("aria-disabled")).toBe("true");
+    expect(button("Send answer").getAttribute("aria-description")).toContain(
+      "An attachment on step 1 is missing.",
+    );
+
+    // Go Back to step 1, remove the missing file, return to step 2, and submit.
+    act(() => button("Back").click());
+    expect(node.textContent).toContain("1 / 2");
+    act(() => button(`Remove ${missingFile.name}`).click());
+    act(() => button("Next").click());
+    expect(node.textContent).toContain("2 / 2");
+    expect(button("Send answer").getAttribute("aria-disabled")).toBeNull();
+    act(() => button("Send answer").click());
+    expect(onReply).toHaveBeenCalledWith(
+      prompt.requestId,
+      expect.objectContaining({
+        kind: "answered",
+        custom: { q1: "step one text", q2: "step two text" },
+      }),
+    );
+  });
+
+  it("lets Back reach a later step with a missing attachment via Next instead of trapping the user", () => {
+    prompt = {
+      ...prompt,
+      questions: [
+        {
+          id: "q1",
+          prompt: "Step one question",
+          allowCustom: true,
+          multiSelect: false,
+          options: [],
+        },
+        {
+          id: "q2",
+          prompt: "Step two question",
+          allowCustom: true,
+          multiSelect: false,
+          options: [],
+        },
+      ],
+    };
+    const missingFile: Attachment = { ...file, id: "missing-2", missing: true };
+    writeQuestionDraft(scope, prompt, {
+      step: 1,
+      answers: { q1: ["__custom__"], q2: ["__custom__"] },
+      custom: { q1: "step one text", q2: "step two text" },
+      attachments: { q2: [missingFile] },
+    });
+    const onReply = render();
+    expect(node.textContent).toContain("2 / 2");
+    expect(button("Send answer").getAttribute("aria-disabled")).toBe("true");
+
+    // Click Back to step 1: step 2's missing attachment must be named, and Next must stay enabled
+    // so the user can return to step 2 and repair it.
+    act(() => button("Back").click());
+    expect(node.textContent).toContain("1 / 2");
+    expect(node.textContent).toContain(
+      "An attachment on step 2 is missing. Remove or re-attach it before sending.",
+    );
+    expect(button("Next").getAttribute("aria-disabled")).toBeNull();
+    act(() => button("Next").click());
+    expect(node.textContent).toContain("2 / 2");
+    act(() => button(`Remove ${missingFile.name}`).click());
+    act(() => button("Send answer").click());
+    expect(onReply).toHaveBeenCalledOnce();
+  });
+
+  it("maps recovery list and reconcile failures to safe localized messages with retry and retained text", async () => {
+    // 1. Recovery list failure does not leak raw error text, retains draft text, and supports Retry.
+    mocks.listDrafts
+      .mockRejectedValueOnce(new Error("SQLITE_BUSY: C:\\Users\\secret\\drafts.db"))
+      .mockResolvedValueOnce([]);
+    writeQuestionDraft(scope, prompt, {
+      step: 0,
+      answers: { answer: ["__custom__"] },
+      custom: { answer: "Keep my typed draft" },
+    });
+    const onReply = vi.fn();
+    await act(async () => {
+      root.render(
+        createElement(QuestionForm, {
+          prompt,
+          draftScope: scope,
+          parentSessionId: scope,
+          sessionId: scope,
+          onReply,
+        }),
+      );
+    });
+    expect(node.textContent).toContain(
+      "Could not restore saved attachments for this question. Your draft is kept. Try again.",
+    );
+    expect(node.textContent).not.toContain("SQLITE_BUSY");
+    expect(node.textContent).not.toContain("C:\\Users\\secret");
+    expect(node.querySelector("textarea")!.value).toBe("Keep my typed draft");
+
+    await act(async () => button("Retry").click());
+    expect(node.textContent).not.toContain("Could not restore saved attachments");
+    expect(node.querySelector("textarea")!.value).toBe("Keep my typed draft");
+
+    // 2. Reconcile failure maps to safe localized message, keeps draft text, and retries cleanly.
+    await act(async () => {
+      root.render(null);
+    });
+    const custodyFile = {
+      ...file,
+      id: "custody-1",
+      questionCustody: {
+        sessionId: scope,
+        scope: questionDraftKey(scope, prompt),
+        questionId: questionAttachmentIdentity(prompt, "answer")!,
+        operationId: "op-1",
+        claimId: "claim-1",
+      },
+    };
+    mocks.reconcile
+      .mockRejectedValueOnce(new Error("EACCES: /private/host/attachment/secret.bin"))
+      .mockResolvedValueOnce(custodyFile);
+    writeQuestionDraft(scope, prompt, {
+      step: 0,
+      answers: { answer: ["__custom__"] },
+      custom: { answer: "Keep my typed draft" },
+      attachments: { answer: [custodyFile as never] },
+    });
+    await act(async () => {
+      root.render(
+        createElement(QuestionForm, {
+          prompt,
+          draftScope: scope,
+          parentSessionId: scope,
+          sessionId: scope,
+          onReply,
+        }),
+      );
+    });
+    await act(async () => {});
+    expect(node.textContent).toContain(
+      "Could not verify saved attachments for this question. Your draft is kept. Try again.",
+    );
+    expect(node.textContent).not.toContain("EACCES");
+    expect(node.textContent).not.toContain("/private/host");
+    expect(node.querySelector("textarea")!.value).toBe("Keep my typed draft");
+    expect(button("Send answer").getAttribute("aria-disabled")).toBe("true");
+
+    await act(async () => button("Retry").click());
+    await act(async () => {});
+    expect(node.textContent).not.toContain("Could not verify saved attachments");
+    expect(button("Send answer").getAttribute("aria-disabled")).toBeNull();
   });
 });

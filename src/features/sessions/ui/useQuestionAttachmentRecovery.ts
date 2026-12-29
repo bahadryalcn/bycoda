@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
-import { t } from "../../../shared/i18n";
+import { useT } from "../../../shared/i18n";
 import type { QuestionDraft } from "../model/questionDrafts";
 import type { UserQuestionPrompt } from "../model/userQuestion";
 import {
@@ -19,6 +19,7 @@ export function useQuestionAttachmentRecovery(
   prompt: UserQuestionPrompt | undefined,
   setBusy: (value: boolean) => void,
 ): { blocked: boolean; retry: () => void } {
+  const t = useT();
   const [blockedState, setBlockedState] = useState<{ scope: string | null; value: boolean }>({
     scope,
     value: !!sessionId && !!prompt && !!scope,
@@ -26,7 +27,15 @@ export function useQuestionAttachmentRecovery(
   const blocked =
     blockedState.scope === scope ? blockedState.value : !!sessionId && !!prompt && !!scope;
   const setBlocked = (value: boolean) => setBlockedState({ scope, value });
+  const [reconcileFailedState, setReconcileFailedState] = useState<{
+    scope: string | null;
+    value: boolean;
+  }>({ scope, value: false });
+  const reconcileFailed = reconcileFailedState.scope === scope ? reconcileFailedState.value : false;
+  const setReconcileFailed = (value: boolean) => setReconcileFailedState({ scope, value });
   const [attempt, setAttempt] = useState(0);
+  const listErrorOwned = useRef(false);
+  const reconcileErrorOwned = useRef(false);
   const foreignCustody =
     !!prompt &&
     !!scope &&
@@ -40,19 +49,27 @@ export function useQuestionAttachmentRecovery(
             file.questionCustody.questionId !== questionAttachmentIdentity(prompt, id)),
       ),
     );
-  useEffect(() => {
-    if (foreignCustody)
-      setError(
-        t(
-          "Question attachment ownership cannot be verified. The original draft remains available for recovery.",
-        ),
-      );
-  }, [foreignCustody, setError]);
+  const foreignCustodyMessage = t(
+    "Question attachment ownership cannot be verified. The original draft remains available for recovery.",
+  );
+  const restoreErrorMessage = t(
+    "Could not restore saved attachments for this question. Your draft is kept. Try again.",
+  );
+  const verifyErrorMessage = t(
+    "Could not verify saved attachments for this question. Your draft is kept. Try again.",
+  );
   // Effects read the latest callbacks and prompt without re-running when they change.
   const latestUpdate = useStableCallback(update);
   const latestSetError = useStableCallback(setError);
   const latestSetBusy = useStableCallback(setBusy);
   const latestPrompt = useStableCallback(() => prompt);
+  const latestRestoreError = useStableCallback(() => restoreErrorMessage);
+  const latestVerifyError = useStableCallback(() => verifyErrorMessage);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- surfaces custody verification refusal when foreign attachment metadata is detected
+  useEffect(() => {
+    if (foreignCustody) latestSetError(foreignCustodyMessage);
+  }, [foreignCustody, foreignCustodyMessage, latestSetError]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- recovers saved question attachment drafts from native storage on mount or retry
   useEffect(() => {
     const activePrompt = latestPrompt();
     if (!sessionId || !scope || !activePrompt) return;
@@ -64,6 +81,10 @@ export function useQuestionAttachmentRecovery(
         if (!current) return;
         if (found.length === 0) {
           setBlocked(false);
+          if (listErrorOwned.current) {
+            listErrorOwned.current = false;
+            latestSetError(null);
+          }
           return;
         }
         const saved = latestUpdate((latest) => {
@@ -83,9 +104,15 @@ export function useQuestionAttachmentRecovery(
         });
         if (!saved) throw new Error("Question attachment recovery could not retain the draft");
         setBlocked(false);
+        if (listErrorOwned.current) {
+          listErrorOwned.current = false;
+          latestSetError(null);
+        }
       })
-      .catch((reason: unknown) => {
-        if (current) latestSetError(String(reason instanceof Error ? reason.message : reason));
+      .catch(() => {
+        if (!current) return;
+        listErrorOwned.current = true;
+        latestSetError(latestRestoreError());
       })
       .finally(() => {
         if (current) latestSetBusy(false);
@@ -95,13 +122,24 @@ export function useQuestionAttachmentRecovery(
       current = false;
       latestSetBusy(false);
     };
-  }, [sessionId, scope, attempt, latestPrompt, latestSetBusy, latestUpdate, latestSetError]);
+  }, [
+    sessionId,
+    scope,
+    attempt,
+    latestPrompt,
+    latestSetBusy,
+    latestUpdate,
+    latestSetError,
+    latestRestoreError,
+  ]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- reconciles custody-tracked question attachments against storage when draft files settle or retry
   useEffect(() => {
     const activePrompt = latestPrompt();
     if (
       !activePrompt ||
       !scope ||
       busy ||
+      blocked ||
       !Object.values(draft.attachments ?? {}).some((files) =>
         files.some((file) => file.questionCustody),
       )
@@ -128,8 +166,13 @@ export function useQuestionAttachmentRecovery(
       }),
     )
       .then((entries) => {
+        if (!current) return;
+        setReconcileFailed(false);
+        if (reconcileErrorOwned.current) {
+          reconcileErrorOwned.current = false;
+          latestSetError(null);
+        }
         if (
-          !current ||
           !entries.some(([, files, resolved]) =>
             resolved.some((file, index) => file !== files[index]),
           )
@@ -148,15 +191,35 @@ export function useQuestionAttachmentRecovery(
           ),
         }));
       })
-      .catch((reason: unknown) => {
-        if (current) latestSetError(String(reason instanceof Error ? reason.message : reason));
+      .catch(() => {
+        if (!current) return;
+        reconcileErrorOwned.current = true;
+        setReconcileFailed(true);
+        latestSetError(latestVerifyError());
       });
     return () => {
       current = false;
     };
-  }, [draft.attachments, busy, scope, sessionId, latestPrompt, latestUpdate, latestSetError]);
+  }, [
+    draft.attachments,
+    busy,
+    blocked,
+    scope,
+    sessionId,
+    attempt,
+    latestPrompt,
+    latestUpdate,
+    latestSetError,
+    latestVerifyError,
+  ]);
   return {
-    blocked: (!!sessionId && !!prompt && !!scope && blocked) || foreignCustody,
-    retry: () => setAttempt((value) => value + 1),
+    blocked: (!!sessionId && !!prompt && !!scope && blocked) || reconcileFailed || foreignCustody,
+    retry: () => {
+      listErrorOwned.current = false;
+      reconcileErrorOwned.current = false;
+      setReconcileFailed(false);
+      latestSetError(null);
+      setAttempt((value) => value + 1);
+    },
   };
 }

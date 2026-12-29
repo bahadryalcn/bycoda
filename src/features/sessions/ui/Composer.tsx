@@ -5759,11 +5759,7 @@ export const Composer = memo(function Composer({
                     size="sm"
                     type="submit"
                     disabled={!liveQuestion.ready || liveQuestion.held}
-                    disabledReason={
-                      !liveQuestion.ready && !liveQuestion.held
-                        ? liveQuestion.incompleteReason
-                        : undefined
-                    }
+                    disabledReason={liveQuestion.submitDisabledReason}
                     loading={
                       liveQuestion.leadingIcon
                         ? liveQuestion.sending && !liveQuestion.presentation.dismissing

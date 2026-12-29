@@ -356,6 +356,7 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
 
       {capacityMessage ||
       overBy > 0 ||
+      ctrl.missingAttachmentNotice ||
       status ||
       (prompt.autoResolveAt != null && !transportHeld) ||
       ctrl.attachmentNotice ||
@@ -368,6 +369,9 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
                 p0: formatNumber(overBy),
               })}
             </InlineError>
+          ) : null}
+          {ctrl.missingAttachmentNotice ? (
+            <InlineError>{ctrl.missingAttachmentNotice}</InlineError>
           ) : null}
           {status ? (
             <Text
