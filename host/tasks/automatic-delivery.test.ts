@@ -5,6 +5,18 @@ import { finishDeliveryReceipt, recoverMerge, retarget } from "./delivery";
 import { cancel } from "./task-actions";
 import { write as writeTask } from "./storage";
 
+const gitHook = vi.hoisted(() => ({
+  handler: undefined as ((cwd: string, args: string[]) => Promise<string>) | undefined,
+}));
+vi.mock("./git", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./git")>();
+  return {
+    ...actual,
+    git: (cwd: string, args: string[], timeout?: number) =>
+      gitHook.handler ? gitHook.handler(cwd, args) : actual.git(cwd, args, timeout),
+  };
+});
+
 function canonicalContext(
   automaticDelivery?: NonNullable<TaskContext["managed"]>["automaticDelivery"],
 ) {
@@ -18,9 +30,12 @@ function canonicalContext(
     projectListCache: new Map(),
     registeredBudgetRuns: new Map(),
     budgets: { read: async () => undefined },
+    epicExecutionAllowed: async () => true,
     now: () => 2,
     get: async () => stored,
+    find: async () => stored,
     taskValue: async () => JSON.stringify(stored),
+    transaction: async <T>(work: () => Promise<T>) => await work(),
     unchangedTask: vi.fn(async (_id: string, expected: string) =>
       JSON.stringify(stored) === expected ? stored : undefined,
     ),
@@ -80,7 +95,7 @@ describe("automatic task delivery fallback", () => {
     expect(task.autoMerge).toBe(true);
     await recoverMerge(context, task, 1);
     expect(automaticDelivery).toHaveBeenCalledOnce();
-    expect(context.unchangedTask).toHaveBeenCalledOnce();
+    expect(context.unchangedTask).toHaveBeenCalledTimes(2);
     expect(context.managed!.delivery.merge).toHaveBeenCalledOnce();
     // Native failure must persist a manual fallback instead of replaying on a later write.
     const fallback = (await context.get(task.id))!;
@@ -216,6 +231,7 @@ describe("automatic task delivery fallback", () => {
       },
       now: () => 2,
       taskValue: async () => JSON.stringify(current),
+      transaction: async <T>(work: () => Promise<T>) => await work(),
       unchangedTask: async (_id: string, expected: string) =>
         JSON.stringify(current) === expected ? current : undefined,
       managed: {
@@ -294,5 +310,75 @@ describe("automatic task delivery fallback", () => {
     expect(latest.deliveryRequested).toBeUndefined();
     expect(latest.deliveryApprovalRequired).toBeUndefined();
     expect(latest.mergeError).toBeUndefined();
+  });
+
+  it("skips automatic handoff when paused while conflictChildAdmitted Git checks run", async () => {
+    const automaticDelivery = vi.fn();
+    const context = canonicalContext(automaticDelivery);
+    const parent: HostTask = {
+      id: "parent",
+      projectId: "project",
+      status: "review",
+      autoMerge: true,
+      createdAt: 1,
+      workInvocationId: "inv-1",
+      worktreeCwd: "/parent-wt",
+      conflictRecovery: {
+        childId: "task",
+        sourceHead: "src-head",
+        targetHead: "tgt-head",
+        targetDirectory: "/target",
+        targetBranch: "main",
+      },
+      updatedAt: 1,
+    } as HostTask;
+    context.find = async (id: string) => (id === "parent" ? parent : await context.get(id));
+    const seeded = await context.write({
+      ...passingAutomaticReview(),
+      branch: "mc/conflict",
+      baseBranch: "main",
+      autoMerge: true,
+      conflictParent: {
+        id: "parent",
+        createdAt: 1,
+        workInvocationId: "inv-1",
+        sourceHead: "src-head",
+        targetHead: "tgt-head",
+        targetDirectory: "/target",
+        targetBranch: "main",
+      },
+    });
+
+    const gitEntered = Promise.withResolvers<void>();
+    const releaseGit = Promise.withResolvers<void>();
+    gitHook.handler = async (cwd: string, args: string[]) => {
+      if (cwd === "/parent-wt" && args[0] === "rev-parse") {
+        gitEntered.resolve();
+        await releaseGit.promise;
+        return "src-head";
+      }
+      if (cwd === "/target" && args[0] === "rev-parse") return "tgt-head";
+      if (cwd === "/target" && args[0] === "symbolic-ref") return "main";
+      throw new Error(`Unexpected git call: ${cwd} ${args.join(" ")}`);
+    };
+    try {
+      const recovering = recoverMerge(context, seeded, 2);
+      await gitEntered.promise;
+      // Pause arrives while conflictChildAdmitted is awaiting Git.
+      const paused = await retarget(context, seeded.id, undefined, false);
+      expect(paused.autoMerge).toBe(false);
+      releaseGit.resolve();
+      await recovering;
+
+      expect(automaticDelivery).not.toHaveBeenCalled();
+      expect(context.managed!.delivery.merge).not.toHaveBeenCalled();
+      const latest = (await context.get(seeded.id))!;
+      expect(latest.autoMerge).toBe(false);
+      expect(latest.deliveryRequested).toBeUndefined();
+      expect(latest.deliveryApprovalRequired).toBeUndefined();
+      expect(latest.mergeError).toBeUndefined();
+    } finally {
+      gitHook.handler = undefined;
+    }
   });
 });

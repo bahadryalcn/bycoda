@@ -200,6 +200,7 @@ export async function recoverMerge(
   try {
     const plan = await reviewDelivery(context, task.id);
     const current = await context.get(task.id);
+    const reviewExpected = await context.taskValue(task.id);
     if (
       !current ||
       current.status !== "review" ||
@@ -226,13 +227,33 @@ export async function recoverMerge(
       throw new Error(
         "Automatic delivery requires a current passing review and an unblocked plan.",
       );
-    // Persist the fallback before handing off. An interrupted or unknown receipt is never replayed.
-    const pending = await context.write({
-      ...suspendedTaskDelivery(current),
-      mergeRetry: undefined,
-      updatedAt: context.now(),
+    // Persist the fallback before handing off in one transaction so a Pause or edit
+    // that landed during the Git checks cannot be overwritten.
+    const handoff = await context.transaction(async () => {
+      const latest = await context.unchangedTask(task.id, reviewExpected);
+      if (
+        !latest ||
+        latest.status !== "review" ||
+        (!latest.autoMerge && !latest.deliveryRequested) ||
+        latest.deliveryApprovalRequired ||
+        latest.workspaceId !== plan.workspaceId ||
+        latest.completedWithFindings ||
+        latest.reviewNotes?.some(
+          (note) => note.kind === "finding" && note.resolvedAt === undefined,
+        ) ||
+        latest.verification?.review?.verdict !== "pass" ||
+        autoMergeBlocker(latest)
+      )
+        return undefined;
+      const pending = await context.write({
+        ...suspendedTaskDelivery(latest),
+        mergeRetry: undefined,
+        updatedAt: context.now(),
+      });
+      return { pending, expected: await context.taskValue(task.id) };
     });
-    const expected = await context.taskValue(task.id);
+    if (!handoff) return;
+    const { pending, expected } = handoff;
     const controller = new AbortController();
     context.automaticDeliveryControllers.get(task.id)?.abort();
     context.automaticDeliveryControllers.set(task.id, controller);
