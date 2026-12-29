@@ -233,9 +233,11 @@ const ACK_PHRASE = [
   String.raw`thanks?|thank\s+you`,
   String.raw`(?:(?:i['’]m|i\s+am|we['’]re|we\s+are)\s+)?(?:working\s+)?on\s+it`,
 ].join("|");
+/** Emoji tokens without bare Emoji_Component digits, `#` or `*` (accepted only in keycap sequences). */
+const EMOJI_TOKEN = String.raw`(?:[0-9#*]\ufe0f?\u20e3|[\u{1F1E6}-\u{1F1FF}]{2}|\p{Extended_Pictographic}|\p{Emoji_Modifier}|[\u200d\ufe0f\u{E0020}-\u{E007F}])`;
 /** Short machine replies that only say a bot saw the pull request. */
 const ACKNOWLEDGEMENT = new RegExp(
-  `^(?:[\\p{Extended_Pictographic}\\p{Emoji_Component}\\u200d\\ufe0f\\s]*|[\\p{Extended_Pictographic}\\p{Emoji_Component}\\u200d\\ufe0f\\s*_~]*(?:${ACK_PHRASE})[\\p{Extended_Pictographic}\\p{Emoji_Component}\\u200d\\ufe0f\\s.!…*_~]*)$`,
+  `^(?:(?:${EMOJI_TOKEN}|\\s)*|(?:${EMOJI_TOKEN}|[\\s*_~])*(?:${ACK_PHRASE})(?:${EMOJI_TOKEN}|[\\s.!…*_~])*)$`,
   "iu",
 );
 
