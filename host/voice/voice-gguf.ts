@@ -2,10 +2,12 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream, existsSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { StringDecoder } from "node:string_decoder";
 import { pathToFileURL } from "node:url";
+import { redactDiagnosticText } from "@bycoda/account-contracts";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import source from "./voice-gguf-catalog.json";
 
@@ -52,6 +54,8 @@ export async function ggufInstalled(home: string, path: string, model: GgufModel
 // eslint-disable-next-line no-control-regex -- Strip terminal control bytes from subprocess stderr.
 const CONTROL_CHARACTERS = /[\u0000-\u001f\u007f]+/g;
 const MAX_STDERR_CHARS = 8_192;
+const URL_PATTERN = /\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s"')\]}>]+/gi;
+const NETWORK_HOST_PATTERN = /\b(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET)\s+[^\s,;'"()]+/g;
 
 class GgufRuntimeError extends Error {
   constructor(message: string, options?: { cause?: unknown }) {
@@ -60,14 +64,19 @@ class GgufRuntimeError extends Error {
   }
 }
 
-function summarizeStderr(stderr: string): string | undefined {
+function summarizeStderr(stderr: string, homeDirs: readonly string[] = []): string | undefined {
   const last = stderr
     .replace(CONTROL_CHARACTERS, "\n")
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)
     .pop();
-  return last ? truncateGraphemes(last, 160) : undefined;
+  if (!last) return undefined;
+  const redacted = redactDiagnosticText(last.replace(URL_PATTERN, "<url>"), { homeDirs }).replace(
+    NETWORK_HOST_PATTERN,
+    "$1 <host>",
+  );
+  return truncateGraphemes(redacted, 160);
 }
 
 function runNode(
@@ -75,6 +84,7 @@ function runNode(
   signal: AbortSignal,
   timeout: number,
   phase: string,
+  homeDirs: readonly string[],
   cwd?: string,
 ) {
   return new Promise<void>((resolve, reject) => {
@@ -125,7 +135,7 @@ function runNode(
           : termSignal
             ? `signal ${termSignal}`
             : "unknown exit";
-      const summary = summarizeStderr(stderr);
+      const summary = summarizeStderr(stderr, homeDirs);
       reject(
         new GgufRuntimeError(
           summary
@@ -198,6 +208,7 @@ async function installRuntime(home: string, signal: AbortSignal): Promise<boolea
   if (!npm) throw new Error("Installing GGUF dictation models requires npm on this computer.");
   await mkdir(dirname(target), { recursive: true });
   const stage = await mkdtemp(`${target}.stage-`);
+  const homeDirs = home === homedir() ? [home] : [home, homedir()];
   let phase = "npm install";
   try {
     await runNode(
@@ -218,6 +229,7 @@ async function installRuntime(home: string, signal: AbortSignal): Promise<boolea
       signal,
       180_000,
       phase,
+      homeDirs,
       stage,
     );
     phase = "runtime verification";
@@ -231,6 +243,7 @@ async function installRuntime(home: string, signal: AbortSignal): Promise<boolea
       signal,
       30_000,
       phase,
+      homeDirs,
     );
     signal.throwIfAborted();
     phase = "runtime finalization";
