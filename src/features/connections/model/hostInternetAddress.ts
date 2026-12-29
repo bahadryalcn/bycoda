@@ -1,4 +1,4 @@
-import type { ExternalTunnel } from "../../../integrations/external-tunnels";
+import { tunnelActive, type ExternalTunnel } from "../../../integrations/external-tunnels";
 import { t } from "../../../shared/i18n";
 import { externalTunnelApi, readTunnelOverview } from "./externalTunnelController";
 import { PairingProblem } from "./pairingProblem";
@@ -29,6 +29,16 @@ function problem(provider: InternetProvider, tunnel: ExternalTunnel | undefined)
   );
 }
 
+function readStartedTunnel(value: unknown): { id?: string; active: boolean; reused: boolean } {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return { active: false, reused: false };
+  const record = value as Record<string, unknown>;
+  const id = typeof record.id === "string" && record.id ? record.id : undefined;
+  const state = typeof record.state === "string" ? record.state : undefined;
+  const active = state === undefined || tunnelActive(state as ExternalTunnel["state"]);
+  return { id, active, reused: record.reused === true };
+}
+
 /**
  * Gives this computer's Host an internet address, or keeps the one it already has. Returns the
  * tunnel only when this call opened it, so an unused share can close it again.
@@ -51,12 +61,42 @@ async function openOne(
     await keep();
     return undefined;
   }
+  const beforeIds = new Set(before.map((tunnel) => tunnel.id));
+  let ownedId: string | undefined;
+  let joined = false;
+  let abandoned = false;
+  let stopped = false;
+  const stopOwned = async (id: string | undefined) => {
+    if (!id || joined || stopped) return;
+    stopped = true;
+    await api.stop(id).catch(() => undefined);
+  };
   const deadline = Date.now() + READY_MS;
   // The first start downloads Cloudflare's program and can outlast one request; the list tells.
   let startEnded = false;
   void api
     .start({ provider, target: "host" })
-    .catch(() => undefined)
+    .then(
+      (result) => {
+        const started = readStartedTunnel(result);
+        if (started.reused) {
+          joined = true;
+          ownedId = undefined;
+          return;
+        }
+        if (!started.id || beforeIds.has(started.id)) return;
+        if (!started.active) {
+          if (ownedId === started.id) ownedId = undefined;
+          return;
+        }
+        if (abandoned) {
+          void stopOwned(started.id).catch(() => undefined);
+          return;
+        }
+        if (!ownedId) ownedId = started.id;
+      },
+      () => undefined,
+    )
     .finally(() => {
       startEnded = true;
     });
@@ -65,14 +105,34 @@ async function openOne(
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
     const ended = startEnded;
     const tunnels = await read().catch(() => undefined);
+    if (tunnels && !joined) {
+      const activeNew = tunnels.find(
+        (tunnel) => !beforeIds.has(tunnel.id) && tunnelActive(tunnel.state),
+      );
+      if (activeNew) ownedId = activeNew.id;
+      else if (
+        ownedId &&
+        tunnels.some((tunnel) => tunnel.id === ownedId && !tunnelActive(tunnel.state))
+      )
+        ownedId = undefined;
+    }
     const ready = tunnels?.find(isReady);
     if (ready) {
-      await keep();
-      return before.some((tunnel) => tunnel.id === ready.id) ? undefined : ready.id;
+      if (!joined && !beforeIds.has(ready.id)) ownedId = ready.id;
+      try {
+        await keep();
+      } catch (reason) {
+        abandoned = true;
+        await stopOwned(ownedId);
+        throw reason;
+      }
+      return joined ? undefined : ownedId;
     }
     latest = tunnels?.[tunnels.length - 1];
     if (ended && tunnels && !tunnels.some((tunnel) => tunnel.state === "starting")) break;
   }
+  abandoned = true;
+  await stopOwned(ownedId);
   throw problem(provider, latest);
 }
 
@@ -91,6 +151,26 @@ export async function openInternetAddresses(
   throw failed.reason;
 }
 
-export async function closeInternetAddresses(machine: RemoteMachine, tunnelIds: string[]) {
-  for (const id of tunnelIds) await externalTunnelApi(machine).stop(id);
+export async function stopInternetAddresses(
+  machine: RemoteMachine,
+  tunnelIds: readonly string[],
+): Promise<{ failed: string[]; error?: unknown }> {
+  const api = externalTunnelApi(machine);
+  const unique = [...new Set(tunnelIds)];
+  const failed: string[] = [];
+  let firstError: unknown;
+  for (const id of unique) {
+    try {
+      await api.stop(id);
+    } catch (error) {
+      failed.push(id);
+      if (firstError === undefined) firstError = error;
+    }
+  }
+  return failed.length ? { failed, error: firstError } : { failed };
+}
+
+export async function closeInternetAddresses(machine: RemoteMachine, tunnelIds: readonly string[]) {
+  const { error } = await stopInternetAddresses(machine, tunnelIds);
+  if (error !== undefined) throw error;
 }

@@ -275,6 +275,159 @@ describe("computer connect links", () => {
     }
   });
 
+  it("rolls back all owned addresses when ticket creation or keep fails, even if one stop rejects", async () => {
+    vi.useFakeTimers();
+    try {
+      const url = "https://studio.tail.ts.net";
+      const tailscaleId = "11111111-1111-4111-8111-111111111110";
+      const cloudflareId = "11111111-1111-4111-8111-111111111111";
+      const existingId = "11111111-1111-4111-8111-111111111119";
+      const open: Record<string, ExternalTunnel> = {
+        tailscale: { ...ready, id: tailscaleId, provider: "tailscale", publicUrl: url },
+        cloudflare: { ...ready, id: cloudflareId },
+      };
+      let tunnels: ExternalTunnel[] = [];
+      let failKeepFor: InternetProvider | undefined;
+      let failTicket = false;
+      const stopped: string[] = [];
+      const rejectStop = new Set<string>();
+      const overviewExact = (items: ExternalTunnel[]): TunnelOverview => ({
+        ...overview([]),
+        tunnels: items.map((tunnel) => ({ canStop: true, ...tunnel })),
+      });
+      remoteRequest.mockImplementation(async (_id: string, method: string, params: any) => {
+        if (method === "desktop.access.status") return direct;
+        if (method === "tunnels.status") return overviewExact(tunnels);
+        if (method === "tunnels.start") {
+          if (params.automatic) {
+            if (params.provider === failKeepFor) throw new Error("keep-failed");
+            return open[params.provider];
+          }
+          const created = open[params.provider]!;
+          if (!tunnels.some((entry) => entry.id === created.id)) tunnels = [...tunnels, created];
+          return created;
+        }
+        if (method === "tunnels.stop") {
+          stopped.push(params.id);
+          if (rejectStop.has(params.id)) throw new Error(`stop-failed:${params.id}`);
+          tunnels = tunnels.filter((entry) => entry.id !== params.id);
+          return { ...ready, id: params.id, state: "stopped" };
+        }
+        if (method === "mobile.pairing.create") {
+          if (failTicket) throw new Error("ticket-failed");
+          return { pairingId: "pairing", environmentId: "studio", ticket, expiresAt };
+        }
+        return { name: "Studio" };
+      });
+
+      // Rejected ticket rolls back every owned tunnel once even when the first stop rejects.
+      failTicket = true;
+      rejectStop.add(tailscaleId);
+      const ticketFailure = expect(share("tailscale", "cloudflare")).rejects.toThrow(
+        "ticket-failed",
+      );
+      await vi.advanceTimersByTimeAsync(2_000);
+      await ticketFailure;
+      expect(stopped).toEqual([tailscaleId, cloudflareId]);
+
+      // Rejected keep rolls back the newly opened tunnel and every other owned tunnel, never pre-existing ones.
+      stopped.length = 0;
+      rejectStop.clear();
+      failTicket = false;
+      failKeepFor = "cloudflare";
+      tunnels = [{ ...ready, id: existingId, provider: "tailscale", publicUrl: url }];
+      const keepFailure = expect(share("tailscale", "cloudflare")).rejects.toThrow("keep-failed");
+      await vi.advanceTimersByTimeAsync(2_000);
+      await keepFailure;
+      expect(stopped).toEqual([cloudflareId]);
+
+      // A concurrently started (reused) tunnel is not owned and survives rollback.
+      stopped.length = 0;
+      tunnels = [];
+      const reusedId = "11111111-1111-4111-8111-111111111118";
+      const prev = remoteRequest.getMockImplementation()!;
+      remoteRequest.mockImplementation(async (id: string, method: string, params: any) => {
+        if (method === "tunnels.start" && !params.automatic && params.provider === "tailscale") {
+          const joined: ExternalTunnel = {
+            ...ready,
+            id: reusedId,
+            provider: "tailscale",
+            publicUrl: url,
+            reused: true,
+          };
+          tunnels = [...tunnels, joined];
+          return joined;
+        }
+        return prev(id, method, params);
+      });
+      const joinedFailure = expect(share("tailscale", "cloudflare")).rejects.toThrow("keep-failed");
+      await vi.advanceTimersByTimeAsync(2_000);
+      await joinedFailure;
+      expect(stopped).toEqual([cloudflareId]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops a pending install crossing the deadline and a late completion, once each", async () => {
+    vi.useFakeTimers();
+    try {
+      const pendingId = "11111111-1111-4111-8111-111111111112";
+      const lateId = "11111111-1111-4111-8111-111111111113";
+      let tunnels: ExternalTunnel[] = [];
+      let resolveStart!: (value: ExternalTunnel) => void;
+      const stopped: string[] = [];
+      const overviewExact = (items: ExternalTunnel[]): TunnelOverview => ({
+        ...overview([]),
+        tunnels: items.map((tunnel) => ({ canStop: true, ...tunnel })),
+      });
+      remoteRequest.mockImplementation(async (_id: string, method: string, params: any) => {
+        if (method === "desktop.access.status") return direct;
+        if (method === "tunnels.status") return overviewExact(tunnels);
+        if (method === "tunnels.start") {
+          return await new Promise<ExternalTunnel>((resolve) => {
+            resolveStart = resolve;
+          });
+        }
+        if (method === "tunnels.stop") {
+          stopped.push(params.id);
+          tunnels = [];
+          return { ...ready, id: params.id, state: "stopped" };
+        }
+        return { name: "Studio" };
+      });
+
+      // Pending install visible in status crosses the 90 s deadline; late resolution does not double-stop.
+      const pendingAttempt = share("cloudflare");
+      const pendingExpect = expect(pendingAttempt).rejects.toThrow(
+        "could not get an internet address",
+      );
+      tunnels = [{ ...ready, id: pendingId, state: "starting", publicUrl: undefined }];
+      await vi.advanceTimersByTimeAsync(95_000);
+      await pendingExpect;
+      expect(stopped).toEqual([pendingId]);
+      resolveStart({ ...ready, id: pendingId, state: "ready" });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(stopped).toEqual([pendingId]);
+
+      // Start hidden from status until after the deadline is still stopped once it completes late.
+      stopped.length = 0;
+      tunnels = [];
+      const lateAttempt = share("cloudflare");
+      const lateExpect = expect(lateAttempt).rejects.toThrow("could not get an internet address");
+      await vi.advanceTimersByTimeAsync(95_000);
+      await lateExpect;
+      expect(stopped).toEqual([]);
+      resolveStart({ ...ready, id: lateId, state: "ready" });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(stopped).toEqual([lateId]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("waits for a Cloudflare address that is still starting", async () => {
     vi.useFakeTimers();
     try {

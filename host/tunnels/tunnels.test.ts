@@ -89,7 +89,7 @@ describe("external tunnels host ownership", () => {
     expect(overview.tunnels[0]).toMatchObject({ state: "starting", canStop: true });
     expect(s.launch).not.toHaveBeenCalled();
     // A repeated request joins the download instead of starting another one.
-    expect((await s.service.start(dev)).id).toBe(overview.tunnels[0].id);
+    expect(await s.service.start(dev)).toMatchObject({ id: overview.tunnels[0].id, reused: true });
     expect(s.install).toHaveBeenCalledOnce();
     finish("/private/cloudflared");
     expect((await starting).state).toBe("starting");

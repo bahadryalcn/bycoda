@@ -683,7 +683,7 @@ export class ExternalTunnels {
         record.target === target &&
         record.localUrl === localUrl,
     );
-    if (existing) return { record: { ...existing } };
+    if (existing) return { record: { ...existing, reused: true } };
     if (this.owned.size + this.pending.size >= MAX_ACTIVE) throw new TunnelError("process-error");
     const record: ExternalTunnel = {
       id: randomUUID(),

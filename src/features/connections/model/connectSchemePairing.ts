@@ -159,17 +159,28 @@ export async function createShareLink(
   internet: readonly InternetProvider[] = [],
 ): Promise<ShareLink> {
   const opened = await openInternetAddresses(machine, internet);
-  const { payload, pairingId } = await createDesktopPairing(machine, {
-    readAllFiles: false,
-    share: true,
-  });
+  let payload: ConnectSchemePayload;
+  let pairingId: string | undefined;
+  let url: string;
+  try {
+    ({ payload, pairingId } = await createDesktopPairing(machine, {
+      readAllFiles: false,
+      share: true,
+    }));
+    url = encodeConnectScheme(payload);
+  } catch (reason) {
+    if (pairingId) await releasePairing(machine, pairingId);
+    if (opened.length) await closeInternetAddresses(machine, opened).catch(() => undefined);
+    throw reason;
+  }
+  const activePairingId = pairingId;
   return {
-    url: encodeConnectScheme(payload),
+    url,
     endsAt: Date.parse(payload.expiresAt ?? "") || Date.now() + MOBILE_PAIRING_TTL_MS,
     cancel: async () => {
       // An address opened only for this link closes with it, unless a computer now uses it.
-      const unused = opened.length > 0 && (await linkIsUnused(machine, pairingId));
-      await releasePairing(machine, pairingId);
+      const unused = opened.length > 0 && (await linkIsUnused(machine, activePairingId));
+      await releasePairing(machine, activePairingId);
       if (unused) await closeInternetAddresses(machine, opened);
     },
   };

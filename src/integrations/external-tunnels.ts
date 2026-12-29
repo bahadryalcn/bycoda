@@ -40,6 +40,8 @@ export type ExternalTunnel = {
   startedAt: number;
   /** The Host runs it, or keeps reopening it. Derived for status only; never restored from disk. */
   canStop?: boolean;
+  /** Returned by `tunnels.start` when the request joined an already-active tunnel. */
+  reused?: boolean;
 };
 export type TunnelProviderStatus = {
   provider: TunnelProvider;
