@@ -48,7 +48,7 @@ export class VoiceSpeechService {
     if (config.engine === "elevenlabs") {
       const loading = (this.loading = (async () => {
         const key = await this.dependencies.cloudKey?.("elevenlabs").catch(() => undefined);
-        if (!key) throw new Error("Add your ElevenLabs API key in Chat settings.");
+        if (!key) throw new Error("Add your ElevenLabs API key in Voice settings.");
         this.cloud = { key, ...(config.voiceId ? { voiceId: config.voiceId } : {}) };
       })());
       loading.catch(() => {
@@ -103,7 +103,7 @@ export class VoiceSpeechService {
       });
       const failed = () => {
         clearTimeout(timer);
-        reject(new Error("Natural voice disconnected. Check voice setup in Chat settings."));
+        reject(new Error("Natural voice disconnected. Check voice setup in Voice settings."));
         if (this.child === child) this.close();
       };
       child.on("error", failed);

@@ -46,7 +46,9 @@ it("settles cancelled queued speech and ignores late messages from that worker",
   const replacement = service.start({ python: "python" });
   first.emit("close", null, "SIGTERM");
   expect(vi.getTimerCount()).toBe(1);
-  await expect(stopped).resolves.toContain("Natural voice disconnected");
+  await expect(stopped).resolves.toContain(
+    "Natural voice disconnected. Check voice setup in Voice settings.",
+  );
   first.stdout.write('{"error":"late failure"}\n');
   next.stdout.write('{"ready":true}\n');
   await replacement;
@@ -88,7 +90,7 @@ it("bounds generated text and fails pending readers when the worker exits", asyn
 it("speaks through ElevenLabs without a Python worker and requires a stored key", async () => {
   service = new VoiceSpeechService({ cloudKey: async () => undefined });
   await expect(service.start({ natural: true, engine: "elevenlabs" })).rejects.toThrow(
-    "Add your ElevenLabs API key",
+    "Add your ElevenLabs API key in Voice settings.",
   );
   const request = vi.fn(
     async (_url: unknown, _init?: RequestInit) =>
@@ -163,6 +165,18 @@ it("reports ElevenLabs failures as a final chunk without leaking details", async
   expect(await service.next("one", id)).toEqual({
     done: true,
     error: "ElevenLabs has no credits left for this account.",
+  });
+
+  service.close();
+  service = new VoiceSpeechService({
+    cloudKey: async () => "key",
+    request: (async () => new Response("unauthorized", { status: 401 })) as typeof fetch,
+  });
+  await service.start({ natural: true, engine: "elevenlabs" });
+  const rejected = service.speak("one", "Merhaba");
+  expect(await service.next("one", rejected.id)).toEqual({
+    done: true,
+    error: "ElevenLabs rejected the API key. Update it in Voice settings.",
   });
 });
 
