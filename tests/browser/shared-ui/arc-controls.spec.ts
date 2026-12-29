@@ -450,16 +450,34 @@ test("expanding actions wait for pointer intent and keep the revealed target sta
       await add.scrollIntoViewIfNeeded();
       await page.mouse.move(0, 0);
       await expect(copy).toHaveAttribute("data-expanded", "true");
+      // The page times the delays itself: a slow runner may look only after they have passed.
+      await group.evaluate((toolbar) => {
+        const marks: Record<string, number> = {};
+        Object.assign(window, { expandMarks: marks });
+        const target = toolbar.querySelector('[data-id="add"]')!;
+        const mark = (name: string) => (marks[name] ??= performance.now());
+        target.addEventListener("pointerover", () => mark("entered"), { capture: true });
+        toolbar.addEventListener("pointerleave", () => mark("left"));
+        new MutationObserver(() =>
+          mark(target.hasAttribute("data-expanded") ? "expanded" : "collapsed"),
+        ).observe(target, { attributeFilter: ["data-expanded"] });
+      });
       const box = (await add.boundingBox())!;
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await expect(copy).toHaveAttribute("data-expanded", "true");
       await expect(add).toHaveAttribute("data-expanded", "true");
       // Wait through the width animation without moving the pointer.
       await page.waitForTimeout(400);
       await expect(add).toHaveAttribute("data-expanded", "true");
       await page.mouse.move(0, 0);
-      await expect(add).toHaveAttribute("data-expanded", "true");
       await expect(copy).toHaveAttribute("data-expanded", "true");
+      const delays = await page.evaluate(() => {
+        const { entered, expanded, left, collapsed } = (
+          window as unknown as { expandMarks: Record<string, number> }
+        ).expandMarks;
+        return { expand: expanded! - entered!, collapse: collapsed! - left! };
+      });
+      expect(delays.expand).toBeGreaterThanOrEqual(100);
+      expect(delays.collapse).toBeGreaterThanOrEqual(180);
       await copy.focus();
       await page.keyboard.press("ArrowRight");
       await expect(add).toBeFocused();
