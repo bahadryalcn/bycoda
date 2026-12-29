@@ -247,20 +247,11 @@ pub(crate) fn server_ssh_inheritance_set(
     )
 }
 
-#[cfg(test)]
 pub(crate) struct ReviewedInheritanceChange {
     pub(crate) connection_id: String,
     pub(crate) inheritance: Option<groups::Inheritance>,
     pub(crate) expected_inheritance: Option<groups::Inheritance>,
     pub(crate) expected_configuration_digest: String,
-}
-
-#[cfg(not(test))]
-struct ReviewedInheritanceChange {
-    connection_id: String,
-    inheritance: Option<groups::Inheritance>,
-    expected_inheritance: Option<groups::Inheritance>,
-    expected_configuration_digest: String,
 }
 
 pub(crate) fn inheritance_set_with(

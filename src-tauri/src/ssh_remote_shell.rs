@@ -250,36 +250,42 @@ fn probe_powershell_with(
     }
 }
 
+fn probe_for_mode(
+    mode: ProbeMode,
+    mut run_probe: impl FnMut(&str) -> Option<bool>,
+) -> Result<Option<RemoteFlavor>, String> {
+    match mode {
+        ProbeMode::ExplicitPowerShell => {
+            probe_powershell_with(run_probe).map(|program| program.map(RemoteFlavor::PowerShell))
+        }
+        ProbeMode::Auto => match run_probe(PROBE_POSIX) {
+            Some(true) => Ok(Some(RemoteFlavor::Posix)),
+            None => Ok(None),
+            Some(false) => match probe_powershell_with(run_probe) {
+                Ok(Some(program)) => Ok(Some(RemoteFlavor::PowerShell(program))),
+                Ok(None) => Ok(None),
+                Err(_) => Err(
+                    "The SSH server has no usable shell: tried sh, pwsh and powershell.exe, none was found"
+                        .into(),
+                ),
+            },
+        },
+    }
+}
+
+#[cfg(test)]
 fn detect_with_cache(
     store: &mut ShellCache,
     endpoint: &SshEndpoint,
     mode: ProbeMode,
     now: Instant,
-    mut run_probe: impl FnMut(&str) -> Option<bool>,
+    run_probe: impl FnMut(&str) -> Option<bool>,
 ) -> Result<Option<RemoteFlavor>, String> {
     let key = cache_key(endpoint, mode);
     if let Some(flavor) = store.get(&key, now) {
         return Ok(Some(flavor));
     }
-    let detected = match mode {
-        ProbeMode::ExplicitPowerShell => {
-            probe_powershell_with(run_probe)?.map(RemoteFlavor::PowerShell)
-        }
-        ProbeMode::Auto => match run_probe(PROBE_POSIX) {
-            Some(true) => Some(RemoteFlavor::Posix),
-            None => None,
-            Some(false) => match probe_powershell_with(run_probe) {
-                Ok(Some(program)) => Some(RemoteFlavor::PowerShell(program)),
-                Ok(None) => None,
-                Err(_) => {
-                    return Err(
-                        "The SSH server has no usable shell: tried sh, pwsh and powershell.exe, none was found"
-                            .into(),
-                    )
-                }
-            },
-        },
-    };
+    let detected = probe_for_mode(mode, run_probe)?;
     if let Some(flavor) = detected {
         store.insert(key, flavor, now);
     }
@@ -376,20 +382,7 @@ fn detect_undeclared(
     if let Some(flavor) = cached(&key) {
         return Ok(Some(flavor));
     }
-    let flavor = match probe(endpoint, envs, PROBE_POSIX) {
-        Some(true) => Some(RemoteFlavor::Posix),
-        None => None,
-        Some(false) => match probe_powershell(endpoint, envs) {
-            Ok(Some(program)) => Some(RemoteFlavor::PowerShell(program)),
-            Ok(None) => None,
-            Err(_) => {
-                return Err(
-                    "The SSH server has no usable shell: tried sh, pwsh and powershell.exe, none was found"
-                        .into(),
-                )
-            }
-        },
-    };
+    let flavor = probe_for_mode(ProbeMode::Auto, |remote| probe(endpoint, envs, remote))?;
     if let Some(flavor) = flavor {
         remember(key, flavor);
     }
