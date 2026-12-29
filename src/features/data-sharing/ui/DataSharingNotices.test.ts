@@ -122,7 +122,7 @@ it("applies all five active-time choices, recording successful sends without a t
     const later = openReview();
     act(() => click("More options"));
     await act(async () => {
-      click("Ask later");
+      click("Not today");
       expect(await later).toBe(false);
     });
     expect(activitySharing.load()).toBe("ask");
@@ -295,4 +295,126 @@ it("says when the active-time choice could not be saved", async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+});
+
+it("shows today's active-time grant and deferral in Settings, resets cleanly, and updates on account switch, storage event, and midnight", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(2026, 10, 25, 23, 59, 0));
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const send = vi.fn(async () => undefined);
+  const transfer = (accountId = "account-a") =>
+    dataTransfers.run(
+      {
+        kind: "activity",
+        destination: "https://account.test/v1/activity/days",
+        files: [{ name: "activity-days.json", text: '{"days":[]}' }],
+        linkedToAccount: true,
+      },
+      activitySharing,
+      send,
+      undefined,
+      accountId,
+    );
+  const click = (label: string) => {
+    const button = [...document.querySelectorAll<HTMLElement>('button, [role="menuitem"]')].find(
+      (item) => item.textContent?.trim() === label,
+    );
+    expect(button, label).toBeDefined();
+    button!.click();
+  };
+
+  try {
+    dataTransfers.accountChanged("account-a");
+    act(() =>
+      root.render(
+        createElement(
+          "div",
+          null,
+          createElement(DataSharingNotices),
+          createElement(ActivitySharingSetting),
+        ),
+      ),
+    );
+    expect(container.textContent).not.toContain("until midnight");
+
+    // 1. Not today pauses until midnight and surfaces in Settings.
+    let first!: Promise<boolean>;
+    act(() => {
+      first = transfer();
+    });
+    act(() => click("Details"));
+    act(() => click("More options"));
+    await act(async () => {
+      click("Not today");
+      expect(await first).toBe(false);
+    });
+    expect(container.textContent).toContain("Paused until midnight for this account.");
+    expect(container.textContent).toContain("Reset today’s choice");
+
+    // 2. Failed reset shows error and preserves paused state; successful reset allows a renewed review.
+    const failSave = vi.spyOn(activitySharing, "save").mockReturnValueOnce(false);
+    act(() => click("Reset today’s choice"));
+    expect(container.textContent).toContain("Could not save changes");
+    expect(container.textContent).toContain("Paused until midnight for this account.");
+    failSave.mockRestore();
+
+    act(() => click("Reset today’s choice"));
+    expect(container.textContent).not.toContain("Paused until midnight for this account.");
+    expect(container.textContent).not.toContain("Could not save changes");
+
+    // Renewed transfer opens a fresh review and Send for today sets the daily grant.
+    let second!: Promise<boolean>;
+    act(() => {
+      second = transfer();
+    });
+    expect(dataTransfers.pending()).not.toBeNull();
+    act(() => click("Details"));
+    await act(async () => {
+      click("Send for today");
+      expect(await second).toBe(true);
+    });
+    expect(container.textContent).toContain("Allowed until midnight for this account.");
+
+    // 3. Switching accounts hides account-a's grant; switching back restores it.
+    act(() => dataTransfers.accountChanged("account-b"));
+    expect(container.textContent).not.toContain("Allowed until midnight for this account.");
+    act(() => dataTransfers.accountChanged("account-a"));
+    expect(container.textContent).toContain("Allowed until midnight for this account.");
+
+    // 4. Crossing local midnight clears the active daily exception while Settings remains open.
+    await act(async () => vi.advanceTimersByTimeAsync(2 * 60_000));
+    expect(container.textContent).not.toContain("Allowed until midnight for this account.");
+
+    // 5. Cross-window storage event updates Settings immediately.
+    const nextDayGrant = JSON.stringify([new Date().toDateString(), "account-a"]);
+    localStorage.setItem("bycoda.data-sharing.activity", nextDayGrant);
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "bycoda.data-sharing.activity",
+          newValue: nextDayGrant,
+        }),
+      );
+    });
+    expect(container.textContent).toContain("Allowed until midnight for this account.");
+  } finally {
+    act(() => root.unmount());
+    while (dataTransfers.pending()) dataTransfers.pending()?.decide(false);
+    dataTransfers.accountChanged(null);
+    localStorage.clear();
+    container.remove();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });

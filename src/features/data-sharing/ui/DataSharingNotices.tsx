@@ -103,7 +103,7 @@ export function DataSharingNotices() {
                         side="top"
                         align="start"
                         items={[
-                          { kind: "item", id: "later", label: t("Ask later") },
+                          { kind: "item", id: "later", label: t("Not today") },
                           { kind: "item", id: "never", label: t("Never send") },
                         ]}
                         onClose={() => setMenuAnchor(null)}
