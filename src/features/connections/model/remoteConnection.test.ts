@@ -518,4 +518,33 @@ describe("a result the app refused (RPC_WS_RESULT)", () => {
       await setLanguagePreference("en");
     }
   });
+
+  it("localizes SSH timeout and OpenSSH start failures while preserving sanitized OS details", async () => {
+    try {
+      await setLanguagePreference("de");
+      const timeoutOutcome = connectionOutcome(timedOut);
+      expect(timeoutOutcome.status).toBe("unreachable");
+      const localizedTimeout = localizeConnectionReason(timeoutOutcome.error!);
+      expect(localizedTimeout).not.toBe(timeoutOutcome.error);
+      expect(localizedTimeout).not.toContain("SSH timed out");
+
+      const startOutcome = connectionOutcome(
+        "Could not start OpenSSH: No such file or directory token=secret123",
+      );
+      expect(startOutcome.status).toBe("unreachable");
+      const localizedStart = localizeConnectionReason(startOutcome.error!);
+      expect(localizedStart).not.toBe(startOutcome.error);
+      expect(localizedStart).not.toContain("Could not start OpenSSH");
+      expect(localizedStart).toContain("No such file or directory");
+      expect(localizedStart).not.toContain("secret123");
+
+      const startBare = connectionOutcome("Could not start OpenSSH:");
+      expect(startBare.status).toBe("unreachable");
+      const localizedBare = localizeConnectionReason(startBare.error!);
+      expect(localizedBare).not.toBe(startBare.error);
+      expect(localizedBare).not.toContain("Could not start OpenSSH");
+    } finally {
+      await setLanguagePreference("en");
+    }
+  });
 });

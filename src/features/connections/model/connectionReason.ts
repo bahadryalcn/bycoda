@@ -74,6 +74,13 @@ export function connectionReason(status: RemoteConnectionStatus, raw: string): s
     /no longer connected|isn.t connected on this computer|Connect this project.s machine/i.test(raw)
   )
     return "This machine is not connected on this computer.";
+  if (/SSH timed out/i.test(raw)) return "SSH timed out connecting to the machine.";
+  if (/Could not start OpenSSH/i.test(raw)) {
+    const detail = sanitizeConnectionError(
+      raw.replace(/^.*?Could not start OpenSSH[^:]*:\s*/i, ""),
+    );
+    return detail ? `Could not start OpenSSH: ${detail}` : "Could not start OpenSSH.";
+  }
   if (/SSH connection failed/i.test(raw)) {
     const detail = sanitizeConnectionError(raw.replace(/^.*?SSH connection failed[^:]*:\s*/i, ""));
     return detail ? `SSH could not connect: ${detail}` : "SSH could not connect.";
@@ -124,12 +131,16 @@ export function localizeConnectionReason(reason: string): string {
     ),
     [WS_TASK_REASON]: t("A local connection task ended unexpectedly. Try again."),
     "SSH could not connect.": t("SSH could not connect."),
+    "SSH timed out connecting to the machine.": t("SSH timed out connecting to the machine."),
+    "Could not start OpenSSH.": t("Could not start OpenSSH."),
     "The SSH connection dropped.": t("The SSH connection dropped."),
     "The machine did not answer.": t("The machine did not answer."),
   };
   if (known[reason]) return known[reason];
   const sshHint = localizeSshFailureHint(reason);
   if (sshHint !== reason) return sshHint;
+  const sshStart = /^Could not start OpenSSH:\s*(.+)$/.exec(reason);
+  if (sshStart) return t("Could not start OpenSSH: {p0}", { p0: sshStart[1]! });
   const sshFailed = /^SSH could not connect:\s*(.+)$/.exec(reason);
   if (sshFailed) return t("SSH could not connect: {p0}", { p0: sshFailed[1]! });
   const sshDropped = /^The SSH connection dropped:\s*(.+)$/.exec(reason);
