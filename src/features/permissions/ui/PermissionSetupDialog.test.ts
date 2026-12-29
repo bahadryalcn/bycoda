@@ -219,3 +219,72 @@ it("leads with the restart when the OS switch is on but not applied", async () =
   expect(button("Open settings")).toBeUndefined();
   expect(button("Restart now")).toBeDefined();
 });
+
+it("shows Linux portal and sandbox guidance for settled portal entries without Open settings or Allow", async () => {
+  state.loading = false;
+  state.platform = "linux";
+  state.entry = {
+    id: "screen-recording",
+    state: "unknown",
+    detail: "portal",
+    canRequest: false,
+    canOpenSettings: false,
+  };
+  await act(async () =>
+    root.render(createElement(PermissionSetupDialog, { id: "screen-recording", onClose: vi.fn() })),
+  );
+  expect(document.body.textContent).toContain("desktop portal");
+  expect(document.body.textContent).toContain("sandbox permissions");
+  expect(button("Check again")).toBeDefined();
+  expect(button("Open settings")).toBeUndefined();
+  expect(button("Allow")).toBeUndefined();
+});
+
+it("suppresses Linux portal guidance for notifications, loading, failures, and Windows not-required entries", async () => {
+  state.platform = "linux";
+  state.loading = false;
+  state.entry = {
+    id: "notifications",
+    state: "unknown",
+    canRequest: false,
+    canOpenSettings: false,
+  };
+  await act(async () =>
+    root.render(createElement(PermissionSetupDialog, { id: "notifications", onClose: vi.fn() })),
+  );
+  expect(document.body.textContent).not.toContain("desktop portal");
+
+  state.loading = true;
+  state.entry = {
+    id: "microphone",
+    state: "unknown",
+    detail: "portal",
+    canRequest: false,
+    canOpenSettings: false,
+  };
+  await render();
+  expect(document.body.textContent).toContain("Checking permission status…");
+  expect(document.body.textContent).not.toContain("desktop portal");
+
+  state.loading = false;
+  state.failed = true;
+  await render();
+  expect(document.body.textContent).toContain("Permission status is unavailable.");
+  expect(document.body.textContent).not.toContain("desktop portal");
+
+  state.failed = false;
+  state.platform = "windows";
+  state.entry = {
+    id: "screen-recording",
+    state: "not-required",
+    canRequest: false,
+    canOpenSettings: false,
+  };
+  await act(async () =>
+    root.render(createElement(PermissionSetupDialog, { id: "screen-recording", onClose: vi.fn() })),
+  );
+  expect(document.body.textContent).toContain("Access is ready");
+  expect(document.body.textContent).not.toContain("desktop portal");
+  expect(button("Open settings")).toBeUndefined();
+  expect(button("Check again")).toBeUndefined();
+});

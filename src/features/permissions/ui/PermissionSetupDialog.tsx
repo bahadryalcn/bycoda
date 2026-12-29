@@ -119,6 +119,16 @@ export function PermissionSetupDialog({
   const showSettings = blocked && entry.canOpenSettings;
   const canAddApp = showSettings && permissionCanAddAppInSettings(id, report?.platform);
   const showAllow = blocked && entry.canRequest && !canAddApp && !requested;
+  const showPortalGuidance =
+    blocked &&
+    !failed &&
+    !loading &&
+    !showSettings &&
+    !showAllow &&
+    report?.platform === "linux" &&
+    entry.state === "unknown" &&
+    entry.detail === "portal";
+  const showInstructions = showSettings || showPortalGuidance;
   const showCheck =
     !ready && !pendingRestart && (acted || failed || error || (!showAllow && !showSettings));
   const status = failed
@@ -197,7 +207,7 @@ export function PermissionSetupDialog({
             {t("bycoda asks your operating system for access. Choose Allow if a prompt appears.")}
           </Text>
         )}
-        {showSettings && (
+        {showInstructions && (
           <Text as="p" tone="secondary">
             {permissionInstructions(id, report?.platform)}
           </Text>

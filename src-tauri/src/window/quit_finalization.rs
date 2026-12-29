@@ -19,11 +19,11 @@ enum Finish {
 }
 
 impl Finish {
-    fn accept_label(self) -> &'static str {
+    fn accept_label(self, translate: &impl Fn(&str) -> String) -> String {
         match self {
-            Finish::Exit => "Quit",
-            Finish::Restart => "Restart",
-            Finish::InstallUpdate => "Install update",
+            Finish::Exit => translate("Quit"),
+            Finish::Restart => translate("Restart"),
+            Finish::InstallUpdate => translate("Install update"),
         }
     }
 
@@ -140,16 +140,23 @@ fn start_run(app: &AppHandle, finish: Finish) {
             let confirmed = match no_window_quit(&activity) {
                 NoWindowQuit::Finalize => true,
                 // The Host is busy or unreadable: ask natively, since no page can answer.
-                NoWindowQuit::Ask => app
-                    .dialog()
-                    .message(windowless_quit_message(&activity))
-                    .title("bycoda")
-                    .kind(MessageDialogKind::Warning)
-                    .buttons(MessageDialogButtons::OkCancelCustom(
-                        finish.accept_label().to_owned(),
-                        "Keep running".to_owned(),
-                    ))
-                    .blocking_show(),
+                NoWindowQuit::Ask => {
+                    let prompt = windowless_quit_prompt(
+                        &app.package_info().name,
+                        &activity,
+                        finish,
+                        crate::native_language::translated,
+                    );
+                    app.dialog()
+                        .message(prompt.message)
+                        .title(prompt.title)
+                        .kind(MessageDialogKind::Warning)
+                        .buttons(MessageDialogButtons::OkCancelCustom(
+                            prompt.accept,
+                            prompt.cancel,
+                        ))
+                        .blocking_show()
+                }
             };
             if confirmed {
                 store_finish(finish);
@@ -211,28 +218,63 @@ fn no_window_quit(activity: &crate::host_lifecycle::Activity) -> NoWindowQuit {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct WindowlessQuitPrompt {
+    title: String,
+    message: String,
+    accept: String,
+    cancel: String,
+}
+
 /// The native confirmation for a windowless quit, naming the work that would stop.
-fn windowless_quit_message(activity: &crate::host_lifecycle::Activity) -> String {
+fn windowless_quit_message(
+    app_name: &str,
+    activity: &crate::host_lifecycle::Activity,
+    translate: &impl Fn(&str) -> String,
+) -> String {
     if activity.unknown {
-        return "bycoda could not check whether its Host is running work. Agents, terminals and automations it runs will stop.".into();
+        return translate(
+            "{p0} could not check whether its Host is running work. Agents, terminals and automations it runs will stop.",
+        )
+        .replace("{p0}", app_name);
     }
-    let counted = |count: u32, one: &str, many: &str| match count {
-        0 => None,
-        1 => Some(format!("1 {one}")),
-        _ => Some(format!("{count} {many}")),
-    };
     let work: Vec<String> = [
-        counted(activity.sessions, "agent", "agents"),
-        counted(activity.shells, "terminal", "terminals"),
-        counted(activity.automations, "automation", "automations"),
+        match activity.sessions {
+            0 => None,
+            1 => Some(translate("1 agent")),
+            count => Some(translate("{p0} agents").replace("{p0}", &count.to_string())),
+        },
+        match activity.shells {
+            0 => None,
+            1 => Some(translate("1 terminal")),
+            count => Some(translate("{p0} terminals").replace("{p0}", &count.to_string())),
+        },
+        match activity.automations {
+            0 => None,
+            1 => Some(translate("1 automation")),
+            count => Some(translate("{p0} automations").replace("{p0}", &count.to_string())),
+        },
     ]
     .into_iter()
     .flatten()
     .collect();
-    format!(
-        "bycoda's Host is still running {}. It will stop.",
-        work.join(", ")
-    )
+    translate("{p0}'s Host is still running {p1}. It will stop.")
+        .replace("{p0}", app_name)
+        .replace("{p1}", &work.join(", "))
+}
+
+fn windowless_quit_prompt(
+    app_name: &str,
+    activity: &crate::host_lifecycle::Activity,
+    finish: Finish,
+    translate: impl Fn(&str) -> String,
+) -> WindowlessQuitPrompt {
+    WindowlessQuitPrompt {
+        title: app_name.to_owned(),
+        message: windowless_quit_message(app_name, activity, &translate),
+        accept: finish.accept_label(&translate),
+        cancel: translate("Keep running"),
+    }
 }
 
 /// Persist already happened in JS. Show windows so window-state doesn't save hidden.
@@ -331,20 +373,98 @@ mod tests {
     #[test]
     fn a_windowless_quit_names_the_work_it_would_stop() {
         use crate::host_lifecycle::Activity;
+        use std::collections::HashMap;
+        let fallback = |key: &str| key.to_owned();
         let busy = Activity {
             sessions: 2,
             automations: 1,
             ..Activity::default()
         };
+        let prompt = windowless_quit_prompt("Bycoda", &busy, Finish::Restart, fallback);
+        assert_eq!(prompt.title, "Bycoda");
         assert_eq!(
-            windowless_quit_message(&busy),
-            "bycoda's Host is still running 2 agents, 1 automation. It will stop."
+            prompt.message,
+            "Bycoda's Host is still running 2 agents, 1 automation. It will stop."
         );
+        assert_eq!(prompt.accept, "Restart");
+        assert_eq!(prompt.cancel, "Keep running");
+
+        let single = Activity {
+            shells: 1,
+            ..Activity::default()
+        };
+        assert_eq!(
+            windowless_quit_prompt("Bycoda", &single, Finish::Exit, fallback).message,
+            "Bycoda's Host is still running 1 terminal. It will stop."
+        );
+
         let unknown = Activity {
             unknown: true,
             ..Activity::default()
         };
-        assert!(windowless_quit_message(&unknown).contains("could not check"));
-        assert_eq!(Finish::Restart.accept_label(), "Restart");
+        assert_eq!(
+            windowless_quit_prompt("Bycoda", &unknown, Finish::InstallUpdate, fallback),
+            WindowlessQuitPrompt {
+                title: "Bycoda".into(),
+                message: "Bycoda could not check whether its Host is running work. Agents, terminals and automations it runs will stop.".into(),
+                accept: "Install update".into(),
+                cancel: "Keep running".into(),
+            }
+        );
+
+        let labels = HashMap::from([
+            ("Quit", "Çık"),
+            ("Restart", "Yeniden başlat"),
+            ("Install update", "Güncellemeyi yükle"),
+            ("Keep running", "Çalışmaya devam et"),
+            ("1 agent", "1 ajan"),
+            ("{p0} agents", "{p0} ajan"),
+            ("1 terminal", "1 terminal"),
+            ("{p0} terminals", "{p0} terminal"),
+            ("1 automation", "1 otomasyon"),
+            ("{p0} automations", "{p0} otomasyon"),
+            (
+                "{p0}'s Host is still running {p1}. It will stop.",
+                "{p0} Host’u hâlâ şu işleri çalıştırıyor: {p1}. Durdurulacak.",
+            ),
+            (
+                "{p0} could not check whether its Host is running work. Agents, terminals and automations it runs will stop.",
+                "{p0}, Host’unun iş çalıştırıp çalıştırmadığını kontrol edemedi. Çalıştırdığı ajanlar, terminaller ve otomasyonlar duracak.",
+            ),
+        ]);
+        let tr = |key: &str| labels.get(key).copied().unwrap_or(key).to_owned();
+        let tr_single = windowless_quit_prompt("Bycoda Dev", &single, Finish::Exit, tr);
+        assert_eq!(tr_single.title, "Bycoda Dev");
+        assert_eq!(
+            tr_single.message,
+            "Bycoda Dev Host’u hâlâ şu işleri çalıştırıyor: 1 terminal. Durdurulacak."
+        );
+        assert_eq!(tr_single.accept, "Çık");
+        assert_eq!(tr_single.cancel, "Çalışmaya devam et");
+
+        let tr_multi = windowless_quit_prompt(
+            "Bycoda Dev",
+            &Activity {
+                sessions: 1,
+                shells: 3,
+                automations: 2,
+                ..Activity::default()
+            },
+            Finish::Restart,
+            tr,
+        );
+        assert_eq!(
+            tr_multi.message,
+            "Bycoda Dev Host’u hâlâ şu işleri çalıştırıyor: 1 ajan, 3 terminal, 2 otomasyon. Durdurulacak."
+        );
+        assert_eq!(tr_multi.accept, "Yeniden başlat");
+
+        let tr_unknown = windowless_quit_prompt("Bycoda Dev", &unknown, Finish::InstallUpdate, tr);
+        assert_eq!(
+            tr_unknown.message,
+            "Bycoda Dev, Host’unun iş çalıştırıp çalıştırmadığını kontrol edemedi. Çalıştırdığı ajanlar, terminaller ve otomasyonlar duracak."
+        );
+        assert_eq!(tr_unknown.accept, "Güncellemeyi yükle");
+        assert_eq!(tr_unknown.cancel, "Çalışmaya devam et");
     }
 }
