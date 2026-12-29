@@ -1008,7 +1008,9 @@ describe("destructive window close safeguards", () => {
     vi.mocked(platformConfirm).mockResolvedValue(true);
     vi.mocked(invoke).mockImplementation(nativeSuccess);
   });
-  function workspace(options: { inboxAsk?: boolean; busy?: boolean; terminal?: boolean } = {}) {
+  function workspace(
+    options: { inboxAsk?: boolean; busy?: boolean; terminal?: boolean; hostShell?: boolean } = {},
+  ) {
     const session = newSession("cursor", "C:/safeguards");
     session.blocks = [{ id: "question", role: "user", text: "work" }];
     session.busy = !!options.busy;
@@ -1022,12 +1024,35 @@ describe("destructive window close safeguards", () => {
           files: [{ id: "term", path: "Terminal", cwd: session.cwd, terminal: true }],
         },
       ];
+    const docks = options.hostShell
+      ? [
+          {
+            projectPath: "remote://host/repo",
+            pane: {
+              id: "host-pane",
+              activeFileId: "host-term",
+              files: [
+                {
+                  id: "host-term",
+                  path: "Remote shell",
+                  cwd: "remote://host/repo",
+                  terminal: true,
+                },
+              ],
+            },
+            side: "bottom" as const,
+            size: 200,
+            open: true,
+            hostShells: { "host-term": { projectCwd: "remote://host/repo" } },
+          },
+        ]
+      : [];
     return setQuitWorkspace(
       () => [session],
       () => [tab],
       () => tab.id,
       () => session.cwd,
-      () => [],
+      () => docks,
       () => new Map(),
       vi.fn(),
     );
@@ -1105,4 +1130,24 @@ describe("destructive window close safeguards", () => {
       }
     },
   );
+  it("protects a Host shell with no local PTY during window close and quit", async () => {
+    const release = workspace({ hostShell: true });
+    vi.mocked(invoke).mockImplementation((name) =>
+      name === "pty_status"
+        ? Promise.reject(new Error("Terminal is not running"))
+        : nativeSuccess(name),
+    );
+    vi.mocked(platformConfirm).mockResolvedValue(false);
+    try {
+      await closeBusyWindow();
+      expect(platformConfirm).toHaveBeenCalledOnce();
+      expect(invoke).not.toHaveBeenCalledWith("pty_status", expect.anything());
+      expect(invoke).not.toHaveBeenCalledWith("destroy_window");
+      expect(await handleCurrentWorkspaceQuit()).toBe(false);
+      expect(platformConfirm).toHaveBeenCalledTimes(2);
+      expect(invoke).not.toHaveBeenCalledWith("pty_kill", expect.anything());
+    } finally {
+      release();
+    }
+  });
 });

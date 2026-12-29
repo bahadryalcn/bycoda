@@ -1123,6 +1123,7 @@ async function prepareWindowToClose(
     ),
     ...docks.flatMap((dock) => dock.pane.files.filter((file) => !dock.remoteRuns?.[file.id])),
   ];
+  const hostShells = new Set(docks.flatMap((dock) => Object.keys(dock.hostShells ?? {})));
   const unique = [
     ...new Map(files.filter((file) => file.terminal).map((file) => [file.id, file])).values(),
   ];
@@ -1130,7 +1131,15 @@ async function prepareWindowToClose(
   const confirm = withDialog
     ? (request: Parameters<typeof platformConfirm>[0]) => withDialog(() => platformConfirm(request))
     : platformConfirm;
-  if (!(await confirmCloseTerminals(unique, confirm))) return false;
+  if (
+    !(await confirmCloseTerminals(
+      unique,
+      confirm,
+      undefined,
+      hostShells.size > 0 ? hostShells : undefined,
+    ))
+  )
+    return false;
   return prepareEditorsToClose(withDialog);
 }
 
