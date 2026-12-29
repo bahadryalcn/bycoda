@@ -24,6 +24,7 @@ import {
   openInternetAddresses,
   stopInternetAddresses,
   type InternetProvider,
+  type TunnelLease,
 } from "./hostInternetAddress";
 import { PairingProblem } from "./pairingProblem";
 import { readPhonePairingCreated } from "./phonePairingContract";
@@ -185,7 +186,7 @@ export async function createShareLink(
   }
   const activePairingId = pairingId;
   let linkCancelled = false;
-  let remainingStops: string[] = [];
+  let remainingStops: TunnelLease[] = [];
   return {
     url,
     endsAt: Date.parse(payload.expiresAt ?? "") || Date.now() + MOBILE_PAIRING_TTL_MS,

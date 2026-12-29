@@ -24,7 +24,7 @@ export type TunnelPanelState = {
 export type TunnelApi = {
   status: (fresh?: boolean) => Promise<unknown>;
   start: (input: TunnelStart) => Promise<unknown>;
-  stop: (id: string) => Promise<unknown>;
+  stop: (id: string, holder?: string) => Promise<unknown>;
   stopAutomatic?: () => Promise<unknown>;
   credential: (token: string) => Promise<unknown>;
   /** Owner opt-in: let phones connect through public tunnels. */
@@ -35,7 +35,8 @@ export function externalTunnelApi(machine: RemoteMachine): TunnelApi {
   return {
     status: (fresh = false) => remoteRequest(machine.id, "tunnels.status", {}, fresh, fresh),
     start: (input) => remoteRequest(machine.id, "tunnels.start", input, false, true),
-    stop: (id) => remoteRequest(machine.id, "tunnels.stop", { id }, false, true),
+    stop: (id, holder) =>
+      remoteRequest(machine.id, "tunnels.stop", holder ? { id, holder } : { id }, false, true),
     credential: (token) =>
       remoteRequest(machine.id, "tunnels.credential", { provider: "ngrok", token }, false, true),
     phones: (enabled) => remoteRequest(machine.id, "tunnels.phones", { enabled }, false, true),

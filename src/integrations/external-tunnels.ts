@@ -26,6 +26,8 @@ export type TunnelStart = {
   localUrl?: string;
   /** Keep this Host address open across restarts. Only Cloudflare and Tailscale + host accept it. */
   automatic?: boolean;
+  /** Identifies a share-link lease so concurrent windows release only their own hold on Host. */
+  holder?: string;
 };
 export type ExternalTunnel = {
   id: string;
@@ -42,6 +44,10 @@ export type ExternalTunnel = {
   canStop?: boolean;
   /** Returned by `tunnels.start` when the request joined an already-active tunnel. */
   reused?: boolean;
+  /** Returned by `tunnels.start` when the Host recorded the caller's `holder` lease. */
+  leased?: boolean;
+  /** Returned by `tunnels.stop` when a `holder` released its lease while another holder keeps it open. */
+  retained?: boolean;
 };
 export type TunnelProviderStatus = {
   provider: TunnelProvider;

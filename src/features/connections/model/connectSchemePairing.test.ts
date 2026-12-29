@@ -192,10 +192,12 @@ describe("computer connect links", () => {
       const first = await make();
       const decoded = decodeConnectScheme(first.url);
       expect(decoded.ok && decoded.payload.routes.map((route) => route.url)).toContain(url);
-      const input = { provider: "tailscale", target: "host" };
+      const input = { provider: "tailscale", target: "host", holder: expect.any(String) };
       expect(params("tunnels.start")).toEqual([input, { ...input, automatic: true }]);
       await first.cancel();
-      expect(params("tunnels.stop")).toEqual([{ id: overview([funnel]).tunnels[0]!.id }]);
+      expect(params("tunnels.stop")).toEqual([
+        { id: overview([funnel]).tunnels[0]!.id, holder: expect.any(String) },
+      ]);
 
       // The computer that used the link needs the address; one that was open already is not ours.
       const second = await make();
@@ -414,6 +416,86 @@ describe("computer connect links", () => {
       await vi.advanceTimersByTimeAsync(2_000);
       await joinedFailure;
       expect(stopped).toEqual([cloudflareId]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a shared tunnel open when window A's ticket fails while window B joined it", async () => {
+    vi.useFakeTimers();
+    try {
+      const tunnelId = "11111111-1111-4111-8111-111111111120";
+      const holders = new Set<string>();
+      let tunnel: ExternalTunnel | undefined;
+      let stoppedCount = 0;
+      let pairingAttempt = 0;
+      const overviewExact = (): TunnelOverview => ({
+        ...overview([]),
+        tunnels: tunnel ? [{ canStop: tunnel.state === "ready", ...tunnel }] : [],
+      });
+      remoteRequest.mockImplementation(async (_id: string, method: string, params: any) => {
+        if (method === "desktop.access.status") return direct;
+        if (method === "tunnels.status") return overviewExact();
+        if (method === "tunnels.start") {
+          const holder =
+            typeof params.holder === "string" && params.holder ? params.holder : "manual";
+          const reused = Boolean(tunnel && tunnel.state !== "stopped");
+          if (!reused) {
+            tunnel = { ...ready, id: tunnelId, state: "starting", publicUrl: undefined };
+            setTimeout(() => {
+              if (tunnel && tunnel.id === tunnelId && tunnel.state === "starting") {
+                tunnel = { ...ready, id: tunnelId };
+              }
+            }, 1_000);
+          }
+          holders.add(holder);
+          return { ...tunnel!, ...(reused ? { reused: true } : {}), leased: true };
+        }
+        if (method === "tunnels.stop") {
+          const holder =
+            typeof params.holder === "string" && params.holder ? params.holder : undefined;
+          if (holder) {
+            holders.delete(holder);
+            if (holders.size > 0) return { ...tunnel!, retained: true };
+          } else {
+            holders.clear();
+          }
+          stoppedCount += 1;
+          tunnel = { ...ready, id: params.id, state: "stopped", publicUrl: undefined };
+          return tunnel;
+        }
+        if (method === "mobile.pairing.create") {
+          pairingAttempt += 1;
+          if (pairingAttempt === 1) throw new Error("ticket-refused");
+          return {
+            pairingId: `pairing-${pairingAttempt}`,
+            environmentId: "studio",
+            ticket,
+            expiresAt,
+          };
+        }
+        if (method === "mobile.pairing.status") return { state: "pending" };
+        if (method === "mobile.pairing.cancel") return { state: "cancelled" };
+        return { name: "Studio" };
+      });
+
+      // Window A starts the tunnel; Window B joins it before readiness.
+      const windowA = share("cloudflare");
+      const windowB = share("cloudflare");
+      const expectA = expect(windowA).rejects.toThrow("ticket-refused");
+      await vi.advanceTimersByTimeAsync(2_000);
+      await expectA;
+      const linkB = await windowB;
+
+      // Window A's rollback released only A's lease; the tunnel stays ready for Window B.
+      expect(stoppedCount).toBe(0);
+      expect(tunnel?.state).toBe("ready");
+      expect(holders.size).toBe(1);
+
+      // Once Window B cancels its unused link, the last lease releases and the tunnel stops.
+      await linkB.cancel();
+      expect(stoppedCount).toBe(1);
+      expect(tunnel?.state).toBe("stopped");
     } finally {
       vi.useRealTimers();
     }
