@@ -58,10 +58,19 @@ function loadAccount(account: MessagingAccount): Promise<AccountThreadsResult> {
   return Promise.resolve()
     .then(() => listMessageThreads(account.id))
     .then(
-      (threads): AccountThreadsResult =>
-        Array.isArray(threads)
-          ? { ok: true, threads }
-          : { ok: false, error: "The account returned an unexpected response." },
+      (result): AccountThreadsResult => {
+        if (Array.isArray(result)) return { ok: true, threads: result };
+        if (result && typeof result === "object" && Array.isArray(result.threads)) {
+          return {
+            ok: true,
+            threads: result.threads,
+            ...(typeof result.warning === "string" && result.warning
+              ? { warning: result.warning }
+              : {}),
+          };
+        }
+        return { ok: false, error: "The account returned an unexpected response." };
+      },
       (error: unknown): AccountThreadsResult => ({ ok: false, error: errorText(error) }),
     );
 }
@@ -80,7 +89,9 @@ function readAccount(account: MessagingAccount, generation: number) {
       ...applied,
       threads: previous ? shareThreads(previous.threads, applied.threads) : applied.threads,
       ...(result.ok
-        ? { successAt: Date.now() }
+        ? result.warning
+          ? { successAt: undefined, retryAt: messagingRetryAt() }
+          : { successAt: Date.now() }
         : { successAt: previous?.successAt, retryAt: messagingRetryAt() }),
     };
     threadListCache.set(account.id, next);

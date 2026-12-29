@@ -12,6 +12,7 @@ import type {
   BrowserSignInStart,
   MailSendContent,
   MessageThread,
+  MessageThreadListResult,
   MessagingAccount,
   MicrosoftDevicePoll,
   MicrosoftDevicePurpose,
@@ -99,8 +100,23 @@ async function readMessages<T>(
   }
 }
 
-export function listMessageThreads(accountId: string, limit?: number): Promise<MessageThread[]> {
-  return readMessages(accountId, "messaging_list_threads", { limit });
+export async function listMessageThreads(
+  accountId: string,
+  limit?: number,
+): Promise<MessageThreadListResult> {
+  const raw = await readMessages<MessageThread[] | MessageThreadListResult>(
+    accountId,
+    "messaging_list_threads",
+    { limit, withWarning: true },
+  );
+  if (Array.isArray(raw)) return { threads: raw };
+  if (raw && typeof raw === "object" && Array.isArray(raw.threads)) {
+    return {
+      threads: raw.threads,
+      ...(typeof raw.warning === "string" && raw.warning ? { warning: raw.warning } : {}),
+    };
+  }
+  throw new Error("The account returned an unexpected response.");
 }
 
 /** The newest page of a conversation, or with `before` (a page's `earlier`) the page of older messages. */
