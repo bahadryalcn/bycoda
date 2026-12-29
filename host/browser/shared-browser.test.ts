@@ -999,9 +999,10 @@ function interactivePage(extra: Record<string, unknown> = {}) {
     ...extra,
   };
   const newPage = vi.fn(async () => page);
+  const close = vi.fn(async () => {});
   const loader = (async () => ({
     chromium: {
-      launch: async () => ({ newContext: async () => ({ newPage }), close: vi.fn() }),
+      launch: async () => ({ newContext: async () => ({ newPage }), close }),
     },
   })) as unknown as BrowserLoader;
   const raise = (type: string, message = "Are you sure?", defaultValue = "") => {
@@ -1015,7 +1016,7 @@ function interactivePage(extra: Record<string, unknown> = {}) {
     for (const listener of handlers.dialog ?? []) listener(dialog);
     return dialog;
   };
-  return { page, newPage, loader, raise };
+  return { page, newPage, close, loader, raise };
 }
 async function agentSession(browser: SharedBrowser) {
   const claim = await browser.dispatchForSession("browser.claim", scope, "agent");
@@ -1617,6 +1618,97 @@ it("still recreates the page when a script opened a dialog and keeps running pas
     await vi.advanceTimersByTimeAsync(14_999);
     expect(f.newPage).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
+    expect(f.newPage).toHaveBeenCalledTimes(2);
+  } finally {
+    await browser.close();
+    vi.useRealTimers();
+  }
+});
+
+it("keeps the operation gate busy while an ordinary page script is pending", async () => {
+  vi.useFakeTimers();
+  let finish!: (value: unknown) => void;
+  const f = interactivePage({
+    evaluate: vi.fn(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    ),
+  });
+  const browser = scripted(f, scriptProfiles(true));
+  try {
+    const params = await agentSession(browser);
+    const pending = agentCall(browser, "browser.evaluate", { ...params, expression: "1 + 1" });
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(agentCall(browser, "browser.status", scope)).rejects.toMatchObject({
+      code: "BROWSER_BUSY",
+    });
+    finish({ text: "2", truncated: false });
+    await expect(pending).resolves.toMatchObject({ result: "2" });
+    expect((await agentCall(browser, "browser.status", scope)).open).toBe(true);
+  } finally {
+    await browser.close();
+    vi.useRealTimers();
+  }
+});
+
+it("serializes detached runaway recovery behind an active same-page operation and skips stale generations", async () => {
+  vi.useFakeTimers();
+  let releaseClick!: () => void;
+  const f = interactivePage({
+    evaluate: vi.fn(() => new Promise(() => {})),
+  });
+  f.page.mouse.click = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        releaseClick = resolve;
+      }),
+  );
+  const browser = scripted(f, scriptProfiles(true));
+  try {
+    const params = await agentSession(browser);
+    const pendingEval = agentCall(browser, "browser.evaluate", {
+      ...params,
+      expression: "alert(1); for(;;);",
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    f.raise("alert", "then loops");
+    const { dialog } = await pendingEval;
+    await agentCall(browser, "browser.dialog", { ...params, dialogId: dialog.id, accept: true });
+
+    const pendingClick = agentCall(browser, "browser.input", {
+      ...params,
+      kind: "click",
+      x: 10,
+      y: 10,
+    });
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(f.close).not.toHaveBeenCalled();
+    expect(f.newPage).toHaveBeenCalledTimes(1);
+
+    releaseClick();
+    await pendingClick;
+    await vi.waitFor(() => expect(f.newPage).toHaveBeenCalledTimes(2));
+    expect(f.close).toHaveBeenCalledTimes(1);
+
+    // If the page generation already changed before release, detached recovery does nothing.
+    const nextEval = agentCall(browser, "browser.evaluate", {
+      ...params,
+      expression: "alert(2); for(;;);",
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    f.raise("alert", "then closed");
+    const { dialog: secondDialog } = await nextEval;
+    await agentCall(browser, "browser.dialog", {
+      ...params,
+      dialogId: secondDialog.id,
+      accept: true,
+    });
+    await agentCall(browser, "browser.close", params);
+    expect(f.close).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(f.close).toHaveBeenCalledTimes(2);
     expect(f.newPage).toHaveBeenCalledTimes(2);
   } finally {
     await browser.close();
