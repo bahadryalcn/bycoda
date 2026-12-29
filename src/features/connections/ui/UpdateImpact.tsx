@@ -99,16 +99,30 @@ export function UpdateImpact({ target }: { target: UpdateTarget }) {
     };
   }, [machineId]);
   return target === "app" ? (
-    <AppUpdateImpact rows={view.rows} stale={view.stale} />
+    <AppUpdateImpact rows={view.rows} failed={view.failed} stale={view.stale} />
   ) : (
     <UpdateImpactDetails rows={view.rows} failed={view.failed} stale={view.stale} target={target} />
   );
 }
 
-function AppUpdateImpact({ rows, stale }: { rows?: UpdateMachineImpact[]; stale: boolean }) {
+function AppUpdateImpact({
+  rows,
+  failed,
+  stale,
+}: {
+  rows?: UpdateMachineImpact[];
+  failed: boolean;
+  stale: boolean;
+}) {
   const desktopSessions = useSyncExternalStore(subscribeDesktopActivity, readDesktopActivity);
   return (
-    <UpdateImpactDetails rows={rows} stale={stale} target="app" desktopSessions={desktopSessions} />
+    <UpdateImpactDetails
+      rows={rows}
+      failed={failed}
+      stale={stale}
+      target="app"
+      desktopSessions={desktopSessions}
+    />
   );
 }
 
@@ -145,7 +159,7 @@ export function UpdateImpactDetails({
   const interrupted = app
     ? others.reduce((total, row) => total + (row.affected ? (row.running ?? 0) : 0), localRunning)
     : (affected?.running ?? 0);
-  const unknown = !app && (failed || affected?.running === null);
+  const unknown = app ? failed || local?.running === null : failed || affected?.running === null;
   const checking = !app && !affected && !failed;
   if (!others.length && !interrupted && !unknown && !checking && !stale) return null;
   const activity = (running: number) =>
@@ -157,7 +171,7 @@ export function UpdateImpactDetails({
           name: "",
           local: true,
           status:
-            local && local.running === null && !localRunning
+            (failed || local?.running === null) && !localRunning
               ? t("Unknown")
               : activity(localRunning),
         },
@@ -186,12 +200,13 @@ export function UpdateImpactDetails({
       ) : null}
       {items.length ? <MachineUpdateList items={items} /> : null}
       {checking ? <LoadingText delay={false}>{t("Checking machine activity…")}</LoadingText> : null}
-      {/* Work that continues by itself needs no warning; the list already counts it. */}
+      {/* Work that continues by itself needs no warning when verified; unknown activity always warns. */}
       {app && interrupted > 0 && continues ? (
         <Text as="p" size="secondary" tone="secondary">
           {continuing}
         </Text>
-      ) : interrupted > 0 || unknown ? (
+      ) : null}
+      {unknown || (interrupted > 0 && !(app && continues)) ? (
         <Alert
           tone="warning"
           title={

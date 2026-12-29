@@ -203,3 +203,67 @@ it("counts and names the other computers an app update also updates", async () =
   ]);
   expect(container.textContent).toContain("continue on their own afterwards");
 });
+
+it("warns on app discovery rejection without claiming idle, even with busy desktop sessions", async () => {
+  vi.mocked(readUpdateImpact).mockRejectedValueOnce(new Error("discovery failed"));
+  await act(async () => root.render(createElement(UpdateImpact, { target: "app" })));
+  expect(container.textContent).toContain("Computer activity could not be checked.");
+  expect(container.textContent).toContain("Unverified activity may also be interrupted.");
+  expect(container.textContent).toContain("Unknown");
+  expect(container.textContent).not.toContain("Idle");
+
+  // With busy desktop sessions and default auto-continue, keep the count AND the warning.
+  const local = { id: "desktop", busy: true } as ReturnType<typeof getSessions>[number];
+  vi.mocked(getSessions).mockReturnValue([local]);
+  const listener = vi.mocked(subscribeSessionCommits).mock.lastCall?.[0];
+  await act(async () => listener?.([], [local], false));
+  expect(container.textContent).toContain("1 running");
+  expect(container.textContent).toContain("Computer activity could not be checked.");
+  expect(container.textContent).toContain("Unverified activity may also be interrupted.");
+
+  // Recovery to verified idle returns to the compact empty state.
+  vi.mocked(getSessions).mockReturnValue([]);
+  vi.mocked(readUpdateImpact).mockResolvedValueOnce([
+    { id: "local", name: "Work PC", local: true, affected: true, running: 0, desktopRunning: 0 },
+  ]);
+  await act(async () => {
+    listener?.([local], [], false);
+    await vi.advanceTimersByTimeAsync(10_000);
+  });
+  expect(container.textContent).toBe("");
+});
+
+it("warns on unknown local-only app activity with and without busy desktop sessions, then clears on recovery", async () => {
+  vi.mocked(readUpdateImpact)
+    .mockResolvedValueOnce([
+      {
+        id: "this-computer",
+        name: "",
+        local: true,
+        affected: true,
+        running: null,
+        desktopRunning: null,
+      },
+    ])
+    .mockResolvedValueOnce([
+      { id: "this-computer", name: "", local: true, affected: true, running: 0, desktopRunning: 0 },
+    ]);
+  await act(async () => root.render(createElement(UpdateImpact, { target: "app" })));
+  expect(container.textContent).toContain("Computer activity could not be checked.");
+  expect(container.textContent).toContain("Unknown");
+  expect(container.textContent).not.toContain("Idle");
+
+  const local = { id: "desktop", busy: true } as ReturnType<typeof getSessions>[number];
+  vi.mocked(getSessions).mockReturnValue([local]);
+  const listener = vi.mocked(subscribeSessionCommits).mock.lastCall?.[0];
+  await act(async () => listener?.([], [local], false));
+  expect(container.textContent).toContain("1 running");
+  expect(container.textContent).toContain("Computer activity could not be checked.");
+
+  vi.mocked(getSessions).mockReturnValue([]);
+  await act(async () => {
+    listener?.([local], [], false);
+    await vi.advanceTimersByTimeAsync(10_000);
+  });
+  expect(container.textContent).toBe("");
+});
