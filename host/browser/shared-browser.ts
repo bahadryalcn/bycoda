@@ -660,7 +660,7 @@ export class SharedBrowser {
       },
     };
     this.activeRun = activeRun;
-    const execute = async () => {
+    try {
       const at = this.now();
       this.lastUse = at;
       if (this.lease && this.lease.expiresAt <= at) {
@@ -786,6 +786,7 @@ export class SharedBrowser {
             timeout: 15_000,
             ...(params.preview === true ? { waitUntil: "commit" as const } : {}),
           }),
+          activeRun,
         );
         activeRun.assertActive();
         return this.status(owner);
@@ -809,6 +810,7 @@ export class SharedBrowser {
         try {
           const shot = await this.raceDialog(
             page.screenshot({ type: "jpeg", quality, timeout: 5_000, ...this.cssScale() }),
+            activeRun,
           );
           activeRun.assertActive();
           if (!("value" in shot)) return this.dialogFrame(owner);
@@ -854,7 +856,10 @@ export class SharedBrowser {
       if (method === "browser.read") {
         this.assertNoDialog();
         // A page that alerts while it is read never answers the read; report the dialog instead.
-        const outcome = await this.raceDialog(this.refs.read(this.page, this.pageKey, params));
+        const outcome = await this.raceDialog(
+          this.refs.read(this.page, this.pageKey, params),
+          activeRun,
+        );
         return "value" in outcome
           ? { ...this.status(owner), ...outcome.value }
           : this.status(owner);
@@ -879,7 +884,7 @@ export class SharedBrowser {
         const page = this.page;
         if (!page.setViewportSize)
           throw new Error("Viewport resizing is unavailable on this host browser.");
-        const resized = await this.raceDialog(page.setViewportSize(viewport));
+        const resized = await this.raceDialog(page.setViewportSize(viewport), activeRun);
         activeRun.assertActive();
         if (!("value" in resized)) return this.status(owner);
         if (this.page !== page) throw new Error("Browser changed during viewport resize.");
@@ -908,28 +913,37 @@ export class SharedBrowser {
         )
           throw new Error("A current document, link and conversation folder are required.");
         const key = this.pageKey();
-        const link = await this.refs.linkSelector(page, this.pageKey, params.ref);
-        const session = await page.context().newCDPSession(page);
+        const link = await this.racePreempt(
+          this.refs.linkSelector(page, this.pageKey, params.ref),
+          activeRun,
+        );
+        const session = await this.racePreempt(page.context().newCDPSession(page), activeRun);
         try {
-          const saved = await browserDocument(
-            session as DocumentSession,
-            new URL(page.url()).origin,
-            async () => {
-              if (context.downloadAuthorized && !(await context.downloadAuthorized())) return false;
-              await this.options.profiles?.resolve(undefined, false, this.profileId);
-              if (
-                !this.lease ||
-                this.lease.expiresAt <= this.now() ||
-                this.lease.owner !== owner ||
-                this.lease.id !== params.leaseId ||
-                this.pageKey() !== key
-              )
-                return false;
-              // Only the current holder can extend a live lease while pulling chunks.
-              if (context.downloadAuthorized) this.requireLease(owner, params);
-              return true;
-            },
-            { root: context.uploadRoot, ...link },
+          const saved = await this.racePreempt(
+            browserDocument(
+              session as DocumentSession,
+              new URL(page.url()).origin,
+              async () => {
+                if (activeRun.preempting) return false;
+                if (context.downloadAuthorized && !(await context.downloadAuthorized()))
+                  return false;
+                await this.options.profiles?.resolve(undefined, false, this.profileId);
+                if (
+                  activeRun.preempting ||
+                  !this.lease ||
+                  this.lease.expiresAt <= this.now() ||
+                  this.lease.owner !== owner ||
+                  this.lease.id !== params.leaseId ||
+                  this.pageKey() !== key
+                )
+                  return false;
+                // Only the current holder can extend a live lease while pulling chunks.
+                if (context.downloadAuthorized) this.requireLease(owner, params);
+                return true;
+              },
+              { root: context.uploadRoot, ...link },
+            ),
+            activeRun,
           );
           return { ...this.status(owner), ...saved };
         } finally {
@@ -977,6 +991,7 @@ export class SharedBrowser {
           params.ref !== undefined
             ? this.refs.act(this.page, this.pageKey, params, files)
             : applyBrowserInput(this.page, params, this.viewport),
+          activeRun,
         );
         activeRun.assertActive();
         if ("value" in outcome) {
@@ -1005,7 +1020,10 @@ export class SharedBrowser {
           throw new Error("colorScheme must be light, dark or system.");
         if (!page.emulateMedia)
           throw new Error("Appearance emulation is unavailable on this host browser.");
-        await page.emulateMedia({ colorScheme: colorScheme === "system" ? null : colorScheme });
+        await this.racePreempt(
+          page.emulateMedia({ colorScheme: colorScheme === "system" ? null : colorScheme }),
+          activeRun,
+        );
         activeRun.assertActive();
         this.colorScheme = colorScheme;
         return this.status(owner);
@@ -1017,19 +1035,11 @@ export class SharedBrowser {
       if (method.startsWith("browser.annotation.")) {
         this.assertNoDialog();
         // Annotation evaluates in the page; a dialog would leave those calls (and the gate) hanging.
-        const outcome = await this.raceDialog(this.annotate(method, params, owner));
+        const outcome = await this.raceDialog(this.annotate(method, params, owner), activeRun);
         activeRun.assertActive();
         return "value" in outcome ? outcome.value : this.status(owner);
       }
       throw new Error("Unsupported browser method");
-    };
-    const settled = execute().then(
-      (value) => (activeRun.preempting ? activeRun.aborted : value),
-      (error) => (activeRun.preempting ? activeRun.aborted : Promise.reject(error)),
-    );
-    settled.catch(() => {});
-    try {
-      return await Promise.race([settled, activeRun.aborted]);
     } finally {
       activeRun.finish();
       if (this.activeRun === activeRun) this.activeRun = undefined;
@@ -1085,9 +1095,26 @@ export class SharedBrowser {
     };
   }
 
+  private async racePreempt<T>(
+    pending: Promise<T> | T,
+    activeRun?: { preempting: boolean; aborted: Promise<never> },
+  ): Promise<T> {
+    const work = Promise.resolve(pending);
+    if (!activeRun) return work;
+    const guarded = work.then(
+      (value) => (activeRun.preempting ? activeRun.aborted : value),
+      (error) => (activeRun.preempting ? activeRun.aborted : Promise.reject(error)),
+    );
+    guarded.catch(() => {});
+    return Promise.race([guarded, activeRun.aborted]);
+  }
+
   /** Resolves with the work's value, or with `{ dialog: true }` as soon as the page opens a
    * dialog that is being held: such a dialog blocks the page, so the work would never finish. */
-  private async raceDialog<T>(pending: Promise<T> | T): Promise<{ value: T } | { dialog: true }> {
+  private async raceDialog<T>(
+    pending: Promise<T> | T,
+    activeRun?: { preempting: boolean; aborted: Promise<never> },
+  ): Promise<{ value: T } | { dialog: true }> {
     const work = Promise.resolve(pending);
     work.catch(() => {});
     let wake!: () => void;
@@ -1095,8 +1122,17 @@ export class SharedBrowser {
       wake = () => resolve({ dialog: true });
       this.dialogWaiters.add(wake);
     });
+    const racers: Promise<{ value: T } | { dialog: true }>[] = [
+      work.then(
+        (value) => (activeRun?.preempting ? activeRun.aborted : { value }),
+        (error) => (activeRun?.preempting ? activeRun.aborted : Promise.reject(error)),
+      ),
+      arrived,
+    ];
+    if (activeRun) racers.push(activeRun.aborted);
+    racers[0]!.catch(() => {});
     try {
-      return await Promise.race([work.then((value) => ({ value })), arrived]);
+      return await Promise.race(racers);
     } finally {
       this.dialogWaiters.delete(wake);
     }
