@@ -1205,6 +1205,7 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                 "Sign in with your Bycoda account to publish looks and sync saved appearances from account.bycoda.codes.",
               )}
               showOptionalInfo={false}
+              showDetails={false}
               state={account.state}
               authProvider={account.authProvider}
               onSignIn={() => {
@@ -1226,6 +1227,7 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                   <AccountSignInNotice
                     notice={account.state.notice}
                     message={account.state.message}
+                    showDetails={false}
                   />
                 ) : undefined
               }

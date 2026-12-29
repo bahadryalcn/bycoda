@@ -147,8 +147,8 @@ describe("ShareAppearanceDialog sign-in flow", () => {
       ),
     );
     expect(dialog.textContent).toContain("Sign-in did not finish. Try again.");
-    expect(dialog.textContent).not.toContain("raw native token exchange failure");
-    expect(dialog.textContent).toContain("Details");
+    expect(document.body.textContent).not.toContain("raw native token exchange failure");
+    expect(buttonNamed("Details")).toBeUndefined();
     await act(async () => buttonNamed("Sign in")?.click());
     expect(mocks.signIn).toHaveBeenCalledTimes(2);
 
@@ -185,8 +185,8 @@ describe("ShareAppearanceDialog sign-in flow", () => {
 
     const dialog = document.body.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain("Sign-in did not finish. Try again.");
-    expect(dialog.textContent).not.toContain("raw supabase oauth error");
-    expect(dialog.textContent).toContain("Details");
+    expect(document.body.textContent).not.toContain("raw supabase oauth error");
+    expect(buttonNamed("Details")).toBeUndefined();
 
     const google = buttonNamed("Google");
     expect(google).toBeTruthy();

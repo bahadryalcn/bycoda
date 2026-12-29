@@ -52,11 +52,14 @@ export function AccountSignInNotice({
   notice,
   message,
   failedTitle,
+  showDetails = true,
 }: {
   notice: AccountNotice;
   message: string | null;
   /** Names the failed step when it was not the sign-in itself. */
   failedTitle?: string;
+  /** Omits raw technical details on secondary surfaces such as Appearance. */
+  showDetails?: boolean;
 }) {
   useLocale();
   if (notice !== "sign-in-failed") {
@@ -73,7 +76,9 @@ export function AccountSignInNotice({
     <InlineMessage
       tone="warning"
       extra={
-        failure.detail ? <ErrorDetails title={failure.title} detail={failure.detail} /> : undefined
+        showDetails && failure.detail ? (
+          <ErrorDetails title={failure.title} detail={failure.detail} />
+        ) : undefined
       }
     >
       {failure.title}
@@ -106,6 +111,7 @@ function SupabaseSignIn({
   title,
   description,
   showOptionalInfo = true,
+  showDetails = true,
   embedded = false,
   onCancel,
   onSignInWithProvider,
@@ -117,6 +123,7 @@ function SupabaseSignIn({
   title?: string;
   description?: string;
   showOptionalInfo?: boolean;
+  showDetails?: boolean;
   embedded?: boolean;
   onCancel: () => void;
   onSignInWithProvider?: (provider: SupabaseOAuthProvider) => Promise<void>;
@@ -231,9 +238,10 @@ function SupabaseSignIn({
       notice="sign-in-failed"
       message={localError.detail}
       failedTitle={localError.title}
+      showDetails={showDetails}
     />
   ) : state.notice ? (
-    <AccountSignInNotice notice={state.notice} message={state.message} />
+    <AccountSignInNotice notice={state.notice} message={state.message} showDetails={showDetails} />
   ) : sentTo ? (
     <InlineMessage tone="neutral">{t("Sent to {p0}", { p0: sentTo })}</InlineMessage>
   ) : undefined;
@@ -429,6 +437,7 @@ export function AccountSignIn({
   title,
   description,
   showOptionalInfo = true,
+  showDetails = true,
   embedded = false,
   onSignIn,
   onSignInWithProvider,
@@ -442,6 +451,7 @@ export function AccountSignIn({
   title?: string;
   description?: string;
   showOptionalInfo?: boolean;
+  showDetails?: boolean;
   embedded?: boolean;
   onSignIn: () => void;
   onSignInWithProvider?: (provider: SupabaseOAuthProvider) => Promise<void>;
@@ -461,6 +471,7 @@ export function AccountSignIn({
         title={title}
         description={description}
         showOptionalInfo={showOptionalInfo}
+        showDetails={showDetails}
         embedded={embedded}
         onCancel={onCancel}
         onSignInWithProvider={onSignInWithProvider}
@@ -485,7 +496,7 @@ export function AccountSignIn({
     );
   }
   const feedback = state.notice ? (
-    <AccountSignInNotice notice={state.notice} message={state.message} />
+    <AccountSignInNotice notice={state.notice} message={state.message} showDetails={showDetails} />
   ) : undefined;
   const row = (
     <Row label={rowLabel} info={showOptionalInfo ? <OptionalAccountInfo /> : undefined}>

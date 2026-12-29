@@ -425,6 +425,7 @@ export function ShareAppearanceDialog({ target, onClose }: ShareAppearanceDialog
             <AccountSignIn
               embedded
               showOptionalInfo={false}
+              showDetails={false}
               state={accountState}
               authProvider={account.authProvider}
               onSignIn={() => {
@@ -439,7 +440,11 @@ export function ShareAppearanceDialog({ target, onClose }: ShareAppearanceDialog
               onSignInWithPassword={account.signInWithPassword}
             />
           ) : accountState.phase === "signed-out" && accountState.notice ? (
-            <AccountSignInNotice notice={accountState.notice} message={accountState.message} />
+            <AccountSignInNotice
+              notice={accountState.notice}
+              message={accountState.message}
+              showDetails={false}
+            />
           ) : null}
         </div>
       </Modal>

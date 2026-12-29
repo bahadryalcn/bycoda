@@ -342,7 +342,12 @@ describe("CommunitySection", () => {
     await flush();
     expect(container.textContent).toContain("Sign-in did not finish. Try again.");
     expect(container.textContent).not.toContain("native loopback bind failed on 127.0.0.1");
-    expect(container.textContent).toContain("Details");
+    expect(
+      Array.from(container.querySelectorAll("button")).find(
+        (button) => button.textContent?.trim() === "Details",
+      ),
+    ).toBeUndefined();
+    expect(document.body.textContent).not.toContain("native loopback bind failed on 127.0.0.1");
     const retryAfterFailure = Array.from(container.querySelectorAll("button")).find(
       (button) => button.textContent?.trim() === "Sign in",
     )!;
@@ -350,9 +355,27 @@ describe("CommunitySection", () => {
     expect(mocks.signIn).toHaveBeenCalledTimes(2);
   });
 
-  it("renders Supabase sign-in flows and notices in CommunitySection instead of calling Clerk signIn", async () => {
+  it("renders Supabase sign-in flows and notices in CommunitySection without exposing raw native errors", async () => {
     const appearance = createFakeAppearance();
     mocks.authProvider = "supabase";
+    mocks.accountState = {
+      phase: "signed-out",
+      notice: "sign-in-failed",
+      message: "raw supabase backend error 500",
+    };
+    act(() => {
+      root.render(createElement(CommunitySection, { appearance }));
+    });
+    await flush();
+
+    expect(container.textContent).toContain("Sign-in did not finish. Try again.");
+    expect(document.body.textContent).not.toContain("raw supabase backend error 500");
+    expect(
+      Array.from(container.querySelectorAll("button")).find(
+        (button) => button.textContent?.trim() === "Details",
+      ),
+    ).toBeUndefined();
+
     mocks.accountState = { phase: "signed-out", notice: "declined", message: null };
     act(() => {
       root.render(createElement(CommunitySection, { appearance }));
