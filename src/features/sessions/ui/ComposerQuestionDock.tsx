@@ -360,7 +360,8 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
       status ||
       (prompt.autoResolveAt != null && !transportHeld) ||
       ctrl.attachmentNotice ||
-      ctrl.recovery.blocked ? (
+      ctrl.recovery.blocked ||
+      ctrl.recovery.reconcileFailed ? (
         <div className="mt-2 grid min-w-0 shrink-0 gap-1">
           {capacityMessage ? <InlineError>{capacityMessage}</InlineError> : null}
           {overBy > 0 ? (
@@ -402,7 +403,7 @@ export function ComposerQuestionDock(props: LiveDockProps | InlineDockProps) {
           ) : null}
           <QuestionAttachmentError
             message={ctrl.attachmentNotice}
-            blocked={ctrl.recovery.blocked}
+            blocked={ctrl.recovery.blocked || ctrl.recovery.reconcileFailed}
             retry={ctrl.recovery.retry}
           />
         </div>

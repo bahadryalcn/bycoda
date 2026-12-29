@@ -247,6 +247,9 @@ export function useQuestionFormController({
   // only by their own missing attachments so Back -> Next still lets the user reach and repair a
   // later step.
   const missingBlocksContinue = last ? hasMissingAttachment : currentHasMissingAttachment;
+  // Unreconciled custody attachments block only final submission; Back, Next, Remove and Skip stay
+  // available so the user can release a permanently pending file and still send their answer.
+  const reconcileBlocksContinue = last && recovery.reconcileFailed;
   const missingAttachmentNotice = hasMissingAttachment
     ? missingAttachmentStepIndex >= 0 && missingAttachmentStepIndex !== index
       ? t("An attachment on step {p0} is missing. Remove or re-attach it before sending.", {
@@ -257,13 +260,14 @@ export function useQuestionFormController({
   const ready = question
     ? overBy <= 0 &&
       !missingBlocksContinue &&
+      !reconcileBlocksContinue &&
       (questionIsComplete(question, answers, custom) || (canAttach && files.length > 0))
     : false;
 
   const selected = question ? (answers[question.id] ?? []) : [];
   const customSelected = question ? selected.some((id) => isCustomId(question, id)) : false;
   const incompleteReason =
-    question && !ready && !held && overBy <= 0 && !missingBlocksContinue
+    question && !ready && !held && overBy <= 0 && !missingBlocksContinue && !reconcileBlocksContinue
       ? question.options.length === 0 || customSelected
         ? t("Type an answer to continue")
         : question.multiSelect
@@ -350,7 +354,13 @@ export function useQuestionFormController({
   };
   const send = (reply: UserQuestionReply, action: QuestionDraft["pendingAction"] = "answer") => {
     const all = Object.values(draftRef.current.attachments ?? {}).flat();
-    if (held || (reply.kind === "answered" && all.some((file) => file.missing))) return;
+    if (
+      held ||
+      (reply.kind === "answered" &&
+        ((recovery.reconcileFailed && all.some((file) => file.questionCustody)) ||
+          all.some((file) => file.missing)))
+    )
+      return;
     if (questionReplyChars(reply) > MAX_QUESTION_REPLY_CHARS) return;
     runQuestionAttachmentEffect(
       all,
@@ -628,9 +638,14 @@ export function useQuestionFormController({
           ? t("Your answer is too long. Remove {p0} characters to send it. Your text is kept.", {
               p0: formatNumber(overBy),
             })
-          : missingBlocksContinue && missingAttachmentNotice
-            ? missingAttachmentNotice
-            : incompleteReason
+          : reconcileBlocksContinue
+            ? (attachmentNotice ??
+              t(
+                "Could not verify saved attachments for this question. Your draft is kept. Try again.",
+              ))
+            : missingBlocksContinue && missingAttachmentNotice
+              ? missingAttachmentNotice
+              : incompleteReason
         : undefined;
 
   return {

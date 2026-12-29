@@ -14,6 +14,7 @@ import { questionAttachmentIdentity } from "../model/questionAttachments";
 import { QuestionForm } from "./QuestionForm";
 
 const mocks = vi.hoisted(() => ({
+  invoke: vi.fn(),
   pick: vi.fn(),
   fromFiles: vi.fn(),
   prepare: vi.fn(),
@@ -26,6 +27,10 @@ const mocks = vi.hoisted(() => ({
         disabled: boolean;
         readDroppedAttachments: (read: () => Promise<Attachment[]>) => void;
       },
+}));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: mocks.invoke,
+  isTauri: () => false,
 }));
 vi.mock("../model/attachments", async (original) => ({
   ...(await original<typeof import("../model/attachments")>()),
@@ -701,5 +706,103 @@ describe("question attachments", () => {
     await act(async () => {});
     expect(node.textContent).not.toContain("Could not verify saved attachments");
     expect(button("Send answer").getAttribute("aria-disabled")).toBeNull();
+  });
+
+  it("blocks only submit on permanent pending reconcile so Back, Skip and Remove still work and kept text submits", async () => {
+    prompt = {
+      ...prompt,
+      questions: [
+        {
+          id: "q1",
+          prompt: "Step one question",
+          allowCustom: true,
+          multiSelect: false,
+          options: [],
+        },
+        {
+          id: "q2",
+          prompt: "Step two question",
+          allowCustom: true,
+          multiSelect: false,
+          options: [],
+        },
+      ],
+    };
+    const pendingFile = {
+      ...file,
+      id: "pending-custody-1",
+      questionCustody: {
+        sessionId: scope,
+        scope: questionDraftKey(scope, prompt),
+        questionId: questionAttachmentIdentity(prompt, "q2")!,
+        operationId: "op-pending",
+        claimId: "claim-pending",
+      },
+    };
+    mocks.reconcile.mockRejectedValue(new Error("Attachment record is still pending"));
+    mocks.invoke.mockImplementation(async (command: string) =>
+      command === "release_question_attachment" ? { state: "released" } : undefined,
+    );
+    writeQuestionDraft(scope, prompt, {
+      step: 1,
+      answers: { q1: ["__custom__"], q2: ["__custom__"] },
+      custom: { q1: "Keep step one", q2: "Keep step two" },
+      attachments: { q2: [pendingFile as never] },
+    });
+    const onReply = vi.fn();
+    await act(async () => {
+      root.render(
+        createElement(QuestionForm, {
+          prompt,
+          draftScope: scope,
+          parentSessionId: scope,
+          sessionId: scope,
+          onReply,
+        }),
+      );
+    });
+    await act(async () => {});
+    expect(node.textContent).toContain(
+      "Could not verify saved attachments for this question. Your draft is kept. Try again.",
+    );
+    expect(button("Send answer").getAttribute("aria-disabled")).toBe("true");
+    expect(button("Back").getAttribute("aria-disabled")).toBeNull();
+    expect(button("Skip").getAttribute("aria-disabled")).toBeNull();
+    expect(button(`Remove ${pendingFile.name}`)).toBeTruthy();
+
+    // Retry fails again because the record stays pending, yet controls remain unlocked.
+    await act(async () => button("Retry").click());
+    await act(async () => {});
+    expect(node.textContent).toContain(
+      "Could not verify saved attachments for this question. Your draft is kept. Try again.",
+    );
+    expect(button("Send answer").getAttribute("aria-disabled")).toBe("true");
+
+    // Back and Next still work while reconcileFailed is active.
+    act(() => button("Back").click());
+    expect(node.textContent).toContain("1 / 2");
+    act(() => button("Next").click());
+    expect(node.textContent).toContain("2 / 2");
+
+    // Removing the permanently pending attachment releases it via native layer and unblocks submit.
+    await act(async () => button(`Remove ${pendingFile.name}`).click());
+    await act(async () => {});
+    expect(mocks.invoke).toHaveBeenCalledWith(
+      "release_question_attachment",
+      expect.objectContaining({
+        operationId: "op-pending",
+        claimId: "claim-pending",
+      }),
+    );
+    expect(node.textContent).not.toContain("Could not verify saved attachments");
+    expect(button("Send answer").getAttribute("aria-disabled")).toBeNull();
+    await act(async () => button("Send answer").click());
+    expect(onReply).toHaveBeenCalledWith(
+      prompt.requestId,
+      expect.objectContaining({
+        kind: "answered",
+        custom: { q1: "Keep step one", q2: "Keep step two" },
+      }),
+    );
   });
 });

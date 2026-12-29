@@ -18,7 +18,7 @@ export function useQuestionAttachmentRecovery(
   scope: string | null,
   prompt: UserQuestionPrompt | undefined,
   setBusy: (value: boolean) => void,
-): { blocked: boolean; retry: () => void } {
+): { blocked: boolean; reconcileFailed: boolean; retry: () => void } {
   const t = useT();
   const [blockedState, setBlockedState] = useState<{ scope: string | null; value: boolean }>({
     scope,
@@ -135,16 +135,18 @@ export function useQuestionAttachmentRecovery(
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- reconciles custody-tracked question attachments against storage when draft files settle or retry
   useEffect(() => {
     const activePrompt = latestPrompt();
-    if (
-      !activePrompt ||
-      !scope ||
-      busy ||
-      blocked ||
-      !Object.values(draft.attachments ?? {}).some((files) =>
-        files.some((file) => file.questionCustody),
-      )
-    )
+    if (!activePrompt || !scope || busy || blocked) return;
+    const hasCustodyAttachments = Object.values(draft.attachments ?? {}).some((files) =>
+      files.some((file) => file.questionCustody),
+    );
+    if (!hasCustodyAttachments) {
+      setReconcileFailed(false);
+      if (reconcileErrorOwned.current) {
+        reconcileErrorOwned.current = false;
+        latestSetError(null);
+      }
       return;
+    }
     let current = true;
     void Promise.all(
       Object.entries(draft.attachments ?? {}).map(async ([questionId, files]) => {
@@ -213,7 +215,8 @@ export function useQuestionAttachmentRecovery(
     latestVerifyError,
   ]);
   return {
-    blocked: (!!sessionId && !!prompt && !!scope && blocked) || reconcileFailed || foreignCustody,
+    blocked: (!!sessionId && !!prompt && !!scope && blocked) || foreignCustody,
+    reconcileFailed,
     retry: () => {
       listErrorOwned.current = false;
       reconcileErrorOwned.current = false;

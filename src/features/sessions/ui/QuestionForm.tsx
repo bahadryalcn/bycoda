@@ -241,7 +241,7 @@ function QuestionFormContent({
           ) : null}
           <QuestionAttachmentError
             message={ctrl.attachmentNotice}
-            blocked={ctrl.recovery.blocked}
+            blocked={ctrl.recovery.blocked || ctrl.recovery.reconcileFailed}
             retry={ctrl.recovery.retry}
           />
         </div>
