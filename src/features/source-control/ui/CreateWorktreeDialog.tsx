@@ -28,11 +28,18 @@ export function CreateWorktreeDialog({
   onCancel: () => void;
 }) {
   const locale = useLocale();
-  const { branches, settled } = useProjectBranchesState(baseCwd, true);
+  const {
+    branches,
+    settled,
+    unreachable,
+    error: branchLoadError,
+  } = useProjectBranchesState(baseCwd, true);
   // The picker only presents the lookup: git is still answering, or answered without a branch list.
   const branchLoading = !settled;
   const branchError =
-    settled && !branches ? t("Couldn’t load branches for this project.") : undefined;
+    settled && (!branches || unreachable)
+      ? (branchLoadError ?? t("Couldn’t load branches for this project."))
+      : undefined;
   const [name, setName] = useState("");
   const [base, setBase] = useState("HEAD");
   const [existing, setExisting] = useState(false);

@@ -164,6 +164,9 @@ export function BranchPicker({
     branches: projectBranches,
     settled: branchesSettled,
     unreachable,
+    error: branchLoadError,
+    refreshing: branchRefreshing,
+    refresh: refreshBranches,
   } = useProjectBranchesState(cwd, inProject);
 
   const { data: worktreeData } = useProjectWorktrees(cwd, inProject && open, "light");
@@ -354,6 +357,7 @@ export function BranchPicker({
   // real branch all share the same icon + 12px line box.
   // A branch that could not be read (machine unreachable) is neither loading nor "No repo".
   const stale = unreachable && !branch;
+  const readError = branchLoadError ?? null;
   const awaitingBranch = inProject && !current && !branchesSettled && !stale;
   const missingGit = !current && !awaitingBranch && !stale;
   if (missingGit && hideWithoutRepository) return null;
@@ -365,14 +369,18 @@ export function BranchPicker({
       ? t("Unavailable")
       : t("No repo");
   const label = branchLabel;
+  const unavailableReason = readError
+    ? t("Couldn’t load branches for this project.")
+    : t("This machine is unreachable");
   const title = awaitingBranch
     ? t("Loading branch")
     : stale
-      ? t("This machine is unreachable")
+      ? unavailableReason
       : missingGit
         ? t("No git repository")
         : `${label}, ${t("Switch branch in this worktree…")}`;
-  const interactive = enabled && !checkoutBusy && !awaitingBranch && !missingGit && !stale;
+  const interactive =
+    enabled && !checkoutBusy && !awaitingBranch && !missingGit && (!stale || Boolean(readError));
 
   return (
     <div ref={root} className="relative flex min-w-0 shrink">
@@ -384,7 +392,7 @@ export function BranchPicker({
           awaitingBranch
             ? t("Loading branch")
             : stale && !current
-              ? t("This machine is unreachable")
+              ? unavailableReason
               : missingGit
                 ? t("No git repository")
                 : t("Branch {p0}", { p0: label })
@@ -577,13 +585,39 @@ export function BranchPicker({
             </PickerFooter>
           }
         >
-          <PickerList
-            label={t("Branches")}
-            controller={picker}
-            density="sm"
-            disabled={busy}
-            emptyLabel={query.trim() ? t("No matching branches") : t("No branches")}
-          />
+          {rows.length > 0 || query.trim() || (!readError && !unreachable) ? (
+            <PickerList
+              label={t("Branches")}
+              controller={picker}
+              density="sm"
+              disabled={busy}
+              emptyLabel={query.trim() ? t("No matching branches") : t("No branches")}
+            />
+          ) : null}
+          {!error && (readError || unreachable) ? (
+            <InlineError
+              details={readError ?? undefined}
+              retry={
+                readError && refreshBranches
+                  ? {
+                      onRetry: () => void refreshBranches(),
+                      pending: branchRefreshing,
+                      disabled: busy,
+                    }
+                  : undefined
+              }
+              {...surfaceAttributes(
+                { frame: "pane", edge: rows.length > 0 ? "top" : undefined },
+                "max-h-24 shrink-0 overflow-y-auto whitespace-pre-wrap px-2.5 py-2",
+              )}
+            >
+              {readError
+                ? rows.length > 0
+                  ? t("Couldn’t refresh {p0}. Showing last loaded data.", { p0: t("Branches") })
+                  : t("Couldn’t load branches for this project.")
+                : t("This machine is unreachable")}
+            </InlineError>
+          ) : null}
           {error ? (
             <InlineError
               details={error.details}

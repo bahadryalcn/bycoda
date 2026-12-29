@@ -2050,7 +2050,7 @@ pub struct GitBranchEntry {
 /// Local branches, plus remote-only branches that can be checked out.
 #[tauri::command]
 pub async fn git_branches(cwd: String) -> Result<GitBranches, String> {
-    tauri::async_runtime::spawn_blocking(move || Ok(git_branches_for(&expand_home(&cwd))))
+    tauri::async_runtime::spawn_blocking(move || git_branches_checked(&expand_home(&cwd)))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -7467,10 +7467,15 @@ fn git_is_work_tree(root: &Path) -> bool {
     git_stdout(root, &["rev-parse", "--is-inside-work-tree"]).as_deref() == Some("true")
 }
 
+#[cfg(test)]
 fn git_branches_for(root: &Path) -> GitBranches {
+    git_branches_checked(root).unwrap_or_default()
+}
+
+fn git_branches_checked(root: &Path) -> Result<GitBranches, String> {
     // One listing names both kinds of ref and marks the checked-out branch:
     // the branch pickers reload this after every commit or checkout.
-    let Some(listing) = git_run(
+    let Some(listing) = git_read_in_repo(
         root,
         &[
             "for-each-ref",
@@ -7478,8 +7483,9 @@ fn git_branches_for(root: &Path) -> GitBranches {
             "refs/heads",
             "refs/remotes",
         ],
-    ) else {
-        return GitBranches::default();
+    )?
+    else {
+        return Ok(GitBranches::default());
     };
     // No marked branch: HEAD is detached, or on a branch with no commit yet.
     let current_branch = listing
@@ -7561,11 +7567,11 @@ fn git_branches_for(root: &Path) -> GitBranches {
             .then_with(|| a.remote.cmp(&b.remote))
     });
 
-    GitBranches {
+    Ok(GitBranches {
         current,
         detached,
         branches,
-    }
+    })
 }
 
 fn git_checkout_for(root: &Path, name: &str, remote: Option<&str>) -> Result<String, String> {
@@ -14606,7 +14612,17 @@ mod tests {
     fn git_branches_empty_outside_a_repo() {
         let dir = tmp("git-branches-none");
         std::fs::write(dir.0.join("notes.txt"), "hello\n").unwrap();
-        assert_eq!(git_branches_for(&dir.0), GitBranches::default());
+        assert_eq!(
+            git_branches_checked(&dir.0).unwrap(),
+            GitBranches::default()
+        );
+    }
+
+    #[test]
+    fn git_branches_propagates_listing_failures() {
+        let broken = tmp("git-branches-broken");
+        std::fs::write(broken.0.join(".git"), "gitdir: ./missing-git-dir\n").unwrap();
+        assert!(git_branches_checked(&broken.0).is_err());
     }
 
     #[test]

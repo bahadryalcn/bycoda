@@ -9,8 +9,12 @@ import {
   subscribeGitChanged,
   type GitBranches,
 } from "../../../platform/tauri/fs";
+import { presentRemoteError } from "../../connections/public/remoteFailure";
 import { reportRemoteLoad, subscribeRemoteRecovered } from "../../connections/public/remoteHealth";
-import { useMachineAvailability } from "../../connections/public/machineAvailability";
+import {
+  readMachineAvailability,
+  useMachineAvailability,
+} from "../../connections/public/machineAvailability";
 import { isRemoteProjectPath } from "../../projects/public/recents";
 
 export type ProjectBranchesState = {
@@ -20,15 +24,30 @@ export type ProjectBranchesState = {
   /** The branch could not be read (machine unreachable or the request failed), as opposed to a
    * successful read that found no repository. `branches` is then the last known value, if any. */
   unreachable: boolean;
+  /** Safe error message when reading branches failed (null when healthy or machine is offline). */
+  error?: string | null;
+  /** True while a refresh request is running. */
+  refreshing?: boolean;
+  /** Coalesced manual refresh that respects machine availability. */
+  refresh?: () => Promise<void>;
 };
 
-const PENDING: ProjectBranchesState = { branches: null, settled: false, unreachable: false };
+const NOOP_REFRESH = async () => {};
+
+const PENDING: ProjectBranchesState = {
+  branches: null,
+  settled: false,
+  unreachable: false,
+  error: null,
+  refreshing: false,
+  refresh: NOOP_REFRESH,
+};
 
 type Entry = {
   cwd: string;
   state: ProjectBranchesState;
   listeners: ReturnType<typeof createStore<[]>>;
-  inFlight: boolean;
+  inFlight: Promise<void> | null;
   pending: boolean;
   /** A change arrived while the window was hidden. */
   missed: boolean;
@@ -64,6 +83,11 @@ function branchesEqual(a: GitBranches | null, b: GitBranches | null): boolean {
   });
 }
 
+function isExplicitNonRepositoryError(error: unknown): boolean {
+  const message = errorText(error).trim();
+  return /not a git repository \(or any/i.test(message) || /^not a git repository$/i.test(message);
+}
+
 function entryFor(cwd: string): Entry {
   const existing = entries.get(cwd);
   if (existing) return existing;
@@ -71,7 +95,7 @@ function entryFor(cwd: string): Entry {
     cwd,
     state: PENDING,
     listeners: createStore(),
-    inFlight: false,
+    inFlight: null,
     pending: false,
     missed: false,
     unsubscribeGit: null,
@@ -79,8 +103,19 @@ function entryFor(cwd: string): Entry {
     onResume: null,
     stopForeground: null,
   };
+  const refresh = () => {
+    if (!readMachineAvailability(cwd).available) return Promise.resolve();
+    return load(entry, true);
+  };
+  entry.state = { ...PENDING, refresh };
   entries.set(cwd, entry);
   return entry;
+}
+
+function updateState(entry: Entry, next: ProjectBranchesState) {
+  entry.state = { ...next, refresh: entry.state.refresh ?? NOOP_REFRESH };
+  entries.refresh(entry.cwd);
+  entry.listeners.notify();
 }
 
 function publish(entry: Entry, branches: GitBranches | null) {
@@ -89,21 +124,33 @@ function publish(entry: Entry, branches: GitBranches | null) {
   if (
     entry.state.settled &&
     !entry.state.unreachable &&
+    !entry.state.error &&
+    !entry.state.refreshing &&
     branchesEqual(entry.state.branches, branches)
   ) {
     return;
   }
-  entry.state = { branches, settled: true, unreachable: false };
-  entries.refresh(entry.cwd);
-  entry.listeners.notify();
+  updateState(entry, {
+    branches,
+    settled: true,
+    unreachable: false,
+    error: null,
+    refreshing: false,
+  });
 }
 
 /** A failed read keeps the last known branches and marks them unverified. */
-function publishUnreachable(entry: Entry) {
-  if (entry.state.unreachable) return;
-  entry.state = { branches: entry.state.branches, settled: true, unreachable: true };
-  entries.refresh(entry.cwd);
-  entry.listeners.notify();
+function publishFailure(entry: Entry, error: string) {
+  if (entry.state.unreachable && entry.state.error === error && !entry.state.refreshing) {
+    return;
+  }
+  updateState(entry, {
+    branches: entry.state.branches,
+    settled: true,
+    unreachable: true,
+    error,
+    refreshing: false,
+  });
 }
 
 /** Carry an already loaded snapshot into a separate picker webview before
@@ -112,33 +159,39 @@ export function seedProjectBranches(cwd: string, branches: GitBranches) {
   if (cwd && cwd !== "~") publish(entryFor(cwd), branches);
 }
 
-async function load(entry: Entry, force = false) {
-  if (entries.get(entry.cwd) !== entry) return;
+function load(entry: Entry, force = false): Promise<void> {
+  if (entries.get(entry.cwd) !== entry) return Promise.resolve();
   if (entry.inFlight) {
     entry.pending ||= force;
-    return;
+    return entry.inFlight;
   }
-  if (!force && document.hidden) return;
-  entry.inFlight = true;
-  try {
-    publish(entry, await gitBranches(entry.cwd));
-    if (isRemoteProjectPath(entry.cwd)) reportRemoteLoad(entry.cwd, "branches");
-  } catch (error) {
-    if (!isRemoteProjectPath(entry.cwd)) return publish(entry, null);
-    reportRemoteLoad(entry.cwd, "branches", error);
-    // The Host answered that the folder is not a repository: that is a definite "no repository".
-    if (/not a git repository/i.test(errorText(error))) return publish(entry, null);
-    // Otherwise the remote project keeps the branches it last had; the lookup still counts
-    // as settled so callers stop waiting, but it is not "no repository".
-    publishUnreachable(entry);
-  } finally {
-    entry.inFlight = false;
-    if (entry.pending) {
-      entry.pending = false;
-      void load(entry, true);
+  if (!force && document.hidden) return Promise.resolve();
+  if (!readMachineAvailability(entry.cwd).available) return Promise.resolve();
+  if (entry.state.settled && !entry.state.refreshing) {
+    updateState(entry, { ...entry.state, refreshing: true });
+  }
+  const run = (async () => {
+    try {
+      publish(entry, await gitBranches(entry.cwd));
+      if (isRemoteProjectPath(entry.cwd)) reportRemoteLoad(entry.cwd, "branches");
+    } catch (error) {
+      if (isRemoteProjectPath(entry.cwd)) reportRemoteLoad(entry.cwd, "branches", error);
+      // Git explicitly answered that the folder is not a repository: definite "no repository".
+      if (isExplicitNonRepositoryError(error)) return publish(entry, null);
+      // Otherwise keep the branches last known; the lookup still counts as settled so callers
+      // stop waiting, but distinguish this read failure from "no repository" and offline state.
+      publishFailure(entry, presentRemoteError(error, { explicit: true }));
+    } finally {
+      entry.inFlight = null;
+      if (entry.pending) {
+        entry.pending = false;
+        void load(entry, true);
+      }
+      entries.prune();
     }
-    entries.prune();
-  }
+  })();
+  entry.inFlight = run;
+  return run;
 }
 
 function start(entry: Entry) {
@@ -206,7 +259,14 @@ export function useProjectBranchesState(cwd: string, enabled: boolean): ProjectB
   const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
   if (!active || readable) return state;
   // An unreadable machine is never "still loading" or "no repo": report the cached branch.
-  return { branches: state.branches, settled: true, unreachable: true };
+  return {
+    branches: state.branches,
+    settled: true,
+    unreachable: true,
+    error: null,
+    refreshing: false,
+    refresh: NOOP_REFRESH,
+  };
 }
 
 export function useProjectBranches(cwd: string, enabled: boolean): GitBranches | null {
