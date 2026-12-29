@@ -456,4 +456,29 @@ describe("a result the app refused (RPC_WS_RESULT)", () => {
     const down = { status: "unreachable", error: "down", lastSeen: 10 } as const;
     expect(reduceConnection(down, { type: "failure", error: local, at: 20 })).toBe(down);
   });
+
+  it("strips native WS prefixes for blocked/identity errors and never marks local admission failures connected", () => {
+    for (const [code, expectedStatus] of [
+      ["RPC_WS_BLOCKED", "connection-blocked"],
+      ["RPC_WS_SCHEMA", "connection-blocked"],
+      ["RPC_WS_TLS", "connection-blocked"],
+      ["RPC_WS_IDENTITY", "identity-mismatch"],
+      ["RPC_WS_DISCOVERY", "unreachable"],
+    ] as const) {
+      const stored = `${code}: raw detail`;
+      const typed = Object.assign(new Error("raw detail"), { code });
+      for (const sample of [stored, typed]) {
+        const outcome = connectionOutcome(sample);
+        expect(outcome.status).toBe(expectedStatus);
+        expect(outcome.error).toBeTruthy();
+        expect(outcome.error).not.toContain(code);
+      }
+    }
+    for (const code of ["RPC_WS_STORE", "RPC_WS_ROUTE_CHANGED", "RPC_WS_TASK"] as const) {
+      const stored = `${code}: local admission issue`;
+      const typed = Object.assign(new Error("local admission issue"), { code });
+      expect(connectionOutcome(stored)).toEqual({});
+      expect(connectionOutcome(typed)).toEqual({});
+    }
+  });
 });

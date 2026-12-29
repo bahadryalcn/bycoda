@@ -1,7 +1,22 @@
 import { t } from "../../../shared/i18n/core";
 import { TimeoutError } from "../../../shared/lib/withTimeout";
 import { WORKSPACE_NOT_REGISTERED_MESSAGE } from "../../../shared/model/host-contracts/schemas";
-import { actionableUnreachableReason, sanitizeConnectionError } from "./connectionReason";
+import {
+  actionableUnreachableReason,
+  localizeConnectionReason,
+  PAIRING_REFUSED,
+  PROOF_REQUIRED,
+  ROUTE_REJECTED,
+  sanitizeConnectionError,
+  WS_BLOCKED_REASON,
+  WS_DISCOVERY_REASON,
+  WS_IDENTITY_REASON,
+  WS_ROUTE_CHANGED_REASON,
+  WS_SCHEMA_REASON,
+  WS_STORE_REASON,
+  WS_TASK_REASON,
+  WS_TLS_REASON,
+} from "./connectionReason";
 
 /** Why a request to a connected machine failed, as far as the user can act on it. */
 export type RemoteFailureKind =
@@ -138,9 +153,12 @@ export function classifyRemoteError(error: unknown): RemoteFailure {
       "RPC_WS_TLS",
       "RPC_WS_UNAVAILABLE",
       "RPC_WS_INTERRUPTED",
+      "RPC_WS_DISCOVERY",
     ].includes(code)
   )
     return { kind: "unreachable", message };
+  if (code && ["RPC_WS_STORE", "RPC_WS_ROUTE_CHANGED", "RPC_WS_TASK"].includes(code))
+    return { kind: "temporary", message };
   // A 401 from the Host means its device row for this computer is gone: only pairing again helps.
   if (
     /Host identity changed\. Add this machine again before continuing\.|\[RPC_AUTHORIZATION\]/i.test(
@@ -340,10 +358,23 @@ export function presentRemoteError(
 ): string | undefined {
   if (classifyRemoteError(error).kind === "disabled")
     return t("This machine is turned off. Turn it on in Settings → Devices & sharing.");
-  if (nativeConnectionFailureCode(error) === "RPC_WS_RESULT")
+  const wsCode = nativeConnectionFailureCode(error);
+  if (wsCode === "RPC_WS_RESULT")
     return t(
       "This machine’s Host sent a reply this app can’t read, so this request failed. The connection is fine. Update the Host on that machine.",
     );
+  if (wsCode === "RPC_WS_BLOCKED")
+    return /\[RPC_ROUTE_REJECTED\]/.test(remoteErrorText(error))
+      ? localizeConnectionReason(ROUTE_REJECTED)
+      : localizeConnectionReason(WS_BLOCKED_REASON);
+  if (wsCode === "RPC_WS_SCHEMA") return localizeConnectionReason(WS_SCHEMA_REASON);
+  if (wsCode === "RPC_WS_TLS") return localizeConnectionReason(WS_TLS_REASON);
+  if (wsCode === "RPC_WS_IDENTITY") {
+    const raw = remoteErrorText(error);
+    if (/\[RPC_PROOF_REQUIRED\]/.test(raw)) return localizeConnectionReason(PROOF_REQUIRED);
+    if (/\[RPC_AUTHORIZATION\]/.test(raw)) return localizeConnectionReason(PAIRING_REFUSED);
+    return localizeConnectionReason(WS_IDENTITY_REASON);
+  }
   if (!isTransientTransportError(error))
     // An error with no text still needs a visible message.
     return (
@@ -351,6 +382,10 @@ export function presentRemoteError(
       t("Something went wrong. Try again.")
     );
   if (!options.explicit && !options.graceExpired) return undefined;
+  if (wsCode === "RPC_WS_DISCOVERY") return localizeConnectionReason(WS_DISCOVERY_REASON);
+  if (wsCode === "RPC_WS_STORE") return localizeConnectionReason(WS_STORE_REASON);
+  if (wsCode === "RPC_WS_ROUTE_CHANGED") return localizeConnectionReason(WS_ROUTE_CHANGED_REASON);
+  if (wsCode === "RPC_WS_TASK") return localizeConnectionReason(WS_TASK_REASON);
   if (SUPERSEDED.test(remoteErrorText(error)))
     return t(
       "The connection changed while the request was running. Its outcome is unknown; refresh before retrying an action.",
@@ -392,9 +427,11 @@ export function describeRemoteError(error: unknown): RemoteErrorView {
   const failure = classifyRemoteError(error);
   return {
     message: presentRemoteError(error, { explicit: true }),
-    // SSH and proxy failures can carry command lines or credentials: redact before display.
+    // SSH, proxy and native WS failures can carry command lines or credentials: redact before display.
     details:
-      failure.kind === "unreachable" ? sanitizeConnectionError(failure.message) : failure.message,
+      failure.kind === "unreachable" || Boolean(nativeConnectionFailureCode(error))
+        ? sanitizeConnectionError(failure.message)
+        : failure.message,
   };
 }
 
