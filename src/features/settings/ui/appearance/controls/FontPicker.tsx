@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
+import { isImeComposition } from "../../../../../shared/lib/keyboard";
 import { Button } from "../../../../../shared/ui/Button";
 import { SelectTrigger } from "../../../../../shared/ui/Select";
 import { TextField } from "../../../../../shared/ui/TextField";
@@ -122,7 +123,8 @@ export function FontPicker({
             value={customDraft}
             onChange={(event) => setCustomDraft(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key !== "Enter" || !cleanCustom) return;
+              if (event.key !== "Enter" || isImeComposition(event.nativeEvent) || !cleanCustom)
+                return;
               event.preventDefault();
               applyCustom(close);
             }}

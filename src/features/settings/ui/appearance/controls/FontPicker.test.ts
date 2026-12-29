@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { FontPicker } from "./FontPicker";
 
-const state = vi.hoisted(() => ({ locale: "en" }));
+const state = vi.hoisted(() => ({ locale: "en", close: vi.fn() }));
 vi.mock("../../../../../shared/i18n", () => ({
   useLocale: () => state.locale,
   t: (key: string) => `${state.locale}:${key}`,
@@ -29,7 +29,7 @@ vi.mock("../../../../../shared/ui/SearchableSelect", () => ({
       "div",
       null,
       JSON.stringify(options),
-      typeof footer === "function" ? (footer({ close: vi.fn() }) as React.ReactNode) : null,
+      typeof footer === "function" ? (footer({ close: state.close }) as React.ReactNode) : null,
     ),
 }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -39,6 +39,7 @@ const root = createRoot(host);
 afterEach(() => {
   act(() => root.render(null));
   state.locale = "en";
+  state.close.mockReset();
 });
 
 const rows = () =>
@@ -115,4 +116,55 @@ it("replaces the system default with the leading choice", () => {
     "Source Code Pro",
     "Cascadia Code",
   ]);
+});
+
+it("ignores IME composition Enter and keyCode 229 in the custom font input, then applies on ordinary Enter", () => {
+  const onChange = vi.fn();
+  act(() => {
+    root.render(createElement(FontPicker, { label: "Interface font", value: "System", onChange }));
+  });
+  const input = host.querySelector<HTMLInputElement>("input")!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  act(() => {
+    setter.call(input, "Noto Sans CJK");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  const composingEnter = new KeyboardEvent("keydown", {
+    key: "Enter",
+    isComposing: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  act(() => {
+    input.dispatchEvent(composingEnter);
+  });
+  expect(composingEnter.defaultPrevented).toBe(false);
+  expect(onChange).not.toHaveBeenCalled();
+  expect(state.close).not.toHaveBeenCalled();
+
+  const keyCode229 = new KeyboardEvent("keydown", {
+    key: "Enter",
+    keyCode: 229,
+    bubbles: true,
+    cancelable: true,
+  });
+  act(() => {
+    input.dispatchEvent(keyCode229);
+  });
+  expect(keyCode229.defaultPrevented).toBe(false);
+  expect(onChange).not.toHaveBeenCalled();
+  expect(state.close).not.toHaveBeenCalled();
+
+  const plainEnter = new KeyboardEvent("keydown", {
+    key: "Enter",
+    bubbles: true,
+    cancelable: true,
+  });
+  act(() => {
+    input.dispatchEvent(plainEnter);
+  });
+  expect(plainEnter.defaultPrevented).toBe(true);
+  expect(onChange).toHaveBeenCalledExactlyOnceWith("Noto Sans CJK");
+  expect(state.close).toHaveBeenCalledOnce();
 });
