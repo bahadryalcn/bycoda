@@ -58,6 +58,8 @@ import {
 } from "../../sessions/public/localSessionReferences";
 import type { MarkdownCommand } from "../markdownCommands";
 import { noteSelectionAnchor } from "../model/noteSelectionAnchor";
+import { isNoteImagePath } from "../noteImages";
+import { noteImageForDisplay, peekNoteImagePath } from "../notes";
 
 type SelectionPopupState = {
   rect: DOMRect;
@@ -143,6 +145,7 @@ export function NoteEditablePreview({
   const handleButtonRef = useRef<HTMLButtonElement>(null);
 
   const lastSyncedRef = useRef<string | null>(null);
+  const syncGenerationRef = useRef(0);
   const composingRef = useRef(false);
   const closedRef = useRef(false);
   const pointerSelecting = useRef(false);
@@ -178,15 +181,46 @@ export function NoteEditablePreview({
 
   const writingCanvas = writeOnBlank && isEmpty;
 
+  const syncEditorDom = useCallback((editor: HTMLDivElement, markdown: string) => {
+    const generation = ++syncGenerationRef.current;
+    editor.innerHTML = markdownToEditableHtml(markdown);
+    setIsEmpty(markdown.trim().length === 0);
+    for (const img of editor.querySelectorAll<HTMLImageElement>("img[data-md-src]")) {
+      const asset = img.getAttribute("data-md-src") ?? "";
+      if (!isNoteImagePath(asset)) continue;
+      const cached = peekNoteImagePath(asset);
+      if (cached) {
+        img.src = cached;
+        continue;
+      }
+      img.removeAttribute("src");
+      void noteImageForDisplay(asset)
+        .then((resolved) => {
+          if (
+            !resolved ||
+            syncGenerationRef.current !== generation ||
+            !img.isConnected ||
+            editorRef.current !== editor ||
+            !editor.contains(img) ||
+            img.getAttribute("data-md-src") !== asset
+          )
+            return;
+          img.src = resolved;
+        })
+        .catch(() => {
+          // Leave data-md-src untouched; a failed image read never mutates Markdown.
+        });
+    }
+  }, []);
+
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- syncs external Markdown note value into the contentEditable DOM without clobbering local edits
   useLayoutEffect(() => {
     const editor = editorRef.current;
     if (!editor) return;
     if (lastSyncedRef.current === value) return;
     lastSyncedRef.current = value;
-    editor.innerHTML = markdownToEditableHtml(value);
-    setIsEmpty(value.trim().length === 0);
-  }, [value]);
+    syncEditorDom(editor, value);
+  }, [value, syncEditorDom]);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- registers the Notes preview state observer for draft admission and checkpoint coordination
   useLayoutEffect(() => {
@@ -230,6 +264,7 @@ export function NoteEditablePreview({
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- resets the owner's editing state on unmount
   useEffect(
     () => () => {
+      syncGenerationRef.current += 1;
       callbacksRef.current.onEditingChange(false);
     },
     [],
@@ -253,9 +288,8 @@ export function NoteEditablePreview({
       (callbacksRef.current.canMutate && !callbacksRef.current.canMutate())
     ) {
       // Revert DOM when an admission gate or readOnly state rejects the edit.
-      editor.innerHTML = markdownToEditableHtml(valueRef.current);
       lastSyncedRef.current = valueRef.current;
-      setIsEmpty(valueRef.current.trim().length === 0);
+      syncEditorDom(editor, valueRef.current);
       if (next !== valueRef.current) callbacksRef.current.onRejectedInput?.(next);
       return;
     }
@@ -263,7 +297,7 @@ export function NoteEditablePreview({
     if (next === lastSyncedRef.current) return;
     lastSyncedRef.current = next;
     callbacksRef.current.onChange(next);
-  }, [readOnly]);
+  }, [readOnly, syncEditorDom]);
 
   const refreshSelectionAndCursor = useCallback(() => {
     const editor = editorRef.current;
