@@ -220,7 +220,7 @@ export async function settleCrew(context: TaskContext, task: HostTask, now: numb
         await context.stopWorkspaceActivity(saved);
         await context.transaction(async () => {
           const latest = await context.unchangedTask(saved.id, value);
-          if (latest?.workspaceActivityId === saved.workspaceActivityId)
+          if (latest && latest.workspaceActivityId === saved.workspaceActivityId)
             await context.write({ ...latest, workspaceActivityId: undefined });
         });
       }

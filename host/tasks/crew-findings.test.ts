@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { HostTask } from "../../src/features/tasks/model/hostTasks";
+import { buildTaskStop } from "../../src/shared/model/host-contracts/task-stop";
 import type { TaskContext } from "./context";
 import { block, repairOrBlock } from "./recovery";
 import { settleCrew } from "./verification";
@@ -147,7 +148,10 @@ describe("crew task findings", () => {
       ...task,
       status: "blocked",
       error: "Stopped by owner",
-      stop: { code: "owner_stopped", phase: "worker", message: "Stopped by owner", at: 5 },
+      stop: buildTaskStop(
+        { code: "owner_stopped", phase: "worker", message: "Stopped by owner" },
+        5,
+      ),
       updatedAt: 5,
     };
     deferred.reject(new Error("Crew run not found"));

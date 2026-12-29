@@ -9,7 +9,11 @@ import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import type { SprintBoardController } from "../model/sprintClient";
 import { sprintProjectKey, type SprintProjectRef } from "../model/hostSprints";
-import { useSprintCatalog, sprintCatalogKey } from "../model/useSprintCatalog";
+import {
+  useSprintCatalog,
+  sprintCatalogKey,
+  type SprintCatalogSource,
+} from "../model/useSprintCatalog";
 import { SprintList } from "./SprintList";
 
 /** A shared list with original ownership retained for every subsequent action. */
@@ -49,7 +53,7 @@ export function SprintCatalog({
       : undefined;
   const catalog = useSprintCatalog(board.machines, owner?.environmentId);
   const accessible = new Set(projects.map(sprintProjectKey));
-  const sources = [...catalog.sources];
+  const sources: SprintCatalogSource[] = [...catalog.sources];
   if (owner && board.supported) {
     sources.push({
       machine: owner,

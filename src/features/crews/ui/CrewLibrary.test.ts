@@ -29,8 +29,10 @@ const assignedAgent: SavedCrewAgent = {
   name: "Alice",
   role: "specialist",
   instructions: "Writes tests",
-  candidates: [{ harness: "codex", model: "gpt-5" }],
-  createdAt: 1,
+  selection: "fixed",
+  candidates: [
+    { id: "cand-1", harness: "codex", model: "gpt-5", modelSettings: {}, capabilities: {} },
+  ],
   updatedAt: 1,
 };
 
@@ -39,8 +41,10 @@ const unassignedAgent: SavedCrewAgent = {
   name: "Bob",
   role: "reviewer",
   instructions: "Reviews code",
-  candidates: [{ harness: "codex", model: "gpt-5" }],
-  createdAt: 2,
+  selection: "fixed",
+  candidates: [
+    { id: "cand-2", harness: "codex", model: "gpt-5", modelSettings: {}, capabilities: {} },
+  ],
   updatedAt: 2,
 };
 
@@ -54,16 +58,17 @@ const definition: CrewDefinition = {
       name: assignedAgent.name,
       role: assignedAgent.role,
       instructions: assignedAgent.instructions,
+      selection: "fixed",
       candidates: assignedAgent.candidates,
     },
   ],
   policy: {
     maxParallel: 2,
     maxAssignments: 6,
-    maxRuntimeMinutes: 30,
+    maxRunMinutes: 30,
+    allowSubagents: true,
     runtimeMode: "supervised",
   },
-  createdAt: 1,
   updatedAt: 1,
 };
 

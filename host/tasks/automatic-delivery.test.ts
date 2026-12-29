@@ -267,7 +267,7 @@ describe("automatic task delivery fallback", () => {
         new Promise((resolve) => {
           resolveReview = resolve;
         }),
-    ) as typeof context.managed.delivery.review;
+    ) as NonNullable<TaskContext["managed"]>["delivery"]["review"];
     const seeded = await context.write({
       ...passingAutomaticReview(),
       branch: "mc/pending",
