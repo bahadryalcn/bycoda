@@ -1,4 +1,5 @@
 import { type HostTask } from "../../src/features/tasks/model/hostTasks";
+import { blockedTask, cleanupBlockedWorkspaceActivity } from "./recovery";
 import { restartHold } from "./stop-reasons";
 import type { HostEpic } from "../../src/features/tasks/model/hostEpics";
 import type { TaskContext } from "./context";
@@ -143,18 +144,43 @@ export async function budgetParent(
   return row ? (JSON.parse(String(row.value)) as HostTask) : undefined;
 }
 
+const sameExecutionIdentity = (expected: HostTask, actual: HostTask): boolean =>
+  actual.status === expected.status &&
+  actual.crewExecutionId === expected.crewExecutionId &&
+  actual.runId === expected.runId &&
+  actual.sessionId === expected.sessionId &&
+  actual.reviewer?.runId === expected.reviewer?.runId &&
+  actual.reviewer?.sessionId === expected.reviewer?.sessionId;
+
 export async function budgetBlock(
   context: TaskContext,
   task: HostTask,
   reason: string,
   now: number,
+  expected?: string,
 ): Promise<HostTask> {
-  return await context.block(
-    task,
-    { code: "budget_exhausted", message: reason, error: `Run budget: ${reason}` },
-    now,
-    true,
-  );
+  const stopReason = {
+    code: "budget_exhausted" as const,
+    message: reason,
+    error: `Run budget: ${reason}`,
+  };
+  if (expected === undefined) return await context.block(task, stopReason, now, true);
+  const blocked = await context.transaction(async () => {
+    const fresh = await context.unchangedTask(task.id, expected);
+    if (!fresh || !sameExecutionIdentity(task, fresh)) return undefined;
+    // The stored row is verified unchanged since `expected`; write the caller's `task`
+    // so computed verification, review findings, attempt history and preflight results stay intact.
+    const next =
+      task.reviewNotes === undefined && fresh.reviewNotes !== undefined
+        ? { ...task, reviewNotes: fresh.reviewNotes }
+        : task;
+    const saved = await context.write(blockedTask(next, stopReason, now, true));
+    return { saved, value: await context.taskValue(task.id) };
+  });
+  if (!blocked) return (await context.find(task.id)) ?? task;
+  const { saved, value } = blocked;
+  if (context.store?.transactionActive) return saved;
+  return await cleanupBlockedWorkspaceActivity(context, saved, value, now);
 }
 
 export async function updateEpicSettings(

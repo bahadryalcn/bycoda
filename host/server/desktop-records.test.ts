@@ -787,6 +787,96 @@ describe("reminders and their delivery timer", () => {
       vi.useRealTimers();
     }
   });
+
+  it("drains five fresh reminders at three per tick, retries bounded unattempted rows and expires stale ones", async () => {
+    const day = 24 * 60 * 60_000;
+    let clock = 10 * day;
+    const reminders = new SessionReminders(memoryStore(), () => clock);
+    await reminders.set(["r1", "r2", "r3", "r4", "r5"], clock - 1_000);
+    const takeDueSpy = vi.spyOn(reminders, "takeDue");
+    let failR2 = true;
+    const batches: string[][] = [];
+    const delivery = new ReminderDelivery(
+      reminders,
+      async (due) => {
+        batches.push(due.map((entry) => entry.sessionId));
+        if (failR2) {
+          const transient = due.find((entry) => entry.sessionId === "r2");
+          if (transient) {
+            failR2 = false;
+            return [transient];
+          }
+        }
+        return [];
+      },
+      () => clock,
+    );
+    await delivery.tick();
+    await delivery.tick();
+    await delivery.tick();
+
+    expect(batches).toEqual([
+      ["r1", "r2", "r3"],
+      ["r4", "r5", "r2"],
+    ]);
+    // Every row was claimed once on the first tick; later ticks drain the in-memory queue only.
+    const claimed = await Promise.all(takeDueSpy.mock.results.map((result) => result.value));
+    expect(claimed.map((entry) => entry.due.length)).toEqual([5, 0, 0]);
+    expect((await reminders.list()).reminders.every((entry) => entry.firedAt === clock)).toBe(true);
+
+    // Bounded retries stop after repeated transient failures, and stale queued rows expire.
+    await reminders.set(["always-transient", "will-expire"], clock);
+    let alwaysAttempts = 0;
+    const failingDelivery = new ReminderDelivery(
+      reminders,
+      async (due) => {
+        if (due.some((entry) => entry.sessionId === "always-transient")) alwaysAttempts++;
+        return due;
+      },
+      () => clock,
+    );
+    for (let i = 0; i < 8; i++) await failingDelivery.tick();
+    expect(alwaysAttempts).toBe(5);
+
+    await reminders.set(["s1", "s2", "s3", "s4"], clock);
+    const deliveredAfterStale: string[] = [];
+    const staleDelivery = new ReminderDelivery(
+      reminders,
+      async (due) => {
+        deliveredAfterStale.push(...due.map((entry) => entry.sessionId));
+        return [];
+      },
+      () => clock,
+    );
+    await staleDelivery.tick();
+    expect(deliveredAfterStale).toEqual(["s1", "s2", "s3"]);
+    clock += day + 1_000;
+    await staleDelivery.tick();
+    expect(deliveredAfterStale).toEqual(["s1", "s2", "s3"]);
+  });
+
+  it("delivers all 101 fresh due reminders at most three per tick without dropping any", async () => {
+    const day = 24 * 60 * 60_000;
+    const clock = 10 * day;
+    const reminders = new SessionReminders(memoryStore(), () => clock);
+    const ids = Array.from({ length: 101 }, (_, index) => `rem-${String(index).padStart(3, "0")}`);
+    await reminders.set(ids, clock - 1_000);
+    const batches: string[][] = [];
+    const delivery = new ReminderDelivery(
+      reminders,
+      async (due) => {
+        batches.push(due.map((entry) => entry.sessionId));
+        return [];
+      },
+      () => clock,
+    );
+    // 101 items at 3 per tick = 34 ticks (33 * 3 + 2).
+    for (let i = 0; i < 36; i++) await delivery.tick();
+
+    expect(batches).toHaveLength(34);
+    expect(batches.every((batch) => batch.length <= 3)).toBe(true);
+    expect(batches.flat()).toEqual(ids);
+  });
 });
 
 describe("orchestration runs", () => {

@@ -135,7 +135,6 @@ function CrewTaskDraft({
   const startReceipt = async (task: BoardTask) => {
     try {
       setReceipt(await startTask(task));
-      setStartError(undefined);
       return true;
     } catch (reason) {
       setStartError(presentRemoteError(reason, { explicit: true }));
@@ -146,7 +145,11 @@ function CrewTaskDraft({
     // The created task is already on the board; a failed list refresh is not a creation
     // failure, and the crew list polls and shows its own error state.
     await state.refetch().catch(() => undefined);
+    setStartError(undefined);
     onClose();
+  };
+  const guardedClose = () => {
+    if (!gate.current) onClose();
   };
   const save = (mode: "todo" | "queued" | "save", next: WorkComposerDraft) =>
     run(async () => {
@@ -181,14 +184,12 @@ function CrewTaskDraft({
         size="lg"
         fitViewport={false}
         context={crew?.name}
-        onClose={() => {
-          if (!gate.current) onClose();
-        }}
+        onClose={guardedClose}
       >
         <Alert
           tone="warning"
-          action={{ label: t("Retry"), onClick: retryStart }}
-          secondaryAction={{ label: t("Close"), onClick: onClose }}
+          action={{ label: t("Retry"), onClick: retryStart, pending: saving }}
+          secondaryAction={{ label: t("Close"), onClick: guardedClose, disabled: saving }}
         >
           {t("Task created, but it could not be started: {p0}", { p0: startError })}
         </Alert>

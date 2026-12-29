@@ -115,6 +115,71 @@ export async function queueTakeover(
   });
 }
 
+export function blockedTask(
+  task: HostTask,
+  reason: BlockReason,
+  now: number,
+  retainReviewer = false,
+): HostTask {
+  const error = reason.error ?? reason.message;
+  let stop = buildTaskStop(reason, now);
+  const stopped = {
+    ...task,
+    status: "blocked" as const,
+    error,
+    stop,
+    wait: undefined,
+    reviewer: retainReviewer ? task.reviewer : undefined,
+    completedAt: now,
+    updatedAt: now,
+  };
+  // The owner can hand a verification failure to an independent AI, or must change the
+  // instructions once automatic correction is spent; the stop names that next step.
+  if (
+    stop.code === "run_failed" ||
+    stop.code === "repair_exhausted" ||
+    stop.code === "input_required"
+  ) {
+    if (canTakeOverBlockedTask(stopped)) stop = { ...stop, nextAction: "takeover" };
+    else if (taskRequiresInstructions(stopped)) stop = { ...stop, nextAction: "provide_input" };
+  }
+  return { ...stopped, stop };
+}
+
+export async function cleanupBlockedWorkspaceActivity(
+  context: TaskContext,
+  saved: HostTask,
+  value: string | undefined,
+  now: number,
+): Promise<HostTask> {
+  if (
+    !saved.workspaceActivityId ||
+    !context.managed ||
+    context.jobs.has(saved.id) ||
+    (await hasShellPhysicalOwner(context.store, "task", saved.id))
+  )
+    return saved;
+  const run = saved.reviewer ?? saved;
+  if (
+    (
+      await sessionRunState(
+        context.store,
+        { ...run, startedAt: run.startedAt ?? saved.createdAt },
+        0,
+        now,
+      )
+    ).state !== "finished"
+  )
+    return saved;
+  await context.stopWorkspaceActivity(saved);
+  const cleared = await context.transaction(async () => {
+    const latest = await context.unchangedTask(saved.id, value);
+    if (!latest || latest.workspaceActivityId !== saved.workspaceActivityId) return undefined;
+    return await context.write({ ...latest, workspaceActivityId: undefined });
+  });
+  return cleared ?? saved;
+}
+
 export async function block(
   context: TaskContext,
   task: HostTask,
@@ -143,29 +208,7 @@ export async function block(
       task = { ...task, workspaceActivityId: undefined };
     }
   }
-  const error = reason.error ?? reason.message;
-  let stop = buildTaskStop(reason, now);
-  const stopped = {
-    ...task,
-    status: "blocked" as const,
-    error,
-    stop,
-    wait: undefined,
-    reviewer: retainReviewer ? task.reviewer : undefined,
-    completedAt: now,
-    updatedAt: now,
-  };
-  // The owner can hand a verification failure to an independent AI, or must change the
-  // instructions once automatic correction is spent; the stop names that next step.
-  if (
-    stop.code === "run_failed" ||
-    stop.code === "repair_exhausted" ||
-    stop.code === "input_required"
-  ) {
-    if (canTakeOverBlockedTask(stopped)) stop = { ...stop, nextAction: "takeover" };
-    else if (taskRequiresInstructions(stopped)) stop = { ...stop, nextAction: "provide_input" };
-  }
-  return await context.write({ ...stopped, stop });
+  return await context.write(blockedTask(task, reason, now, retainReviewer));
 }
 
 export async function repairOrBlock(
@@ -258,7 +301,7 @@ export async function repairOrBlock(
   const feedback = task.repairAdvisor?.feedback ?? (await context.retryFeedback(failed));
   if (context.closing || !(await context.epicExecutionAllowed(task.epicId))) return task;
   const budget = await context.budgetReason(task, true);
-  if (budget) return await context.budgetBlock(task, budget, now);
+  if (budget) return await context.budgetBlock(task, budget, now, original);
   if (!task.repairAdvisor) {
     const findings = truncateGraphemes(
       [
@@ -327,12 +370,25 @@ export async function repairOrBlock(
     });
   }
   if (!advice) return (await context.find(task.id)) ?? task;
-  return await context.transaction(async () => {
+  let postCommitCleanup: { saved: HostTask; value: string | undefined; at: number } | undefined;
+  const settled = await context.transaction(async () => {
     if (!(await context.unchangedTask(task.id, expected)))
       return (await context.find(task.id)) ?? task;
     if (context.closing || !(await context.epicExecutionAllowed(task.epicId))) return task;
     const budget = await context.budgetReason(task, true);
-    if (budget) return context.budgetBlock(task, budget, context.now());
+    if (budget) {
+      const at = context.now();
+      const saved = await context.budgetBlock(task, budget, at, expected);
+      const value = await context.taskValue(task.id);
+      if (
+        value !== expected &&
+        saved.status === "blocked" &&
+        saved.stop?.code === "budget_exhausted" &&
+        saved.workspaceActivityId
+      )
+        postCommitCleanup = { saved, value, at };
+      return saved;
+    }
     return context.write(
       {
         ...task,
@@ -374,6 +430,15 @@ export async function repairOrBlock(
       takeover?.generation,
     );
   });
+  if (postCommitCleanup) {
+    return await cleanupBlockedWorkspaceActivity(
+      context,
+      postCommitCleanup.saved,
+      postCommitCleanup.value,
+      postCommitCleanup.at,
+    );
+  }
+  return settled;
 }
 
 export async function completeWithFindings(
