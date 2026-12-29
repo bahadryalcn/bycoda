@@ -658,6 +658,7 @@ fn supervise_owned(
     timeout: Duration,
     current: impl Fn() -> bool,
     resources: Option<Box<dyn Send>>,
+    shell_probe: Option<(SshEndpoint, RemoteFlavor)>,
 ) {
     let output = child.stdout.take();
     let error = child.stderr.take();
@@ -809,13 +810,26 @@ fn supervise_owned(
         reason = Some("local_process_exit_unconfirmed");
         unknown = true;
     }
+    let mut stderr_for_probe = None;
     if let Ok(mut job) = job.lock() {
         job.flush_pending();
+        if !unknown && matches!(code, Some(127) | Some(9009)) && shell_probe.is_some() {
+            let stderr_bytes: Vec<u8> = job
+                .output
+                .iter()
+                .zip(job.stderr.iter())
+                .filter_map(|(&byte, &is_err)| is_err.then_some(byte))
+                .collect();
+            stderr_for_probe = Some(String::from_utf8_lossy(&stderr_bytes).into_owned());
+        }
         job.state = state;
         job.exit_code = code;
         job.reason = reason;
         job.remote_unknown = unknown;
         job.settled_at = Some(Instant::now());
+    }
+    if let (Some((endpoint, flavor)), Some(stderr)) = (shell_probe, stderr_for_probe) {
+        crate::ssh_remote_shell::invalidate_if_missing_shell(&endpoint, flavor, code, &stderr);
     }
 }
 
@@ -827,7 +841,7 @@ fn supervise(
     timeout: Duration,
     current: impl Fn() -> bool,
 ) {
-    supervise_owned(child, job, stdin, timeout, current, None);
+    supervise_owned(child, job, stdin, timeout, current, None, None);
 }
 
 pub(super) fn call(
@@ -1141,6 +1155,7 @@ pub(super) fn call(
         let job = job.clone();
         let issuer = issuer.clone();
         // Supervisor owns process, endpoint temporary jump config, and all drains until settlement.
+        let shell_probe = Some((endpoint.clone(), flavor));
         let supervisor = std::thread::spawn(move || {
             supervise_owned(
                 child,
@@ -1149,6 +1164,7 @@ pub(super) fn call(
                 Duration::from_secs(timeout),
                 || !STOPPED.load(std::sync::atomic::Ordering::Acquire) && issuer.is_current(),
                 Some(Box::new((endpoint, proxy))),
+                shell_probe,
             );
         });
         host.track_reaper(supervisor);

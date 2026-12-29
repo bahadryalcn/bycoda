@@ -6,10 +6,12 @@ use std::{
     collections::HashMap,
     process::Command,
     sync::{Mutex, OnceLock},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const PROBE_DEADLINE: Duration = Duration::from_secs(15);
+const CACHE_TTL: Duration = Duration::from_secs(10 * 60);
+const MAX_CACHE_ENTRIES: usize = 256;
 /// `sh -c "exit 0"` and `-Command "exit 0"` parse identically under sh, cmd.exe and PowerShell.
 const PROBE_POSIX: &str = "sh -c \"exit 0\"";
 const PROBE_PWSH: &str = "pwsh -NoLogo -NoProfile -NonInteractive -Command \"exit 0\"";
@@ -62,21 +64,142 @@ pub(crate) enum TerminalPlatform {
     Unknown,
 }
 
-fn cache() -> &'static Mutex<HashMap<String, RemoteFlavor>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, RemoteFlavor>>> = OnceLock::new();
-    CACHE.get_or_init(Default::default)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum ProbeMode {
+    Auto,
+    ExplicitPowerShell,
 }
 
-fn cache_key(endpoint: &SshEndpoint) -> String {
-    format!(
-        "{}|{}|{:?}|{:?}|{:?}|{:?}",
-        endpoint.host,
-        endpoint.port,
-        endpoint.user,
-        endpoint.identity_file,
-        endpoint.jump_host,
-        endpoint.jump_hosts
-    )
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct JumpPolicyKey {
+    host: String,
+    user: Option<String>,
+    port: u16,
+    identity_file: Option<String>,
+    certificate_file: Option<String>,
+    known_hosts_file: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct CacheKey {
+    mode: ProbeMode,
+    host: String,
+    port: u16,
+    user: Option<String>,
+    identity_file: Option<String>,
+    certificate_file: Option<String>,
+    jump_host: Option<String>,
+    jump_hosts: Vec<String>,
+    jump_policies: Vec<JumpPolicyKey>,
+    http_proxy: Option<(String, u16, bool)>,
+    host_key_alias: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct CacheEntry {
+    flavor: RemoteFlavor,
+    cached_at: Instant,
+    last_used: Instant,
+}
+
+struct ShellCache {
+    entries: HashMap<CacheKey, CacheEntry>,
+    max_entries: usize,
+    ttl: Duration,
+}
+
+impl ShellCache {
+    fn new(max_entries: usize, ttl: Duration) -> Self {
+        Self {
+            entries: HashMap::new(),
+            max_entries,
+            ttl,
+        }
+    }
+
+    fn get(&mut self, key: &CacheKey, now: Instant) -> Option<RemoteFlavor> {
+        let expired = self
+            .entries
+            .get(key)
+            .is_some_and(|entry| now.saturating_duration_since(entry.cached_at) >= self.ttl);
+        if expired {
+            self.entries.remove(key);
+            return None;
+        }
+        let entry = self.entries.get_mut(key)?;
+        entry.last_used = now;
+        Some(entry.flavor)
+    }
+
+    fn insert(&mut self, key: CacheKey, flavor: RemoteFlavor, now: Instant) {
+        self.entries
+            .retain(|_, entry| now.saturating_duration_since(entry.cached_at) < self.ttl);
+        if !self.entries.contains_key(&key) && self.entries.len() >= self.max_entries {
+            if let Some(evict) = self
+                .entries
+                .iter()
+                .min_by_key(|(_, entry)| (entry.last_used, entry.cached_at))
+                .map(|(candidate, _)| candidate.clone())
+            {
+                self.entries.remove(&evict);
+            }
+        }
+        if self.max_entries == 0 {
+            return;
+        }
+        self.entries.insert(
+            key,
+            CacheEntry {
+                flavor,
+                cached_at: now,
+                last_used: now,
+            },
+        );
+    }
+
+    fn invalidate_endpoint(&mut self, endpoint: &SshEndpoint) {
+        self.entries.remove(&cache_key(endpoint, ProbeMode::Auto));
+        self.entries
+            .remove(&cache_key(endpoint, ProbeMode::ExplicitPowerShell));
+    }
+}
+
+fn cache() -> &'static Mutex<ShellCache> {
+    static CACHE: OnceLock<Mutex<ShellCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(ShellCache::new(MAX_CACHE_ENTRIES, CACHE_TTL)))
+}
+
+fn cache_key(endpoint: &SshEndpoint, mode: ProbeMode) -> CacheKey {
+    CacheKey {
+        mode,
+        host: endpoint.host.to_ascii_lowercase(),
+        port: endpoint.port,
+        user: endpoint.user.clone(),
+        identity_file: endpoint.identity_file.clone(),
+        certificate_file: endpoint.certificate_file.clone(),
+        jump_host: endpoint.jump_host.clone(),
+        jump_hosts: endpoint.jump_hosts.clone(),
+        jump_policies: endpoint
+            .jump_policies
+            .iter()
+            .map(|hop| JumpPolicyKey {
+                host: hop.host.to_ascii_lowercase(),
+                user: hop.user.clone(),
+                port: hop.port,
+                identity_file: hop.identity_file.clone(),
+                certificate_file: hop.certificate_file.clone(),
+                known_hosts_file: hop.known_hosts_file.clone(),
+            })
+            .collect(),
+        http_proxy: endpoint.http_proxy.as_ref().map(|proxy| {
+            (
+                proxy.host.to_ascii_lowercase(),
+                proxy.port,
+                proxy.scheme == crate::ssh_http_proxy::HttpProxyScheme::Https,
+            )
+        }),
+        host_key_alias: endpoint.host_key_alias.clone(),
+    }
 }
 
 /// Runs one fixed probe command. `Some(true)` exit 0, `Some(false)` the remote
@@ -109,17 +232,15 @@ fn probe(endpoint: &SshEndpoint, envs: &[(String, String)], remote: &str) -> Opt
     }
 }
 
-/// Tries `pwsh`, then `powershell.exe`. `Ok(None)`: the probe was inconclusive.
-fn probe_powershell(
-    endpoint: &SshEndpoint,
-    envs: &[(String, String)],
+fn probe_powershell_with(
+    mut run_probe: impl FnMut(&str) -> Option<bool>,
 ) -> Result<Option<PowerShellProgram>, String> {
-    match probe(endpoint, envs, PROBE_PWSH) {
+    match run_probe(PROBE_PWSH) {
         Some(true) => return Ok(Some(PowerShellProgram::Pwsh)),
         None => return Ok(None),
         Some(false) => {}
     }
-    match probe(endpoint, envs, PROBE_WINDOWS_POWERSHELL) {
+    match run_probe(PROBE_WINDOWS_POWERSHELL) {
         Some(true) => Ok(Some(PowerShellProgram::WindowsPowerShell)),
         None => Ok(None),
         Some(false) => Err(
@@ -129,13 +250,57 @@ fn probe_powershell(
     }
 }
 
+fn detect_with_cache(
+    store: &mut ShellCache,
+    endpoint: &SshEndpoint,
+    mode: ProbeMode,
+    now: Instant,
+    mut run_probe: impl FnMut(&str) -> Option<bool>,
+) -> Result<Option<RemoteFlavor>, String> {
+    let key = cache_key(endpoint, mode);
+    if let Some(flavor) = store.get(&key, now) {
+        return Ok(Some(flavor));
+    }
+    let detected = match mode {
+        ProbeMode::ExplicitPowerShell => {
+            probe_powershell_with(run_probe)?.map(RemoteFlavor::PowerShell)
+        }
+        ProbeMode::Auto => match run_probe(PROBE_POSIX) {
+            Some(true) => Some(RemoteFlavor::Posix),
+            None => None,
+            Some(false) => match probe_powershell_with(run_probe) {
+                Ok(Some(program)) => Some(RemoteFlavor::PowerShell(program)),
+                Ok(None) => None,
+                Err(_) => {
+                    return Err(
+                        "The SSH server has no usable shell: tried sh, pwsh and powershell.exe, none was found"
+                            .into(),
+                    )
+                }
+            },
+        },
+    };
+    if let Some(flavor) = detected {
+        store.insert(key, flavor, now);
+    }
+    Ok(detected)
+}
+
+/// Tries `pwsh`, then `powershell.exe`. `Ok(None)`: the probe was inconclusive.
+fn probe_powershell(
+    endpoint: &SshEndpoint,
+    envs: &[(String, String)],
+) -> Result<Option<PowerShellProgram>, String> {
+    probe_powershell_with(|remote| probe(endpoint, envs, remote))
+}
+
 /// PowerShell program for a runbook or tool that declares PowerShell.
 /// Inconclusive probes fall back to `pwsh` (the historical choice) without caching.
 pub(crate) fn resolve_powershell(
     endpoint: &SshEndpoint,
     envs: &[(String, String)],
 ) -> Result<PowerShellProgram, String> {
-    let key = cache_key(endpoint);
+    let key = cache_key(endpoint, ProbeMode::ExplicitPowerShell);
     if let Some(RemoteFlavor::PowerShell(program)) = cached(&key) {
         return Ok(program);
     }
@@ -207,7 +372,7 @@ fn detect_undeclared(
     endpoint: &SshEndpoint,
     envs: &[(String, String)],
 ) -> Result<Option<RemoteFlavor>, String> {
-    let key = cache_key(endpoint);
+    let key = cache_key(endpoint, ProbeMode::Auto);
     if let Some(flavor) = cached(&key) {
         return Ok(Some(flavor));
     }
@@ -247,19 +412,64 @@ pub(crate) fn detect_terminal_platform(endpoint: &SshEndpoint) -> TerminalPlatfo
     }
 }
 
-fn cached(key: &str) -> Option<RemoteFlavor> {
+/// Invalidates cached shell detection for the next request only when exit status
+/// and stderr reliably indicate that the chosen shell executable itself was missing.
+/// Never replays a command.
+pub(crate) fn invalidate_if_missing_shell(
+    endpoint: &SshEndpoint,
+    flavor: RemoteFlavor,
+    exit_code: Option<i32>,
+    stderr: &str,
+) -> bool {
+    if !is_missing_shell_evidence(flavor, exit_code, stderr) {
+        return false;
+    }
     cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .get(key)
-        .copied()
+        .invalidate_endpoint(endpoint);
+    true
 }
 
-fn remember(key: String, flavor: RemoteFlavor) {
+fn is_missing_shell_evidence(flavor: RemoteFlavor, exit_code: Option<i32>, stderr: &str) -> bool {
+    if !matches!(exit_code, Some(127) | Some(9009)) {
+        return false;
+    }
+    let lower = stderr.to_ascii_lowercase();
+    let missing_marker = [
+        "not found",
+        "not recognized",
+        "no such file",
+        "commandnotfoundexception",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker));
+    if !missing_marker {
+        return false;
+    }
+    match flavor {
+        RemoteFlavor::Posix => {
+            lower.contains("sh:") || lower.contains("'sh'") || lower.contains("\"sh\"")
+        }
+        RemoteFlavor::PowerShell(PowerShellProgram::Pwsh) => lower.contains("pwsh"),
+        RemoteFlavor::PowerShell(PowerShellProgram::WindowsPowerShell) => {
+            lower.contains("powershell")
+        }
+    }
+}
+
+fn cached(key: &CacheKey) -> Option<RemoteFlavor> {
     cache()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(key, flavor);
+        .get(key, Instant::now())
+}
+
+fn remember(key: CacheKey, flavor: RemoteFlavor) {
+    cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(key, flavor, Instant::now());
 }
 
 #[cfg(test)]
@@ -294,7 +504,11 @@ mod tests {
             ..Default::default()
         };
         remember(
-            cache_key(&endpoint),
+            cache_key(&endpoint, ProbeMode::ExplicitPowerShell),
+            RemoteFlavor::PowerShell(PowerShellProgram::WindowsPowerShell),
+        );
+        remember(
+            cache_key(&endpoint, ProbeMode::Auto),
             RemoteFlavor::PowerShell(PowerShellProgram::WindowsPowerShell),
         );
         assert_eq!(
@@ -308,6 +522,203 @@ mod tests {
         assert_eq!(
             detect_terminal_platform(&endpoint),
             TerminalPlatform::PowerShell(PowerShellProgram::WindowsPowerShell)
+        );
+    }
+
+    #[test]
+    fn cache_keys_distinguish_proxy_jump_policies_certificate_alias_and_probe_mode() {
+        let base = SshEndpoint {
+            host: "same.invalid".into(),
+            port: 22,
+            user: Some("alice".into()),
+            ..Default::default()
+        };
+        let mut with_proxy_a = base.clone();
+        with_proxy_a.http_proxy = Some(crate::ssh_http_proxy::HttpProxyEndpoint {
+            host: "proxy-a.invalid".into(),
+            port: 8080,
+            scheme: crate::ssh_http_proxy::HttpProxyScheme::Http,
+        });
+        let mut with_proxy_https = with_proxy_a.clone();
+        with_proxy_https.http_proxy.as_mut().unwrap().scheme =
+            crate::ssh_http_proxy::HttpProxyScheme::Https;
+
+        let mut with_jump_policy = base.clone();
+        with_jump_policy.jump_policies = vec![crate::ssh_jump_config::SshJumpPolicy {
+            host: "bastion.invalid".into(),
+            user: Some("ops".into()),
+            port: 2222,
+            identity_file: None,
+            certificate_file: None,
+            known_hosts_file: None,
+        }];
+
+        let mut with_cert = base.clone();
+        with_cert.certificate_file = Some("/certs/a-cert.pub".into());
+
+        let mut with_alias = base.clone();
+        with_alias.host_key_alias = Some("work-alias".into());
+
+        let base_auto = cache_key(&base, ProbeMode::Auto);
+        let base_ps = cache_key(&base, ProbeMode::ExplicitPowerShell);
+        assert_ne!(base_auto, base_ps);
+        for variant in [
+            &with_proxy_a,
+            &with_proxy_https,
+            &with_jump_policy,
+            &with_cert,
+            &with_alias,
+        ] {
+            assert_ne!(cache_key(variant, ProbeMode::Auto), base_auto);
+            assert_ne!(cache_key(variant, ProbeMode::ExplicitPowerShell), base_ps);
+        }
+        assert_ne!(
+            cache_key(&with_proxy_a, ProbeMode::Auto),
+            cache_key(&with_proxy_https, ProbeMode::Auto)
+        );
+    }
+
+    #[test]
+    fn cache_separates_auto_and_explicit_powershell_expires_evicts_and_redetects_after_invalidation(
+    ) {
+        let start = Instant::now();
+        let mut store = ShellCache::new(2, Duration::from_secs(60));
+        let endpoint = SshEndpoint {
+            host: "shell-change.invalid".into(),
+            port: 22,
+            ..Default::default()
+        };
+
+        // Auto mode finds Windows PowerShell; explicit PowerShell mode must still probe independently for pwsh.
+        let auto_detected =
+            detect_with_cache(&mut store, &endpoint, ProbeMode::Auto, start, |cmd| {
+                Some(cmd == PROBE_WINDOWS_POWERSHELL)
+            })
+            .unwrap();
+        assert_eq!(
+            auto_detected,
+            Some(RemoteFlavor::PowerShell(
+                PowerShellProgram::WindowsPowerShell
+            ))
+        );
+        let explicit_detected = detect_with_cache(
+            &mut store,
+            &endpoint,
+            ProbeMode::ExplicitPowerShell,
+            start,
+            |cmd| Some(cmd == PROBE_PWSH),
+        )
+        .unwrap();
+        assert_eq!(
+            explicit_detected,
+            Some(RemoteFlavor::PowerShell(PowerShellProgram::Pwsh))
+        );
+
+        // Simulated expiration causes fresh detection without touching the network.
+        let mut probed_after_expiry = false;
+        let after_expiry = detect_with_cache(
+            &mut store,
+            &endpoint,
+            ProbeMode::Auto,
+            start + Duration::from_secs(61),
+            |cmd| {
+                probed_after_expiry = true;
+                Some(cmd == PROBE_POSIX)
+            },
+        )
+        .unwrap();
+        assert!(probed_after_expiry);
+        assert_eq!(after_expiry, Some(RemoteFlavor::Posix));
+
+        // Bounded eviction drops the least-recently-used entry when capacity is reached.
+        let ep1 = SshEndpoint {
+            host: "one.invalid".into(),
+            port: 22,
+            ..Default::default()
+        };
+        let ep2 = SshEndpoint {
+            host: "two.invalid".into(),
+            port: 22,
+            ..Default::default()
+        };
+        let ep3 = SshEndpoint {
+            host: "three.invalid".into(),
+            port: 22,
+            ..Default::default()
+        };
+        let mut bounded = ShellCache::new(2, Duration::from_secs(600));
+        let k1 = cache_key(&ep1, ProbeMode::Auto);
+        let k2 = cache_key(&ep2, ProbeMode::Auto);
+        let k3 = cache_key(&ep3, ProbeMode::Auto);
+        bounded.insert(k1.clone(), RemoteFlavor::Posix, start);
+        bounded.insert(
+            k2.clone(),
+            RemoteFlavor::PowerShell(PowerShellProgram::Pwsh),
+            start + Duration::from_secs(1),
+        );
+        // Touch k1 so k2 becomes the least-recently-used entry.
+        assert_eq!(
+            bounded.get(&k1, start + Duration::from_secs(2)),
+            Some(RemoteFlavor::Posix)
+        );
+        bounded.insert(
+            k3.clone(),
+            RemoteFlavor::Posix,
+            start + Duration::from_secs(3),
+        );
+        assert_eq!(bounded.entries.len(), 2);
+        assert!(bounded.get(&k2, start + Duration::from_secs(4)).is_none());
+        assert_eq!(
+            bounded.get(&k1, start + Duration::from_secs(4)),
+            Some(RemoteFlavor::Posix)
+        );
+        assert_eq!(
+            bounded.get(&k3, start + Duration::from_secs(4)),
+            Some(RemoteFlavor::Posix)
+        );
+
+        // Reliable missing-executable evidence invalidates the cache so the next request probes freshly,
+        // while ordinary non-zero command failures do not invalidate.
+        assert!(!is_missing_shell_evidence(
+            RemoteFlavor::PowerShell(PowerShellProgram::Pwsh),
+            Some(1),
+            "pwsh: command failed"
+        ));
+        assert!(!is_missing_shell_evidence(
+            RemoteFlavor::Posix,
+            Some(127),
+            "git: not found"
+        ));
+        assert!(is_missing_shell_evidence(
+            RemoteFlavor::PowerShell(PowerShellProgram::Pwsh),
+            Some(127),
+            "bash: pwsh: command not found"
+        ));
+        assert!(is_missing_shell_evidence(
+            RemoteFlavor::Posix,
+            Some(9009),
+            "'sh' is not recognized as an internal or external command"
+        ));
+
+        let k_auto = cache_key(&endpoint, ProbeMode::Auto);
+        assert!(store
+            .get(&k_auto, start + Duration::from_secs(62))
+            .is_some());
+        store.invalidate_endpoint(&endpoint);
+        assert!(store
+            .get(&k_auto, start + Duration::from_secs(62))
+            .is_none());
+        let redetected = detect_with_cache(
+            &mut store,
+            &endpoint,
+            ProbeMode::Auto,
+            start + Duration::from_secs(63),
+            |cmd| Some(cmd == PROBE_PWSH),
+        )
+        .unwrap();
+        assert_eq!(
+            redetected,
+            Some(RemoteFlavor::PowerShell(PowerShellProgram::Pwsh))
         );
     }
 }
