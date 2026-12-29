@@ -123,6 +123,8 @@ export const CrewMessageSchema = z.strictObject({
   taskId: text.optional(),
   createdAt: SafeCounterSchema,
   resolvedAt: SafeCounterSchema.optional(),
+  truncated: z.boolean().optional(),
+  previewTruncated: z.boolean().optional(),
   routingWait: z
     .strictObject({
       memberId: text,

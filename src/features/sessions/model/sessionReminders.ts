@@ -1,3 +1,4 @@
+import { useEffect, useSyncExternalStore } from "react";
 import { formatDate, t } from "../../../shared/i18n";
 import {
   SESSION_REMINDERS_CAPABILITY,
@@ -5,18 +6,25 @@ import {
 } from "../../../shared/model/host-contracts/session-reminders";
 import {
   cachedRemoteCapabilities,
+  classifyCommandFailure,
   loadRemoteCapabilities,
   remoteMachineFor,
   remoteRequest,
   remoteSessionFor,
+  subscribeRemoteCapabilities,
 } from "../../connections/public/connections";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
-import { isBackgroundPollingSuspended } from "../../connections/public/remoteHealth";
+import {
+  isBackgroundPollingSuspended,
+  subscribeBackgroundPollingState,
+  subscribeRemoteRecovered,
+} from "../../connections/public/remoteHealth";
 import {
   localHostRequest,
   localHostSessionRow,
   whenLocalHostIndexed,
 } from "../../connections/public/localHost";
+import type { RemoteMachine } from "../../connections/public/protocol";
 import type { HarnessId } from "./session";
 
 export type SessionReminder = {
@@ -29,6 +37,28 @@ export type SessionReminder = {
 };
 
 export type ReminderTarget = Pick<SessionReminder, "sessionId" | "dueAt">;
+
+export type ReminderSupport = "supported" | "pending" | "unsupported" | "disconnected";
+
+export type ReminderOwnerOutcome = {
+  /** Remote environment ID, or `undefined` for this computer's local Host. */
+  owner?: string;
+  /** Human-readable machine name when known. */
+  ownerLabel?: string;
+  sessionIds: string[];
+  status: "confirmed" | "failed" | "uncertain";
+  error?: unknown;
+};
+
+export class ReminderEditError extends Error {
+  constructor(
+    message: string,
+    readonly outcomes: readonly ReminderOwnerOutcome[],
+  ) {
+    super(message);
+    this.name = "ReminderEditError";
+  }
+}
 
 export function reminderTime(preset: string, now = new Date()): number | null {
   if (preset === "reminder:1h") return now.getTime() + 60 * 60 * 1000;
@@ -90,12 +120,85 @@ export function reminderOwner(id: string) {
   return id.startsWith("@") ? decodeURIComponent(id.slice(1, id.indexOf(":"))) : undefined;
 }
 
-export function supportsReminders({ cwd }: { cwd: string }): boolean {
+export function reminderSupport({ cwd }: { cwd: string }): ReminderSupport {
   const owner = parseRemotePath(cwd);
-  return (
-    !owner ||
-    (cachedRemoteCapabilities(owner.environmentId)?.includes(SESSION_REMINDERS_CAPABILITY) ?? true)
-  );
+  if (!owner) return "supported";
+  if (isBackgroundPollingSuspended(owner.environmentId)) return "disconnected";
+  const capabilities = cachedRemoteCapabilities(owner.environmentId);
+  if (!capabilities) return "pending";
+  return capabilities.includes(SESSION_REMINDERS_CAPABILITY) ? "supported" : "unsupported";
+}
+
+export function supportsReminders(row: { cwd: string }): boolean {
+  return reminderSupport(row) === "supported";
+}
+
+export function combinedReminderSupport(rows: readonly { cwd: string }[]): ReminderSupport | null {
+  if (!rows.length) return null;
+  let state: ReminderSupport = "supported";
+  for (const row of rows) {
+    const next = reminderSupport(row);
+    if (next === "unsupported") return "unsupported";
+    if (next === "disconnected") state = "disconnected";
+    else if (next === "pending" && state === "supported") state = "pending";
+  }
+  return state;
+}
+
+/**
+ * Reactively resolves reminder support for one or more rows (including mixed local/remote
+ * selections). Loads uncached remote capabilities when `active` is true so menus enable as
+ * soon as capabilities arrive, and stays disabled while pending, unsupported or disconnected.
+ */
+export function useRemindersSupport(
+  rows: readonly { cwd: string }[],
+  active: boolean,
+): ReminderSupport | null {
+  const environments = [
+    ...new Set(
+      rows
+        .map((row) => parseRemotePath(row.cwd)?.environmentId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ].sort();
+  const scope = environments.join("\n");
+  const subscribe = (listener: () => void) => {
+    const stopCapabilities = subscribeRemoteCapabilities(listener);
+    const stopPolling = subscribeBackgroundPollingState(listener);
+    return () => {
+      stopCapabilities();
+      stopPolling();
+    };
+  };
+  const snapshot = () => combinedReminderSupport(rows);
+  const state = useSyncExternalStore(subscribe, snapshot, snapshot);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Load uncached remote reminder capabilities while the reminder menu is open and on reconnect.
+  useEffect(() => {
+    if (!active || !scope) return;
+    const ids = scope.split("\n");
+    const probeMissing = (onlyEnv?: string) => {
+      for (const environmentId of ids) {
+        if (onlyEnv && onlyEnv !== environmentId) continue;
+        if (isBackgroundPollingSuspended(environmentId)) continue;
+        if (cachedRemoteCapabilities(environmentId)) continue;
+        void loadRemoteCapabilities(environmentId).catch(() => {});
+      }
+    };
+    probeMissing();
+    const stopRecovered = subscribeRemoteRecovered((recoveredEnv) => {
+      probeMissing(recoveredEnv);
+    });
+    const stopPolling = subscribeBackgroundPollingState(() => {
+      probeMissing();
+    });
+    return () => {
+      stopRecovered();
+      stopPolling();
+    };
+  }, [active, scope]);
+
+  return state;
 }
 
 export function reminderHostId(id: string): string {
@@ -103,23 +206,37 @@ export function reminderHostId(id: string): string {
 }
 
 const unavailable = () => new Error(t("Connect this project’s machine to load its sessions."));
+const unsupported = () =>
+  new Error(
+    t(
+      "Update bycoda Host in Settings → Devices & sharing to use this on projects on another machine.",
+    ),
+  );
 
-async function reminderMachine(environmentId: string) {
-  if (isBackgroundPollingSuspended(environmentId)) throw unavailable();
+type ReminderMachineResolution =
+  | { status: "supported"; machine: RemoteMachine }
+  | { status: "unsupported" }
+  | { status: "disconnected" };
+
+async function reminderMachine(environmentId: string): Promise<ReminderMachineResolution> {
+  if (isBackgroundPollingSuspended(environmentId)) return { status: "disconnected" };
   const machine = await remoteMachineFor(environmentId);
-  if (!machine) throw unavailable();
+  if (!machine) return { status: "disconnected" };
   const capabilities = await loadRemoteCapabilities(environmentId);
-  if (!capabilities) throw unavailable();
-  return capabilities.includes(SESSION_REMINDERS_CAPABILITY) ? machine : undefined;
+  if (!capabilities) return { status: "disconnected" };
+  return capabilities.includes(SESSION_REMINDERS_CAPABILITY)
+    ? { status: "supported", machine }
+    : { status: "unsupported" };
 }
 
 export async function listRemoteReminders(
   environmentId: string,
 ): Promise<SessionRemindersListResult | null> {
-  const machine = await reminderMachine(environmentId);
-  if (!machine) return null;
+  const resolved = await reminderMachine(environmentId);
+  if (resolved.status === "unsupported") return null;
+  if (resolved.status === "disconnected") throw unavailable();
   return remoteRequest<SessionRemindersListResult>(
-    machine.id,
+    resolved.machine.id,
     "sessionReminders.list",
     {},
     false,
@@ -161,18 +278,58 @@ async function editReminders(
     group.add(reminderHostId(id));
     groups.set(owner, group);
   }
-  // Resolve every owner before sending any part of a mixed selection.
+  // Resolve every owner before sending any part of a mixed selection so a failed
+  // preflight never performs partial writes or falls back to this computer.
   const edits = await Promise.all(
     [...groups].map(async ([owner, group]) => {
-      const params = { sessionIds: [...group], ...change };
-      if (!owner) return () => localHostRequest(method, params, true);
-      const machine = await reminderMachine(owner);
-      if (!machine) throw unavailable();
-      return () => remoteRequest(machine.id, method, params, false, true, owner);
+      const sessionIds = [...group];
+      const params = { sessionIds, ...change };
+      if (!owner) {
+        return {
+          owner: undefined as string | undefined,
+          ownerLabel: undefined as string | undefined,
+          sessionIds,
+          run: () => localHostRequest(method, params, true),
+        };
+      }
+      const resolved = await reminderMachine(owner);
+      if (resolved.status === "unsupported") throw unsupported();
+      if (resolved.status === "disconnected") throw unavailable();
+      return {
+        owner,
+        ownerLabel: resolved.machine.name?.trim() || owner,
+        sessionIds,
+        run: () => remoteRequest(resolved.machine.id, method, params, false, true, owner),
+      };
     }),
   );
-  const results = await Promise.allSettled(edits.map((edit) => edit()));
-  for (const result of results) if (result.status === "rejected") throw result.reason;
+  const settled = await Promise.allSettled(edits.map((edit) => edit.run()));
+  const outcomes: ReminderOwnerOutcome[] = settled.map((result, index) => {
+    const edit = edits[index]!;
+    if (result.status === "fulfilled") {
+      return {
+        owner: edit.owner,
+        ownerLabel: edit.ownerLabel,
+        sessionIds: edit.sessionIds,
+        status: "confirmed",
+      };
+    }
+    const failureClass = classifyCommandFailure(result.reason);
+    return {
+      owner: edit.owner,
+      ownerLabel: edit.ownerLabel,
+      sessionIds: edit.sessionIds,
+      status: failureClass === "uncertain" ? "uncertain" : "failed",
+      error: result.reason,
+    };
+  });
+  const firstProblem = outcomes.find((entry) => entry.status !== "confirmed");
+  if (!firstProblem) return;
+  const detail =
+    firstProblem.error instanceof Error
+      ? firstProblem.error.message
+      : String(firstProblem.error ?? t("Could not update this reminder."));
+  throw new ReminderEditError(detail, outcomes);
 }
 
 export async function setReminders(sessionIds: readonly string[], dueAt: number): Promise<void> {

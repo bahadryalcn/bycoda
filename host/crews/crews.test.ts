@@ -542,6 +542,87 @@ describe("host crews", () => {
         ),
       ).toMatchObject({ id: "padded", text: "Need access." });
   });
+  it("clips long request previews at grapheme boundaries, keeps exact fits unflagged, and returns full stored text from crews.get without exposing other runs", async () => {
+    const f = await setup();
+    await f.start();
+    const otherProject = await f.store.addProject("/other-crew-fixture", "Other crew");
+    const baseSession = vi.mocked(f.store.session).getMockImplementation();
+    vi.mocked(f.store.session).mockImplementation(async (id: string) => {
+      const value = baseSession ? await baseSession(id) : await f.store.session(id);
+      return id === "other-lead" ? { ...value, projectId: otherProject.id } : value;
+    });
+    await f.service.save({ ...f.definition, id: "other-crew", projectId: otherProject.id });
+    await f.service.startRun(
+      otherProject.id,
+      "other-crew",
+      "Secret other work",
+      "other-run",
+      "supervised",
+      { projectId: otherProject.id, sessionId: "other-lead" },
+    );
+
+    const exactFit = "a".repeat(1000);
+    // 999 ASCII units + 2-unit emoji crosses the 1,000-unit preview boundary; tail proves full get.
+    const longEmoji = `${"b".repeat(999)}🚀${"c".repeat(1500)}`;
+    await f.service.call(
+      "crews.request",
+      { runId: "run", requestId: "exact", text: exactFit },
+      f.project.id,
+      f.principal,
+    );
+    await f.service.call(
+      "crews.request",
+      { runId: "run", requestId: "long", text: longEmoji },
+      f.project.id,
+      f.principal,
+    );
+
+    const listed = (await f.service.list(f.project.id)).runs[0]!;
+    const listedExact = listed.messages.find((m) => m.id === "exact")!;
+    const listedLong = listed.messages.find((m) => m.id === "long")!;
+    expect(listedExact.text).toBe(exactFit);
+    expect(listedExact.previewTruncated).toBeUndefined();
+    expect(listedExact.truncated).toBeUndefined();
+    expect(listedLong.text).toBe("b".repeat(999));
+    expect(listedLong.text.length).toBeLessThanOrEqual(1000);
+    expect(/[\uD800-\uDFFF]/.test(listedLong.text)).toBe(false);
+    expect(listedLong.previewTruncated).toBe(true);
+    expect(listedLong.truncated).toBeUndefined();
+
+    const listSpy = vi.spyOn(f.service, "list");
+    const tasksListSpy = vi.spyOn(f.tasks, "list");
+    const full = (await f.service.call(
+      "crews.get",
+      { runId: "run" },
+      f.project.id,
+      f.principal,
+    )) as { messages: Array<{ id: string; text: string; previewTruncated?: boolean }> };
+    expect(listSpy).not.toHaveBeenCalled();
+    expect(tasksListSpy).not.toHaveBeenCalled();
+    expect(full.messages.find((m) => m.id === "long")).toMatchObject({
+      text: longEmoji,
+    });
+    expect(full.messages.find((m) => m.id === "long")?.previewTruncated).toBeUndefined();
+
+    // Another project's run remains inaccessible through crews.get.
+    await expect(
+      f.service.call("crews.get", { runId: "other-run" }, f.project.id, f.principal),
+    ).rejects.toThrow();
+    // Assistant read returns full stored text for authorized run and refuses foreign run.
+    const assistant = await f.service.readForAssistantThread(
+      "crews.get",
+      { runId: "run" },
+      f.project.id,
+    );
+    expect(
+      (assistant.value as { messages: Array<{ id: string; text: string }> }).messages.find(
+        (m) => m.id === "long",
+      )?.text,
+    ).toBe(longEmoji);
+    await expect(
+      f.service.readForAssistantThread("crews.get", { runId: "other-run" }, f.project.id),
+    ).rejects.toThrow();
+  });
   it("does not turn a transient coordinator read failure into a missing-session pause", async () => {
     const f = await setup();
     await f.start();
@@ -550,6 +631,60 @@ describe("host crews", () => {
     const run = (await f.service.list(f.project.id)).runs[0];
     expect(run.status).toBe("active");
     expect(run.error).toBeUndefined();
+  });
+  it("isolates repeated lead read failures so later active runs still advance once", async () => {
+    const f = await setup();
+    const leadTwo = {
+      session: {
+        runtimeMode: "supervised",
+        harness: "codex",
+        model: "codex:fixture",
+        modelSettings: {},
+        title: "Coordinator 2",
+        blocks: [],
+      },
+      projectId: f.project.id,
+      status: "idle",
+      runId: undefined as string | undefined,
+    };
+    const baseSession = vi.mocked(f.store.session).getMockImplementation();
+    const secondPrincipal = { projectId: f.project.id, sessionId: "lead-second" };
+    await f.service.startRun(f.project.id, "crew", "First", "run-first", "supervised", {
+      projectId: f.project.id,
+      sessionId: "lead-first",
+    });
+    await f.service.startRun(
+      f.project.id,
+      "crew",
+      "Second",
+      "run-second",
+      "supervised",
+      secondPrincipal,
+    );
+    await f.service.call(
+      "crews.request",
+      { runId: "run-second", requestId: "req-2", text: "Second run needs input" },
+      f.project.id,
+      secondPrincipal,
+    );
+    f.engine.command.mockClear();
+    vi.mocked(f.store.session).mockImplementation(async (id: string) => {
+      if (id === "lead-first") throw new Error("Database temporarily unavailable");
+      if (id === "lead-second") return leadTwo as Awaited<ReturnType<HostStore["session"]>>;
+      return baseSession ? baseSession(id) : (leadTwo as Awaited<ReturnType<HostStore["session"]>>);
+    });
+    await expect(f.service.tick()).rejects.toThrow(/run-first.*Database temporarily unavailable/);
+    await expect(f.service.tick()).rejects.toThrow(/run-first.*Database temporarily unavailable/);
+    const sends = f.engine.command.mock.calls.filter(
+      ([cmd]) => cmd.type === "send" && cmd.sessionId === "lead-second",
+    );
+    expect(sends).toHaveLength(1);
+    expect(sends[0][0]).toMatchObject({
+      text: expect.stringContaining("Second run needs input"),
+    });
+    const firstRun = (await f.service.list(f.project.id)).runs.find((r) => r.id === "run-first");
+    expect(firstRun?.status).toBe("active");
+    expect(firstRun?.error).toBeUndefined();
   });
   it.each(["idle", "interrupted"] as const)(
     "resumes %s planning with one durable continuation without repeating it",
@@ -723,6 +858,59 @@ describe("host crews", () => {
       f.project.id,
       f.principal,
     );
+  });
+  it("clips oversized owner directives at grapheme boundaries and flags storage truncation", async () => {
+    const f = await setup();
+    await f.start();
+    await f.assign();
+    const task = f.rows[0]!;
+    task.sessionId = "member";
+    await f.store.db.exec(
+      "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, value TEXT NOT NULL)",
+    );
+    await f.store.db
+      .prepare("INSERT INTO tasks (id, value) VALUES (?, ?)")
+      .run(task.id, JSON.stringify(task));
+
+    // Exact 10,000-unit fit is not flagged as storage-truncated.
+    const exactDirective = "d".repeat(10000);
+    await f.service.ownerDirective({
+      type: "send",
+      commandId: "owner-exact",
+      sessionId: "member",
+      text: exactDirective,
+    });
+    // Emoji crossing the 10,000-unit boundary is clipped cleanly before the emoji and flagged.
+    const overDirective = `${"e".repeat(9999)}🚀tail`;
+    await f.service.ownerDirective({
+      type: "send",
+      commandId: "owner-over",
+      sessionId: "member",
+      text: overDirective,
+    });
+
+    const full = (await f.service.call("crews.get", { runId: "run" }, f.project.id)) as {
+      messages: Array<{
+        id: string;
+        text: string;
+        truncated?: boolean;
+        previewTruncated?: boolean;
+      }>;
+    };
+    const exactMsg = full.messages.find((m) => m.id === "owner:owner-exact")!;
+    const overMsg = full.messages.find((m) => m.id === "owner:owner-over")!;
+    expect(exactMsg.text).toBe(`Owner message in member session member: ${exactDirective}`);
+    expect(exactMsg.truncated).toBeUndefined();
+    expect(exactMsg.previewTruncated).toBeUndefined();
+    expect(overMsg.text).toBe(`Owner message in member session member: ${"e".repeat(9999)}`);
+    expect(/[\uD800-\uDFFF]/.test(overMsg.text)).toBe(false);
+    expect(overMsg.truncated).toBe(true);
+    expect(overMsg.previewTruncated).toBeUndefined();
+
+    const listed = (await f.service.list(f.project.id)).runs[0]!;
+    const listedOver = listed.messages.find((m) => m.id === "owner:owner-over")!;
+    expect(listedOver.previewTruncated).toBe(true);
+    expect(listedOver.truncated).toBe(true);
   });
   it("does not let a coordinator grant itself approval authority", async () => {
     const f = await setup();

@@ -49,6 +49,7 @@ export function HostRepeatDetail({
   onRun,
   onDelete,
   onOpenTask,
+  onOpenEpic,
   onOpenSession,
 }: {
   /** The composer is open; the view treats it as an unsaved draft. */
@@ -71,6 +72,7 @@ export function HostRepeatDetail({
   onRun?: () => void;
   onDelete?: () => void;
   onOpenTask?: (taskId: string) => void | Promise<void>;
+  onOpenEpic?: (epicId: string) => void | Promise<void>;
   onOpenSession: (sessionId: string) => void | Promise<void>;
 }) {
   useLocale();
@@ -152,6 +154,7 @@ export function HostRepeatDetail({
                 : undefined
             }
             onOpenTask={onOpenTask}
+            onOpenEpic={onOpenEpic}
             onOpenSession={onOpenSession}
           />
         </div>

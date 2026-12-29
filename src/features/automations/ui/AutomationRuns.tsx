@@ -17,6 +17,7 @@ import { CircleAlert, Zap } from "../../../shared/ui/icons";
 import { findTriggerEvent, triggerName } from "../model/automationTriggerCatalog";
 import { hostEvent } from "../model/hostEvents";
 import {
+  automationRunReasonText,
   formatAutomationRunAt,
   formatAutomationRunDuration,
   type AutomationDraft,
@@ -52,6 +53,7 @@ export function AutomationRuns({
   draft,
   onRefresh,
   onOpenTask,
+  onOpenEpic,
   onOpenSession,
   onDecide,
 }: {
@@ -61,6 +63,7 @@ export function AutomationRuns({
   draft: AutomationDraft;
   onRefresh: () => void;
   onOpenTask?: (taskId: string) => void | Promise<void>;
+  onOpenEpic?: (epicId: string) => void | Promise<void>;
   onOpenSession: (sessionId: string) => void | Promise<void>;
   /** Answers a recipe occurrence's decision step. */
   onDecide?: (runId: string, approve: boolean) => Promise<void>;
@@ -186,6 +189,7 @@ export function AutomationRuns({
                 draft={draft}
                 onOpenSession={onOpenSession}
                 onOpenTask={onOpenTask}
+                onOpenEpic={onOpenEpic}
                 onDecide={onDecide}
               />
             ))}
@@ -211,6 +215,7 @@ export function AutomationRuns({
 
 function RunRow({
   onOpenTask,
+  onOpenEpic,
   run,
   draft,
   onOpenSession,
@@ -218,6 +223,7 @@ function RunRow({
 }: {
   run: AutomationRun;
   onOpenTask?: (taskId: string) => void | Promise<void>;
+  onOpenEpic?: (epicId: string) => void | Promise<void>;
   draft: AutomationDraft;
   onOpenSession: (sessionId: string) => void | Promise<void>;
   onDecide?: (runId: string, approve: boolean) => Promise<void>;
@@ -225,9 +231,11 @@ function RunRow({
   useLocale();
   const trigger = runTriggerMeta(run, draft);
   const sessionId = run.sessionId;
+  const canOpen = Boolean(sessionId || (run.taskId && onOpenTask) || (run.epicId && onOpenEpic));
   const when = formatAutomationRunAt(run.scheduledFor || run.createdAt);
-  const detail =
-    !run.recipe && (run.status === "failed" || run.status === "skipped") ? run.error : undefined;
+  const showOutcome = !run.recipe && (run.status === "failed" || run.status === "skipped");
+  const detail = showOutcome ? run.error : undefined;
+  const reasonText = showOutcome ? automationRunReasonText(run) : undefined;
   return (
     <li
       data-run-status={runGroup(run)}
@@ -235,15 +243,21 @@ function RunRow({
     >
       <Button
         type="button"
-        disabled={!sessionId && !(run.taskId && onOpenTask)}
+        disabled={!canOpen}
         disabledReason={
-          sessionId || (run.taskId && onOpenTask) || run.recipe
+          canOpen || run.recipe
             ? undefined
-            : t("This run has no session yet")
+            : draft.hostAction === "plan"
+              ? t("This run has no epic yet")
+              : t("This run has no session yet")
         }
         onClick={() => {
           if (run.taskId && onOpenTask) {
             void onOpenTask(run.taskId);
+            return;
+          }
+          if (run.epicId && onOpenEpic) {
+            void onOpenEpic(run.epicId);
             return;
           }
           if (!sessionId) return;
@@ -286,7 +300,18 @@ function RunRow({
           title={`${runStatusLabel(run.status)}, ${when}`}
           detail={detail}
           className="me-2"
-        />
+        >
+          {reasonText ? (
+            <Text as="p" size="secondary" tone="secondary">
+              {reasonText}
+            </Text>
+          ) : null}
+        </ErrorDetails>
+      ) : null}
+      {reasonText ? (
+        <Text as="p" size="caption" tone="secondary" className="col-span-full px-3 pb-2">
+          {reasonText}
+        </Text>
       ) : null}
       {run.recipe ? (
         <div className="col-span-full">
