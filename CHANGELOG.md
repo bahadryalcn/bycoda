@@ -29,6 +29,7 @@ Update every computer you connect, so that all of them have the same fixes.
 - Control of a device no longer ends early, or stays on too long, when the clocks of two computers differ.
 - Queued messages keep your edit when several windows are open, and a failed action stays visible with a way to retry.
 - Tasks, crews and sprints recover better after a pause, a budget stop or a restart, and tell loading, failed and missing apart.
+- Saving or turning on a repeating post no longer fails sometimes because AI was still starting a draft for the next account.
 - Git: branch lists, stashes, worktrees and pushes show the real error and can be tried again without losing your selection.
 - SSH: IPv6 jump hosts, certificates, proxies and broken saved servers are handled correctly, and file transfers can be finished after a lost connection.
 - Notes keep their pictures and unsaved text when a save fails or a conflict appears.
