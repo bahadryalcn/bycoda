@@ -26,7 +26,8 @@ export type ProjectBranchesState = {
   unreachable: boolean;
   /** Safe error message when reading branches failed (null when healthy or machine is offline). */
   error?: string | null;
-  /** True while a refresh request is running. */
+  /** True while a refresh the user asked for is running. Background reads stay silent: every
+   * subscriber (the composer among them) would render again for each window focus. */
   refreshing?: boolean;
   /** Coalesced manual refresh that respects machine availability. */
   refresh?: () => Promise<void>;
@@ -105,7 +106,7 @@ function entryFor(cwd: string): Entry {
   };
   const refresh = () => {
     if (!readMachineAvailability(cwd).available) return Promise.resolve();
-    return load(entry, true);
+    return load(entry, true, true);
   };
   entry.state = { ...PENDING, refresh };
   entries.set(cwd, entry);
@@ -159,17 +160,16 @@ export function seedProjectBranches(cwd: string, branches: GitBranches) {
   if (cwd && cwd !== "~") publish(entryFor(cwd), branches);
 }
 
-function load(entry: Entry, force = false): Promise<void> {
+function load(entry: Entry, force = false, manual = false): Promise<void> {
   if (entries.get(entry.cwd) !== entry) return Promise.resolve();
+  if (manual && entry.state.settled && !entry.state.refreshing)
+    updateState(entry, { ...entry.state, refreshing: true });
   if (entry.inFlight) {
     entry.pending ||= force;
     return entry.inFlight;
   }
   if (!force && document.hidden) return Promise.resolve();
   if (!readMachineAvailability(entry.cwd).available) return Promise.resolve();
-  if (entry.state.settled && !entry.state.refreshing) {
-    updateState(entry, { ...entry.state, refreshing: true });
-  }
   const run = (async () => {
     try {
       publish(entry, await gitBranches(entry.cwd));

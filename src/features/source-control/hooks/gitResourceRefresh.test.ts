@@ -301,3 +301,27 @@ it("re-reads branches when a checkout notification arrives during a read", async
   await act(async () => second({ current: "feature", detached: false, branches: [] }));
   expect(container.textContent).toBe("feature");
 });
+
+it("renders branch readers again for a manual refresh but not for an unchanged background read", async () => {
+  const same = { current: "main", detached: false, branches: [] };
+  gitBranches.mockResolvedValue(same);
+  const seen: Array<boolean | undefined> = [];
+  let refresh!: () => Promise<void>;
+  function View() {
+    const state = useProjectBranchesState("/quiet-branch-read", true);
+    seen.push(state.refreshing);
+    refresh = state.refresh!;
+    return createElement("output", null, state.branches?.current ?? "loading");
+  }
+  await act(async () => root.render(createElement(View)));
+  expect(container.textContent).toBe("main");
+  const renders = seen.length;
+  const changed = subscribeGitChanged.mock.calls[0]?.[0] as unknown as () => void;
+  await act(async () => changed());
+  expect(gitBranches).toHaveBeenCalledTimes(2);
+  expect(seen).toHaveLength(renders);
+  await act(async () => refresh());
+  expect(gitBranches).toHaveBeenCalledTimes(3);
+  expect(seen.slice(renders)).toContain(true);
+  expect(seen.at(-1)).toBe(false);
+});
