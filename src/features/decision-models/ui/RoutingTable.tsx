@@ -109,24 +109,31 @@ export function RoutingTable({
       setObserved(routing);
       setDraftSource(routing);
       nextDraft = mergeRoutingDraft(draftSource, nextDraft, routing);
-      setThresholdText((current) => {
-        const next = { ...current };
-        for (const task of DECISION_TASK_TYPES) {
-          if (
-            current[task] !== undefined &&
-            parseThreshold(current[task]) ===
-              (draftSource[task]?.threshold ?? DEFAULT_ROUTE_THRESHOLD)
-          )
-            delete next[task];
-        }
-        return next;
-      });
     }
     if (sourcesChanged) {
       setObservedSourceIds(currentSourceIds);
       if (removedSourceIds.length > 0) {
         nextDraft = pruneRemovedSourcesFromDraft(nextDraft, new Set(removedSourceIds));
       }
+    }
+    if (routingChanged || removedSourceIds.length > 0) {
+      setThresholdText((current) => {
+        let changed = false;
+        const next = { ...current };
+        for (const task of DECISION_TASK_TYPES) {
+          if (current[task] === undefined) continue;
+          const emptyRoute = !nextDraft[task]?.sourceIds.length;
+          const matchesBaseline =
+            routingChanged &&
+            parseThreshold(current[task]) ===
+              (draftSource[task]?.threshold ?? DEFAULT_ROUTE_THRESHOLD);
+          if (emptyRoute || matchesBaseline) {
+            delete next[task];
+            changed = true;
+          }
+        }
+        return changed ? next : current;
+      });
     }
     if (nextDraft !== draft) setDraft(nextDraft);
   }
@@ -165,6 +172,14 @@ export function RoutingTable({
   const changeSources = (task: DecisionTaskType, sourceIds: readonly string[]) => {
     setSaved(false);
     setDraft((current) => ({ ...current, [task]: setRouteSources(current[task], sourceIds) }));
+    if (sourceIds.length === 0) {
+      setThresholdText((current) => {
+        if (current[task] === undefined) return current;
+        const next = { ...current };
+        delete next[task];
+        return next;
+      });
+    }
   };
   const changeThreshold = (task: DecisionTaskType, text: string) => {
     setSaved(false);
