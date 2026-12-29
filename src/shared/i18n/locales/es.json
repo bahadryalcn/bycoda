@@ -14123,6 +14123,8 @@
   "Up to {p0} tags per note": "Hasta {p0} etiquetas por nota",
   "Port forwarding failed": "Error en el reenvío de puertos",
   "Port forwarding action failed": "Error en la acción de reenvío de puertos",
+  "Connection dropped. Reconnecting automatically.": "Se perdió la conexión. Reconectando automáticamente.",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "No se pudo confirmar que el reenvío de puertos se detuvo. Vuelve a intentar detenerlo antes de iniciarlo de nuevo.",
   "Enter an SSH target": "Introduzca un destino SSH",
   "Enter the Host URL": "Enter el bycoda URL",
   "Enter the device token": "Introduzca el token del dispositivo",

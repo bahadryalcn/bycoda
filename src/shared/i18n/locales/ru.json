@@ -14039,6 +14039,8 @@
   "This is a managed workspace.": "Это управляемое рабочее пространство.",
   "Port forwarding failed": "Пробросить порт не удалось",
   "Port forwarding action failed": "Действие с пробросом порта не удалось",
+  "Connection dropped. Reconnecting automatically.": "Соединение разорвано. Автоматическое переподключение.",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "Не удалось подтвердить остановку проброса порта. Повторите остановку перед повторным запуском.",
   "Enter an SSH target": "Введите цель SSH",
   "Enter the Host URL": "Enter bycoda URL",
   "Enter the device token": "Введите токен устройства",

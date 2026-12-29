@@ -14123,6 +14123,8 @@
   "Up to {p0} tags per note": "Jusqu’à {p0} étiquettes par note",
   "Port forwarding failed": "Échec du transfert de port",
   "Port forwarding action failed": "Échec de l’action de transfert de port",
+  "Connection dropped. Reconnecting automatically.": "Connexion interrompue. Reconnexion automatique en cours.",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "Impossible de confirmer l’arrêt du transfert de port. Réessayez de l’arrêter avant de le relancer.",
   "Enter an SSH target": "Saisissez une cible SSH",
   "Enter the Host URL": "Enter le bycoda URL",
   "Enter the device token": "Saisissez le jeton de l’appareil",

@@ -14268,6 +14268,8 @@
   "This is a managed workspace.": "Ini adalah ruang kerja terkelola.",
   "Port forwarding failed": "Penerusan port gagal",
   "Port forwarding action failed": "Tindakan penerusan port gagal",
+  "Connection dropped. Reconnecting automatically.": "Koneksi terputus. Menyambungkan ulang secara otomatis.",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "Tidak dapat memastikan penerusan port telah berhenti. Coba hentikan lagi sebelum memulai ulang.",
   "Enter an SSH target": "Masukkan target SSH",
   "Enter the Host URL": "Enter bycoda URL",
   "Enter the device token": "Masukkan token perangkat",

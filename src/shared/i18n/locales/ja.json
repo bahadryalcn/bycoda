@@ -14123,6 +14123,8 @@
   "Up to {p0} tags per note": "1 つのメモにつき最大 {p0} 個のタグ",
   "Port forwarding failed": "ポート転送に失敗しました",
   "Port forwarding action failed": "ポート転送操作に失敗しました",
+  "Connection dropped. Reconnecting automatically.": "接続が切断されました。自動的に再接続しています。",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "ポート転送が停止したか確認できませんでした。再起動する前に停止を再試行してください。",
   "Enter an SSH target": "SSH接続先を入力してください",
   "Enter the Host URL": "Enter bycoda URL",
   "Enter the device token": "デバイストークンを入力してください",

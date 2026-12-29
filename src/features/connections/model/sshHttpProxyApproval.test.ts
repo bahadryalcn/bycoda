@@ -83,11 +83,13 @@ it("accepts a runbook-only 120 second grant while preserving other operations at
       reviewDigest: "a".repeat(64),
       serverId: "server",
     },
+    display: { runbookName: "Deploy API", targetName: "Prod EU" },
   };
   await expect(approveSshHttpProxy(scoped, "user", "pass", true)).resolves.toEqual({
     ticketId: "runbook-ticket",
     expiresInSeconds: 120,
   });
+  expect(native.invoke.mock.lastCall?.[1]).not.toHaveProperty("display");
   expect(native.invoke.mock.lastCall?.[1].operation).toEqual(scoped.operation);
   native.invoke.mockResolvedValue({ ticketId: "too-long", expiresInSeconds: 121 });
   await expect(approveSshHttpProxy(scoped, "user", "pass", true)).rejects.toThrow(

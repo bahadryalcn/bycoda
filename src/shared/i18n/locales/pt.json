@@ -14123,6 +14123,8 @@
   "Up to {p0} tags per note": "Até {p0} etiquetas por nota",
   "Port forwarding failed": "Falha no encaminhamento de porta",
   "Port forwarding action failed": "Falha na ação de encaminhamento de porta",
+  "Connection dropped. Reconnecting automatically.": "A ligação caiu. A voltar a ligar automaticamente.",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "Não foi possível confirmar que o encaminhamento de porta parou. Tente parar novamente antes de iniciar outra vez.",
   "Enter an SSH target": "Insira um destino SSH",
   "Enter the Host URL": "Enter a bycoda URL",
   "Enter the device token": "Insira o token do dispositivo",

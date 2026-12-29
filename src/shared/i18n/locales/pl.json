@@ -14039,6 +14039,8 @@
   "This is a managed workspace.": "To jest zarządzany obszar roboczy.",
   "Port forwarding failed": "Przekierowanie portów nie powiodło się",
   "Port forwarding action failed": "Działanie przekierowania portów nie powiodło się",
+  "Connection dropped. Reconnecting automatically.": "Połączenie zostało przerwane. Trwa automatyczne ponowne łączenie.",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "Nie udało się potwierdzić zatrzymania przekierowania portów. Ponów zatrzymanie przed ponownym uruchomieniem.",
   "Enter an SSH target": "Wpisz cel SSH",
   "Enter the Host URL": "Enter lub bycoda URL",
   "Enter the device token": "Wpisz token urządzenia",

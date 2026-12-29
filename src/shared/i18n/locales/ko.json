@@ -7693,6 +7693,8 @@
   "Could not revoke the session approval": "세션 승인을 철회하지 못했습니다",
   "Port forwarding failed": "포트 포워딩 실패",
   "Port forwarding action failed": "포트 포워딩 작업 실패",
+  "Connection dropped. Reconnecting automatically.": "연결이 끊겼습니다. 자동으로 다시 연결하고 있습니다.",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "포트 포워딩이 중지되었는지 확인할 수 없습니다. 다시 시작하기 전에 중지를 재시도하세요.",
   "Enter an SSH target": "SSH 대상을 입력하세요",
   "Enter the Host URL": "Enter bycoda URL",
   "Enter the device token": "기기 토큰을 입력하세요",

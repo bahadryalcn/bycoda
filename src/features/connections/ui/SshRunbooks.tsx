@@ -801,6 +801,9 @@ export function SshRunbooks({
                     try {
                       for (const target of value.targets) {
                         if (!target.endpoint.httpProxy) continue;
+                        const targetName = choices.find(
+                          (item) => item.id === target.serverId,
+                        )?.name;
                         const ticketId = await proxy.request({
                           connectionId: target.serverId,
                           endpoint: target.endpoint,
@@ -811,6 +814,10 @@ export function SshRunbooks({
                             revision: value.profile.revision,
                             reviewDigest: value.review.digest,
                             serverId: target.serverId,
+                          },
+                          display: {
+                            runbookName: value.profile.name,
+                            ...(targetName ? { targetName } : {}),
                           },
                         });
                         if (ticketId) proxyApprovals.push({ serverId: target.serverId, ticketId });

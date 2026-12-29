@@ -11912,6 +11912,8 @@
   "Forwarding type": "फ़ॉरवर्डिंग प्रकार",
   "Save rule": "नियम सहेजें",
   "Port forwarding action failed": "पोर्ट फ़ॉरवर्डिंग क्रिया विफल रही",
+  "Connection dropped. Reconnecting automatically.": "कनेक्शन टूट गया। अपने आप फिर से कनेक्ट हो रहा है।",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "यह पुष्टि नहीं हो सकी कि पोर्ट फ़ॉरवर्डिंग रुक गई है। फिर से शुरू करने से पहले रोकने का पुनः प्रयास करें।",
   "Favorite": "पसंदीदा",
   "Double-click or press Enter to connect via SSH. Space shows details.": "SSH से कनेक्ट करने के लिए डबल-क्लिक करें या Enter दबाएँ। Space विवरण दिखाता है।",
   "Connect to {p0}": "{p0} से कनेक्ट करें",

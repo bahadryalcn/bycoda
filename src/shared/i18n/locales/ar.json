@@ -5355,6 +5355,8 @@
   "Destination host": "المضيف الوجهة",
   "Destination port": "منفذ الوجهة",
   "Port forwarding action failed": "فشل إجراء توجيه المنفذ",
+  "Connection dropped. Reconnecting automatically.": "انقطع الاتصال. جارٍ إعادة الاتصال تلقائياً.",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "تعذّر تأكيد إيقاف توجيه المنفذ. أعد محاولة الإيقاف قبل البدء مجدداً.",
   "Double-click or press Enter to connect via SSH. Space shows details.": "انقر نقرًا مزدوجًا أو اضغط Enter للاتصال عبر SSH، واضغط المسافة لعرض التفاصيل.",
   "Organization": "التنظيم",
   "Couldn’t save server organization.": "تعذّر حفظ تنظيم الخوادم.",

@@ -14123,6 +14123,8 @@
   "Up to {p0} tags per note": "Not başına en fazla {p0} etiket",
   "Port forwarding failed": "Port yönlendirmesi başarısız oldu",
   "Port forwarding action failed": "Port yönlendirme işlemi başarısız oldu",
+  "Connection dropped. Reconnecting automatically.": "Bağlantı kesildi. Otomatik olarak yeniden bağlanılıyor.",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "Port yönlendirmenin durdurulduğu doğrulanamadı. Yeniden başlatmadan önce durdurmayı tekrar deneyin.",
   "Enter an SSH target": "Bir SSH hedefi girin",
   "Enter the Host URL": "Enter bycoda URL",
   "Enter the device token": "Cihaz tokenını girin",

@@ -14125,6 +14125,8 @@
   "This is a managed workspace.": "Questo è un ambiente gestito.",
   "Port forwarding failed": "Inoltro delle porte non riuscito",
   "Port forwarding action failed": "Azione di inoltro delle porte non riuscita",
+  "Connection dropped. Reconnecting automatically.": "Connessione interrotta. Riconnessione automatica in corso.",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "Impossibile confermare l’arresto dell’inoltro delle porte. Riprova ad arrestarlo prima di avviarlo di nuovo.",
   "Enter an SSH target": "Inserisci una destinazione SSH",
   "Enter the Host URL": "Enter il bycoda URL",
   "Enter the device token": "Inserisci il token del dispositivo",

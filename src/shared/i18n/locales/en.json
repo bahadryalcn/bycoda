@@ -14039,6 +14039,8 @@
   "This is a managed workspace.": "This is a managed workspace.",
   "Port forwarding failed": "Port forwarding failed",
   "Port forwarding action failed": "Port forwarding action failed",
+  "Connection dropped. Reconnecting automatically.": "Connection dropped. Reconnecting automatically.",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "Could not confirm that port forwarding stopped. Retry stop before starting again.",
   "Enter an SSH target": "Enter an SSH target",
   "Enter the Host URL": "Enter the bycoda URL",
   "Enter the device token": "Enter the device token",

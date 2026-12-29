@@ -14125,6 +14125,8 @@
   "This is a managed workspace.": "Đây là không gian làm việc được quản lý.",
   "Port forwarding failed": "Chuyển tiếp cổng thất bại",
   "Port forwarding action failed": "Thao tác chuyển tiếp cổng thất bại",
+  "Connection dropped. Reconnecting automatically.": "Kết nối bị ngắt. Đang tự động kết nối lại.",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "Không thể xác nhận đã dừng chuyển tiếp cổng. Hãy thử dừng lại trước khi khởi động lại.",
   "Enter an SSH target": "Nhập đích SSH",
   "Enter the Host URL": "Enter the bycoda URL",
   "Enter the device token": "Nhập token thiết bị",

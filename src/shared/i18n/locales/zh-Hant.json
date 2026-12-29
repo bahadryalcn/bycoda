@@ -14123,6 +14123,8 @@
   "Up to {p0} tags per note": "每條筆記最多 {p0} 個標籤",
   "Port forwarding failed": "埠轉發失敗",
   "Port forwarding action failed": "埠轉發操作失敗",
+  "Connection dropped. Reconnecting automatically.": "連線已中斷。正在自動重新連線。",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "無法確認埠轉發已停止。再次啟動前請重試停止。",
   "Enter an SSH target": "輸入 SSH 目標",
   "Enter the Host URL": "Enter bycoda URL",
   "Enter the device token": "輸入裝置令牌",

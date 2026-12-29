@@ -150,8 +150,8 @@ function ProxyApprovalDialog({
             <p className="mbs-1 break-all">
               <MetaLine
                 items={[
-                  `${request.operation.automationId} (r${request.operation.revision})`,
-                  request.operation.serverId,
+                  `${request.display?.runbookName?.trim() || request.operation.automationId} (r${request.operation.revision})`,
+                  request.display?.targetName?.trim() || request.operation.serverId,
                 ]}
               />
             </p>

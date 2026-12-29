@@ -179,7 +179,10 @@ it("shows a forward the desktop is restarting as active and only Stop ends it", 
   ]);
   await render();
   expect(container.textContent).toContain("Reconnecting…");
-  expect(container.textContent).not.toContain("Failed");
+  expect(container.textContent).toContain("Connection dropped. Reconnecting automatically.");
+  expect(container.textContent).not.toMatch(/failed/i);
+  await click("Details");
+  expect(document.body.textContent).toContain("SSH forwarding process exited");
   const labels = [...container.querySelectorAll("button")].map((item) => item.textContent);
   expect(labels).not.toContain("Start");
   expect(
@@ -227,7 +230,10 @@ it("keeps a stopping forward fenced and offers a stop retry for an unknown outco
   ]);
   await render();
   expect(container.textContent).toContain("Status unknown");
-  expect(container.textContent).toContain("Port forwarding failed");
+  expect(container.textContent).toContain(
+    "Could not confirm that port forwarding stopped. Retry stop before starting again.",
+  );
+  expect(container.textContent).not.toContain("Port forwarding failed");
   expect(container.textContent).not.toContain("Stop not confirmed");
   await click("Details");
   expect(document.body.textContent).toContain("Stop not confirmed");

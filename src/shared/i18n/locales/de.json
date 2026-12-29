@@ -14123,6 +14123,8 @@
   "Up to {p0} tags per note": "Bis zu {p0} Tags pro Notiz",
   "Port forwarding failed": "Portweiterleitung fehlgeschlagen",
   "Port forwarding action failed": "Portweiterleitungsaktion fehlgeschlagen",
+  "Connection dropped. Reconnecting automatically.": "Verbindung getrennt. Automatische Wiederverbindung läuft.",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "Das Beenden der Portweiterleitung konnte nicht bestätigt werden. Stopp erneut versuchen, bevor sie wieder gestartet wird.",
   "Enter an SSH target": "SSH-Ziel eingeben",
   "Enter the Host URL": "Enter die bycoda URL",
   "Enter the device token": "Gerätetoken eingeben",

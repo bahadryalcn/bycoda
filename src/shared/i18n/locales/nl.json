@@ -14039,6 +14039,8 @@
   "This is a managed workspace.": "Dit is een beheerde werkruimte.",
   "Port forwarding failed": "Poortdoorsturing mislukt",
   "Port forwarding action failed": "Actie voor poortdoorsturing mislukt",
+  "Connection dropped. Reconnecting automatically.": "Verbinding verbroken. Automatisch opnieuw verbinden.",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "Kan niet bevestigen dat poortdoorsturing is gestopt. Probeer opnieuw te stoppen voordat je weer start.",
   "Enter an SSH target": "Voer een SSH-doel in",
   "Enter the Host URL": "Enter en bycoda URL",
   "Enter the device token": "Voer het apparaattoken in",

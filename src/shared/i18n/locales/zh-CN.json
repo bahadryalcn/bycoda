@@ -14123,6 +14123,8 @@
   "Up to {p0} tags per note": "每条笔记最多 {p0} 个标签",
   "Port forwarding failed": "端口转发失败",
   "Port forwarding action failed": "端口转发操作失败",
+  "Connection dropped. Reconnecting automatically.": "连接已断开。正在自动重新连接。",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "无法确认端口转发已停止。再次启动前请重试停止。",
   "Enter an SSH target": "输入 SSH 目标",
   "Enter the Host URL": "Enter bycoda URL",
   "Enter the device token": "输入设备令牌",

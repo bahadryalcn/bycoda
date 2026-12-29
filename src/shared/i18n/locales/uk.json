@@ -14039,6 +14039,8 @@
   "This is a managed workspace.": "Це керований робочий простір.",
   "Port forwarding failed": "Не вдалося налаштувати переадресацію порту",
   "Port forwarding action failed": "Дія переадресації порту завершилася помилкою",
+  "Connection dropped. Reconnecting automatically.": "З’єднання розірвано. Автоматичне повторне підключення.",
+  "Could not confirm that port forwarding stopped. Retry stop before starting again.": "Не вдалося підтвердити зупинення переадресації порту. Повторіть зупинення перед повторним запуском.",
   "Enter an SSH target": "Введіть ціль SSH",
   "Enter the Host URL": "Enter та bycoda URL",
   "Enter the device token": "Введіть токен пристрою",
