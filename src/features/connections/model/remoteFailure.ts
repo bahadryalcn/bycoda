@@ -358,19 +358,27 @@ export function presentRemoteError(
 ): string | undefined {
   if (classifyRemoteError(error).kind === "disabled")
     return t("This machine is turned off. Turn it on in Settings → Devices & sharing.");
+  const raw = remoteErrorText(error);
   const wsCode = nativeConnectionFailureCode(error);
+  const typedUncertain =
+    typeof error === "object" &&
+    error !== null &&
+    "uncertain" in error &&
+    (error as { uncertain?: unknown }).uncertain === true;
+  const uncertainText = /outcome is unknown/i.test(raw);
   if (wsCode === "RPC_WS_RESULT")
-    return t(
-      "This machine’s Host sent a reply this app can’t read, so this request failed. The connection is fine. Update the Host on that machine.",
-    );
+    return typedUncertain || uncertainText
+      ? t("Remote outcome is unknown. Check the target before another run.")
+      : t(
+          "This machine’s Host sent a reply this app can’t read, so this request failed. The connection is fine. Update the Host on that machine.",
+        );
   if (wsCode === "RPC_WS_BLOCKED")
-    return /\[RPC_ROUTE_REJECTED\]/.test(remoteErrorText(error))
+    return /\[RPC_ROUTE_REJECTED\]/.test(raw)
       ? localizeConnectionReason(ROUTE_REJECTED)
       : localizeConnectionReason(WS_BLOCKED_REASON);
   if (wsCode === "RPC_WS_SCHEMA") return localizeConnectionReason(WS_SCHEMA_REASON);
   if (wsCode === "RPC_WS_TLS") return localizeConnectionReason(WS_TLS_REASON);
   if (wsCode === "RPC_WS_IDENTITY") {
-    const raw = remoteErrorText(error);
     if (/\[RPC_PROOF_REQUIRED\]/.test(raw)) return localizeConnectionReason(PROOF_REQUIRED);
     if (/\[RPC_AUTHORIZATION\]/.test(raw)) return localizeConnectionReason(PAIRING_REFUSED);
     return localizeConnectionReason(WS_IDENTITY_REASON);
@@ -382,14 +390,25 @@ export function presentRemoteError(
       t("Something went wrong. Try again.")
     );
   if (!options.explicit && !options.graceExpired) return undefined;
-  if (wsCode === "RPC_WS_DISCOVERY") return localizeConnectionReason(WS_DISCOVERY_REASON);
-  if (wsCode === "RPC_WS_STORE") return localizeConnectionReason(WS_STORE_REASON);
-  if (wsCode === "RPC_WS_ROUTE_CHANGED") return localizeConnectionReason(WS_ROUTE_CHANGED_REASON);
-  if (wsCode === "RPC_WS_TASK") return localizeConnectionReason(WS_TASK_REASON);
-  if (SUPERSEDED.test(remoteErrorText(error)))
+  if (wsCode === "RPC_WS_ROUTE_CHANGED")
+    return typedUncertain || uncertainText
+      ? t(
+          "The connection changed while the request was running. Its outcome is unknown; refresh before retrying an action.",
+        )
+      : localizeConnectionReason(WS_ROUTE_CHANGED_REASON);
+  if (SUPERSEDED.test(raw))
     return t(
       "The connection changed while the request was running. Its outcome is unknown; refresh before retrying an action.",
     );
+  if (
+    wsCode &&
+    (typedUncertain ||
+      (uncertainText && wsCode !== "RPC_WS_DEADLINE" && wsCode !== "RPC_WS_REMOTE"))
+  )
+    return t("Remote outcome is unknown. Check the target before another run.");
+  if (wsCode === "RPC_WS_DISCOVERY") return localizeConnectionReason(WS_DISCOVERY_REASON);
+  if (wsCode === "RPC_WS_STORE") return localizeConnectionReason(WS_STORE_REASON);
+  if (wsCode === "RPC_WS_TASK") return localizeConnectionReason(WS_TASK_REASON);
   if (isLocalHostUpdating(error))
     return t("The host on this computer is being updated. Try again when it finishes.");
   if (isHostRestartFailure(error))
