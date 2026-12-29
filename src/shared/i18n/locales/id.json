@@ -1136,6 +1136,8 @@
   "File draft recovery is not available in this session.": "Pemulihan draf file tidak tersedia di sesi ini.",
   "The recovery list changed while loading. Refresh to try again.": "Daftar pemulihan berubah saat dimuat. Muat ulang untuk mencoba lagi.",
   "Too many recovered drafts are open. Close a recovered tab and try again.": "Terlalu banyak draf yang dipulihkan sedang terbuka. Tutup salah satu tab yang dipulihkan lalu coba lagi.",
+  "Too many recovery operations are running at once. Wait a moment and try again.": "Terlalu banyak operasi pemulihan yang berjalan bersamaan. Tunggu sebentar lalu coba lagi.",
+  "Not enough recovery memory is available right now. Wait for other copies to finish or close unused recovered tabs and try again.": "Memori pemulihan yang tersedia saat ini tidak mencukupi. Tunggu salinan lain selesai atau tutup tab pemulihan yang tidak digunakan lalu coba lagi.",
   "Another action is in progress for this copy. Wait for it to finish, then try again.": "Tindakan lain sedang berlangsung untuk salinan ini. Tunggu hingga selesai, lalu coba lagi.",
   "This copy changed or is no longer available. Refresh the list and try again.": "Salinan ini telah berubah atau tidak lagi tersedia. Muat ulang daftar lalu coba lagi.",
   "Opening this copy timed out. Retry uses the same prepared copy.": "Waktu pembukaan salinan ini habis. Coba lagi menggunakan salinan yang sudah disiapkan.",

@@ -795,6 +795,8 @@
   "File draft recovery is not available in this session.": "이 세션에서는 파일 임시 저장 복구를 사용할 수 없습니다.",
   "The recovery list changed while loading. Refresh to try again.": "불러오는 중 복구 목록이 변경되었습니다. 새로고침하여 다시 시도하세요.",
   "Too many recovered drafts are open. Close a recovered tab and try again.": "열려 있는 복구 임시 저장본이 너무 많습니다. 복구된 탭을 닫고 다시 시도하세요.",
+  "Too many recovery operations are running at once. Wait a moment and try again.": "동시에 실행 중인 복구 작업이 너무 많습니다. 잠시 기다린 후 다시 시도하세요.",
+  "Not enough recovery memory is available right now. Wait for other copies to finish or close unused recovered tabs and try again.": "지금 사용할 수 있는 복구 메모리가 부족합니다. 다른 사본이 끝날 때까지 기다리거나 사용하지 않는 복구 탭을 닫고 다시 시도하세요.",
   "Another action is in progress for this copy. Wait for it to finish, then try again.": "이 사본에 대한 다른 작업이 진행 중입니다. 완료된 후 다시 시도하세요.",
   "This copy changed or is no longer available. Refresh the list and try again.": "이 사본이 변경되었거나 더 이상 사용할 수 없습니다. 목록을 새로고침하고 다시 시도하세요.",
   "Opening this copy timed out. Retry uses the same prepared copy.": "이 사본을 여는 시간이 초과되었습니다. 다시 시도하면 준비된 같은 사본을 사용합니다.",

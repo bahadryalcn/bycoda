@@ -13938,6 +13938,8 @@
   "File draft recovery is not available in this session.": "Tính năng khôi phục bản nháp tệp không khả dụng trong phiên này.",
   "The recovery list changed while loading. Refresh to try again.": "Danh sách khôi phục đã thay đổi trong lúc tải. Làm mới để thử lại.",
   "Too many recovered drafts are open. Close a recovered tab and try again.": "Có quá nhiều bản nháp đã khôi phục đang mở. Hãy đóng một thẻ đã khôi phục rồi thử lại.",
+  "Too many recovery operations are running at once. Wait a moment and try again.": "Có quá nhiều thao tác khôi phục đang chạy cùng lúc. Hãy đợi một lát rồi thử lại.",
+  "Not enough recovery memory is available right now. Wait for other copies to finish or close unused recovered tabs and try again.": "Hiện không đủ bộ nhớ khôi phục. Hãy đợi các bản sao khác hoàn tất hoặc đóng các thẻ đã khôi phục không dùng rồi thử lại.",
   "Another action is in progress for this copy. Wait for it to finish, then try again.": "Một thao tác khác đang diễn ra cho bản sao này. Hãy đợi hoàn tất rồi thử lại.",
   "This copy changed or is no longer available. Refresh the list and try again.": "Bản sao này đã thay đổi hoặc không còn khả dụng. Hãy làm mới danh sách rồi thử lại.",
   "Opening this copy timed out. Retry uses the same prepared copy.": "Quá thời gian mở bản sao này. Thử lại sẽ dùng đúng bản đã chuẩn bị.",

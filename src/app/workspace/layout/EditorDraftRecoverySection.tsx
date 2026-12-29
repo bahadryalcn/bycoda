@@ -47,6 +47,12 @@ function rowErrorMessage(reason: EditorDraftRecoveryRowError, t: ReturnType<type
   switch (reason) {
     case "capacity":
       return t("Too many recovered drafts are open. Close a recovered tab and try again.");
+    case "memory":
+      return t(
+        "Not enough recovery memory is available right now. Wait for other copies to finish or close unused recovered tabs and try again.",
+      );
+    case "busy-queue":
+      return t("Too many recovery operations are running at once. Wait a moment and try again.");
     case "busy":
       return t(
         "Another action is in progress for this copy. Wait for it to finish, then try again.",

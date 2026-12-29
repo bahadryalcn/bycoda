@@ -8,6 +8,7 @@ import {
   STARTUP_RETRY_DELAYS_MS,
 } from "./useEditorDraftRecovery";
 import {
+  createEditorDraftRecovery,
   EditorDraftRecoveryError,
   type EditorDraftRecoveryMetadata,
 } from "../../../features/files/data/editorDraftRecovery";
@@ -348,4 +349,50 @@ it("loads hidden copies on demand, respects project concealment and removes only
   expect(result.hiddenRecords).toEqual([]);
   expect(result.records).toEqual([row()]);
   expect(result.pendingKeys.size).toBe(0);
+});
+
+it("classifies nine concurrent restore requests with zero open tabs as busy-queue and separates memory limits from tab capacity (#2193)", async () => {
+  const rows = Array.from({ length: 9 }, (_, index) => row(`concurrent-${index}`));
+  bridge.list.mockResolvedValueOnce(page(rows));
+  await mount();
+
+  // Wire bridge.prepare to a real createEditorDraftRecovery instance whose IPC read stays pending
+  // so 8 concurrent operations fill the active queue while zero recovery tabs are open.
+  const rejectPending: Array<(error: Error) => void> = [];
+  const realRecovery = createEditorDraftRecovery({
+    available: () => true,
+    invoke: <T>() =>
+      new Promise<T>((_resolve, reject) => {
+        rejectPending.push(reject);
+      }),
+  });
+  bridge.prepare.mockImplementation((source, target) =>
+    realRecovery.prepareEditorDraftRestore(source, target),
+  );
+
+  let requests!: Promise<void>[];
+  try {
+    act(() => {
+      requests = rows.map((entry) => result.restore(entry));
+    });
+    const ninthKey = editorDraftRecoveryKey(rows[8]!);
+    await expect(requests[8]).rejects.toMatchObject({ code: "capacity", capacityKind: "busy" });
+    expect(openTargets.size).toBe(0);
+    await vi.waitFor(() => {
+      expect(result.errorReasons.get(ninthKey)).toBe("busy-queue");
+    });
+    expect(result.errorReasons.get(ninthKey)).not.toBe("capacity");
+
+    // Memory budget exhaustion is classified separately from open-tab capacity.
+    bridge.prepare.mockRejectedValueOnce(new EditorDraftRecoveryError("capacity", "memory"));
+    await act(async () => {
+      await expect(result.restore(rows[8]!)).rejects.toThrow("capacity");
+    });
+    expect(result.errorReasons.get(ninthKey)).toBe("memory");
+  } finally {
+    await act(async () => {
+      for (const reject of rejectPending) reject(new Error("test cleanup"));
+      await Promise.allSettled(requests);
+    });
+  }
 });

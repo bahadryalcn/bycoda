@@ -13830,6 +13830,8 @@
   "File draft recovery is not available in this session.": "La recuperación de borradores de archivos no está disponible en esta sesión.",
   "The recovery list changed while loading. Refresh to try again.": "La lista de recuperación cambió mientras se cargaba. Actualiza para intentarlo de nuevo.",
   "Too many recovered drafts are open. Close a recovered tab and try again.": "Hay demasiados borradores recuperados abiertos. Cierra una pestaña recuperada e inténtalo de nuevo.",
+  "Too many recovery operations are running at once. Wait a moment and try again.": "Hay demasiadas operaciones de recuperación en curso a la vez. Espera un momento e inténtalo de nuevo.",
+  "Not enough recovery memory is available right now. Wait for other copies to finish or close unused recovered tabs and try again.": "No hay suficiente memoria de recuperación disponible en este momento. Espera a que terminen otras copias o cierra las pestañas recuperadas sin usar e inténtalo de nuevo.",
   "Another action is in progress for this copy. Wait for it to finish, then try again.": "Hay otra acción en curso para esta copia. Espera a que termine e inténtalo de nuevo.",
   "This copy changed or is no longer available. Refresh the list and try again.": "Esta copia cambió o ya no está disponible. Actualiza la lista e inténtalo de nuevo.",
   "Opening this copy timed out. Retry uses the same prepared copy.": "Se agotó el tiempo de espera al abrir esta copia. Reintentar usa la misma copia preparada.",

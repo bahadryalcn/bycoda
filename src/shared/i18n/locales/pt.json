@@ -13830,6 +13830,8 @@
   "File draft recovery is not available in this session.": "A recuperação de rascunhos de arquivo não está disponível nesta sessão.",
   "The recovery list changed while loading. Refresh to try again.": "A lista de recuperação mudou durante o carregamento. Atualize para tentar novamente.",
   "Too many recovered drafts are open. Close a recovered tab and try again.": "Há muitos rascunhos recuperados abertos. Feche uma aba recuperada e tente novamente.",
+  "Too many recovery operations are running at once. Wait a moment and try again.": "Há muitas operações de recuperação em execução ao mesmo tempo. Aguarde um momento e tente novamente.",
+  "Not enough recovery memory is available right now. Wait for other copies to finish or close unused recovered tabs and try again.": "Não há memória de recuperação suficiente disponível no momento. Aguarde outras cópias terminarem ou feche abas recuperadas sem uso e tente novamente.",
   "Another action is in progress for this copy. Wait for it to finish, then try again.": "Outra ação está em andamento para esta cópia. Aguarde a conclusão e tente novamente.",
   "This copy changed or is no longer available. Refresh the list and try again.": "Esta cópia mudou ou não está mais disponível. Atualize a lista e tente novamente.",
   "Opening this copy timed out. Retry uses the same prepared copy.": "O tempo limite para abrir esta cópia foi atingido. Tentar novamente usa a mesma cópia preparada.",

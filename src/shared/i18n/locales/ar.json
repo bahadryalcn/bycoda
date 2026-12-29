@@ -2153,6 +2153,8 @@
   "File draft recovery is not available in this session.": "استعادة مسودات الملفات غير متاحة في هذه الجلسة.",
   "The recovery list changed while loading. Refresh to try again.": "تغيّرت قائمة الاستعادة أثناء التحميل. حدّث القائمة للمحاولة مجدداً.",
   "Too many recovered drafts are open. Close a recovered tab and try again.": "يوجد عدد كبير جداً من المسودات المستعادة المفتوحة. أغلق علامة تبويب مستعادة وحاول مجدداً.",
+  "Too many recovery operations are running at once. Wait a moment and try again.": "تعمل عمليات استعادة كثيرة جداً في الوقت نفسه. انتظر لحظة وحاول مجدداً.",
+  "Not enough recovery memory is available right now. Wait for other copies to finish or close unused recovered tabs and try again.": "لا تتوفر ذاكرة استعادة كافية حالياً. انتظر اكتمال النسخ الأخرى أو أغلق علامات التبويب المستعادة غير المستخدمة وحاول مجدداً.",
   "Another action is in progress for this copy. Wait for it to finish, then try again.": "هناك إجراء آخر قيد التنفيذ لهذه النسخة. انتظر حتى ينتهي ثم حاول مجدداً.",
   "This copy changed or is no longer available. Refresh the list and try again.": "تغيّرت هذه النسخة أو لم تعد متاحة. حدّث القائمة وحاول مجدداً.",
   "Opening this copy timed out. Retry uses the same prepared copy.": "انتهت مهلة فتح هذه النسخة. تستخدم إعادة المحاولة النسخة الجاهزة نفسها.",

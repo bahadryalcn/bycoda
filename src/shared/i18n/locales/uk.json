@@ -13830,6 +13830,8 @@
   "File draft recovery is not available in this session.": "Відновлення чернеток файлів недоступне в цьому сеансі.",
   "The recovery list changed while loading. Refresh to try again.": "Список відновлення змінився під час завантаження. Оновіть, щоб спробувати знову.",
   "Too many recovered drafts are open. Close a recovered tab and try again.": "Відкрито забагато відновлених чернеток. Закрийте одну з відновлених вкладок і спробуйте знову.",
+  "Too many recovery operations are running at once. Wait a moment and try again.": "Одночасно виконується забагато операцій відновлення. Зачекайте мить і спробуйте знову.",
+  "Not enough recovery memory is available right now. Wait for other copies to finish or close unused recovered tabs and try again.": "Зараз недостатньо пам’яті для відновлення. Дочекайтеся завершення інших копій або закрийте невикористані відновлені вкладки й спробуйте знову.",
   "Another action is in progress for this copy. Wait for it to finish, then try again.": "Для цієї копії вже виконується інша дія. Дочекайтеся її завершення і спробуйте знову.",
   "This copy changed or is no longer available. Refresh the list and try again.": "Ця копія змінилася або більше недоступна. Оновіть список і спробуйте знову.",
   "Opening this copy timed out. Retry uses the same prepared copy.": "Час очікування відкриття цієї копії вичерпано. Повтор використає ту саму підготовлену копію.",

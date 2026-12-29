@@ -13830,6 +13830,8 @@
   "File draft recovery is not available in this session.": "File draft recovery is not available in this session.",
   "The recovery list changed while loading. Refresh to try again.": "The recovery list changed while loading. Refresh to try again.",
   "Too many recovered drafts are open. Close a recovered tab and try again.": "Too many recovered drafts are open. Close a recovered tab and try again.",
+  "Too many recovery operations are running at once. Wait a moment and try again.": "Too many recovery operations are running at once. Wait a moment and try again.",
+  "Not enough recovery memory is available right now. Wait for other copies to finish or close unused recovered tabs and try again.": "Not enough recovery memory is available right now. Wait for other copies to finish or close unused recovered tabs and try again.",
   "Another action is in progress for this copy. Wait for it to finish, then try again.": "Another action is in progress for this copy. Wait for it to finish, then try again.",
   "This copy changed or is no longer available. Refresh the list and try again.": "This copy changed or is no longer available. Refresh the list and try again.",
   "Opening this copy timed out. Retry uses the same prepared copy.": "Opening this copy timed out. Retry uses the same prepared copy.",

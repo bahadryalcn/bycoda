@@ -13830,6 +13830,8 @@
   "File draft recovery is not available in this session.": "此工作階段無法使用檔案草稿復原功能。",
   "The recovery list changed while loading. Refresh to try again.": "載入期間復原清單已變更。請重新整理重試。",
   "Too many recovered drafts are open. Close a recovered tab and try again.": "已開啟過多復原草稿。請關閉一個復原分頁後重試。",
+  "Too many recovery operations are running at once. Wait a moment and try again.": "同時執行的復原操作過多。請稍候再試。",
+  "Not enough recovery memory is available right now. Wait for other copies to finish or close unused recovered tabs and try again.": "目前沒有足夠的復原記憶體。請等待其他複本完成，或關閉未使用的復原分頁後再試。",
   "Another action is in progress for this copy. Wait for it to finish, then try again.": "此副本正在執行其他操作。請等待完成後重試。",
   "This copy changed or is no longer available. Refresh the list and try again.": "此副本已變更或不再可用。請重新整理清單後重試。",
   "Opening this copy timed out. Retry uses the same prepared copy.": "開啟此副本逾時。重試將使用同一份已準備好的副本。",

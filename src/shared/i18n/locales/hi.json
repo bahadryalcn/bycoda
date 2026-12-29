@@ -964,6 +964,8 @@
   "File draft recovery is not available in this session.": "इस सत्र में फ़ाइल ड्राफ़्ट पुनर्प्राप्ति उपलब्ध नहीं है।",
   "The recovery list changed while loading. Refresh to try again.": "लोड होते समय पुनर्प्राप्ति सूची बदल गई। फिर से प्रयास करने के लिए रीफ़्रेश करें।",
   "Too many recovered drafts are open. Close a recovered tab and try again.": "बहुत अधिक पुनर्प्राप्त ड्राफ़्ट खुले हैं। किसी पुनर्प्राप्त टैब को बंद करें और फिर से प्रयास करें।",
+  "Too many recovery operations are running at once. Wait a moment and try again.": "एक साथ बहुत अधिक पुनर्प्राप्ति कार्रवाइयाँ चल रही हैं। एक क्षण प्रतीक्षा करें और फिर से प्रयास करें।",
+  "Not enough recovery memory is available right now. Wait for other copies to finish or close unused recovered tabs and try again.": "इस समय पर्याप्त पुनर्प्राप्ति मेमोरी उपलब्ध नहीं है। अन्य प्रतियों के पूरा होने की प्रतीक्षा करें या उपयोग में न होने वाले पुनर्प्राप्त टैब बंद करें और फिर से प्रयास करें।",
   "Another action is in progress for this copy. Wait for it to finish, then try again.": "इस प्रति के लिए एक अन्य क्रिया चल रही है। उसके पूरा होने की प्रतीक्षा करें, फिर प्रयास करें।",
   "This copy changed or is no longer available. Refresh the list and try again.": "यह प्रति बदल गई है या अब उपलब्ध नहीं है। सूची रीफ़्रेश करें और फिर से प्रयास करें।",
   "Opening this copy timed out. Retry uses the same prepared copy.": "इस प्रति को खोलने का समय समाप्त हो गया। पुनः प्रयास करने पर वही तैयार प्रति उपयोग होगी।",

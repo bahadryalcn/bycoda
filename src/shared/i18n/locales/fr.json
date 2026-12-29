@@ -13830,6 +13830,8 @@
   "File draft recovery is not available in this session.": "La récupération de brouillons de fichiers n’est pas disponible dans cette session.",
   "The recovery list changed while loading. Refresh to try again.": "La liste de récupération a changé pendant le chargement. Actualisez pour réessayer.",
   "Too many recovered drafts are open. Close a recovered tab and try again.": "Trop de brouillons récupérés sont ouverts. Fermez un onglet récupéré puis réessayez.",
+  "Too many recovery operations are running at once. Wait a moment and try again.": "Trop d’opérations de récupération sont en cours en même temps. Patientez un instant puis réessayez.",
+  "Not enough recovery memory is available right now. Wait for other copies to finish or close unused recovered tabs and try again.": "La mémoire de récupération disponible est insuffisante pour le moment. Attendez la fin des autres copies ou fermez les onglets récupérés inutilisés puis réessayez.",
   "Another action is in progress for this copy. Wait for it to finish, then try again.": "Une autre action est en cours sur cette copie. Attendez qu’elle se termine puis réessayez.",
   "This copy changed or is no longer available. Refresh the list and try again.": "Cette copie a changé ou n’est plus disponible. Actualisez la liste puis réessayez.",
   "Opening this copy timed out. Retry uses the same prepared copy.": "L’ouverture de cette copie a expiré. « Réessayer » utilise la même copie préparée.",

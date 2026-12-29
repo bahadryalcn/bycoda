@@ -13830,6 +13830,8 @@
   "File draft recovery is not available in this session.": "Odzyskiwanie szkiców plików nie jest dostępne w tej sesji.",
   "The recovery list changed while loading. Refresh to try again.": "Lista odzyskiwania zmieniła się podczas wczytywania. Odśwież, aby spróbować ponownie.",
   "Too many recovered drafts are open. Close a recovered tab and try again.": "Otwarto zbyt wiele odzyskanych szkiców. Zamknij jedną z odzyskanych kart i spróbuj ponownie.",
+  "Too many recovery operations are running at once. Wait a moment and try again.": "Zbyt wiele operacji odzyskiwania działa jednocześnie. Poczekaj chwilę i spróbuj ponownie.",
+  "Not enough recovery memory is available right now. Wait for other copies to finish or close unused recovered tabs and try again.": "Obecnie brakuje pamięci na odzyskiwanie. Poczekaj na zakończenie innych kopii lub zamknij nieużywane odzyskane karty i spróbuj ponownie.",
   "Another action is in progress for this copy. Wait for it to finish, then try again.": "Dla tej kopii trwa już inna operacja. Poczekaj na jej zakończenie i spróbuj ponownie.",
   "This copy changed or is no longer available. Refresh the list and try again.": "Ta kopia zmieniła się lub nie jest już dostępna. Odśwież listę i spróbuj ponownie.",
   "Opening this copy timed out. Retry uses the same prepared copy.": "Upłynął limit czasu otwierania tej kopii. Ponowienie użyje tej samej przygotowanej kopii.",

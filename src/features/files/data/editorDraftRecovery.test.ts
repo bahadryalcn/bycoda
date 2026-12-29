@@ -622,6 +622,7 @@ describe("local Native editor recovery catalog and copy", () => {
     );
     await expect(f.listEditorDraftRecovery({ after: null, limit: 1 })).rejects.toMatchObject({
       code: "capacity",
+      capacityKind: "busy",
     });
     await vi.advanceTimersByTimeAsync(15);
     await Promise.all(failures);
@@ -648,6 +649,7 @@ describe("local Native editor recovery catalog and copy", () => {
     ).rejects.toMatchObject({ code: "capacity" });
     await expect(f.listEditorDraftRecovery({ after: null, limit: 1 })).rejects.toMatchObject({
       code: "capacity",
+      capacityKind: "busy",
     });
     await expect(f.readEditorDraftRecovery(f.locator)).rejects.toMatchObject({ code: "capacity" });
     expect(f.calls).toHaveLength(calls);

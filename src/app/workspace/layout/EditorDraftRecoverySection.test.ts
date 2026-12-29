@@ -209,4 +209,44 @@ describe("file recovery pane summaries", () => {
     await act(async () => refreshButton.click());
     expect(refresh).toHaveBeenCalled();
   });
+
+  it("shows distinct guidance for busy-queue and memory limits without telling the user to close tabs when busy", async () => {
+    const busyRow = row("busy.ts", true, 3);
+    const memRow = row("mem.ts", true, 2);
+    const busyKey = JSON.stringify([
+      busyRow.ownerId,
+      busyRow.documentId,
+      busyRow.revision,
+      busyRow.payloadDigest,
+    ]);
+    const memKey = JSON.stringify([
+      memRow.ownerId,
+      memRow.documentId,
+      memRow.revision,
+      memRow.payloadDigest,
+    ]);
+    const typedRecovery = {
+      ...recovery,
+      errors: new Set([busyKey, memKey]),
+      errorReasons: new Map([
+        [busyKey, "busy-queue"],
+        [memKey, "memory"],
+      ]),
+    } as unknown as ReturnType<typeof useEditorDraftRecovery>;
+
+    await act(async () =>
+      root.render(
+        createElement(EditorDraftRecoverySection, {
+          recovery: typedRecovery,
+          records: [busyRow, memRow],
+        }),
+      ),
+    );
+
+    expect(container.textContent).toContain(
+      "Too many recovery operations are running at once. Wait a moment and try again.",
+    );
+    expect(container.textContent).toContain("Not enough recovery memory is available right now.");
+    expect(container.textContent).not.toContain("Too many recovered drafts are open.");
+  });
 });

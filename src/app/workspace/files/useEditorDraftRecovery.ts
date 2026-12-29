@@ -19,7 +19,14 @@ export type EditorDraftRecoveryInventoryError =
   | "unsupported"
   | "inventory-changed";
 
-export type EditorDraftRecoveryRowError = "capacity" | "busy" | "stale" | "deadline" | "failed";
+export type EditorDraftRecoveryRowError =
+  | "capacity"
+  | "memory"
+  | "busy-queue"
+  | "busy"
+  | "stale"
+  | "deadline"
+  | "failed";
 
 /** Bounded exponential backoff for transient Host startup errors while visible. */
 export const STARTUP_RETRY_DELAYS_MS = [5_000, 10_000, 20_000, 40_000, 60_000] as const;
@@ -68,9 +75,30 @@ function classifyInventoryError(failure: unknown): EditorDraftRecoveryInventoryE
   return "transient";
 }
 
+function capacityKindOf(failure: unknown): "busy" | "memory" | "tabs" | null {
+  if (failure instanceof EditorDraftRecoveryError) return failure.capacityKind ?? null;
+  if (
+    typeof failure === "object" &&
+    failure !== null &&
+    "capacityKind" in failure &&
+    (failure.capacityKind === "busy" ||
+      failure.capacityKind === "memory" ||
+      failure.capacityKind === "tabs")
+  ) {
+    return failure.capacityKind;
+  }
+  return null;
+}
+
 function classifyRowError(failure: unknown): EditorDraftRecoveryRowError {
   const code = errorCodeOf(failure);
-  if (code === "capacity") return "capacity";
+  if (code === "capacity") {
+    const kind = capacityKindOf(failure);
+    if (kind === "busy") return "busy-queue";
+    if (kind === "memory") return "memory";
+    if (kind === "tabs") return "capacity";
+    return "memory";
+  }
   if (code === "deadline") return "deadline";
   if (code === "stale-owner" || code === "target-conflict") return "stale";
   const text = errorText(failure);
