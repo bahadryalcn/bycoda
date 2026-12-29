@@ -1713,6 +1713,66 @@ it("keeps a row locked when one of two live editors saves changed text until the
   });
 });
 
+it("keeps B locked when A retries the same tokenized save after its token was already removed", async () => {
+  const db = new StoreDatabase(":memory:");
+  databases.push(db);
+  const clock = { at: 10_000 };
+  const queues = new SessionQueues(db, () => clock.at);
+  const seeded = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true },
+    { before: { messages: [] }, after: { messages: [message("m", "original")], status: "active" } },
+  );
+  const editingA = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true, editToken: "tok-a" },
+    { before: seeded, after: { ...seeded, editingId: "m" } },
+  );
+  const editingB = await queues.serve(
+    "change",
+    "chat",
+    "desktop:b",
+    { leaseAware: true, editToken: "tok-b" },
+    { before: editingA, after: { ...editingA, editingId: "m" } },
+  );
+  const savePayload = {
+    before: editingB,
+    after: { ...editingB, messages: [message("m", "edited by A")], editingId: undefined },
+  };
+  // First save removes A's token and keeps B locked.
+  const firstSave = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true, editToken: "tok-a" },
+    savePayload,
+  );
+  expect(firstSave.editingId).toBe("m");
+  // Lost reply: A retries the exact same tokenized save; A's token is already gone, yet B must stay locked.
+  const retriedSave = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true, editToken: "tok-a" },
+    savePayload,
+  );
+  expect(retriedSave.editingId).toBe("m");
+  expect(retriedSave.messages[0].text).toBe("edited by A");
+  // A caller without an editToken keeps existing behavior (clears editingId).
+  const clearedWithoutToken = await queues.serve(
+    "change",
+    "chat",
+    "desktop:c",
+    { leaseAware: true },
+    { before: retriedSave, after: { ...retriedSave, editingId: undefined } },
+  );
+  expect(clearedWithoutToken.editingId).toBeUndefined();
+});
+
 it("does not let a delayed epoch 1 release clear a new edit opened after a takeover", async () => {
   const db = new StoreDatabase(":memory:");
   databases.push(db);

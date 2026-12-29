@@ -1071,7 +1071,13 @@ export class SharedQueueClient {
           if (!current()) return;
           this.reading = false;
           if (this.dirty()) {
-            this.desired = mergeQueueChange(value, { before, after: this.desired });
+            const merged = mergeQueueChange(value, { before, after: this.desired });
+            this.desired =
+              this.localEdit &&
+              !this.localEdit.registered &&
+              merged.messages.some((row) => row.id === this.localEdit!.rowId)
+                ? { ...merged, editingId: this.localEdit.rowId }
+                : merged;
             this.base = value;
             this.reconcileLocalEditFromHost(value, activeEditToken);
             continue;

@@ -1365,6 +1365,74 @@ describe("drain lease", () => {
     expect(renewalGets.length).toBeGreaterThanOrEqual(4);
   });
 
+  it("keeps and registers B's local edit token when A closes during B's pending GET", async () => {
+    const host = leasedHost();
+    const editorA = host.client("desktop:a");
+    await editorA.initialize();
+    editorA.update((queue) => enqueueRemoteMessage(queue, waitingRow("a")));
+    await editorA.sync();
+    editorA.beginLocalEdit("a");
+    await editorA.sync();
+
+    const base = host.client("desktop:b");
+    const raw = (base as unknown as { request: QueueTransport }).request;
+    let holdNextGet = false;
+    let releaseGet!: () => void;
+    let getStarted!: () => void;
+    const getInFlight = new Promise<void>((resolve) => {
+      getStarted = resolve;
+    });
+    const sentChanges: { editingId?: string; token?: string }[] = [];
+    const wrapped: QueueTransport = async <T>(method: string, params: Record<string, unknown>) => {
+      if (method === "sessions.queue.change") {
+        sentChanges.push({
+          editingId: (params.after as SharedQueue | undefined)?.editingId,
+          token: params.editToken as string | undefined,
+        });
+      }
+      if (method === "sessions.queue.get" && holdNextGet) {
+        holdNextGet = false;
+        getStarted();
+        await new Promise<void>((resolve) => {
+          releaseGet = resolve;
+        });
+        // Read the Host AFTER A closed its edit so the GET answer arrives unlocked.
+        return raw<T>(method, params);
+      }
+      return raw<T>(method, params);
+    };
+    const editorB = new SharedQueueClient(
+      "machine",
+      "host",
+      "chat",
+      "desktop:b",
+      wrapped,
+      async (_machineId, files) => files,
+    );
+    // B initializes while A is editing row "a" (so B's base.editingId === "a").
+    await editorB.initialize();
+    expect(editorB.snapshot().queue.editingId).toBe("a");
+
+    // Start B's GET; while it is pending, B opens row "a" locally and A closes its edit on the Host.
+    holdNextGet = true;
+    const syncing = editorB.sync();
+    await getInFlight;
+    editorB.beginLocalEdit("a");
+    editorA.endLocalEdit("a");
+    editorA.update((queue) => ({ ...queue, editingId: undefined }));
+    await editorA.sync();
+    expect((await host.queues.get("chat")).editingId).toBeUndefined();
+
+    // Now B's GET resolves with editingId: undefined; B must keep editingId: "a" and register its token.
+    releaseGet();
+    await syncing;
+    expect(sentChanges).toHaveLength(1);
+    expect(sentChanges[0]).toMatchObject({ editingId: "a" });
+    expect(sentChanges[0].token).toBeTruthy();
+    expect((await host.queues.get("chat")).editingId).toBe("a");
+    expect(editorB.editRenewAt()).toBeDefined();
+  });
+
   it("returns the refusal instead of looping forever when registering a second editor fails with QUEUE_FULL", async () => {
     const host = leasedHost();
     const editorA = host.client("desktop:a");

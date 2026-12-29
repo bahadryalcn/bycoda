@@ -984,7 +984,10 @@ export class SessionQueues {
           const remaining = existingHolders.filter(
             (entry) => !this.holderMatches(entry, editor, editToken),
           );
-          if (remaining.length > 0 && remaining.length < existingHolders.length) {
+          if (
+            remaining.length > 0 &&
+            (editToken !== undefined || remaining.length < existingHolders.length)
+          ) {
             next.editingId = current.editingId;
             next.editingHolders = remaining;
           } else {
