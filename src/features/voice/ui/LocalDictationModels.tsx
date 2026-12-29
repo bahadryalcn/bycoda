@@ -29,6 +29,16 @@ const STATUS_POLL_MS = 1000;
 const MAX_STATUS_RETRIES = 5;
 const MAX_STATUS_RETRY_DELAY_MS = 16_000;
 
+type ModelFeedback = {
+  operation: "refresh" | "start" | "cancel";
+  message: string;
+  detail: string;
+};
+
+function safeCauseDetail(cause: unknown): string {
+  return cause instanceof Error ? cause.message.trim() : "";
+}
+
 /** Browse and manage transcription models owned by the local Host. */
 export function LocalDictationModels({
   settings,
@@ -47,9 +57,7 @@ export function LocalDictationModels({
   const locale = useLocale();
   const detected = useDetectedDictationLanguage();
   const [job, setJob] = useState<LocalModelJob>({ state: "idle" });
-  const [actionNotice, setActionNotice] = useState("");
-  /** Raw host text behind a failed model action, shown only in Details. */
-  const [errorDetail, setErrorDetail] = useState("");
+  const [feedback, setFeedback] = useState<ModelFeedback | null>(null);
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState<{
@@ -73,7 +81,8 @@ export function LocalDictationModels({
           localDictationModels.status(),
         ]);
         if (!active) return;
-        if (failures > 0) setActionNotice("");
+        // Clear only recovered poll/refresh feedback; preserve unrelated start or cancel errors.
+        setFeedback((current) => (current?.operation === "refresh" ? null : current));
         failures = 0;
         setModels(next);
         setJob(state);
@@ -86,11 +95,15 @@ export function LocalDictationModels({
         }
         working = state.state === "working";
         if (working) timer = setTimeout(() => void refresh(), STATUS_POLL_MS);
-      } catch {
+      } catch (cause) {
         if (!active) return;
         setLoading(false);
         if (!working) setJob({ state: "idle" });
-        setActionNotice(t("Could not load local models."));
+        setFeedback({
+          operation: "refresh",
+          message: t("Could not load local models."),
+          detail: safeCauseDetail(cause),
+        });
         // Bounded retries with backoff; the last known job stays visible. "Try again" re-arms polling after the limit.
         if (working && failures < MAX_STATUS_RETRIES) {
           failures += 1;
@@ -111,8 +124,7 @@ export function LocalDictationModels({
     if (starting.current) return;
     starting.current = true;
     setPending({ action, id: model.id });
-    setActionNotice("");
-    setErrorDetail("");
+    setFeedback(null);
     setCancelState(null);
     try {
       const state = await localDictationModels.start(
@@ -121,11 +133,14 @@ export function LocalDictationModels({
         voiceRuntimeSettings({ ...settings, natural: false }),
       );
       setJob(state);
-      setActionNotice("");
+      setFeedback(null);
       setRevision((value) => value + 1);
     } catch (cause) {
-      setActionNotice(t("Model action failed."));
-      setErrorDetail(cause instanceof Error ? cause.message : "");
+      setFeedback({
+        operation: "start",
+        message: t("Model action failed."),
+        detail: safeCauseDetail(cause),
+      });
     } finally {
       starting.current = false;
       setPending(null);
@@ -175,20 +190,25 @@ export function LocalDictationModels({
   }
   async function cancel() {
     setCancelState("requesting");
-    setActionNotice("");
+    setFeedback(null);
     try {
       const next = await localDictationModels.cancel();
       setJob(next);
       setCancelState(next.state === "working" ? "requested" : null);
       setRevision((value) => value + 1);
-    } catch {
+    } catch (cause) {
       setCancelState(null);
-      setActionNotice(t("Could not request cancellation. Try again."));
+      setFeedback({
+        operation: "cancel",
+        message: t("Could not request cancellation. Try again."),
+        detail: safeCauseDetail(cause),
+      });
     }
   }
-  const hostText = errorDetail || job.detail || "";
-  const knownText = knownLocalModelMessage(hostText);
-  const headline = knownText || actionNotice || t("Model action failed.");
+  const hostText = feedback ? feedback.detail : job.state === "error" ? (job.detail ?? "") : "";
+  const knownText =
+    feedback && feedback.operation !== "start" ? undefined : knownLocalModelMessage(hostText);
+  const headline = knownText || feedback?.message || t("Model action failed.");
   const canCancel = job.state === "working" && !pending;
   // The running model's own row owns Cancel; when a filter hides that row, the picker keeps it reachable.
   const cancelInPicker = canCancel && !visibleModels.some((model) => model.id === job.id);
@@ -199,15 +219,14 @@ export function LocalDictationModels({
         id="dictation-local-models"
         label={t("Model")}
         feedback={
-          actionNotice || job.state === "error" ? (
+          feedback || job.state === "error" ? (
             <SettingsFeedback
               state="error"
               action={{
                 label: t("Try again"),
                 onClick: () => {
                   setLoading(true);
-                  setActionNotice("");
-                  setErrorDetail("");
+                  setFeedback(null);
                   setJob({ state: "idle" });
                   setRevision((value) => value + 1);
                 },
@@ -252,7 +271,7 @@ export function LocalDictationModels({
         </div>
       </Row>
       {loading ? <LoadingText>{t("Loading models…")}</LoadingText> : null}
-      {!loading && !actionNotice && !models.length ? (
+      {!loading && !feedback && !models.length ? (
         <EmptyState size="inline" description={t("No local transcription models found.")} />
       ) : null}
       {models.length > 0 ? (

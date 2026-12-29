@@ -261,6 +261,50 @@ describe("model action recovery", () => {
     expect(host.textContent).toContain("Ready");
     expect(host.textContent).not.toContain("Cancellation requested");
   });
+  it("replaces stale start error detail when a later refresh fails after changing selection", async () => {
+    api.start.mockRejectedValueOnce(new Error("Disconnect voice before managing models."));
+    await render(vi.fn(), "");
+    await chooseAction("Actions for Whisper small", "Test model load");
+    expect(host.textContent).toContain("Disconnect voice before managing models.");
+
+    // Changing dictationLocalModelPath reruns refresh without unmounting; a failed list must show its own error and detail.
+    api.list.mockRejectedValueOnce(new Error("host list timed out"));
+    await render(vi.fn(), "owned/small");
+    expect(host.textContent).toContain("Could not load local models.");
+    expect(host.textContent).not.toContain("Disconnect voice before managing models.");
+    const details = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Details",
+    );
+    expect(details).toBeTruthy();
+    await act(async () => details!.click());
+    expect(document.body.textContent).toContain("host list timed out");
+    expect(document.body.textContent).not.toContain("Disconnect voice before managing models.");
+  });
+  it("keeps cancel failure detail across normal polls without substituting stale start detail", async () => {
+    api.start.mockRejectedValueOnce(new Error("Disconnect voice before managing models."));
+    await render(vi.fn(), "");
+    await chooseAction("Actions for Whisper small", "Test model load");
+    expect(host.textContent).toContain("Disconnect voice before managing models.");
+
+    // A later refresh discovers a working job started elsewhere.
+    job = { state: "working", id: "small", action: "test" };
+    await render(vi.fn(), "owned/small");
+    api.cancel.mockRejectedValueOnce(new Error("cancel rpc rejected"));
+    await click("Cancel", host);
+    expect(host.textContent).toContain("Could not request cancellation. Try again.");
+    expect(host.textContent).not.toContain("Disconnect voice before managing models.");
+
+    // A normal poll must preserve both the cancel notice and its own detail.
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(host.textContent).toContain("Could not request cancellation. Try again.");
+    const details = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Details",
+    );
+    expect(details).toBeTruthy();
+    await act(async () => details!.click());
+    expect(document.body.textContent).toContain("cancel rpc rejected");
+    expect(document.body.textContent).not.toContain("Disconnect voice before managing models.");
+  });
   it("retains selection until confirmed deletion completes and permits retry after start failure", async () => {
     const change = vi.fn();
     api.start.mockRejectedValueOnce(new Error("Disconnect voice before managing models."));
