@@ -2,6 +2,7 @@ import { errorText } from "../../../shared/lib/errors";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 import { useT } from "../../../shared/i18n/git";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import {
   MoreHorizontal,
   ArrowDownCircle,
@@ -276,14 +277,15 @@ export function GitActionsMenu({
     };
   }, [cwd]);
 
+  const loadOptions = useStableCallback(runLookups);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- syncs open menu availability with Git operation and ref state for the current checkout.
   useEffect(() => {
     if (!open || !actions) return;
-    void runLookups(cwd, "all");
+    void loadOptions(cwd, "all");
     return () => {
       loadGen.current += 1;
     };
-  }, [open, actions, cwd]);
+  }, [open, actions, cwd, loadOptions]);
 
   const branch = index?.branch ?? null;
   const onlyRepository = repositoryScope?.only;
