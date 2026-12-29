@@ -141,12 +141,16 @@ const engineSentences = (): [string, string][] => [
   ],
 ];
 
+const HOST_ERROR_PREFIX = /^(?:Error:\s*)?(?:Host rejected request:\s*)?/i;
+
 /**
  * The voice engines report failures as English sentences (some are provider text). This maps the
- * engines' own sentences to their translations and passes any other text through unchanged.
+ * engines' own sentences (with or without a Host bridge prefix) to their translations and passes
+ * any other text through unchanged.
  */
 export function voiceEngineMessage(message: string): string {
-  return engineSentences().find(([english]) => english === message)?.[1] ?? message;
+  const normalized = message.trim().replace(HOST_ERROR_PREFIX, "");
+  return engineSentences().find(([english]) => english === normalized)?.[1] ?? message;
 }
 
 /** Whether `text` is a translated engine sentence, so it is written for the owner. */

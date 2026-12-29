@@ -21,6 +21,7 @@ vi.mock("../model/microphoneAccess", () => ({
 import { VoiceRecoveryAction } from "./MicrophoneRecoveryAction";
 import { OPEN_SETTINGS_EVENT } from "../../settings/public/settingsLink";
 import { setLanguagePreference } from "../../../shared/i18n";
+import { voiceError } from "../model/voiceAssistantNotices";
 import { voiceEngineMessage } from "../model/voiceEngineMessages";
 let root: Root | undefined;
 let container: HTMLDivElement;
@@ -127,7 +128,12 @@ it("maps missing/rejected key and voice setup directions to Voice settings acros
     for (const [current, legacy] of cases) {
       const translatedCurrent = voiceEngineMessage(current);
       const translatedLegacy = voiceEngineMessage(legacy);
+      const translatedPrefixed = voiceError(
+        new Error(`Host rejected request: ${legacy}`),
+        "fallback",
+      );
       expect(translatedCurrent).toBe(translatedLegacy);
+      expect(translatedPrefixed).toBe(translatedCurrent);
       expect(translatedCurrent).toContain("Ses ayarlar");
       expect(translatedCurrent).not.toContain("Sohbet ayarlar");
     }
@@ -135,6 +141,7 @@ it("maps missing/rejected key and voice setup directions to Voice settings acros
     for (const [current, legacy] of cases) {
       expect(voiceEngineMessage(current)).toBe(current);
       expect(voiceEngineMessage(legacy)).toBe(current);
+      expect(voiceEngineMessage(`Error: Host rejected request: ${legacy}`)).toBe(current);
       expect(voiceEngineMessage(current)).toContain("Voice settings");
     }
     await render("Voice setup is incomplete: Whisper model. Open Settings → Voice.");
