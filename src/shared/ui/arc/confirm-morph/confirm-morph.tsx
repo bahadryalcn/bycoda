@@ -94,6 +94,10 @@ export interface ConfirmMorphProps {
   /** A press outside the control cancels an open question. Defaults to true. */
   cancelOnOutsidePress?: boolean;
   disabled?: boolean;
+  /** Accessible reason shown on focus and hover when the resting button is disabled. */
+  disabledReason?: string;
+  /** Optional tooltip shown on the resting button when enabled. */
+  tooltip?: string;
   className?: string;
   /** Receives the root element, which also takes focus while the action is pending. */
   ref?: Ref<HTMLDivElement>;
@@ -318,6 +322,8 @@ export function ConfirmMorph({
   resultTimeout = 5000,
   cancelOnOutsidePress = true,
   disabled = false,
+  disabledReason,
+  tooltip,
   className,
   ref,
 }: ConfirmMorphProps) {
@@ -812,6 +818,8 @@ export function ConfirmMorph({
               className={styles.trigger}
               data-autofocus
               disabled={disabled}
+              disabledReason={disabledReason}
+              tooltip={tooltip}
               onClick={() => {
                 setAnnouncement(typeof shownPrompt === "string" ? shownPrompt : "");
                 go("confirming");
