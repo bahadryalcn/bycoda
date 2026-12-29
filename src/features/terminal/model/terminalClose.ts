@@ -21,7 +21,9 @@ type HostShellLookup = Readonly<Record<string, unknown>> | ReadonlySet<string>;
 
 function isHostShell(id: string, hostShells?: HostShellLookup): boolean {
   if (!hostShells) return false;
-  return hostShells instanceof Set ? hostShells.has(id) : Object.hasOwn(hostShells, id);
+  return hostShells instanceof Set
+    ? hostShells.has(id)
+    : Object.prototype.hasOwnProperty.call(hostShells, id);
 }
 
 async function runningTerminals(

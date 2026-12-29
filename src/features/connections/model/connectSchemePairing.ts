@@ -150,7 +150,7 @@ const linkIsUnused = (machine: RemoteMachine, pairingId: string) =>
 
 export class ShareCleanupError extends Error {
   constructor(
-    readonly cause: unknown,
+    override readonly cause: unknown,
     readonly remaining: number,
   ) {
     super(t("The link ended, but the internet address is still open. Stop it in Access."));

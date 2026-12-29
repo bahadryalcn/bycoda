@@ -24,6 +24,7 @@ import {
   useSshShellIntegration,
   validSshShellState,
   type SshShellController,
+  type SshShellState,
 } from "./sshShellIntegration";
 afterEach(() => {
   vi.clearAllMocks();
@@ -134,7 +135,7 @@ it("localizes stale suggestion and unavailable shell failure details without Err
         createElement(RemoteShellSuggestions, {
           shell: {
             ...controller,
-            state: snapshot,
+            state: snapshot as SshShellState,
             accept: async () => controller.accept("git status"),
           },
           terminal: null,
