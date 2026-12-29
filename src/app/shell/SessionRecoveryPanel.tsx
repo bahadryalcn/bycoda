@@ -698,6 +698,7 @@ export function SessionRecoveryPanel({
     <Modal
       padding="none"
       title={t("Recovered sessions")}
+      closeDisabled={pending}
       onClose={pending ? () => {} : onClose}
       size="md"
       scroll="none"

@@ -410,12 +410,18 @@ export function WorkspaceReview({
     <Modal
       title={mode === "publish" ? t("Create PR") : t("Review changes")}
       size="lg"
+      closeDisabled={!!pending}
       onClose={() => {
         if (!lock.current) onClose();
       }}
       footer={
         <ModalActions>
-          <Button variant="secondary" disabled={!!pending} onClick={onClose}>
+          <Button
+            variant="secondary"
+            disabled={!!pending}
+            disabledReason={pending ? t("Wait for the current operation to finish") : undefined}
+            onClick={onClose}
+          >
             {t("Close")}
           </Button>
           {attempted ? (

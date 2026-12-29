@@ -302,6 +302,7 @@ export function ConfirmDialog({
       initialFocus={
         phrase ? "[data-confirm-text] input" : danger ? "[data-confirm-cancel]" : undefined
       }
+      closeDisabled={pending}
       onClose={() => {
         if (!pending) dismiss();
       }}
