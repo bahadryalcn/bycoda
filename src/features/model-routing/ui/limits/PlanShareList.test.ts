@@ -47,15 +47,20 @@ function makeResult(
       {
         account: "claude:default",
         status: "ok",
+        window: { startMs: 1_699_982_000_000, resetsAt: 1_700_000_000_000 },
         observedPercent: 40,
+        explainedPercent: 30,
         untrackedPercent: 10,
-        calibration: { basis: "cost", percentPerUnit: 1, intervals: 2 },
+        unobservedTailPercent: 0,
+        calibration: { basis: "costUsd", percentPerUnit: 1, intervals: 2 },
         jobs: [
           {
             sessionId: "sess-12345678",
             label: "monocode",
             estimatedPercent: 30,
             partial: true,
+            tokens: 10_000,
+            costUsd: 0.5,
           },
         ],
         jobsOmitted: 0,
@@ -131,5 +136,32 @@ describe("PlanShareList coverage disclosures", () => {
     );
     expect(container.textContent).toContain("No usage in this window");
     expect(container.textContent).not.toContain("built-in model prices");
+  });
+
+  it("omits the built-in pricing note when every shown account is calibrated by tokens", async () => {
+    const base = makeResult({ coverage: { pricing: "built-in", truncated: false } });
+    const tokensAccount = {
+      ...base.accounts[0]!,
+      calibration: { basis: "tokens" as const, percentPerUnit: 0.001, intervals: 2 },
+    };
+    await renderList({ ...base, accounts: [tokensAccount] });
+    expect(container.textContent).toContain("monocode");
+    expect(container.textContent).not.toContain("built-in model prices");
+
+    // Showing at least one costUsd-calibrated account restores the note.
+    await renderList({
+      ...base,
+      accounts: [
+        tokensAccount,
+        {
+          ...base.accounts[0]!,
+          account: "codex:default",
+          calibration: { basis: "costUsd", percentPerUnit: 1, intervals: 2 },
+        },
+      ],
+    });
+    expect(container.textContent).toContain(
+      "Weighted using built-in model prices because live list prices were unavailable.",
+    );
   });
 });
