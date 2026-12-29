@@ -47,9 +47,6 @@
   block-size: 1px;
   background: var(--ui-pane-border);
 }
-.divider[data-labelled][data-label-align="start"]::before {
-  flex: 0 0 0.5rem;
-}
 .label {
   flex: none;
   max-inline-size: 70%;
