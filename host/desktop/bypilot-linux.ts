@@ -99,6 +99,7 @@ export type ByPilotLinuxOptions = {
 
 const READ_TIMEOUT_MS = 15_000;
 const EFFECT_TIMEOUT_MS = 20_000;
+const CLIPBOARD_RESTORE_TIMEOUT_MS = 3_000;
 const OPEN_TIMEOUT_MS = 15_000;
 const TYPE_TIMEOUT_PER_CHAR_MS = 40;
 const PASTE_SETTLE_MS = 500;
@@ -908,9 +909,11 @@ export class ByPilotLinuxWorker {
           throw error;
         } finally {
           if (replaced) {
-            const restored = await this.helper(restore, { timeoutMs: EFFECT_TIMEOUT_MS }).catch(
-              () => undefined,
-            );
+            // Give restoration its own short-lived signal so an aborted Stop/voice signal cannot drop the owner's previous clipboard.
+            const restored = await this.helper(restore, {
+              signal: AbortSignal.timeout(CLIPBOARD_RESTORE_TIMEOUT_MS),
+              timeoutMs: CLIPBOARD_RESTORE_TIMEOUT_MS,
+            }).catch(() => undefined);
             if (!restored?.ok)
               console.warn("ByPilot could not put the clipboard back after pasting.");
           }

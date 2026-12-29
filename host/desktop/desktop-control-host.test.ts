@@ -2519,6 +2519,92 @@ it("aborts a pending non-voice Linux helper read on Stop and resumes cleanly", a
   ]);
 });
 
+it("restores the previous clipboard when Stop arrives during a Linux paste", async () => {
+  const calls: { args: string[]; abortedAtStart: boolean; timeoutMs: number }[] = [];
+  let pressEntered!: () => void;
+  const pressStarted = new Promise<void>((resolve) => {
+    pressEntered = resolve;
+  });
+  let pressAborted = false;
+  const linux = await setup({
+    platform: "linux",
+    run: async (_binary, args, { signal, timeoutMs }) => {
+      if (args[0] === "permissions")
+        return envelope("permissions", {
+          accessibility: { state: "granted" },
+          screen_recording: { state: "granted" },
+        });
+      const helperArgs = args.slice(2);
+      const command = helperArgs[0];
+      calls.push({ args: helperArgs, abortedAtStart: signal.aborted, timeoutMs });
+      if (command === "press") {
+        pressEntered();
+        return new Promise((_resolve, reject) =>
+          signal.addEventListener(
+            "abort",
+            () => {
+              pressAborted = true;
+              reject(new Error("cancelled"));
+            },
+            { once: true },
+          ),
+        );
+      }
+      const data = {
+        "list-displays": [
+          {
+            id: "0",
+            bounds: { x: 0, y: 0, width: 800, height: 600 },
+            is_primary: true,
+            scale: 1,
+          },
+        ],
+        "clipboard-get": { type: "text", text: "owner's saved text" },
+        "clipboard-set": { disposition: { delivery: "delivered_verified" } },
+      }[command];
+      return {
+        stdout: JSON.stringify({ version: "2.5", ok: true, command, data }),
+        exitCode: 0,
+      };
+    },
+  });
+  await linux.request({
+    op: "configure",
+    expectedVersion: 0,
+    configuration: {
+      enabled: true,
+      binaryPath: linux.binary,
+      binarySha256: linux.digest,
+      allowAllApps: true,
+      allowedApps: [],
+      allowPhysicalInput: true,
+      permissionMode: "full",
+    },
+  });
+  const pending = linux.control.request(
+    {
+      op: "pointer",
+      requestId: "linux-paste-stop-1",
+      target: "screen",
+      action: "paste",
+      text: "pasted text",
+    },
+    agent,
+    () => true,
+    () => true,
+  );
+  await pressStarted;
+  await linux.request({ op: "stop" });
+  expect(pressAborted).toBe(true);
+  await pending.catch(() => undefined);
+  const restores = calls.filter(
+    (entry) => entry.args[0] === "clipboard-set" && entry.args[2] === "owner's saved text",
+  );
+  expect(restores).toHaveLength(1);
+  expect(restores[0]!.abortedAtStart).toBe(false);
+  expect(restores[0]!.timeoutMs).toBeLessThanOrEqual(5_000);
+});
+
 it("aborts a pending Linux tesseract OCR read on disable and allows re-enabling", async () => {
   const png = (await encodePng(64, 64, new Uint8Array(64 * 64 * 3).fill(255))).toString("base64");
   const tsv =
