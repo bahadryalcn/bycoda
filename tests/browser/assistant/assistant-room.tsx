@@ -106,7 +106,7 @@ import { voiceAssistantControlChoice } from "../../../src/features/voice/model/v
 import voiceStyles from "../../../src/features/voice/ui/VoiceCompanion.module.css";
 import { AssistantSessionControl } from "../../../src/features/sessions/ui/AssistantSessionControl";
 import { AssistantTaskBadge } from "../../../src/features/tasks/ui/AssistantTaskBadge";
-import { AccountPermissions } from "../../../src/features/social/ui/accounts/AccountPermissions";
+import { AccountAccess } from "../../../src/features/social/ui/rules/AccountAccess";
 import { AssistantNotificationRecovery } from "../../../src/features/assistant/ui/AssistantNotificationRecovery";
 import { JobDetailActivity } from "../../../src/features/assistant/ui/room/JobDetailActivity";
 import { JobDetailNotes } from "../../../src/features/assistant/ui/room/JobDetailNotes";
@@ -606,7 +606,7 @@ function AccountGrantFixture() {
   return (
     <main style={{ padding: 24, maxWidth: 720, fontFamily: "var(--font-sans)" }}>
       <h1>Fixture account</h1>
-      <AccountPermissions
+      <AccountAccess
         account={account}
         client={
           {
@@ -616,8 +616,7 @@ function AccountGrantFixture() {
           } as never
         }
         projects={[]}
-        disabled={false}
-        onChanged={() => {}}
+        onChanged={async () => {}}
       />
     </main>
   );
