@@ -40,6 +40,7 @@ import {
   setLayoutSupport,
 } from "./sessionOrganizationCache";
 import { layoutEdits, sharedLayout } from "./sessionOrganizationEdits";
+import { errorText } from "../../../shared/lib/errors";
 import { validateLayout } from "../../../shared/model/sessionLayout";
 import { parseFolders, saveSessionFolders, type SessionFolder } from "./sessionFolders";
 import { parseSessionOrder, type SessionOrder } from "./sessionOrder";
@@ -84,8 +85,8 @@ async function exchange(
     try {
       result = SessionLayoutResultSchema.parse(await send(request.operationId));
     } catch (receiptError) {
-      const primary = applyError instanceof Error ? applyError.message : String(applyError);
-      const detail = receiptError instanceof Error ? receiptError.message : String(receiptError);
+      const primary = errorText(applyError);
+      const detail = errorText(receiptError);
       throw new Error(`${primary} (receipt check failed: ${detail})`, {
         cause: { applyError, receiptError },
       });
