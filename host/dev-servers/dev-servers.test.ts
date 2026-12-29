@@ -1680,6 +1680,339 @@ it("evicts only verified retired metadata and preserves held lease ownership", a
   expect(maps.workspaceLaunches.has("retired-1")).toBe(false);
 });
 
+describe("natural close resource cleanup (#2227)", () => {
+  const guardedChild = (pid: number) =>
+    Object.assign(new EventEmitter(), {
+      pid,
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+      exitCode: null as number | null,
+      signalCode: null as NodeJS.Signals | null,
+      retirementVerified: false,
+      started: Promise.resolve(),
+      stop: vi.fn(async function (this: { retirementVerified: boolean }) {
+        this.retirementVerified = true;
+      }),
+    });
+
+  it("releases workspace lease and activity once on verified guardian close without list, keeps restart metadata, and allows eviction", async () => {
+    const f = fixture();
+    const release = vi.fn(async () => {});
+    const child = guardedChild(301);
+    f.discovery.live.set(301, { ...root, pid: 301, startedAt: "guarded-301" });
+    const service = new DevServersService({
+      discovery: f.discovery,
+      spawnProcess: f.spawnProcess as unknown as typeof spawn,
+      shellProfile: { id: "test", name: "Test", kind: "powershell", path: process.execPath },
+      startActivity: async () => release,
+      prepareGuardian: async () =>
+        ({
+          spawn: (_file: string, _args: string[], options: { env?: NodeJS.ProcessEnv }) => {
+            f.discovery.ports.set(301, [endpoint(Number(options.env?.BYCODA_VITE_PORT))]);
+            return child;
+          },
+          dispose: async () => {},
+        }) as never,
+    });
+
+    const started = await service.startWorkspace(
+      {
+        workspaceId: "workspace",
+        runId: "r1",
+        kinds: ["vite"],
+        command: "node server.js",
+        cwd: process.cwd(),
+        projectId: "project",
+      },
+      projects,
+    );
+    const id = started.result.server!.id;
+    expect(await service.portLeases.list("workspace")).toHaveLength(1);
+    expect(release).not.toHaveBeenCalled();
+
+    // Verified natural close with NO list() call.
+    f.discovery.live.delete(301);
+    f.discovery.ports.delete(301);
+    child.retirementVerified = true;
+    child.exitCode = 0;
+    child.emit("exit", 0, null);
+    child.emit("close", 0, null);
+
+    await vi.waitFor(async () => {
+      expect(await service.portLeases.list("workspace")).toEqual([]);
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+
+    // Restart metadata is preserved until capacity eviction.
+    const maps = service as unknown as {
+      managed: Map<string, unknown>;
+      workspaceLaunches: Map<string, unknown>;
+      serverLeases: Map<string, string>;
+      activityReleases: Map<string, () => Promise<void>>;
+    };
+    expect(maps.workspaceLaunches.has(id)).toBe(true);
+    expect(maps.serverLeases.has(id)).toBe(false);
+    expect(maps.activityReleases.has(id)).toBe(false);
+
+    // Fill managed to capacity with active entries so only this verified-closed record is evictable.
+    for (let i = 0; i < 99; i++) {
+      maps.managed.set(`active-${i}`, {
+        exitCode: undefined,
+        server: { id: `active-${i}`, state: "running" },
+        guardian: { retirementVerified: false },
+      });
+    }
+    const replacement = guardedChild(302);
+    f.discovery.live.set(302, { ...root, pid: 302, startedAt: "guarded-302" });
+    await service.handle(
+      "devServers.start",
+      { command: "node two.js", projectId: "project" },
+      projects,
+    );
+    expect(maps.managed.has(id)).toBe(false);
+    expect(maps.workspaceLaunches.has(id)).toBe(false);
+    expect(replacement.exitCode).toBeNull();
+  });
+
+  it("releases activity exactly once when stop races verified natural close, and retries failed releases", async () => {
+    const f = fixture();
+    let releaseAttempt = 0;
+    const gate = Promise.withResolvers<void>();
+    const release = vi.fn(async () => {
+      releaseAttempt++;
+      if (releaseAttempt === 1) await gate.promise;
+    });
+    const child = guardedChild(311);
+    f.discovery.live.set(311, { ...root, pid: 311, startedAt: "guarded-311" });
+    const service = new DevServersService({
+      discovery: f.discovery,
+      spawnProcess: f.spawnProcess as unknown as typeof spawn,
+      shellProfile: { id: "test", name: "Test", kind: "powershell", path: process.execPath },
+      startActivity: async () => release,
+      prepareGuardian: async () => ({ spawn: () => child, dispose: async () => {} }) as never,
+    });
+    const started = await service.startWorkspace(
+      {
+        workspaceId: "workspace",
+        runId: "r-race",
+        kinds: ["vite"],
+        command: "node server.js",
+        cwd: process.cwd(),
+        projectId: "project",
+      },
+      projects,
+    );
+    const id = started.result.server!.id;
+
+    // Emit verified close and concurrently invoke stop.
+    f.discovery.live.delete(311);
+    child.retirementVerified = true;
+    child.exitCode = 0;
+    child.emit("exit", 0, null);
+    child.emit("close", 0, null);
+    const stopPromise = service.handle("devServers.stop", { id }, projects);
+    gate.resolve();
+    await stopPromise;
+    await service.close();
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(await service.portLeases.list("workspace")).toEqual([]);
+
+    // Failed release is retained and retried on a subsequent scan.
+    let failOnce = true;
+    const flakyRelease = vi.fn(async () => {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error("transient release error");
+      }
+    });
+    const child2 = guardedChild(312);
+    f.discovery.live.set(312, { ...root, pid: 312, startedAt: "guarded-312" });
+    const service2 = new DevServersService({
+      discovery: f.discovery,
+      spawnProcess: f.spawnProcess as unknown as typeof spawn,
+      shellProfile: { id: "test", name: "Test", kind: "powershell", path: process.execPath },
+      startActivity: async () => flakyRelease,
+      prepareGuardian: async () => ({ spawn: () => child2, dispose: async () => {} }) as never,
+    });
+    await service2.startWorkspace(
+      {
+        workspaceId: "workspace-retry",
+        runId: "r-retry",
+        kinds: ["vite"],
+        command: "node server.js",
+        cwd: process.cwd(),
+        projectId: "project",
+      },
+      projects,
+    );
+    f.discovery.live.delete(312);
+    child2.retirementVerified = true;
+    child2.exitCode = 0;
+    child2.emit("exit", 0, null);
+    child2.emit("close", 0, null);
+    await vi.waitFor(() => expect(flakyRelease).toHaveBeenCalledTimes(1));
+    await service2.list(projects, true);
+    expect(flakyRelease).toHaveBeenCalledTimes(2);
+    expect(await service2.portLeases.list("workspace-retry")).toEqual([]);
+  });
+
+  it("cleans up resources registered after verified close (late registration)", async () => {
+    const f = fixture();
+    const release = vi.fn(async () => {});
+    const child = guardedChild(321);
+    f.discovery.live.set(321, { ...root, pid: 321, startedAt: "guarded-321" });
+    const service = new DevServersService({
+      discovery: f.discovery,
+      spawnProcess: f.spawnProcess as unknown as typeof spawn,
+      shellProfile: { id: "test", name: "Test", kind: "powershell", path: process.execPath },
+      startActivity: async () => release,
+      prepareGuardian: async () => ({ spawn: () => child, dispose: async () => {} }) as never,
+    });
+    const internal = service as unknown as {
+      start: (...args: unknown[]) => Promise<DevServerStartResult>;
+    };
+    const origStart = internal.start.bind(service);
+    internal.start = async (...args: unknown[]) => {
+      const result = await origStart(...args);
+      // Child closes with verified retirement after start() returned running, before startWorkspace sets serverLeases.
+      f.discovery.live.delete(321);
+      child.retirementVerified = true;
+      child.exitCode = 0;
+      child.emit("exit", 0, null);
+      child.emit("close", 0, null);
+      return result;
+    };
+
+    await service.startWorkspace(
+      {
+        workspaceId: "workspace-late",
+        runId: "r-late",
+        kinds: ["vite"],
+        command: "node server.js",
+        cwd: process.cwd(),
+        projectId: "project",
+      },
+      projects,
+    );
+    await vi.waitFor(async () => {
+      expect(await service.portLeases.list("workspace-late")).toEqual([]);
+      expect(release).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("keeps unverified guardian fenced across close and scans", async () => {
+    const f = fixture();
+    const release = vi.fn(async () => {});
+    const child = guardedChild(331);
+    f.discovery.live.set(331, { ...root, pid: 331, startedAt: "guarded-331" });
+    const service = new DevServersService({
+      discovery: f.discovery,
+      spawnProcess: f.spawnProcess as unknown as typeof spawn,
+      shellProfile: { id: "test", name: "Test", kind: "powershell", path: process.execPath },
+      startActivity: async () => release,
+      prepareGuardian: async () => ({ spawn: () => child, dispose: async () => {} }) as never,
+    });
+    await service.startWorkspace(
+      {
+        workspaceId: "workspace-unverified",
+        runId: "r-unv",
+        kinds: ["vite"],
+        command: "node server.js",
+        cwd: process.cwd(),
+        projectId: "project",
+      },
+      projects,
+    );
+
+    f.discovery.live.delete(331);
+    child.retirementVerified = false;
+    child.exitCode = 0;
+    child.emit("exit", 0, null);
+    child.emit("close", 0, null);
+    await service.list(projects, true);
+
+    expect(await service.portLeases.list("workspace-unverified")).toHaveLength(1);
+    expect(release).not.toHaveBeenCalled();
+  });
+
+  it("verifies unguarded close automatically, releasing when dead and staying fenced when a descendant survives", async () => {
+    // Subcase A: unguarded process exits with no surviving descendants -> auto-verified without list().
+    const releaseA = vi.fn(async () => {});
+    const a = fixture({ startActivity: async () => releaseA });
+    let nextPid = 341;
+    a.spawnProcess.mockImplementation(() => {
+      const pid = nextPid++;
+      a.discovery.live.set(pid, { ...root, pid, startedAt: `unguarded-${pid}` });
+      const child = Object.assign(new EventEmitter(), {
+        pid,
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        exitCode: null as number | null,
+        signalCode: null as NodeJS.Signals | null,
+      });
+      a.children.push(child);
+      return child as unknown as ChildProcess;
+    });
+    await a.service.startWorkspace(
+      {
+        workspaceId: "workspace-unguarded-dead",
+        runId: "r-u1",
+        kinds: ["vite"],
+        command: "node server.js",
+        cwd: process.cwd(),
+        projectId: "project",
+      },
+      projects,
+    );
+    a.discovery.live.delete(341);
+    a.children[0].emit("exit", 0, null);
+    a.children[0].emit("close", 0, null);
+    await vi.waitFor(async () => {
+      expect(await a.service.portLeases.list("workspace-unguarded-dead")).toEqual([]);
+      expect(releaseA).toHaveBeenCalledTimes(1);
+    });
+
+    // Subcase B: unguarded process exits while a descendant survives -> stays fenced.
+    const releaseB = vi.fn(async () => {});
+    const b = fixture({ startActivity: async () => releaseB });
+    b.spawnProcess.mockImplementation(() => {
+      b.discovery.live.set(351, { ...root, pid: 351, startedAt: "unguarded-351" });
+      b.discovery.live.set(352, {
+        pid: 352,
+        startedAt: "child-352",
+        parentPid: 351,
+        name: "node",
+      });
+      const child = Object.assign(new EventEmitter(), {
+        pid: 351,
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        exitCode: null as number | null,
+        signalCode: null as NodeJS.Signals | null,
+      });
+      b.children.push(child);
+      return child as unknown as ChildProcess;
+    });
+    await b.service.startWorkspace(
+      {
+        workspaceId: "workspace-unguarded-child",
+        runId: "r-u2",
+        kinds: ["vite"],
+        command: "node server.js",
+        cwd: process.cwd(),
+        projectId: "project",
+      },
+      projects,
+    );
+    b.discovery.live.delete(351);
+    b.children[0].emit("exit", 0, null);
+    b.children[0].emit("close", 0, null);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await b.service.portLeases.list("workspace-unguarded-child")).toHaveLength(1);
+    expect(releaseB).not.toHaveBeenCalled();
+  });
+});
+
 it("answers a plain list from the last good scan while a fresh scan runs", async () => {
   const f = fixture({ cacheMs: 0 });
   const first = await f.list();
