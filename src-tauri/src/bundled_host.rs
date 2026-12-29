@@ -2121,6 +2121,126 @@ mod tests {
         ));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn windows_same_runtime_repair_restores_prior_registration_and_reports_recovery_failures() {
+        let base = scratch("repair-rollback");
+        let runtime = base.join("runtime").join("0.9.0-win32-x64-fixture");
+        let bin = base.join("bin");
+        std::fs::create_dir_all(&runtime).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+
+        // Locate node.exe on PATH and copy into the isolated temp runtime so the
+        // script executes only inside the temp folder and never touches the real Host.
+        let where_out = Command::new("where.exe").arg("node.exe").output().unwrap();
+        assert!(where_out.status.success(), "node.exe required on PATH");
+        let node_src = String::from_utf8_lossy(&where_out.stdout)
+            .lines()
+            .next()
+            .unwrap()
+            .trim()
+            .to_string();
+        std::fs::copy(&node_src, runtime.join("node.exe")).unwrap();
+
+        let state_file = base.join("registered.txt");
+        let fail_once_flag = base.join("fail-install-once");
+        let fake_host = r#"
+import fs from 'node:fs';
+const args = process.argv.slice(2);
+const stateFile = process.env.BYCODA_TEST_STATE;
+const failOnce = process.env.BYCODA_TEST_FAIL_ONCE;
+const failInstall = process.env.BYCODA_TEST_FAIL_INSTALL === '1';
+const failConn = process.env.BYCODA_TEST_FAIL_CONN === '1';
+if (args[0] === 'service' && args[1] === 'uninstall') {
+  try { fs.unlinkSync(stateFile); } catch {}
+  process.exit(0);
+}
+if (args[0] === 'service' && args[1] === 'install') {
+  if (failInstall) process.exit(1);
+  if (failOnce && fs.existsSync(failOnce)) {
+    fs.unlinkSync(failOnce);
+    process.exit(1);
+  }
+  const portIndex = args.indexOf('--port');
+  const port = portIndex >= 0 ? args[portIndex + 1] : '3776';
+  fs.writeFileSync(stateFile, `${process.argv[1]}|${port}`, 'utf8');
+  console.log(JSON.stringify({ port: Number(port) }));
+  process.exit(0);
+}
+if (args[0] === 'connection-info') {
+  if (failConn) process.exit(1);
+  console.log(JSON.stringify({ port: 41234 }));
+  process.exit(0);
+}
+"#;
+        let host_mjs = runtime.join("host.mjs");
+        std::fs::write(&host_mjs, fake_host).unwrap();
+        std::fs::write(
+            base.join("runtime-path"),
+            runtime.to_string_lossy().as_bytes(),
+        )
+        .unwrap();
+        std::fs::write(&state_file, format!("{}|41234", host_mjs.to_string_lossy())).unwrap();
+
+        let raw_script = bootstrap_script(HostPlatform::Windows);
+        let target_needle =
+            "$base = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.bycoda-host'";
+        assert!(raw_script.contains(target_needle));
+        let isolated_script = raw_script.replace(
+            target_needle,
+            &format!("$base = '{}'", base.to_string_lossy().replace('\'', "''")),
+        );
+        assert!(!isolated_script.contains("GetFolderPath('UserProfile')"));
+        let script_path = base.join("isolated-bootstrap.ps1");
+        std::fs::write(&script_path, format!("\u{feff}{isolated_script}")).unwrap();
+
+        // 1. Fail service install once on same-runtime repair -> old registration and port restored.
+        std::fs::write(&fail_once_flag, "1").unwrap();
+        let mut cmd = installer_command(&script_path);
+        cmd.env("BYCODA_HOST_ARCHIVE", "bundled-fixture")
+            .env("BYCODA_HOST_FORCE_UPGRADE", "0")
+            .env("BYCODA_HOST_REPAIR", "1")
+            .env("BYCODA_HOST_PORT", "41234")
+            .env("BYCODA_TEST_STATE", &state_file)
+            .env("BYCODA_TEST_FAIL_ONCE", &fail_once_flag);
+        let output = crate::fs::output_with_timeout(&mut cmd, Duration::from_secs(60)).unwrap();
+        assert!(!output.status.success());
+        assert_eq!(
+            std::fs::read_to_string(&state_file).unwrap(),
+            format!("{}|41234", host_mjs.to_string_lossy())
+        );
+
+        // 2. Fail connection-info after install on same-runtime repair -> old registration and port restored.
+        let mut cmd = installer_command(&script_path);
+        cmd.env("BYCODA_HOST_ARCHIVE", "bundled-fixture")
+            .env("BYCODA_HOST_FORCE_UPGRADE", "0")
+            .env("BYCODA_HOST_REPAIR", "1")
+            .env("BYCODA_HOST_PORT", "41234")
+            .env("BYCODA_TEST_STATE", &state_file)
+            .env("BYCODA_TEST_FAIL_CONN", "1");
+        let output = crate::fs::output_with_timeout(&mut cmd, Duration::from_secs(60)).unwrap();
+        assert!(!output.status.success());
+        assert_eq!(
+            std::fs::read_to_string(&state_file).unwrap(),
+            format!("{}|41234", host_mjs.to_string_lossy())
+        );
+
+        // 3. Recovery failure itself is reported instead of silently swallowed.
+        let mut cmd = installer_command(&script_path);
+        cmd.env("BYCODA_HOST_ARCHIVE", "bundled-fixture")
+            .env("BYCODA_HOST_FORCE_UPGRADE", "0")
+            .env("BYCODA_HOST_REPAIR", "1")
+            .env("BYCODA_HOST_PORT", "41234")
+            .env("BYCODA_TEST_STATE", &state_file)
+            .env("BYCODA_TEST_FAIL_INSTALL", "1");
+        let output = crate::fs::output_with_timeout(&mut cmd, Duration::from_secs(60)).unwrap();
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("Host recovery failed:"), "{stderr}");
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     #[test]
     fn compares_release_versions_numerically() {
         assert!(is_newer("0.5.10", "0.5.9"));

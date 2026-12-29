@@ -13,22 +13,97 @@ ARCHIVE=${BYCODA_HOST_ARCHIVE:-}
 NO_SERVICE=${BYCODA_HOST_NO_SERVICE:-0}
 STAGE_ONLY=${BYCODA_HOST_STAGE_ONLY:-0}
 TMP=
-OLD_RUNTIME=
-# Set while the replaced runtime's service is being swapped for the new one.
+OLD_RUNTIME=$(cat "$BASE/runtime-path" 2>/dev/null || true)
+DEST=
+CANDIDATE=
+NEED_PUBLISH=0
+PUBLISHED=0
+PREVIOUS_LAUNCHER=
+PRIOR_SERVICE_REMOVED=0
+# Set while a previously registered service may need recovery on failure.
 ROLLBACK=0
-# A failed update must leave the previous Host serving: point the launcher back at the
-# previous runtime and register its service again, as the Windows installer does.
+
+run_bounded() {
+  LIMIT=$1
+  shift
+  if command -v timeout >/dev/null 2>&1; then
+    timeout "$LIMIT" "$@"
+    return $?
+  fi
+  "$@" &
+  CMD_PID=$!
+  (sleep "$LIMIT" && kill -TERM "$CMD_PID" 2>/dev/null && sleep 2 && kill -KILL "$CMD_PID" 2>/dev/null) &
+  WATCH_PID=$!
+  if wait "$CMD_PID"; then
+    CMD_STATUS=0
+  else
+    CMD_STATUS=$?
+  fi
+  kill "$WATCH_PID" 2>/dev/null || true
+  wait "$WATCH_PID" 2>/dev/null || true
+  return "$CMD_STATUS"
+}
+
+publish_runtime() {
+  mkdir -p "$BASE/bin"
+  if [ -f "$ENTRY" ] && [ -n "$TMP" ]; then
+    cp "$ENTRY" "$TMP/previous-launcher" 2>/dev/null && PREVIOUS_LAUNCHER="$TMP/previous-launcher" || true
+  fi
+  if [ -n "$OLD_RUNTIME" ] && [ "$OLD_RUNTIME" != "$DEST" ]; then
+    printf '%s\n' "$OLD_RUNTIME" > "$TMP/previous-runtime-path"
+    mv "$TMP/previous-runtime-path" "$BASE/previous-runtime-path"
+  fi
+  printf '%s\n' "$DEST" > "$TMP/runtime-path"
+  mv "$TMP/runtime-path" "$BASE/runtime-path"
+  cat > "$TMP/launcher" <<'SH'
+#!/bin/sh
+set -eu
+BASE=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+RUNTIME=$(cat "$BASE/runtime-path")
+exec "$RUNTIME/bycoda-host" "$@"
+SH
+  chmod 700 "$TMP/launcher"
+  mv "$TMP/launcher" "$ENTRY"
+  PUBLISHED=1
+}
+
+# A failed update or repair must leave the previous Host serving: restore the
+# launcher if already published and re-register the previous service when the
+# prior registration was removed or replaced.
 on_exit() {
   STATUS=$?
   if [ "$ROLLBACK" = 1 ] && [ "$STATUS" -ne 0 ]; then
     ROLLBACK=0
-    if [ -x "$OLD_RUNTIME/bycoda-host" ]; then
-      { printf '%s\n' "$OLD_RUNTIME" > "$BASE/runtime-path.rollback" && mv "$BASE/runtime-path.rollback" "$BASE/runtime-path"; } || true
-      "$ENTRY" service uninstall --preserve-mode >/dev/null 2>&1 || true
-      if [ -n "$ARCHIVE" ]; then
-        "$ENTRY" service install --port "$HOST_PORT" >/dev/null 2>&1 || true
+    if [ "$PUBLISHED" = 1 ] && [ -n "$OLD_RUNTIME" ]; then
+      if ! { printf '%s\n' "$OLD_RUNTIME" > "$BASE/runtime-path.rollback" && mv "$BASE/runtime-path.rollback" "$BASE/runtime-path"; }; then
+        echo 'Host recovery failed: could not restore previous runtime pointer.' >&2
+      fi
+      if [ -n "$PREVIOUS_LAUNCHER" ] && [ -f "$PREVIOUS_LAUNCHER" ]; then
+        if ! { cp "$PREVIOUS_LAUNCHER" "$ENTRY.rollback" && chmod 700 "$ENTRY.rollback" && mv "$ENTRY.rollback" "$ENTRY"; }; then
+          echo 'Host recovery failed: could not restore previous launcher.' >&2
+        fi
+      fi
+    fi
+    RECOVERY_BIN=
+    if [ -n "$OLD_RUNTIME" ] && [ -x "$OLD_RUNTIME/bycoda-host" ]; then
+      RECOVERY_BIN="$OLD_RUNTIME/bycoda-host"
+    elif [ -x "$ENTRY" ]; then
+      RECOVERY_BIN="$ENTRY"
+    fi
+    UNINSTALL_BIN=${CANDIDATE:-$RECOVERY_BIN}
+    if [ -n "$RECOVERY_BIN" ] && [ -n "$UNINSTALL_BIN" ]; then
+      if run_bounded 30 "$UNINSTALL_BIN" service uninstall --preserve-mode >/dev/null 2>&1; then
+        if [ -n "$ARCHIVE" ]; then
+          if ! run_bounded 30 "$RECOVERY_BIN" service install --port "$HOST_PORT" >/dev/null 2>&1; then
+            echo 'Host recovery failed: could not restore previous service registration.' >&2
+          fi
+        else
+          if ! run_bounded 30 "$RECOVERY_BIN" service install --ssh-setup --port "$HOST_PORT" >/dev/null 2>&1; then
+            echo 'Host recovery failed: could not restore previous service registration.' >&2
+          fi
+        fi
       else
-        "$ENTRY" service install --ssh-setup --port "$HOST_PORT" >/dev/null 2>&1 || true
+        echo 'Host recovery failed: could not clear failed service registration.' >&2
       fi
     fi
   fi
@@ -101,54 +176,60 @@ if [ ! -x "$ENTRY" ] || [ "$FORCE_UPGRADE" = 1 ] || [ "$STAGE_ONLY" = 1 ]; then
   fi
   [ "$("$DEST/bycoda-host" --version)" = "$VERSION" ] || exit 1
   [ "$STAGE_ONLY" != 1 ] || exit 0
-  mkdir -p "$BASE/bin"
   # Keep a real wrapper (rather than a symlink): it resolves the packaged Node
   # relative to the versioned executable, not this bin directory.
   # The replaced runtime stays one install longer: sessions started from it
   # (and a rollback) may still launch its files.
   OLD_RUNTIME=$(cat "$BASE/runtime-path" 2>/dev/null || true)
+  CANDIDATE="$DEST/bycoda-host"
+  NEED_PUBLISH=1
   if [ "$NO_SERVICE" = 1 ]; then
     if [ ! -f "$BASE/lifecycle.json" ]; then
       "$DEST/bycoda-host" service uninstall --initialize-app
     fi
     "$DEST/bycoda-host" app-runtime-prepare
+    publish_runtime
+    NEED_PUBLISH=0
   fi
-  if [ -n "$OLD_RUNTIME" ] && [ "$OLD_RUNTIME" != "$DEST" ]; then
-    printf '%s\n' "$OLD_RUNTIME" > "$TMP/previous-runtime-path"
-    mv "$TMP/previous-runtime-path" "$BASE/previous-runtime-path"
+fi
+
+if [ -z "$CANDIDATE" ]; then
+  if [ -n "$OLD_RUNTIME" ] && [ -x "$OLD_RUNTIME/bycoda-host" ]; then
+    CANDIDATE="$OLD_RUNTIME/bycoda-host"
+    DEST="$OLD_RUNTIME"
+  else
+    CANDIDATE="$ENTRY"
   fi
-  printf '%s\n' "$DEST" > "$TMP/runtime-path"
-  mv "$TMP/runtime-path" "$BASE/runtime-path"
-  cat > "$TMP/launcher" <<'SH'
-#!/bin/sh
-set -eu
-BASE=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-RUNTIME=$(cat "$BASE/runtime-path")
-exec "$RUNTIME/bycoda-host" "$@"
-SH
-  chmod 700 "$TMP/launcher"
-  mv "$TMP/launcher" "$ENTRY"
 fi
 
 if [ "$NO_SERVICE" != 1 ]; then
-  if [ "$EXISTED" = 1 ] && [ -n "$OLD_RUNTIME" ] && [ "$OLD_RUNTIME" != "$DEST" ] && ! grep -Eq '"mode"[[:space:]]*:[[:space:]]*"app"' "$BASE/lifecycle.json" 2>/dev/null; then
+  APP_MODE=0
+  if grep -Eq '"mode"[[:space:]]*:[[:space:]]*"app"' "$BASE/lifecycle.json" 2>/dev/null; then
+    APP_MODE=1
+  fi
+  if [ "$EXISTED" = 1 ] && { [ "$FORCE_UPGRADE" = 1 ] || [ "${BYCODA_HOST_REPAIR:-0}" = 1 ]; } && [ "$APP_MODE" != 1 ]; then
+    "$CANDIDATE" service uninstall --preserve-mode >/dev/null
+    PRIOR_SERVICE_REMOVED=1
+  fi
+  if [ "$APP_MODE" != 1 ] && [ "$EXISTED" = 1 ] && { [ "$PRIOR_SERVICE_REMOVED" = 1 ] || { [ -n "$OLD_RUNTIME" ] && [ -n "$DEST" ] && [ "$OLD_RUNTIME" != "$DEST" ]; }; }; then
     ROLLBACK=1
   fi
-  if [ "$EXISTED" = 1 ] && { [ "$FORCE_UPGRADE" = 1 ] || [ "${BYCODA_HOST_REPAIR:-0}" = 1 ]; }; then
-    if ! grep -Eq '"mode"[[:space:]]*:[[:space:]]*"app"' "$BASE/lifecycle.json" 2>/dev/null; then
-      "$ENTRY" service uninstall --preserve-mode >/dev/null
-    fi
-  fi
   if [ -n "$ARCHIVE" ]; then
-    "$ENTRY" service install --port "$HOST_PORT" >/dev/null
-    "$ENTRY" connection-info
+    "$CANDIDATE" service install --port "$HOST_PORT" >/dev/null
+    CONNECTION_INFO=$("$CANDIDATE" connection-info)
   else
-    INSTALLED=$("$ENTRY" service install --ssh-setup --port "$HOST_PORT")
+    INSTALLED=$("$CANDIDATE" service install --ssh-setup --port "$HOST_PORT")
     case "$INSTALLED" in
-      *'"enabledBackgroundService":true'*) "$ENTRY" connection-info --background-service-enabled ;;
-      *) "$ENTRY" connection-info ;;
+      *'"enabledBackgroundService":true'*) CONNECTION_INFO=$("$CANDIDATE" connection-info --background-service-enabled) ;;
+      *) CONNECTION_INFO=$("$CANDIDATE" connection-info) ;;
     esac
   fi
+  if [ "$NEED_PUBLISH" = 1 ]; then
+    publish_runtime
+    NEED_PUBLISH=0
+  fi
+  ROLLBACK=0
+  printf '%s\n' "$CONNECTION_INFO"
 fi
 ROLLBACK=0
 # Every install unpacks a fresh runtime (with its Node engine) beside the old

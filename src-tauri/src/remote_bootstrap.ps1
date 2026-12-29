@@ -83,6 +83,39 @@ function Move-BycodaRuntime([string] $Source, [string] $Destination) {
   }
 }
 
+function Format-BycodaProcessArg([string] $Value) {
+  if ($Value -notmatch '[\s"]') { return $Value }
+  '"' + ($Value -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"'
+}
+
+function Invoke-BycodaRecovery([string] $Executable, [string[]] $ArgList, [int] $TimeoutMs = 30000) {
+  $psi = New-Object Diagnostics.ProcessStartInfo
+  $psi.FileName = $Executable
+  $psi.Arguments = (($ArgList | ForEach-Object { Format-BycodaProcessArg $_ }) -join ' ')
+  $psi.UseShellExecute = $false
+  $psi.CreateNoWindow = $true
+  $psi.RedirectStandardOutput = $true
+  $psi.RedirectStandardError = $true
+  $proc = New-Object Diagnostics.Process
+  $proc.StartInfo = $psi
+  try {
+    if (-not $proc.Start()) { return -1 }
+    $outTask = $proc.StandardOutput.ReadToEndAsync()
+    $errTask = $proc.StandardError.ReadToEndAsync()
+    if (-not $proc.WaitForExit($TimeoutMs)) {
+      try { $proc.Kill() } catch {}
+      return -2
+    }
+    try { $null = $outTask.Wait(1000) } catch {}
+    try { $null = $errTask.Wait(1000) } catch {}
+    return $proc.ExitCode
+  } catch {
+    return -1
+  } finally {
+    $proc.Dispose()
+  }
+}
+
 New-Item -ItemType Directory -Force -Path $base | Out-Null
 Protect-BycodaDirectory $base
 $lock = $null
@@ -202,6 +235,7 @@ try {
   $modePath = Join-Path $base 'lifecycle.json'
   $appMode = (Test-Path -LiteralPath $modePath) -and ((Get-Content -Raw -LiteralPath $modePath | ConvertFrom-Json).mode -eq 'app')
   $hostStopped = $true
+  $priorServiceRemoved = $false
   # An upgrade changes the task in one step below; only a repair registers it from nothing.
   $replaceService = $forceUpgrade -and -not $repair -and -not $noService -and -not $appMode -and $existed
   if (-not $noService -and -not $appMode -and $existed -and $repair) {
@@ -209,7 +243,11 @@ try {
     & $node $entry service uninstall --preserve-mode | Out-Null
     $uninstallWatch.Stop()
     $timings.uninstallMs = $uninstallWatch.ElapsedMilliseconds
-    if ($LASTEXITCODE -ne 0) { throw 'Could not stop the old host service.' }
+    if ($LASTEXITCODE -ne 0) {
+      $hostStopped = $false
+      throw 'Could not stop the old host service.'
+    }
+    $priorServiceRemoved = $true
   }
   try {
     if ($noService) {
@@ -275,15 +313,32 @@ try {
     if (-not $noService) { Write-Output $connection }
   } catch {
     $failure = $_
+    $rollbackErrors = New-Object Collections.Generic.List[string]
     if ($published -and $previousRuntime) {
-      [IO.File]::WriteAllText($pointer, $previousRuntime, (New-Object Text.UTF8Encoding($false)))
-      if ($null -ne $previousLauncher) { [IO.File]::WriteAllBytes($launcherPath, $previousLauncher) }
-    }
-    if ($hostStopped -and -not $noService -and -not $appMode -and $previousRuntime -and $runtime -ne $previousRuntime) {
-      & $node $entry service uninstall --preserve-mode | Out-Null
-      if ($LASTEXITCODE -eq 0) {
-        & (Join-Path $previousRuntime 'node.exe') (Join-Path $previousRuntime 'host.mjs') service install --port $hostPort | Out-Null
+      try {
+        [IO.File]::WriteAllText($pointer, $previousRuntime, (New-Object Text.UTF8Encoding($false)))
+        if ($null -ne $previousLauncher) { [IO.File]::WriteAllBytes($launcherPath, $previousLauncher) }
+      } catch {
+        $rollbackErrors.Add("could not restore previous launcher ($($_.Exception.Message))")
       }
+    }
+    if ($hostStopped -and -not $noService -and -not $appMode -and $previousRuntime -and ($priorServiceRemoved -or $runtime -ne $previousRuntime)) {
+      $uninstallExit = Invoke-BycodaRecovery $node @($entry, 'service', 'uninstall', '--preserve-mode') 30000
+      if ($uninstallExit -ne 0) {
+        $rollbackErrors.Add("could not clear failed service registration (exit $uninstallExit)")
+      } else {
+        $prevNode = Join-Path $previousRuntime 'node.exe'
+        $prevEntry = Join-Path $previousRuntime 'host.mjs'
+        $installExit = Invoke-BycodaRecovery $prevNode @($prevEntry, 'service', 'install', '--port', [string]$hostPort) 30000
+        if ($installExit -ne 0) {
+          $rollbackErrors.Add("could not restore previous service registration (exit $installExit)")
+        }
+      }
+    }
+    if ($rollbackErrors.Count -gt 0) {
+      $detail = $rollbackErrors -join '; '
+      [Console]::Error.WriteLine("Host recovery failed: $detail")
+      throw "$($failure.Exception.Message) (Host recovery failed: $detail)"
     }
     throw $failure
   }

@@ -1540,11 +1540,9 @@ fn app_bootstrap_prepares_the_runtime_without_starting_a_service() {
         .split("if [ \"$NO_SERVICE\" = 1 ]; then")
         .nth(1)
         .unwrap();
-    let app = app
-        .split("  fi\n  if [ -n \"$OLD_RUNTIME\"")
-        .next()
-        .unwrap();
+    let app = app.split("  fi\nfi\n").next().unwrap();
     assert!(app.contains("app-runtime-prepare"));
+    assert!(app.contains("publish_runtime"));
     assert!(!app.contains("service install"));
     assert!(unix.contains("if [ \"$NO_SERVICE\" != 1 ]; then"));
 
@@ -1554,6 +1552,232 @@ fn app_bootstrap_prepares_the_runtime_without_starting_a_service() {
     let app = app.split("    } else {").next().unwrap();
     assert!(app.contains("app-runtime-prepare"));
     assert!(!app.contains("'service', 'install'"));
+}
+
+#[test]
+fn bootstrap_tracks_prior_service_removal_and_defers_unix_publication() {
+    let unix = bootstrap_script(HostPlatform::Unix);
+    assert!(unix.contains("PRIOR_SERVICE_REMOVED=1"));
+    assert!(unix.contains("\"$CANDIDATE\" service install"));
+    assert!(unix.contains("CONNECTION_INFO=$(\"$CANDIDATE\" connection-info"));
+    let service_block = unix
+        .split("if [ \"$NO_SERVICE\" != 1 ]; then")
+        .nth(1)
+        .unwrap();
+    let install_pos = service_block.find("service install").unwrap();
+    let connect_pos = service_block.find("connection-info").unwrap();
+    let publish_pos = service_block.find("publish_runtime").unwrap();
+    assert!(install_pos < connect_pos && connect_pos < publish_pos);
+
+    let windows = bootstrap_script(HostPlatform::Windows);
+    assert!(windows.contains("$priorServiceRemoved = $true"));
+    assert!(windows.contains("$priorServiceRemoved -or $runtime -ne $previousRuntime"));
+    assert!(windows.contains("Invoke-BycodaRecovery"));
+    assert!(windows.contains("Host recovery failed:"));
+}
+
+#[cfg(unix)]
+#[test]
+fn unix_bootstrap_repairs_and_rolls_back_same_runtime_and_preserves_app_mode_on_failed_ssh_upgrade()
+{
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+
+    let root = std::env::temp_dir().join(format!(
+        "bycoda-unix-bootstrap-test-{}",
+        uuid::Uuid::new_v4()
+    ));
+    let base = root.join(".bycoda-host");
+    let old_runtime = base.join("runtime").join("0.9.0-fixture");
+    let bin_dir = base.join("bin");
+    std::fs::create_dir_all(&old_runtime).unwrap();
+    std::fs::create_dir_all(&bin_dir).unwrap();
+
+    let state_file = root.join("registered.txt");
+    let log_file = root.join("calls.log");
+    let fail_once_flag = root.join("fail-install-once");
+
+    let fake_host = r#"#!/bin/sh
+set -eu
+RUNTIME_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+printf '%s|%s\n' "$RUNTIME_DIR" "$*" >> "$BYCODA_TEST_LOG"
+case "${1:-}" in
+  --version)
+    printf '%s\n' "$BYCODA_TEST_VERSION"
+    ;;
+  service)
+    case "${2:-}" in
+      uninstall)
+        rm -f "$BYCODA_TEST_STATE"
+        ;;
+      install)
+        if [ "${BYCODA_TEST_FAIL_INSTALL:-0}" = 1 ]; then
+          exit 1
+        fi
+        if [ -f "$BYCODA_TEST_FAIL_ONCE" ]; then
+          rm -f "$BYCODA_TEST_FAIL_ONCE"
+          exit 1
+        fi
+        PORT=
+        shift 2
+        while [ $# -gt 0 ]; do
+          if [ "$1" = "--port" ]; then
+            PORT=$2
+            shift 2
+          else
+            shift
+          fi
+        done
+        printf '%s|%s\n' "$RUNTIME_DIR" "$PORT" > "$BYCODA_TEST_STATE"
+        printf '{"port":%s}\n' "${PORT:-3776}"
+        ;;
+    esac
+    ;;
+  connection-info)
+    if [ "${BYCODA_TEST_FAIL_CONN:-0}" = 1 ]; then
+      exit 1
+    fi
+    printf '{"port":41234}\n'
+    ;;
+esac
+"#;
+    let old_bin = old_runtime.join("bycoda-host");
+    std::fs::write(&old_bin, fake_host).unwrap();
+    std::fs::set_permissions(&old_bin, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    let launcher = bin_dir.join("bycoda-host");
+    let original_launcher = "#!/bin/sh\nset -eu\n# original-launcher\nBASE=$(CDPATH= cd -- \"$(dirname -- \"$0\")/..\" && pwd)\nRUNTIME=$(cat \"$BASE/runtime-path\")\nexec \"$RUNTIME/bycoda-host\" \"$@\"\n";
+    std::fs::write(&launcher, original_launcher).unwrap();
+    std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::write(
+        base.join("runtime-path"),
+        format!("{}\n", old_runtime.display()),
+    )
+    .unwrap();
+    std::fs::write(&state_file, format!("{}|41234\n", old_runtime.display())).unwrap();
+
+    let script_path = root.join("bootstrap.sh");
+    std::fs::write(&script_path, bootstrap_script(HostPlatform::Unix)).unwrap();
+
+    // 1. Same-runtime repair fails install once -> restores prior registration and port.
+    std::fs::write(&fail_once_flag, "1").unwrap();
+    let status = Command::new("/bin/sh")
+        .arg(&script_path)
+        .env("HOME", &root)
+        .env("BYCODA_HOST_ARCHIVE", "bundled-fixture")
+        .env("BYCODA_HOST_FORCE_UPGRADE", "0")
+        .env("BYCODA_HOST_REPAIR", "1")
+        .env("BYCODA_HOST_PORT", "41234")
+        .env("BYCODA_TEST_STATE", &state_file)
+        .env("BYCODA_TEST_LOG", &log_file)
+        .env("BYCODA_TEST_FAIL_ONCE", &fail_once_flag)
+        .env("BYCODA_TEST_VERSION", env!("CARGO_PKG_VERSION"))
+        .output()
+        .unwrap();
+    assert!(!status.status.success());
+    assert_eq!(
+        std::fs::read_to_string(&state_file).unwrap().trim(),
+        format!("{}|41234", old_runtime.display())
+    );
+
+    // 2. Same-runtime repair succeeds install then fails connection-info -> restores prior registration and port.
+    let status = Command::new("/bin/sh")
+        .arg(&script_path)
+        .env("HOME", &root)
+        .env("BYCODA_HOST_ARCHIVE", "bundled-fixture")
+        .env("BYCODA_HOST_FORCE_UPGRADE", "0")
+        .env("BYCODA_HOST_REPAIR", "1")
+        .env("BYCODA_HOST_PORT", "41234")
+        .env("BYCODA_TEST_STATE", &state_file)
+        .env("BYCODA_TEST_LOG", &log_file)
+        .env("BYCODA_TEST_FAIL_ONCE", root.join("unused-flag"))
+        .env("BYCODA_TEST_FAIL_CONN", "1")
+        .env("BYCODA_TEST_VERSION", env!("CARGO_PKG_VERSION"))
+        .output()
+        .unwrap();
+    assert!(!status.status.success());
+    assert_eq!(
+        std::fs::read_to_string(&state_file).unwrap().trim(),
+        format!("{}|41234", old_runtime.display())
+    );
+
+    // 3. Failed Unix SSH upgrade from app mode leaves launcher and runtime-path unchanged.
+    std::fs::remove_file(&state_file).unwrap();
+    std::fs::write(base.join("lifecycle.json"), r#"{"mode":"app"}"#).unwrap();
+    let pkg_src = root.join("pkg-src");
+    std::fs::create_dir_all(&pkg_src).unwrap();
+    let pkg_bin = pkg_src.join("bycoda-host");
+    std::fs::write(&pkg_bin, fake_host).unwrap();
+    std::fs::set_permissions(&pkg_bin, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let tarball = root.join("pkg.tar.gz");
+    let tar_status = Command::new("tar")
+        .args(["-czf"])
+        .arg(&tarball)
+        .args(["-C"])
+        .arg(&pkg_src)
+        .arg("bycoda-host")
+        .status()
+        .unwrap();
+    assert!(tar_status.success());
+    let archive_bytes = std::fs::read(&tarball).unwrap();
+    use sha2::{Digest, Sha256};
+    let digest = format!("{:x}", Sha256::digest(&archive_bytes));
+    let checksum_file = root.join("pkg.tar.gz.sha256");
+    std::fs::write(&checksum_file, format!("{digest}  pkg.tar.gz\n")).unwrap();
+
+    let fake_bin = root.join("fake-bin");
+    std::fs::create_dir_all(&fake_bin).unwrap();
+    let fake_curl = fake_bin.join("curl");
+    std::fs::write(
+        &fake_curl,
+        format!(
+            "#!/bin/sh\nset -eu\nOUT=\nURL=\nwhile [ $# -gt 0 ]; do\n  if [ \"$1\" = \"-o\" ]; then OUT=$2; shift 2; else URL=$1; shift; fi\ndone\ncase \"$URL\" in\n  *.sha256) cp '{}' \"$OUT\" ;;\n  *) cp '{}' \"$OUT\" ;;\nesac\n",
+            checksum_file.display(),
+            tarball.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_curl, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+    let ssh_script = root.join("ssh-upgrade.sh");
+    let template = include_str!("remote_bootstrap.sh")
+        .replace("\r\n", "\n")
+        .replace("@@VERSION@@", &shell_quote(env!("CARGO_PKG_VERSION")))
+        .replace("@@RELEASE@@", "'https://fixture.invalid/releases'");
+    std::fs::write(&ssh_script, template).unwrap();
+
+    let path_env = format!(
+        "{}:{}",
+        fake_bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let status = Command::new("/bin/sh")
+        .arg(&ssh_script)
+        .env("HOME", &root)
+        .env("PATH", path_env)
+        .env("BYCODA_HOST_FORCE_UPGRADE", "1")
+        .env("BYCODA_HOST_PORT", "41234")
+        .env("BYCODA_TEST_STATE", &state_file)
+        .env("BYCODA_TEST_LOG", &log_file)
+        .env("BYCODA_TEST_FAIL_ONCE", root.join("unused-flag"))
+        .env("BYCODA_TEST_FAIL_INSTALL", "1")
+        .env("BYCODA_TEST_VERSION", env!("CARGO_PKG_VERSION"))
+        .output()
+        .unwrap();
+    assert!(!status.status.success());
+    assert_eq!(
+        std::fs::read_to_string(base.join("runtime-path"))
+            .unwrap()
+            .trim(),
+        old_runtime.display().to_string()
+    );
+    assert_eq!(
+        std::fs::read_to_string(&launcher).unwrap(),
+        original_launcher
+    );
+    assert!(!state_file.exists());
+
+    let _ = std::fs::remove_dir_all(&root);
 }
 #[test]
 fn remote_platform_probe_handles_cmd_powershell_and_unix() {
