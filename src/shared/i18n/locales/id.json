@@ -7310,6 +7310,8 @@
   "Termius data changed while reading. Close Termius and try again.": "Data Termius berubah saat dibaca. Tutup Termius lalu coba lagi.",
   "Migration preview expired. Scan Termius again.": "Pratinjau migrasi kedaluwarsa. Pindai Termius lagi.",
   "Termius data changed after preview. Scan Termius again.": "Data Termius berubah setelah pratinjau. Pindai Termius lagi.",
+  "{p0} Import may be incomplete. Scan Termius again before trying again.": "{p0} Impor mungkin tidak lengkap. Pindai Termius lagi sebelum mencoba kembali.",
+  "Import may be incomplete. Scan Termius again before trying again.": "Impor mungkin tidak lengkap. Pindai Termius lagi sebelum mencoba kembali.",
   "No Termius hosts found in this profile": "Tidak ditemukan host Termius di profil ini",
   "Termius data not found. Choose its profile folder.": "Data Termius tidak ditemukan. Pilih folder profilnya.",
   "Invalid SSH endpoint; this record cannot be imported": "Endpoint SSH tidak valid; catatan ini tidak dapat diimpor",

@@ -6569,6 +6569,8 @@
   "Termius data changed while reading. Close Termius and try again.": "Dữ liệu Termius đã đổi khi đang đọc. Đóng Termius rồi thử lại.",
   "Migration preview expired. Scan Termius again.": "Bản xem trước chuyển dữ liệu đã hết hạn. Quét Termius lại.",
   "Termius data changed after preview. Scan Termius again.": "Dữ liệu Termius đã đổi sau khi xem trước. Quét lại.",
+  "{p0} Import may be incomplete. Scan Termius again before trying again.": "{p0} Quá trình nhập có thể chưa hoàn tất. Quét lại Termius trước khi thử lại.",
+  "Import may be incomplete. Scan Termius again before trying again.": "Quá trình nhập có thể chưa hoàn tất. Quét lại Termius trước khi thử lại.",
   "No Termius hosts found in this profile": "Hồ sơ này không có máy chủ Termius nào",
   "Termius data not found. Choose its profile folder.": "Không tìm thấy dữ liệu Termius. Chọn thư mục hồ sơ.",
   "Invalid SSH endpoint; this record cannot be imported": "Điểm cuối SSH không hợp lệ; không nhập được bản ghi này",

@@ -5008,6 +5008,8 @@
   "Migration preview expired. Scan Termius again.": "انتهت صلاحية معاينة الترحيل. افحص Termius مجددًا.",
   "No Termius hosts found in this profile": "لم يُعثر على مضيفي Termius في هذا الملف الشخصي",
   "Termius data changed after preview. Scan Termius again.": "تغيّرت بيانات Termius بعد المعاينة. افحص Termius مجددًا.",
+  "{p0} Import may be incomplete. Scan Termius again before trying again.": "{p0} قد يكون الاستيراد غير مكتمل. افحص Termius مجددًا قبل المحاولة مرة أخرى.",
+  "Import may be incomplete. Scan Termius again before trying again.": "قد يكون الاستيراد غير مكتمل. افحص Termius مجددًا قبل المحاولة مرة أخرى.",
   "Termius data changed while reading. Close Termius and try again.": "تغيّرت بيانات Termius أثناء القراءة. أغلق Termius وحاول مجددًا.",
   "Termius stores this record in an external file that this importer cannot read. No records were imported.": "يخزّن Termius هذا السجل في ملف خارجي لا يستطيع هذا المستورد قراءته. لم يُستورد أي سجل.",
   "This queued request belongs to an earlier session authority. Review it and create a new message to continue.": "ينتمي هذا الطلب في الطابور إلى صلاحية جلسة سابقة. راجعه وأنشئ رسالة جديدة للمتابعة.",

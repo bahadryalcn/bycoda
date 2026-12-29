@@ -7357,6 +7357,8 @@
   "Termius data changed while reading. Close Termius and try again.": "읽는 도중 Termius 데이터가 변경되었습니다. Termius를 종료한 뒤 다시 시도해 주세요.",
   "Migration preview expired. Scan Termius again.": "마이그레이션 미리보기가 만료되었습니다. Termius를 다시 스캔하세요.",
   "Termius data changed after preview. Scan Termius again.": "미리보기 이후 Termius 데이터가 변경되었습니다. Termius를 다시 스캔하세요.",
+  "{p0} Import may be incomplete. Scan Termius again before trying again.": "{p0} 가져오기가 완료되지 않았을 수 있습니다. 다시 시도하기 전에 Termius를 다시 스캔하세요.",
+  "Import may be incomplete. Scan Termius again before trying again.": "가져오기가 완료되지 않았을 수 있습니다. 다시 시도하기 전에 Termius를 다시 스캔하세요.",
   "No Termius hosts found in this profile": "이 프로필에서 Termius 호스트를 찾지 못했습니다",
   "Imported {p0} servers. Skipped {p1} existing records. Saved {p2} SSH keys.": "서버 {p0}개를 가져왔습니다. 기존 항목 {p1}개는 건너뛰었고, SSH 키 {p2}개를 저장했습니다.",
   "Import {p0}": "{p0} 가져오기",

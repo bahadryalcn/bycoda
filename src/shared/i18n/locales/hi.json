@@ -11538,6 +11538,8 @@
   "Migration preview expired. Scan Termius again.": "माइग्रेशन पूर्वावलोकन की समय-सीमा समाप्त हो गई। Termius को फिर स्कैन करें।",
   "No Termius hosts found in this profile": "इस प्रोफ़ाइल में कोई Termius होस्ट नहीं मिला",
   "Termius data changed after preview. Scan Termius again.": "पूर्वावलोकन के बाद Termius डेटा बदल गया। Termius को फिर स्कैन करें।",
+  "{p0} Import may be incomplete. Scan Termius again before trying again.": "{p0} आयात अधूरा हो सकता है। पुनः प्रयास करने से पहले Termius को फिर स्कैन करें।",
+  "Import may be incomplete. Scan Termius again before trying again.": "आयात अधूरा हो सकता है। पुनः प्रयास करने से पहले Termius को फिर स्कैन करें।",
   "Termius data changed while reading. Close Termius and try again.": "पढ़ते समय Termius डेटा बदल गया। Termius बंद करें और फिर कोशिश करें।",
   "Termius stores this record in an external file that this importer cannot read. No records were imported.": "Termius इस रिकॉर्ड को एक बाहरी फ़ाइल में सहेजता है जिसे यह आयातक पढ़ नहीं सकता। कोई रिकॉर्ड आयात नहीं हुआ।",
   "Use this copy": "इस प्रति का उपयोग करें",

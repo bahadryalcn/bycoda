@@ -15,9 +15,9 @@ export type TermiusHost = {
 export type TermiusPreview = { ticket: string; hosts: TermiusHost[]; warnings: string[] };
 export type TermiusOutcome = { imported: number; skipped: number; keys: number };
 
-/** The desktop's own English sentences about a Termius scan, translated when this build knows
- * them; any other text is shown as the desktop sent it. */
-export function termiusText(message: string): string {
+const INCOMPLETE_SUFFIX = " Import may be incomplete. Scan Termius again before trying again.";
+
+function termiusCause(message: string): string {
   switch (message) {
     case "Proxy settings require review":
       return t("Proxy settings require review");
@@ -44,6 +44,21 @@ export function termiusText(message: string): string {
     default:
       return message;
   }
+}
+
+/** The desktop's own English sentences about a Termius scan, translated when this build knows
+ * them; any other text is shown as the desktop sent it. */
+export function termiusText(message: string): string {
+  if (message.endsWith(INCOMPLETE_SUFFIX)) {
+    const cause = message.slice(0, -INCOMPLETE_SUFFIX.length).trim();
+    const translated = termiusCause(cause);
+    return translated
+      ? t("{p0} Import may be incomplete. Scan Termius again before trying again.", {
+          p0: translated,
+        })
+      : t("Import may be incomplete. Scan Termius again before trying again.");
+  }
+  return termiusCause(message);
 }
 
 export function termiusDuplicate(host: TermiusHost, servers: ServerRecord[]) {

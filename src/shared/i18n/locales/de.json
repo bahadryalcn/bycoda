@@ -5324,6 +5324,8 @@
   "Termius data changed while reading. Close Termius and try again.": "Die Termius-Daten haben sich beim Lesen geändert. Schließen Sie Termius und versuchen Sie es erneut.",
   "Migration preview expired. Scan Termius again.": "Die Migrationsvorschau ist abgelaufen. Scannen Sie Termius erneut.",
   "Termius data changed after preview. Scan Termius again.": "Die Termius-Daten haben sich nach der Vorschau geändert. Scannen Sie Termius erneut.",
+  "{p0} Import may be incomplete. Scan Termius again before trying again.": "{p0} Der Import ist möglicherweise unvollständig. Scannen Sie Termius erneut, bevor Sie es wieder versuchen.",
+  "Import may be incomplete. Scan Termius again before trying again.": "Der Import ist möglicherweise unvollständig. Scannen Sie Termius erneut, bevor Sie es wieder versuchen.",
   "No Termius hosts found in this profile": "Keine Termius-Hosts in diesem Profil gefunden",
   "Termius data not found. Choose its profile folder.": "Termius-Daten nicht gefunden. Wählen Sie den Profilordner aus.",
   "Invalid SSH endpoint; this record cannot be imported": "Ungültiger SSH-Endpunkt; dieser Eintrag kann nicht importiert werden",

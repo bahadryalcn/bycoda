@@ -5324,6 +5324,8 @@
   "Termius data changed while reading. Close Termius and try again.": "读取期间 Termius 数据已更改。请关闭 Termius 后重试。",
   "Migration preview expired. Scan Termius again.": "迁移预览已过期。请重新扫描 Termius。",
   "Termius data changed after preview. Scan Termius again.": "预览后 Termius 数据已更改。请重新扫描 Termius。",
+  "{p0} Import may be incomplete. Scan Termius again before trying again.": "{p0} 导入可能未完成。请重新扫描 Termius 后再试。",
+  "Import may be incomplete. Scan Termius again before trying again.": "导入可能未完成。请重新扫描 Termius 后再试。",
   "No Termius hosts found in this profile": "此配置文件中未找到 Termius 主机",
   "Termius data not found. Choose its profile folder.": "未找到 Termius 数据。请选择其配置文件文件夹。",
   "Invalid SSH endpoint; this record cannot be imported": "SSH 端点无效；无法导入此记录",

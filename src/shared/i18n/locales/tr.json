@@ -5722,6 +5722,8 @@
   "Termius data changed while reading. Close Termius and try again.": "Okuma sırasında Termius verileri değişti. Termius uygulamasını kapatıp tekrar deneyin.",
   "Migration preview expired. Scan Termius again.": "Aktarım önizlemesinin süresi doldu. Termius uygulamasını yeniden tarayın.",
   "Termius data changed after preview. Scan Termius again.": "Önizleme sonrasında Termius verileri değişti. Yeniden tarayın.",
+  "{p0} Import may be incomplete. Scan Termius again before trying again.": "{p0} İçe aktarma eksik kalmış olabilir. Tekrar denemeden önce Termius’u yeniden tarayın.",
+  "Import may be incomplete. Scan Termius again before trying again.": "İçe aktarma eksik kalmış olabilir. Tekrar denemeden önce Termius’u yeniden tarayın.",
   "No Termius hosts found in this profile": "Bu profilde Termius sunucusu bulunamadı",
   "Termius data not found. Choose its profile folder.": "Termius verileri bulunamadı. Profil klasörünü seçin.",
   "Invalid SSH endpoint; this record cannot be imported": "SSH adresi geçersiz; bu kayıt içe aktarılamaz",
