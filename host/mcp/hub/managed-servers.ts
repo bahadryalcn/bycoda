@@ -187,6 +187,7 @@ export class ManagedMcpServers {
   private readonly cleanupFile: string;
   private pendingLoaded = false;
   private cleanupUnreadable = false;
+  private cleanupCorrupt = false;
   private readonly pendingDeletes = new Set<string>();
   private readonly restoreFailed = new Set<string>();
   private readonly diskPendingDeletes = new Set<string>();
@@ -206,6 +207,7 @@ export class ManagedMcpServers {
       });
       if (result.status === "ok") {
         this.cleanupUnreadable = false;
+        this.cleanupCorrupt = false;
         this.diskPendingDeletes.clear();
         for (const ref of result.value.deletes) {
           this.pendingDeletes.add(ref);
@@ -214,12 +216,17 @@ export class ManagedMcpServers {
         for (const ref of result.value.restoreFailed ?? []) this.restoreFailed.add(ref);
       } else if (result.status === "missing") {
         this.cleanupUnreadable = false;
+        this.cleanupCorrupt = false;
         this.diskPendingDeletes.clear();
       } else {
-        this.cleanupUnreadable = true;
-        console.warn(
-          "Pending MCP OAuth client secret cleanup record on disk is corrupt or unreadable.",
-        );
+        this.cleanupUnreadable = false;
+        this.diskPendingDeletes.clear();
+        if (!this.cleanupCorrupt) {
+          this.cleanupCorrupt = true;
+          console.warn(
+            "Pending MCP OAuth client secret cleanup record on disk is corrupt; ignoring it and replacing or removing on next save.",
+          );
+        }
       }
     } catch (error) {
       this.cleanupUnreadable = true;
@@ -236,10 +243,12 @@ export class ManagedMcpServers {
         await unlink(this.cleanupFile);
         this.diskPendingDeletes.clear();
         this.cleanupUnreadable = false;
+        this.cleanupCorrupt = false;
       } catch (error) {
         if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") {
           this.diskPendingDeletes.clear();
           this.cleanupUnreadable = false;
+          this.cleanupCorrupt = false;
           return;
         }
         console.warn(
@@ -261,11 +270,13 @@ export class ManagedMcpServers {
       this.diskPendingDeletes.clear();
       for (const ref of this.pendingDeletes) this.diskPendingDeletes.add(ref);
       this.cleanupUnreadable = false;
+      this.cleanupCorrupt = false;
     } catch (error) {
       if (error instanceof AtomicWritePublishedError) {
         this.diskPendingDeletes.clear();
         for (const ref of this.pendingDeletes) this.diskPendingDeletes.add(ref);
         this.cleanupUnreadable = false;
+        this.cleanupCorrupt = false;
         console.warn(
           "Pending MCP OAuth client secret cleanup record published with post-rename warning:",
           error.message,
@@ -354,7 +365,8 @@ export class ManagedMcpServers {
     if (!this.secrets) return;
     await this.loadPendingCleanup();
     if (!this.pendingDeletes.size) {
-      if (!this.restoreFailed.size && this.diskPendingDeletes.size) await this.savePendingCleanup();
+      if (!this.restoreFailed.size && (this.diskPendingDeletes.size || this.cleanupCorrupt))
+        await this.savePendingCleanup();
       return;
     }
     let changed = false;
@@ -370,7 +382,9 @@ export class ManagedMcpServers {
     }
     if (
       changed ||
-      (!this.pendingDeletes.size && !this.restoreFailed.size && this.diskPendingDeletes.size)
+      (!this.pendingDeletes.size &&
+        !this.restoreFailed.size &&
+        (this.diskPendingDeletes.size || this.cleanupCorrupt))
     )
       await this.savePendingCleanup();
   }
@@ -398,7 +412,10 @@ export class ManagedMcpServers {
   async list(cwd?: string) {
     if (
       this.secrets &&
-      (!this.pendingLoaded || this.pendingDeletes.size > 0 || this.diskPendingDeletes.size > 0)
+      (!this.pendingLoaded ||
+        this.pendingDeletes.size > 0 ||
+        this.diskPendingDeletes.size > 0 ||
+        this.cleanupCorrupt)
     ) {
       const drain = this.writes.then(() => this.drainPendingDeletes());
       this.writes = drain.then(

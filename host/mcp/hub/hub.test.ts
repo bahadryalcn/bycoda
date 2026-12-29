@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1410,5 +1410,60 @@ describe("MCP hub describe budget and warm-up", () => {
     await afterRestart.inventory(undefined, true);
     expect(vault.get(secretKey)).toBe("secret-v2");
     expect(existsSync(cleanupFile)).toBe(false);
+  });
+
+  it("ignores a corrupt pending-secret-cleanup file with a warning, allows saving a secret, and keeps it across restart", async () => {
+    const dir = tempDir();
+    const cleanupFile = join(dir, "mcp-hub", "servers", "pending-secret-cleanup.json");
+    mkdirSync(join(dir, "mcp-hub", "servers"), { recursive: true });
+    writeFileSync(cleanupFile, "{corrupt json");
+
+    const vault = new Map<string, string>();
+    const secretStore = {
+      get: async (ref: string) => vault.get(ref),
+      set: async (ref: string, value: string) => {
+        vault.set(ref, value);
+      },
+      delete: async (ref: string) => {
+        vault.delete(ref);
+      },
+    };
+    const makeHub = () =>
+      new McpHub({
+        dataDir: dir,
+        files: noUserFiles(dir),
+        accountDirs: noAccounts,
+        adoptedValues: secretStore,
+        projectCredentialValues: secretStore,
+      });
+
+    const hub = makeHub();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    let added: { id: string; revision: string };
+    try {
+      added = (await hub.manageServer(
+        {
+          action: "add",
+          name: "linear",
+          config: {
+            type: "http",
+            url: "https://mcp.linear.app/mcp",
+            oauth: { clientId: "client-1" },
+          },
+          oauthClientSecret: "secret-fresh",
+        },
+        undefined,
+        async () => {},
+      )) as { id: string; revision: string };
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+    const secretKey = `managed-oauth-secret:${added.id}`;
+    expect(existsSync(cleanupFile)).toBe(false);
+
+    const restarted = makeHub();
+    await restarted.inventory(undefined, true);
+    expect(vault.get(secretKey)).toBe("secret-fresh");
   });
 });

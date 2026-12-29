@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1331,5 +1331,43 @@ describe("OAuthStore publication consistency and capacity", () => {
     const afterRestart = new OAuthStore(dir, values);
     expect(await afterRestart.entries()).toHaveLength(1);
     expect(JSON.parse(vault.get(vaultKey)!).tokens.accessToken).toBe("acc-new");
+  });
+
+  it("ignores a corrupt pending-cleanup file with a warning, allows sign-in, and keeps the value across restart", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bycoda-oauth-corrupt-cleanup-"));
+    dirs.push(dir);
+    const cleanupFile = join(dir, "mcp-hub", "oauth", "pending-cleanup.json");
+    mkdirSync(join(dir, "mcp-hub", "oauth"), { recursive: true });
+    writeFileSync(cleanupFile, "{corrupt json");
+
+    const vault = new Map<string, string>();
+    const values = {
+      get: async (ref: string) => vault.get(ref),
+      set: async (ref: string, value: string) => {
+        vault.set(ref, value);
+      },
+      delete: async (ref: string) => {
+        vault.delete(ref);
+      },
+    };
+    const store = new OAuthStore(dir, values);
+    const id = credentialId("linear", "https://mcp.example/mcp");
+    const vaultKey = `mcp-oauth:${id}`;
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await store.put(
+        sampleEntry(id, { expiresAt: 3_000_000 }),
+        sampleCred("acc-fresh", "ref-fresh"),
+      );
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+    expect(existsSync(cleanupFile)).toBe(false);
+
+    const restarted = new OAuthStore(dir, values);
+    expect(await restarted.entries()).toHaveLength(1);
+    expect(JSON.parse(vault.get(vaultKey)!).tokens.accessToken).toBe("acc-fresh");
   });
 });
