@@ -282,11 +282,12 @@ function stripCrewMessageTruncation(message: unknown): unknown {
 function stripCrewRunMessageTruncation(run: unknown): unknown {
   if (!run || typeof run !== "object" || Array.isArray(run)) return run;
   const record = run as Record<string, unknown>;
-  if (!Array.isArray(record.messages)) return run;
+  const messages = record.messages;
+  if (!Array.isArray(messages)) return run;
   let copy: unknown[] | undefined;
-  record.messages.forEach((entry, index) => {
+  messages.forEach((entry, index) => {
     const next = stripCrewMessageTruncation(entry);
-    if (next !== entry) (copy ??= record.messages.slice())[index] = next;
+    if (next !== entry) (copy ??= messages.slice())[index] = next;
   });
   return copy ? { ...record, messages: copy } : run;
 }
@@ -298,11 +299,12 @@ function withoutCrewMessageTruncation(method: string, wire: unknown): unknown {
   if (method === "crews.list") {
     if (!wire || typeof wire !== "object" || Array.isArray(wire)) return wire;
     const directory = wire as Record<string, unknown>;
-    if (!Array.isArray(directory.runs)) return wire;
+    const runs = directory.runs;
+    if (!Array.isArray(runs)) return wire;
     let copy: unknown[] | undefined;
-    directory.runs.forEach((run, index) => {
+    runs.forEach((run, index) => {
       const next = stripCrewRunMessageTruncation(run);
-      if (next !== run) (copy ??= directory.runs.slice())[index] = next;
+      if (next !== run) (copy ??= runs.slice())[index] = next;
     });
     return copy ? { ...directory, runs: copy } : wire;
   }

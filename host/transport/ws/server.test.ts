@@ -525,6 +525,7 @@ describe("native WebSocket upgrade and negotiation", () => {
                   ? {}
                   : { runId: "run1" }),
         });
+        if (!("result" in reply)) throw new Error(`Expected result for ${method}`);
         const actualMessage =
           method === "crews.request" || method === "crews.resolve"
             ? (reply.result as Record<string, unknown>)
@@ -592,28 +593,32 @@ describe("native WebSocket upgrade and negotiation", () => {
         clientKind,
         ...(supportsReason ? { automationNoEligibleModelReason: true } : {}),
       });
-      const listReply = await client.request("runs", "automations.runs", {
-        automationId: "auto-1",
-      });
-      const list = listReply.result as Record<string, unknown>[];
+      const expectOk = (reply: Awaited<ReturnType<typeof client.request>>) => {
+        if (!("result" in reply)) throw new Error("Expected successful RPC result");
+        return reply.result;
+      };
+      const list = expectOk(
+        await client.request("runs", "automations.runs", { automationId: "auto-1" }),
+      ) as Record<string, unknown>[];
       expect(list[1]).toMatchObject({ id: "run-active", reason: "previous_run_active" });
       for (const candidate of [
         list[0]!,
-        (await client.request("runNow", "automations.runNow", { automationId: "auto-1" }))
-          .result as Record<string, unknown>,
-        (
+        expectOk(
+          await client.request("runNow", "automations.runNow", { automationId: "auto-1" }),
+        ) as Record<string, unknown>,
+        expectOk(
           await client.request("decide", "automations.decide", {
             automationId: "auto-1",
             runId: "run-skipped",
             approve: true,
-          })
-        ).result as Record<string, unknown>,
-        (
+          }),
+        ) as Record<string, unknown>,
+        expectOk(
           await client.request("stopRun", "automations.stopRun", {
             automationId: "auto-1",
             runId: "run-skipped",
-          })
-        ).result as Record<string, unknown>,
+          }),
+        ) as Record<string, unknown>,
       ]) {
         if (keepsReason) {
           expect(candidate).toMatchObject({
