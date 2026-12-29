@@ -2737,6 +2737,8 @@
   "Scroll tabs right": "Scorri le schede a destra",
   "Tab actions for {p0}": "Azioni della scheda {p0}",
   "Could not complete sign-in": "Impossibile completare l'accesso",
+  "This conversation uses a removed account": "Questa conversazione utilizza un account rimosso",
+  "Could not use this reset": "Impossibile utilizzare questo ripristino",
   "{p0} is taking longer to load. You can return to the workspace.": "Il caricamento di {p0} sta richiedendo più tempo. Puoi tornare all'ambiente di lavoro.",
   "Loading {p0}…": "Caricamento di {p0}…",
   "Send a message so Pi can report its configured provider.": "Invia un messaggio perché Pi comunichi il provider configurato.",

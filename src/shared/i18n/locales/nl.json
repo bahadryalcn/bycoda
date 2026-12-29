@@ -1417,6 +1417,8 @@
   "Scroll tabs right": "Tabbladen naar rechts scrollen",
   "Tab actions for {p0}": "Tabbladacties voor {p0}",
   "Could not complete sign-in": "Kon inloggen niet voltooien",
+  "This conversation uses a removed account": "Dit gesprek gebruikt een verwijderd account",
+  "Could not use this reset": "Kon deze reset niet gebruiken",
   "{p0} is taking longer to load. You can return to the workspace.": "{p0} doet er langer over om te laden. Je kunt terugkeren naar de werkomgeving.",
   "Loading {p0}…": "{p0} laden…",
   "Send a message so Pi can report its configured provider.": "Stuur een bericht zodat Pi de ingestelde provider kan melden.",

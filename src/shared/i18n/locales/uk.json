@@ -1417,6 +1417,8 @@
   "Scroll tabs right": "Прокрутити вкладки праворуч",
   "Tab actions for {p0}": "Дії вкладки {p0}",
   "Could not complete sign-in": "Не вдалося завершити вхід",
+  "This conversation uses a removed account": "У цій розмові використовується видалений обліковий запис",
+  "Could not use this reset": "Не вдалося використати це скидання",
   "{p0} is taking longer to load. You can return to the workspace.": "{p0} завантажується довше, ніж зазвичай. Ви можете повернутися до робочого простору.",
   "Loading {p0}…": "Завантаження {p0}…",
   "Send a message so Pi can report its configured provider.": "Надішліть повідомлення, щоб Pi повідомив про свого налаштованого провайдера.",

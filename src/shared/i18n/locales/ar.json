@@ -1985,6 +1985,8 @@
   "Removed account": "حساب مُزال",
   "Unavailable source": "مصدر غير متاح",
   "Could not complete sign-in": "تعذّر إكمال تسجيل الدخول",
+  "This conversation uses a removed account": "تستخدم هذه المحادثة حسابًا تمت إزالته",
+  "Could not use this reset": "تعذّر استخدام إعادة التعيين هذه",
   "Accounts": "الحسابات",
   " usage": " الاستخدام",
   "Refresh failed. {p0}": "فشل التحديث. {p0}",

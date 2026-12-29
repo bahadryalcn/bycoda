@@ -1404,6 +1404,8 @@
   "Scroll tabs right": "Прокрутить вкладки вправо",
   "Tab actions for {p0}": "Действия с вкладкой {p0}",
   "Could not complete sign-in": "Не удалось завершить вход",
+  "This conversation uses a removed account": "В этом разговоре используется удалённый аккаунт",
+  "Could not use this reset": "Не удалось использовать этот сброс",
   "{p0} is taking longer to load. You can return to the workspace.": "{p0} загружается дольше обычного. Можно вернуться в рабочее пространство.",
   "Loading {p0}…": "Загрузка {p0}…",
   "Send a message so Pi can report its configured provider.": "Отправьте сообщение, чтобы Pi сообщил настроенного провайдера.",

@@ -1038,6 +1038,8 @@
   "Scroll tabs right": "向右滾動標籤頁",
   "Tab actions for {p0}": "{p0} 的標籤頁操作",
   "Could not complete sign-in": "無法完成登入",
+  "This conversation uses a removed account": "此對話使用的是已移除的帳號",
+  "Could not use this reset": "無法使用此次重設",
   "{p0} is taking longer to load. You can return to the workspace.": "{p0} 載入時間較長。您可以返回工作區。",
   "Loading {p0}…": "載入{p0}…",
   "Send a message so Pi can report its configured provider.": "傳送一條訊息，以便 Pi 可以報告其配置的提供程式。",

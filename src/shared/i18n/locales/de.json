@@ -1038,6 +1038,8 @@
   "Scroll tabs right": "Tabs nach rechts scrollen",
   "Tab actions for {p0}": "Tab-Aktionen für {p0}",
   "Could not complete sign-in": "Anmeldung konnte nicht abgeschlossen werden",
+  "This conversation uses a removed account": "Diese Unterhaltung verwendet ein entferntes Konto",
+  "Could not use this reset": "Diese Zurücksetzung konnte nicht verwendet werden",
   "{p0} is taking longer to load. You can return to the workspace.": "Das Laden von {p0} dauert länger. Sie können zum Arbeitsbereich zurückkehren.",
   "Loading {p0}…": "Laden von {p0}…",
   "Send a message so Pi can report its configured provider.": "Senden Sie eine Nachricht, damit Pi seinen konfigurierten Anbieter melden kann.",

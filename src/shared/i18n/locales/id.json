@@ -1091,6 +1091,8 @@
   "Could not archive this conversation.": "Tidak dapat mengarsipkan percakapan ini.",
   "Could not check what is running on this computer.": "Tidak dapat memeriksa proses yang sedang berjalan di komputer ini.",
   "Could not complete sign-in": "Tidak dapat menyelesaikan proses masuk",
+  "This conversation uses a removed account": "Percakapan ini menggunakan akun yang telah dihapus",
+  "Could not use this reset": "Tidak dapat menggunakan pengaturan ulang ini",
   "Could not copy the session ID": "Tidak dapat menyalin ID sesi",
   "Could not delete sessions: {p0}": "Tidak dapat menghapus sesi: {p0}",
   "Could not delete this conversation.": "Tidak dapat menghapus percakapan ini.",

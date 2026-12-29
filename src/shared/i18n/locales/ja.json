@@ -1038,6 +1038,8 @@
   "Scroll tabs right": "タブを右にスクロール",
   "Tab actions for {p0}": "{p0} のタブ操作",
   "Could not complete sign-in": "サインインを完了できませんでした",
+  "This conversation uses a removed account": "この会話では削除されたアカウントが使用されています",
+  "Could not use this reset": "このリセットを使用できませんでした",
   "{p0} is taking longer to load. You can return to the workspace.": "{p0} のロードに時間がかかっています。ワークスペースに戻ることができます。",
   "Loading {p0}…": "{p0}をロード中…",
   "Send a message so Pi can report its configured provider.": "Piがその構成されたプロバイダを報告できるようにメッセージを送信する。",

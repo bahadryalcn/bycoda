@@ -30,6 +30,7 @@ import type {
 } from "../../features/providers/model/rateLimits";
 import {
   clearCachedRateLimits,
+  getCachedRateLimits,
   setCachedRateLimits,
 } from "../../features/providers/model/rateLimitsCache";
 import { UsageFooter as QueryComponent } from "./UsageFooter";
@@ -39,6 +40,7 @@ import {
   renameProviderAccount,
   saveProviderAccount,
 } from "../../features/providers/model/providerAccounts";
+import { setLanguagePreference } from "../../shared/i18n";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -604,4 +606,164 @@ it("opens a tabbed popover from the single collapsed rail button without rotatin
   const dialog = document.querySelector('[role="dialog"]')!;
   expect(dialog).not.toBeNull();
   expect(dialog.querySelectorAll("button[aria-pressed]")).toHaveLength(2);
+});
+
+it("localizes the removed-Claude fallback reason", async () => {
+  await act(async () => {
+    await setLanguagePreference("de");
+  });
+  try {
+    const session = { harness: "claude" as const, providerAccountId: "removed-claude-account" };
+    await act(async () =>
+      root.render(createElement(UsageFooter, { providers: ["claude"], session })),
+    );
+    await act(async () => container.querySelector("button")!.click());
+    const removedDialog = document.querySelector('[role="dialog"]')!;
+    const removedDetails = [...removedDialog.querySelectorAll<HTMLButtonElement>("button")].find(
+      (item) =>
+        item.getAttribute("aria-haspopup") === "dialog" || item.textContent?.includes("Details"),
+    );
+    if (removedDetails) await act(async () => removedDetails.click());
+    expect(document.body.textContent).not.toContain("This conversation uses a removed account");
+    expect(document.body.textContent).toContain("entferntes Konto");
+  } finally {
+    await act(async () => {
+      await setLanguagePreference("en");
+    });
+  }
+});
+
+it("localizes non-Error reset failures and keeps refresh blocked across tabs while pending", async () => {
+  await act(async () => {
+    await setLanguagePreference("de");
+  });
+  try {
+    let rejectReset!: (reason: unknown) => void;
+    rateLimitsFetch.consumeCodexRateLimitResetCredit.mockImplementationOnce(
+      () =>
+        new Promise<never>((_resolve, reject) => {
+          rejectReset = reject;
+        }),
+    );
+    const now = Date.now();
+    setCachedRateLimits("codex", "default", {
+      ...connectedLimits("codex"),
+      weekly: { usedPercent: 80, windowMinutes: 10080, resetsAt: now + 3_600_000 },
+      resetCredits: {
+        availableCount: 1,
+        credits: [
+          {
+            id: "r1",
+            resetType: "codexRateLimits",
+            title: "Bonus reset",
+            status: "available",
+            grantedAt: null,
+            expiresAt: now + 86_400_000,
+            description: null,
+          },
+        ],
+      },
+    });
+    setCachedRateLimits("claude", "default", {
+      ...connectedLimits("claude"),
+      weekly: { usedPercent: 20, windowMinutes: 10080, resetsAt: now + 3_600_000 },
+    });
+    await act(async () =>
+      root.render(createElement(UsageFooter, { embedded: true, providers: ["codex", "claude"] })),
+    );
+    const embeddedButtons = Array.from(container.querySelectorAll("button"));
+    await act(async () => embeddedButtons[0]!.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const useResetBtn = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("Reset verwenden"),
+    )!;
+    expect(useResetBtn).toBeDefined();
+    await act(async () => useResetBtn.click());
+    const confirmBtn = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent?.includes("Jetzt verwenden") || b.textContent?.trim() === "Bestätigen",
+    );
+    if (confirmBtn) await act(async () => confirmBtn.click());
+
+    // Switch to the other tab (Claude) while Codex reset is still pending: Refresh stays blocked.
+    const otherTab = () =>
+      Array.from(
+        document
+          .querySelector('[role="dialog"]')!
+          .querySelectorAll<HTMLButtonElement>("button[aria-pressed]"),
+      ).find((b) => b.getAttribute("aria-pressed") === "false")!;
+    await act(async () => otherTab().click());
+    const refreshBtn = document
+      .querySelector('[role="dialog"]')!
+      .querySelector<HTMLButtonElement>('button[aria-label="Nutzung aktualisieren"]')!;
+    expect(refreshBtn).toBeDefined();
+    expect(refreshBtn.disabled || refreshBtn.getAttribute("aria-disabled") === "true").toBe(true);
+    await act(async () => refreshBtn.click());
+    expect(rateLimitsFetch.fetchClaudeRateLimits).not.toHaveBeenCalled();
+
+    // Reject reset with a non-Error value: cached error is localized and refresh unblocks.
+    await act(async () => rejectReset("non-error-reset-failure"));
+    expect(getCachedRateLimits("codex", "default")?.error).toBe(
+      "Diese Zurücksetzung konnte nicht verwendet werden",
+    );
+    expect(refreshBtn.disabled || refreshBtn.getAttribute("aria-disabled") === "true").toBe(false);
+
+    // Triggering a non-Error reset failure while staying on Codex shows the localized chip fallback.
+    rateLimitsFetch.consumeCodexRateLimitResetCredit.mockRejectedValueOnce({});
+    await act(async () => otherTab().click());
+    const codexDialog = document.querySelector('[role="dialog"]')!;
+    const useResetAgain = [...codexDialog.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("Reset verwenden"),
+    )!;
+    await act(async () => useResetAgain.click());
+    const confirmAgain = [...codexDialog.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent?.includes("Jetzt verwenden") || b.textContent?.trim() === "Bestätigen",
+    );
+    if (confirmAgain) await act(async () => confirmAgain.click());
+    const detailsBtn = [...codexDialog.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.getAttribute("aria-haspopup") === "dialog" || b.textContent?.includes("Details"),
+    );
+    if (detailsBtn) await act(async () => detailsBtn.click());
+    expect(document.body.textContent).not.toContain("Could not use this reset");
+    expect(document.body.textContent).toContain(
+      "Diese Zurücksetzung konnte nicht verwendet werden",
+    );
+  } finally {
+    await act(async () => {
+      await setLanguagePreference("en");
+    });
+  }
+});
+
+it("localizes a signedOut reconnect fallback when no error detail is returned", async () => {
+  await act(async () => {
+    await setLanguagePreference("de");
+  });
+  try {
+    auth.loginHarness.mockResolvedValueOnce(undefined);
+    rateLimitsFetch.fetchCodexRateLimits
+      .mockResolvedValueOnce({ ...signedOutLimits("codex"), error: "" })
+      .mockResolvedValueOnce({ ...signedOutLimits("codex"), error: "" });
+    await act(async () => root.render(createElement(UsageFooter, { providers: ["codex"] })));
+    await act(async () => container.querySelector("button")!.click());
+    const reconnectDialog = document.querySelector('[role="dialog"]')!;
+    const reconnectBtn = [...reconnectDialog.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent?.includes("Erneut verbinden"),
+    )!;
+    expect(reconnectBtn).toBeDefined();
+    await act(async () => reconnectBtn.click());
+    const reconnectDetails = [
+      ...reconnectDialog.querySelectorAll<HTMLButtonElement>("button"),
+    ].find(
+      (b) => b.getAttribute("aria-haspopup") === "dialog" || b.textContent?.includes("Details"),
+    );
+    if (reconnectDetails) await act(async () => reconnectDetails.click());
+    expect(document.body.textContent).not.toContain("Codex sign-in could not be verified");
+    expect(document.body.textContent).toContain(
+      "Die Anmeldung bei Codex konnte nicht überprüft werden.",
+    );
+  } finally {
+    await act(async () => {
+      await setLanguagePreference("en");
+    });
+  }
 });

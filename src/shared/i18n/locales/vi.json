@@ -2724,6 +2724,8 @@
   "Scroll tabs right": "Cuộn thẻ sang phải",
   "Tab actions for {p0}": "Thao tác thẻ cho {p0}",
   "Could not complete sign-in": "Không đăng nhập được",
+  "This conversation uses a removed account": "Cuộc trò chuyện này sử dụng một tài khoản đã bị xóa",
+  "Could not use this reset": "Không thể sử dụng lượt đặt lại này",
   "{p0} is taking longer to load. You can return to the workspace.": "{p0} tải lâu hơn thường lệ. Bạn có thể về không gian làm việc.",
   "Loading {p0}…": "Đang tải {p0}…",
   "Send a message so Pi can report its configured provider.": "Gửi một tin để Pi báo nhà cung cấp đã cấu hình.",

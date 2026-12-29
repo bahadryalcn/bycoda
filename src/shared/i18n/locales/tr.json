@@ -1217,6 +1217,8 @@
   "Scroll tabs right": "Sekmeleri sağa kaydır",
   "Tab actions for {p0}": "{p0} için sekme işlemleri",
   "Could not complete sign-in": "Oturum açma tamamlanamadı",
+  "This conversation uses a removed account": "Bu sohbet kaldırılmış bir hesap kullanıyor",
+  "Could not use this reset": "Bu sıfırlama kullanılamadı",
   "{p0} is taking longer to load. You can return to the workspace.": "Yükleme uzun sürüyor: {p0}. Çalışma alanına dönebilirsiniz.",
   "Loading {p0}…": "{p0} yükleniyor…",
   "Send a message so Pi can report its configured provider.": "Pi'nin yapılandırılmış sağlayıcısını bildirebilmesi için bir mesaj gönderin.",

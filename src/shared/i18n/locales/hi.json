@@ -766,6 +766,8 @@
   "Removed account": "हटाया गया खाता",
   "Unavailable source": "अनुपलब्ध स्रोत",
   "Could not complete sign-in": "साइन-इन पूरा नहीं हो सका",
+  "This conversation uses a removed account": "यह बातचीत हटाए गए खाते का उपयोग कर रही है",
+  "Could not use this reset": "इस रीसेट का उपयोग नहीं किया जा सका",
   "Accounts": "खाते",
   "Wait for the current operation to finish": "मौजूदा प्रक्रिया पूरी होने का इंतज़ार करें",
   " usage": " उपयोग",
