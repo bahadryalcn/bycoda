@@ -1,4 +1,6 @@
 {
+  "The phone blocks control from this computer": "O celular bloqueia o controle por este computador",
+  "In the phone's Developer options, turn on “USB debugging (Security settings)” or “Disable permission monitoring”, then restart the phone.": "Nas Opções do desenvolvedor do celular, ative “Depuração USB (Configurações de segurança)” ou “Desativar o monitoramento de permissões” e reinicie o celular.",
   "Nothing is running on port {p0} on {p1}.": "Não há nada em execução na porta {p0} de {p1}.",
   "Opening server links is turned off on {p0}.": "A abertura de links de servidor está desativada em {p0}.",
   "{p0} does not share this address.": "{p0} não compartilha este endereço.",
@@ -894,5 +896,22 @@
   "How agents get this skill": "Como os agentes recebem esta habilidade",
   "On here, but its feature is off in Settings. No agent gets it.": "Ativada aqui, mas o recurso dela está desativado nas Configurações. Nenhum agente a recebe.",
   "Some changes did not sync: {p0}": "Algumas alterações não foram sincronizadas: {p0}",
-  "Some changes wait until this computer confirms their privacy protection": "Algumas alterações aguardam este computador confirmar a proteção de privacidade delas"
+  "Some changes wait until this computer confirms their privacy protection": "Algumas alterações aguardam este computador confirmar a proteção de privacidade delas",
+  "The phone is waiting for your approval": "O celular aguarda sua autorização",
+  "Unlock the phone and tap Allow on its USB debugging question.": "Desbloqueie o celular e toque em Permitir na pergunta sobre depuração USB.",
+  "This computer cannot use the phone's USB connection": "Este computador não pode usar a conexão USB do celular",
+  "Install the Android udev rules, add your user to the plugdev group, then reconnect the phone.": "Instale as regras udev do Android, adicione seu usuário ao grupo plugdev e reconecte o celular.",
+  "The phone is not ready": "O celular não está pronto",
+  "Unlock the phone and reconnect its cable.": "Desbloqueie o celular e reconecte o cabo.",
+  "This Android version is too old": "Esta versão do Android é antiga demais",
+  "Showing its screen needs Android 5 or newer.": "Mostrar a tela requer o Android 5 ou mais recente.",
+  "This computer cannot run Android emulators yet": "Este computador ainda não consegue executar emuladores Android",
+  "Turn on virtualization in the computer's BIOS. On Windows, also turn on Windows Hypervisor Platform. On Linux, add your user to the kvm group.": "Ative a virtualização no BIOS do computador. No Windows, ative também o Windows Hypervisor Platform. No Linux, adicione seu usuário ao grupo kvm.",
+  "This device does not support this action": "Este dispositivo não oferece suporte a esta ação",
+  "For a phone, install Google's Android SDK Platform-Tools. For emulators, install Android Studio. iOS simulators need a Mac with Xcode.": "Para um celular, instale o Android SDK Platform-Tools do Google. Para emuladores, instale o Android Studio. Simuladores iOS exigem um Mac com Xcode.",
+  "If a phone does not appear, use a cable that carries data and, on Windows, install the phone maker's USB driver.": "Se um celular não aparecer, use um cabo de dados e, no Windows, instale o driver USB do fabricante.",
+  "iOS simulators need a Mac with Xcode and a simulator runtime.": "Simuladores iOS exigem um Mac com Xcode e um runtime do simulador.",
+  "Waiting for the phone…": "Aguardando o celular…",
+  "No question on the phone?": "A pergunta não aparece no celular?",
+  "Unplug the cable, choose “Revoke USB debugging authorizations” in the phone's Developer options, then connect it again.": "Desconecte o cabo, escolha “Revogar autorizações de depuração USB” nas Opções do desenvolvedor do celular e conecte-o novamente."
 }

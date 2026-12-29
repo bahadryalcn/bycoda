@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DevicePanel } from "./DevicePanel";
+import { setupActionReasons } from "./model/deviceProblems";
 import { shownImage, trackObjectUrls } from "../../shared/lib/imageBlob.test-support";
 import type { DeviceFrame, DeviceHostStatus, DevicePanelApi } from "./types";
 import {
@@ -247,7 +248,7 @@ it("requires a booted device for capture and prevents booting a physical device"
   // The connection help sits behind its info button, not in the layout.
   expect(container.textContent).not.toContain("This phone is not available");
   expect(container.querySelector('[aria-label="How to connect"]')).not.toBeNull();
-  expect(container.textContent).toContain("Not ready");
+  expect(container.textContent).toContain("The phone is not ready");
   expect(button("Refresh devices")).toBeDefined();
   expect(api.boot).not.toHaveBeenCalled();
   expect(api.capture).not.toHaveBeenCalled();
@@ -489,6 +490,36 @@ it("keeps control through a dropped connection and renews again while the lease 
   await act(async () => vi.advanceTimersByTimeAsync(55_000));
   expect(vi.mocked(api.renewControl).mock.calls.length).toBeGreaterThanOrEqual(2);
   expect(button("Home").matches(':disabled, [aria-disabled="true"]')).toBe(false);
+});
+
+it.each([
+  ["behind", -300_000],
+  ["ahead", 300_000],
+])("times control by the lease lifetime when the Host clock is 5 minutes %s", async (_, skew) => {
+  vi.useFakeTimers();
+  const api = makeApi();
+  vi.mocked(api.claimControl!).mockResolvedValue({
+    deviceId: device.id,
+    leaseId: "skewed",
+    expiresAt: Date.now() + skew + 60_000,
+    leaseTtlMs: 60_000,
+  });
+  // The Host still reports the device held, so only the lease's own timer can end control.
+  api.controlStatus = vi.fn(async (deviceId) => ({ deviceId, busy: true }));
+  vi.mocked(api.controlStatus).mockResolvedValueOnce({ deviceId: device.id, busy: false });
+  api.renewControl = vi
+    .fn()
+    .mockRejectedValue(new Error("RPC_WS_INTERRUPTED: Host connection was interrupted"));
+  const disabled = () => button("Home").matches(':disabled, [aria-disabled="true"]');
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  expect(api.renewControl).not.toHaveBeenCalled();
+  await clickButton("Home");
+  expect(api.action).toHaveBeenCalledWith(device.id, { type: "home" }, "skewed");
+  await act(async () => vi.advanceTimersByTimeAsync(31_000));
+  expect(api.renewControl).toHaveBeenCalled();
+  expect(disabled()).toBe(false);
+  await act(async () => vi.advanceTimersByTimeAsync(30_000));
+  expect(disabled()).toBe(true);
 });
 
 it("reads the device list once when captures keep failing and again when they recover", async () => {
@@ -2071,4 +2102,52 @@ it("switches an already-open panel from a physical phone to a newly booted reque
   await settle();
   expect(api.list).toHaveBeenCalledTimes(2);
   expect(api.capture).toHaveBeenCalledWith("emulator-5554");
+});
+
+// A button with a loading label carries both texts, so match the start. The focused button
+// shows the reason in its open hint instead of `aria-description`.
+const disabledReason = (name: string) => {
+  const node = [...document.body.querySelectorAll("button")].find((value) =>
+    (value.getAttribute("aria-label") ?? value.textContent)?.startsWith(name),
+  )!;
+  return (
+    node.getAttribute("aria-description") ??
+    document.getElementById(node.getAttribute("aria-describedby") ?? "")?.textContent
+  );
+};
+const busyReason = "Wait for the current device operation to finish";
+
+it("says on each setup button what the computer lacks", async () => {
+  const api = makeApi();
+  vi.mocked(api.status).mockResolvedValue({
+    ...status,
+    running: false,
+    installed: false,
+    platforms: [{ platform: "android", available: false }],
+  });
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await clickButton("Setup and access");
+  expect(disabledReason("Set up device tools")).toBe(
+    "No Android or iOS tools were found on that computer.",
+  );
+  expect(disabledReason("Start device service")).toBe("Install the device tools first.");
+});
+
+it("says a setup button waits while another device action runs", async () => {
+  const api = makeApi();
+  vi.mocked(api.action).mockReturnValue(new Promise(() => {}));
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await act(async () => button("Home").click());
+  await openSetup();
+  for (const name of ["Refresh status", "Update setup", "Stop device service"])
+    expect(disabledReason(name)).toBe(busyReason);
+});
+
+it("names a start or stop that the device service state already covers", () => {
+  expect(setupActionReasons({ installed: true, running: true }, true).start).toBe(
+    "The device service is already running.",
+  );
+  expect(setupActionReasons({ installed: true, running: false }, true).stop).toBe(
+    "The device service is not running.",
+  );
 });

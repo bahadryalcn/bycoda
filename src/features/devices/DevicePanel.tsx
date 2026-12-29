@@ -22,7 +22,9 @@ import { useImageObjectUrl } from "../../shared/hooks/useImageObjectUrl";
 import { useDeviceStatus } from "./hooks/useDeviceStatus";
 import { useDeviceLiveStream } from "./hooks/useDeviceLiveStream";
 import { useClearRecoveredOutage } from "./hooks/useClearRecoveredOutage";
+import { useWaitForDevice } from "./hooks/useWaitForDevice";
 import { kindLabel, platformVersionLabel, stateLabel } from "./model/deviceLabels";
+import { deviceProblem, setupActionReasons, splitDiscoveryErrors } from "./model/deviceProblems";
 import { createAnnotationDraftCache } from "./model/annotationDraftCache";
 import {
   createSocketTouchSession,
@@ -80,7 +82,16 @@ import type {
   DeviceControlLease,
   DeviceInspection,
 } from "./types";
+import { hostLifetimeDeadline, remainingUntil } from "../../shared/lib/time/hostLifetime";
+import { monotonicNow } from "../../shared/lib/time/timestamps";
 const { t, useLocale } = technicalI18n;
+/** `deadline` is on this client's monotonic clock, so Host clock skew cannot end or extend control. */
+type HeldLease = DeviceControlLease & { deadline: number };
+/** `sentAt` is read before the request; a Host without `leaseTtlMs` only offers its wall-clock end. */
+const heldLease = (lease: DeviceControlLease, sentAt: number): HeldLease => ({
+  ...lease,
+  deadline: hostLifetimeDeadline(lease.leaseTtlMs ?? lease.expiresAt - Date.now(), sentAt),
+});
 type DeviceOperation =
   | "status"
   | "connect"
@@ -189,15 +200,8 @@ function DevicePanelSurface({
   const [frame, setFrame] = useState<DeviceFrame | undefined>(
     saved?.annotations[saved.selected]?.frame,
   );
-  function readableDeviceError(error: string): string | undefined {
-    if (/DEVICE_CONTROL_BUSY/.test(error)) return t("Device control held by another controller");
-    if (/DEVICE_CONTROL_LEASE_INVALID/.test(error)) return t("Device control expired.");
-    if (/DEVICE_INSPECTION_STALE/.test(error))
-      return t("The device screen changed. Refresh inspection before selecting a node.");
-    if (/DEVICE_INSPECTION_UNSUPPORTED/.test(error))
-      return t("This device does not provide a structured accessibility tree.");
-    return undefined;
-  }
+  /** Why a listed device cannot be used yet, by device ID. */
+  const [deviceProblems, setDeviceProblems] = useState<Record<string, string>>({});
   const [connectionUnavailable, setConnectionUnavailable] = useState(false);
   const [discoveryUnavailable, setDiscoveryUnavailable] = useState(false);
   const [listFailure, setListFailure] = useState<{ cause: unknown; disconnected: boolean }>();
@@ -232,7 +236,7 @@ function DevicePanelSurface({
   const [controlStatus, setControlStatus] = useState<DeviceControlStatus>();
   const claimOnInput = useRef<(status: DeviceControlStatus) => Promise<void>>(async () => {});
   const [controlError, setControlError] = useState<string>();
-  const [controlLease, setControlLease] = useState<DeviceControlLease>();
+  const [controlLease, setControlLease] = useState<HeldLease>();
   const controlLeaseRef = useRef(controlLease);
   controlLeaseRef.current = controlLease;
   const claimRequests = useRef<Record<string, string>>({});
@@ -612,13 +616,15 @@ function DevicePanelSurface({
   const requestedDevice = deviceRequest?.deviceId;
   const applyDevices = useCallback(
     (value: Awaited<ReturnType<DevicePanelApi["list"]>>) => {
-      const warning = value.errors.length ? value.errors.join("\n") : undefined;
+      const { failures, devices: problems } = splitDiscoveryErrors(value.errors);
+      setDeviceProblems(problems);
+      const warning = failures.length ? failures.join("\n") : undefined;
       if (warning)
         recordUiLog("warn", "devices.list", "Device discovery reported platform errors", {
-          count: value.errors.length,
+          count: failures.length,
         });
       setListFailure(warning ? { cause: warning, disconnected: false } : undefined);
-      setDiscoveryUnavailable(value.errors.length > 0);
+      setDiscoveryUnavailable(failures.length > 0);
       if (!warning && !retainedOutcome.current && errorOperationRef.current === "refresh") {
         setError(undefined);
       }
@@ -666,13 +672,20 @@ function DevicePanelSurface({
         const preferred =
           value.devices.find((device) => device.booted && device.physical) ??
           value.devices.find((device) => device.booted) ??
+          value.devices.find((device) => device.physical) ??
           value.devices[0];
         selectDevice(preferred?.id ?? "", !!preferred?.booted, true);
       } else if (!current.booted) {
         setFrame(undefined);
         setLive(false);
         setOutput("");
-      }
+      } else if (
+        autoLive &&
+        current.physical &&
+        devicesRef.current.some((device) => device.id === current.id && !device.booted)
+      )
+        // The phone was just approved or reconnected.
+        setLive(true);
     },
     [
       selectDevice,
@@ -855,7 +868,7 @@ function DevicePanelSurface({
     if (
       !lease ||
       lease.deviceId !== selected ||
-      lease.expiresAt <= Date.now() ||
+      !remainingUntil(lease.deadline) ||
       (controlLease && controlLease.leaseId !== lease.leaseId) ||
       !visibleRef.current ||
       selectedRef.current !== selected ||
@@ -871,7 +884,7 @@ function DevicePanelSurface({
     currentScope.current === scope &&
     selectedRef.current === selected &&
     controlLeaseRef.current?.leaseId === leaseId &&
-    controlLeaseRef.current.expiresAt > Date.now();
+    remainingUntil(controlLeaseRef.current.deadline) > 0;
   const action = (command: DeviceAction) => {
     const deviceId = selected;
     void execute(
@@ -1092,7 +1105,7 @@ function DevicePanelSurface({
       return (
         !!lease &&
         lease.deviceId === deviceId &&
-        lease.expiresAt > Date.now() &&
+        remainingUntil(lease.deadline) > 0 &&
         (!activeLeaseId || lease.leaseId === activeLeaseId) &&
         visibleRef.current &&
         current()
@@ -1211,6 +1224,15 @@ function DevicePanelSurface({
     });
   };
   const device = devices.find((item) => item.id === selected);
+  useWaitForDevice(
+    visible &&
+      !!status?.running &&
+      devicesLoaded &&
+      !busy &&
+      (device ? device.physical && !device.booted : !devices.length),
+    api.list,
+    applyDevices,
+  );
   const ownershipSupported =
     status?.controlProtocol === 1 && !!api.claimControl && !!api.releaseControl;
   const controlReady = visible && !!status?.running && !!device?.booted && ownershipSupported;
@@ -1220,7 +1242,7 @@ function DevicePanelSurface({
       () => {
         if (
           controlLeaseRef.current?.leaseId === controlLease.leaseId &&
-          controlLeaseRef.current.expiresAt > Date.now()
+          remainingUntil(controlLeaseRef.current.deadline) > 0
         )
           return;
         setControl(false);
@@ -1228,7 +1250,7 @@ function DevicePanelSurface({
         setInspection(undefined);
         delete claimRequests.current[controlLease.deviceId];
       },
-      Math.min(2_147_483_647, Math.max(0, controlLease.expiresAt - Date.now())),
+      Math.min(2_147_483_647, remainingUntil(controlLease.deadline)),
     );
     return () => clearTimeout(expiryTimer);
   }, [controlLease]);
@@ -1251,18 +1273,20 @@ function DevicePanelSurface({
       if (document.hidden) return void (timer = setTimeout(renew, 1000));
       if (renewing) return;
       renewing = true;
+      const sentAt = monotonicNow();
       void api.renewControl!(lease.deviceId, lease.leaseId)
         .then(
           (value) => {
             if (current) {
-              controlLeaseRef.current = value;
-              setControlLease(value);
+              const renewed = heldLease(value, sentAt);
+              controlLeaseRef.current = renewed;
+              setControlLease(renewed);
             }
           },
           (cause: unknown) => {
             if (!current) return;
             // A dropped connection does not end the lease; only its expiry does.
-            if (isTransientTransportError(cause) && lease.expiresAt > Date.now())
+            if (isTransientTransportError(cause) && remainingUntil(lease.deadline))
               timer = setTimeout(renew, Math.min(5000, delay));
             else {
               setControl(false);
@@ -1280,13 +1304,13 @@ function DevicePanelSurface({
         })
         .catch(() => {});
     };
-    const delay = Math.max(100, Math.min(60000, (lease.expiresAt - Date.now()) / 2));
+    const delay = Math.max(100, Math.min(60000, remainingUntil(lease.deadline) / 2));
     let timer = setTimeout(renew, delay);
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [api, visible, controlLease?.leaseId, controlLease?.expiresAt]);
+  }, [api, visible, controlLease?.leaseId, controlLease?.deadline]);
   // Release the lease when the selected target can no longer accept control.
   useEffect(() => {
     if (!controlReady) {
@@ -1321,7 +1345,7 @@ function DevicePanelSurface({
         setControlStatus(value);
         if (leaseAtRead) {
           if (!value || value.busy) {
-            if (leaseAtRead.expiresAt > Date.now()) setControl(true);
+            if (remainingUntil(leaseAtRead.deadline)) setControl(true);
             return;
           }
           setControl(false);
@@ -1334,9 +1358,11 @@ function DevicePanelSurface({
         const requestId = (claimRequests.current[selected] ??= crypto.randomUUID());
         claimingRequest = requestId;
         try {
-          const lease = manual?.heldBy
+          const sentAt = monotonicNow();
+          const granted = manual?.heldBy
             ? await claimControl(selected, requestId, manual.heldBy)
             : await claimControl(selected, requestId);
+          const lease = heldLease(granted, sentAt);
           if (!current || selectedRef.current !== selected || !visibleRef.current) {
             await releaseControl(selected, lease.leaseId).catch(() => {});
             return;
@@ -1390,7 +1416,7 @@ function DevicePanelSurface({
       (control &&
         !!controlLease?.leaseId &&
         controlLease.deviceId === selected &&
-        controlLease.expiresAt > Date.now())) &&
+        remainingUntil(controlLease.deadline) > 0)) &&
     !!status?.agentInstalled &&
     !connectionUnavailable &&
     !liveCaptureUnavailable &&
@@ -1636,7 +1662,6 @@ function DevicePanelSurface({
     visible &&
     status?.running &&
     status.touchProtocol !== 1 &&
-    (status.platform === "win32" || status.platform === "darwin") &&
     status.platforms.some((entry) => entry.platform === "android" && entry.available);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- probes the Host for optional touch support, independent of inventory and first-frame reads
   useEffect(() => {
@@ -1772,6 +1797,8 @@ function DevicePanelSurface({
           : !control
             ? (controlError ?? (controlStatus?.busy ? undefined : t("Connecting…")))
             : undefined);
+  const inputReason = busy ? t("Wait for the current device operation to finish") : controlReason;
+  const setupReasons = status && setupActionReasons(status, sdkAvailable);
   const surfaceTitle = surface
     ? t(
         {
@@ -1788,19 +1815,21 @@ function DevicePanelSurface({
     : "";
   // A completed action explains its own unreadable screen, so the failure is not shown twice.
   const actionScreenError = actionCompleted && shownErrorOperation === "capture";
+  const problem = shownError ? deviceProblem(shownError) : undefined;
   const errorBanner = shownError && !discoveryShownCentrally && status && !actionScreenError && (
     <div className="device-panel-error">
       <ErrorNotice
         variant="banner"
         detail={shownError}
         title={
-          readableDeviceError(shownError) ??
+          problem?.title ??
           (discoveryError
             ? t("Could not load devices")
             : shownErrorOperation === "capture"
               ? t("Device screen unavailable")
               : t("Device action failed"))
         }
+        message={problem?.message}
       />
     </div>
   );
@@ -1835,7 +1864,7 @@ function DevicePanelSurface({
           context="panel"
           illustration="unreachable"
           title={
-            readableDeviceError(shownError ?? "") ??
+            problem?.title ??
             (discoveryError || operation === "status"
               ? t("Could not load devices")
               : t("Device action failed"))
@@ -1853,6 +1882,9 @@ function DevicePanelSurface({
       {status && !status.running && (
         <DeviceConnectState
           installed={status.installed}
+          toolsMissing={!sdkAvailable}
+          checking={operation === "status"}
+          onCheckAgain={refreshStatus}
           connecting={operation === "connect"}
           connectDisabled={unavailable("connect", sdkAvailable)}
           setupOpen={surface === "setup"}
@@ -1927,6 +1959,7 @@ function DevicePanelSurface({
                     ? {
                         pending: operation === "setupControl",
                         disabled: unavailable("setupControl", sdkAvailable),
+                        disabledReason: setupReasons?.setup,
                         onClick: () =>
                           void execute("setupControl", () => api.setup(true), setStatus),
                       }
@@ -1935,7 +1968,7 @@ function DevicePanelSurface({
                 notice={
                   deviceNotice && {
                     error: deviceNotice.error,
-                    display: readableDeviceError(deviceNotice.text) ?? deviceNotice.text,
+                    display: deviceProblem(deviceNotice.text)?.title ?? deviceNotice.text,
                     onDismiss: () => setDeviceNotice(undefined),
                   }
                 }
@@ -2297,6 +2330,9 @@ function DevicePanelSurface({
                     selected={selected}
                     loadingDevices={loadingDevices || discoveryFailure.pending}
                     error={!!shownError}
+                    problem={
+                      deviceProblems[selected] ? deviceProblem(deviceProblems[selected]) : undefined
+                    }
                     live={live}
                     facts={(item) =>
                       `${platformVersionLabel(item)}, ${kindLabel(item)}, ${stateLabel(item)}`
@@ -2417,9 +2453,7 @@ function DevicePanelSurface({
                     ? {
                         loading: operation === "addImage",
                         disabled: unavailable("addImage"),
-                        disabledReason: t(
-                          "Wait for the current device action to finish, or set up the device first.",
-                        ),
+                        disabledReason: t("Wait for the current device operation to finish"),
                         onClick: () => addImage(),
                       }
                     : undefined
@@ -2656,9 +2690,7 @@ function DevicePanelSurface({
               ) : null}
               <Button
                 disabled={unavailable("openApp", canControlDevice && !annotating && !!app.trim())}
-                disabledReason={t(
-                  "Wait for the current device action to finish, or set up the device first.",
-                )}
+                disabledReason={inputReason}
                 loading={operation === "openApp"}
                 onClick={() => action({ type: "openApp", app: app.trim() })}
               >
@@ -2686,9 +2718,7 @@ function DevicePanelSurface({
                   "type",
                   canControlDevice && !annotating && !!text && !textError,
                 )}
-                disabledReason={t(
-                  "Wait for the current device action to finish, or set up the device first.",
-                )}
+                disabledReason={inputReason}
                 loading={operation === "type"}
                 onClick={() => action({ type: "type", text })}
               >
@@ -2716,9 +2746,7 @@ function DevicePanelSurface({
               />
               <Button
                 disabled={unavailable("press", canControlDevice && !annotating && coordinatesValid)}
-                disabledReason={t(
-                  "Wait for the current device action to finish, or set up the device first.",
-                )}
+                disabledReason={inputReason}
                 loading={operation === "press"}
                 onClick={() => action({ type: "press", x, y })}
               >
@@ -2755,9 +2783,7 @@ function DevicePanelSurface({
                     endX <= 20000 &&
                     endY <= 20000,
                 )}
-                disabledReason={t(
-                  "Wait for the current device action to finish, or set up the device first.",
-                )}
+                disabledReason={inputReason}
                 loading={operation === "swipe"}
                 onClick={() => action({ type: "swipe", x, y, endX, endY })}
               >
@@ -2774,9 +2800,7 @@ function DevicePanelSurface({
                       key={direction}
                       variant="ghost"
                       disabled={!controlEnabled || !screenSize.width || captureFailed}
-                      disabledReason={t(
-                        "Wait for the current device action to finish, or set up the device first.",
-                      )}
+                      disabledReason={inputReason}
                       onClick={() => directionalSwipe(direction)}
                     >
                       {t(
@@ -2805,6 +2829,7 @@ function DevicePanelSurface({
               inspectionSearch={inspectionSearch}
               selectedNode={selectedNode}
               controlEnabled={controlEnabled}
+              controlDisabledReason={inputReason}
               canInspect={!!api.inspect}
               loading={operation === "inspect"}
               onSearch={setInspectionSearch}
@@ -2834,9 +2859,7 @@ function DevicePanelSurface({
                   variant="primary"
                   loading={operation === "addImage"}
                   disabled={unavailable("addImage")}
-                  disabledReason={t(
-                    "Wait for the current device action to finish, or set up the device first.",
-                  )}
+                  disabledReason={t("Wait for the current device operation to finish")}
                   onClick={() => addImage()}
                 >
                   {t("Add marked image to draft")}
@@ -2852,9 +2875,7 @@ function DevicePanelSurface({
                   <Button
                     loading={operation === "reconcileImage"}
                     disabled={unavailable("reconcileImage")}
-                    disabledReason={t(
-                      "Wait for the current device action to finish, or set up the device first.",
-                    )}
+                    disabledReason={t("Wait for the current device operation to finish")}
                     onClick={() => {
                       const attachment = draft.transferOperation!;
                       void execute(
@@ -2934,21 +2955,25 @@ function DevicePanelSurface({
               refresh={{
                 loading: operation === "status",
                 disabled: unavailable("status", !loadingDevices),
+                disabledReason: setupReasons?.refresh,
                 onClick: refreshStatus,
               }}
               setup={{
                 loading: operation === "setup",
                 disabled: unavailable("setup", sdkAvailable),
+                disabledReason: setupReasons?.setup,
                 onClick: () => void execute("setup", () => api.setup(control), setStatus),
               }}
               start={{
                 loading: operation === "start",
                 disabled: unavailable("start", status.installed && !status.running),
+                disabledReason: setupReasons?.start,
                 onClick: () => void execute("start", api.start, setStatus),
               }}
               stop={{
                 loading: operation === "stop",
                 disabled: unavailable("stop", status.running),
+                disabledReason: setupReasons?.stop,
                 onClick: () => {
                   setLive(false);
                   void execute("stop", api.stop, (value) => {

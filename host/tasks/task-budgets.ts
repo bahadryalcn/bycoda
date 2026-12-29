@@ -630,7 +630,7 @@ export class HostTaskBudgets {
 
   async readEpicUsage(epicIds: string[]): Promise<Map<string, TaskRunBudgetUsage>> {
     await this.ready;
-    return await this.store.db.scope(async () => {
+    return await this.store.db.readScope(async () => {
       const ids = JSON.stringify([...new Set(epicIds)]);
       const history = await this.store.db
         .prepare(

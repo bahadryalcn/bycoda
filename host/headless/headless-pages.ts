@@ -90,6 +90,7 @@ export type HeadlessContext = {
   root: string;
   authorized: () => Promise<boolean>;
 };
+export type HeadlessCloseInput = { label?: string; all?: boolean };
 type Run = { exitCode: number | null; stdout: string; stderr: string; timedOut: boolean };
 
 /** Decodes child output lossily per line: one invalid byte never drops the rest. */
@@ -254,7 +255,7 @@ export class HeadlessPages {
 
   async call(action: string, input: Record<string, unknown>, context: HeadlessContext) {
     if (action === "headless.page") return await this.page(input as HeadlessPageInput, context);
-    if (action === "headless.close") return await this.close(input as { label?: string }, context);
+    if (action === "headless.close") return await this.close(input as HeadlessCloseInput, context);
     throw new Error("Unknown headless action.");
   }
 
@@ -303,10 +304,36 @@ export class HeadlessPages {
     }
   }
 
-  async close(input: { label?: string }, context: HeadlessContext): Promise<HeadlessResult> {
+  async close(input: HeadlessCloseInput, context: HeadlessContext): Promise<HeadlessResult> {
     await this.admit(context);
+    if (!input.all)
+      return await this.closeOne(
+        headlessSessionName(context.projectId, context.sessionId, input.label),
+        context,
+      );
+    const names = this.trackedSessions(context.projectId, context.sessionId);
+    const failed = (
+      await Promise.all(
+        names.map((name) =>
+          this.closeOne(name, context).catch((error: unknown) => ({
+            ok: false,
+            text: error instanceof Error ? error.message : String(error),
+          })),
+        ),
+      )
+    ).filter((closed) => !closed.ok);
+    return {
+      ok: !failed.length,
+      exitCode: failed.length ? 1 : 0,
+      text: [
+        `Closed ${names.length - failed.length} of ${names.length} pages.`,
+        ...failed.map((closed) => closed.text),
+      ].join("\n"),
+    };
+  }
+
+  private async closeOne(name: string, context: HeadlessContext): Promise<HeadlessResult> {
     const command = await this.bykit();
-    const name = headlessSessionName(context.projectId, context.sessionId, input.label);
     const run = await this.run(command, headlessCloseArgs(name), context.root, {
       deadlineMs: CLOSE_DEADLINE_MS,
       what: "headless.close",

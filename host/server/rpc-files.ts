@@ -5,7 +5,11 @@ import { loadWorkVisibility } from "./work-visibility";
 export async function handleFilesRpc(
   dependencies: Pick<
     ServerBindings,
-    "fileService" | "nativeServicesService" | "workspace" | "transcriptImageGrants"
+    | "fileService"
+    | "nativeServicesService"
+    | "workspace"
+    | "transcriptImageGrants"
+    | "imagePreviews"
   > &
     Partial<Pick<ServerBindings, "engine" | "desktop">>,
   request: OwnerRpcRequest,
@@ -23,23 +27,30 @@ export async function handleFilesRpc(
         rawPath,
         request.readAllFiles === true,
       );
+      const preview =
+        request.params.preview === true
+          ? await dependencies.imagePreviews.get({ ...source, resolvedPath: source.path })
+          : undefined;
+      const served = preview ?? source;
       const issued =
-        source.size > 0
+        served.size > 0
           ? dependencies.transcriptImageGrants.issue({
               kind: "project",
               principalId: request.tokenHash,
               sessionId: "",
               rawPath: rawPath as string,
-              resolvedPath: source.path,
-              version: source.version,
-              size: source.size,
+              resolvedPath: served.path,
+              version: served.version,
+              size: served.size,
               mimeType: "application/octet-stream",
+              ...(preview ? { sourceVersion: source.version } : {}),
             })
           : undefined;
       request.result = {
         ...(issued ? { streamPath: issued.streamPath, expiresAt: issued.expiresAt } : {}),
-        size: source.size,
+        size: served.size,
         version: source.version,
+        ...(preview ? { preview: { mimeType: preview.mimeType, originalSize: source.size } } : {}),
       };
       break;
     }

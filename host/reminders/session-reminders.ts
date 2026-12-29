@@ -40,12 +40,16 @@ export class SessionReminders {
 
   async list(): Promise<SessionRemindersListResult> {
     await this.ready;
-    const rows = await this.store.db
-      .prepare(
-        "SELECT session_id, due_at, fired_at FROM session_reminders ORDER BY due_at, session_id",
-      )
-      .all();
-    return { reminders: rows.map(reminderOf), revision: this.version };
+    // Before the read: a write that commits during it then makes the desktop list again.
+    const revision = this.version;
+    const rows = await this.store.db.readScope(() =>
+      this.store.db
+        .prepare(
+          "SELECT session_id, due_at, fired_at FROM session_reminders ORDER BY due_at, session_id",
+        )
+        .all(),
+    );
+    return { reminders: rows.map(reminderOf), revision };
   }
 
   private scheduleChanged(next?: number | null): void {

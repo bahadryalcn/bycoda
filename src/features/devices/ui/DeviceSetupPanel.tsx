@@ -7,10 +7,17 @@ import { Check, Download, Play, RefreshCw, Square } from "../../../shared/ui/ico
 import { StatusDot } from "../../../shared/ui/StatusDot";
 import { DEVICE_HUB_VERSION } from "../../../shared/model/host-contracts/native-devices";
 import { platformLabel } from "../model/deviceLabels";
+import { platformReason } from "../model/deviceProblems";
 import type { DeviceHostStatus } from "../types";
 import { DevicePlatformIcon } from "./DevicePlatformIcon";
 
-type Action = { loading: boolean; disabled: boolean; onClick: () => void };
+type Action = {
+  loading: boolean;
+  disabled: boolean;
+  /** Why this action is off; shown only while `disabled`. */
+  disabledReason?: string;
+  onClick: () => void;
+};
 
 /**
  * Setup and access sheet: the device host's state at a glance, one row per platform with
@@ -87,9 +94,7 @@ export function DeviceSetupPanel({
           label={t("Refresh status")}
           loading={refresh.loading}
           disabled={refresh.disabled}
-          disabledReason={t(
-            "Wait for the current device action to finish, or set up the device first.",
-          )}
+          disabledReason={refresh.disabledReason}
           onClick={refresh.onClick}
         >
           <RefreshCw className="icon-sm" aria-hidden />
@@ -111,7 +116,7 @@ export function DeviceSetupPanel({
                 {platformLabel(item.platform)}
               </Text>
               <Text as="div" size="inherit" tone="secondary">
-                {item.available ? t("SDK detected") : (item.reason ?? t("Unavailable"))}
+                {item.available ? t("SDK detected") : platformReason(item)}
               </Text>
             </div>
             {item.available ? <Check className="icon-sm" tone="success" aria-hidden /> : null}
@@ -134,9 +139,7 @@ export function DeviceSetupPanel({
       <div className="host-tool-actions device-panel-setup-actions">
         <Button
           disabled={setup.disabled}
-          disabledReason={t(
-            "Wait for the current device action to finish, or set up the device first.",
-          )}
+          disabledReason={setup.disabledReason}
           loading={setup.loading}
           loadingLabel={status.installed ? t("Updating…") : t("Setting up…")}
           startIcon={<Download className="icon-sm" aria-hidden />}
@@ -148,9 +151,7 @@ export function DeviceSetupPanel({
           <Button
             variant="ghost"
             disabled={stop.disabled}
-            disabledReason={t(
-              "Wait for the current device action to finish, or set up the device first.",
-            )}
+            disabledReason={stop.disabledReason}
             loading={stop.loading}
             loadingLabel={t("Stopping…")}
             startIcon={<Square className="icon-sm" aria-hidden />}
@@ -162,9 +163,7 @@ export function DeviceSetupPanel({
           <Button
             variant="primary"
             disabled={start.disabled}
-            disabledReason={t(
-              "Wait for the current device action to finish, or set up the device first.",
-            )}
+            disabledReason={start.disabledReason}
             loading={start.loading}
             loadingLabel={t("Starting…")}
             startIcon={<Play className="icon-sm" aria-hidden />}

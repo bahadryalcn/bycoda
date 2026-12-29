@@ -12,6 +12,7 @@ import { parseProcessJson } from "../parse-process-json.mjs";
 import {
   parseTreeTermination,
   windowsListenerRows,
+  windowsProcessQuery,
   windowsTreeTerminationScript,
   type TreeTermination,
   type TreeTerminationResult,
@@ -58,7 +59,7 @@ type Listener = { pid: number; address: string; port: number };
 type ProcSocket = { address: string; port: number; inode: string };
 const COMMAND_TIMEOUT = 8_000;
 /** A stop cut short leaves the caller guessing, so a busy PC gets longer than a scan. */
-const TERMINATE_TIMEOUT = 15_000;
+const TERMINATE_TIMEOUT = 30_000;
 const OUTPUT_LIMIT = 2 * 1024 * 1024;
 const SCAN_TIMEOUT = 15_000;
 const MAX_PROCESSES = 16_384;
@@ -109,16 +110,17 @@ const psBirth = `$birth='';if($null -ne $native){try{$ticks=$native.StartTime.To
 // CIM creation ticks travel with each row so the bundled helper's birth can be
 // cross-checked in TypeScript, exactly as `psBirth` does inside PowerShell.
 const psCreatedProjection = `@{pid=[int]$p.ProcessId;parentPid=[int]$p.ParentProcessId;name=[string]$p.Name;command=[string]$p.CommandLine;created=$p.CreationDate.ToUniversalTime().Ticks.ToString()}`;
-const windowsProcessRows = `$ErrorActionPreference='Stop';$rows=@(Get-CimInstance Win32_Process | ForEach-Object {$p=$_;${psCreatedProjection}});ConvertTo-Json -InputObject $rows -Compress -Depth 4`;
+const windowsProcessRows = `$ErrorActionPreference='Stop'${windowsProcessQuery}\n$rows=@(Read-Processes @{ClassName='Win32_Process'} | ForEach-Object {$p=$_;${psCreatedProjection}});ConvertTo-Json -InputObject $rows -Compress -Depth 4`;
 // Legacy path (bundled helper unavailable): one shared snapshot serves the
 // listener and process scans, so a refresh spawns PowerShell and walks CIM once.
 const windowsSnapshotScript = `
 $ErrorActionPreference='Stop'
+${windowsProcessQuery}
 ${windowsListenerRows}
 # GetProcessById in Windows PowerShell repeatedly walks the process table.
 $byId=@{}
 foreach($native in [System.Diagnostics.Process]::GetProcesses()){$byId[$native.Id]=$native}
-$rows=@(Get-CimInstance Win32_Process | ForEach-Object {
+$rows=@(Read-Processes @{ClassName='Win32_Process'} | ForEach-Object {
   $p=$_
   $native=$byId[[int]$p.ProcessId]
   ${psBirth}

@@ -29,6 +29,11 @@ const approved: { method: string; reason: string }[] = [
     reason:
       "Adds optional managedInstall only when the caller explicitly sends includeManaged: true (gated on decisionModels.ownership.v1); older clients send {} and receive the frozen shape.",
   },
+  ...["claim", "renew"].map((operation) => ({
+    method: "devices.control." + operation,
+    reason:
+      "Adds optional leaseTtlMs. Installed phones only view devices and never call this method; installed desktops receive it through native remote_request without a strict result parse.",
+  })),
 ];
 
 type Manifest = {

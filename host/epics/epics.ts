@@ -205,7 +205,7 @@ export class HostEpics {
   async list(): Promise<HostEpic[]> {
     await this.ready;
 
-    return await this.store.db.scope(async () => {
+    return await this.store.db.readScope(async () => {
       const epics = await this.all();
       const usage = await this.tasks.budgets.readEpicUsage(epics.map((epic) => epic.id));
       return epics.map((epic) => ({

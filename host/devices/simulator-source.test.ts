@@ -66,6 +66,7 @@ it("streams a drag while the finger moves and swaps feeds only at a key picture"
   const source = openSimulatorSource(hub.origin, "SIM-1", {
     picture: (picture) => pictures.push(picture),
     input: (state) => input.push(state),
+    refused: vi.fn(),
   });
   const last = () => pictures.at(-1)?.data.at(-1);
   try {

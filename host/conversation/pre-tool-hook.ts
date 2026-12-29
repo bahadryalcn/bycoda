@@ -6,12 +6,15 @@ export type PreToolHookRule =
   | "device-ui"
   | "browser-adhoc"
   | "port-kill"
-  | "github-pr";
+  | "github-pr"
+  | "bykit-reads";
 
 export type PreToolUseInput = {
   toolName: string;
   command: string;
   runInBackground?: boolean;
+  /** bykit is on and installed: the shell's own file readers are replaced by it. */
+  bykit?: boolean;
 };
 
 export type PreToolUseDecision =
@@ -118,6 +121,8 @@ type ParsedSegment = {
   tokens: string[];
   background: boolean;
   raw: string;
+  /** Reads the output of the segment before it (`a | b`). */
+  piped: boolean;
 };
 
 function isEnvAssignment(token: string): boolean {
@@ -144,12 +149,13 @@ function splitShellSegments(command: string): ParsedSegment[] {
   let quote: "'" | '"' | null = null;
   let escape = false;
   let start = 0;
+  let piped = false;
 
   const pushSegment = (end: number, background: boolean) => {
     const raw = command.slice(start, end).trim();
-    if (!raw) return;
-    const tokens = tokenizeSegment(raw);
-    if (tokens.length > 0) segments.push({ tokens, background, raw });
+    const tokens = raw ? tokenizeSegment(raw) : [];
+    if (tokens.length > 0) segments.push({ tokens, background, raw, piped });
+    piped = false;
   };
 
   for (let i = 0; i < command.length; i++) {
@@ -178,6 +184,7 @@ function splitShellSegments(command: string): ParsedSegment[] {
     if (ch === "|") {
       pushSegment(i, false);
       if (command[i + 1] === "|") i++;
+      else piped = true;
       start = i + 1;
       continue;
     }
@@ -470,6 +477,7 @@ function expandSegment(
               tokens: started.tokens,
               background: started.background,
               raw: started.tokens.join(" "),
+              piped: false,
             },
             started.background,
             depth + 1,
@@ -477,7 +485,7 @@ function expandSegment(
         }
         if (rest.length === 1) return expandCommand(rest[0], background, depth + 1);
         return expandSegment(
-          { tokens: rest, background, raw: rest.join(" ") },
+          { tokens: rest, background, raw: rest.join(" "), piped: false },
           background,
           depth + 1,
         );
@@ -490,7 +498,12 @@ function expandSegment(
     const started = unwrapStartProcess(tokens, background);
     if (started) {
       return expandSegment(
-        { tokens: started.tokens, background: started.background, raw: started.tokens.join(" ") },
+        {
+          tokens: started.tokens,
+          background: started.background,
+          raw: started.tokens.join(" "),
+          piped: false,
+        },
         started.background,
         depth + 1,
       );
@@ -774,6 +787,99 @@ function matchesAdhocBrowserCommand(tokens: readonly string[]): boolean {
   return false;
 }
 
+/** Programs that only shorten or arrange what the model reads, as bykit's own paging does. */
+const VIEW_FILTERS = new Set(
+  "cat head tail sed grep egrep rg sort uniq wc cut tr nl less more select-object select out-string".split(
+    " ",
+  ),
+);
+const READ_COMMANDS = new Set("cat head tail nl less more bat get-content gc".split(" "));
+const SEARCH_COMMANDS = new Set("grep egrep fgrep select-string sls".split(" "));
+/** Steps that cost nothing to send again. Anything else in the command is work that should run. */
+const CHEAP_STEPS = new Set(
+  "bykit cd set-location pushd popd pwd ls dir get-childitem echo printf write-output write-host wc du stat file test test-path [ [[ true for foreach do done if then else fi { }".split(
+    " ",
+  ),
+);
+const GIT_READS = new Set("status diff log show ls-files blame branch rev-parse".split(" "));
+/** `find` as a search by name; time, size and actions have no bykit counterpart. */
+const FIND_BY_NAME = /^-(?:i?name|i?path|type|maxdepth|mindepth|not|o|a|or|and|prune|print)$/;
+
+/**
+ * A pipeline whose only purpose is to show files to the model, in a form bykit covers. Pipes into
+ * other programs, redirects, here-documents, `sed -i` and followed logs are work, not reading.
+ */
+function readsFilesForTheModel(pipeline: readonly ParsedSegment[]): boolean {
+  const { raw } = pipeline[0];
+  const tokens = [...pipeline[0].tokens];
+  while (/^(?:do|then|else|\{|\(|!)$/.test(tokens[0] ?? "")) tokens.shift();
+  if (!tokens.length || pipeline[0].background) return false;
+  const text = pipeline.map((segment) => segment.raw).join(" | ");
+  if (/<<|<\(/.test(text) || />(?!\s*(?:&\d|\/dev\/null|\$null))/.test(unquoted(text)))
+    return false;
+  if (pipeline.slice(1).some((next) => !VIEW_FILTERS.has(baseBinary(next.tokens[0])))) return false;
+  const args = tokens.slice(1).filter((token) => !/^\d*>/.test(token) && token !== "/dev/null");
+  const operands = args.filter((token) => !token.startsWith("-") && !/^\d+$/.test(token));
+  if (hasHelpOrVersion(tokens) || operands.some((token) => /^\/(?:dev|proc|sys)\//.test(token)))
+    return false;
+  const bin = baseBinary(tokens[0]);
+  if (READ_COMMANDS.has(bin))
+    return (
+      operands.length > 0 && !args.some((token) => /^(?:-[fF]|--follow.*|-wait)$/i.test(token))
+    );
+  if (bin === "sed")
+    return (
+      args.some((token) => /^-[A-Za-z]*n/.test(token)) &&
+      !args.some((token) => /^(?:-[A-Za-z]*i|--in-place)/.test(token)) &&
+      operands.length > 1
+    );
+  if (bin === "rg") return operands.length > 0 && !args.some((token) => /^-[A-Za-z]*q/.test(token));
+  if (SEARCH_COMMANDS.has(bin))
+    return (
+      !args.some((token) => /^(?:-[A-Za-z]*q[A-Za-z]*|--quiet)$/.test(token)) &&
+      (operands.length > 1 ||
+        args.some((token) => /^(?:-[A-Za-z]*[rRef]|--recursive|--include|-path)/.test(token)))
+    );
+  // `find` in cmd.exe searches text; only the Unix form starts with a folder or a test.
+  return (
+    bin === "find" &&
+    /\s-(?:i?name|i?path|type)\s/.test(raw) &&
+    args.filter((token) => /^-[a-z]/.test(token)).every((token) => FIND_BY_NAME.test(token))
+  );
+}
+
+/** `text` without its quoted parts, so that `>` in a pattern is not read as a redirect. */
+const unquoted = (text: string) => text.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, "''");
+
+/** Whether the command reads files with the shell, and whether it does nothing else. */
+function shellFileReads(command: string, depth = 0): { reads: boolean; only: boolean } {
+  const pipelines: ParsedSegment[][] = [];
+  for (const segment of splitShellSegments(command))
+    if (segment.piped && pipelines.length) pipelines.at(-1)!.push(segment);
+    else pipelines.push([segment]);
+  const found = { reads: false, only: true };
+  for (const pipeline of pipelines) {
+    const [first, second, inner] = pipeline[0].tokens;
+    const bin = baseBinary(first);
+    if (
+      depth < MAX_WRAPPER_DEPTH &&
+      inner &&
+      /^(?:ba|z)?sh$/.test(bin) &&
+      /^-[a-z]*c$/.test(second)
+    ) {
+      const nested = shellFileReads(inner, depth + 1);
+      found.reads ||= nested.reads;
+      found.only &&= nested.only;
+    } else if (readsFilesForTheModel(pipeline)) found.reads = true;
+    else if (
+      !(CHEAP_STEPS.has(bin) || (bin === "git" && GIT_READS.has(second))) &&
+      !/^\$?[A-Za-z_]\w*=[^$(]*$/.test(pipeline[0].raw)
+    )
+      found.only = false;
+  }
+  return found;
+}
+
 /** Pure policy evaluator shared across every provider PreToolUse hook adapter. */
 export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
   const tool = input.toolName.trim().toLowerCase();
@@ -834,6 +940,17 @@ export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
         'Ad-hoc Playwright/Puppeteer and standalone headless commands are restricted. Available Browser options include "conversation:browser.preview" for shared pages and "conversation:headless.page" for private checks. Automated test suites (playwright test, vitest, jest) remain allowed.',
     };
   }
+  // A here-document is file content, not commands.
+  const fileReads =
+    input.bykit && !/<<-?\s*['"]?\w/.test(command) ? shellFileReads(command) : undefined;
+  if (fileReads?.reads && fileReads.only) {
+    return {
+      action: "deny",
+      rule: "bykit-reads",
+      reason:
+        "bykit is on in bycoda and replaces cat, head, tail, sed -n, grep, rg, find and Get-Content for reading and searching files, also in loops and joined commands. This overrides any other advice to read files with shell commands. Nothing of this command ran. Send it again with bykit in their place, joined in one call: bykit read A B:10-80 (several files and line ranges); bykit find 'A|B' DIR (text; --files for names of files only). Pipes into other programs, redirects, edits, builds and tests stay as they are.",
+    };
+  }
   if (foregroundDevServer) {
     return {
       action: "warn",
@@ -856,6 +973,15 @@ export function evaluatePreToolUse(input: PreToolUseInput): PreToolUseDecision {
       rule: "github-pr",
       context:
         'Bycoda provides managed pull request and inbox tools. Prefer conversation_tools_search / conversation_tools_call for "pullRequests.*" or "inbox.*" instead of raw "gh pr" CLI commands so PR links, reviews, and checks stay tracked in the workspace.',
+    };
+  }
+  // The rest of the command is work; stopping it would only make it run a turn later.
+  if (fileReads?.reads) {
+    return {
+      action: "warn",
+      rule: "bykit-reads",
+      context:
+        "bykit is on: read and search files with bykit read A B:10-80, bykit find 'A|B' DIR and bykit log F, not with cat, head, tail, sed -n, grep, rg or Get-Content. This overrides any other advice about shell reads.",
     };
   }
   return { action: "allow" };
@@ -917,10 +1043,11 @@ function parseProviderPayload(raw: string): PreToolUseInput | undefined {
 export function formatPreToolHookOutput(
   provider: PreToolHookProvider,
   rawPayload: string,
+  bykit = false,
 ): string | undefined {
   const input = parseProviderPayload(rawPayload);
   if (!input) return undefined;
-  const decision = evaluatePreToolUse(input);
+  const decision = evaluatePreToolUse({ ...input, bykit });
   if (decision.action === "allow") return undefined;
 
   if (provider === "generic") {
@@ -960,13 +1087,15 @@ function normalizeProvider(value: string | undefined): PreToolHookProvider {
 }
 
 /**
- * CLI entrypoint invoked by provider PreToolUse command hooks (`node host.mjs pre-tool-hook <provider>`).
+ * CLI entrypoint invoked by provider PreToolUse command hooks
+ * (`node host.mjs pre-tool-hook <provider> [--bykit]`).
  * Always fails open (exit 0 with empty stdout) on invalid/oversize input so a hook error never blocks normal work.
  */
 export async function runPreToolHookCli(
   providerArg?: string,
   stdin: Readable = process.stdin,
   stdout: Writable = process.stdout,
+  bykit = process.argv.includes("--bykit"),
 ): Promise<void> {
   const chunks: Buffer[] = [];
   let bytes = 0;
@@ -978,6 +1107,6 @@ export async function runPreToolHookCli(
   }
   const raw = Buffer.concat(chunks).toString("utf8").trim();
   if (!raw) return;
-  const output = formatPreToolHookOutput(normalizeProvider(providerArg), raw);
+  const output = formatPreToolHookOutput(normalizeProvider(providerArg), raw, bykit);
   if (output) stdout.write(`${output}\n`);
 }

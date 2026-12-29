@@ -24,6 +24,7 @@ import type {
 import { DevServerDiscovery } from "./dev-server-discovery";
 import { DevPortLeases, portLeaseEnvironment } from "./dev-port-leases";
 import {
+  commandWithPort,
   fallbackShell,
   freePortAfter,
   freePortHint,
@@ -84,8 +85,13 @@ type DevServerChild = Pick<EventEmitter, "on" | "once" | "off"> & {
   readonly exitCode: number | null;
   readonly signalCode: NodeJS.Signals | null;
 };
+/** The conversation that calls. Its starts may move to a free port and are its own to clean up. */
+export type DevServerAgent = { owner: string };
+type AgentStart = DevServerAgent & { command: unknown; expectedPort: unknown };
 type ManagedServer = {
   server: DevServer;
+  /** Set only for a server an agent started; the owner's own starts never carry it. */
+  agent?: AgentStart;
   child: DevServerChild;
   guardian?: NativeGuardianChild;
   identities: Map<number, DevProcess>;
@@ -140,6 +146,10 @@ const MAX_LINE = 8192;
 const DEFAULT_GRACE_MS = 1_500;
 const CONFLICT_OUTPUT_LINES = 12;
 const CONFLICT_OUTPUT_LINE = 200;
+/** Moves of one agent start to another port; a command that ignores PORT fails every time. */
+const PORT_MOVES = 3;
+/** An agent waits longer for the endpoint or a port error than the Servers panel does. */
+const AGENT_SETTLE_MS = 3_000;
 
 class RedactedOutput {
   private parts: string[] = [];
@@ -491,6 +501,7 @@ export class DevServersService {
     params: Record<string, unknown>,
     projects: DevServerProject[],
     authorize?: () => Promise<void>,
+    agent?: DevServerAgent,
   ) {
     if (this.closing) throw new Error("Development server service is closing.");
     if (this.active >= (this.options.maxConcurrent ?? 4)) {
@@ -524,25 +535,28 @@ export class DevServersService {
             const cwd =
               typeof params.cwd === "string" && params.cwd.trim() ? params.cwd : project?.path;
             const workspaceId = cwd ? await this.options.workspaceIdForDirectory(cwd) : undefined;
-            if (workspaceId && cwd)
-              return (
-                await this.startWorkspace(
-                  {
-                    workspaceId,
-                    cwd,
-                    projectId: project?.id,
-                    runId: randomUUID(),
-                    kinds: ["vite", "hmr", "host", "cdp"],
-                    command: String(params.command ?? ""),
-                    ...(typeof params.name === "string" ? { name: params.name } : {}),
-                  },
-                  projects,
-                  authorize,
-                )
-              ).result;
+            if (workspaceId && cwd) {
+              const { result } = await this.startWorkspace(
+                {
+                  workspaceId,
+                  cwd,
+                  projectId: project?.id,
+                  runId: randomUUID(),
+                  kinds: ["vite", "hmr", "host", "cdp"],
+                  command: String(params.command ?? ""),
+                  ...(typeof params.name === "string" ? { name: params.name } : {}),
+                },
+                projects,
+                authorize,
+              );
+              if (agent) this.own(result, params, agent);
+              return result;
+            }
           }
           return await this.exclusive("start", () =>
-            this.start(params, projects, undefined, authorize),
+            agent
+              ? this.startForAgent(params, projects, authorize, agent)
+              : this.start(params, projects, undefined, authorize),
           );
         case "devServers.stop":
         case "devServers.kill":
@@ -551,7 +565,7 @@ export class DevServersService {
           );
         case "devServers.restart":
           return await this.exclusive(this.id(params), () =>
-            this.exclusive("start", () => this.restart(params, projects, authorize)),
+            this.exclusive("start", () => this.restart(params, projects, authorize, agent)),
           );
         case "devServers.logs": {
           const managed = this.managed.get(this.id(params));
@@ -1468,6 +1482,7 @@ export class DevServersService {
     projects: DevServerProject[],
     environment?: Record<string, string>,
     authorize?: () => Promise<void>,
+    settleMs = 750,
   ): Promise<DevServerStartResult> {
     await authorize?.();
     const project = projects.find((entry) => entry.id === params.projectId);
@@ -1476,7 +1491,7 @@ export class DevServersService {
       ? await this.options.startActivity?.(cwd, `dev-server:${randomUUID()}`)
       : undefined;
     try {
-      const result = await this.startAdmitted(params, projects, environment, authorize);
+      const result = await this.startAdmitted(params, projects, environment, authorize, settleMs);
       const record = result.server ? this.managed.get(result.server.id) : undefined;
       const keepActivity =
         !!result.server &&
@@ -1502,11 +1517,133 @@ export class DevServersService {
     }
   }
 
+  private own(result: DevServerStartResult, start: Record<string, unknown>, agent: DevServerAgent) {
+    const record = result.server && this.managed.get(result.server.id);
+    if (record)
+      record.agent = {
+        owner: agent.owner,
+        command: start.command,
+        expectedPort: start.expectedPort,
+      };
+  }
+
+  private live = (record: ManagedServer) =>
+    record.exitCode === undefined || !["stopped", "error"].includes(record.server.state);
+
+  /**
+   * One call starts the server even when its port is taken: the command moves to a free port and
+   * `note` says so. The process on the taken port is never touched.
+   */
+  private async startForAgent(
+    params: Record<string, unknown>,
+    projects: DevServerProject[],
+    authorize: (() => Promise<void>) | undefined,
+    agent: DevServerAgent,
+  ): Promise<DevServerStartResult> {
+    const { command, expectedPort } = params;
+    // Repeating a start must not leave two copies on neighbouring ports.
+    const running =
+      expectedPort !== undefined &&
+      [...this.managed.values()].find(
+        (record) =>
+          record.agent?.owner === agent.owner &&
+          record.agent.command === command &&
+          record.agent.expectedPort === expectedPort &&
+          ["starting", "running"].includes(record.server.state),
+      );
+    if (running)
+      return { server: { ...running.server }, note: "Already running from your earlier start." };
+    const shell = this.shell().shell;
+    let attempt = params;
+    let from: number | undefined;
+    for (let moves = PORT_MOVES; ; moves--) {
+      const wanted = attempt.expectedPort as number | undefined;
+      const used = wanted === undefined ? undefined : await this.discovery.listeningPorts?.();
+      let taken = moves && wanted !== undefined && used?.has(wanted) ? wanted : undefined;
+      let result: DevServerStartResult | undefined;
+      if (taken === undefined) {
+        result = await this.start(attempt, projects, undefined, authorize, AGENT_SETTLE_MS);
+        this.own(result, params, agent);
+        const record = result.server && this.managed.get(result.server.id);
+        // A server that found its own port despite the conflict is what was asked for.
+        const serving = record?.server.endpoints.length && record.server.state !== "error";
+        if (!serving)
+          taken = result.conflict?.port ?? (record?.conflictError ? record.failedPort : undefined);
+      }
+      // A command that missed its free expected port should get that one.
+      const next =
+        !moves || taken === undefined || typeof command !== "string" || !command.trim()
+          ? undefined
+          : wanted !== undefined && wanted !== taken
+            ? wanted
+            : await freePortAfter(
+                taken,
+                (port) => used?.has(port) === true || this.portLeases.used(port),
+              );
+      if (taken === undefined || next === undefined) {
+        result ??= await this.start(attempt, projects, undefined, authorize, AGENT_SETTLE_MS);
+        this.own(result, params, agent);
+        if (from === undefined || taken !== undefined || !result.server) return result;
+        return {
+          server: result.server,
+          note: `Port ${from} was in use and its process was left running, so this ran instead: ${attempt.command}`,
+        };
+      }
+      if (result?.server) {
+        const { id } = result.server;
+        const stopped = await this.stop({ id }, projects, false, authorize);
+        if (stopped.requiresForce) return result;
+        this.managed.delete(id);
+      }
+      from ??= taken;
+      attempt = {
+        ...attempt,
+        command: commandWithPort(String(attempt.command), next, shell, taken),
+        expectedPort: next,
+      };
+    }
+  }
+
+  /** Ends every server this conversation started, and nothing else. */
+  async stopStartedBy(
+    agent: DevServerAgent,
+    projects: DevServerProject[],
+    authorize?: () => Promise<void>,
+  ): Promise<{ id: string; name: string; state: string; message?: string }[]> {
+    const stopped = [];
+    for (const [id, record] of this.managed) {
+      if (record.agent?.owner !== agent.owner || !this.live(record)) continue;
+      const { name } = record.server;
+      try {
+        const { state, message } = (await this.handle(
+          "devServers.stop",
+          { id },
+          projects,
+          authorize,
+        )) as DevServerStop;
+        stopped.push({ id, name, state, ...(message ? { message } : {}) });
+      } catch (error) {
+        stopped.push({ id, name, state: "unknown", message: failure(error) });
+      }
+    }
+    return stopped;
+  }
+
+  private shell() {
+    const profile =
+      this.options.shellProfile === undefined ? resolveShellProfile() : this.options.shellProfile;
+    const shell: CommandShell = profile
+      ? { name: profile.name, kind: profile.kind }
+      : fallbackShell();
+    return { profile, shell };
+  }
+
   private async startAdmitted(
     params: Record<string, unknown>,
     projects: DevServerProject[],
     environment?: Record<string, string>,
     authorize?: () => Promise<void>,
+    settleMs = 750,
   ): Promise<DevServerStartResult> {
     const command = typeof params.command === "string" ? params.command.trim() : "";
     if (!command) throw new Error("A dev server command is required.");
@@ -1524,11 +1661,7 @@ export class DevServersService {
     ) {
       throw new Error("Expected port must be an integer between 1 and 65535.");
     }
-    const profile =
-      this.options.shellProfile === undefined ? resolveShellProfile() : this.options.shellProfile;
-    const shell: CommandShell = profile
-      ? { name: profile.name, kind: profile.kind }
-      : fallbackShell();
+    const { profile, shell } = this.shell();
     const usedPorts =
       expectedPort === undefined ? undefined : await this.discovery.listeningPorts?.();
     // A free port needs no process walk, which takes seconds on Windows and can time out under
@@ -1883,7 +2016,7 @@ export class DevServersService {
         }
       }
       // Catch bind races between the preflight scan and the command starting.
-      const settleUntil = Date.now() + (this.options.startSettleMs ?? 750);
+      const settleUntil = Date.now() + (this.options.startSettleMs ?? settleMs);
       for (;;) {
         // The command already runs: a slow scan must not hold back the answer. It goes on and
         // the next list shows its endpoints. A taken port still surfaces from the command's output.
@@ -1967,8 +2100,11 @@ export class DevServersService {
     params: Record<string, unknown>,
     projects: DevServerProject[],
     authorize?: () => Promise<void>,
+    agent?: DevServerAgent,
   ): Promise<DevServerStartResult> {
     const selected = await this.server(params, projects, true);
+    // Restarting the owner's server does not make it the agent's.
+    const own = agent && selected.managed?.agent?.owner === agent.owner ? agent : undefined;
     const workspaceLaunch = this.workspaceLaunches.get(selected.server.id);
     if (
       !selected.managed &&
@@ -2011,14 +2147,17 @@ export class DevServersService {
       throw new Error(
         "The previous process is still running. Stop it with force before restarting.",
       );
-    if (workspaceLaunch)
-      return (
-        await this.startWorkspaceUnlocked(
-          { ...workspaceLaunch, command, name: replacement.name as string | undefined },
-          projects,
-          authorize,
-        )
-      ).result;
-    return this.start(replacement, projects, undefined, authorize);
+    if (workspaceLaunch) {
+      const { result: started } = await this.startWorkspaceUnlocked(
+        { ...workspaceLaunch, command, name: replacement.name as string | undefined },
+        projects,
+        authorize,
+      );
+      if (own) this.own(started, replacement, own);
+      return started;
+    }
+    return own
+      ? this.startForAgent(replacement, projects, authorize, own)
+      : this.start(replacement, projects, undefined, authorize);
   }
 }

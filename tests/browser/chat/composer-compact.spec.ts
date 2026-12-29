@@ -1950,6 +1950,30 @@ for (const light of [false, true]) {
       expect(long!.fieldScrolls).toBe(true);
     });
 
+    test("reading history leaves no empty space under the composer", async ({ page }) => {
+      await page.setViewportSize({ width: 840, height: 800 });
+      await open(page, { workspaceChips: "" }, light);
+      await readHistory(page);
+      const gap = () =>
+        page.evaluate(() => {
+          const bottom = (selector: string) =>
+            document.querySelector(selector)!.getBoundingClientRect().bottom;
+          return window.innerHeight - bottom("[data-composer-box]");
+        });
+      expect(await gap()).toBeLessThanOrEqual(12);
+      // Hidden text inside the transcript must not give the pane's clipping ancestors a scroll
+      // range: revealing a heading or a focus move would then lift the whole pane, composer included.
+      await page.evaluate(() => {
+        for (
+          let element = document.querySelector(".agent-transcript")!.parentElement;
+          element;
+          element = element.parentElement
+        )
+          element.scrollTop = 200;
+      });
+      expect(await gap()).toBeLessThanOrEqual(12);
+    });
+
     test("does not toggle back and forth after compacting", async ({ page }) => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await open(page, { draft: "short" }, light);

@@ -5,6 +5,7 @@ import {
   admitDurableRemoteCommand,
   durableRemoteOutboxIssues,
   hasUnfinishedCreate,
+  noSavedRequestHoldsChat,
   readDurableRemoteCommand,
   settleDurableRemoteCommand,
 } from "./remoteOutbox";
@@ -168,6 +169,47 @@ describe("the mark of an unfinished create", () => {
       full.mockRestore();
     }
     expect(store.entries.size).toBe(0);
+  });
+});
+
+describe("what is known without reading storage", () => {
+  const clear = (sessionId: string | null = "session-a", project = "project") =>
+    noSavedRequestHoldsChat(project, "env", { sessionId, shellId: "draft" });
+  const read = () => readDurableRemoteCommand("project", "env", "session-a", "draft", retry());
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("clears only the chats that no saved request holds", async () => {
+    store.entries.set(keyOf("held"), raw(send("held", "session-b")));
+    await read();
+    expect(clear()).toBe(true);
+    expect(clear("session-b")).toBe(false);
+    expect(clear("session-b", "other")).toBe(true);
+  });
+
+  it("clears nothing after a change until the next scan", async () => {
+    await read();
+    expect(clear()).toBe(true);
+    await admitDurableRemoteCommand("project", "env", send("new"), undefined, undefined, retry());
+    expect(clear()).toBe(false);
+    await read();
+    expect(clear()).toBe(false);
+    await settleDurableRemoteCommand("project", "env", send("new"));
+    expect(clear()).toBe(false);
+    await read();
+    expect(clear()).toBe(true);
+  });
+
+  it("does not clear a new chat with an unfinished create or an unreadable request", async () => {
+    await read();
+    expect(clear(null)).toBe(true);
+    localStorage.setItem("bycoda.unfinishedCreate:draft", "mark");
+    expect(clear(null)).toBe(false);
+    store.entries.set(keyOf("bad"), "{unreadable");
+    await expect(read()).rejects.toThrow("requires recovery");
+    await readDurableRemoteCommand("other", "env", "session-a", "draft", retry());
+    expect(clear()).toBe(false);
   });
 });
 

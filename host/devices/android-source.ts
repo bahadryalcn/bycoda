@@ -7,6 +7,7 @@ import {
   toAndroidPoint,
 } from "./android-device-touch";
 import { deviceCommand } from "./device-process";
+import { DeviceInputRefusedError, onInputRefused } from "./android-input-refusal";
 import type { DeviceSize, SourceConnection, SourceEvents, TouchPoint } from "./device-source";
 import { openPinnedSession, type ScrcpySession } from "./pinned-scrcpy";
 
@@ -85,6 +86,7 @@ class AndroidSource implements SourceConnection {
       return cause;
     });
     events.input({ ready: true });
+    onInputRefused(session.proc, () => events.refused(new DeviceInputRefusedError()));
   }
 
   requestKey() {

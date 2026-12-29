@@ -5,6 +5,40 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.108]
+
+Update every computer you connect, so that all of them have the same fixes.
+
+### Added
+
+- The Devices panel works with more Android phones, from Android 5, and with emulators on Windows, macOS and Linux. It finds Android SDKs in more places and does not need Java to list emulators.
+- The Devices panel names what is missing and what to do, for example when the phone waits for **Allow**, blocks control from a computer, or the emulator has no virtualization. It continues by itself once the phone is ready.
+- When a port is taken, a dev server that an agent starts moves to the next free port. An agent can also close all pages and servers of its conversation at once. Servers you started stay open.
+- Large pictures in a conversation can load as small previews, which saves data on a phone.
+
+### Changed
+
+- Word documents open for reading only. Use **Open in default app** to change them. Older drafts stay available for recovery.
+- Sheet and UDF files keep your draft while they are being saved, also when saving fails.
+- While Bykit is on, Claude reads files with Bykit instead of `cat`, `sed` and `grep`, which uses fewer tokens.
+- Buttons and menu items that are off say why, in Devices, Source control, Terminal, Tasks, Settings and more places.
+- Error messages say what happened and what you can do next, and more of them are translated.
+
+### Fixed
+
+- Control of a device no longer ends early, or stays on too long, when the clocks of two computers differ.
+- Queued messages keep your edit when several windows are open, and a failed action stays visible with a way to retry.
+- Tasks, crews and sprints recover better after a pause, a budget stop or a restart, and tell loading, failed and missing apart.
+- Saving or turning on a repeating post no longer fails sometimes because AI was still starting a draft for the next account.
+- Git: branch lists, stashes, worktrees and pushes show the real error and can be tried again without losing your selection.
+- SSH: IPv6 jump hosts, certificates, proxies and broken saved servers are handled correctly, and file transfers can be finished after a lost connection.
+- Notes keep their pictures and unsaved text when a save fails or a conflict appears.
+- MCP: importing a server keeps its folder and headers, and says which sign-in details you still have to add.
+- Voice: the dictionary keeps words added in another window, and a failed setup step shows its details.
+- Usage, model prices and local models show their current state after an account or provider changes.
+- Installing or repairing the Host keeps the working version when a step fails.
+- The composer no longer leaves an empty gap while you read earlier messages, and long conversations use less memory.
+
 ## [0.7.107]
 
 Back up the Host database before you update. Social Media data is converted once and an older version cannot read it afterwards. Rules that collect people and are on start working on new people after the update, so turn off the ones you do not want first.

@@ -586,12 +586,11 @@ it("offers local and saved machines only for host tools while keeping conversati
     { kind: "local" },
   );
   expect(machineTrigger().getAttribute("aria-label")).toContain("This computer");
-  expect(container.textContent).toContain("Connect a device");
-  const connect = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.textContent === "Connect devices",
-  )!;
-  expect(connect).toBeTruthy();
-  expect(connect.getAttribute("aria-disabled")).toBe("true"); // The selected host reports an installed runtime without a detected SDK.
+  // The selected host reports an installed runtime without a detected SDK, so there is nothing to start.
+  expect(container.textContent).toContain("Android tools are missing");
+  const actions = [...container.querySelectorAll("button")].map((button) => button.textContent);
+  expect(actions).toEqual(expect.arrayContaining(["Get Android tools", "Check again"]));
+  expect(actions).not.toContain("Connect devices");
   expect(hostToolRequest).not.toHaveBeenCalledWith(
     cwd,
     "device.host",

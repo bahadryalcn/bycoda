@@ -322,6 +322,7 @@ type Dependencies = Pick<
   | "sessionQueueService"
   | "attachmentOwnership"
   | "transcriptImageGrants"
+  | "imagePreviews"
   | "attachmentUploadGrants"
   | "readSessionView"
   | "bindQuestionUpload"

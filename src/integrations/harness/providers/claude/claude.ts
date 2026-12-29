@@ -487,7 +487,7 @@ export async function compactClaudeContext(input: CompactContextInput): Promise<
         const bykitHook = await bykitHookCommand(input);
         // A delegated child gets its parent's wired Hub servers too, so it follows republishing.
         const bridge = await conversationToolsBridge(input.sessionId);
-        const bycodaHook = bycodaPreToolHookCommand(input, bridge);
+        const bycodaHook = await bycodaPreToolHookCommand(input, bridge);
         const mcpGeneration = bridge?.externalMcp?.generation;
         const skills = await claudeSkillDelivery(input);
         const settingsKey = settingsKeyFor(
@@ -1023,7 +1023,7 @@ async function ensureLive(input: HarnessSessionInput, initRetried = false): Prom
   const bykitHook = await bykitHookCommand(input);
   assertProviderOperation(input.operationContext);
   const bridge = await conversationToolsBridge(input.sessionId);
-  const bycodaHook = bycodaPreToolHookCommand(input, bridge);
+  const bycodaHook = await bycodaPreToolHookCommand(input, bridge);
   const mcpGeneration = bridge?.externalMcp?.generation;
   assertProviderOperation(input.operationContext);
   const skills = await claudeSkillDelivery(input);
@@ -3156,6 +3156,13 @@ async function chromeAccess(input: HarnessSessionInput) {
   return readChromeAccess?.();
 }
 
+let readBykitActive: (() => Promise<boolean>) | undefined;
+
+/** The Host tells whether bykit is switched on and installed, whoever provides its hook. */
+export function configureClaudeBykitActive(read: (() => Promise<boolean>) | undefined) {
+  readBykitActive = read;
+}
+
 async function bykitHookCommand(input: HarnessSessionInput): Promise<string | undefined> {
   if (!loadClaudeHooks()) return undefined;
   // A delegated child's `mcpScope` limits MCP servers. This hook is a local command, so it stays.
@@ -3163,13 +3170,14 @@ async function bykitHookCommand(input: HarnessSessionInput): Promise<string | un
   return readBykitHookCommand?.(input.providerAccountId, input.cwd).catch(() => undefined);
 }
 
-function bycodaPreToolHookCommand(
+async function bycodaPreToolHookCommand(
   input: HarnessSessionInput,
   bridge: ConversationToolsBridge | null,
-): string | undefined {
+): Promise<string | undefined> {
   if (!bridge || !loadClaudeHooks()) return undefined;
   if (claudeNativeLaunch(input).nativeReadOnly) return undefined;
-  return formatPreToolHookCommand(bridge, "claude");
+  const bykit = await readBykitActive?.().catch(() => false);
+  return formatPreToolHookCommand(bridge, "claude", undefined, bykit);
 }
 
 function settingsKeyFor(

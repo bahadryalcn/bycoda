@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { queryObjects } from "node:v8";
 import { act, createElement, useRef, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vitest";
@@ -92,6 +93,43 @@ describe("flattenSessionList", () => {
 });
 
 describe("SessionListWindow", () => {
+  it("releases the rows of earlier renders while other rows are reused", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const row = (id: string) =>
+      flattenSessionList(
+        [{ kind: "session", session: session(id) }] as SessionListEntry[],
+        false,
+      )[0];
+    const kept = row("kept");
+    class FreshRow {}
+    const scrollRef: RefObject<HTMLDivElement | null> = { current: null };
+    const renderRow = (item: SessionListRow, props: SessionListVirtualProps) =>
+      createElement("li", { key: item.key, ...props }, item.key);
+    const root = createRoot(document.createElement("div"));
+    const render = () => {
+      // The same session with fresh data, as a poll delivers it, beside a row that did not change.
+      const fresh = Object.assign(new FreshRow(), row("busy"));
+      return act(async () =>
+        root.render(
+          createElement(SessionListWindow<SessionListRow>, {
+            rows: [kept, fresh],
+            scrollRef,
+            activeKey: null,
+            renderRow,
+          }),
+        ),
+      );
+    };
+    try {
+      for (let index = 0; index < 30; index++) await render();
+      // Counts what is left after a full collection; React itself keeps the last couple of renders.
+      expect(queryObjects(FreshRow, { format: "count" })).toBeLessThan(5);
+    } finally {
+      act(() => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("renders only rows entering the range when the list scrolls", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(56);

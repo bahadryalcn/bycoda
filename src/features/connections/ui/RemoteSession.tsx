@@ -141,6 +141,7 @@ import {
   remoteOutcomeUnknownMessage,
   remoteRequestPastRetryLimit,
   markDurableRemoteCommandStopped,
+  noSavedRequestHoldsChat,
   settleDurableRemoteCommand,
   subscribeOutbox,
 } from "../model/remoteOutbox";
@@ -507,17 +508,19 @@ export function RemoteSession({
 }
 function DurableRemoteSessionGate(props: Parameters<typeof ConnectedRemoteSession>[0]) {
   const { project, machine, shell, compactPresentation } = props;
+  const owner = hostSessionBinding(shell);
+  const session = owner?.created ? owner.sessionId : remoteSessionFor(shell.id);
+  const chat = { sessionId: session ?? null, shellId: shell.id };
   const [state, setState] = useState<{
     ready: boolean;
     pending?: HostCommand;
     error?: string;
-  }>({
-    ready: false,
-  });
+  }>(() => ({
+    // Storage can answer late while the computer is busy. The conversation does not wait for it
+    // when the last scan already ruled this chat out; the read below still confirms that.
+    ready: noSavedRequestHoldsChat(project.key, machine.environmentId, chat),
+  }));
   const [attempt, setAttempt] = useState(0);
-  const owner = hostSessionBinding(shell);
-  const session = owner?.created ? owner.sessionId : remoteSessionFor(shell.id);
-  const chat = { sessionId: session ?? null, shellId: shell.id };
   const issues = useDurableRemoteOutboxIssues(project.key, machine.environmentId, chat);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Loads any saved durable outbox command from storage before mounting the session.
   useEffect(() => {
@@ -534,7 +537,11 @@ function DurableRemoteSessionGate(props: Parameters<typeof ConnectedRemoteSessio
         );
       })
       .then((result) => {
-        if (active) setState({ ready: true, pending: result.command });
+        // An open pane follows the outbox itself and keeps its state.
+        if (active)
+          setState((current) =>
+            current.ready ? current : { ready: true, pending: result.command },
+          );
       })
       .catch((error: unknown) => {
         if (active) setState({ ready: false, error: errorText(error) });

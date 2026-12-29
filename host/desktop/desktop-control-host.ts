@@ -607,9 +607,9 @@ export class HostDesktopControl {
       throw new Error("Desktop control authority was revoked.");
   }
   private async configuration() {
-    const row = await this.store.db
-      .prepare("SELECT value FROM desktop_control_configuration WHERE id=1")
-      .get();
+    const row = await this.store.db.readScope(() =>
+      this.store.db.prepare("SELECT value FROM desktop_control_configuration WHERE id=1").get(),
+    );
     const config = normalizeDesktopConfiguration(row ? JSON.parse(row.value) : {});
     // A Windows driver path imported on a different OS must never run as another helper.
     if (this.nativeOnly && config.driver === "cua-driver")

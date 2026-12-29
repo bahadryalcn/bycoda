@@ -228,9 +228,12 @@ function contents(dir: string): Record<string, string[]> {
 /** Runs `work` without the triggers, which report or derive what a person or provider wrote. */
 function withoutTriggers(db: DatabaseSync, work: () => void) {
   const triggers = db.prepare("SELECT name, sql FROM sqlite_master WHERE type='trigger'").all();
+  // One commit: hundreds of single ones took over a minute on a slow runner disk.
+  db.exec("BEGIN IMMEDIATE");
   for (const { name } of triggers) db.exec(`DROP TRIGGER ${quote(text(name))}`);
   work();
   for (const { sql } of triggers) db.exec(text(sql));
+  db.exec("COMMIT");
 }
 
 /** Undoes merges with nothing but their records, as `PROJECT_MERGE_SCHEMA` describes. */

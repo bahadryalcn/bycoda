@@ -384,6 +384,30 @@ describe("headless.close and shutdown", () => {
     expect(pages.trackedSessions("project-1", "session-a")).toEqual([]);
   });
 
+  it("closes every page of one conversation in one call, and no other conversation's", async () => {
+    const { pages, calls, context } = service();
+    for (const label of ["a", "b", "c"])
+      await pages.page({ url: "http://127.0.0.1/", label }, context("session-a"));
+    await pages.page({ url: "http://127.0.0.1/" }, context("session-b"));
+    const result = await pages.close({ all: true }, context("session-a"));
+    expect(result).toMatchObject({ ok: true, text: "Closed 3 of 3 pages." });
+    expect(calls().filter((call) => call.args.includes("--close"))).toHaveLength(3);
+    expect(pages.trackedSessions("project-1", "session-a")).toEqual([]);
+    expect(pages.trackedSessions("project-1", "session-b")).toHaveLength(1);
+    expect(await pages.close({ all: true }, context("session-a"))).toMatchObject({ ok: true });
+  });
+
+  it("names the pages that one call could not close and keeps them tracked", async () => {
+    const { pages, context } = service({ mode: "close-incomplete" });
+    for (const label of ["a", "b"])
+      await pages.page({ url: "http://127.0.0.1/", label }, context());
+    const result = await pages.close({ all: true }, context());
+    expect(result).toMatchObject({ ok: false, exitCode: 1 });
+    expect(result.text).toContain("Closed 0 of 2 pages.");
+    expect(result.text).toContain("was not closed completely");
+    expect(pages.trackedSessions("project-1", "session-a")).toHaveLength(2);
+  });
+
   it("keeps a session tracked when bykit could not close it completely", async () => {
     const { pages, calls, context } = service({ mode: "close-incomplete" });
     const name = headlessSessionName("project-1", "session-a");

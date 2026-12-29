@@ -37,6 +37,21 @@ try{
 if($tcp.Count -eq 0){$tcp=@(Get-NetTCPConnection -State Listen -ErrorAction Stop)}`;
 
 /**
+ * Defines `Read-Processes`, Get-CimInstance for a read-only process query. Windows cancels it
+ * (0x80041032) when several run at once, which a busy PC with many agents does all the time.
+ */
+export const windowsProcessQuery = `
+function Read-Processes([hashtable]$query){
+  for($try=1;;$try++){
+    try{return @(Get-CimInstance @query)}
+    catch{
+      if($try -ge 5 -or $_.FullyQualifiedErrorId -notmatch '0x80041032'){throw}
+      Start-Sleep -Milliseconds (200*$try+(Get-Random -Maximum 200))
+    }
+  }
+}`;
+
+/**
  * Ends a tree in one PowerShell run instead of several runs per process.
  *
  * PID reuse: a process is only signalled through an open handle whose start time was checked,
@@ -54,7 +69,7 @@ export function windowsTreeTerminationScript(request: TreeTermination, hostPid: 
     return `@{id=${pid};birth='${startedAt}'}`;
   });
   return `
-$ErrorActionPreference='Stop'
+$ErrorActionPreference='Stop'${windowsProcessQuery}
 $clock=[Diagnostics.Stopwatch]::StartNew()
 $held=@{};$order=New-Object System.Collections.ArrayList
 $unverified=New-Object System.Collections.ArrayList
@@ -89,7 +104,7 @@ for($round=0;$round -lt 10 -and $order.Count;$round++){
   ${
     request.tree
       ? `$unverified.Clear();$ignored=@{}
-  $rows=@(Get-CimInstance -Query 'SELECT ProcessId,ParentProcessId,CreationDate FROM Win32_Process')
+  $rows=@(Read-Processes @{Query='SELECT ProcessId,ParentProcessId,CreationDate FROM Win32_Process'})
   do{
     $added=$false
     foreach($row in $rows){

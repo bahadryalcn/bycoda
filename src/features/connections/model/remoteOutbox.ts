@@ -78,13 +78,31 @@ function clearUnfinishedCreate(
   if (mark.startsWith(`${scope.slice(0, -1)},`)) localStorage.removeItem(key);
 }
 
+/**
+ * The saved requests the last complete scan left open, or undefined while they are not known.
+ * They only let a pane draw without waiting for storage: every send reads the outbox again.
+ */
+let openRequests: readonly { key: string; raw: string }[] | undefined;
+/** Moves with every change, so a scan that began before one is not kept. */
+let changeCount = 0;
+function announceChange() {
+  openRequests = undefined;
+  changeCount++;
+  window.dispatchEvent(new Event(CHANGE));
+}
+
 let outboxChannel: BroadcastChannel | undefined;
+/** Forgets the last scan, as at a fresh start. Tests only. */
+export function resetKnownRequestsForTests() {
+  openRequests = undefined;
+}
+
 function ensureOutboxChannel() {
   if (outboxChannel || typeof BroadcastChannel === "undefined" || typeof window === "undefined")
     return;
   try {
     outboxChannel = new BroadcastChannel(CHANGE);
-    outboxChannel.onmessage = () => window.dispatchEvent(new Event(CHANGE));
+    outboxChannel.onmessage = announceChange;
   } catch {
     // Authoritative reads still validate revision before an effect.
   }
@@ -425,7 +443,7 @@ export function subscribeOutbox(listener: () => void) {
 }
 function changed() {
   ensureOutboxChannel();
-  window.dispatchEvent(new Event(CHANGE));
+  announceChange();
   try {
     outboxChannel?.postMessage(null);
   } catch {
@@ -669,12 +687,33 @@ export async function readDurableRemoteCommand(
   return result;
 }
 
+/**
+ * Whether the last scan already showed that no saved request holds this chat. False also when
+ * that is not known, so the caller then waits for `readDurableRemoteCommand`.
+ */
+export function noSavedRequestHoldsChat(
+  project: string,
+  environment: string,
+  { sessionId, shellId }: OutboxChat,
+): boolean {
+  if (!openRequests || (sessionId === null && hasUnfinishedCreate(shellId))) return false;
+  return !openRequests.some(({ key, raw }) => {
+    const scope = scopeForKey(key);
+    if (scope && (scope.project !== project || scope.environment !== environment)) return false;
+    return requestHoldsChat(describeSavedRequest(raw).owner, sessionId, shellId);
+  });
+}
+
 async function readDurableRemoteCommandOnce(
   project: string,
   environment: string,
   sessionId?: string | null,
   shellId?: string,
 ): Promise<{ command?: HostCommand; revision: number }> {
+  // Before the scan starts, so a change in another window during it is heard.
+  ensureOutboxChannel();
+  const startedAt = changeCount;
+  const open: { key: string; raw: string }[] = [];
   const prefix = pendingPrefix(project, environment);
   let after: string | undefined;
   let revision: number | undefined;
@@ -715,7 +754,10 @@ async function readDurableRemoteCommandOnce(
       after = oversizedSource(page.oversized);
       continue;
     }
-    for (const value of page.values) consider(value.key, value.raw);
+    for (const value of page.values) {
+      open.push({ key: value.key, raw: value.raw });
+      consider(value.key, value.raw);
+    }
     after = page.next;
   } while (after !== undefined);
   let legacyAfter: string | undefined;
@@ -731,11 +773,16 @@ async function readDurableRemoteCommandOnce(
     }
     for (const { key, raw } of legacyPage.values) {
       const scope = scopeForKey(key);
-      if (scope && (scope.project !== project || scope.environment !== environment)) continue;
+      if (scope && (scope.project !== project || scope.environment !== environment)) {
+        // Not compared with its settlement here, so it stays open for its own chat.
+        open.push({ key, raw });
+        continue;
+      }
       const record = await readOutboxDatabaseRecord(key);
       if (record.revision !== revision || (await readOutboxLegacyValue(key)) !== raw)
         throw new OutboxConflictError("Pending requests changed; try again.");
       if (record.settlement === raw) continue;
+      open.push({ key, raw });
       if (record.entry !== undefined && record.entry !== raw && (holds(raw) || holds(record.entry)))
         throw new Error("A pending request has conflicting saved versions.");
       if (record.entry === undefined) consider(key, raw);
@@ -745,6 +792,7 @@ async function readDurableRemoteCommandOnce(
   const check = await readOutboxDatabaseRecord(prefix);
   if (check.revision !== revision)
     throw new OutboxConflictError("Pending requests changed; try again.");
+  if (startedAt === changeCount) openRequests = open;
   return { command, revision: revision ?? 0 };
 }
 

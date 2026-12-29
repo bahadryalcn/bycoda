@@ -62,6 +62,13 @@ syntax of the shell that would run it; bycoda neither stops the owner nor change
 port itself. When a started command reports a used port, the error names the port that
 collided, the shell and the last output.
 
+A start by an agent is different: the same call moves the command to a free port, up to
+three times, and `note` says what ran. The process on the taken port is left alone. A
+command that ignores `PORT` and names no port still ends in the conflict above. Repeating
+the same start with `expectedPort` returns the running server. The Host records which
+conversation started a server, so `headless.close {all:true,servers:true}` stops those and
+no other. Restarting the owner's server does not make it the agent's.
+
 ## Preview and external browser
 
 Preview uses the existing shared host browser and its control lease. Thus remote

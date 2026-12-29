@@ -41369,7 +41369,8 @@
         "properties": {
           "deviceId": { "type": "string" },
           "expiresAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
-          "leaseId": { "type": "string" }
+          "leaseId": { "type": "string" },
+          "leaseTtlMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" }
         },
         "required": ["deviceId", "leaseId", "expiresAt"],
         "type": "object"
@@ -41431,7 +41432,8 @@
         "properties": {
           "deviceId": { "type": "string" },
           "expiresAt": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
-          "leaseId": { "type": "string" }
+          "leaseId": { "type": "string" },
+          "leaseTtlMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" }
         },
         "required": ["deviceId", "leaseId", "expiresAt"],
         "type": "object"
@@ -137195,5 +137197,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "2c85753d5986920d727fb28b588d9ffc43f4f601990ecde2bf86ead7a6d1bc69"
+  "schemaHash": "9d53bbfb75defaee7637943cb532ca07ab10044fb6f98fc7fc1033ea3438a347"
 }

@@ -28,7 +28,7 @@ function windowsHost(platform: "win32" | "darwin" = "win32") {
   writeFileSync(join(sdk, "platform-tools", `adb${suffix}`), "");
   mkdirSync(join(sdk, "emulator"), { recursive: true });
   writeFileSync(join(sdk, "emulator", `emulator${suffix}`), "");
-  const host = new DeviceHost("/nonexistent-bycoda-device-cache", {
+  const host = new DeviceHost(join(sdk, "host"), {
     env: { ANDROID_HOME: sdk },
     platform,
   });
@@ -41,6 +41,7 @@ function emulatorProcess() {
     exitCode: null as number | null,
     signalCode: null,
     stderr: new PassThrough(),
+    stdout: new PassThrough(),
     unref: vi.fn(),
     kill: vi.fn(() => {
       queueMicrotask(() => child.emit("close", null));
@@ -105,11 +106,11 @@ describe("Windows Android boot", () => {
     const [first, second] = [emulatorProcess(), emulatorProcess()];
     vi.spyOn(deviceProcesses, "deviceCommand").mockResolvedValue("List of devices attached\n");
     const assertion = expect(windowsHost().boot("Pixel")).rejects.toThrow(
-      /exited before boot completed.*no hypervisor/s,
+      /^DEVICE_EMULATOR_NO_VIRTUALIZATION: .*no hypervisor/s,
     );
     await vi.advanceTimersByTimeAsync(500);
     first.exitCode = 1;
-    second.stderr.write("PANIC: no hypervisor");
+    second.stdout.write("PANIC: no hypervisor");
     await vi.advanceTimersByTimeAsync(700);
     second.exitCode = 1;
     await vi.advanceTimersByTimeAsync(10_000);
@@ -137,7 +138,7 @@ describe("Windows Android boot", () => {
     await expect(booted).resolves.toMatchObject({ id: "emulator-5554", booted: true });
     expect(vi.mocked(childProcesses.spawn).mock.calls[0].slice(1)).toMatchObject([
       ["-avd", "Pixel", "-no-window"],
-      { detached: true, stdio: "ignore" },
+      { detached: true, stdio: ["ignore", expect.any(Number), expect.any(Number)] },
     ]);
     // Any other hub failure is reported as it is.
     request.mockResolvedValueOnce(Response.json({ ok: false, error: "Unknown AVD" }));
@@ -152,9 +153,9 @@ describe("Windows Android boot", () => {
       calls.push(args);
       return "List of devices attached\n";
     });
-    child.stderr.write("PANIC: HAX is not working");
+    child.stderr.write("Waiting for the display");
     const booted = windowsHost().boot("Pixel");
-    const assertion = expect(booted).rejects.toThrow(/180 seconds.*HAX is not working/s);
+    const assertion = expect(booted).rejects.toThrow(/180 seconds.*Waiting for the display/s);
     await vi.advanceTimersByTimeAsync(200_000);
     await assertion;
     expect(calls).toContainEqual(["/pid", "4242", "/T", "/F"]);

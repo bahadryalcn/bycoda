@@ -4,11 +4,19 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { listHostSkillCandidates, listHostSkillCandidatesAsync } from "./skills";
 
-const hook = vi.hoisted(() => ({ beforeRead: undefined as undefined | ((path: unknown) => void) }));
+const hook = vi.hoisted(() => ({
+  beforeRead: undefined as undefined | ((path: unknown) => void),
+  /** Set to make every metadata read wait for a turn of a busy event loop. */
+  turn: undefined as undefined | (() => Promise<void>),
+}));
 vi.mock("node:fs/promises", async (load) => {
   const actual = await load<typeof import("node:fs/promises")>();
   return {
     ...actual,
+    lstat: async (path: string) => {
+      await hook.turn?.();
+      return actual.lstat(path);
+    },
     readFile: async (path: unknown, ...args: unknown[]) => {
       hook.beforeRead?.(path);
       return (actual.readFile as unknown as (...args: unknown[]) => unknown)(path, ...args);
@@ -18,6 +26,7 @@ vi.mock("node:fs/promises", async (load) => {
 const roots: string[] = [];
 afterEach(() => {
   hook.beforeRead = undefined;
+  hook.turn = undefined;
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 function fixture() {
@@ -82,6 +91,29 @@ it("refuses metadata that keeps changing while asynchronous discovery is pending
   };
   await expect(listHostSkillCandidatesAsync(cwd, home)).rejects.toThrow("changed during discovery");
   expect(count).toBe(3);
+});
+it("does not wait for the event loop once per skill, so a busy Host still starts an agent", async () => {
+  const { home, cwd } = fixture();
+  for (let index = 0; index < 150; index++) {
+    const folder = join(home, ".agents/skills", `many-${String(index).padStart(3, "0")}`);
+    mkdirSync(folder);
+    writeFileSync(join(folder, "SKILL.md"), `---\nname: many-${index}\n---\n`);
+  }
+  let turns = 0;
+  let turn: Promise<void> | undefined;
+  hook.turn = () =>
+    (turn ??= new Promise((resolve) =>
+      setImmediate(() => {
+        turns++;
+        turn = undefined;
+        resolve();
+      }),
+    ));
+  const found = await listHostSkillCandidatesAsync(cwd, home);
+  expect(found).toEqual(listHostSkillCandidates(cwd, home));
+  expect(found.skills).toHaveLength(152);
+  // One at a time this took more than 900 turns.
+  expect(turns).toBeLessThan(120);
 });
 
 it("discovers synced-only generation 2 and renamed namespace plugins identically in sync and async scans", async () => {

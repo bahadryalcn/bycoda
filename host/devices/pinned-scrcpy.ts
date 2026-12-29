@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { access, readFile } from "node:fs/promises";
 import type { Socket } from "node:net";
 import { join } from "node:path";
@@ -20,20 +20,23 @@ export type ScrcpyMessage =
 export type ScrcpySession = {
   meta: { width: number; height: number };
   controlSocket: Socket;
-  proc: Pick<ChildProcess, "once">;
+  proc: AndroidTouchControl["proc"];
   /** Null after the stream ended cleanly. */
   readFrame(): Promise<ScrcpyMessage | null>;
   close(): Promise<void>;
 };
 
 /** The vendor defaults to `adb` on PATH and visible Windows consoles, so both are replaced. */
-function adbDependencies(adb: string) {
+export function adbDependencies(adb: string) {
   return {
     runAdb: async (
       serial: string,
       args: string[],
       options: { timeoutMs: number; signal?: AbortSignal },
     ) => {
+      // Before Android 7 `adb shell` always exits with 0, so a file test must answer in words.
+      const probe = args[0] === "shell" && args[1] === "test";
+      if (probe) args = ["shell", `${args.slice(1).join(" ")} && echo present`];
       try {
         const { stdout, stderr } = await execFileAsync(adb, ["-s", serial, ...args], {
           timeout: options.timeoutMs,
@@ -44,7 +47,7 @@ function adbDependencies(adb: string) {
           lane: "control",
         });
         return {
-          status: 0,
+          status: probe && !stdout.includes("present") ? 1 : 0,
           signal: null,
           stdout,
           stderr,

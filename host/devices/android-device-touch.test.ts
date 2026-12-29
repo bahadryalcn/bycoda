@@ -35,18 +35,25 @@ class FakeSocket extends EventEmitter {
 function harness(readSize = async () => SIZE) {
   const sockets: FakeSocket[] = [];
   const closes: ReturnType<typeof vi.fn>[] = [];
+  const servers: EventEmitter[] = [];
   const openControl = vi.fn(async (): Promise<AndroidTouchControl> => {
     const socket = new FakeSocket();
     const close = vi.fn(async () => undefined);
     sockets.push(socket);
     closes.push(close);
-    return { controlSocket: socket, proc: new EventEmitter() as never, close };
+    const stderr = new EventEmitter();
+    servers.push(stderr);
+    return {
+      controlSocket: socket,
+      proc: Object.assign(new EventEmitter(), { stderr }) as never,
+      close,
+    };
   });
   const touch = new AndroidDeviceTouch({
     adbPath: () => "adb",
     ports: { openControl, readSize },
   });
-  return { touch, sockets, closes, openControl };
+  return { touch, sockets, closes, servers, openControl };
 }
 
 describe("android live touch", () => {
@@ -96,6 +103,27 @@ describe("android live touch", () => {
     expect(openControl).toHaveBeenCalledTimes(1);
     expect(sockets[0].actions).toEqual([0, 2, 1, 0]);
     expect(sockets[0].packets[0].readInt32BE(10)).toBe(999);
+    await settled(touch.stop());
+  });
+
+  it("fails input the phone refuses, without a cancel, until a new session asks again", async () => {
+    const { touch, sockets, servers, openControl } = harness();
+    await touch.send(ROOT, DEVICE, "lease", at("down"), allow);
+    servers[0].emit(
+      "data",
+      Buffer.from(
+        "Injecting input events requires the caller to have the INJECT_EVENTS permission.",
+      ),
+    );
+    for (const phase of ["up", "down"] as const)
+      await expect(touch.send(ROOT, DEVICE, "lease", at(phase), allow)).rejects.toThrow(
+        "DEVICE_INPUT_NOT_ALLOWED",
+      );
+    await settled(touch.release(DEVICE, "lease"));
+    expect(sockets[0].actions).toEqual([0]);
+    await touch.send(ROOT, DEVICE, "next", at("down"), allow);
+    expect(openControl).toHaveBeenCalledTimes(2);
+    expect(sockets[1].actions).toEqual([0]);
     await settled(touch.stop());
   });
 

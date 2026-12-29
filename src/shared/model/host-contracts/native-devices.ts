@@ -347,6 +347,7 @@ export const NATIVE_DEVICES_RPC_SCHEMAS = {
       deviceId: z.string(),
       leaseId: z.string(),
       expiresAt: SafeCounterSchema,
+      leaseTtlMs: SafeCounterSchema.optional(),
     }),
   },
   "devices.control.release": {
@@ -359,6 +360,7 @@ export const NATIVE_DEVICES_RPC_SCHEMAS = {
       deviceId: z.string(),
       leaseId: z.string(),
       expiresAt: SafeCounterSchema,
+      leaseTtlMs: SafeCounterSchema.optional(),
     }),
   },
   "devices.inspect": {

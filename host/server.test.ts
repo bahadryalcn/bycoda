@@ -1,3 +1,5 @@
+// @ts-expect-error -- pngjs ships no types.
+import { PNG } from "pngjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deviceProofKeyFromSeed, signDeviceProof } from "../src/integrations/device-proof";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -5033,6 +5035,37 @@ describe("remote host API", () => {
     expect((await s.call("files.readGrant", { path: secret }, phone.token)).value.error).toContain(
       "outside",
     );
+  });
+
+  it("streams a small preview of a large project image and refuses it once the image changed", async () => {
+    const s = await setup();
+    const phone = await s.store.issueDevice("Phone", "phone");
+    const path = join(s.project.cwd, "shot.png");
+    const image = new PNG({ width: 1600, height: 900 });
+    for (let at = 0; at < image.data.length; at++)
+      image.data[at] = at % 4 === 3 ? 255 : (at * 7919) % 251;
+    const bytes = PNG.sync.write(image, { deflateLevel: 0 });
+    writeFileSync(path, bytes);
+    const grant = (await s.call("files.readGrant", { path, preview: true }, phone.token)).value
+      .result;
+    expect(grant.preview).toEqual({ mimeType: "image/jpeg", originalSize: bytes.length });
+    expect(grant.size).toBeLessThan(bytes.length / 2);
+    const read = () =>
+      fetch(new URL(grant.streamPath, s.url), {
+        headers: { Authorization: `Bearer ${phone.token}` },
+      });
+    const reply = await read();
+    expect(reply.status).toBe(200);
+    const served = Buffer.from(await reply.arrayBuffer());
+    expect(served).toHaveLength(grant.size);
+    expect(served.subarray(0, 2)).toEqual(Buffer.from([0xff, 0xd8]));
+
+    const plain = (await s.call("files.readGrant", { path }, phone.token)).value.result;
+    expect(plain).toMatchObject({ size: bytes.length, version: grant.version });
+    expect(plain.preview).toBeUndefined();
+
+    writeFileSync(path, Buffer.concat([bytes, Buffer.from("changed")]));
+    expect((await read()).status).toBe(409);
   });
 
   it("answers this app's file commands inside host projects only", async () => {

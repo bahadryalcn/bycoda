@@ -260,7 +260,9 @@ describe("Windows Android SDK controls", () => {
     ).rejects.toThrow("coordinate");
   });
   it("sets appearance and font scale using fixed ADB arguments after authorization", async () => {
-    const command = vi.fn<typeof deviceCommand>().mockResolvedValue("");
+    const command = vi.fn<typeof deviceCommand>(async (_adb, args) =>
+      args.includes("uimode") ? `Night mode: ${args.at(-1)}` : "",
+    );
     const authorize = vi.fn(async () => {});
     for (const action of [
       { type: "appearance", mode: "light" },
@@ -307,6 +309,29 @@ describe("Windows Android SDK controls", () => {
       ),
     ).rejects.toThrow("DEVICE_AUTHORITY_REVOKED");
     expect(command).not.toHaveBeenCalled();
+  });
+  it("opens apps before Android 7 and never reports an ignored appearance as changed", async () => {
+    let started = "Events injected: 1";
+    const command = vi.fn<typeof deviceCommand>(async (_adb, args) =>
+      args.includes("monkey") ? started : "/system/bin/sh: cmd: not found",
+    );
+    const run = (action: Parameters<typeof androidDeviceControl>[2]) =>
+      androidDeviceControl("adb", "PHONE", action, { command });
+    expect(JSON.parse(await run({ type: "openApp", app: "Settings" })).data.appPackage).toBe(
+      "com.android.settings",
+    );
+    started = "** No activities found to run, monkey aborted.";
+    await expect(run({ type: "openApp", app: "Settings" })).rejects.toThrow(
+      "no available launcher",
+    );
+    await expect(run({ type: "appearance", mode: "dark" })).rejects.toThrow(
+      "DEVICE_ACTION_UNSUPPORTED",
+    );
+    // Android 10 answers with the mode it kept.
+    command.mockResolvedValue("Night mode: no");
+    await expect(run({ type: "appearance", mode: "dark" })).rejects.toThrow(
+      "DEVICE_ACTION_UNSUPPORTED",
+    );
   });
   it("quotes shell metacharacters literally and rejects unsupported text before dispatch", async () => {
     const command = vi.fn<typeof deviceCommand>().mockResolvedValue("");

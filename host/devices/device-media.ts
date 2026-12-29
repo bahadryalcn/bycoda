@@ -228,6 +228,7 @@ export function attachDeviceMedia(options: {
           if (socket.readyState === WebSocket.OPEN) video.picture(picture);
         },
         input: (state) => input.setSource(state),
+        refused: (cause) => input.dropped(cause),
         ended,
       })
       .then((opened) => {

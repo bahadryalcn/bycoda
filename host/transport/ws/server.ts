@@ -50,6 +50,7 @@ import {
   type RequestTrace,
 } from "../../diagnostics/request-trace";
 import { elapsedSince, monotonicNow, wallClockGap } from "../../../src/shared/lib/time/timestamps";
+import { PHONE_COMPRESSION, phoneCompressionOffer } from "./compression";
 import { effectFailureDelivery } from "./effect-failure-delivery";
 import { HostReadWorkBudget } from "../read-budget";
 import { AdmissionSources } from "./admission-source";
@@ -418,7 +419,7 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
     noServer: true,
     clientTracking: false,
     maxPayload: WS_LIMITS.maxMessageBytes,
-    perMessageDeflate: false,
+    perMessageDeflate: PHONE_COMPRESSION,
     handleProtocols: (protocols) => (protocols.has(WS_SUBPROTOCOL) ? WS_SUBPROTOCOL : false),
   });
 
@@ -1401,6 +1402,8 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
           rejectUpgrade(socket, 429);
           return;
         }
+        if (!phoneCompressionOffer(request.headers)["Sec-WebSocket-Extensions"])
+          delete request.headers["sec-websocket-extensions"];
         sockets.handleUpgrade(request, socket, head, (ws) => connected(ws, principal));
       } catch {
         // Only a missing, revoked or unknown credential is 401 (clients treat it

@@ -316,6 +316,7 @@ export async function createHostServer(
       subscriptionHub: () => subscriptionsRuntime.subscriptionHub,
       bulkTransfers: () => subscriptionsRuntime.bulkTransfers,
       transcriptImageGrants: () => subscriptionsRuntime.transcriptImageGrants,
+      imagePreviews: () => subscriptionsRuntime.imagePreviews,
       attachmentUploadGrants: () => subscriptionsRuntime.attachmentUploadGrants,
       closing: () => httpRuntime.closing,
       websocket: () => websocketRuntime.websocket,

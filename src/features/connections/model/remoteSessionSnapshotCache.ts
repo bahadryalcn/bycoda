@@ -1,6 +1,7 @@
 import { canCacheRemoteSnapshot } from "./remoteHistoryGeneration";
 import { snapshotWeight } from "./snapshotWeight";
 import { writeRemotePageCache } from "./remotePageCache";
+import { resetKnownRequestsForTests } from "./remoteOutbox";
 import { resetRemoteModelCatalogCacheForTests } from "./useRemoteModelCatalog";
 import {
   REMOTE_PROVIDERS,
@@ -219,6 +220,7 @@ export function resetRemoteSessionCachesForTests() {
   validatedDescriptors.clear();
   descriptorLookups.clear();
   validationEpochs.clear();
+  resetKnownRequestsForTests();
   resetRemoteModelCatalogCacheForTests();
 }
 

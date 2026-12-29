@@ -80,7 +80,10 @@ export interface DeviceControlStatus {
 export interface DeviceControlLease {
   deviceId: string;
   leaseId: string;
+  /** Host wall clock; only for a Host that does not report `leaseTtlMs`. */
   expiresAt: number;
+  /** Lifetime left on the Host's monotonic clock when it answered. */
+  leaseTtlMs?: number;
 }
 export interface DeviceInspection {
   inspectionId: string;

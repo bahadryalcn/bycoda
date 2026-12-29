@@ -180,6 +180,44 @@ async function reopen(fixture: Fixture, id: string) {
 }
 
 describe("startRepeatProgram on the real Host", () => {
+  it("starts no draft for the next account once the owner stopped the post", async () => {
+    const generate = vi.fn(async () => aiPost);
+    const f = await host(generate);
+    const saved = await f.save();
+    const programs = f.service.programs as unknown as {
+      kick: (...args: unknown[]) => Promise<void>;
+    };
+    const kick = programs.kick.bind(programs);
+    // The first account's draft is ready; going on to the next account waits until after the stop.
+    let reached!: () => void;
+    let release!: () => void;
+    const waiting = new Promise<void>((resolve) => (reached = resolve));
+    const stopped = new Promise<void>((resolve) => (release = resolve));
+    let kicks = 0;
+    programs.kick = async (...args) => {
+      kicks += 1;
+      if (kicks === 2) {
+        reached();
+        await stopped;
+      }
+      return kick(...args);
+    };
+    await f.client.request("programs.generate", { id: saved.id });
+    await waiting;
+    await f.client.request("programs.pause", { id: saved.id });
+    release();
+    await vi.waitFor(async () => {
+      await f.service.programs.idle();
+      expect(kicks).toBe(2);
+    });
+    await f.service.tick();
+    await f.service.programs.idle();
+    expect(generate).toHaveBeenCalledOnce();
+
+    // Asking for the draft again goes on with the account that is left.
+    await f.client.request("programs.generate", { id: saved.id });
+    await vi.waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
+  });
   it("reviews only missing grants on a read-only project and sends the approved first post", async () => {
     const f = await host(async () => aiPost);
     const accountId = f.accountIds[0]!;

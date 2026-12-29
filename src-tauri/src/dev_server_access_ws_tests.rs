@@ -309,19 +309,21 @@ async fn a_new_link_opens_at_the_listener_cap_by_ending_the_oldest() {
     for _ in 0..=MAX_LISTENERS {
         held.push(listen(V4).await);
     }
-    let mut opened = Vec::new();
     for program in &held {
-        let local = listeners
+        listeners
             .open(&channel, target(port(program)), vec![])
             .await
             .unwrap();
-        opened.push(local);
         tokio::time::sleep(Duration::from_millis(2)).await;
     }
     let entries = listeners.entries();
     assert_eq!(entries.len(), MAX_LISTENERS);
-    assert!(!entries.values().any(|entry| entry.port == opened[0]));
-    assert!(entries
-        .values()
-        .any(|entry| entry.port == opened[MAX_LISTENERS]));
+    // Compare programs, not local ports: the newest link may get the port the oldest one freed.
+    let kept = |program| {
+        entries
+            .keys()
+            .any(|(_, target)| target.port == port(program))
+    };
+    assert!(!kept(&held[0]));
+    assert!(kept(&held[MAX_LISTENERS]));
 }

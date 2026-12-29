@@ -30,6 +30,13 @@ describe("formatPreToolHookCommand", () => {
     ).toBe("/usr/local/bin/node '/Users/o'\\''neil/bycoda host/host.mjs' pre-tool-hook codex");
   });
 
+  it("tells the hook that bykit is on", () => {
+    const bridge = { command: "/usr/bin/node", args: ["/opt/host.mjs"] };
+    expect(formatPreToolHookCommand(bridge, "claude", "linux", true)).toBe(
+      "/usr/bin/node /opt/host.mjs pre-tool-hook claude --bykit",
+    );
+  });
+
   it("returns undefined for absent bridges or unsafe control/shell characters", () => {
     expect(formatPreToolHookCommand(null, "claude")).toBeUndefined();
     expect(formatPreToolHookCommand({ command: "", args: [] }, "claude")).toBeUndefined();

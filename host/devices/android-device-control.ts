@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { deviceCommand } from "./device-process";
+import { DeviceInputRefusedError, isInputRefusal } from "./android-input-refusal";
 import type { DeviceAction } from "../../src/shared/model/host-contracts/native-devices";
 import { parseAndroidDisplaySize } from "./android-device-touch";
 import { deviceLongPressMs, deviceOpenUrl, deviceScrollAmount } from "./device-action-values";
@@ -103,6 +104,8 @@ function coordinate(value: number) {
   return String(value);
 }
 function successful(output: string) {
+  // Older Android versions print the refusal and still exit with 0.
+  if (isInputRefusal(output)) throw new DeviceInputRefusedError();
   if (/Error:|Exception:|unable to resolve Intent|does not exist/i.test(output))
     throw new Error(`Android device command failed: ${output.slice(-2000)}`);
 }
@@ -173,6 +176,18 @@ export async function androidDeviceControl(
     return output;
   };
   let data: Record<string, unknown> = { action: action.type };
+  const setNightMode = async (wanted: "yes" | "no") => {
+    const answer = await run(["cmd", "uimode", "night", wanted], false).catch((cause) => {
+      if (/Unknown command|Can't find service|No shell command/i.test(String(cause)))
+        return String(cause);
+      throw cause;
+    });
+    // Some versions have no such command or keep their mode, and still exit with 0.
+    if (!answer.includes(`Night mode: ${wanted}`))
+      throw new Error(
+        `DEVICE_ACTION_UNSUPPORTED: This Android version does not let a computer change its appearance. ${answer.trim().slice(0, 300)}`,
+      );
+  };
   switch (action.type) {
     case "home":
       await run(["input", "keyevent", "KEYCODE_HOME"]);
@@ -202,7 +217,7 @@ export async function androidDeviceControl(
     case "appearance":
       if (action.mode !== "light" && action.mode !== "dark")
         throw new Error("Invalid device appearance mode");
-      await run(["cmd", "uimode", "night", action.mode === "dark" ? "yes" : "no"]);
+      await setNightMode(action.mode === "dark" ? "yes" : "no");
       break;
     case "textSize":
       if (typeof action.size !== "string" || !Object.hasOwn(FONT_SCALE, action.size))
@@ -309,6 +324,21 @@ export async function androidDeviceControl(
         "-p",
         target,
       ]);
+      if (/\bcmd: (?:inaccessible or )?not found/.test(resolved)) {
+        // Before Android 7 the app's launcher entry is started by its category instead.
+        const started = await run([
+          "monkey",
+          "-p",
+          target,
+          "-c",
+          "android.intent.category.LAUNCHER",
+          "1",
+        ]);
+        if (!/Events injected: 1/.test(started))
+          throw new Error("The Android package has no available launcher activity.");
+        data = { action: action.type, appPackage: target };
+        break;
+      }
       const component = resolved.trim().split(/\r?\n/).at(-1) ?? "";
       const prefix = `${target}/`;
       if (

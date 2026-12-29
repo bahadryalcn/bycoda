@@ -7,6 +7,7 @@ import {
   type DeviceSummary,
 } from "../../src/shared/model/host-contracts/native-devices";
 import { assertDeviceAuthority, type DeviceEffectContext } from "./device-authority";
+import { deviceOffMessage } from "./android-readiness";
 import { deviceCommand, stopDeviceChild } from "./device-process";
 
 const START_CODE = Buffer.from([0, 0, 0, 1]);
@@ -265,7 +266,7 @@ export async function liveDevicePlatform(
       "DEVICE_OFF",
       "conflict",
       false,
-      "Boot the device before viewing",
+      deviceOffMessage(device, "viewing"),
     );
   if (
     ports.platform() === "darwin" &&
@@ -275,7 +276,7 @@ export async function liveDevicePlatform(
     ports.video
   )
     return "ios";
-  if (!["win32", "darwin"].includes(ports.platform()) || device.platform !== "android")
+  if (device.platform !== "android")
     throw new Error("DEVICE_STREAM_UNSUPPORTED: This device has no supported live video source.");
   return "android";
 }

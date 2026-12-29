@@ -275,6 +275,22 @@ function sameRenderedRow<Row>(a: RenderedRow<Row>, b: Omit<RenderedRow<Row>, "no
   );
 }
 
+/**
+ * Outside the component on purpose: a cached row keeps its handlers, and a handler written inside
+ * the component would keep that render's whole scope, with every session it listed.
+ */
+function rowFocusHandlers(
+  key: string,
+  setFocusedKey: (key: string | null) => void,
+): Pick<SessionListVirtualProps, "onFocusCapture" | "onBlurCapture"> {
+  return {
+    onFocusCapture: () => setFocusedKey(key),
+    onBlurCapture: (event) => {
+      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocusedKey(null);
+    },
+  };
+}
+
 export function SessionListWindow<Row extends SessionListRow | { kind: "heading"; key: string }>({
   rows,
   scrollRef,
@@ -375,10 +391,10 @@ export function SessionListWindow<Row extends SessionListRow | { kind: "heading"
   }
   // Scrolling re-renders this window on every range change. A row whose inputs are unchanged
   // returns its previous element, so React skips it and only rows entering the range render.
-  const previousRows = renderedRowCache.current;
+  // The previous rows are read through the ref and never held in a variable: a cached row can keep
+  // this scope, and each render would then keep the one before it, without end.
   const nextRows = new Map<string, RenderedRow<Row>>();
-  renderedRowCache.current = nextRows;
-  return (
+  const list = (
     <ul
       ref={listRef}
       data-session-list
@@ -397,7 +413,7 @@ export function SessionListWindow<Row extends SessionListRow | { kind: "heading"
           enabled,
           sectionBreak,
         };
-        const previous = previousRows.get(row.key);
+        const previous = renderedRowCache.current.get(row.key);
         if (previous && sameRenderedRow(previous, inputs)) {
           nextRows.set(row.key, previous);
           return previous.node;
@@ -412,15 +428,13 @@ export function SessionListWindow<Row extends SessionListRow | { kind: "heading"
               ? "relative list-none"
               : undefined,
           style: enabled ? { transform: `translateY(${item.start - scrollMargin}px)` } : undefined,
-          onFocusCapture: () => setFocusedKey(row.key),
-          onBlurCapture: (event) => {
-            if (!event.currentTarget.contains(event.relatedTarget as Node | null))
-              setFocusedKey(null);
-          },
+          ...rowFocusHandlers(row.key, setFocusedKey),
         });
         nextRows.set(row.key, { ...inputs, node });
         return node;
       })}
     </ul>
   );
+  renderedRowCache.current = nextRows;
+  return list;
 }

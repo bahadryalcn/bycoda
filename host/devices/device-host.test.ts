@@ -293,7 +293,7 @@ describe("device boundaries", () => {
       await rm(sdk, { recursive: true, force: true });
     }
   });
-  it("sends Backspace to Android through adb on a Mac and refuses it for iOS", async () => {
+  it("presses Android keys through one adb command on a Mac and refuses Backspace for iOS", async () => {
     const sdk = await mkdtemp(join(tmpdir(), "bycoda-mac-android-sdk-"));
     await mkdir(join(sdk, "platform-tools"), { recursive: true });
     await writeFile(join(sdk, "platform-tools", "adb"), "");
@@ -316,10 +316,15 @@ describe("device boundaries", () => {
       expect(command.mock.calls[0][1]).toEqual(
         expect.arrayContaining(["emulator-5554", "keyevent", "KEYCODE_DEL"]),
       );
+      await host.action("emulator-5554", { type: "home" });
+      expect(command).toHaveBeenCalledTimes(2);
+      expect(command.mock.calls[1][1]).toEqual(
+        expect.arrayContaining(["emulator-5554", "keyevent", "KEYCODE_HOME"]),
+      );
       await expect(host.action("simulator", { type: "key", key: "backspace" })).rejects.toThrow(
         "Unsupported device key",
       );
-      expect(command).toHaveBeenCalledTimes(1);
+      expect(command).toHaveBeenCalledTimes(2);
     } finally {
       command.mockRestore();
       list.mockRestore();
@@ -522,6 +527,12 @@ describe("device boundaries", () => {
       env: {},
       platform: "darwin",
     });
+    // A Mac runner may have a real Android SDK, whose commands would get the simulator answer below.
+    vi.spyOn(
+      host as unknown as { canDiscoverAndroidSdk: boolean },
+      "canDiscoverAndroidSdk",
+      "get",
+    ).mockReturnValue(false);
     Object.assign(host, { origin: "http://127.0.0.1:12345" });
     const status = vi.spyOn(host, "status").mockResolvedValue({
       running: true,

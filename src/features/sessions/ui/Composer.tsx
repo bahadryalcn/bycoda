@@ -4834,8 +4834,9 @@ export const Composer = memo(function Composer({
       />
       <div
         data-composer-frame=""
-        // The minimum keeps two draft lines and the action row.
-        className="relative overflow-visible in-data-[session-composer=docked]:flex in-data-[session-composer=docked]:min-h-[7rem] in-data-[session-composer=docked]:flex-col [@container_session-pane_(block-size<28rem)]:in-data-[session-composer=docked]:min-h-[9.5rem]"
+        // The minimum keeps two draft lines and the action row. Reading mode shows one line, where it
+        // would leave a gap under the box.
+        className={`relative overflow-visible in-data-[session-composer=docked]:flex in-data-[session-composer=docked]:flex-col ${reading ? "" : "in-data-[session-composer=docked]:min-h-[7rem] [@container_session-pane_(block-size<28rem)]:in-data-[session-composer=docked]:min-h-[9.5rem]"}`}
       >
         {mcpPickerOpen ? (
           <ComposerSuggestions

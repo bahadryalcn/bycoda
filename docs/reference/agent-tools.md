@@ -417,7 +417,7 @@ shared-browser routing applies) run the bundled bykit's `page --session`
 (`host/headless/`). The Host derives the bykit session name, `bc` + the first 12 hex of
 sha256(projectId NUL sessionId) + `-` + `label` (default `main`, `^[a-z0-9-]{1,12}$`);
 callers cannot name another conversation's session. Parameters map 1:1 to bykit flags
-(`text`, `html`, `eval` up to 4096 characters, `console`, up to 10 `click`, `waitFor`,
+(`text`, `html`, `eval` up to 16,000 characters, `console`, up to 10 `click`, `waitFor`,
 `waitMs` 0-10000, `size`, `theme`, `timeoutSeconds` 1-60, default 30) and are passed as an
 argument list, never through a shell. `screenshot: true` runs `bykit shot --session` on the
 page the call left, with the same `size` and `theme`, and returns the PNG (up to 4 MB) as
@@ -432,7 +432,9 @@ deadline of `timeoutSeconds` + 15 s. The result is `{ ok, exitCode, text }`, cli
 40,000 characters (`truncated: true`). Exit 1 (page error) returns `ok: false` with bykit's
 message; exit 2 (invalid input, or no page yet without `url`) is a validation error. The
 bundled bykit dismisses JavaScript dialogs that open during a call and lists their kinds, but
-never their text, under `--- dialogs: N ---`. `headless.close` has a 70 s deadline, because
+never their text, under `--- dialogs: N ---`. `headless.close` closes one label, or with
+`all: true` every page of the conversation side by side; `servers: true` also stops the dev
+servers this conversation started and lists them in `servers`. It has a 70 s deadline per page, because
 bykit can need 61 s to wait for the session, stop the browser and remove its profile. If
 bykit exits 1 because browser processes may still be running, the result has `ok: false`
 and the Host keeps the session tracked, so `headless.close` or shutdown tries again. Both

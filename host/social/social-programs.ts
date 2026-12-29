@@ -90,6 +90,8 @@ export class SocialPrograms {
   };
   private closed = false;
   private lifecycleEpoch = 0;
+  /** How often each repeating post was stopped, so that work begun before a stop does not go on. */
+  private readonly stops = new Map<string, number>();
   private featureProbe?: {
     adapter: NonNullable<SocialImageAdapters["codex"]>;
     promise: Promise<ImageCapability>;
@@ -974,8 +976,10 @@ export class SocialPrograms {
     p.reason = reason;
     delete p.authorization;
     await this.putProgram(p);
-    const active = this.active?.programId === p.id ? this.active : undefined;
-    if (active) this.store.afterCommit(() => active.controller.abort());
+    this.store.afterCommit(() => {
+      this.stops.set(p.id, (this.stops.get(p.id) ?? 0) + 1);
+      if (this.active?.programId === p.id) this.active.controller.abort();
+    });
   }
   async recover() {
     await this.ready;
@@ -1284,7 +1288,11 @@ export class SocialPrograms {
       }
     }
   }
-  private async kick(programId: string, occurrenceId?: string) {
+  private async kick(
+    programId: string,
+    occurrenceId?: string,
+    stops = this.stops.get(programId) ?? 0,
+  ) {
     return this.store.db.scope(async () => {
       if (this.closed || this.active || !(await this.hooks.running())) return;
       const p = await this.get(programId),
@@ -1305,7 +1313,7 @@ export class SocialPrograms {
         .run(leaseId, leaseOwner, this.now() + 11 * 60000, this.now());
       if (!claimed.changes) return;
       this.store.afterCommit(() => {
-        if (this.closed || this.active) {
+        if (this.closed || this.active || (this.stops.get(programId) ?? 0) !== stops) {
           return this.store.db
             .prepare("DELETE FROM social_generation_leases WHERE id=? AND executor_id=?")
             .run(leaseId, leaseOwner)
@@ -1319,7 +1327,11 @@ export class SocialPrograms {
               .run(leaseId, leaseOwner);
           if (this.active?.controller === controller) this.active = undefined;
           if (!controller.signal.aborted)
-            await this.kick(programId, (await this.get(programId)).enabled ? undefined : o.id);
+            await this.kick(
+              programId,
+              (await this.get(programId)).enabled ? undefined : o.id,
+              stops,
+            );
         });
         this.active = {
           programId,
