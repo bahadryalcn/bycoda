@@ -1,6 +1,7 @@
 import { projectDisplayNameFrom } from "../../projects/model/projectNames";
 import { loadTabGroupLabels } from "../../workspace/public/tabGroups";
 import { fuzzyMatch, prepareFuzzyQuery } from "../../../shared/lib/fuzzy";
+import { foldSearchText } from "../../../shared/lib/searchFold";
 
 import { sameProjectPath, type RecentProject } from "../../projects/model/recents";
 import {
@@ -48,6 +49,7 @@ type MessageHit = {
   blockId: string;
   role: string;
   preview: string;
+  positions?: number[];
   score: number;
 };
 
@@ -138,19 +140,72 @@ export function asHarness(value: string): HarnessId {
   return (HARNESSES as string[]).includes(value) ? (value as HarnessId) : "cursor";
 }
 
+const MAX_MESSAGE_POSITIONS = 2048;
+
+function foldAligned(text: string): { folded: string; toSource: (index: number) => number } {
+  const folded = foldSearchText(text);
+  if (folded.length === text.length) {
+    return { folded, toSource: (index) => index };
+  }
+  let out = "";
+  const offsets: number[] = [];
+  for (let i = 0; i < text.length;) {
+    const codePoint = text.codePointAt(i)!;
+    const char = String.fromCodePoint(codePoint);
+    const piece = foldSearchText(char);
+    for (let k = 0; k < piece.length; k++) offsets.push(i);
+    out += piece;
+    i += char.length;
+  }
+  offsets.push(text.length);
+  return {
+    folded: out,
+    toSource: (index) => offsets[Math.max(0, Math.min(index, offsets.length - 1))],
+  };
+}
+
+function foldedMatchPositions(text: string, foldedNeedle: string): number[] {
+  if (!foldedNeedle) return [];
+  const { folded, toSource } = foldAligned(text);
+  const positions: number[] = [];
+  for (
+    let from = folded.indexOf(foldedNeedle);
+    from >= 0 && positions.length < MAX_MESSAGE_POSITIONS;
+    from = folded.indexOf(foldedNeedle, from + foldedNeedle.length)
+  ) {
+    const start = toSource(from);
+    const end = toSource(from + foldedNeedle.length);
+    for (let i = start; i < end && positions.length < MAX_MESSAGE_POSITIONS; i++) positions.push(i);
+  }
+  return positions;
+}
+
+export function positionsFromRanges(text: string, ranges: readonly [number, number][]): number[] {
+  const positions: number[] = [];
+  for (const [start, end] of ranges) {
+    const from = Math.max(0, start);
+    const to = Math.min(text.length, end);
+    for (let i = from; i < to && positions.length < MAX_MESSAGE_POSITIONS; i++) positions.push(i);
+  }
+  return positions;
+}
+
 export function snippetAround(text: string, query: string, radius = 42): string {
   const compact = text.replace(/\s+/g, " ").trim();
-  const needle = query.trim().toLowerCase();
+  const needle = foldSearchText(query.trim());
   if (!compact) return "";
   if (!needle) {
     return compact.length > radius * 2 ? `${compact.slice(0, radius * 2)}…` : compact;
   }
-  const index = compact.toLowerCase().indexOf(needle);
+  const { folded, toSource } = foldAligned(compact);
+  const index = folded.indexOf(needle);
   if (index < 0) {
     return compact.length > radius * 2 ? `${compact.slice(0, radius * 2)}…` : compact;
   }
-  const start = Math.max(0, index - radius);
-  const end = Math.min(compact.length, index + needle.length + radius);
+  const matchStart = toSource(index);
+  const matchEnd = toSource(index + needle.length);
+  const start = Math.max(0, matchStart - radius);
+  const end = Math.min(compact.length, matchEnd + radius);
   let snippet = compact.slice(start, end).trim();
   if (start > 0) snippet = `…${snippet}`;
   if (end < compact.length) snippet = `${snippet}…`;
@@ -214,12 +269,13 @@ type SearchableSession = {
   updatedAt: number;
   blocks: Block[];
 };
-type IndexedMessage = { index: number; block: Block; preview: string };
+type IndexedMessage = { index: number; block: Block; preview: string; positions: number[] };
 type MessageSearchDocument = {
   text: string;
   normalized: string;
   needle?: string;
   preview?: string;
+  positions?: number[];
 };
 
 /** A search surface owns its index; unchanged history is not parsed per token. */
@@ -235,20 +291,27 @@ export class SessionMessageSearch {
     let document = this.documents.get(block);
     if (!document) {
       const text = transcriptBlockText(block);
-      document = { text, normalized: text.toLowerCase() };
+      document = { text, normalized: foldSearchText(text) };
       this.documents.set(block, document);
     }
     if (document.needle !== needle) {
       document.needle = needle;
-      document.preview = document.normalized.includes(needle)
-        ? snippetAround(document.text, needle)
-        : undefined;
+      if (document.normalized.includes(needle)) {
+        const preview = snippetAround(document.text, needle);
+        document.preview = preview;
+        document.positions = foldedMatchPositions(preview, needle);
+      } else {
+        document.preview = undefined;
+        document.positions = undefined;
+      }
     }
-    return document.preview === undefined ? undefined : { index, block, preview: document.preview };
+    return document.preview === undefined
+      ? undefined
+      : { index, block, preview: document.preview, positions: document.positions ?? [] };
   }
 
   search(sessions: SearchableSession[], query: string): MessageHit[] {
-    const needle = query.trim().toLowerCase();
+    const needle = foldSearchText(query.trim());
     if (!needle) {
       this.sessions.clear();
       this.documents = new WeakMap();
@@ -293,7 +356,7 @@ export class SessionMessageSearch {
       }
       const title = sessionDisplayTitle(session.title, session.harness);
       const score = 20 + recencyBonus(session.updatedAt);
-      for (const { block, preview } of matches)
+      for (const { block, preview, positions } of matches)
         hits.push({
           id: `message:${session.id}:${block.id}`,
           kind: "message",
@@ -305,6 +368,7 @@ export class SessionMessageSearch {
           blockId: block.id,
           role: block.role,
           preview,
+          positions,
           score,
         });
     }
@@ -315,7 +379,7 @@ export class SessionMessageSearch {
 export function searchSessionMessages(sessions: SearchableSession[], query: string): MessageHit[] {
   // One-shot callers do not benefit from allocating an index. Mounted search
   // surfaces retain SessionMessageSearch for queries and streamed updates.
-  const needle = query.trim().toLowerCase();
+  const needle = foldSearchText(query.trim());
   if (!needle) return [];
   const hits: MessageHit[] = [];
   for (const session of sessions) {
@@ -324,7 +388,8 @@ export function searchSessionMessages(sessions: SearchableSession[], query: stri
     for (const block of session.blocks) {
       if (!isSearchableRole(block.role)) continue;
       const text = transcriptBlockText(block);
-      if (!text.toLowerCase().includes(needle)) continue;
+      if (!foldSearchText(text).includes(needle)) continue;
+      const preview = snippetAround(text, needle);
       hits.push({
         id: `message:${session.id}:${block.id}`,
         kind: "message",
@@ -335,7 +400,8 @@ export function searchSessionMessages(sessions: SearchableSession[], query: stri
         updatedAt: session.updatedAt,
         blockId: block.id,
         role: block.role,
-        preview: snippetAround(text, needle),
+        preview,
+        positions: foldedMatchPositions(preview, needle),
         score,
       });
     }
@@ -500,7 +566,19 @@ export function mergeHits(...lists: AppSearchHit[][]): AppSearchHit[] {
         byId.set(hit.id, hit);
         continue;
       }
-      if (scoreOf(hit) > scoreOf(existing)) byId.set(hit.id, hit);
+      const winner = scoreOf(hit) > scoreOf(existing) ? hit : existing;
+      const loser = winner === hit ? existing : hit;
+      if (
+        winner.kind === "message" &&
+        loser.kind === "message" &&
+        winner.positions === undefined &&
+        loser.positions !== undefined &&
+        winner.preview === loser.preview
+      ) {
+        byId.set(hit.id, { ...winner, positions: loser.positions });
+      } else {
+        byId.set(hit.id, winner);
+      }
     }
   }
   return [...byId.values()];

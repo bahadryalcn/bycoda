@@ -35,7 +35,8 @@ export function startLegacyTransfer() {
     for (const [path, linked] of remaining) {
       if (disposed || document.hidden) return;
       if (isProjectLocked(path)) continue;
-      if (await syncLayout(path, linked).catch(() => false)) remaining.delete(path);
+      const outcome = await syncLayout(path, linked).catch(() => false);
+      if (outcome === true || outcome === "blocked") remaining.delete(path);
     }
   }
   function start() {
@@ -72,26 +73,51 @@ export function useSessionOrganizationSync(cwd: string, copies: string) {
     groupLayout(cwd, copies ? copies.split("\n") : []);
     let disposed = false;
     let refreshing = false;
-    let timer: ReturnType<typeof setTimeout>;
-    async function refresh() {
-      if (disposed || refreshing) return;
-      refreshing = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function clearTimer() {
+      if (timer === undefined) return;
       clearTimeout(timer);
+      timer = undefined;
+    }
+    function schedule() {
+      clearTimer();
+      if (disposed || document.hidden || refreshing) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        void refresh();
+      }, 4000);
+    }
+    async function refresh() {
+      if (disposed || refreshing || document.hidden) return;
+      refreshing = true;
+      clearTimer();
       try {
-        if (!document.hidden) await refreshSessionLayout(cwd);
+        await refreshSessionLayout(cwd);
       } catch {
         // Keep the last confirmed cache. Edits report their own failures.
       } finally {
         refreshing = false;
-        if (!disposed) timer = setTimeout(refresh, 4000);
+        schedule();
       }
     }
-    void refresh();
-    window.addEventListener("focus", refresh);
+    function onVisibilityChange() {
+      if (document.hidden) {
+        clearTimer();
+        return;
+      }
+      void refresh();
+    }
+    function onFocus() {
+      void refresh();
+    }
+    if (!document.hidden) void refresh();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       disposed = true;
-      clearTimeout(timer);
-      window.removeEventListener("focus", refresh);
+      clearTimer();
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [cwd, copies]);
 }

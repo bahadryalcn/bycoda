@@ -6,7 +6,9 @@ import { ActionHost, InlineAction } from "../../../shared/ui/ActionHost";
 import { Button } from "../../../shared/ui/Button";
 import { Sheet } from "../../../shared/ui/Sheet";
 import { Tab, TabList, Tabs } from "../../../shared/ui/Tabs";
-import { useT } from "../../../shared/i18n";
+import { t as translate, useT } from "../../../shared/i18n";
+import { confirmInApp } from "../../../shared/model/appConfirm";
+import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Plus, X } from "../../../shared/ui/icons";
@@ -126,15 +128,16 @@ export function useBtwConversation({
   onModelChange,
 }: Options) {
   const inputClosed = useParentInputsClosed(parentSessionId);
+  const [scopeSessionId, setScopeSessionId] = useState(parentSessionId);
   const [requestedOpen, setRequestedOpen] = useState(false);
-  const open = requestedOpen && available;
-  // Availability can vanish without an explicit close; drop the request so it cannot reopen later.
-  if (!available && requestedOpen) setRequestedOpen(false);
   // Stay mounted while the close animation plays.
   const [rendered, setRendered] = useState(false);
-  if (open && !rendered) setRendered(true);
   const [drafts, setDrafts] = useState<{ id: string; turnId: string }[]>([]);
-  const draftTextsRef = useRef<Record<string, string>>({});
+  const draftTextsRef = useRef<{
+    sessionId: string | undefined;
+    texts: Record<string, string>;
+  }>({ sessionId: parentSessionId, texts: {} });
+  const confirmingDeleteRef = useRef<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [draftModel, setDraftModel] = useState<string | null>(null);
   const [draftModelSettings, setDraftModelSettings] = useState<Record<string, string> | null>(null);
@@ -144,6 +147,27 @@ export function useBtwConversation({
   } | null>(null);
   // Unsent text the side composer starts from; a new key remounts it.
   const [seed, setSeed] = useState({ key: 0, text: "" });
+  if (scopeSessionId !== parentSessionId) {
+    setScopeSessionId(parentSessionId);
+    setRequestedOpen(false);
+    setRendered(false);
+    setDrafts([]);
+    setActiveId(null);
+    setDraftModel(null);
+    setDraftModelSettings(null);
+    setOptimistic(null);
+    setSeed((current) => ({ key: current.key + 1, text: "" }));
+  }
+  const open = requestedOpen && available;
+  // Availability can vanish without an explicit close; drop the request so it cannot reopen later.
+  if (!available && requestedOpen) setRequestedOpen(false);
+  if (open && !rendered) setRendered(true);
+  const textsForSession = () => {
+    if (draftTextsRef.current.sessionId !== parentSessionId) {
+      draftTextsRef.current = { sessionId: parentSessionId, texts: {} };
+    }
+    return draftTextsRef.current.texts;
+  };
   const parentChanged = useParentInputClosure({
     kind: "btw-parent",
     sessionId: parentSessionId,
@@ -152,7 +176,7 @@ export function useBtwConversation({
       rendered,
       available,
       drafts,
-      draftTexts: draftTextsRef.current,
+      draftTexts: textsForSession(),
       activeId,
       draftModel,
       draftModelSettings,
@@ -252,11 +276,6 @@ export function useBtwConversation({
     // reopens the sheet if availability later returns.
     setRequestedOpen(false);
     setRendered(false);
-    setDrafts([]);
-    draftTextsRef.current = {};
-    setOptimistic(null);
-    setDraftModel(null);
-    setDraftModelSettings(null);
   };
 
   // Stable so the read of `Date.now()` inside stays an event-time read, not a render-time one.
@@ -301,6 +320,7 @@ export function useBtwConversation({
           return false;
         }
         retained.update({ ...input, disposition: "accepted-unknown" });
+        delete textsForSession()[tab.id];
         setOptimistic({
           threadId: tab.id,
           message: { id: messageId, role: "user", text, createdAt: Date.now() },
@@ -324,7 +344,7 @@ export function useBtwConversation({
     setActiveId(id);
     setDraftModel(null);
     setDraftModelSettings(null);
-    draftTextsRef.current[id] = "";
+    textsForSession()[id] = "";
     setSeed((current) => ({ key: current.key + 1, text: "" }));
     return { id, turn };
   };
@@ -337,7 +357,7 @@ export function useBtwConversation({
     setActiveId(id);
     setSeed((current) => ({
       key: current.key + 1,
-      text: draftTextsRef.current[id] ?? "",
+      text: textsForSession()[id] ?? "",
     }));
   };
 
@@ -352,13 +372,16 @@ export function useBtwConversation({
         if (!available) return false;
         onOpen?.();
         const question = text.trim();
-        if (!question && !targetTurnId()) {
+        const texts = textsForSession();
+        const hasUnsentWork =
+          pendingDrafts.length > 0 || tabs.some((tab) => Boolean(texts[tab.id]));
+        if (!question && (!targetTurnId() || hasUnsentWork)) {
           const existing = tabs.find((tab) => tab.id === activeTabId) ?? tabs[tabs.length - 1];
           if (!existing) return false;
           setActiveId(existing.id);
           setSeed((current) => ({
             key: current.key + 1,
-            text: draftTextsRef.current[existing.id] ?? "",
+            text: texts[existing.id] ?? "",
           }));
           setRequestedOpen(true);
           return true;
@@ -368,7 +391,7 @@ export function useBtwConversation({
         if (!tab) return false;
         if (options?.draft) {
           setRequestedOpen(true);
-          draftTextsRef.current[tab.id] = text;
+          textsForSession()[tab.id] = text;
           setSeed((current) => ({ key: current.key + 1, text }));
           return true;
         }
@@ -385,7 +408,7 @@ export function useBtwConversation({
           );
           if (!accepted) {
             setDrafts((current) => current.filter((entry) => entry.id !== tab.id));
-            delete draftTextsRef.current[tab.id];
+            delete textsForSession()[tab.id];
             setActiveId(previousActiveId);
             return false;
           }
@@ -409,6 +432,25 @@ export function useBtwConversation({
     setDraftModelSettings(nextSettings);
     if (persisted && active) {
       onModelChange?.(active.turn, active.id, nextModel, nextSettings);
+    }
+  });
+
+  // Stable so post-confirmation deletion reads the latest ownership and tab list after the await.
+  const applyTabRemoval = useStableCallback((ownerSessionId: string | undefined, tabId: string) => {
+    if (parentSessionId !== ownerSessionId || !parentChanged.canMutate()) return;
+    const currentTab = tabs.find((entry) => entry.id === tabId);
+    if (!currentTab) return;
+    const remaining = tabs.filter((entry) => entry.id !== tabId);
+    setDrafts((current) => current.filter((entry) => entry.id !== tabId));
+    if (currentTab.thread) onDelete?.(currentTab.turn, currentTab.id);
+    delete textsForSession()[tabId];
+    if (remaining.length === 0) {
+      setRequestedOpen(false);
+      return;
+    }
+    if (tabId === activeTabId) {
+      const index = tabs.findIndex((entry) => entry.id === tabId);
+      selectTab(remaining[Math.min(index, remaining.length - 1)].id);
     }
   });
 
@@ -438,7 +480,7 @@ export function useBtwConversation({
     },
     changeDraft(text: string) {
       if (!canPublishParentInput(parentSessionId)) return;
-      if (activeTabId) draftTextsRef.current[activeTabId] = text;
+      if (activeTabId) textsForSession()[activeTabId] = text;
       parentChanged();
     },
     close() {
@@ -453,18 +495,33 @@ export function useBtwConversation({
     },
     closeTab(tab: BtwTab) {
       if (!parentChanged.canMutate()) return;
-      const remaining = tabs.filter((entry) => entry.id !== tab.id);
-      setDrafts((current) => current.filter((entry) => entry.id !== tab.id));
-      if (tab.thread) onDelete?.(tab.turn, tab.id);
-      delete draftTextsRef.current[tab.id];
-      if (remaining.length === 0) {
-        setRequestedOpen(false);
+      if (!tab.thread) {
+        applyTabRemoval(parentSessionId, tab.id);
         return;
       }
-      if (tab.id === activeTabId) {
-        const index = tabs.findIndex((entry) => entry.id === tab.id);
-        selectTab(remaining[Math.min(index, remaining.length - 1)].id);
-      }
+      if (confirmingDeleteRef.current !== null) return;
+      confirmingDeleteRef.current = tab.id;
+      const ownerSessionId = parentSessionId;
+      const label = truncateGraphemes(compactQuestion(tab.question), 80);
+      const title = translate("Delete side question?");
+      const message = translate(
+        "“{p0}” and its replies will be permanently deleted. This can’t be undone.",
+        { p0: label },
+      );
+      void confirmInApp({
+        title,
+        message,
+        confirmLabel: translate("Delete"),
+        tone: "danger",
+        fallbackText: `${title}\n\n${message}`,
+      })
+        .then((confirmed) => {
+          if (confirmed) applyTabRemoval(ownerSessionId, tab.id);
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          if (confirmingDeleteRef.current === tab.id) confirmingDeleteRef.current = null;
+        });
     },
     /** Stop the active tab's streaming answer, keeping what arrived. */
     stop() {
@@ -609,6 +666,7 @@ export function BtwSheet({
                     label={
                       tab.thread ? t("Delete “{p0}”", { p0: label }) : t("Discard new question")
                     }
+                    tooltip={tab.thread ? t("Delete side question") : t("Discard new question")}
                     type="button"
                     onClick={() => btw.closeTab(tab)}
                   >
