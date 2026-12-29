@@ -17,9 +17,12 @@ OLD_RUNTIME=$(cat "$BASE/runtime-path" 2>/dev/null || true)
 DEST=
 CANDIDATE=
 NEED_PUBLISH=0
-PUBLISHED=0
+POINTER_PUBLISHED=0
+LAUNCHER_PUBLISHED=0
+COMMITTED=0
 PREVIOUS_LAUNCHER=
 PRIOR_SERVICE_REMOVED=0
+SAME_RUNTIME_REGISTERED=0
 # Set while a previously registered service may need recovery on failure.
 ROLLBACK=0
 
@@ -27,7 +30,11 @@ run_bounded() {
   LIMIT=$1
   shift
   if command -v timeout >/dev/null 2>&1; then
-    timeout "$LIMIT" "$@"
+    if timeout -k 2 1 true >/dev/null 2>&1; then
+      timeout -k 2 "$LIMIT" "$@"
+    else
+      timeout "$LIMIT" "$@"
+    fi
     return $?
   fi
   "$@" &
@@ -55,6 +62,7 @@ publish_runtime() {
   fi
   printf '%s\n' "$DEST" > "$TMP/runtime-path"
   mv "$TMP/runtime-path" "$BASE/runtime-path"
+  POINTER_PUBLISHED=1
   cat > "$TMP/launcher" <<'SH'
 #!/bin/sh
 set -eu
@@ -64,46 +72,50 @@ exec "$RUNTIME/bycoda-host" "$@"
 SH
   chmod 700 "$TMP/launcher"
   mv "$TMP/launcher" "$ENTRY"
-  PUBLISHED=1
+  LAUNCHER_PUBLISHED=1
 }
 
 # A failed update or repair must leave the previous Host serving: restore the
-# launcher if already published and re-register the previous service when the
-# prior registration was removed or replaced.
+# pointer and launcher if already published and re-register the previous service
+# when the prior registration was removed or replaced without restoring the same runtime.
 on_exit() {
   STATUS=$?
-  if [ "$ROLLBACK" = 1 ] && [ "$STATUS" -ne 0 ]; then
-    ROLLBACK=0
-    if [ "$PUBLISHED" = 1 ] && [ -n "$OLD_RUNTIME" ]; then
+  if [ "$STATUS" -ne 0 ] && [ "$COMMITTED" != 1 ]; then
+    if [ "$POINTER_PUBLISHED" = 1 ] && [ -n "$OLD_RUNTIME" ]; then
       if ! { printf '%s\n' "$OLD_RUNTIME" > "$BASE/runtime-path.rollback" && mv "$BASE/runtime-path.rollback" "$BASE/runtime-path"; }; then
         echo 'Host recovery failed: could not restore previous runtime pointer.' >&2
       fi
-      if [ -n "$PREVIOUS_LAUNCHER" ] && [ -f "$PREVIOUS_LAUNCHER" ]; then
-        if ! { cp "$PREVIOUS_LAUNCHER" "$ENTRY.rollback" && chmod 700 "$ENTRY.rollback" && mv "$ENTRY.rollback" "$ENTRY"; }; then
-          echo 'Host recovery failed: could not restore previous launcher.' >&2
-        fi
+    fi
+    if [ "$LAUNCHER_PUBLISHED" = 1 ] && [ -n "$PREVIOUS_LAUNCHER" ] && [ -f "$PREVIOUS_LAUNCHER" ]; then
+      if ! { cp "$PREVIOUS_LAUNCHER" "$ENTRY.rollback" && chmod 700 "$ENTRY.rollback" && mv "$ENTRY.rollback" "$ENTRY"; }; then
+        echo 'Host recovery failed: could not restore previous launcher.' >&2
       fi
     fi
-    RECOVERY_BIN=
-    if [ -n "$OLD_RUNTIME" ] && [ -x "$OLD_RUNTIME/bycoda-host" ]; then
-      RECOVERY_BIN="$OLD_RUNTIME/bycoda-host"
-    elif [ -x "$ENTRY" ]; then
-      RECOVERY_BIN="$ENTRY"
-    fi
-    UNINSTALL_BIN=${CANDIDATE:-$RECOVERY_BIN}
-    if [ -n "$RECOVERY_BIN" ] && [ -n "$UNINSTALL_BIN" ]; then
-      if run_bounded 30 "$UNINSTALL_BIN" service uninstall --preserve-mode >/dev/null 2>&1; then
-        if [ -n "$ARCHIVE" ]; then
-          if ! run_bounded 30 "$RECOVERY_BIN" service install --port "$HOST_PORT" >/dev/null 2>&1; then
-            echo 'Host recovery failed: could not restore previous service registration.' >&2
+  fi
+  if [ "$ROLLBACK" = 1 ] && [ "$STATUS" -ne 0 ]; then
+    ROLLBACK=0
+    if [ "$SAME_RUNTIME_REGISTERED" != 1 ]; then
+      RECOVERY_BIN=
+      if [ -n "$OLD_RUNTIME" ] && [ -x "$OLD_RUNTIME/bycoda-host" ]; then
+        RECOVERY_BIN="$OLD_RUNTIME/bycoda-host"
+      elif [ -x "$ENTRY" ]; then
+        RECOVERY_BIN="$ENTRY"
+      fi
+      UNINSTALL_BIN=${CANDIDATE:-$RECOVERY_BIN}
+      if [ -n "$RECOVERY_BIN" ] && [ -n "$UNINSTALL_BIN" ]; then
+        if run_bounded 30 "$UNINSTALL_BIN" service uninstall --preserve-mode >/dev/null 2>&1; then
+          if [ -n "$ARCHIVE" ]; then
+            if ! run_bounded 30 "$RECOVERY_BIN" service install --port "$HOST_PORT" >/dev/null 2>&1; then
+              echo 'Host recovery failed: could not restore previous service registration.' >&2
+            fi
+          else
+            if ! run_bounded 30 "$RECOVERY_BIN" service install --ssh-setup --port "$HOST_PORT" >/dev/null 2>&1; then
+              echo 'Host recovery failed: could not restore previous service registration.' >&2
+            fi
           fi
         else
-          if ! run_bounded 30 "$RECOVERY_BIN" service install --ssh-setup --port "$HOST_PORT" >/dev/null 2>&1; then
-            echo 'Host recovery failed: could not restore previous service registration.' >&2
-          fi
+          echo 'Host recovery failed: could not clear failed service registration.' >&2
         fi
-      else
-        echo 'Host recovery failed: could not clear failed service registration.' >&2
       fi
     fi
   fi
@@ -189,6 +201,7 @@ if [ ! -x "$ENTRY" ] || [ "$FORCE_UPGRADE" = 1 ] || [ "$STAGE_ONLY" = 1 ]; then
     fi
     "$DEST/bycoda-host" app-runtime-prepare
     publish_runtime
+    COMMITTED=1
     NEED_PUBLISH=0
   fi
 fi
@@ -207,18 +220,24 @@ if [ "$NO_SERVICE" != 1 ]; then
   if grep -Eq '"mode"[[:space:]]*:[[:space:]]*"app"' "$BASE/lifecycle.json" 2>/dev/null; then
     APP_MODE=1
   fi
-  if [ "$EXISTED" = 1 ] && { [ "$FORCE_UPGRADE" = 1 ] || [ "${BYCODA_HOST_REPAIR:-0}" = 1 ]; } && [ "$APP_MODE" != 1 ]; then
-    "$CANDIDATE" service uninstall --preserve-mode >/dev/null
-    PRIOR_SERVICE_REMOVED=1
-  fi
-  if [ "$APP_MODE" != 1 ] && [ "$EXISTED" = 1 ] && { [ "$PRIOR_SERVICE_REMOVED" = 1 ] || { [ -n "$OLD_RUNTIME" ] && [ -n "$DEST" ] && [ "$OLD_RUNTIME" != "$DEST" ]; }; }; then
+  if [ "$APP_MODE" != 1 ] && [ "$EXISTED" = 1 ] && { [ "$FORCE_UPGRADE" = 1 ] || [ "${BYCODA_HOST_REPAIR:-0}" = 1 ] || { [ -n "$OLD_RUNTIME" ] && [ -n "$DEST" ] && [ "$OLD_RUNTIME" != "$DEST" ]; }; }; then
     ROLLBACK=1
+  fi
+  if [ "$EXISTED" = 1 ] && { [ "$FORCE_UPGRADE" = 1 ] || [ "${BYCODA_HOST_REPAIR:-0}" = 1 ]; } && [ "$APP_MODE" != 1 ]; then
+    PRIOR_SERVICE_REMOVED=1
+    "$CANDIDATE" service uninstall --preserve-mode >/dev/null
   fi
   if [ -n "$ARCHIVE" ]; then
     "$CANDIDATE" service install --port "$HOST_PORT" >/dev/null
+    if [ -n "$OLD_RUNTIME" ] && [ "$OLD_RUNTIME" = "$DEST" ]; then
+      SAME_RUNTIME_REGISTERED=1
+    fi
     CONNECTION_INFO=$("$CANDIDATE" connection-info)
   else
     INSTALLED=$("$CANDIDATE" service install --ssh-setup --port "$HOST_PORT")
+    if [ -n "$OLD_RUNTIME" ] && [ "$OLD_RUNTIME" = "$DEST" ]; then
+      SAME_RUNTIME_REGISTERED=1
+    fi
     case "$INSTALLED" in
       *'"enabledBackgroundService":true'*) CONNECTION_INFO=$("$CANDIDATE" connection-info --background-service-enabled) ;;
       *) CONNECTION_INFO=$("$CANDIDATE" connection-info) ;;
@@ -228,6 +247,7 @@ if [ "$NO_SERVICE" != 1 ]; then
     publish_runtime
     NEED_PUBLISH=0
   fi
+  COMMITTED=1
   ROLLBACK=0
   printf '%s\n' "$CONNECTION_INFO"
 fi

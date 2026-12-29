@@ -1558,22 +1558,33 @@ fn app_bootstrap_prepares_the_runtime_without_starting_a_service() {
 fn bootstrap_tracks_prior_service_removal_and_defers_unix_publication() {
     let unix = bootstrap_script(HostPlatform::Unix);
     assert!(unix.contains("PRIOR_SERVICE_REMOVED=1"));
+    assert!(unix.contains("POINTER_PUBLISHED=1"));
+    assert!(unix.contains("LAUNCHER_PUBLISHED=1"));
+    assert!(unix.contains("SAME_RUNTIME_REGISTERED=1"));
+    assert!(unix.contains("timeout -k 2"));
     assert!(unix.contains("\"$CANDIDATE\" service install"));
     assert!(unix.contains("CONNECTION_INFO=$(\"$CANDIDATE\" connection-info"));
     let service_block = unix
         .split("if [ \"$NO_SERVICE\" != 1 ]; then")
         .nth(1)
         .unwrap();
+    let rollback_pos = service_block.find("ROLLBACK=1").unwrap();
+    let uninstall_pos = service_block.find("service uninstall").unwrap();
     let install_pos = service_block.find("service install").unwrap();
     let connect_pos = service_block.find("connection-info").unwrap();
     let publish_pos = service_block.find("publish_runtime").unwrap();
+    assert!(rollback_pos < uninstall_pos);
+    assert!(uninstall_pos < install_pos);
     assert!(install_pos < connect_pos && connect_pos < publish_pos);
 
     let windows = bootstrap_script(HostPlatform::Windows);
     assert!(windows.contains("$priorServiceRemoved = $true"));
-    assert!(windows.contains("$priorServiceRemoved -or $runtime -ne $previousRuntime"));
+    assert!(windows.contains("$sameRuntimeRegistered = $true"));
+    assert!(windows.contains("-not $sameRuntimeRegistered"));
     assert!(windows.contains("Invoke-BycodaRecovery"));
     assert!(windows.contains("Host recovery failed:"));
+    let try_pos = windows.find("try {\r\n    if (-not $noService -and -not $appMode -and $existed -and $repair)").or_else(|| windows.find("try {\n    if (-not $noService -and -not $appMode -and $existed -and $repair)"));
+    assert!(try_pos.is_some(), "Windows repair uninstall must run inside try/catch");
 }
 
 #[cfg(unix)]
@@ -1596,6 +1607,8 @@ fn unix_bootstrap_repairs_and_rolls_back_same_runtime_and_preserves_app_mode_on_
     let state_file = root.join("registered.txt");
     let log_file = root.join("calls.log");
     let fail_once_flag = root.join("fail-install-once");
+    let fail_uninstall_once_flag = root.join("fail-uninstall-once");
+    let fail_second_install_flag = root.join("fail-second-install");
 
     let fake_host = r#"#!/bin/sh
 set -eu
@@ -1609,6 +1622,10 @@ case "${1:-}" in
     case "${2:-}" in
       uninstall)
         rm -f "$BYCODA_TEST_STATE"
+        if [ -n "${BYCODA_TEST_FAIL_UNINSTALL_ONCE:-}" ] && [ -f "$BYCODA_TEST_FAIL_UNINSTALL_ONCE" ]; then
+          rm -f "$BYCODA_TEST_FAIL_UNINSTALL_ONCE"
+          exit 1
+        fi
         ;;
       install)
         if [ "${BYCODA_TEST_FAIL_INSTALL:-0}" = 1 ]; then
@@ -1617,6 +1634,14 @@ case "${1:-}" in
         if [ -f "$BYCODA_TEST_FAIL_ONCE" ]; then
           rm -f "$BYCODA_TEST_FAIL_ONCE"
           exit 1
+        fi
+        if [ -n "${BYCODA_TEST_FAIL_SECOND_INSTALL:-}" ] && [ -f "$BYCODA_TEST_FAIL_SECOND_INSTALL" ]; then
+          COUNT=$(cat "$BYCODA_TEST_FAIL_SECOND_INSTALL")
+          COUNT=$((COUNT + 1))
+          printf '%s\n' "$COUNT" > "$BYCODA_TEST_FAIL_SECOND_INSTALL"
+          if [ "$COUNT" -ge 2 ]; then
+            exit 1
+          fi
         fi
         PORT=
         shift 2
@@ -1680,7 +1705,9 @@ esac
         format!("{}|41234", old_runtime.display())
     );
 
-    // 2. Same-runtime repair succeeds install then fails connection-info -> restores prior registration and port.
+    // 2. Same-runtime repair succeeds install then fails connection-info while a second install
+    // would fail -> keep the working registration instead of tearing it down and reinstalling.
+    std::fs::write(&fail_second_install_flag, "0\n").unwrap();
     let status = Command::new("/bin/sh")
         .arg(&script_path)
         .env("HOME", &root)
@@ -1691,7 +1718,36 @@ esac
         .env("BYCODA_TEST_STATE", &state_file)
         .env("BYCODA_TEST_LOG", &log_file)
         .env("BYCODA_TEST_FAIL_ONCE", root.join("unused-flag"))
+        .env("BYCODA_TEST_FAIL_SECOND_INSTALL", &fail_second_install_flag)
         .env("BYCODA_TEST_FAIL_CONN", "1")
+        .env("BYCODA_TEST_VERSION", env!("CARGO_PKG_VERSION"))
+        .output()
+        .unwrap();
+    assert!(!status.status.success());
+    assert_eq!(
+        std::fs::read_to_string(&state_file).unwrap().trim(),
+        format!("{}|41234", old_runtime.display())
+    );
+    assert_eq!(
+        std::fs::read_to_string(&fail_second_install_flag)
+            .unwrap()
+            .trim(),
+        "1"
+    );
+
+    // 2b. Halfway uninstall failure during repair still triggers ROLLBACK recovery.
+    std::fs::write(&fail_uninstall_once_flag, "1").unwrap();
+    let status = Command::new("/bin/sh")
+        .arg(&script_path)
+        .env("HOME", &root)
+        .env("BYCODA_HOST_ARCHIVE", "bundled-fixture")
+        .env("BYCODA_HOST_FORCE_UPGRADE", "0")
+        .env("BYCODA_HOST_REPAIR", "1")
+        .env("BYCODA_HOST_PORT", "41234")
+        .env("BYCODA_TEST_STATE", &state_file)
+        .env("BYCODA_TEST_LOG", &log_file)
+        .env("BYCODA_TEST_FAIL_ONCE", root.join("unused-flag"))
+        .env("BYCODA_TEST_FAIL_UNINSTALL_ONCE", &fail_uninstall_once_flag)
         .env("BYCODA_TEST_VERSION", env!("CARGO_PKG_VERSION"))
         .output()
         .unwrap();
@@ -1754,7 +1810,7 @@ esac
     let status = Command::new("/bin/sh")
         .arg(&ssh_script)
         .env("HOME", &root)
-        .env("PATH", path_env)
+        .env("PATH", &path_env)
         .env("BYCODA_HOST_FORCE_UPGRADE", "1")
         .env("BYCODA_HOST_PORT", "41234")
         .env("BYCODA_TEST_STATE", &state_file)
@@ -1776,6 +1832,35 @@ esac
         original_launcher
     );
     assert!(!state_file.exists());
+
+    // 4. Failure after moving runtime-path (launcher write failure) restores runtime-path and prior service.
+    let _ = std::fs::remove_file(base.join("lifecycle.json"));
+    std::fs::write(&state_file, format!("{}|41234\n", old_runtime.display())).unwrap();
+    std::fs::set_permissions(&bin_dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let status = Command::new("/bin/sh")
+        .arg(&ssh_script)
+        .env("HOME", &root)
+        .env("PATH", &path_env)
+        .env("BYCODA_HOST_FORCE_UPGRADE", "1")
+        .env("BYCODA_HOST_PORT", "41234")
+        .env("BYCODA_TEST_STATE", &state_file)
+        .env("BYCODA_TEST_LOG", &log_file)
+        .env("BYCODA_TEST_FAIL_ONCE", root.join("unused-flag"))
+        .env("BYCODA_TEST_VERSION", env!("CARGO_PKG_VERSION"))
+        .output()
+        .unwrap();
+    std::fs::set_permissions(&bin_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(!status.status.success());
+    assert_eq!(
+        std::fs::read_to_string(base.join("runtime-path"))
+            .unwrap()
+            .trim(),
+        old_runtime.display().to_string()
+    );
+    assert_eq!(
+        std::fs::read_to_string(&state_file).unwrap().trim(),
+        format!("{}|41234", old_runtime.display())
+    );
 
     let _ = std::fs::remove_dir_all(&root);
 }

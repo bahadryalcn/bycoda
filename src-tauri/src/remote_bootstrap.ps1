@@ -236,20 +236,24 @@ try {
   $appMode = (Test-Path -LiteralPath $modePath) -and ((Get-Content -Raw -LiteralPath $modePath | ConvertFrom-Json).mode -eq 'app')
   $hostStopped = $true
   $priorServiceRemoved = $false
+  $sameRuntimeRegistered = $false
   # An upgrade changes the task in one step below; only a repair registers it from nothing.
   $replaceService = $forceUpgrade -and -not $repair -and -not $noService -and -not $appMode -and $existed
-  if (-not $noService -and -not $appMode -and $existed -and $repair) {
-    $uninstallWatch = [Diagnostics.Stopwatch]::StartNew()
-    & $node $entry service uninstall --preserve-mode | Out-Null
-    $uninstallWatch.Stop()
-    $timings.uninstallMs = $uninstallWatch.ElapsedMilliseconds
-    if ($LASTEXITCODE -ne 0) {
-      $hostStopped = $false
-      throw 'Could not stop the old host service.'
-    }
-    $priorServiceRemoved = $true
-  }
   try {
+    if (-not $noService -and -not $appMode -and $existed -and $repair) {
+      $priorServiceRemoved = $true
+      $uninstallWatch = [Diagnostics.Stopwatch]::StartNew()
+      & $node $entry service uninstall --preserve-mode | Out-Null
+      $uninstallWatch.Stop()
+      $timings.uninstallMs = $uninstallWatch.ElapsedMilliseconds
+      if ($LASTEXITCODE -eq 3) {
+        $hostStopped = $false
+        throw 'Could not stop the old host service.'
+      }
+      if ($LASTEXITCODE -ne 0) {
+        throw 'Could not uninstall the old host service.'
+      }
+    }
     if ($noService) {
       if (-not (Test-Path -LiteralPath $modePath)) {
         & $node $entry service uninstall --initialize-app | Out-Null
@@ -271,6 +275,9 @@ try {
         throw 'Could not stop the old host service.'
       }
       if ($LASTEXITCODE -ne 0) { throw 'Host service setup failed. Check the error above and sign in to the Windows desktop as the SSH user.' }
+      if ($previousRuntime -and $runtime -eq $previousRuntime) {
+        $sameRuntimeRegistered = $true
+      }
       $connectionArgs = @('connection-info')
       if (($installed | Select-Object -Last 1) -match '"enabledBackgroundService":true') {
         $connectionArgs += '--background-service-enabled'
@@ -322,7 +329,7 @@ try {
         $rollbackErrors.Add("could not restore previous launcher ($($_.Exception.Message))")
       }
     }
-    if ($hostStopped -and -not $noService -and -not $appMode -and $previousRuntime -and ($priorServiceRemoved -or $runtime -ne $previousRuntime)) {
+    if ($hostStopped -and -not $noService -and -not $appMode -and $previousRuntime -and -not $sameRuntimeRegistered -and ($priorServiceRemoved -or $runtime -ne $previousRuntime)) {
       $uninstallExit = Invoke-BycodaRecovery $node @($entry, 'service', 'uninstall', '--preserve-mode') 30000
       if ($uninstallExit -ne 0) {
         $rollbackErrors.Add("could not clear failed service registration (exit $uninstallExit)")
