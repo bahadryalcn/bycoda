@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { lstat, mkdir } from "node:fs/promises";
-import { dirname, extname, join, relative } from "node:path";
+import { lstat, mkdir, stat } from "node:fs/promises";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import type { ImageProvider } from "../../src/features/social/model/socialProgram";
 import {
   createSocialImageAdapters,
@@ -20,7 +20,7 @@ import {
 import type { HostStore } from "../store";
 import type { SessionRunEngine } from "../sessions/sessionRuns";
 import { writeFileAtomic } from "../storage/atomic-write";
-import { existingPath, workspacePath } from "../workspaces/workspace";
+import { existingPath, isMissing, workspacePath } from "../workspaces/workspace";
 
 type Provider = Exclude<ImageProvider, "automatic">;
 const PROVIDERS: Provider[] = ["codex", "gemini", "comfyui", "openai-api"];
@@ -118,6 +118,8 @@ export async function callImageConversationTool(
   const extension = extname(target).toLowerCase();
   if (![".png", ".jpg", ".jpeg"].includes(extension))
     throw new Error("Image path must end with .png, .jpg or .jpeg.");
+  const parentParts = relative(root, target).split(sep).slice(0, -1);
+  await validateExistingAncestors(root, parentParts);
   if (await exists(target))
     throw new Error("A file already exists at this path; choose a new name.");
   const provider = String(input.provider ?? "automatic");
@@ -132,21 +134,31 @@ export async function callImageConversationTool(
     Object.entries(all).filter(([id]) => allowed(id)),
   ) as SocialImageAdapters;
   const aspectRatio = (input.aspectRatio ?? "1:1") as "1:1" | "4:5" | "16:9";
-  // Reserved durably before any filesystem or provider work: a failed or uncertain generation
-  // stays counted, and a restart cannot reopen the budget. Refusals above reserve nothing.
-  const reserved = await options.engine.store.reserveConversationImage(
-    session.id,
-    MAX_IMAGES_PER_SESSION,
-  );
-  if (reserved === undefined)
-    throw new Error(`Image limit reached (${MAX_IMAGES_PER_SESSION} per conversation).`);
-  await mkdir(dirname(target), { recursive: true });
-  // Resolve the parent through links so a symlinked folder cannot leave the workspace.
-  await existingPath(root, relative(root, dirname(target)), true);
+  let preparedTarget: string | undefined;
+  let reservedOnce = false;
+  // Reserve durably once per call right before the first actual generation attempt, after
+  // provider availability and parent preparation pass, so zero-attempt refusals spend no budget.
+  const prepareForAttempt = async (): Promise<string> => {
+    await check();
+    if (!preparedTarget) {
+      const parentDir = await ensureWorkspaceParent(root, parentParts, check);
+      preparedTarget = join(parentDir, basename(target));
+    }
+    if (!reservedOnce) {
+      const reserved = await options.engine.store.reserveConversationImage(
+        session.id,
+        MAX_IMAGES_PER_SESSION,
+      );
+      if (reserved === undefined)
+        throw new Error(`Image limit reached (${MAX_IMAGES_PER_SESSION} per conversation).`);
+      reservedOnce = true;
+    }
+    return preparedTarget;
+  };
   const nanoBanana = async () => {
     const model = allowed("antigravity") ? await antigravity() : undefined;
     if (!model) throw new Error("Nano Banana (Antigravity) is not available or not selected.");
-    await check();
+    const verifiedTarget = await prepareForAttempt();
     const result = await (options.runAntigravity ?? generateAntigravityImage)({
       store: options.engine.store,
       engine: options.engine,
@@ -155,11 +167,11 @@ export async function callImageConversationTool(
       model,
       prompt: String(input.prompt),
       aspectRatio,
-      target,
+      target: verifiedTarget,
     });
     const size = validateGeneratedImage(result.bytes);
     return {
-      path: relative(root, target).split("\\").join("/"),
+      path: relative(root, verifiedTarget).split("\\").join("/"),
       provider: "antigravity",
       model,
       ...size,
@@ -188,6 +200,9 @@ export async function callImageConversationTool(
       (message) => {
         transitions.push(message);
       },
+      async () => {
+        await prepareForAttempt();
+      },
     );
   } catch (error) {
     // Automatic falls through to Nano Banana only when no Host provider could run.
@@ -201,15 +216,17 @@ export async function callImageConversationTool(
       return await nanoBanana();
     throw error;
   }
+  const verifiedTarget = preparedTarget ?? (await prepareForAttempt());
   const size = validateGeneratedImage(result.bytes);
   const bytes = Buffer.from(result.bytes);
   const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
   // Keep the generated image when the provider's format differs from the requested name.
   const saved =
     jpeg === (extension !== ".png")
-      ? target
-      : target.slice(0, -extension.length) + (jpeg ? ".jpg" : ".png");
+      ? verifiedTarget
+      : verifiedTarget.slice(0, -extension.length) + (jpeg ? ".jpg" : ".png");
   await check();
+  await existingPath(root, relative(root, dirname(saved)), true);
   if (await exists(saved))
     throw new Error("A file appeared at this path during generation; choose a new name.");
   await writeFileAtomic(saved, bytes);
@@ -220,6 +237,46 @@ export async function callImageConversationTool(
     ...size,
     ...(transitions.length ? { skipped: transitions } : {}),
   };
+}
+
+async function validateExistingAncestors(root: string, parentParts: readonly string[]) {
+  let directory = await existingPath(root, "", true);
+  if (!(await stat(directory)).isDirectory()) throw new Error("Path is not a directory");
+  for (const part of parentParts) {
+    const candidate = workspacePath(root, relative(root, resolve(directory, part)));
+    try {
+      await lstat(candidate);
+    } catch (error) {
+      if (isMissing(error)) return;
+      throw error;
+    }
+    directory = await existingPath(root, relative(root, candidate), true);
+    if (!(await stat(directory)).isDirectory()) throw new Error("Path is not a directory");
+  }
+}
+
+async function ensureWorkspaceParent(
+  root: string,
+  parentParts: readonly string[],
+  check: () => Promise<void>,
+): Promise<string> {
+  let directory = await existingPath(root, "", true);
+  if (!(await stat(directory)).isDirectory()) throw new Error("Path is not a directory");
+  for (const part of parentParts) {
+    const candidate = workspacePath(root, relative(root, resolve(directory, part)));
+    await check();
+    try {
+      await lstat(candidate);
+    } catch (error) {
+      if (!isMissing(error)) throw error;
+      await mkdir(candidate).catch((reason: NodeJS.ErrnoException) => {
+        if (reason.code !== "EEXIST") throw reason;
+      });
+    }
+    directory = await existingPath(root, relative(root, candidate), true);
+    if (!(await stat(directory)).isDirectory()) throw new Error("Path is not a directory");
+  }
+  return directory;
 }
 
 const exists = (path: string) =>
