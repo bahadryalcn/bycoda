@@ -24,7 +24,8 @@ import { confirmAuthority } from "./desktop-not-delivered";
 import { learnDesktopApps } from "./desktop-app-names";
 import { ByPilotWindowsWorker } from "./bypilot-windows";
 import { ByPilotMacosWorker } from "./bypilot-macos";
-import { ByPilotLinuxWorker } from "./bypilot-linux";
+import { ByPilotLinuxWorker, createByPilotLinux, type LinuxHelper } from "./bypilot-linux";
+import { encodePng } from "../devices/device-frame-fit";
 
 const cleanups: (() => Promise<void>)[] = [];
 it("uses the pinned CLI namespace without unsupported trace flags or inherited agent routing", async () => {
@@ -2431,6 +2432,178 @@ it("lists every Linux window and opens an app by the name in the owner's languag
   expect((await linux.request({ op: "windows.list" }, agent)).windows).toMatchObject([
     { id: "w-1.99-abc", app: "Notepad", foreground: true },
   ]);
+});
+
+it("aborts a pending non-voice Linux helper read on Stop and resumes cleanly", async () => {
+  const calls: string[] = [];
+  let holdNext = true;
+  let entered!: () => void;
+  const started = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  let aborted = false;
+  const window = {
+    id: "w-1.99-abc",
+    title: "Editor",
+    app_name: "Notepad",
+    pid: 7,
+    is_focused: true,
+    bounds: { x: 0, y: 0, width: 100, height: 80 },
+  };
+  const linux = await setup({
+    platform: "linux",
+    run: async (_binary, args, { signal }) => {
+      if (args[0] === "permissions")
+        return envelope("permissions", {
+          accessibility: { state: "granted" },
+          screen_recording: { state: "granted" },
+        });
+      const command = args[2];
+      calls.push(command);
+      if (command === "list-displays" && holdNext) {
+        holdNext = false;
+        entered();
+        return new Promise((_resolve, reject) =>
+          signal.addEventListener(
+            "abort",
+            () => {
+              aborted = true;
+              reject(new Error("cancelled"));
+            },
+            { once: true },
+          ),
+        );
+      }
+      const data = {
+        "list-displays": [
+          {
+            id: "0",
+            bounds: { x: 0, y: 0, width: 800, height: 600 },
+            is_primary: true,
+            scale: 1,
+          },
+        ],
+        "list-windows": [window],
+      }[command];
+      return {
+        stdout: JSON.stringify({ version: "2.5", ok: true, command, data }),
+        exitCode: 0,
+      };
+    },
+  });
+  await linux.request({
+    op: "configure",
+    expectedVersion: 0,
+    configuration: {
+      enabled: true,
+      binaryPath: linux.binary,
+      binarySha256: linux.digest,
+      allowAllApps: true,
+      allowedApps: [],
+      allowPhysicalInput: true,
+      permissionMode: "full",
+    },
+  });
+  const pending = linux.control.request({ op: "windows.list" }, agent);
+  const settled = expect(pending).rejects.toMatchObject({ code: "DESKTOP_STOPPED" });
+  await started;
+  expect((await linux.request({ op: "status" })).status!.active).toBe(true);
+  await linux.request({ op: "stop" });
+  expect(aborted).toBe(true);
+  await settled;
+  expect(calls).toEqual(["list-displays"]);
+  expect((await linux.request({ op: "status" })).configuration!.enabled).toBe(false);
+  await linux.request({ op: "resume" });
+  expect((await linux.request({ op: "windows.list" }, agent)).windows).toMatchObject([
+    { id: "w-1.99-abc", app: "Notepad" },
+  ]);
+});
+
+it("aborts a pending Linux tesseract OCR read on disable and allows re-enabling", async () => {
+  const png = (await encodePng(64, 64, new Uint8Array(64 * 64 * 3).fill(255))).toString("base64");
+  const tsv =
+    "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n4\t1\t1\t1\t1\t0\t1\t1\t20\t10\t-1\t\n5\t1\t1\t1\t1\t1\t1\t1\t20\t10\t96\tReady\n";
+  let holdOcr = true;
+  let ocrEntered!: () => void;
+  const ocrStarted = new Promise<void>((resolve) => {
+    ocrEntered = resolve;
+  });
+  let ocrAborted = false;
+  const execCalls: string[] = [];
+  const helper: LinuxHelper = async (args) => {
+    const command = args[0];
+    if (command === "list-displays")
+      return {
+        ok: true,
+        data: [
+          {
+            id: "0",
+            bounds: { x: 0, y: 0, width: 64, height: 64 },
+            is_primary: true,
+            scale: 1,
+          },
+        ],
+      };
+    if (command === "list-windows") return { ok: true, data: [] };
+    if (command === "screenshot")
+      return { ok: true, data: { format: "png", data: png, width: 64, height: 64 } };
+    return { ok: true, data: {} };
+  };
+  const byPilot = createByPilotLinux({
+    helper,
+    readDir: async () => [],
+    exec: async (file, _args, { signal }) => {
+      execCalls.push(file);
+      if (holdOcr) {
+        holdOcr = false;
+        ocrEntered();
+        return new Promise((_resolve, reject) =>
+          signal?.addEventListener(
+            "abort",
+            () => {
+              ocrAborted = true;
+              reject(new Error("cancelled"));
+            },
+            { once: true },
+          ),
+        );
+      }
+      return { stdout: tsv };
+    },
+  });
+  const linux = await setup({ platform: "linux", byPilot });
+  const baseConfig = {
+    binaryPath: linux.binary,
+    binarySha256: linux.digest,
+    allowAllApps: true,
+    allowedApps: [],
+    allowPhysicalInput: true,
+    permissionMode: "full" as const,
+  };
+  await linux.request({
+    op: "configure",
+    expectedVersion: 0,
+    configuration: { ...baseConfig, enabled: true },
+  });
+  const pending = linux.control.request({ op: "screenshot", scope: "screen", monitor: 0 }, agent);
+  const settled = expect(pending).rejects.toMatchObject({ code: "DESKTOP_STOPPED" });
+  await ocrStarted;
+  expect((await linux.request({ op: "status" })).status!.active).toBe(true);
+  await linux.request({
+    op: "configure",
+    expectedVersion: 1,
+    configuration: { ...baseConfig, enabled: false },
+  });
+  expect(ocrAborted).toBe(true);
+  await settled;
+  expect(execCalls).toEqual(["tesseract"]);
+  await linux.request({
+    op: "configure",
+    expectedVersion: 2,
+    configuration: { ...baseConfig, enabled: true },
+  });
+  const capture = await linux.request({ op: "screenshot", scope: "screen", monitor: 0 }, agent);
+  expect(capture.screenshot?.scope).toBe("screen");
 });
 
 it("routes ByPilot power pack ops (ocr, apps, files, monitors, system, waitFor, move-to-monitor, paste)", async () => {

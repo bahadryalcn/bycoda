@@ -428,6 +428,70 @@ describe("ByPilot Linux privacy", () => {
     const blind = engine(desktop({ png }).helper, { ...running, exec: exec([]) });
     await expect(blind.ocrScreen()).rejects.toThrow("password manager is running");
   });
+
+  it("aborts pending non-voice helper and tesseract stages on caller signal without spawning later stages", async () => {
+    const png = await white();
+    const helperCalls: string[] = [];
+    let helperEntered!: () => void;
+    const helperStarted = new Promise<void>((resolve) => {
+      helperEntered = resolve;
+    });
+    let helperAborted = false;
+    const blockingHelper: ByPilotLinuxOptions["helper"] = async (args, options) => {
+      helperCalls.push(args[0]);
+      if (args[0] === "list-displays") {
+        helperEntered();
+        return new Promise((_resolve, reject) => {
+          options?.signal?.addEventListener(
+            "abort",
+            () => {
+              helperAborted = true;
+              reject(options.signal?.reason ?? new Error("aborted"));
+            },
+            { once: true },
+          );
+        });
+      }
+      return { ok: true, data: [] };
+    };
+    const helperController = new AbortController();
+    const linuxHelperOnly = engine(blockingHelper);
+    const pendingList = linuxHelperOnly.listWindows(undefined, helperController.signal);
+    await helperStarted;
+    helperController.abort(new Error("stopped"));
+    await expect(pendingList).rejects.toThrow("stopped");
+    expect(helperAborted).toBe(true);
+    expect(helperCalls).toEqual(["list-displays"]);
+
+    const execCalls: string[] = [];
+    let ocrEntered!: () => void;
+    const ocrStarted = new Promise<void>((resolve) => {
+      ocrEntered = resolve;
+    });
+    let ocrAborted = false;
+    const blockingExec: ByPilotLinuxOptions["exec"] = async (file, _args, options) => {
+      execCalls.push(file);
+      ocrEntered();
+      return new Promise((_resolve, reject) => {
+        options.signal?.addEventListener(
+          "abort",
+          () => {
+            ocrAborted = true;
+            reject(options.signal?.reason ?? new Error("aborted"));
+          },
+          { once: true },
+        );
+      });
+    };
+    const ocrController = new AbortController();
+    const linuxOcr = engine(desktop({ png }).helper, { exec: blockingExec });
+    const pendingCapture = linuxOcr.captureScreen({}, ocrController.signal);
+    await ocrStarted;
+    ocrController.abort(new Error("stopped"));
+    await expect(pendingCapture).rejects.toThrow("stopped");
+    expect(ocrAborted).toBe(true);
+    expect(execCalls).toEqual(["tesseract"]);
+  });
 });
 
 describe("ByPilot Linux apps, files and system", () => {
