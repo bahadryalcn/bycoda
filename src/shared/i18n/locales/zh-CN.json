@@ -10618,6 +10618,7 @@
   "Invalid regex": "无效的正则表达式",
   "{p0} of {p1}{p2}": "{p0} / {p1}{p2}",
   "Regex search timed out": "正则搜索超时",
+  "Regex search failed": "正则搜索失败",
   "Couldn't save the file": "无法保存文件",
   "Create a new automation to use another project.": "如需使用其他项目，请新建自动化。",
   "{p0} isn’t reachable right now, so its automations may be out of date.": "{p0} 当前无法连接，因此其自动化可能已过时。",

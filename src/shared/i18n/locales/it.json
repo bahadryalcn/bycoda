@@ -10895,6 +10895,7 @@
   "Invalid regex": "Espressione regolare non valida",
   "{p0} of {p1}{p2}": "{p0} di {p1}{p2}",
   "Regex search timed out": "Tempo scaduto per la ricerca con espressione regolare",
+  "Regex search failed": "Ricerca con espressione regolare non riuscita",
   "Couldn't save the file": "Impossibile salvare il file",
   "Create a new automation to use another project.": "Crea una nuova automazione per usare un altro progetto.",
   "{p0} isn’t reachable right now, so its automations may be out of date.": "{p0} non è raggiungibile ora, quindi le sue automazioni potrebbero essere datate.",

@@ -10618,6 +10618,7 @@
   "Invalid regex": "Expression régulière invalide",
   "{p0} of {p1}{p2}": "{p0} sur {p1}{p2}",
   "Regex search timed out": "La recherche par expression régulière a expiré",
+  "Regex search failed": "Échec de la recherche par expression régulière",
   "Couldn't save the file": "Impossible d’enregistrer le fichier",
   "Create a new automation to use another project.": "Créez une nouvelle automatisation pour utiliser un autre projet.",
   "{p0} isn’t reachable right now, so its automations may be out of date.": "{p0} est injoignable pour le moment, ses automatisations sont donc peut-être obsolètes.",

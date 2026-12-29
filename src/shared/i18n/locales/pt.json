@@ -10618,6 +10618,7 @@
   "Invalid regex": "Regex inválida",
   "{p0} of {p1}{p2}": "{p0} de {p1}{p2}",
   "Regex search timed out": "A pesquisa por regex expirou",
+  "Regex search failed": "A pesquisa por regex falhou",
   "Couldn't save the file": "Não foi possível salvar o arquivo",
   "Create a new automation to use another project.": "Crie uma nova automação para usar outro projeto.",
   "{p0} isn’t reachable right now, so its automations may be out of date.": "{p0} não está acessível agora, então suas automações podem estar desatualizadas.",

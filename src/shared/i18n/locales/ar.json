@@ -7385,6 +7385,7 @@
   "Type a file name to search": "اكتب اسم ملف للبحث",
   "Preview lines": "أسطر المعاينة",
   "Regex search timed out": "انتهت مهلة البحث بالتعبير النمطي",
+  "Regex search failed": "فشل البحث بالتعبير النمطي",
   "Find in preview": "بحث في المعاينة",
   "Open a project folder first": "افتح مجلد مشروع أولًا",
   "Update the host to change files": "قم بتحديث bycoda لتغيير الملفات",

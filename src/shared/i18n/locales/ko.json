@@ -9839,6 +9839,7 @@
   "Invalid regex": "올바르지 않은 정규식",
   "{p0} of {p1}{p2}": "{p1} 중 {p0}{p2}",
   "Regex search timed out": "정규식 검색 시간이 초과되었습니다",
+  "Regex search failed": "정규식 검색에 실패했습니다",
   "Empty cell": "빈 셀",
   "Syntax highlighting unavailable. Editing is still available.": "구문 강조를 사용할 수 없지만 편집은 계속할 수 있습니다.",
   "{p0} line-ending changes. Line breaks are normalized in this view.": "줄 바꿈 문자 변경 {p0}개. 이 보기에서는 줄 바꿈이 정규화되어 표시됩니다.",

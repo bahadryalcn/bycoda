@@ -10624,6 +10624,7 @@
   "Invalid regex": "Invalid regex",
   "{p0} of {p1}{p2}": "{p0} of {p1}{p2}",
   "Regex search timed out": "Regex search timed out",
+  "Regex search failed": "Regex search failed",
   "Couldn't save the file": "Couldn't save the file",
   "Create a new automation to use another project.": "Create a new automation to use another project.",
   "{p0} isn’t reachable right now, so its automations may be out of date.": "{p0} isn’t reachable right now, so its automations may be out of date.",

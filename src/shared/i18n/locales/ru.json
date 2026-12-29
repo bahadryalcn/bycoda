@@ -10575,6 +10575,7 @@
   "Invalid regex": "Неверное регулярное выражение",
   "{p0} of {p1}{p2}": "{p0} из {p1}{p2}",
   "Regex search timed out": "Поиск по регулярному выражению превысил время",
+  "Regex search failed": "Ошибка поиска по регулярному выражению",
   "Couldn't save the file": "Не удалось сохранить файл",
   "Create a new automation to use another project.": "Создайте новую автоматизацию, чтобы использовать другой проект.",
   "{p0} isn’t reachable right now, so its automations may be out of date.": "{p0} сейчас недоступен, поэтому его автоматизации могут быть устаревшими.",

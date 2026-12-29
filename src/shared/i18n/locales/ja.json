@@ -10618,6 +10618,7 @@
   "Invalid regex": "無効な正規表現",
   "{p0} of {p1}{p2}": "{p0} / {p1}{p2}",
   "Regex search timed out": "正規表現検索がタイムアウトしました",
+  "Regex search failed": "正規表現検索に失敗しました",
   "Couldn't save the file": "ファイルを保存できませんでした",
   "Create a new automation to use another project.": "別のプロジェクトを使うには、新しいオートメーションを作成してください。",
   "{p0} isn’t reachable right now, so its automations may be out of date.": "{p0} に現在接続できないため、そのオートメーションは最新でない可能性があります。",

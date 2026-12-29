@@ -10624,6 +10624,7 @@
   "Invalid regex": "Nieprawidłowe wyrażenie regularne",
   "{p0} of {p1}{p2}": "{p0} z {p1}{p2}",
   "Regex search timed out": "Wyszukiwanie regex przekroczyło limit czasu",
+  "Regex search failed": "Wyszukiwanie regex nie powiodło się",
   "Couldn't save the file": "Nie udało się zapisać pliku",
   "Create a new automation to use another project.": "Utwórz nową automatyzację, aby użyć innego projektu.",
   "{p0} isn’t reachable right now, so its automations may be out of date.": "{p0} jest teraz nieosiągalny, więc jego automatyzacje mogą być nieaktualne.",

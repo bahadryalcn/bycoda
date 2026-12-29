@@ -10620,6 +10620,7 @@
   "Invalid regex": "Geçersiz düzenli ifade",
   "{p0} of {p1}{p2}": "{p1} içinde {p0}{p2}",
   "Regex search timed out": "Düzenli ifade araması zaman aşımına uğradı",
+  "Regex search failed": "Düzenli ifade araması başarısız oldu",
   "Couldn't save the file": "Dosya kaydedilemedi",
   "Create a new automation to use another project.": "Başka bir proje kullanmak için yeni bir otomasyon oluşturun.",
   "{p0} isn’t reachable right now, so its automations may be out of date.": "{p0} şu anda erişilemiyor, bu yüzden otomasyonları güncel olmayabilir.",

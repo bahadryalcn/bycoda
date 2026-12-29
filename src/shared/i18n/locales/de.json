@@ -10618,6 +10618,7 @@
   "Invalid regex": "Ungültiger regulärer Ausdruck",
   "{p0} of {p1}{p2}": "{p0} von {p1}{p2}",
   "Regex search timed out": "Regex-Suche hat das Zeitlimit überschritten",
+  "Regex search failed": "Regex-Suche fehlgeschlagen",
   "Couldn't save the file": "Datei konnte nicht gespeichert werden",
   "Create a new automation to use another project.": "Erstellen Sie eine neue Automatisierung, um ein anderes Projekt zu verwenden.",
   "{p0} isn’t reachable right now, so its automations may be out of date.": "{p0} ist gerade nicht erreichbar, daher sind die Automatisierungen möglicherweise veraltet.",

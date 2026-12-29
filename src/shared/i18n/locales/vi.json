@@ -10891,6 +10891,7 @@
   "Invalid regex": "Regex không hợp lệ",
   "{p0} of {p1}{p2}": "{p0}/{p1}{p2}",
   "Regex search timed out": "Tìm bằng regex quá thời gian",
+  "Regex search failed": "Tìm bằng regex thất bại",
   "Couldn't save the file": "Không lưu được tệp",
   "Create a new automation to use another project.": "Tạo tự động hóa mới để dùng dự án khác.",
   "{p0} isn’t reachable right now, so its automations may be out of date.": "Hiện không kết nối được {p0} nên tự động hóa của máy có thể đã cũ.",

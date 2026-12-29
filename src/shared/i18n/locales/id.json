@@ -11190,6 +11190,7 @@
   "Invalid regex": "Regex tidak valid",
   "{p0} of {p1}{p2}": "{p0} dari {p1}{p2}",
   "Regex search timed out": "Waktu pencarian regex habis",
+  "Regex search failed": "Pencarian regex gagal",
   "Couldn't save the file": "Tidak dapat menyimpan file",
   "Create a new automation to use another project.": "Buat otomasi baru untuk menggunakan proyek lain.",
   "{p0} isn’t reachable right now, so its automations may be out of date.": "{p0} tidak dapat dijangkau saat ini, sehingga otomasinya mungkin sudah kedaluwarsa.",

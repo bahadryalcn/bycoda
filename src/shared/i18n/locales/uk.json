@@ -10624,6 +10624,7 @@
   "Invalid regex": "Некоректний регулярний вираз",
   "{p0} of {p1}{p2}": "{p0} із {p1}{p2}",
   "Regex search timed out": "Час очікування пошуку за регулярним виразом вичерпано",
+  "Regex search failed": "Пошук за регулярним виразом не вдався",
   "Couldn't save the file": "Не вдалося зберегти файл",
   "Create a new automation to use another project.": "Створіть нову автоматизацію, щоб використати інший проєкт.",
   "{p0} isn’t reachable right now, so its automations may be out of date.": "{p0} зараз недоступний, тому його автоматизації можуть бути застарілими.",

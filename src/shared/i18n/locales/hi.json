@@ -6410,6 +6410,7 @@
   "is": "है",
   "Preview lines": "पूर्वावलोकन पंक्तियाँ",
   "Regex search timed out": "रेगेक्स खोज का समय समाप्त हो गया",
+  "Regex search failed": "रेगेक्स खोज विफल रही",
   "Find in preview": "पूर्वावलोकन में खोजें",
   "Open a project folder first": "पहले कोई प्रोजेक्ट फ़ोल्डर खोलें",
   "Update the host to change files": "फ़ाइलें बदलने के लिए bycoda अपडेट करें",
