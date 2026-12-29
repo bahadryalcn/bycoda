@@ -41,7 +41,13 @@ Owner decision, 2026-12-25: "bunu düzeltelim lütfen" ("let's fix this, please"
 
 A turn that ends while its delegated children run is not finished, on the desktop and in phone pushes. One finished notification follows when the last child is done; stopping the conversation meanwhile sends none. The owner also asked for the project or conversation name in phone pushes. The published privacy policy says pushes carry no conversation content, so names stay out until the policy changes in every copy.
 
-The Host's session list decides whether children still run (`useAttentionNotifications.ts`): a computer that only follows the conversation does not hold its children, and held copies go stale while the parent is off screen.
+The Host's session list decides whether children still run (`useAttentionNotifications.ts`): a computer that only follows the conversation does not hold its children, and held copies go stale while the parent is off screen. The list never contains the children; the idle parent's row says it with `waiting`. A transcript that ends before its row does is therefore not announced until the row is idle too.
+
+## No phone push while the owner is at a computer
+
+Owner decision, 2026-12-29: "bir pc de macte vs aktifsem telefona gelmemeli ... uygulama arka planda olabilir" ("if I am active on a PC, Mac etc. it must not come to the phone ... the app may be in the background") (translated).
+
+Keyboard, mouse or voice input in any app within two minutes, on an unlocked computer whose desktop app is open, keeps finished, input, failure, approval and reminder events off the phone (`host/desktop/owner-at-computer.ts`). The app tells every other connected Host (`assistant.ownerActive`), never passing on another computer's report. The account copy follows the same rule. With the app closed the phone still gets the event. Approvals and questions followed by the Assistant are sent once the owner leaves, if they still wait. Other Assistant reports keep their own phone settings, and external MCP consent and sign-in requests, which expire in minutes, always reach the phone.
 
 ## One failure is announced once, across restarts
 

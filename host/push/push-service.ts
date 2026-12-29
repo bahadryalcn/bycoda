@@ -135,6 +135,8 @@ type Dependencies = {
    * state is unknown because no desktop is open, answers false and its names stay out of a push.
    */
   projectVisible?: (projectId: string) => Promise<boolean>;
+  /** Whether the owner uses some computer with the desktop app open, also in the background. */
+  ownerAtComputer?: () => Promise<boolean>;
   /** Native-authorized configured Telegram channel; runs even when no phone is paired. */
   telegram?: () => Promise<void>;
   /** Remote-answerable owner approvals; absent disables that channel. */
@@ -157,8 +159,8 @@ type Dependencies = {
 };
 
 /**
- * Sends conversation events while the desktop is away. Assistant reports use
- * their independent phone settings, including while the desktop is active.
+ * Sends conversation events while the owner is at no computer. Assistant reports use their
+ * independent phone settings, also meanwhile, except those about a conversation's own events.
  */
 export class PushNotifications {
   private snapshot: PushSnapshot | undefined;
@@ -205,6 +207,16 @@ export class PushNotifications {
       this.presence.delete(clientId);
     }
     return false;
+  }
+
+  /** Asked only when something would be pushed: the answer can need a native read. */
+  private async atComputer(): Promise<boolean> {
+    if (this.desktopActive()) return true;
+    try {
+      return (await this.deps.ownerAtComputer?.()) ?? false;
+    } catch {
+      return false;
+    }
   }
 
   start(): void {
@@ -302,11 +314,14 @@ export class PushNotifications {
     }
     const { events, next } = detectPushEvents(this.snapshot, sessions);
     this.snapshot = next;
-    // Events seen while the desktop is in use were seen by its user; they are not owed later.
-    if (away) await this.channel("Session", () => this.deliverEvents(recipients, events));
+    const owed =
+      events.length > 0 || this.backlog.size > 0 || !!this.deps.approvals?.unpushed().length;
+    const toPhone = away && !(owed && (await this.atComputer()));
+    // Events of a time the owner was at a computer were announced there; they are not owed later.
+    if (toPhone) await this.channel("Session", () => this.deliverEvents(recipients, events));
     else this.backlog.clear();
     await this.channel("Assistant", () => this.tickAssistant(recipients));
-    if (away) await this.channel("Approval", () => this.tickApprovals(recipients));
+    if (toPhone) await this.channel("Approval", () => this.tickApprovals(recipients));
   }
 
   /**
@@ -501,7 +516,12 @@ export class PushNotifications {
         // the occurrence as delivered, also for an item its quiet hours still hold back.
         const event = followedSessionPushEvent(item.id);
         const pushedAt = event && this.sessionPushed.get(sessionPushKey(phone.deviceHash, event));
-        if (pushedAt !== undefined && elapsedSince(pushedAt, this.now()) <= SESSION_PUSH_COVER_MS) {
+        const pushed =
+          pushedAt !== undefined && elapsedSince(pushedAt, this.now()) <= SESSION_PUSH_COVER_MS;
+        const announced = !pushed && !!event && (await this.atComputer());
+        // A conversation that waits for the owner is still owed once they leave the computer.
+        if (announced && event?.kind === "input") continue;
+        if (pushed || announced) {
           const occurrence = await ledger.reserve(
             phone.deviceHash,
             item,
@@ -604,7 +624,7 @@ export class PushNotifications {
   async remind(
     reminders: readonly { sessionId: string; projectId: string; title: string }[],
   ): Promise<void> {
-    if (reminders.length === 0 || this.desktopActive()) return;
+    if (reminders.length === 0 || (await this.atComputer())) return;
     const recipients = (await this.deps.store.recipients()).filter(
       (recipient) =>
         (recipient.events.finished || recipient.events.input || recipient.events.failed) &&

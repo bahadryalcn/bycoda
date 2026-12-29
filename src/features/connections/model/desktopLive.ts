@@ -60,6 +60,8 @@ export type DesktopLiveResult = {
   remindersRevision?: number;
   /** Event kinds this Host pushes to phones itself; absent from older Hosts. */
   hostPush?: string[];
+  /** The computer the owner uses now, in any app; absent while they are away. */
+  ownerAt?: string;
 };
 
 type DesktopRemovalLeaseReply = {
@@ -107,6 +109,8 @@ export async function runDesktopLiveTick(deps: {
   voiceActiveAge?: () => number | undefined;
   /** Receives the event kinds the Host pushes to phones itself; empty when none, unreachable or failed. */
   hostPush?: (kinds: readonly string[]) => void;
+  /** Receives where the owner is; undefined when away, unreachable or failed. */
+  ownerAt?: (value: string | undefined) => void;
   request: (payload: DesktopLivePayload) => Promise<DesktopLiveResult | undefined>;
   /**
    * Writes pending editor edits to the Host; a removal lease for `path` is refused when it
@@ -206,6 +210,7 @@ export async function runDesktopLiveTick(deps: {
   } catch (error) {
     // The Host may no longer push these kinds: report them to the account again.
     deps.hostPush?.([]);
+    deps.ownerAt?.(undefined);
     throw error;
   }
   if (deps.beat) {
@@ -220,6 +225,7 @@ export async function runDesktopLiveTick(deps: {
       !!projectDirectory && !payload.projectDirectory && !deps.beat.directoryAck;
   }
   deps.hostPush?.(result?.hostPush ?? []);
+  deps.ownerAt?.(result?.ownerAt);
   for (const id of result?.removalLease?.acked ?? []) removalLeaseReplies.delete(id);
   for (const job of result?.removalLease?.jobs ?? []) {
     if (!deps.clientId || job.clientId !== deps.clientId || typeof job.id !== "string") continue;

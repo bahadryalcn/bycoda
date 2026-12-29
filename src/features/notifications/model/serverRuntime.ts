@@ -1,4 +1,5 @@
 import { hostPushesEvent } from "../../../shared/lib/hostPushEvents";
+import { ownerAt } from "../../../shared/lib/ownerAt";
 import type { ServerReportEvent } from "./serverPort";
 import type { ServerSync } from "./serverSync";
 
@@ -34,7 +35,8 @@ export async function reportDedupeKey(parts: readonly string[]): Promise<string>
 
 /**
  * Reports an agent event to the account so the phone can be notified. Does nothing unless the user
- * is signed in and turned push on for this event. `identity` is local (session and turn ids); only
+ * is signed in, turned push on for this event and is at no computer. `identity` is local (session
+ * and turn ids); only
  * its hash leaves the computer.
  */
 export function reportAgentEvent(
@@ -43,7 +45,7 @@ export function reportAgentEvent(
   occurredAt: number = Date.now(),
 ): void {
   const sync = active;
-  if (!sync || hostPushesEvent(kind)) return;
+  if (!sync || hostPushesEvent(kind) || ownerAt()) return;
   reportDedupeKey([kind, ...identity])
     .then((key) => sync.report(EVENT_OF[kind], key, occurredAt))
     .catch(() => undefined); // -- the phone copy is best effort; the desktop already notified.

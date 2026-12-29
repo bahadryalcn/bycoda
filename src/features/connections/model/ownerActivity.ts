@@ -1,3 +1,4 @@
+import { ownerAt } from "../../../shared/lib/ownerAt";
 import { userPresent } from "../../../shared/lib/userPresence";
 import { remoteMachinesAdvertising, remoteRequest } from "./connections";
 import { isMachineEnabled } from "./machineEnabled";
@@ -16,8 +17,11 @@ type OwnerActivityDeps = {
   send: (machineId: string) => Promise<unknown>;
 };
 
+/** Only what this computer saw itself: passing on another's report would keep both alive forever. */
+export const ownerActiveHere = () => userPresent() || ownerAt() === "here";
+
 const defaults: OwnerActivityDeps = {
-  active: () => userPresent(),
+  active: ownerActiveHere,
   machines: () => remoteMachinesAdvertising(OWNER_ACTIVE_CAPABILITY),
   reachable: ({ id }) => {
     const environmentId = environmentForMachine(id);
@@ -31,8 +35,9 @@ const defaults: OwnerActivityDeps = {
 };
 
 /**
- * While the owner uses this window, tells every other connected Host so its availability
- * reads Here instead of Away for a computer nobody is touching. Only Hosts that advertised
+ * While the owner uses this computer, in any app, tells every other connected Host, so its
+ * availability reads Here instead of Away for a computer nobody is touching and it leaves the
+ * phone out. Only Hosts that advertised
  * the capability in this session and are connected and on are told; a machine that is down
  * is skipped without a dial and is reported again on the next tick once it reconnects. A
  * failed report is dropped, the next one retries.

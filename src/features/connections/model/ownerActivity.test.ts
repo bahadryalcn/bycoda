@@ -1,5 +1,11 @@
-import { afterEach, expect, it, vi } from "vitest";
-import { OWNER_ACTIVE_MS, reportOwnerActivity, startOwnerActivityReports } from "./ownerActivity";
+import { afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { setOwnerAt } from "../../../shared/lib/ownerAt";
+import {
+  OWNER_ACTIVE_MS,
+  ownerActiveHere,
+  reportOwnerActivity,
+  startOwnerActivityReports,
+} from "./ownerActivity";
 
 afterEach(() => vi.useRealTimers());
 
@@ -19,6 +25,18 @@ it("tells every advertising Host only while the owner uses this window", async (
   active = true;
   reportOwnerActivity(deps);
   expect(send.mock.calls.map(([id]) => id)).toEqual(["a", "b"]);
+});
+
+it("reports use of this computer in another app, but never passes on another's report", () => {
+  const send = vi.fn((_id: string) => Promise.resolve());
+  const deps = { machines: () => [{ id: "a" }], reachable: () => true, send };
+  onTestFinished(() => setOwnerAt(undefined));
+  setOwnerAt("elsewhere");
+  reportOwnerActivity({ ...deps, active: ownerActiveHere });
+  expect(send).not.toHaveBeenCalled();
+  setOwnerAt("here");
+  reportOwnerActivity({ ...deps, active: ownerActiveHere });
+  expect(send).toHaveBeenCalledTimes(1);
 });
 
 it("never dials a machine that is down or turned off here", () => {

@@ -4,6 +4,7 @@ import {
   workVisibility,
 } from "../domains/projects/work-visibility";
 import { ApprovalRegistry } from "../approvals/approval-registry";
+import { ownerAtComputer } from "../desktop/owner-at-computer";
 import { ApprovalStore } from "../approvals/approval-store";
 import { AssistantPushLedger, withoutHeardFollowedWork } from "../push/push-assistant";
 import { PushNotifications } from "../push/push-service";
@@ -60,6 +61,7 @@ export function createPushRuntime(
     // Social media management is desktop-only; Social waiting items are not pushed to phones.
     approvals,
     canonicalProjectId,
+    ownerAtComputer: async () => (await ownerAtComputer.where()) !== undefined,
     projectVisible: async (projectId) => {
       const visible = workVisibility(
         dependencies.desktop.live.projectDirectory(

@@ -94,6 +94,12 @@ dropped, not deferred until they end. The server's duplicate suppression resets 
 restarts, so a rare repeat notification after a restart is possible. Phone notifications show no project or
 session names unless you turn on **Show details in phone notifications**.
 
+While you use a computer that has Bycoda open, your phone gets no notification about finished,
+failed or waiting conversations: the computer already tells you, also when Bycoda is in the
+background. This applies to every computer connected to the one the conversation runs on. The
+phone takes over again about two minutes after your last input, or when you lock the computer or
+close Bycoda.
+
 Changes apply immediately. **Saving…** remains visible until all queued notification changes finish; a failed save shows recovery feedback.
 
 Below the settings, **News** lists recent announcements from bycoda. While you are signed in,

@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { setHostPushEvents } from "../../../shared/lib/hostPushEvents";
+import { setOwnerAt } from "../../../shared/lib/ownerAt";
 import { userPresent } from "../../../shared/lib/userPresence";
 import { takeVoiceActivityReport } from "../../../shared/lib/voiceActivity";
 import { flushEditorDrafts } from "../../files/public/editorDraftFlush";
@@ -93,6 +94,7 @@ export function useDesktopLive(
           userActive: userPresent,
           voiceActiveAge: takeVoiceActivityReport,
           hostPush: setHostPushEvents,
+          ownerAt: setOwnerAt,
           request: (payload) =>
             remoteRequest<DesktopLiveResult>(id, "sessions.desktopLive", payload),
           flushEditors: flushEditorDrafts,
@@ -143,6 +145,7 @@ export function useDesktopLive(
         lastFailure = reason;
         machineId = undefined; // Host unreachable; the next tick looks again.
         setHostPushEvents(undefined); // The Host cannot push now, so the account copy resumes.
+        setOwnerAt(undefined);
         beat.idleAt = undefined;
       } finally {
         running = false;

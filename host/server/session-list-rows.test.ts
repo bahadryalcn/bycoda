@@ -72,6 +72,28 @@ async function setup() {
   return { store, lifecycleStore, runtime, read };
 }
 
+it("lists no subagent, and says on the idle parent's row that one still runs", async () => {
+  const { store, runtime } = await setup();
+  const link = { parentSessionId: "parent", runId: "r", kind: "subagent", model: "codex:gpt-6" };
+  const child = (change: Partial<HostSession>) => {
+    const base = session("child", change);
+    const delegationParent = JSON.stringify({ ...link, startedAt: 7 });
+    return { ...base, session: { ...base.session, modelSettings: { delegationParent } } };
+  };
+  const rows = async () =>
+    (await runtime.projectSessionRows(project.id, "active")).list.map((row) => [
+      row.id,
+      row.waiting,
+    ]);
+  await store.save(session("parent"), {});
+  await store.save(child({}), {});
+  await store.save(child({ revision: 2, status: "running", runId: "r" }), {});
+  // Finished notifications rely on this: a client never sees the subagent itself.
+  expect(await rows()).toEqual([["parent", { kind: "delegated", count: 1, since: 7 }]]);
+  await store.save(child({ revision: 3 }), {});
+  expect(await rows()).toEqual([["parent", undefined]]);
+});
+
 it("splits the list and keeps the settled etag while active sessions move", async () => {
   const { store, lifecycleStore, read } = await setup();
   for (const id of ["open", "old", "busy"]) await store.save(session(id), {});

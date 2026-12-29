@@ -304,6 +304,7 @@ describe("PushNotifications", () => {
   async function setup(
     events = registration.events,
     projectVisible?: (projectId: string) => Promise<boolean>,
+    ownerAtComputer?: () => Promise<boolean>,
   ) {
     const { store } = await storeWithDevices("phone");
     await store.register("phone", parsePushRegistration({ ...registration, events }));
@@ -315,6 +316,7 @@ describe("PushNotifications", () => {
       environmentId: "env-1",
       sessions: async () => sessions,
       projectVisible,
+      ownerAtComputer,
       now: () => time,
       send: async (messages) => {
         sent.push([...messages]);
@@ -382,6 +384,31 @@ describe("PushNotifications", () => {
     expect(service.desktopActive()).toBe(true);
     advance(DESKTOP_PRESENCE_MS + 1);
     expect(service.desktopActive()).toBe(false);
+  });
+
+  it("leaves the phone out while the owner uses a computer with the app in the background", async () => {
+    let atComputer = true;
+    const { service, sent, finish } = await setup(registration.events, undefined, async () => {
+      return atComputer;
+    });
+    finish();
+    await service.tick();
+    await service.remind([{ sessionId: "a", projectId: "p1", title: "Later" }]);
+    // Leaving afterwards does not bring back what was announced on the computer.
+    atComputer = false;
+    await service.tick();
+    expect(sent).toEqual([]);
+    await service.remind([{ sessionId: "a", projectId: "p1", title: "Later" }]);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("still pushes when the owner's computer cannot be read", async () => {
+    const { service, sent, finish } = await setup(registration.events, undefined, async () => {
+      throw new Error("unreadable");
+    });
+    finish();
+    await service.tick();
+    expect(sent).toHaveLength(1);
   });
 
   it("respects the phone's event choices", async () => {

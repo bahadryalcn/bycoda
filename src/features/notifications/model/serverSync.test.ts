@@ -6,6 +6,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import type { NotificationsServerPort } from "./serverPort";
 import { setHostPushEvents } from "../../../shared/lib/hostPushEvents";
+import { setOwnerAt } from "../../../shared/lib/ownerAt";
 import { activateServerSync, reportAgentEvent } from "./serverRuntime";
 import { createServerSync } from "./serverSync";
 import type { ServerSyncDeps } from "./serverSyncSupport";
@@ -199,6 +200,21 @@ describe("reporting agent events", () => {
     expect(report?.event).toBe("approval.pending");
     expect(report?.dedupeKey).toMatch(/^[0-9a-f]{32}$/);
     expect(JSON.stringify(report)).not.toContain("session-secret-id");
+    activateServerSync(null);
+  });
+
+  it.each(["here", "elsewhere"])("reports nothing while the owner is %s", async (at) => {
+    const { sync, port } = setup();
+    await sync.syncSettings();
+    activateServerSync(sync);
+    const digest = vi.spyOn(crypto.subtle, "digest");
+    setOwnerAt(at);
+    reportAgentEvent("finished", ["session", "turn"], NOW);
+    expect(digest).not.toHaveBeenCalled();
+    setOwnerAt(undefined);
+    reportAgentEvent("finished", ["session", "turn"], NOW);
+    await vi.waitFor(() => expect(port.reportEvent).toHaveBeenCalledTimes(1));
+    digest.mockRestore();
     activateServerSync(null);
   });
 

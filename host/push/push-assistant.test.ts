@@ -113,6 +113,24 @@ describe("assistant pushes", () => {
     expect(t.sent).toHaveLength(1);
   });
 
+  it("leaves a followed conversation's events to the computer the owner uses", async () => {
+    const t = await setup();
+    let atComputer = true;
+    const service = t.create({ ownerAtComputer: async () => atComputer });
+    t.set([
+      notification("tracked:session:s1:done:1", "job.done"),
+      notification("tracked:session:s2:waiting:1", "job.waiting"),
+    ]);
+    await service.tick();
+    expect(t.sent).toEqual([]);
+    // The question still waits, the finish is old news.
+    atComputer = false;
+    await service.tick();
+    expect(t.sent.map((message) => message.data.notificationId)).toEqual([
+      "tracked:session:s2:waiting:1",
+    ]);
+  });
+
   it("holds ineligible notifications, but lets urgent ones through quiet hours", async () => {
     const t = await setup();
     const quiet = { eligible: false, deferredReason: "quiet" as const };

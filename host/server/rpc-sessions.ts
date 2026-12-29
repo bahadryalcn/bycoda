@@ -14,6 +14,7 @@ import {
 import { measure, syncDbTiming } from "../diagnostics/perf-metrics";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import { ownerDeviceActivity, ownerVoiceActivity } from "../desktop/desktop-voice-activity";
+import { ownerAtComputer } from "../desktop/owner-at-computer";
 import { assertDomainAuthority } from "../domains/context";
 import { type SessionQueueAction } from "../domains/sessions/queue-service";
 import { fileRevertGeneration } from "../sessions/session-file-revert";
@@ -585,6 +586,7 @@ export async function handleSessionsRpc(
     case "sessions.desktopLive": {
       const beat = dependencies.desktop.live.beat(request.params);
       ownerVoiceActivity.record(request.params.voiceActiveAgeMs);
+      ownerAtComputer.noteApp();
       dependencies.pushNotifications.desktopPresence(
         String(request.params.clientId ?? "legacy"),
         request.params.userActive === true,
@@ -639,6 +641,9 @@ export async function handleSessionsRpc(
         activity: dependencies.remoteActivity.since(request.params.activitySeq),
         // Kinds this Host pushes itself; the desktop skips reporting them to the account.
         hostPush,
+        // Where the owner is, in any app: the desktop then leaves the phone out and tells the
+        // other computers' Hosts.
+        ownerAt: ownerAtComputer.last(),
       };
       break;
     }
