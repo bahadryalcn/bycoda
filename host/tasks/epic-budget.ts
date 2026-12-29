@@ -170,7 +170,13 @@ export async function budgetBlock(
   const blocked = await context.transaction(async () => {
     const fresh = await context.unchangedTask(task.id, expected);
     if (!fresh || !sameExecutionIdentity(task, fresh)) return undefined;
-    const saved = await context.write(blockedTask(fresh, stopReason, now, true));
+    // The stored row is verified unchanged since `expected`; write the caller's `task`
+    // so computed verification, review findings, attempt history and preflight results stay intact.
+    const next =
+      task.reviewNotes === undefined && fresh.reviewNotes !== undefined
+        ? { ...task, reviewNotes: fresh.reviewNotes }
+        : task;
+    const saved = await context.write(blockedTask(next, stopReason, now, true));
     return { saved, value: await context.taskValue(task.id) };
   });
   if (!blocked) return (await context.find(task.id)) ?? task;
