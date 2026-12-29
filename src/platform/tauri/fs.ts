@@ -743,9 +743,9 @@ export function gitStash(cwd: string, message?: string, mode?: GitStashMode): Pr
   });
 }
 
-/** Delete every stash entry. */
-export function gitStashClear(cwd: string): Promise<void> {
-  return invoke<void>("git_stash_clear", { cwd });
+/** Delete every stash entry matching the reviewed ordered snapshot. */
+export function gitStashClear(cwd: string, expectedShas: string[]): Promise<void> {
+  return invoke<void>("git_stash_clear", { cwd, expectedShas });
 }
 
 /** Check out a commit without moving any branch. */
@@ -923,12 +923,13 @@ export function gitBlame(cwd: string, relative: string, sha?: string): Promise<G
   return invoke<GitBlameLine[]>("git_blame", { cwd, relative, ...(sha ? { sha } : {}) });
 }
 
-/** Git refused a checkout because the working tree would be overwritten. */
+/** Git refused a checkout because the working tree has blocking local changes. */
 export function isCheckoutBlockedByChanges(message: string): boolean {
   const text = message.toLowerCase();
   return (
     text.includes("would be overwritten") ||
     text.includes("commit your changes or stash") ||
+    text.includes("commit or stash changes") ||
     text.includes("please move or remove them before")
   );
 }

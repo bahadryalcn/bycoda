@@ -16,6 +16,7 @@ import {
 } from "../../source-control/hooks/useProjectBranches";
 import { WorkspacePicker } from "../../workspace/ui/WorkspacePicker";
 import { QUICK_GIT_REQUEST, type QuickGitRequest } from "../model/quickGitPopup";
+import { describeRemoteError } from "../../connections/public/remoteFailure";
 import type { QuickWorkspace } from "../model/quickWorkspace";
 
 /** Native-window transport shell; the shared popup frame and domain pickers own its presentation. */
@@ -23,7 +24,7 @@ export function QuickGitPopup({ onShown }: { onShown: () => void }) {
   useLocale();
   const [request, setRequest] = useState<QuickGitRequest | null>(null);
   const [host, setHost] = useState<HTMLDivElement | null>(null);
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState<{ presented: string; details: string } | null>(null);
   useEffect(() => {
     let disposed = false;
     let received = false;
@@ -37,7 +38,7 @@ export function QuickGitPopup({ onShown }: { onShown: () => void }) {
           request.branches,
         );
       }
-      setError("");
+      setFailure(null);
       setRequest(request);
     };
     void listenWindowAsync<QuickGitRequest>(QUICK_GIT_REQUEST, ({ payload }) => {
@@ -70,15 +71,17 @@ export function QuickGitPopup({ onShown }: { onShown: () => void }) {
   }, [host]);
 
   const finish = useCallback(async (id: string, choice?: QuickWorkspace) => {
+    setFailure(null);
     try {
       await invoke("quick_git_complete", {
         id,
         choice: choice ?? null,
         restoreFocus: true,
       });
-    } catch (failure) {
-      setError(String(failure));
-      throw failure;
+    } catch (cause) {
+      const described = describeRemoteError(cause);
+      setFailure({ presented: described.message, details: described.details });
+      throw cause;
     }
   }, []);
 
@@ -92,9 +95,11 @@ export function QuickGitPopup({ onShown }: { onShown: () => void }) {
         void invoke("quick_git_fit", { id: request.id, height }).catch(() => undefined);
       }}
     >
-      {error ? (
-        <InlineError inset="row" details={error}>
-          {t("Could not apply the workspace choice.")}
+      {failure ? (
+        <InlineError inset="row" details={failure.details}>
+          {failure.presented && failure.presented !== failure.details
+            ? `${t("Could not apply the workspace choice.")} ${failure.presented}`
+            : t("Could not apply the workspace choice.")}
         </InlineError>
       ) : null}
       {host && request ? (

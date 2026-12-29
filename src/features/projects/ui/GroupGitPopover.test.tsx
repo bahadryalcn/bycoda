@@ -152,4 +152,59 @@ describe("GroupGitPopover", () => {
     });
     expect(rows[1]!.textContent).toContain("dev");
   });
+
+  it("shows readable failure and retries only the failed row without reloading ready or offline rows", async () => {
+    const offlineRemote = "remote://mac-off/work/offline-app";
+    const failingLocal = "/work/failing-app";
+    const readyLocal = "/work/ready-app";
+
+    mocks.available.set(offlineRemote, false);
+    mocks.available.set(failingLocal, true);
+    mocks.available.set(readyLocal, true);
+
+    mocks.gitDiffIndex.mockImplementation((path: string) => {
+      if (path === failingLocal)
+        return Promise.reject(
+          new Error("Host rejected request: [RPC_TIMEOUT] Host did not answer within 15 s"),
+        );
+      if (path === readyLocal) return Promise.resolve(makeIndex("main", 1));
+      return Promise.resolve(makeIndex("feat", 0));
+    });
+
+    await act(async () =>
+      root.render(
+        createElement(GroupGitPopover, {
+          anchor: { current: anchorEl },
+          name: "Work",
+          paths: [offlineRemote, failingLocal, readyLocal],
+          onSelect: vi.fn(),
+          onDismiss: vi.fn(),
+        }),
+      ),
+    );
+
+    const dialog = document.querySelector('[role="dialog"]')!;
+    const rows = [...dialog.querySelectorAll("li")];
+    expect(rows[1]!.textContent).not.toContain("no git info");
+    expect(rows[1]!.textContent).toContain("This computer didn’t answer in time.");
+    expect(mocks.gitDiffIndex.mock.calls.filter(([p]) => p === readyLocal)).toHaveLength(1);
+    expect(mocks.gitDiffIndex).not.toHaveBeenCalledWith(offlineRemote);
+
+    mocks.gitDiffIndex.mockImplementation((path: string) => {
+      if (path === failingLocal) return Promise.resolve(makeIndex("recovered", 4));
+      return Promise.resolve(makeIndex("main", 1));
+    });
+
+    const retry = [...rows[1]!.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent?.trim() === "Try again",
+    )!;
+    expect(retry).toBeDefined();
+    await act(async () => retry.click());
+    await act(async () => {});
+
+    expect(rows[1]!.textContent).toContain("recovered");
+    expect(rows[1]!.textContent).toContain("4");
+    expect(mocks.gitDiffIndex.mock.calls.filter(([p]) => p === readyLocal)).toHaveLength(1);
+    expect(mocks.gitDiffIndex).not.toHaveBeenCalledWith(offlineRemote);
+  });
 });

@@ -364,7 +364,31 @@ describe("validation", () => {
       operation: null,
       conflicts: [],
     });
+    expect(await runGitAction("git_operation_state", cwd, {})).toBeNull();
     expect(await runGitAction("git_tags", cwd, {})).toEqual([]);
+    expect(await runGitAction("git_remotes", cwd, {})).toEqual([]);
+    expect(await runGitAction("git_stash_list", cwd, {})).toEqual([]);
+  });
+
+  it("propagates real Git read failures instead of masking them as empty listings", async () => {
+    const emptyRepo = repo();
+    emptyRepo.commit("a.txt", "base\n");
+    expect(await emptyRepo.run("git_tags")).toEqual([]);
+    expect(await emptyRepo.run("git_remotes")).toEqual([]);
+    expect(await emptyRepo.run("git_stash_list")).toEqual([]);
+    expect(await emptyRepo.run("git_operation_state")).toBeNull();
+
+    const broken = temp("bycoda-broken-git-");
+    writeFileSync(join(broken, ".git"), "gitdir: ./missing-git-dir\n");
+    await expect(runGitAction("git_tags", broken, {})).rejects.toThrow();
+    await expect(runGitAction("git_remotes", broken, {})).rejects.toThrow();
+    await expect(runGitAction("git_stash_list", broken, {})).rejects.toThrow();
+    await expect(runGitAction("git_operation_state", broken, {})).rejects.toThrow();
+    // Polled operation status still degrades cleanly.
+    expect(await runGitAction("git_operation_status", broken, {})).toEqual({
+      operation: null,
+      conflicts: [],
+    });
   });
 
   it("covers every advertised command", () => {

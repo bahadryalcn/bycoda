@@ -1,7 +1,6 @@
 import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../shared/ui/SkeletonList";
-import { Tooltip } from "../../../shared/ui/Tooltip";
 import { DiffStat } from "../../../shared/ui/DiffStat";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { ScrollArea } from "../../../shared/ui/ScrollArea";
@@ -361,7 +360,13 @@ function SessionReviewContent({
                 onRetry: () => void load({ restart: true }),
                 pending: refreshing,
               }
-            : undefined
+            : error === "loadFailed" && files.length > 0
+              ? {
+                  label: t("Refresh"),
+                  onRetry: () => void load({ restart: true }),
+                  pending: refreshing,
+                }
+              : undefined
         }
       >
         {error === "recordingFailed"
@@ -396,7 +401,21 @@ function SessionReviewContent({
   if (files.length === 0) return errorNotice;
 
   const disabled = acting != null || statusStale;
-  const canUndoAll = !statusStale && !undoLockReason && files.every((file) => file.undoable);
+  const filesUndoable = files.every((file) => file.undoable);
+  const canUndoAll = !statusStale && !undoLockReason && filesUndoable;
+  const undoDisabled = disabled || !canUndoAll;
+  const undoDisabledReason =
+    acting != null
+      ? t("Wait for the current action to finish.")
+      : statusStale
+        ? t("Could not load the changes.")
+        : undoLockReason === "session"
+          ? t("Undo is unavailable while another session is running in this project")
+          : undoLockReason === "orchestration"
+            ? t("Undo is unavailable while an orchestration run is active or paused")
+            : !filesUndoable
+              ? t("Undo is unavailable because a file changed outside this session")
+              : undefined;
   const visibleFiles = expanded ? files : files.slice(0, 3);
   const hiddenFileCount = files.length - visibleFiles.length;
   const totals = files.reduce(
@@ -480,29 +499,16 @@ function SessionReviewContent({
             >
               {t("Review")}
             </Button>
-            <Tooltip
-              label={
-                canUndoAll
-                  ? t("Undo all session changes")
-                  : undoLockReason === "session"
-                    ? t("Undo is unavailable while another session is running in this project")
-                    : undoLockReason === "orchestration"
-                      ? t("Undo is unavailable while an orchestration run is active or paused")
-                      : t("Undo is unavailable because a file changed outside this session")
-              }
-              asChild
-            >
-              <span>
-                <ConfirmMorph
-                  label={t("Undo")}
-                  prompt={t("Undo all session changes")}
-                  confirmLabel={t("Undo")}
-                  pendingLabel={t("Restoring…")}
-                  disabled={disabled || !canUndoAll}
-                  onConfirm={() => run("undo")}
-                />
-              </span>
-            </Tooltip>
+            <ConfirmMorph
+              label={t("Undo")}
+              prompt={t("Undo all session changes")}
+              confirmLabel={t("Undo")}
+              pendingLabel={t("Restoring…")}
+              tooltip={undoDisabled ? undefined : t("Undo all session changes")}
+              disabled={undoDisabled}
+              disabledReason={undoDisabledReason}
+              onConfirm={() => run("undo")}
+            />
           </div>
         </div>
         <ScrollArea

@@ -46,6 +46,7 @@ vi.mock("../../../platform/tauri/fs", () => ({
   gitOperationStatus: vi.fn(async () => ({ operation: null, conflicts: [] })),
   gitStashList: vi.fn(async () => []),
   gitStashAction: vi.fn(async () => {}),
+  gitStashClear: vi.fn(async () => {}),
   gitBranches: vi.fn(async () => ({
     current: "main",
     detached: false,
@@ -136,6 +137,10 @@ import {
   gitStash,
   gitStashList,
   gitStashAction,
+  gitStashClear,
+  gitOperationState,
+  gitRemotes,
+  gitTags,
   gitDiffIndex,
   gitDiffFiles,
   gitDiffStats,
@@ -162,6 +167,10 @@ import {
   prContentFromCommits,
 } from "../model/gitTextGeneration";
 import { PrGenerationError } from "../model/prGenerationError";
+import { getDomainLanguagePreference, setDomainLanguagePreference } from "../../../shared/i18n";
+import { recordRemoteCapabilities } from "../../connections/model/connections";
+import { GIT_ACTIONS, GIT_STASH_CLEAR_SNAPSHOT } from "../../connections/public/remoteCapabilities";
+import { remotePath } from "../../connections/public/remoteProjects";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { GitChangedFile, GitDiffIndex, GitPr } from "../../../platform/tauri/fs";
@@ -3412,5 +3421,402 @@ describe("GitChangesPanel submodule pointer commits", () => {
 
     expect(gitStageAll).toHaveBeenCalledExactlyOnceWith(cwd);
     expect(gitCommit).toHaveBeenCalledWith(cwd, "Commit everything", false, false);
+  });
+});
+
+describe("GitChangesPanel Drop All Stashes", () => {
+  it("re-lists stashes before confirming Drop All Stashes and sends the reviewed SHAs", async () => {
+    const first = "a".repeat(40);
+    const second = "b".repeat(40);
+    vi.mocked(gitDiffIndex).mockResolvedValue(index());
+    vi.mocked(gitStashList).mockResolvedValue([
+      { index: 0, sha: first, message: "First", timestamp: 1 },
+    ]);
+    vi.mocked(gitStashClear).mockClear().mockResolvedValue(undefined);
+    vi.mocked(ask).mockClear().mockResolvedValueOnce(true);
+
+    await renderPanel();
+    await openBranchMenu();
+    const stashGroup = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Stash",
+    )!;
+    await act(async () => stashGroup.click());
+    await act(async () => {});
+    const dropAll = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Drop All Stashes…",
+    )!;
+    expect(dropAll.disabled).toBe(false);
+
+    // Another Git client pushes a new stash after the menu opened, before confirmation.
+    vi.mocked(gitStashList).mockResolvedValue([
+      { index: 0, sha: second, message: "Second", timestamp: 2 },
+      { index: 1, sha: first, message: "First", timestamp: 1 },
+    ]);
+    await act(async () => dropAll.click());
+
+    expect(ask).toHaveBeenCalledExactlyOnceWith("The stashed changes are lost.", {
+      title: "Drop all 2 stashes?",
+      okLabel: "Drop all stashes",
+    });
+    expect(gitStashClear).toHaveBeenCalledExactlyOnceWith("/repo", [second, first]);
+  });
+
+  it("stops without prompting when Drop All Stashes re-list fails or becomes empty", async () => {
+    const first = "a".repeat(40);
+    vi.mocked(gitDiffIndex).mockResolvedValue(index());
+    vi.mocked(gitStashList).mockResolvedValue([
+      { index: 0, sha: first, message: "First", timestamp: 1 },
+    ]);
+    vi.mocked(gitStashClear).mockClear();
+    vi.mocked(ask).mockClear();
+
+    await renderPanel();
+    await openBranchMenu();
+    const stashGroup = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Stash",
+    )!;
+    await act(async () => stashGroup.click());
+    await act(async () => {});
+    const dropAll = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Drop All Stashes…",
+    )!;
+    expect(dropAll.disabled).toBe(false);
+
+    vi.mocked(gitStashList).mockResolvedValueOnce([]);
+    await act(async () => dropAll.click());
+
+    expect(ask).not.toHaveBeenCalled();
+    expect(gitStashClear).not.toHaveBeenCalled();
+
+    vi.mocked(gitStashList).mockResolvedValue([
+      { index: 0, sha: first, message: "First", timestamp: 1 },
+    ]);
+    await openBranchMenu();
+    const stashGroupAgain = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ].find((button) => button.textContent?.trim() === "Stash")!;
+    await act(async () => stashGroupAgain.click());
+    await act(async () => {});
+    const dropAllAgain = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ].find((button) => button.textContent?.trim() === "Drop All Stashes…")!;
+    expect(dropAllAgain.disabled).toBe(false);
+
+    vi.mocked(gitStashList).mockRejectedValueOnce(new Error("permission denied"));
+    await act(async () => dropAllAgain.click());
+
+    expect(ask).not.toHaveBeenCalled();
+    expect(gitStashClear).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Couldn’t load Git options");
+  });
+
+  it("blocks Drop All Stashes on a Host with only git.actions and no git.stash.clearSnapshot", async () => {
+    const first = "d".repeat(40);
+    const remoteCwd = remotePath("env-old-stash-clear", "/repo");
+    recordRemoteCapabilities("env-old-stash-clear", [GIT_ACTIONS]);
+    vi.mocked(gitDiffIndex).mockResolvedValue(index());
+    vi.mocked(gitStashList).mockResolvedValue([
+      { index: 0, sha: first, message: "First", timestamp: 1 },
+    ]);
+    vi.mocked(gitStashClear).mockClear();
+    vi.mocked(ask).mockClear();
+
+    await renderPanel(remoteCwd);
+    await openBranchMenu();
+    const stashGroup = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Stash",
+    )!;
+    await act(async () => stashGroup.click());
+    await act(async () => {});
+    const dropAll = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.includes("Drop All Stashes…"),
+    )!;
+    expect(dropAll).toBeDefined();
+    expect(dropAll.disabled).toBe(true);
+    expect(dropAll.textContent).toContain("Update bycoda in Settings → Devices & sharing");
+
+    await act(async () => dropAll.click());
+    expect(ask).not.toHaveBeenCalled();
+    expect(gitStashClear).not.toHaveBeenCalled();
+
+    // Upgrading the Host with git.stash.clearSnapshot re-enables snapshot-checked clearing.
+    recordRemoteCapabilities("env-old-stash-clear", [GIT_ACTIONS, GIT_STASH_CLEAR_SNAPSHOT]);
+    await act(async () => {});
+    const dropAllEnabled = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ].find((button) => button.textContent?.includes("Drop All Stashes…"))!;
+    expect(dropAllEnabled.disabled).toBe(false);
+    vi.mocked(ask).mockResolvedValueOnce(true);
+    await act(async () => dropAllEnabled.click());
+    expect(gitStashClear).toHaveBeenCalledExactlyOnceWith(remoteCwd, [first]);
+  });
+
+  it("translates header menu, picker, and row context menu labels after switching to Turkish", async () => {
+    const previous = getDomainLanguagePreference("git");
+    const sha = "c".repeat(40);
+    vi.mocked(gitDiffIndex).mockResolvedValue(
+      index({
+        files: [
+          changedFile("unstaged.ts", { staged: false, unstaged: true }),
+          changedFile("staged.ts", { staged: true, unstaged: false }),
+        ],
+      }),
+    );
+    vi.mocked(gitStashList).mockResolvedValue([{ index: 0, sha, message: "WIP", timestamp: 1 }]);
+    vi.mocked(gitBranches).mockResolvedValue({
+      current: "main",
+      detached: false,
+      branches: [
+        { name: "main", current: true, remote: null },
+        { name: "feature", current: false, remote: "origin" },
+      ],
+    });
+    await renderPanel();
+    await act(async () => {
+      await setDomainLanguagePreference("git", "tr");
+    });
+    try {
+      // Header menu updates without repository state changes and opens localized pickers.
+      const toggle = container.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
+      await act(async () => toggle.click());
+      await act(async () => {});
+      const topLabels = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].map(
+        (button) => button.textContent?.trim(),
+      );
+      expect(topLabels).toContain("Dala geç…");
+
+      const stashGroup = [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ].find(
+        (button) => button.textContent?.trim() === "Zula" || button.textContent?.trim() === "Stash",
+      )!;
+      await act(async () => stashGroup.click());
+      await act(async () => {});
+      const applyStash = [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ].find((button) => button.textContent?.trim() === "Zula uygula…")!;
+      await act(async () => applyStash.click());
+      await act(async () => {});
+      expect(document.body.textContent).toContain("Zula uygula");
+      // Close stash picker and open Merge Branch picker to verify translated "remote" detail.
+      const closeBtn = document.querySelector<HTMLButtonElement>('[aria-label="Kapat"]');
+      await act(async () => closeBtn?.click());
+      await act(async () => toggle.click());
+      await act(async () => {});
+      const branchGroup = [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ].find((button) => button.textContent?.trim() === "Dal")!;
+      await act(async () => branchGroup.click());
+      await act(async () => {});
+      const mergeBranch = [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ].find((button) => button.textContent?.trim() === "Dalı birleştir…")!;
+      await act(async () => mergeBranch.click());
+      await act(async () => {});
+      expect(document.body.textContent).toContain("origin/feature");
+      expect(document.body.textContent).toContain("uzak");
+      const closeMerge = document.querySelector<HTMLButtonElement>('[aria-label="Kapat"]');
+      await act(async () => closeMerge?.click());
+
+      // Changed-file context menus translate both Stage Changes and Unstage Changes.
+      const unstagedRow = container
+        .querySelector('[data-git-file="/repo/unstaged.ts"]')!
+        .closest('[role="row"]')!;
+      await act(async () => {
+        unstagedRow.dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        );
+      });
+      await act(async () => {});
+      const unstagedMenu = [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ].map((button) => button.textContent?.trim());
+      expect(unstagedMenu).toContain("Değişiklikleri commit’e hazırla");
+
+      const stagedRow = container
+        .querySelector('[data-git-file="/repo/staged.ts"]')!
+        .closest('[role="row"]')!;
+      await act(async () => {
+        stagedRow.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      });
+      await act(async () => {});
+      const stagedMenu = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].map(
+        (button) => button.textContent?.trim(),
+      );
+      expect(stagedMenu).toContain("Değişiklikleri commit hazırlığından çıkar");
+    } finally {
+      await act(async () => {
+        await setDomainLanguagePreference("git", previous);
+      });
+    }
+  });
+});
+
+describe("GitActionsMenu lookup failure tracking and retry", () => {
+  it("reports a failing lookup while retaining successful siblings, gating destructive actions, and retrying read-only", async () => {
+    const sha = "d".repeat(40);
+    vi.mocked(gitDiffIndex).mockResolvedValue(index());
+    vi.mocked(gitOperationState).mockReset().mockResolvedValue("rebase");
+    vi.mocked(gitStashList)
+      .mockReset()
+      .mockResolvedValue([{ index: 0, sha, message: "WIP", timestamp: 1 }]);
+    vi.mocked(gitRemotes)
+      .mockReset()
+      .mockResolvedValue([{ name: "origin", url: "https://example.com/a.git" }]);
+    vi.mocked(gitTags).mockReset().mockResolvedValue([]);
+
+    await renderPanel();
+    vi.mocked(gitOperationState).mockClear();
+    vi.mocked(gitStashList).mockClear();
+    vi.mocked(gitRemotes).mockClear();
+    vi.mocked(gitTags).mockReset().mockRejectedValueOnce(new Error("tag read failed"));
+
+    await openBranchMenu();
+
+    // Error feedback is shown with retry, and menu exposes read-only Retry item.
+    expect(container.textContent).toContain("Couldn’t load Git options");
+    const retryMenuItem = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ].find((button) => button.textContent?.includes("Retry"));
+    expect(retryMenuItem).toBeDefined();
+
+    // Successful sibling (Stash) remains enabled.
+    const stashGroup = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Stash",
+    )!;
+    await act(async () => stashGroup.click());
+    await act(async () => {});
+    const dropAll = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Drop All Stashes…",
+    )!;
+    expect(dropAll.disabled).toBe(false);
+
+    // Failed lookup's destructive action (Delete Tag…) stays disabled.
+    const tagsGroup = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Tags",
+    )!;
+    await act(async () => tagsGroup.click());
+    await act(async () => {});
+    const deleteTag = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Delete Tag…",
+    )!;
+    expect(deleteTag.disabled).toBe(true);
+
+    // Retry only re-runs the failed lookup (tags), keeps menu open, clears error, enables Delete Tag….
+    vi.mocked(gitOperationState).mockClear();
+    vi.mocked(gitStashList).mockClear();
+    vi.mocked(gitRemotes).mockClear();
+    vi.mocked(gitTags).mockReset().mockResolvedValueOnce(["v1.0.0"]);
+    await act(async () => retryMenuItem!.click());
+    await act(async () => {});
+
+    expect(gitTags).toHaveBeenCalledTimes(1);
+    expect(gitStashList).not.toHaveBeenCalled();
+    expect(gitRemotes).not.toHaveBeenCalled();
+    expect(gitOperationState).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("Couldn’t load Git options");
+    const deleteTagAfter = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ].find((button) => button.textContent?.trim() === "Delete Tag…")!;
+    expect(deleteTagAfter.disabled).toBe(false);
+  });
+
+  it.each([
+    ["operation", () => vi.mocked(gitOperationState).mockRejectedValueOnce(new Error("op failed"))],
+    ["stashes", () => vi.mocked(gitStashList).mockRejectedValueOnce(new Error("stash failed"))],
+    ["remotes", () => vi.mocked(gitRemotes).mockRejectedValueOnce(new Error("remote failed"))],
+  ] as const)(
+    "surfaces a rejected %s lookup without showing an error on empty results",
+    async (_kind, fail) => {
+      vi.mocked(gitDiffIndex).mockResolvedValue(index());
+      vi.mocked(gitOperationState).mockReset().mockResolvedValue(null);
+      vi.mocked(gitStashList).mockReset().mockResolvedValue([]);
+      vi.mocked(gitRemotes).mockReset().mockResolvedValue([]);
+      vi.mocked(gitTags).mockReset().mockResolvedValue([]);
+      await renderPanel();
+
+      // First open with genuinely empty results: no error feedback and no Retry item.
+      await openBranchMenu();
+      expect(container.textContent).not.toContain("Couldn’t load Git options");
+      expect(
+        [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].some((button) =>
+          button.textContent?.includes("Retry"),
+        ),
+      ).toBe(false);
+      // Close menu.
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[aria-label="Branch actions"]')!.click();
+      });
+
+      // Reopen with one lookup failing: surfaces feedback and Retry.
+      fail();
+      await openBranchMenu();
+      expect(container.textContent).toContain("Couldn’t load Git options");
+    },
+  );
+
+  it("ignores a late lookup response after closing the menu", async () => {
+    vi.mocked(gitDiffIndex).mockResolvedValue(index());
+    vi.mocked(gitOperationState).mockReset().mockResolvedValue(null);
+    vi.mocked(gitStashList).mockReset().mockResolvedValue([]);
+    vi.mocked(gitRemotes).mockReset().mockResolvedValue([]);
+    let rejectLateTags!: (error: Error) => void;
+    vi.mocked(gitTags)
+      .mockReset()
+      .mockImplementationOnce(
+        () =>
+          new Promise<string[]>((_resolve, reject) => {
+            rejectLateTags = reject;
+          }),
+      );
+
+    await renderPanel();
+    await openBranchMenu();
+    // Close the menu before the slow lookup settles.
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Branch actions"]')!.click();
+    });
+    await act(async () => {
+      rejectLateTags(new Error("stale failure after close"));
+    });
+    expect(container.textContent).not.toContain("stale failure after close");
+    expect(container.textContent).not.toContain("Couldn’t load Git options");
+  });
+
+  it("clears lookup feedback after a failed open, close, and fully successful reopen without clobbering unrelated feedback", async () => {
+    vi.mocked(gitDiffIndex).mockResolvedValue(index());
+    vi.mocked(gitOperationState).mockReset().mockResolvedValue(null);
+    vi.mocked(gitStashList).mockReset().mockResolvedValue([]);
+    vi.mocked(gitRemotes).mockReset().mockResolvedValue([]);
+    vi.mocked(gitTags).mockReset().mockRejectedValueOnce(new Error("tag read failed"));
+
+    await renderPanel();
+    await openBranchMenu();
+    expect(container.textContent).toContain("Couldn’t load Git options");
+
+    // Close the menu.
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Branch actions"]')!.click();
+    });
+
+    // Reopen with all lookups succeeding: old lookup error must be cleared.
+    vi.mocked(gitTags).mockReset().mockResolvedValue(["v1.0.0"]);
+    await openBranchMenu();
+    expect(container.textContent).not.toContain("Couldn’t load Git options");
+
+    // Close, publish an unrelated action error, and reopen cleanly: unrelated feedback stays.
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Branch actions"]')!.click();
+    });
+    const { setGitFeedback } = await import("../model/gitPanelState");
+    await act(async () => {
+      setGitFeedback("/repo", { kind: "error", title: "Unrelated push failure" });
+    });
+    expect(container.textContent).toContain("Unrelated push failure");
+    await openBranchMenu();
+    expect(container.textContent).toContain("Unrelated push failure");
+    await act(async () => {
+      setGitFeedback("/repo", null);
+    });
   });
 });
