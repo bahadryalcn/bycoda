@@ -150,6 +150,35 @@ describe("desktop phone pairing ownership", () => {
     expect(shownCode(flow).routes).toBeUndefined();
   });
 
+  it("classifies unknown rejected listener errors through phonePairingError instead of storing raw English text", async () => {
+    const { InvalidPhonePairingResponse, localizeMobileAccessText } =
+      await import("./phonePairingContract");
+    const cases: Array<[unknown, string]> = [
+      [new InvalidPhonePairingResponse(), "invalid pairing response"],
+      [new Error("Unknown method: mobile.access.enable"), "Update bycoda"],
+      [new Error("Device management permission required"), "cannot manage devices"],
+      [new Error("ECONNRESET raw socket error"), "could not be reached"],
+    ];
+    for (const [failure, expected] of cases) {
+      const { flow, api } = fixture({ lan: LAN, tailscale: TAILSCALE });
+      api.enable.mockImplementation(async (_machine, mode) => {
+        if (mode === "lan") throw failure;
+        return TAILSCALE;
+      });
+      await flow.open(local);
+      await flow.showCode();
+      const snapshot = flow.getSnapshot();
+      expect(snapshot.stage).toBe("qr");
+      if (snapshot.stage !== "qr") throw new Error("expected qr stage");
+      expect(snapshot.access.lan?.reason).toBeDefined();
+      expect(snapshot.access.lan?.reason).not.toContain("Invalid phone pairing response");
+      expect(snapshot.access.lan?.reason).not.toContain("ECONNRESET");
+      expect(localizeMobileAccessText(snapshot.access.lan!.reason!, local.name)).toContain(
+        expected,
+      );
+    }
+  });
+
   it("issues a Tailscale-only QR while preserving returned LAN unavailability reason", async () => {
     const lanUnavailable: MobileAccessStatus = {
       mode: "lan",

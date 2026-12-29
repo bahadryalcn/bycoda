@@ -98,13 +98,13 @@ export function PhoneAccessRow({
       action={{ label: t("Use Tailscale too"), onClick: () => void change(true) }}
     >
       {access.tailscale.reason
-        ? localizeMobileAccessText(access.tailscale.reason)
+        ? localizeMobileAccessText(access.tailscale.reason, machine?.name)
         : t("Phones can connect over Tailscale as well, so they work away from home.")}
     </InlineMessage>
   ) : access && !possible ? (
     <InlineMessage tone="neutral" live="off">
       {access.lan?.reason
-        ? localizeMobileAccessText(access.lan.reason)
+        ? localizeMobileAccessText(access.lan.reason, machine?.name)
         : t("This computer is not on a network.")}
     </InlineMessage>
   ) : undefined;
