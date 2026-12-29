@@ -1,5 +1,5 @@
 import { errorText } from "../../../shared/lib/errors";
-import { t, useLocale } from "../../../shared/i18n/git";
+import { useT } from "../../../shared/i18n/git";
 import { useEffect, useMemo, useState, type RefObject } from "react";
 import {
   MoreHorizontal,
@@ -168,7 +168,7 @@ export function GitActionsMenu({
   onMutated,
   onOpenCommit,
 }: Props) {
-  useLocale();
+  const t = useT();
   // Everything beyond Pull needs this computer or a host with `git.actions`.
   const [generating] = useGitPanelState(cwd, "generating");
   const supported = useRemoteSupports(cwd, GIT_ACTIONS);
@@ -208,25 +208,28 @@ export function GitActionsMenu({
   const items = useMemo(() => {
     const files = index?.files ?? [];
     const others = (branches?.branches ?? []).filter((item) => !item.current);
-    return gitActionsMenuItems({
-      actions,
-      updateNotice: supported === false ? HOST_UPDATE_NOTICE : null,
-      busy: busy !== null,
-      generating: !!generating,
-      branch,
-      hasCommits: Boolean(index?.head),
-      hasRemote: Boolean(index?.remote),
-      hasUpstream: Boolean(index?.upstream),
-      ahead: index?.ahead ?? 0,
-      stagedCount: files.filter((file) => file.staged).length,
-      unstagedCount: files.filter((file) => file.unstaged).length,
-      changedCount: files.length,
-      otherBranchCount: others.length,
-      otherLocalBranchCount: others.filter((item) => !item.remote).length,
-      autoFetch,
-      repositoryScope: onlyRepository === undefined ? undefined : { only: onlyRepository },
-      ...data,
-    });
+    return gitActionsMenuItems(
+      {
+        actions,
+        updateNotice: supported === false ? HOST_UPDATE_NOTICE : null,
+        busy: busy !== null,
+        generating: !!generating,
+        branch,
+        hasCommits: Boolean(index?.head),
+        hasRemote: Boolean(index?.remote),
+        hasUpstream: Boolean(index?.upstream),
+        ahead: index?.ahead ?? 0,
+        stagedCount: files.filter((file) => file.staged).length,
+        unstagedCount: files.filter((file) => file.unstaged).length,
+        changedCount: files.length,
+        otherBranchCount: others.length,
+        otherLocalBranchCount: others.filter((item) => !item.remote).length,
+        autoFetch,
+        repositoryScope: onlyRepository === undefined ? undefined : { only: onlyRepository },
+        ...data,
+      },
+      t,
+    );
   }, [
     actions,
     autoFetch,
@@ -238,6 +241,7 @@ export function GitActionsMenu({
     index,
     onlyRepository,
     supported,
+    t,
   ]);
 
   const run = async (
@@ -324,7 +328,7 @@ export function GitActionsMenu({
         return {
           id: ref,
           label: ref,
-          detail: item.remote ? "remote" : undefined,
+          detail: item.remote ? t("remote") : undefined,
         };
       });
   };
@@ -641,17 +645,17 @@ export function GitActionsMenu({
         });
       case "stash-apply":
         return pickStash(
-          "Apply Stash",
+          t("Apply Stash"),
           (entry) => void run(() => gitStashAction(cwd, "apply", entry.index, entry.sha)),
         );
       case "stash-pop":
         return pickStash(
-          "Pop Stash",
+          t("Pop Stash"),
           (entry) => void run(() => gitStashAction(cwd, "pop", entry.index, entry.sha)),
         );
       case "stash-drop":
         return pickStash(
-          "Drop Stash",
+          t("Drop Stash"),
           (entry) =>
             void (async () => {
               const confirmed = await confirmGitAction({
@@ -698,7 +702,7 @@ export function GitActionsMenu({
         return;
       }
       case "stash-view":
-        return pickStash("View Stash", (entry) => onOpenCommit(stashCommit(entry)));
+        return pickStash(t("View Stash"), (entry) => onOpenCommit(stashCommit(entry)));
       case "tag-create": {
         const head = index?.head;
         if (!head) return;

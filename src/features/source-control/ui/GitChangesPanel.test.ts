@@ -164,6 +164,7 @@ import {
   prContentFromCommits,
 } from "../model/gitTextGeneration";
 import { PrGenerationError } from "../model/prGenerationError";
+import { getDomainLanguagePreference, setDomainLanguagePreference } from "../../../shared/i18n";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { GitChangedFile, GitDiffIndex, GitPr } from "../../../platform/tauri/fs";
@@ -3501,5 +3502,105 @@ describe("GitChangesPanel Drop All Stashes", () => {
     expect(ask).not.toHaveBeenCalled();
     expect(gitStashClear).not.toHaveBeenCalled();
     expect(container.textContent).toContain("Couldn’t load Git options");
+  });
+
+  it("translates header menu, picker, and row context menu labels after switching to Turkish", async () => {
+    const previous = getDomainLanguagePreference("git");
+    const sha = "c".repeat(40);
+    vi.mocked(gitDiffIndex).mockResolvedValue(
+      index({
+        files: [
+          changedFile("unstaged.ts", { staged: false, unstaged: true }),
+          changedFile("staged.ts", { staged: true, unstaged: false }),
+        ],
+      }),
+    );
+    vi.mocked(gitStashList).mockResolvedValue([{ index: 0, sha, message: "WIP", timestamp: 1 }]);
+    vi.mocked(gitBranches).mockResolvedValue({
+      current: "main",
+      detached: false,
+      branches: [
+        { name: "main", current: true, remote: null },
+        { name: "feature", current: false, remote: "origin" },
+      ],
+    });
+    await renderPanel();
+    await act(async () => {
+      await setDomainLanguagePreference("git", "tr");
+    });
+    try {
+      // Header menu updates without repository state changes and opens localized pickers.
+      const toggle = container.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
+      await act(async () => toggle.click());
+      await act(async () => {});
+      const topLabels = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].map(
+        (button) => button.textContent?.trim(),
+      );
+      expect(topLabels).toContain("Dala geç…");
+
+      const stashGroup = [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ].find(
+        (button) => button.textContent?.trim() === "Zula" || button.textContent?.trim() === "Stash",
+      )!;
+      await act(async () => stashGroup.click());
+      await act(async () => {});
+      const applyStash = [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ].find((button) => button.textContent?.trim() === "Zula uygula…")!;
+      await act(async () => applyStash.click());
+      await act(async () => {});
+      expect(document.body.textContent).toContain("Zula uygula");
+      // Close stash picker and open Merge Branch picker to verify translated "remote" detail.
+      const closeBtn = document.querySelector<HTMLButtonElement>('[aria-label="Kapat"]');
+      await act(async () => closeBtn?.click());
+      await act(async () => toggle.click());
+      await act(async () => {});
+      const branchGroup = [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ].find((button) => button.textContent?.trim() === "Dal")!;
+      await act(async () => branchGroup.click());
+      await act(async () => {});
+      const mergeBranch = [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ].find((button) => button.textContent?.trim() === "Dalı birleştir…")!;
+      await act(async () => mergeBranch.click());
+      await act(async () => {});
+      expect(document.body.textContent).toContain("origin/feature");
+      expect(document.body.textContent).toContain("uzak");
+      const closeMerge = document.querySelector<HTMLButtonElement>('[aria-label="Kapat"]');
+      await act(async () => closeMerge?.click());
+
+      // Changed-file context menus translate both Stage Changes and Unstage Changes.
+      const unstagedRow = container
+        .querySelector('[data-git-file="/repo/unstaged.ts"]')!
+        .closest('[role="row"]')!;
+      await act(async () => {
+        unstagedRow.dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+        );
+      });
+      await act(async () => {});
+      const unstagedMenu = [
+        ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+      ].map((button) => button.textContent?.trim());
+      expect(unstagedMenu).toContain("Değişiklikleri commit’e hazırla");
+
+      const stagedRow = container
+        .querySelector('[data-git-file="/repo/staged.ts"]')!
+        .closest('[role="row"]')!;
+      await act(async () => {
+        stagedRow.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+      });
+      await act(async () => {});
+      const stagedMenu = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].map(
+        (button) => button.textContent?.trim(),
+      );
+      expect(stagedMenu).toContain("Değişiklikleri commit hazırlığından çıkar");
+    } finally {
+      await act(async () => {
+        await setDomainLanguagePreference("git", previous);
+      });
+    }
   });
 });
