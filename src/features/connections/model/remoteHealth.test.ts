@@ -29,6 +29,7 @@ import {
   reportRemoteConnection,
 } from "./remoteHealth";
 import { blocksSending, connectionIndicator, shouldAutoRetry } from "./remoteConnection";
+import { WS_IDENTITY_REASON } from "./connectionReason";
 import {
   adoptRemoteMachineInventory,
   reportRemoteMachineStatus,
@@ -232,10 +233,10 @@ it("keeps a refused host identity actionable and blocks sends until verified rec
   recordRemoteConnection("env", down);
   reportRemoteConnection(project, "files", new Error(refusal));
   const state = readRemoteConnection("env");
-  expect(state).toMatchObject({ status: "identity-mismatch", error: refusal });
+  expect(state).toMatchObject({ status: "identity-mismatch", error: WS_IDENTITY_REASON });
   expect(connectionIndicator(state, false)).toEqual({
     tone: "down",
-    label: `Not connected. ${refusal}`,
+    label: `Not connected. ${WS_IDENTITY_REASON}`,
   });
   expect(blocksSending(state.status)).toBe(true);
   expect(shouldAutoRetry(state.status)).toBe(false);
