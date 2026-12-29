@@ -310,14 +310,10 @@ async function saveNoteImageAttachments(
   }
 
   if (saved.length === 0) {
-    if (failure instanceof Error) {
+    if (failure !== undefined) {
+      const error = failure instanceof Error ? failure : new Error(errorText(failure));
       if (applicationErrors.length)
-        imageApplicationOutcomes.set(failure, Object.freeze(applicationErrors));
-      if (failures.length) imageFailureOutcomes.set(failure, Object.freeze(failures));
-      throw failure;
-    }
-    if (failure) {
-      const error = new Error(String(failure));
+        imageApplicationOutcomes.set(error, Object.freeze(applicationErrors));
       if (failures.length) imageFailureOutcomes.set(error, Object.freeze(failures));
       throw error;
     }
