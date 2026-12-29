@@ -92,4 +92,35 @@ describe("incremental message search", () => {
     expect(result[0]).toMatchObject({ title: "Renamed", cwd: "/new", updatedAt: 100 });
     expect(search.search([current], " ")).toEqual([]);
   });
+
+  it("matches Turkish text in both directions, across streamed updates and long dotted prefixes", () => {
+    const search = new SessionMessageSearch();
+    const longPrefix = "İstanbul ".repeat(60);
+    const initial: Block[] = [
+      { id: "tr", role: "user", text: "İstanbul raporu" },
+      { id: "ascii", role: "assistant", text: "istanbul plan" },
+      { id: "long", role: "assistant", text: `${longPrefix}target_token end` },
+      { id: "tail", role: "assistant", text: "waiting", streaming: true },
+    ];
+
+    const lowerQuery = search.search([session(initial)], "istanbul");
+    expect(lowerQuery.map((hit) => hit.blockId)).toEqual(["tr", "ascii", "long"]);
+    expect(lowerQuery[0].positions).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+
+    const dottedQuery = search.search([session(initial)], "İstanbul");
+    expect(dottedQuery.map((hit) => hit.blockId)).toEqual(["tr", "ascii", "long"]);
+
+    const longHits = search.search([session(initial)], "target_token");
+    expect(longHits).toHaveLength(1);
+    expect(longHits[0].blockId).toBe("long");
+    expect(longHits[0].preview).toContain("target_token");
+    expect(longHits[0].positions?.map((pos) => longHits[0].preview[pos]).join("")).toBe(
+      "target_token",
+    );
+
+    const streamed = [...initial.slice(0, -1), { ...initial[3], text: "İstanbul streamed" }];
+    registerStreamingTextUpdate(initial, streamed, initial.length - 1);
+    const afterStream = search.search([session(streamed)], "istanbul");
+    expect(afterStream.map((hit) => hit.blockId)).toEqual(["tr", "ascii", "long", "tail"]);
+  });
 });

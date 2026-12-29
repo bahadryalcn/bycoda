@@ -28,7 +28,12 @@ export function rowCopy(
     return {
       icon: <MessageSquare className="icon-md" tone="secondary" strokeWidth={1.5} />,
       title: terminalText(hit.title).text,
-      preview: <Highlight text={hit.preview || hit.title} query={query} />,
+      preview:
+        hit.preview && hit.positions?.length ? (
+          <MatchText {...terminalText(hit.preview, hit.positions)} active />
+        ) : (
+          <Highlight text={hit.preview || hit.title} query={query} />
+        ),
       meta: projectDisplayNameFrom(hit.cwd, labels),
     };
   }

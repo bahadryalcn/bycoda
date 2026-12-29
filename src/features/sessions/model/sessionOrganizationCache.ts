@@ -37,8 +37,9 @@ export function setLayoutSupport(cwd: string, supported: boolean) {
   else legacyOwners.add(key);
   announceLayout(cwd);
 }
+export const allGroupPaths = (cwd: string) => groups.get(rowKey(cwd)) ?? [cwd];
 export const groupPaths = (cwd: string) =>
-  (groups.get(rowKey(cwd)) ?? [cwd]).filter((path) => !isProjectLocked(path));
+  allGroupPaths(cwd).filter((path) => !isProjectLocked(path));
 
 export function announceLayout(cwd: string) {
   window.dispatchEvent(new CustomEvent(folderChange, { detail: { cwd: rowKey(cwd) } }));
@@ -278,6 +279,7 @@ export function saveOrganization(
   pending.set(key, next);
   announceLayout(cwd);
   const result = (writes.get(key) ?? Promise.resolve())
+    .catch(() => undefined)
     .then(async () => {
       const { writeLayout } = await import("./sessionOrganizationHost");
       await writeLayout(cwd, paths, from, to, operationId, next.folders);

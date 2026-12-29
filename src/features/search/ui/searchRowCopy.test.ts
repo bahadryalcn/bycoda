@@ -41,3 +41,36 @@ it("loads only a configured logo and uses a folder for project directory paths",
     vi.unstubAllGlobals();
   }
 });
+
+it("highlights separated message tokens at Host positions through terminalText", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    const copy = rowCopy(
+      {
+        id: "message:s1:b1",
+        kind: "message",
+        sessionId: "s1",
+        cwd: localPath,
+        harness: "claude",
+        title: "Search",
+        updatedAt: 1,
+        blockId: "b1",
+        role: "assistant",
+        preview: "\u001b[31malpha\u001b[0m middle beta",
+        positions: [5, 6, 7, 8, 9, 22, 23, 24, 25],
+        score: 16,
+      },
+      "alpha beta",
+      {},
+    );
+    await act(async () => root.render(copy.preview));
+    const matches = [...container.querySelectorAll("[data-match]")].map((node) => node.textContent);
+    expect(matches).toEqual(["alpha", "beta"]);
+    expect(container.textContent).toBe("alpha middle beta");
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});

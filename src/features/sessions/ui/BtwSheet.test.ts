@@ -48,6 +48,7 @@ vi.mock("./Composer", () => ({
 
 import { BtwSheet, useBtwConversation, type BtwConversation } from "./BtwSheet";
 import { setLanguagePreference } from "../../../shared/i18n";
+import { registerAppConfirmHost, type AppConfirmRequest } from "../../../shared/model/appConfirm";
 import type { Block, BtwThread } from "../model/session";
 import { withChatCitations } from "../model/chatCitation";
 import { terminalResultFixture } from "../model/terminalResult.fixture";
@@ -216,6 +217,89 @@ describe("BTW conversation", () => {
       document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
     );
     expect(btw.open).toBe(false);
+  });
+
+  it("preserves unsent drafts and typed follow-ups across Escape, outside press and Back, and clears on session switch", async () => {
+    const parentBlocks = session([thread("t1", "First question", 1)]);
+    const renderParent = (parentSessionId = "s1") =>
+      render({ parentSessionId, blocks: parentBlocks });
+    await renderParent("s1");
+
+    await act(async () => void btw.openWith("unsent draft text", { draft: true }));
+    expect(tabs().map((tab) => tab.textContent)).toEqual(["First question", "New question"]);
+    expect(container.querySelector<HTMLTextAreaElement>("[data-btw-composer]")?.value).toBe(
+      "unsent draft text",
+    );
+
+    // Switch to the persisted tab and type an unsent follow-up.
+    await act(async () => tabs()[0].click());
+    const typeFollowUp = async (text: string) => {
+      const textarea = container.querySelector<HTMLTextAreaElement>("[data-btw-composer]")!;
+      textarea.value = text;
+      await act(async () => {
+        textarea.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    };
+    await typeFollowUp("follow-up note");
+
+    // 1. Dismiss via Escape and plain reopen.
+    await act(async () => {
+      container
+        .querySelector("[data-btw-composer]")
+        ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(btw.open).toBe(false);
+    await act(async () => void btw.openWith(""));
+    expect(btw.open).toBe(true);
+    expect(tabs().map((tab) => tab.textContent)).toEqual(["First question", "New question"]);
+    expect(tabs()[0].getAttribute("aria-selected")).toBe("true");
+    expect(container.querySelector<HTMLTextAreaElement>("[data-btw-composer]")?.value).toBe(
+      "follow-up note",
+    );
+
+    // 2. Dismiss via outside backdrop press and plain reopen.
+    await act(async () => {
+      container
+        .querySelector("[data-sheet-overlay] > [aria-hidden]")
+        ?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    });
+    expect(btw.open).toBe(false);
+    await act(async () => void btw.openWith(""));
+    expect(btw.open).toBe(true);
+    expect(tabs()[0].getAttribute("aria-selected")).toBe("true");
+    expect(container.querySelector<HTMLTextAreaElement>("[data-btw-composer]")?.value).toBe(
+      "follow-up note",
+    );
+
+    // 3. Dismiss via Back button and plain reopen; check second tab's unsent draft too.
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Back to the conversation"]')
+        ?.click();
+    });
+    expect(btw.open).toBe(false);
+    await act(async () => void btw.openWith(""));
+    expect(container.querySelector<HTMLTextAreaElement>("[data-btw-composer]")?.value).toBe(
+      "follow-up note",
+    );
+    await act(async () => tabs()[1].click());
+    expect(container.querySelector<HTMLTextAreaElement>("[data-btw-composer]")?.value).toBe(
+      "unsent draft text",
+    );
+
+    // Explicit new-tab creation still adds a separate blank tab.
+    await act(async () => btw.startDraft());
+    expect(tabs()).toHaveLength(3);
+    expect(container.querySelector<HTMLTextAreaElement>("[data-btw-composer]")?.value).toBe("");
+
+    // Switching parent session clears stale drafts and closes the sheet.
+    await renderParent("s2");
+    expect(btw.open).toBe(false);
+    await act(async () => void btw.openWith(""));
+    expect(tabs().map((tab) => tab.textContent)).toEqual(["First question", "New question"]);
+    expect(container.querySelector<HTMLTextAreaElement>("[data-btw-composer]")?.value).toBe("");
+    await act(async () => tabs()[0].click());
+    expect(container.querySelector<HTMLTextAreaElement>("[data-btw-composer]")?.value).toBe("");
   });
 
   it("sends /btw text against the latest finished turn", async () => {
@@ -438,27 +522,70 @@ describe("BTW conversation", () => {
     expect(btw.submit("And then?")).toBe(false);
   });
 
-  it("deletes a thread from its tab and closes when no tabs remain", async () => {
+  it("shows a delete hint, confirms persisted deletion before changing tab state, and deletes once", async () => {
     const onDelete = vi.fn();
-    await render({
-      blocks: session([thread("t1", "Only question", 1)]),
-      onDelete,
+    const requests: AppConfirmRequest[] = [];
+    let resolveConfirm: ((confirmed: boolean) => void) | undefined;
+    const unregister = registerAppConfirmHost((request) => {
+      requests.push(request);
+      return new Promise<boolean>((resolve) => {
+        resolveConfirm = resolve;
+      });
     });
-    await act(async () => void btw.openWith(""));
-    // Drop the new empty tab first, then the saved thread.
-    await act(async () =>
-      container
-        .querySelector<HTMLButtonElement>('button[aria-label="Discard new question"]')
-        ?.click(),
-    );
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>('button[aria-label^="Delete"]')?.click(),
-    );
+    try {
+      await render({
+        parentSessionId: "s1",
+        blocks: session([thread("t1", "Only question", 1)]),
+        onDelete,
+      });
+      await act(async () => void btw.openWith(""));
+      // Drop the new empty tab first (unsent draft requires no confirmation).
+      await act(async () =>
+        container
+          .querySelector<HTMLButtonElement>('button[aria-label="Discard new question"]')
+          ?.click(),
+      );
+      expect(requests).toHaveLength(0);
+      expect(onDelete).not.toHaveBeenCalled();
+      expect(btw.open).toBe(true);
 
-    expect(onDelete).toHaveBeenCalledWith(
-      expect.arrayContaining([expect.objectContaining({ id: "u1" })]),
-      "t1",
-    );
-    expect(btw.open).toBe(false);
+      const deleteButton = container.querySelector<HTMLButtonElement>(
+        'button[aria-label^="Delete"]',
+      )!;
+      // Focusing the delete icon reveals its tooltip hint.
+      await act(async () => deleteButton.focus());
+      expect(document.body.textContent).toContain("Delete side question");
+
+      // Cancel confirmation: tab stays open and onDelete is not called.
+      await act(async () => deleteButton.click());
+      expect(requests).toHaveLength(1);
+      expect(requests[0].tone).toBe("danger");
+      expect(onDelete).not.toHaveBeenCalled();
+      expect(tabs()).toHaveLength(1);
+      expect(btw.open).toBe(true);
+
+      await act(async () => resolveConfirm?.(false));
+      expect(onDelete).not.toHaveBeenCalled();
+      expect(tabs()).toHaveLength(1);
+      expect(btw.open).toBe(true);
+
+      // Confirm deletion (clicking twice while pending only confirms and deletes once).
+      await act(async () => {
+        deleteButton.click();
+        deleteButton.click();
+      });
+      expect(requests).toHaveLength(2);
+      expect(onDelete).not.toHaveBeenCalled();
+
+      await act(async () => resolveConfirm?.(true));
+      expect(onDelete).toHaveBeenCalledTimes(1);
+      expect(onDelete).toHaveBeenCalledWith(
+        expect.arrayContaining([expect.objectContaining({ id: "u1" })]),
+        "t1",
+      );
+      expect(btw.open).toBe(false);
+    } finally {
+      unregister();
+    }
   });
 });
