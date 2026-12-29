@@ -392,3 +392,84 @@ fn page_items_tolerate_missing_value() {
     assert!(items(&Value::Null).is_empty());
     assert!(items(&json!({ "value": "x" })).is_empty());
 }
+
+#[test]
+fn members_expand_400_fallback_stays_local_to_failing_list_call() {
+    let mut urls_a_first = Vec::new();
+    let threads_a_first = list_threads_with("acct-a", ME, 20, |url| {
+        urls_a_first.push(url.to_string());
+        if url.contains("$expand=members,lastMessagePreview") {
+            return Err(Failure::new(Some(400), "Bad Request"));
+        }
+        Ok(json!({
+            "value": [{
+                "id": "19:a@thread.v2",
+                "chatType": "oneOnOne",
+                "createdDateTime": "2024-05-01T09:00:00Z"
+            }]
+        }))
+    })
+    .unwrap();
+    assert_eq!(urls_a_first.len(), 2);
+    assert!(urls_a_first[0].contains("$expand=members,lastMessagePreview"));
+    assert!(urls_a_first[1].contains("$expand=lastMessagePreview"));
+    assert_eq!(threads_a_first[0].title, "Chat");
+
+    // Another account still expands members and gets participant names.
+    let mut urls_b = Vec::new();
+    let threads_b = list_threads_with("acct-b", ME, 20, |url| {
+        urls_b.push(url.to_string());
+        Ok(json!({
+            "value": [{
+                "id": "19:b@thread.v2",
+                "chatType": "group",
+                "members": [
+                    { "userId": ME, "displayName": "Me" },
+                    { "userId": "u2", "displayName": "Bob" },
+                    { "userId": "u3", "displayName": "Cy" }
+                ]
+            }]
+        }))
+    })
+    .unwrap();
+    assert_eq!(urls_b.len(), 1);
+    assert!(urls_b[0].contains("$expand=members,lastMessagePreview"));
+    assert_eq!(threads_b[0].title, "Bob, Cy");
+
+    // A later refresh of account A also tries expanding members again.
+    let mut urls_a_next = Vec::new();
+    let threads_a_next = list_threads_with("acct-a", ME, 20, |url| {
+        urls_a_next.push(url.to_string());
+        Ok(json!({
+            "value": [{
+                "id": "19:a@thread.v2",
+                "chatType": "oneOnOne",
+                "members": [
+                    { "userId": ME, "displayName": "Me" },
+                    { "userId": "u4", "displayName": "Ada" }
+                ]
+            }]
+        }))
+    })
+    .unwrap();
+    assert_eq!(urls_a_next.len(), 1);
+    assert!(urls_a_next[0].contains("$expand=members,lastMessagePreview"));
+    assert_eq!(threads_a_next[0].title, "Ada");
+
+    // If the fallback without members also fails, its error is returned.
+    let mut urls_fail = Vec::new();
+    let error = list_threads_with("acct-a", ME, 20, |url| {
+        urls_fail.push(url.to_string());
+        if url.contains("$expand=members,lastMessagePreview") {
+            Err(Failure::new(Some(400), "Bad Request"))
+        } else {
+            Err(Failure::new(
+                Some(500),
+                "Microsoft Teams request failed (500).",
+            ))
+        }
+    })
+    .unwrap_err();
+    assert_eq!(urls_fail.len(), 2);
+    assert_eq!(error, "Microsoft Teams request failed (500).");
+}

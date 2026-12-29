@@ -5,7 +5,6 @@ mod html;
 use super::microsoft;
 use super::types::{now_ms, Account, Attachment, Message, MessagePage, Provider, Secret, Thread};
 use serde_json::{json, Map, Value};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 const GRAPH: &str = "https://graph.microsoft.com/v1.0";
@@ -18,9 +17,6 @@ const MAX_TITLE_NAMES: usize = 4;
 const MAX_PARTICIPANTS: usize = 20;
 const ORDER_RECENT: &str = "$orderby=lastMessagePreview/createdDateTime%20desc";
 const INVALID_CHAT: &str = "This Teams chat is not valid.";
-
-/// Set when Graph rejects expanding members together with the last message preview.
-static MEMBERS_EXPAND_UNSUPPORTED: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn normalize_config(config: &Value) -> Result<Value, String> {
     if !matches!(config, Value::Null | Value::Object(_)) {
@@ -63,20 +59,29 @@ pub(crate) fn list_threads(
     limit: usize,
 ) -> Result<Vec<Thread>, String> {
     let me = me_id(secret)?;
-    let chats = if MEMBERS_EXPAND_UNSUPPORTED.load(Ordering::Relaxed) {
-        fetch_chats(secret, limit, false).map_err(|failure| failure.message)?
-    } else {
-        match fetch_chats(secret, limit, true) {
-            Err(failure) if failure.status == Some(400) => {
-                MEMBERS_EXPAND_UNSUPPORTED.store(true, Ordering::Relaxed);
-                fetch_chats(secret, limit, false).map_err(|failure| failure.message)?
-            }
-            other => other.map_err(|failure| failure.message)?,
+    list_threads_with(&account.id, &me, limit, |url| {
+        graph_raw(secret, Method::Get, url, None)
+    })
+}
+
+fn list_threads_with<F>(
+    account_id: &str,
+    me: &str,
+    limit: usize,
+    mut get_page: F,
+) -> Result<Vec<Thread>, String>
+where
+    F: FnMut(&str) -> Result<Value, Failure>,
+{
+    let chats = match fetch_chats_with(limit, true, &mut get_page) {
+        Err(failure) if failure.status == Some(400) => {
+            fetch_chats_with(limit, false, &mut get_page).map_err(|failure| failure.message)?
         }
+        other => other.map_err(|failure| failure.message)?,
     };
     let mut threads: Vec<Thread> = chats
         .iter()
-        .filter_map(|chat| chat_to_thread(&account.id, &me, chat))
+        .filter_map(|chat| chat_to_thread(account_id, me, chat))
         .collect();
     threads.sort_by_key(|thread| std::cmp::Reverse(thread.updated_at));
     threads.truncate(limit);
@@ -299,11 +304,14 @@ pub(crate) fn next_link(page: &Value) -> Option<String> {
     safe.then(|| link.to_string())
 }
 
-fn fetch_chats(
-    secret: &mut Secret,
+fn fetch_chats_with<F>(
     limit: usize,
     with_members: bool,
-) -> Result<Vec<Value>, Failure> {
+    get_page: &mut F,
+) -> Result<Vec<Value>, Failure>
+where
+    F: FnMut(&str) -> Result<Value, Failure>,
+{
     let expand = if with_members {
         "members,lastMessagePreview"
     } else {
@@ -312,7 +320,7 @@ fn fetch_chats(
     let mut url = format!("{GRAPH}/me/chats?$expand={expand}&{ORDER_RECENT}&$top=50");
     let mut chats = Vec::new();
     for _ in 0..MAX_PAGES {
-        let page = graph_raw(secret, Method::Get, &url, None)?;
+        let page = get_page(&url)?;
         chats.extend(items(&page).iter().cloned());
         if chats.len() >= limit {
             break;
