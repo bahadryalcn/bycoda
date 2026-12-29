@@ -267,3 +267,56 @@ it("warns on unknown local-only app activity with and without busy desktop sessi
   });
   expect(container.textContent).toBe("");
 });
+
+it("keeps app impact unknown when a remote machine answers before the delayed local check after a discovery error", async () => {
+  let resolveRefresh!: (rows: Awaited<ReturnType<typeof readUpdateImpact>>) => void;
+  let emitMachine:
+    | ((row: Awaited<ReturnType<typeof readUpdateImpact>>[number]) => void)
+    | undefined;
+  vi.mocked(readUpdateImpact)
+    .mockRejectedValueOnce(new Error("discovery failed"))
+    .mockImplementationOnce(async (_target, onMachine) => {
+      emitMachine = onMachine;
+      return new Promise((resolve) => {
+        resolveRefresh = resolve;
+      });
+    });
+
+  await act(async () => root.render(createElement(UpdateImpact, { target: "app" })));
+  expect(container.textContent).toContain("Computer activity could not be checked.");
+  expect(container.textContent).toContain("Unknown");
+  expect(container.textContent).not.toContain("Idle");
+
+  // Trigger the scheduled refresh; the remote machine answers before the local check completes.
+  await act(async () => vi.advanceTimersByTimeAsync(10_000));
+  const remoteRow = {
+    id: "remote",
+    name: "Studio Mac",
+    local: false,
+    affected: false,
+    running: 1,
+    desktopRunning: 1,
+  };
+  await act(async () => emitMachine?.(remoteRow));
+  expect(container.textContent).toContain("Studio Mac");
+  expect(container.textContent).toContain("Computer activity could not be checked.");
+  expect(container.textContent).toContain("Unknown");
+  expect(container.textContent).not.toContain("Idle");
+
+  // Once the delayed local reply arrives, the unknown warning clears and verified Idle is shown.
+  const localRow = {
+    id: "local",
+    name: "Work PC",
+    local: true,
+    affected: true,
+    running: 0,
+    desktopRunning: 0,
+  };
+  await act(async () => {
+    emitMachine?.(localRow);
+    resolveRefresh([localRow, remoteRow]);
+  });
+  expect(container.textContent).not.toContain("Computer activity could not be checked.");
+  expect(container.textContent).not.toContain("Unknown");
+  expect(container.textContent).toContain("Idle");
+});

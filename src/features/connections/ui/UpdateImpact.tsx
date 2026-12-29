@@ -59,13 +59,17 @@ export function UpdateImpact({ target }: { target: UpdateTarget }) {
             setView((current) => ({
               ...current,
               rows: [...(current.rows?.filter((item) => item.id !== row.id) ?? []), row],
-              failed: false,
+              failed: current.failed && !(machineId === "app" ? row.local : row.affected),
             }));
           },
         );
         failures = 0;
         if (!closed)
-          setView({ rows: next, failed: !next.some((row) => row.affected), stale: false });
+          setView({
+            rows: next,
+            failed: !next.some((row) => (machineId === "app" ? row.local : row.affected)),
+            stale: false,
+          });
       } catch {
         failures += 1;
         // Keep the last reading (and its warning) when there is one; only a first failure is unknown.
@@ -171,7 +175,7 @@ export function UpdateImpactDetails({
           name: "",
           local: true,
           status:
-            (failed || local?.running === null) && !localRunning
+            (failed || !local || local.running === null) && !localRunning
               ? t("Unknown")
               : activity(localRunning),
         },
