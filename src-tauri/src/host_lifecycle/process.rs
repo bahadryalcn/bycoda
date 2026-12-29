@@ -571,7 +571,9 @@ mod tests {
                 command.args(["-c", "sleep 6"]);
                 command.process_group(0);
             }
-            // Inherit stdout/stderr so the pipe stays open after this child exits.
+            // Inherit stdout/stderr so the pipe stays open after this child intentionally exits;
+            // the parent's Job Object / OS reaps the short-lived sleeper.
+            #[allow(clippy::zombie_processes)]
             let _ = command
                 .stdin(Stdio::null())
                 .stdout(Stdio::inherit())
