@@ -918,12 +918,13 @@ export function gitBlame(cwd: string, relative: string, sha?: string): Promise<G
   return invoke<GitBlameLine[]>("git_blame", { cwd, relative, ...(sha ? { sha } : {}) });
 }
 
-/** Git refused a checkout because the working tree would be overwritten. */
+/** Git refused a checkout because the working tree has blocking local changes. */
 export function isCheckoutBlockedByChanges(message: string): boolean {
   const text = message.toLowerCase();
   return (
     text.includes("would be overwritten") ||
     text.includes("commit your changes or stash") ||
+    text.includes("commit or stash changes") ||
     text.includes("please move or remove them before")
   );
 }

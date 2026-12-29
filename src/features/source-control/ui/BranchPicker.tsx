@@ -1,4 +1,5 @@
 import { presentRemoteError } from "../../connections/public/remoteFailure";
+import { errorText } from "../../../shared/lib/errors";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { t, useLocale } from "../../../shared/i18n/git";
@@ -142,8 +143,10 @@ export function BranchPicker({
   const [creating, setCreating] = useState(false);
   const [creatingFrom, setCreatingFrom] = useState(false);
   const [blocked, setBlocked] = useState<PendingSwitch | null>(null);
+  const [blockedReason, setBlockedReason] = useState<"overwrite" | "clean-tree">("overwrite");
+  const [blockedPrepared, setBlockedPrepared] = useState<"stash" | "commit" | null>(null);
   const [blockedError, setBlockedError] = useState<string | null>(null);
-  const [blockedBusy, setBlockedBusy] = useState<"stash" | "commit" | null>(null);
+  const [blockedBusy, setBlockedBusy] = useState<"stash" | "commit" | "switch" | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const onCloseRef = useRef(onClose);
@@ -185,34 +188,22 @@ export function BranchPicker({
     setError(null);
     setBusy(false);
     setBlocked(null);
+    setBlockedReason("overwrite");
+    setBlockedPrepared(null);
     setBlockedError(null);
     setBlockedBusy(null);
     onDismiss?.();
     if (restore) onCloseRef.current?.();
   };
 
-  // The parent disables git controls during our fetch too; keep its results
-  // and errors in this picker while the shared operation lock is held.
-  const disabledIdle = !enabled && !fetching;
-  if (
-    disabledIdle &&
-    (open ||
-      creating ||
-      query !== "" ||
-      error !== null ||
-      busy ||
-      blocked !== null ||
-      blockedError !== null ||
-      blockedBusy !== null)
-  ) {
+  // The parent disables git controls during our own operation lock or refresh too;
+  // keep active operations, the switch dialog, and error feedback intact.
+  const disabledIdle =
+    !enabled && !fetching && !busy && !blockedBusy && blocked === null && !error && !blockedError;
+  if (disabledIdle && (open || creating || query !== "")) {
     setOpen(false);
     setCreating(false);
     setQuery("");
-    setError(null);
-    setBusy(false);
-    setBlocked(null);
-    setBlockedError(null);
-    setBlockedBusy(null);
   }
 
   const createName = query.trim();
@@ -270,8 +261,9 @@ export function BranchPicker({
       await withGitOperation(cwd, t("Switching branch…"), () => applySwitch(pending));
       finishSwitch();
     } catch (err) {
-      const message = failMessage(err);
-      if (isCheckoutBlockedByChanges(message)) {
+      const rawMessage = errorText(err);
+      if (isCheckoutBlockedByChanges(rawMessage)) {
+        const cleanTree = /commit or stash changes on the host/i.test(rawMessage);
         setOpen(false);
         setCreating(false);
         setQuery("");
@@ -279,25 +271,42 @@ export function BranchPicker({
         setBusy(false);
         setBlockedError(null);
         setBlockedBusy(null);
-        setBlockedFiles(checkoutBlockedFiles(message));
+        setBlockedPrepared(null);
+        setBlockedReason(cleanTree ? "clean-tree" : "overwrite");
+        setBlockedFiles(cleanTree ? [] : checkoutBlockedFiles(rawMessage));
         setBlocked(pending);
         return;
       }
-      setError({ title: t("Couldn’t switch branch"), details: message });
+      setError({ title: t("Couldn’t switch branch"), details: failMessage(err) });
       setBusy(false);
       if (source === "picker") search.current?.focus();
     }
   };
 
   const resolveBlocked = async (kind: "stash" | "commit", work: () => Promise<unknown>) => {
-    if (!blocked || blockedBusy) return;
+    if (!blocked || blockedBusy || blockedPrepared) return;
     setBlockedBusy(kind);
     setBlockedError(null);
     try {
       await withGitOperation(cwd, t("Preparing branch switch…"), async () => {
         await work();
+        setBlockedPrepared(kind);
+        notifyGitChanged(cwd, "refs");
         await applySwitch(blocked);
       });
+      finishSwitch();
+    } catch (err) {
+      setBlockedError(failMessage(err));
+      setBlockedBusy(null);
+    }
+  };
+
+  const retryBlockedSwitch = async () => {
+    if (!blocked || blockedBusy || !blockedPrepared) return;
+    setBlockedBusy("switch");
+    setBlockedError(null);
+    try {
+      await withGitOperation(cwd, t("Switching branch…"), () => applySwitch(blocked));
       finishSwitch();
     } catch (err) {
       setBlockedError(failMessage(err));
@@ -323,12 +332,28 @@ export function BranchPicker({
       return;
     }
     if (row.tree) {
-      if (worktreeLocked) return;
+      if (worktreeLocked || busy) return;
       const tree = row.tree;
       const main = worktreeData?.worktrees.find((entry) => entry.isMain);
-      dismiss(true);
-      if (onSelectWorktree) void Promise.resolve(onSelectWorktree(tree)).catch(() => {});
-      else if (main) setWorktreeFocus(main.path, { path: tree.path, branch: tree.branch });
+      if (!onSelectWorktree) {
+        dismiss(true);
+        if (main) setWorktreeFocus(main.path, { path: tree.path, branch: tree.branch });
+        return;
+      }
+      setBusy(true);
+      setError(null);
+      void Promise.resolve()
+        .then(() => onSelectWorktree(tree))
+        .then(
+          () => {
+            dismiss(true);
+          },
+          (err) => {
+            setError({ title: t("Couldn’t select worktree"), details: failMessage(err) });
+            setBusy(false);
+            search.current?.focus();
+          },
+        );
       return;
     }
     void run({
@@ -420,6 +445,8 @@ export function BranchPicker({
           cwd={cwd}
           branch={blocked.name}
           creating={blocked.kind === "create"}
+          reason={blockedReason}
+          prepared={blockedPrepared}
           busy={blockedBusy}
           error={blockedError}
           files={blockedFiles}
@@ -434,9 +461,14 @@ export function BranchPicker({
               await gitCommit(cwd, message);
             });
           }}
+          onRetrySwitch={() => {
+            void retryBlockedSwitch();
+          }}
           onCancel={() => {
             if (blockedBusy) return;
             setBlocked(null);
+            setBlockedReason("overwrite");
+            setBlockedPrepared(null);
             setBlockedError(null);
             onCloseRef.current?.();
           }}
