@@ -1,4 +1,7 @@
 import { type HostTask } from "../../src/features/tasks/model/hostTasks";
+import { hasShellPhysicalOwner } from "../execution/shell-ownership";
+import { sessionRunState } from "../sessions/sessionRuns";
+import { blockedTask } from "./recovery";
 import { restartHold } from "./stop-reasons";
 import type { HostEpic } from "../../src/features/tasks/model/hostEpics";
 import type { TaskContext } from "./context";
@@ -143,18 +146,62 @@ export async function budgetParent(
   return row ? (JSON.parse(String(row.value)) as HostTask) : undefined;
 }
 
+const sameExecutionIdentity = (expected: HostTask, actual: HostTask): boolean =>
+  actual.status === expected.status &&
+  actual.crewExecutionId === expected.crewExecutionId &&
+  actual.runId === expected.runId &&
+  actual.sessionId === expected.sessionId &&
+  actual.reviewer?.runId === expected.reviewer?.runId &&
+  actual.reviewer?.sessionId === expected.reviewer?.sessionId;
+
 export async function budgetBlock(
   context: TaskContext,
   task: HostTask,
   reason: string,
   now: number,
+  expected?: string,
 ): Promise<HostTask> {
-  return await context.block(
-    task,
-    { code: "budget_exhausted", message: reason, error: `Run budget: ${reason}` },
-    now,
-    true,
-  );
+  const stopReason = {
+    code: "budget_exhausted" as const,
+    message: reason,
+    error: `Run budget: ${reason}`,
+  };
+  if (expected === undefined) return await context.block(task, stopReason, now, true);
+  const blocked = await context.transaction(async () => {
+    const fresh = await context.unchangedTask(task.id, expected);
+    if (!fresh || !sameExecutionIdentity(task, fresh)) return undefined;
+    const saved = await context.write(blockedTask(fresh, stopReason, now, true));
+    return { saved, value: await context.taskValue(task.id) };
+  });
+  if (!blocked) return (await context.find(task.id)) ?? task;
+  const { saved, value } = blocked;
+  if (
+    !context.store?.transactionActive &&
+    saved.workspaceActivityId &&
+    context.managed &&
+    !context.jobs.has(saved.id) &&
+    !(await hasShellPhysicalOwner(context.store, "task", saved.id))
+  ) {
+    const run = saved.reviewer ?? saved;
+    if (
+      (
+        await sessionRunState(
+          context.store,
+          { ...run, startedAt: run.startedAt ?? saved.createdAt },
+          0,
+          now,
+        )
+      ).state === "finished"
+    ) {
+      await context.stopWorkspaceActivity(saved);
+      await context.transaction(async () => {
+        const latest = await context.unchangedTask(saved.id, value);
+        if (latest && latest.workspaceActivityId === saved.workspaceActivityId)
+          await context.write({ ...latest, workspaceActivityId: undefined });
+      });
+    }
+  }
+  return saved;
 }
 
 export async function updateEpicSettings(

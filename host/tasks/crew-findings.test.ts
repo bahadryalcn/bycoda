@@ -2,7 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import type { HostTask } from "../../src/features/tasks/model/hostTasks";
 import { buildTaskStop } from "../../src/shared/model/host-contracts/task-stop";
 import type { TaskContext } from "./context";
+import { budgetBlock } from "./epic-budget";
 import { block, repairOrBlock } from "./recovery";
+import { work } from "./scheduler";
 import { settleCrew } from "./verification";
 import { MAX_REPAIR_ATTEMPTS } from "./constants";
 
@@ -246,5 +248,93 @@ describe("crew task findings", () => {
     await expect(settleCrew(harness.context, task, 10)).rejects.toThrow("Authorization expired");
     expect(harness.stored).toMatchObject({ status: "verifying" });
     expect(harness.write).toHaveBeenCalledOnce();
+  });
+
+  it("preserves an owner Stop that finishes while scheduler budget stop waits on crewRunner.stop", async () => {
+    const task = {
+      id: "task",
+      projectId: "project",
+      status: "running",
+      executor: { kind: "crew", crewDefinitionId: "crew" },
+      crewExecutionId: "exec-1",
+      createdAt: 1,
+      updatedAt: 1,
+    } as HostTask;
+    const stopStarted = Promise.withResolvers<void>();
+    const releaseStop = Promise.withResolvers<void>();
+    const harness = crewSettleContext(task, {
+      ready: Promise.resolve(),
+      closing: false,
+      ticking: false,
+      tickRequested: false,
+      passScope: {
+        runInAsyncScope: <T>(fn: () => T) => fn(),
+      } as unknown as TaskContext["passScope"],
+      jobs: new Map(),
+      jobControllers: new Map(),
+      delivering: new Set(),
+      pausedEpics: new Set(),
+      schedulerTasks: new Map(),
+      budgetParent: async () => undefined,
+      budgetReason: async () => "Budget limit reached",
+      budgets: {
+        read: async () => ({ runningRuns: 1 }),
+      } as unknown as TaskContext["budgets"],
+      limits: {
+        settings: async () => ({ maxRunningTasks: 1 }),
+      } as unknown as TaskContext["limits"],
+      crewRunner: {
+        stop: vi.fn(async () => {
+          stopStarted.resolve();
+          await releaseStop.promise;
+        }),
+      } as unknown as TaskContext["crewRunner"],
+      engine: {
+        cancel: vi.fn(async () => undefined),
+        stop: vi.fn(async () => undefined),
+      } as unknown as TaskContext["engine"],
+      store: {
+        db: {
+          prepare: () => ({ all: async () => [], get: async () => undefined }),
+          scope: async <T>(work: () => Promise<T>) => await work(),
+          readScope: async <T>(work: () => Promise<T>) => await work(),
+          outsideScope: <T>(work: () => T) => work(),
+        },
+        session: async () => {
+          throw new Error("Session not found on this machine");
+        },
+      } as unknown as TaskContext["store"],
+      schedulerSnapshot: async (_deps, persisted) => {
+        const current = harness.stored;
+        if (!current) return new Map();
+        persisted?.set(current.id, JSON.stringify(current));
+        return new Map([[current.id, current]]);
+      },
+      budgetBlock: (target: HostTask, reason: string, now: number, expected?: string) =>
+        budgetBlock(harness.context, target, reason, now, expected),
+    });
+
+    const ticking = work(harness.context);
+    await stopStarted.promise;
+    // Owner Stop completes while crewRunner.stop is still awaiting.
+    harness.stored = {
+      ...task,
+      status: "blocked",
+      error: "Stopped by owner",
+      stop: buildTaskStop(
+        { code: "owner_stopped", phase: "worker", message: "Stopped by owner" },
+        5,
+      ),
+      updatedAt: 5,
+    };
+    releaseStop.resolve();
+    await ticking;
+
+    expect(harness.stored).toMatchObject({
+      status: "blocked",
+      error: "Stopped by owner",
+      stop: expect.objectContaining({ code: "owner_stopped" }),
+    });
+    expect(harness.write).not.toHaveBeenCalled();
   });
 });

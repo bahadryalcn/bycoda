@@ -613,9 +613,10 @@ export async function verify(context: TaskContext, task: HostTask): Promise<void
     }
     const latest = await current();
     if (!latest) return;
+    const reviewBudgetExpected = await context.taskValue(id);
     const reviewBudget = await context.budgetReason(latest, true);
     if (reviewBudget) {
-      await context.budgetBlock(latest, reviewBudget, context.now());
+      await context.budgetBlock(latest, reviewBudget, context.now(), reviewBudgetExpected);
       return;
     }
     const now = context.now();
@@ -641,7 +642,7 @@ export async function verify(context: TaskContext, task: HostTask): Promise<void
     }
     const finalReviewBudget = await context.budgetReason(latest, true);
     if (finalReviewBudget) {
-      await context.budgetBlock(latest, finalReviewBudget, context.now());
+      await context.budgetBlock(latest, finalReviewBudget, context.now(), reviewBudgetExpected);
       return;
     }
     if (latest.reviewer?.sessionId || !taskWaitDue(latest, now)) return;

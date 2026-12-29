@@ -267,7 +267,7 @@ export async function repairOrBlock(
   const feedback = task.repairAdvisor?.feedback ?? (await context.retryFeedback(failed));
   if (context.closing || !(await context.epicExecutionAllowed(task.epicId))) return task;
   const budget = await context.budgetReason(task, true);
-  if (budget) return await context.budgetBlock(task, budget, now);
+  if (budget) return await context.budgetBlock(task, budget, now, original);
   if (!task.repairAdvisor) {
     const findings = truncateGraphemes(
       [
@@ -341,7 +341,7 @@ export async function repairOrBlock(
       return (await context.find(task.id)) ?? task;
     if (context.closing || !(await context.epicExecutionAllowed(task.epicId))) return task;
     const budget = await context.budgetReason(task, true);
-    if (budget) return context.budgetBlock(task, budget, context.now());
+    if (budget) return context.budgetBlock(task, budget, context.now(), expected);
     return context.write(
       {
         ...task,
