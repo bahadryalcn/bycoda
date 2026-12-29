@@ -2591,6 +2591,7 @@
   "Description characters": "Символів в описах",
   "Estimated tokens": "Орієнтовно токенів",
   "Startup visibility": "Видимість на старті",
+  "Personal-folder visibility assumes the default account.": "Видимість особистих папок передбачає типовий обліковий запис.",
   "bycoda passes explicit skill paths when restrictions apply.": "bycoda передає явні шляхи до навичок, коли діють обмеження.",
   "The adapter can observe a skill catalog. Startup context is unverified.": "Адаптер бачить каталог навичок. Контекст запуску не перевірено.",
   "This adapter cannot verify which skills the provider loads at startup.": "Цей адаптер не може перевірити, які навички провайдер завантажує під час запуску.",

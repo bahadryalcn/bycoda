@@ -13090,6 +13090,7 @@
   "Description characters": "أحرف الوصف",
   "Estimated tokens": "الرموز التقديرية",
   "Startup visibility": "الظهور عند البدء",
+  "Personal-folder visibility assumes the default account.": "يفترض ظهور المجلد الشخصي الحساب الافتراضي.",
   "Partial estimate. Some skill metadata was omitted.": "تقدير جزئي؛ استُبعدت بعض البيانات الوصفية للمهارات.",
   "Skill descriptions by size": "أوصاف المهارات حسب الحجم",
   "Usage budget": "ميزانية الاستخدام",

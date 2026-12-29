@@ -8536,6 +8536,7 @@
   "Description characters": "विवरण अक्षर",
   "Estimated tokens": "अनुमानित टोकन",
   "Startup visibility": "स्टार्टअप दृश्यता",
+  "Personal-folder visibility assumes the default account.": "व्यक्तिगत फ़ोल्डर की दृश्यता डिफ़ॉल्ट खाते को मानकर चलती है।",
   "Partial estimate. Some skill metadata was omitted.": "आंशिक अनुमान। कुछ स्किल मेटाडेटा छोड़ा गया।",
   "Skill descriptions by size": "आकार के अनुसार स्किल विवरण",
   "{p0} isn’t reachable right now, so its automations may be out of date.": "{p0} अभी पहुँच में नहीं है, इसलिए इसके ऑटोमेशन पुराने हो सकते हैं।",

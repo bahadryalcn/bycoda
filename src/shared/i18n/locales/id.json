@@ -4548,6 +4548,7 @@
   "Description characters": "Karakter deskripsi",
   "Estimated tokens": "Perkiraan token",
   "Startup visibility": "Visibilitas saat mulai",
+  "Personal-folder visibility assumes the default account.": "Visibilitas folder pribadi mengasumsikan akun default.",
   "bycoda passes explicit skill paths when restrictions apply.": "bycoda mengirimkan jalur skill secara eksplisit saat pembatasan berlaku.",
   "The adapter can observe a skill catalog. Startup context is unverified.": "Adaptor dapat mengamati katalog skill. Konteks saat mulai belum terverifikasi.",
   "This adapter cannot verify which skills the provider loads at startup.": "Adaptor ini tidak dapat memverifikasi skill mana yang dimuat provider saat mulai.",

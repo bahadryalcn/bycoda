@@ -2390,6 +2390,7 @@
   "Description characters": "Açıklamalardaki karakter sayısı",
   "Estimated tokens": "Tahmini token sayısı",
   "Startup visibility": "Başlangıçta görünürlük",
+  "Personal-folder visibility assumes the default account.": "Kişisel klasör görünürlüğü varsayılan hesabı esas alır.",
   "bycoda passes explicit skill paths when restrictions apply.": "Kısıtlama varsa bycoda beceri dosyalarının yollarını açıkça iletir.",
   "The adapter can observe a skill catalog. Startup context is unverified.": "Adaptör beceri kataloğunu görebilir. Başlangıç bağlamı doğrulanmadı.",
   "This adapter cannot verify which skills the provider loads at startup.": "Bu adaptör, sağlayıcının başlangıçta hangi becerileri yüklediğini doğrulayamıyor.",

@@ -2591,6 +2591,7 @@
   "Description characters": "Description characters",
   "Estimated tokens": "Estimated tokens",
   "Startup visibility": "Startup visibility",
+  "Personal-folder visibility assumes the default account.": "Personal-folder visibility assumes the default account.",
   "bycoda passes explicit skill paths when restrictions apply.": "bycoda passes explicit skill paths when restrictions apply.",
   "The adapter can observe a skill catalog. Startup context is unverified.": "The adapter can observe a skill catalog. Startup context is unverified.",
   "This adapter cannot verify which skills the provider loads at startup.": "This adapter cannot verify which skills the provider loads at startup.",

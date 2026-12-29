@@ -3652,6 +3652,7 @@
   "Description characters": "Số ký tự mô tả",
   "Estimated tokens": "Token ước tính",
   "Startup visibility": "Hiển thị lúc khởi động",
+  "Personal-folder visibility assumes the default account.": "Khả năng hiển thị thư mục cá nhân giả định tài khoản mặc định.",
   "bycoda passes explicit skill paths when restrictions apply.": "bycoda truyền đường dẫn kỹ năng cụ thể khi có hạn chế.",
   "The adapter can observe a skill catalog. Startup context is unverified.": "Bộ chuyển đổi quan sát được danh mục kỹ năng. Chưa xác minh ngữ cảnh khởi động.",
   "This adapter cannot verify which skills the provider loads at startup.": "Bộ chuyển đổi này không xác minh được nhà cung cấp nạp kỹ năng nào lúc khởi động.",

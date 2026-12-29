@@ -2215,6 +2215,7 @@
   "Description characters": "説明の文字数",
   "Estimated tokens": "推定トークン数",
   "Startup visibility": "起動時の可視性",
+  "Personal-folder visibility assumes the default account.": "個人フォルダーの可視性はデフォルトアカウントを前提としています。",
   "bycoda passes explicit skill paths when restrictions apply.": "制限がある場合、bycoda はスキルのパスを明示的に渡します。",
   "The adapter can observe a skill catalog. Startup context is unverified.": "アダプターはスキル一覧を確認できます。起動時のコンテキストは未確認です。",
   "This adapter cannot verify which skills the provider loads at startup.": "このアダプターでは、起動時にプロバイダーが読み込むスキルを確認できません。",

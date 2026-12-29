@@ -2215,6 +2215,7 @@
   "Description characters": "描述字元數",
   "Estimated tokens": "估算 token 數",
   "Startup visibility": "啟動可見性",
+  "Personal-folder visibility assumes the default account.": "個人資料夾可見性以預設帳號為準。",
   "bycoda passes explicit skill paths when restrictions apply.": "有技能限制時，bycoda 會顯式傳遞技能路徑。",
   "The adapter can observe a skill catalog. Startup context is unverified.": "介面卡可以獲取技能目錄。啟動上下文尚未驗證。",
   "This adapter cannot verify which skills the provider loads at startup.": "此介面卡無法驗證提供商在啟動時載入哪些技能。",

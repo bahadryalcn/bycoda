@@ -2591,6 +2591,7 @@
   "Description characters": "Tekens in beschrijving",
   "Estimated tokens": "Geschatte tokens",
   "Startup visibility": "Opstartzichtbaarheid",
+  "Personal-folder visibility assumes the default account.": "Zichtbaarheid van persoonlijke mappen gaat uit van het standaardaccount.",
   "bycoda passes explicit skill paths when restrictions apply.": "bycoda geeft expliciete skillpaden door wanneer beperkingen gelden.",
   "The adapter can observe a skill catalog. Startup context is unverified.": "De adapter kan een skillcatalogus waarnemen. De opstartcontext is niet geverifieerd.",
   "This adapter cannot verify which skills the provider loads at startup.": "Deze adapter kan niet verifiëren welke skills de provider bij het opstarten laadt.",

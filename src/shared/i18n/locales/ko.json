@@ -11178,6 +11178,7 @@
   "Description characters": "설명 글자 수",
   "Estimated tokens": "예상 토큰 수",
   "Startup visibility": "시작 시 표시 범위",
+  "Personal-folder visibility assumes the default account.": "개인 폴더 표시 범위는 기본 계정을 기준으로 합니다.",
   "bycoda passes explicit skill paths when restrictions apply.": "제한이 적용된 경우 bycoda가 허용된 스킬 경로만 명시적으로 전달합니다.",
   "The adapter can observe a skill catalog. Startup context is unverified.": "어댑터가 스킬 목록을 확인할 수 있지만 시작 컨텍스트 포함 여부는 검증되지 않았습니다.",
   "This adapter cannot verify which skills the provider loads at startup.": "이 어댑터는 제공업체가 시작 시 어떤 스킬을 불러오는지 확인할 수 없습니다.",

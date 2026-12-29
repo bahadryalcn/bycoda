@@ -2215,6 +2215,7 @@
   "Description characters": "Caractères des descriptions",
   "Estimated tokens": "Jetons estimés",
   "Startup visibility": "Visibilité au démarrage",
+  "Personal-folder visibility assumes the default account.": "La visibilité des dossiers personnels suppose le compte par défaut.",
   "bycoda passes explicit skill paths when restrictions apply.": "bycoda fournit les chemins explicites des compétences lorsque des restrictions s’appliquent.",
   "The adapter can observe a skill catalog. Startup context is unverified.": "L’adaptateur peut observer un catalogue de compétences. Le contexte initial reste à vérifier.",
   "This adapter cannot verify which skills the provider loads at startup.": "Cet adaptateur ne peut pas vérifier quelles compétences sont chargées au démarrage.",

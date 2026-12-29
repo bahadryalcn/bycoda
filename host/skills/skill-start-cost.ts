@@ -2,8 +2,9 @@ import { homedir } from "node:os";
 import { HARNESSES, type HarnessId } from "../../src/shared/model/harnessIdentity";
 import { skillDisabled, type SkillPolicy } from "../../src/integrations/harness/core/skillPolicy";
 import { withInstalledSkillScope } from "../../src/features/skills/model/skillProviderScope";
-import { readSkillPolicyAsync } from "./skill-policy";
-import { listHostSkillCandidatesAsync, skillMatchesProvider } from "./skills";
+import { readTurnSkillPolicy } from "./skill-policy";
+import { listedNatively } from "./skill-reach";
+import { isCodexBuiltinSkill, listHostSkillCandidatesAsync, skillMatchesProvider } from "./skills";
 
 type Certainty = "controlled" | "observed" | "unknown";
 
@@ -25,15 +26,16 @@ function launchCertainty(
 }
 
 /**
- * A file metadata snapshot for the owning machine and project. Source conventions
- * and installation markers indicate eligibility. Native catalogs and prompt payloads
- * are owned by the adapters and are outside this file estimate.
+ * A file metadata snapshot for the owning machine and project. Source conventions,
+ * installation markers and shared native-listing rules indicate eligibility (assuming
+ * the default account where personal-folder visibility varies by login). Native catalogs
+ * and prompt payloads are owned by the adapters and are outside this file estimate.
  */
 export async function listSkillStartCosts(project: string | null, home = homedir()) {
   const inventory = await listHostSkillCandidatesAsync(project, home, undefined, {
     requireCompleteMetadata: true,
   });
-  const policy = await readSkillPolicyAsync(home);
+  const policy = await readTurnSkillPolicy(home);
   const candidates = inventory.skills.map((skill) => ({
     ...skill,
     descriptionCharacters: [...skill.description].length,
@@ -47,8 +49,10 @@ export async function listSkillStartCosts(project: string | null, home = homedir
     let descriptionCharacters = 0;
     let descriptionBytes = 0;
     for (const skill of candidates) {
-      if (skill.source !== "agents" && skill.source !== provider) continue;
-      if (!skillMatchesProvider(skill, provider) || seen.has(skill.name)) continue;
+      if (provider !== "codex" && isCodexBuiltinSkill(skill)) continue;
+      if (!skillMatchesProvider(skill, provider)) continue;
+      if (!listedNatively(provider, skill)) continue;
+      if (seen.has(skill.name)) continue;
       seen.add(skill.name);
       if (skill.modelInvocable === false || skillDisabled(policy, skill)) continue;
       if (skills.length >= 300) {
