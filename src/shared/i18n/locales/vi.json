@@ -17391,6 +17391,8 @@
   "Cloning {p0} on {p1}": "Đang sao chép {p0} trên {p1}",
   "The selected computer cannot sign in to the repository. Switch between SSH and HTTPS or sign in there.": "Máy tính đã chọn không thể đăng nhập vào kho lưu trữ. Chuyển giữa SSH và HTTPS hoặc đăng nhập trên máy đó.",
   "The destination folder already exists. Choose another folder or use Locate folder.": "Thư mục đích đã tồn tại. Chọn thư mục khác hoặc dùng Định vị thư mục.",
+  "The destination folder already exists. Dismiss this row and add the project again to choose another folder or use Locate folder.": "Thư mục đích đã tồn tại. Đóng hàng này và thêm lại dự án để chọn thư mục khác hoặc dùng Định vị thư mục.",
+  "Could not confirm cancelling the clone of {p0} on {p1}. It may still be running there.": "Không thể xác nhận đã hủy sao chép {p0} trên {p1}. Tác vụ có thể vẫn đang chạy ở đó.",
   "Git is missing on the selected computer. Install Git there and retry.": "Máy tính đã chọn chưa cài Git. Cài Git trên máy đó rồi thử lại.",
   "The repository server’s SSH key could not be verified. Verify the key on the selected computer or use HTTPS.": "Không thể xác minh khóa SSH của máy chủ kho lưu trữ. Xác minh khóa trên máy tính đã chọn hoặc dùng HTTPS.",
   "The repository was not found. Check its address and your access.": "Không tìm thấy kho lưu trữ. Kiểm tra địa chỉ và quyền truy cập của bạn.",

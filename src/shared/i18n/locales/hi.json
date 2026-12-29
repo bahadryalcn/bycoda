@@ -17391,6 +17391,8 @@
   "Cloning {p0} on {p1}": "{p1} पर {p0} क्लोन किया जा रहा है",
   "The selected computer cannot sign in to the repository. Switch between SSH and HTTPS or sign in there.": "चुना गया कंप्यूटर रिपॉज़िटरी में साइन इन नहीं कर सकता। SSH और HTTPS के बीच स्विच करें या वहां साइन इन करें।",
   "The destination folder already exists. Choose another folder or use Locate folder.": "गंतव्य फ़ोल्डर पहले से मौजूद है। कोई दूसरा फ़ोल्डर चुनें या फ़ोल्डर खोजें का उपयोग करें।",
+  "The destination folder already exists. Dismiss this row and add the project again to choose another folder or use Locate folder.": "गंतव्य फ़ोल्डर पहले से मौजूद है। दूसरा फ़ोल्डर चुनने या फ़ोल्डर खोजें का उपयोग करने के लिए इस पंक्ति को हटाएँ और प्रोजेक्ट फिर से जोड़ें।",
+  "Could not confirm cancelling the clone of {p0} on {p1}. It may still be running there.": "{p1} पर {p0} के क्लोन को रद्द करने की पुष्टि नहीं हो सकी। यह वहाँ अभी भी चल रहा हो सकता है।",
   "Git is missing on the selected computer. Install Git there and retry.": "चुने गए कंप्यूटर पर Git इंस्टॉल नहीं है। वहां Git इंस्टॉल करें और फिर कोशिश करें।",
   "The repository server’s SSH key could not be verified. Verify the key on the selected computer or use HTTPS.": "रिपॉज़िटरी सर्वर की SSH कुंजी सत्यापित नहीं हो सकी। चुने गए कंप्यूटर पर कुंजी सत्यापित करें या HTTPS का उपयोग करें।",
   "The repository was not found. Check its address and your access.": "रिपॉज़िटरी नहीं मिली। इसका पता और अपनी एक्सेस जांचें।",

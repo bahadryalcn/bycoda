@@ -229,8 +229,36 @@ it("releases the draft while a slow cancellation continues in the background", a
   slow.reject(offline);
   await tick();
   expect(mocks.request.mock.calls[3][1]).toBe("projects.clone.cancel");
+  expect(mocks.toast).not.toHaveBeenCalled();
   expect(mocks.open).not.toHaveBeenCalled();
   expect(result).toHaveBeenCalledTimes(1);
+});
+
+it("reports unconfirmed cancellation once after all retries reject without opening late", async () => {
+  mocks.request
+    .mockResolvedValueOnce({ path })
+    .mockResolvedValueOnce({ clone: running })
+    .mockRejectedValue(offline);
+  const result = start();
+  await tick(0);
+  await act(async () => {
+    const pending = cancelProjectClone(rows[0].id);
+    await vi.advanceTimersByTimeAsync(3_000);
+    await pending;
+  });
+  // Row disappears within 3 s, while background retries finish and emit one persistent warning.
+  expect(rows).toHaveLength(0);
+  expect(result).toHaveBeenCalledExactlyOnceWith(undefined);
+  await tick(10_000);
+  expect(mocks.toast).toHaveBeenCalledTimes(1);
+  expect(mocks.toast).toHaveBeenCalledWith(
+    expect.objectContaining({
+      tone: "warning",
+      durationMs: null,
+      message: expect.stringContaining("app"),
+    }),
+  );
+  expect(mocks.open).not.toHaveBeenCalled();
 });
 
 it("does not copy ignored files after cancelling a disconnected registration", async () => {

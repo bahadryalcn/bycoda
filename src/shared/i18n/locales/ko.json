@@ -17391,6 +17391,8 @@
   "Cloning {p0} on {p1}": "{p1}에 {p0} 복제 중",
   "The selected computer cannot sign in to the repository. Switch between SSH and HTTPS or sign in there.": "선택한 컴퓨터가 저장소에 로그인할 수 없습니다. SSH와 HTTPS를 전환하거나 해당 컴퓨터에서 로그인하세요.",
   "The destination folder already exists. Choose another folder or use Locate folder.": "대상 폴더가 이미 있습니다. 다른 폴더를 선택하거나 폴더 찾기를 사용하세요.",
+  "The destination folder already exists. Dismiss this row and add the project again to choose another folder or use Locate folder.": "대상 폴더가 이미 있습니다. 이 항목을 닫고 프로젝트를 다시 추가하여 다른 폴더를 선택하거나 폴더 찾기를 사용하세요.",
+  "Could not confirm cancelling the clone of {p0} on {p1}. It may still be running there.": "{p1}에서 {p0} 복제 취소를 확인하지 못했습니다. 해당 컴퓨터에서 계속 실행 중일 수 있습니다.",
   "Git is missing on the selected computer. Install Git there and retry.": "선택한 컴퓨터에 Git이 없습니다. 해당 컴퓨터에 Git을 설치한 뒤 다시 시도하세요.",
   "The repository server’s SSH key could not be verified. Verify the key on the selected computer or use HTTPS.": "저장소 서버의 SSH 키를 확인할 수 없습니다. 선택한 컴퓨터에서 키를 확인하거나 HTTPS를 사용하세요.",
   "The repository was not found. Check its address and your access.": "저장소를 찾을 수 없습니다. 주소와 접근 권한을 확인하세요.",

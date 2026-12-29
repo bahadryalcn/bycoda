@@ -99,15 +99,20 @@ it("shows recovery for repository access and keeps technical details behind Deta
   expect(dismissProjectClone).toHaveBeenCalledWith("job");
 });
 
-it("offers Locate folder for an existing destination and keeps its path in Details", async () => {
+it("gives actionable dismiss-and-reopen recovery instructions in both strip and rail placements", async () => {
   const failed: ProjectClone = {
     ...clone,
     state: "failed",
     error: { code: "exists", message: "/work/app already exists" },
   };
-  await act(async () => root.render(createElement(ProjectCloneRow, { clone: failed })));
-  expect(container.textContent).toContain("Locate folder");
-  expect(container.textContent).not.toContain("/work/app");
+  for (const compact of [false, true]) {
+    await act(async () => root.render(createElement(ProjectCloneRow, { clone: failed, compact })));
+    expect(container.textContent).toContain(
+      "The destination folder already exists. Dismiss this row and add the project again to choose another folder or use Locate folder.",
+    );
+    expect(container.textContent).not.toContain("/work/app");
+    expect(button("Dismiss")).toBeDefined();
+  }
   await act(async () => button("Details").click());
   expect(document.body.textContent).toContain("/work/app");
 });

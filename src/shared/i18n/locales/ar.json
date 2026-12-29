@@ -17391,6 +17391,8 @@
   "Cloning {p0} on {p1}": "جارٍ استنساخ {p0} على {p1}",
   "The selected computer cannot sign in to the repository. Switch between SSH and HTTPS or sign in there.": "يتعذّر على الكمبيوتر المحدد تسجيل الدخول إلى المستودع. بدّل بين SSH وHTTPS أو سجّل الدخول هناك.",
   "The destination folder already exists. Choose another folder or use Locate folder.": "المجلد الوجهة موجود بالفعل. اختر مجلدًا آخر أو استخدم تحديد موقع المجلد.",
+  "The destination folder already exists. Dismiss this row and add the project again to choose another folder or use Locate folder.": "المجلد الوجهة موجود بالفعل. أغلق هذا الصف وأضف المشروع مرة أخرى لاختيار مجلد آخر أو استخدام تحديد موقع المجلد.",
+  "Could not confirm cancelling the clone of {p0} on {p1}. It may still be running there.": "تعذّر تأكيد إلغاء استنساخ {p0} على {p1}. قد لا يزال قيد التشغيل هناك.",
   "Git is missing on the selected computer. Install Git there and retry.": "Git غير مثبّت على الكمبيوتر المحدد. ثبّت Git هناك وأعد المحاولة.",
   "The repository server’s SSH key could not be verified. Verify the key on the selected computer or use HTTPS.": "تعذّر التحقق من مفتاح SSH لخادم المستودع. تحقّق من المفتاح على الكمبيوتر المحدد أو استخدم HTTPS.",
   "The repository was not found. Check its address and your access.": "لم يتم العثور على المستودع. تحقّق من عنوانه وصلاحية وصولك.",

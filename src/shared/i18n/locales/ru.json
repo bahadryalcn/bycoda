@@ -17391,6 +17391,8 @@
   "Cloning {p0} on {p1}": "Клонирование {p0} на {p1}",
   "The selected computer cannot sign in to the repository. Switch between SSH and HTTPS or sign in there.": "Выбранный компьютер не может войти в репозиторий. Переключитесь между SSH и HTTPS или выполните вход на нём.",
   "The destination folder already exists. Choose another folder or use Locate folder.": "Папка назначения уже существует. Выберите другую папку или нажмите «Найти папку».",
+  "The destination folder already exists. Dismiss this row and add the project again to choose another folder or use Locate folder.": "Папка назначения уже существует. Закройте эту строку и добавьте проект снова, чтобы выбрать другую папку или нажать «Найти папку».",
+  "Could not confirm cancelling the clone of {p0} on {p1}. It may still be running there.": "Не удалось подтвердить отмену клонирования {p0} на {p1}. Оно может всё ещё выполняться там.",
   "Git is missing on the selected computer. Install Git there and retry.": "На выбранном компьютере не установлен Git. Установите Git там и повторите попытку.",
   "The repository server’s SSH key could not be verified. Verify the key on the selected computer or use HTTPS.": "Не удалось проверить SSH-ключ сервера репозитория. Проверьте ключ на выбранном компьютере или используйте HTTPS.",
   "The repository was not found. Check its address and your access.": "Репозиторий не найден. Проверьте его адрес и ваши права доступа.",

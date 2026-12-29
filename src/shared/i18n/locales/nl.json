@@ -17391,6 +17391,8 @@
   "Cloning {p0} on {p1}": "{p0} klonen op {p1}",
   "The selected computer cannot sign in to the repository. Switch between SSH and HTTPS or sign in there.": "De geselecteerde computer kan niet inloggen bij de repository. Wissel tussen SSH en HTTPS of log daar in.",
   "The destination folder already exists. Choose another folder or use Locate folder.": "De doelmap bestaat al. Kies een andere map of gebruik Map zoeken.",
+  "The destination folder already exists. Dismiss this row and add the project again to choose another folder or use Locate folder.": "De doelmap bestaat al. Sluit deze rij en voeg het project opnieuw toe om een andere map te kiezen of Map zoeken te gebruiken.",
+  "Could not confirm cancelling the clone of {p0} on {p1}. It may still be running there.": "Kan het annuleren van het klonen van {p0} op {p1} niet bevestigen. Mogelijk wordt het daar nog uitgevoerd.",
   "Git is missing on the selected computer. Install Git there and retry.": "Git ontbreekt op de geselecteerde computer. Installeer Git daar en probeer het opnieuw.",
   "The repository server’s SSH key could not be verified. Verify the key on the selected computer or use HTTPS.": "De SSH-sleutel van de repositoryserver kon niet worden geverifieerd. Verifieer de sleutel op de geselecteerde computer of gebruik HTTPS.",
   "The repository was not found. Check its address and your access.": "De repository is niet gevonden. Controleer het adres en uw toegang.",

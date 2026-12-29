@@ -17391,6 +17391,8 @@
   "Cloning {p0} on {p1}": "正在 {p1} 上克隆 {p0}",
   "The selected computer cannot sign in to the repository. Switch between SSH and HTTPS or sign in there.": "所选电脑无法登录该仓库。请切换 SSH 或 HTTPS，或在该电脑上登录。",
   "The destination folder already exists. Choose another folder or use Locate folder.": "目标文件夹已存在。请选择其他文件夹或使用定位文件夹。",
+  "The destination folder already exists. Dismiss this row and add the project again to choose another folder or use Locate folder.": "目标文件夹已存在。关闭此行并重新添加项目，以选择其他文件夹或使用定位文件夹。",
+  "Could not confirm cancelling the clone of {p0} on {p1}. It may still be running there.": "无法确认是否已取消 {p1} 上 {p0} 的克隆。该操作可能仍在那边运行。",
   "Git is missing on the selected computer. Install Git there and retry.": "所选电脑未安装 Git。请在那里安装 Git 后重试。",
   "The repository server’s SSH key could not be verified. Verify the key on the selected computer or use HTTPS.": "无法验证仓库服务器的 SSH 密钥。请在所选电脑上验证密钥或改用 HTTPS。",
   "The repository was not found. Check its address and your access.": "未找到该仓库。请检查仓库地址和您的访问权限。",

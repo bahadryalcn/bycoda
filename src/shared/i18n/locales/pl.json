@@ -17391,6 +17391,8 @@
   "Cloning {p0} on {p1}": "Klonowanie {p0} na {p1}",
   "The selected computer cannot sign in to the repository. Switch between SSH and HTTPS or sign in there.": "Wybrany komputer nie może zalogować się do repozytorium. Przełącz między SSH i HTTPS albo zaloguj się na nim.",
   "The destination folder already exists. Choose another folder or use Locate folder.": "Folder docelowy już istnieje. Wybierz inny folder lub użyj opcji Znajdź folder.",
+  "The destination folder already exists. Dismiss this row and add the project again to choose another folder or use Locate folder.": "Folder docelowy już istnieje. Zamknij ten wiersz i dodaj projekt ponownie, aby wybrać inny folder lub użyć opcji Znajdź folder.",
+  "Could not confirm cancelling the clone of {p0} on {p1}. It may still be running there.": "Nie udało się potwierdzić anulowania klonowania {p0} na {p1}. Proces może tam nadal działać.",
   "Git is missing on the selected computer. Install Git there and retry.": "Na wybranym komputerze brakuje Gita. Zainstaluj Gita na nim i spróbuj ponownie.",
   "The repository server’s SSH key could not be verified. Verify the key on the selected computer or use HTTPS.": "Nie udało się zweryfikować klucza SSH serwera repozytorium. Zweryfikuj klucz na wybranym komputerze lub użyj HTTPS.",
   "The repository was not found. Check its address and your access.": "Nie znaleziono repozytorium. Sprawdź jego adres oraz uprawnienia dostępu.",

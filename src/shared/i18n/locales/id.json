@@ -17391,6 +17391,8 @@
   "Cloning {p0} on {p1}": "Mengkloning {p0} di {p1}",
   "The selected computer cannot sign in to the repository. Switch between SSH and HTTPS or sign in there.": "Komputer yang dipilih tidak dapat masuk ke repositori. Beralih antara SSH dan HTTPS atau masuk di komputer tersebut.",
   "The destination folder already exists. Choose another folder or use Locate folder.": "Folder tujuan sudah ada. Pilih folder lain atau gunakan Temukan folder.",
+  "The destination folder already exists. Dismiss this row and add the project again to choose another folder or use Locate folder.": "Folder tujuan sudah ada. Tutup baris ini dan tambahkan proyek lagi untuk memilih folder lain atau menggunakan Temukan folder.",
+  "Could not confirm cancelling the clone of {p0} on {p1}. It may still be running there.": "Tidak dapat mengonfirmasi pembatalan kloning {p0} di {p1}. Prosesnya mungkin masih berjalan di sana.",
   "Git is missing on the selected computer. Install Git there and retry.": "Git belum terpasang di komputer yang dipilih. Pasang Git di sana lalu coba lagi.",
   "The repository server’s SSH key could not be verified. Verify the key on the selected computer or use HTTPS.": "Kunci SSH server repositori tidak dapat diverifikasi. Verifikasi kunci di komputer yang dipilih atau gunakan HTTPS.",
   "The repository was not found. Check its address and your access.": "Repositori tidak ditemukan. Periksa alamat dan akses Anda.",

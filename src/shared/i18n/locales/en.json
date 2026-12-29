@@ -17391,6 +17391,8 @@
   "Cloning {p0} on {p1}": "Cloning {p0} on {p1}",
   "The selected computer cannot sign in to the repository. Switch between SSH and HTTPS or sign in there.": "The selected computer cannot sign in to the repository. Switch between SSH and HTTPS or sign in there.",
   "The destination folder already exists. Choose another folder or use Locate folder.": "The destination folder already exists. Choose another folder or use Locate folder.",
+  "The destination folder already exists. Dismiss this row and add the project again to choose another folder or use Locate folder.": "The destination folder already exists. Dismiss this row and add the project again to choose another folder or use Locate folder.",
+  "Could not confirm cancelling the clone of {p0} on {p1}. It may still be running there.": "Could not confirm cancelling the clone of {p0} on {p1}. It may still be running there.",
   "Git is missing on the selected computer. Install Git there and retry.": "Git is missing on the selected computer. Install Git there and retry.",
   "The repository server’s SSH key could not be verified. Verify the key on the selected computer or use HTTPS.": "The repository server’s SSH key could not be verified. Verify the key on the selected computer or use HTTPS.",
   "The repository was not found. Check its address and your access.": "The repository was not found. Check its address and your access.",

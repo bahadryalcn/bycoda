@@ -17391,6 +17391,8 @@
   "Cloning {p0} on {p1}": "{p0}, {p1} üzerinde klonlanıyor",
   "The selected computer cannot sign in to the repository. Switch between SSH and HTTPS or sign in there.": "Seçili bilgisayar depoda oturum açamıyor. SSH ile HTTPS arasında geçiş yapın veya o bilgisayarda oturum açın.",
   "The destination folder already exists. Choose another folder or use Locate folder.": "Hedef klasör zaten var. Başka bir klasör seçin veya Klasörü bul seçeneğini kullanın.",
+  "The destination folder already exists. Dismiss this row and add the project again to choose another folder or use Locate folder.": "Hedef klasör zaten var. Başka bir klasör seçmek veya Klasörü bul seçeneğini kullanmak için bu satırı kapatıp projeyi yeniden ekleyin.",
+  "Could not confirm cancelling the clone of {p0} on {p1}. It may still be running there.": "{p1} üzerindeki {p0} klonlamasının iptal edildiği doğrulanamadı. Orada hâlâ çalışıyor olabilir.",
   "Git is missing on the selected computer. Install Git there and retry.": "Seçili bilgisayarda Git kurulu değil. O bilgisayara Git kurup tekrar deneyin.",
   "The repository server’s SSH key could not be verified. Verify the key on the selected computer or use HTTPS.": "Depo sunucusunun SSH anahtarı doğrulanamadı. Anahtarı seçili bilgisayarda doğrulayın veya HTTPS kullanın.",
   "The repository was not found. Check its address and your access.": "Depo bulunamadı. Adresini ve erişim izninizi kontrol edin.",
