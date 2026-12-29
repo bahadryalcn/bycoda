@@ -5,7 +5,11 @@ import { presentRemoteError } from "../../connections/public/remoteFailure";
 import { actionDragAttributes } from "../../../shared/ui/ActionHost";
 import { Text } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { activeQueueFeedback, type QueueFeedback } from "./queueFeedback";
+import {
+  activeQueueFeedback,
+  isDuplicateDeliveryFeedback,
+  type QueueFeedback,
+} from "./queueFeedback";
 import { canSendQueueMessage } from "../model/queueAction";
 import { useAcceptedQueueDeparture, type MessageQueueProps } from "./useAcceptedQueueDeparture";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
@@ -23,7 +27,8 @@ import {
   useQueueDeliveryMessage,
 } from "./DeliveryProgressNotice";
 import { queueState } from "../../connections/public/queueState";
-import { useQueueHoldReason } from "../model/deliveryReview";
+import { useDeliveryReviewRequest, useQueueHoldReason } from "../model/deliveryReview";
+import { deliveryNoticeKey, useDeliveryNoticeDismissed } from "../model/deliveryNoticeDismissal";
 import {
   takeOverSharedLocalQueue,
   useSharedQueueLeaseHeld,
@@ -161,6 +166,21 @@ export function MessageQueue({
     source.accounts ?? JSON.parse(accountListsJson);
   const delivery = useDeliveryProgress(sessionId);
   const queueDelivery = useQueueDeliveryMessage(sessionId, delivery);
+  const deliveryReviewRequest = useDeliveryReviewRequest(sessionId ?? "");
+  const deliveryNoticeId =
+    sessionId && delivery && !delivery.queueOnly
+      ? delivery.stage === "waiting"
+        ? deliveryNoticeKey(sessionId, `wait:${delivery.messageId}`)
+        : delivery.stage === "unknown"
+          ? deliveryNoticeKey(sessionId, `row${delivery.messageId}`)
+          : delivery.stage === "rejected"
+            ? deliveryNoticeKey(sessionId, `op${delivery.operationId}`)
+            : undefined
+      : undefined;
+  const deliveryNoticeDismissed = useDeliveryNoticeDismissed(
+    deliveryNoticeId,
+    deliveryReviewRequest,
+  );
   const pendingDelivery = deliveryIsPending(delivery?.stage);
   const heldByOtherWindow = useSharedQueueLeaseHeld(sessionId ?? "");
   const holdReason = useQueueHoldReason(sessionId ?? "");
@@ -1009,7 +1029,13 @@ export function MessageQueue({
             disabledReason={busyReason}
           />
         ))}
-        {!delivery && activeFeedback?.error ? (
+        {activeFeedback?.error &&
+        !isDuplicateDeliveryFeedback(
+          activeFeedback,
+          delivery,
+          messages,
+          !deliveryNoticeDismissed,
+        ) ? (
           <InlineError inset="row">{activeFeedback.text}</InlineError>
         ) : null}
       </div>

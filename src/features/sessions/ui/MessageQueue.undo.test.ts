@@ -5,6 +5,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { MessageQueue } from "./MessageQueue";
 import { QueueRemovalNotice } from "./QueueRemovalNotice";
 import type { QueuedMessage } from "../model/session";
+import {
+  beginDeliveryProgress,
+  clearDeliveryProgress,
+  updateDeliveryProgress,
+} from "../model/deliveryProgress";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -180,4 +185,106 @@ it("keeps recovery available across pending and failed restores", async () => {
   await act(async () => vi.advanceTimersByTime(6000));
   expect(dismiss).not.toHaveBeenCalled();
   expect(container.querySelector<HTMLButtonElement>("button")!.disabled).toBe(false);
+});
+
+it("shows thrown remove and undo errors even while another delivery is waiting or accepted", async () => {
+  const sessionId = "queue-error-visibility";
+  const rowA: QueuedMessage = { id: "row-a", text: "First message", attachments: [] };
+  const rowB: QueuedMessage = { id: "row-b", text: "Second message", attachments: [] };
+
+  // 1. Leave row A in waiting delivery state, throw on removing row B: feedback must be visible
+  //    and both rows must remain.
+  const waitingProgress = beginDeliveryProgress(sessionId, rowA.id, "syncing");
+  updateDeliveryProgress(sessionId, waitingProgress, "waiting", "Host busy");
+  try {
+    await act(async () =>
+      root.render(
+        createElement(MessageQueue, {
+          sessionId,
+          messages: [rowA, rowB],
+          canAttach: true,
+          onDelete: (id) => {
+            if (id === rowB.id) throw new Error("Could not remove second row");
+            return true;
+          },
+          onSteer: (id) => {
+            if (id === rowA.id) throw new Error("Host busy");
+            return true;
+          },
+        }),
+      ),
+    );
+    const removeButtons = container.querySelectorAll<HTMLButtonElement>(
+      'button[aria-label="Remove queued message"]',
+    );
+    expect(removeButtons).toHaveLength(2);
+    await act(async () => removeButtons[1]!.click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "Could not remove second row",
+    );
+    expect(container.textContent).toContain("First message");
+    expect(container.textContent).toContain("Second message");
+
+    // Matching visible delivery error for the same send action and row A is deduplicated.
+    const steerButtons = container.querySelectorAll<HTMLButtonElement>(
+      'button[aria-label="Steer"]',
+    );
+    await act(async () => steerButtons[0]!.click());
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  } finally {
+    await act(async () => clearDeliveryProgress(sessionId, waitingProgress));
+  }
+
+  // 2. While a prior delivery is in the temporary accepted state (before its timer expires),
+  //    removing another row that throws and failing Undo must both show visible feedback.
+  const acceptedProgress = beginDeliveryProgress(sessionId, "row-sent", "syncing");
+  updateDeliveryProgress(sessionId, acceptedProgress, "accepted");
+  try {
+    let failUndo = false;
+    function Harness() {
+      const [messages, setMessages] = useState<QueuedMessage[]>([rowA, rowB]);
+      return createElement(MessageQueue, {
+        sessionId,
+        messages,
+        canAttach: true,
+        onDelete: (id) => {
+          if (id === rowB.id) throw new Error("Remove refused during accepted");
+          const retained = messages;
+          setMessages((current) => current.filter((row) => row.id !== id));
+          return {
+            undo: async () => {
+              if (failUndo) throw new Error("Undo refused during accepted");
+              setMessages(retained);
+              return true;
+            },
+          };
+        },
+      });
+    }
+    await act(async () => root.render(createElement(Harness)));
+    const buttons = container.querySelectorAll<HTMLButtonElement>(
+      'button[aria-label="Remove queued message"]',
+    );
+    await act(async () => buttons[1]!.click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "Remove refused during accepted",
+    );
+
+    // Remove row A so its Undo notice appears, then fail Undo while accepted delivery is still active.
+    failUndo = true;
+    await act(async () =>
+      container
+        .querySelectorAll<HTMLButtonElement>('button[aria-label="Remove queued message"]')[0]!
+        .click(),
+    );
+    const undoButton = [...container.querySelectorAll("button")].find(
+      (node) => node.textContent === "Undo",
+    )!;
+    await act(async () => undoButton.click());
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "Undo refused during accepted",
+    );
+  } finally {
+    await act(async () => clearDeliveryProgress(sessionId, acceptedProgress));
+  }
 });
