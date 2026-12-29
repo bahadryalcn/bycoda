@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 
 /** Font families installed on this computer; `monospace` is the subset for code and terminal. */
 export type InstalledFonts = {
-  status: "loading" | "ready" | "unavailable";
+  status: "loading" | "ready" | "unavailable" | "error";
   all: string[];
   monospace: string[];
 };
@@ -11,6 +11,7 @@ export type InstalledFonts = {
 const LOADING: InstalledFonts = { status: "loading", all: [], monospace: [] };
 let snapshot = LOADING;
 let started = false;
+let inFlight: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
 type LocalFontsWindow = Window & {
@@ -55,20 +56,39 @@ function publish(next: InstalledFonts) {
   for (const listener of listeners) listener();
 }
 
+function loadFamilies(): Promise<void> {
+  if (inFlight) return inFlight;
+  if (snapshot.status === "ready") return Promise.resolve();
+  if (snapshot.status !== "loading") publish(LOADING);
+  const run = readFamilies()
+    .then(
+      (all) => {
+        const measure = canvasMeasure();
+        publish({
+          status: all.length > 0 ? "ready" : "unavailable",
+          all,
+          monospace: measure ? all.filter((family) => isMonospaceFamily(family, measure)) : all,
+        });
+      },
+      () => publish({ status: "error", all: [], monospace: [] }),
+    )
+    .finally(() => {
+      if (inFlight === run) inFlight = null;
+    });
+  inFlight = run;
+  return run;
+}
+
 function startLoading() {
   if (started) return;
   started = true;
-  readFamilies().then(
-    (all) => {
-      const measure = canvasMeasure();
-      publish({
-        status: all.length > 0 ? "ready" : "unavailable",
-        all,
-        monospace: measure ? all.filter((family) => isMonospaceFamily(family, measure)) : all,
-      });
-    },
-    () => publish({ status: "unavailable", all: [], monospace: [] }),
-  );
+  void loadFamilies();
+}
+
+/** User-triggered retry shared across all subscribers; retains cached fonts once loaded. */
+export function retryInstalledFonts(): Promise<void> {
+  started = true;
+  return loadFamilies();
 }
 
 function subscribe(listener: () => void) {

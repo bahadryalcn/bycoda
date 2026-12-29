@@ -7,7 +7,12 @@ import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Button } from "../../../shared/ui/Button";
 import { Heading } from "../../../shared/ui/Heading";
-import { isMicrophoneBlocked, microphoneBlockedMessage } from "../model/microphoneAccess";
+import {
+  canOpenMicrophoneSettings,
+  isMicrophoneBlocked,
+  microphoneBlockedMessage,
+} from "../model/microphoneAccess";
+import { isVoiceSetupError } from "./MicrophoneRecoveryAction";
 import { AppWindow, Maximize2, Minus, TriangleAlert } from "../../../shared/ui/icons";
 import { listenWindowAsync } from "../../../platform/tauri/listenWindow";
 import { t, useLocale } from "../../../shared/i18n";
@@ -271,6 +276,19 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
     showApp(() => emitOwner(VOICE_OVERLAY_APPROVAL_EVENT, id));
   }
   const sizeLabel = t("Compact voice companion");
+  const errorRecoveryAction = !state?.error
+    ? undefined
+    : isVoiceSetupError(state.error)
+      ? {
+          label: t("Voice settings"),
+          onClick: () => showApp(() => send("openVoiceSettings")),
+        }
+      : canOpenMicrophoneSettings() && isMicrophoneBlocked(state.error)
+        ? {
+            label: t("Review access"),
+            onClick: () => showApp(() => send("openMicrophoneSettings")),
+          }
+        : undefined;
 
   // Questions and job review open in a panel beside the companion when the screen has room.
   const questions = (
@@ -541,7 +559,17 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
                   <InlineError
                     className={styles.caption}
                     text={{ size: "caption", tone: "secondary", leading: "snug" }}
-                    action={{ label: t("Dismiss"), onClick: () => send("dismissError") }}
+                    action={
+                      errorRecoveryAction ?? {
+                        label: t("Dismiss"),
+                        onClick: () => send("dismissError"),
+                      }
+                    }
+                    secondaryAction={
+                      errorRecoveryAction
+                        ? { label: t("Dismiss"), onClick: () => send("dismissError") }
+                        : undefined
+                    }
                   >
                     {[voiceErrorTitle(state.error), voiceErrorReason(state.error)]
                       .filter(Boolean)

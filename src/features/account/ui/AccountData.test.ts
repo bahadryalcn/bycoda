@@ -7,7 +7,18 @@ import { AccountData } from "./AccountData";
 const mocks = vi.hoisted(() => ({
   days: 1,
   activityRetention: ["account_lifetime"],
-  exportItem: null as null | { id: string; status: string; requestedAt: string; readyAt: string },
+  exportItem: null as null | {
+    id: string;
+    status: string;
+    requestedAt: string;
+    readyAt?: string | null;
+  },
+  follow: {
+    isError: false,
+    isFetching: false,
+    error: null as unknown,
+    refetch: vi.fn(async () => undefined),
+  },
   request: vi.fn(async () => undefined),
   save: vi.fn(async () => undefined),
 }));
@@ -37,7 +48,7 @@ vi.mock("../hooks/useAccountData", () => ({
   }),
   useDataExport: () => ({
     current: mocks.exportItem,
-    follow: { isError: false },
+    follow: mocks.follow,
     request: { isPending: false, mutateAsync: mocks.request },
     save: { isPending: false, isSuccess: false, mutateAsync: mocks.save },
   }),
@@ -49,6 +60,15 @@ let container: HTMLDivElement;
 
 beforeEach(() => {
   mocks.activityRetention = ["account_lifetime"];
+  mocks.exportItem = null;
+  mocks.follow = {
+    isError: false,
+    isFetching: false,
+    error: null,
+    refetch: vi.fn(async () => undefined),
+  };
+  mocks.request.mockClear();
+  mocks.save.mockClear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -101,5 +121,72 @@ describe("account data summary", () => {
     await act(async () => find("Save file")?.click());
     expect(mocks.save).toHaveBeenCalledWith(mocks.exportItem);
     expect(container.textContent).toContain("Kept while your account exists");
+  });
+
+  it("shows follow error details and status retry without spinning or allowing a second export request", async () => {
+    mocks.exportItem = {
+      id: "exp_2",
+      status: "pending",
+      requestedAt: "2026-11-09T00:00:00Z",
+      readyAt: null,
+    };
+    mocks.follow = {
+      isError: true,
+      isFetching: false,
+      error: new Error("Service unavailable (503)"),
+      refetch: vi.fn(async () => undefined),
+    };
+    await act(async () => root.render(createElement(AccountData)));
+
+    const buttons = () => [...container.querySelectorAll("button")];
+    const find = (text: string) => buttons().find((b) => b.textContent?.trim() === text);
+
+    expect(container.textContent).toContain("Could not check the export.");
+    expect(container.textContent).not.toContain("Preparing your export");
+
+    const requestButton = find("Request export");
+    expect(requestButton).toBeTruthy();
+    expect(requestButton?.getAttribute("aria-busy")).not.toBe("true");
+    expect(requestButton?.disabled || requestButton?.getAttribute("aria-disabled") === "true").toBe(
+      true,
+    );
+    await act(async () => requestButton?.click());
+    expect(mocks.request).not.toHaveBeenCalled();
+
+    const detailsButton = find("Details");
+    expect(detailsButton).toBeTruthy();
+    await act(async () => detailsButton?.click());
+    expect(document.body.textContent).toContain("Service unavailable (503)");
+
+    const retryButton = find("Try again");
+    expect(retryButton).toBeTruthy();
+    await act(async () => retryButton?.click());
+    expect(mocks.follow.refetch).toHaveBeenCalledTimes(1);
+    expect(mocks.request).not.toHaveBeenCalled();
+
+    mocks.follow = {
+      ...mocks.follow,
+      isFetching: true,
+    };
+    await act(async () => root.render(createElement(AccountData)));
+    expect(find("Try again")?.getAttribute("aria-busy")).toBe("true");
+
+    mocks.exportItem = {
+      id: "exp_2",
+      status: "ready",
+      requestedAt: "2026-11-09T00:00:00Z",
+      readyAt: "2026-11-09T00:01:00Z",
+    };
+    mocks.follow = {
+      ...mocks.follow,
+      isError: false,
+      isFetching: false,
+      error: null,
+    };
+    await act(async () => root.render(createElement(AccountData)));
+    const saveButton = find("Save file");
+    expect(saveButton).toBeTruthy();
+    await act(async () => saveButton?.click());
+    expect(mocks.save).toHaveBeenCalledWith(mocks.exportItem);
   });
 });
