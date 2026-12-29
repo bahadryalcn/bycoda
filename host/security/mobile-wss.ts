@@ -20,6 +20,7 @@ import {
   TRANSCRIPT_IMAGE_PATH_PATTERN,
 } from "../attachments/transcript-image-http";
 import { acceptsGzip } from "../transport/http/bulk";
+import { phoneCompressionOffer } from "../transport/ws/compression";
 import { ATTACHMENT_UPLOAD_PATH_PATTERN } from "../attachments/attachment-upload-http";
 import {
   MAX_REMOTE_ATTACHMENT_BYTES,
@@ -566,6 +567,8 @@ export function createMobileWssGateway(options: MobileWssOptions) {
     }
     pending++;
     const done = release();
+    // The frames pass through unread, so the Host and the phone agree on compression themselves.
+    const compression = tunnel ? {} : phoneCompressionOffer(request.headers);
     const upstream = httpRequest({
       hostname: "127.0.0.1",
       port: internalPort,
@@ -582,6 +585,7 @@ export function createMobileWssGateway(options: MobileWssOptions) {
         "Sec-WebSocket-Version": "13",
         "Sec-WebSocket-Key": request.headers["sec-websocket-key"],
         "Sec-WebSocket-Protocol": subprotocol,
+        ...compression,
       },
     });
     const timeout = setTimeout(
@@ -634,8 +638,9 @@ export function createMobileWssGateway(options: MobileWssOptions) {
         return;
       }
       track(target);
+      const extensions = reply.headers["sec-websocket-extensions"];
       socket.write(
-        `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${reply.headers["sec-websocket-accept"]}\r\nSec-WebSocket-Protocol: ${subprotocol}\r\n\r\n`,
+        `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${reply.headers["sec-websocket-accept"]}\r\nSec-WebSocket-Protocol: ${subprotocol}\r\n${extensions ? `Sec-WebSocket-Extensions: ${extensions}\r\n` : ""}\r\n`,
       );
       target.once("close", () => socket.destroy());
       socket.once("close", () => target.destroy());

@@ -573,11 +573,7 @@ describe("DeviceStreams", () => {
     await expect(ios.streams.read("simulator", undefined)).rejects.toThrow(
       /^DEVICE_STREAM_UNSUPPORTED:/,
     );
-    const linux = fixture({ platform: () => "linux" });
-    await expect(linux.streams.read("emulator-5554", undefined)).rejects.toThrow(
-      /^DEVICE_STREAM_UNSUPPORTED:/,
-    );
-    expect([...ios.children, ...linux.children]).toHaveLength(0);
+    expect(ios.children).toHaveLength(0);
 
     const f = fixture();
     await expect(

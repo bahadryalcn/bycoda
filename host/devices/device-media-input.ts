@@ -55,6 +55,8 @@ export class DeviceMediaInput {
   private down = false;
   /** The current gesture already failed: its remaining moves are dropped without a message. */
   private refused = false;
+  /** Press of the latest gesture, until the device is known to have dropped it. */
+  private pressed?: number;
   private source: InputState = { ready: false, reason: "DEVICE_STREAM_STARTING" };
   private reported?: string;
   private checking = false;
@@ -88,6 +90,15 @@ export class DeviceMediaInput {
       this.refused = true;
     }
     this.report();
+  }
+
+  /** The device dropped the latest gesture after taking it; one message covers all of it. */
+  dropped(cause: unknown) {
+    const seq = this.pressed;
+    if (seq === undefined) return;
+    this.pressed = undefined;
+    if (this.down) this.lift();
+    this.fail(seq, deviceErrorCode(cause, "DEVICE_TOUCH_TRANSPORT_FAILED"));
   }
 
   /** Called once a second: covers an end no signal reports, such as an expired lease. */
@@ -175,6 +186,7 @@ export class DeviceMediaInput {
           throw new Error(LEASE_INVALID);
         this.ports.touch(position(touch));
         this.down = true;
+        this.pressed = touch.seq;
       });
     } catch (cause) {
       this.refuse(touch, cause);

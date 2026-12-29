@@ -59,4 +59,6 @@ export type DevServerDetails = {
 export type DevServerStartResult = {
   server?: DevServer;
   conflict?: { port: number; servers: DevServer[] };
+  /** Agent starts only: why the command or port differs from the one asked for. */
+  note?: string;
 };

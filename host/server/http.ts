@@ -86,6 +86,7 @@ export function createHttpRuntime(
     | "bulkHandler"
     | "transcriptImageHandler"
     | "transcriptImageGrants"
+    | "imagePreviews"
     | "attachmentUploadHandler"
     | "attachmentUploadGrants"
     | "mobilePairing"

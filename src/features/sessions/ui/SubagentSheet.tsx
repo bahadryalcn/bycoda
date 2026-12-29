@@ -901,7 +901,7 @@ export function SubagentTrail({
         gutter="stable"
         ref={scroller}
         data-subagent-trail
-        className="min-h-0 flex-1 overflow-y-auto overscroll-none"
+        className="relative min-h-0 flex-1 overflow-y-auto overscroll-none"
       >
         <div data-chat-column className="mx-auto flex w-full min-w-0 flex-col gap-1 px-4 py-3">
           {historySlot ? (

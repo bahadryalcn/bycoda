@@ -63,6 +63,9 @@ export const fixtureControl = {
   scanFailure: false,
   scanDelayMs: 0,
   deviceCaptureFailure: false,
+  deviceInputRefused: false,
+  /** `?phone=waiting`: a connected phone nobody has approved yet; `approved` makes it usable. */
+  phone: new URLSearchParams(location.search).get("phone"),
   deviceListFailures: Number(new URLSearchParams(location.search).get("deviceListFailures")),
   deviceControlBusy: new URLSearchParams(location.search).get("deviceState") === "busy",
   deviceAgent: new URLSearchParams(location.search).get("deviceState") === "agent",
@@ -128,6 +131,23 @@ if (new URLSearchParams(location.search).get("deviceName") === "long") {
     "Development emulator with a very long accessible device name 日本語 العربية Türkçe 0123456789";
 }
 let deviceLease: { deviceId: string; leaseId: string; expiresAt: number } | undefined;
+if (new URLSearchParams(location.search).has("noDeviceTools"))
+  deviceStatus = {
+    ...deviceStatus,
+    installed: false,
+    platforms: [
+      {
+        platform: "ios",
+        available: false,
+        reason: "iOS Simulator requires a Mac with Xcode and a simulator runtime.",
+      },
+      {
+        platform: "android",
+        available: false,
+        reason: "Android tools were not found on this computer.",
+      },
+    ],
+  };
 const toolMachines: RemoteMachine[] = [
   {
     id: "fixture-local",
@@ -526,6 +546,17 @@ export async function hostFeatureRequest<T>(
         fixtureControl.deviceListFailures -= 1;
         throw new Error("RPC_HOST_UNAVAILABLE: Fixture device connection closed");
       }
+      if (fixtureControl.phone) {
+        const approved = fixtureControl.phone === "approved";
+        device = { ...device, id: "PHONE", name: "PHONE", physical: true, booted: approved };
+        result = {
+          devices: [device],
+          errors: approved
+            ? []
+            : ["DEVICE_UNAUTHORIZED: PHONE: The phone is waiting for approval."],
+        };
+        break;
+      }
       result = {
         devices: new URLSearchParams(location.search).has("devicesReady")
           ? [device, { ...device, id: "second-emulator", name: "Second Android emulator" }]
@@ -631,6 +662,8 @@ export async function hostFeatureRequest<T>(
         deviceLease.expiresAt <= Date.now()
       )
         throw new Error("Device control lease expired");
+      if (fixtureControl.deviceInputRefused)
+        throw new Error("DEVICE_INPUT_NOT_ALLOWED: The phone refused input from this computer.");
       result = "Device action completed";
       break;
     case "browser.claim":

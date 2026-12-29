@@ -42,13 +42,21 @@ private headless browser with its own cookies and logins. With `screenshot: true
 same call also returns a picture of the page. The session closes
 after 15 idle minutes or when the Host stops. It needs bundled bykit 0.2.4 or newer.
 
+When a port is taken, an agent's server starts on the next free port in the same call. The
+process on the taken port keeps running. `headless.close` with `all` and `servers` closes
+every page and server the conversation opened in one call. Servers you started, and those
+of other conversations, are never part of it.
+
 ## bykit
 
 Bycoda tells every agent to read and search files with bykit instead of `cat`, `grep`
 and similar commands, followed by the command list of the installed bykit version. The
 Host reads that list from `bykit setup --print-instructions` and falls back to a short
 hint with older versions. Claude gets it as a `CLAUDE.md` of its own, outside your files
-and the account's folder, and also gets both bykit hooks. The bundled `bykit` app
+and the account's folder, and also gets both bykit hooks. Because Claude Code itself
+suggests `cat`, `sed` and `grep` for reading files, Bycoda also stops such a command from
+Claude and names the bykit command to use. Pipes into other programs, redirects, edits,
+builds and tests run as written. The bundled `bykit` app
 skill supplies command flags and examples on demand. While bykit is off in Settings,
 Bycoda gives agents neither the text, the hooks nor the skill, also in conversations that
 started before you turned it off. If your own instruction file, such as
@@ -159,6 +167,21 @@ Background status, discovery and live screen failures are logged and retried.
 The panel shows a warning after three seconds of ordinary interruption.
 Errors from actions you trigger are shown right away.
 
+### What you need
+
+- Android phone: Android 5 or newer with USB debugging on, a cable that carries data and
+  Android SDK Platform-Tools on the computer. Windows may also need the phone maker's USB
+  driver. Tap **Allow** on the phone when it asks; the panel continues by itself.
+- Android emulator: Android Studio, and virtualization turned on in the computer's BIOS.
+  Windows also needs Windows Hypervisor Platform; on Linux your user must be in the `kvm` group.
+- iOS simulator: a Mac with Xcode.
+
+The panel names whatever is missing. Some phones also need **USB debugging (Security
+settings)** or **Disable permission monitoring** in Developer options, and then a restart,
+before a computer may control them.
+
+### The screen and its controls
+
 The device screen fills the panel, with its controls on a vertical rail beside it. The
 rail starts with the device picker: the platform icon (Android or iOS), green while the
 device is running. Its list shows each device's version, kind and state and has **Refresh
@@ -175,7 +198,7 @@ Mac even when the conversation belongs to a Windows project. The runtime status,
 platform checks, and setup and start or stop actions follow that selection. Without a
 selected device, the panel lists devices to open.
 
-Live view streams Android devices on Windows or macOS Hosts and single-display iOS
+Live view streams Android devices on Windows, macOS or Linux Hosts and single-display iOS
 simulators on a Mac. Select the device's machine once. The panel uses that Host
 connection whether you are at that computer or connected remotely. It can display the first decoded picture
 while the still capture is pending. On a Host that supports live touch, Android

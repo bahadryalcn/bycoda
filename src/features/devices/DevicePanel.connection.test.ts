@@ -114,6 +114,19 @@ it("keeps an error that is not about the connection", async () => {
   expect(container.textContent).toContain("Device action failed");
 });
 
+it("says how to allow input when the phone refuses it", async () => {
+  const api = makeApi();
+  await render(api);
+  vi.mocked(api.action).mockRejectedValueOnce(
+    "RPC_WS_REMOTE: DEVICE_INPUT_NOT_ALLOWED: The phone refused input from this computer.",
+  );
+  await pressHome();
+  const alert = container.querySelector('[role="alert"]')!;
+  expect(alert.textContent).toContain("The phone blocks control from this computer");
+  expect(alert.textContent).toContain("USB debugging (Security settings)");
+  expect(alert.textContent).not.toContain("INPUT_NOT_ALLOWED");
+});
+
 const mountPreview = async (api: DevicePanelApi) => {
   await render(api);
   const image = container.querySelector("img")!;

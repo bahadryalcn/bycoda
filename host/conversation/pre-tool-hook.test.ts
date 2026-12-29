@@ -277,6 +277,99 @@ describe("evaluatePreToolUse", () => {
   });
 });
 
+describe("file reads while bykit is on", () => {
+  const decide = (command: string, bykit = true, toolName = "Bash") =>
+    evaluatePreToolUse({ toolName, command, bykit });
+
+  it.each([
+    "cat src/a.css",
+    "cat src/a.css src/b.css | head -200",
+    "cd app && cat package.json && ls src",
+    "head -c 3000 src/index.html",
+    "sed -n '1,80p' src/app.js",
+    "grep -rn 'color: #' src",
+    "grep -n '=> {' src/app.js 2>/dev/null",
+    "rg -n total src | sort | uniq -c",
+    "find . -name '*.css' -not -path './node_modules/*' | head -50",
+    "for f in src/*.js; do echo $f; cat $f; done",
+    'for f in a b; do\n  echo "== $f"\n  sed -n "1,40p" $f\ndone',
+    'bash -c "cat src/a.css"',
+    "bykit find color src; cat src/a.css",
+    "git status --short; sed -n 1,40p src/a.css",
+  ])("sends a shell read to bykit: %s", (command) => {
+    const decision = decide(command);
+    expect(decision).toMatchObject({ action: "deny", rule: "bykit-reads" });
+    if (decision.action === "deny") {
+      expect(decision.reason).toContain("bykit read A B:10-80");
+      expect(decision.reason).toContain("bykit find 'A|B' DIR");
+    }
+    // Switched off, bykit is neither required nor mentioned.
+    expect(decide(command, false)).toEqual({ action: "allow" });
+  });
+
+  it.each([
+    "sed -i 's/red/blue/' src/a.css; grep -c blue src/a.css",
+    "npm test > test.log 2>&1; tail -20 test.log",
+    "node build.mjs && cat dist/manifest.json",
+  ])("lets work run and only reminds: %s", (command) => {
+    const decision = decide(command);
+    expect(decision).toMatchObject({ action: "warn", rule: "bykit-reads" });
+    if (decision.action === "warn") expect(decision.context).toContain("bykit read A B:10-80");
+    expect(decide(command, false)).toEqual({ action: "allow" });
+  });
+
+  it.each([
+    ["PowerShell", "Get-Content src/a.css -TotalCount 40"],
+    ["PowerShell", "Select-String -Path src/*.js -Pattern total"],
+  ])("covers the %s readers", (tool, command) => {
+    expect(decide(command, true, tool)).toMatchObject({ rule: "bykit-reads" });
+  });
+
+  it.each([
+    "bykit read src/a.css src/b.css:10-80",
+    "bykit find 'color' src | head -20",
+    "cat > src/a.css <<'EOF'\nbody { color: red }\ncat file\nEOF",
+    "cat a.css b.css > all.css",
+    "cat data.json | node transform.mjs",
+    "cat data.json | jq .items",
+    "sed -i 's/red/blue/' src/a.css",
+    "tail -f server.log",
+    "npm test 2>&1 | tail -40",
+    "git diff | grep '^+'",
+    "git log --oneline | head -5",
+    "grep -q ready server.log && echo ok",
+    "find . -name '*.tmp' -delete",
+    "find . -type f -mtime -1",
+    "find . -name '*.ts' -exec wc -l {} +",
+    "echo 'cat notes.txt'",
+    "ls -la src",
+    "node build.mjs && cat --help",
+    "cat /proc/cpuinfo",
+  ])("leaves work that is not a file read alone: %s", (command) => {
+    expect(decide(command)).toEqual({ action: "allow" });
+  });
+
+  it("applies in the command hook only when the Host passed that bykit is on", async () => {
+    const payload = JSON.stringify({ tool_name: "Bash", tool_input: { command: "cat a.css" } });
+    const run = async (bykit: boolean) => {
+      let text = "";
+      const sink = new Writable({
+        write(chunk, _encoding, done) {
+          text += String(chunk);
+          done();
+        },
+      });
+      await runPreToolHookCli("claude", Readable.from([payload]), sink, bykit);
+      return text;
+    };
+    expect(JSON.parse(await run(true)).hookSpecificOutput).toMatchObject({
+      permissionDecision: "deny",
+      permissionDecisionReason: expect.stringContaining("bykit read"),
+    });
+    expect(await run(false)).toBe("");
+  });
+});
+
 describe("formatPreToolHookOutput & runPreToolHookCli", () => {
   it("formats Claude and Codex PreToolUse deny envelopes", () => {
     const payload = JSON.stringify({

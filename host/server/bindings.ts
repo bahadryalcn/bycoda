@@ -15,6 +15,7 @@ import { RoomAttestationSigner } from "../assistant/room/assistant-room-attestat
 import { AssistantRoomNotebook } from "../assistant/room/assistant-room-notebook";
 import { HostAssistant } from "../assistant/service";
 import { AttachmentOwnership } from "../attachments/attachment-ownership";
+import type { ImagePreviews } from "../attachments/image-preview";
 import { TranscriptImageGrants } from "../attachments/transcript-image-http";
 import { AttachmentUploadGrants } from "../attachments/attachment-upload-http";
 import { HostAutomations } from "../automations/automations";
@@ -395,6 +396,7 @@ export interface ServerBindings {
   subscriptionHub: HostSubscriptionHub;
   bulkTransfers: HostBulkTransfers;
   transcriptImageGrants: TranscriptImageGrants;
+  imagePreviews: ImagePreviews;
   attachmentUploadGrants: AttachmentUploadGrants;
   closing: ReturnType<typeof createHttpRuntime>["closing"];
   websocket: ReturnType<typeof createWebsocketRuntime>["websocket"];

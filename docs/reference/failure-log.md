@@ -17,6 +17,12 @@ count is observed. Keep the separate no-progress abort test.
 
 Splitting `GitExecPool` into two concurrent `worker_threads` on Windows caused unrelated long-lived children to inherit stdio pipe handles from simultaneously spawned short-lived children (`CreateProcessW` with `bInheritHandles=TRUE`), hanging `close` until timeout. Keep `GitExecPool` on one worker thread with lane-based capacity isolation instead of spawning child processes concurrently from multiple worker threads in the same Windows process.
 
+## "Call cancelled" from a Windows process query
+
+Windows cancels `Get-CimInstance Win32_Process` (0x80041032) when a few run at once, so
+stopping a dev server failed on a busy PC and agents retried for minutes. Dev server
+scripts read the process table through `Read-Processes`, which asks again for that error only.
+
 ## Text that wraps differently on Linux
 
 A scroll test needed paragraphs to take fewer lines in a wider pane. Its text fit

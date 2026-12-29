@@ -76,6 +76,17 @@ describe("owned device subprocesses", () => {
       ]),
     ).rejects.toThrow("SDK unavailable");
   });
+  it("names refused phone input even when its stack trace is longer than the kept diagnostic", async () => {
+    const refusal =
+      "java.lang.SecurityException: Injecting input events requires the caller to have the INJECT_EVENTS permission.\\n";
+    for (const stream of ["stderr", "stdout"])
+      await expect(
+        deviceCommand(process.execPath, [
+          "-e",
+          `process.${stream}.write("${refusal}" + "at android.Frame\\n".repeat(400)); process.exitCode=255`,
+        ]),
+      ).rejects.toThrow("DEVICE_INPUT_NOT_ALLOWED");
+  });
   it("rejects output above the cap", async () => {
     await expect(
       deviceCommand(process.execPath, ["-e", "process.stdout.write('x'.repeat(2*1024*1024))"]),

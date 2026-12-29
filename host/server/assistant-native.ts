@@ -583,7 +583,9 @@ export function createAssistantNativeRuntime(
     ...roomResourceReceipts,
     project: (id) => dependencies.engine.store.project(id),
     handle: (action, input, projects, authorize) =>
-      dependencies.devServers.handle(action, input, projects, authorize),
+      dependencies.devServers.handle(action, input, projects, authorize, {
+        owner: `room\0${String(input.projectId)}`,
+      }),
   });
   const roomTerminals = createRoomTerminalTools({
     ...roomResourceReceipts,

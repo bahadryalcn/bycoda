@@ -246,6 +246,34 @@ describe("device media socket", () => {
     await vi.waitFor(() => expect(f.touches).toEqual(["down 0", "cancelled", "down 0.7"]));
   });
 
+  it("reports each gesture the device dropped once, also when the finger is already up", async () => {
+    const f = await host();
+    const viewer = await f.connect();
+    viewer.send({ type: "lease", leaseId: await f.claim() });
+    const dropped = new Error("DEVICE_INPUT_NOT_ALLOWED: The phone refused input.");
+    f.viewers[0].refused?.(dropped);
+    viewer.send(touch(1, "down", 0));
+    viewer.send(touch(2, "up", 0.1));
+    await vi.waitFor(() => expect(f.touches).toEqual(["down 0", "up 0.1"]));
+    f.viewers[0].refused?.(dropped);
+    f.viewers[0].refused?.(dropped);
+    viewer.send(touch(3, "down", 0.3));
+    await vi.waitFor(() => expect(f.touches.at(-1)).toBe("down 0.3"));
+    f.viewers[0].refused?.(dropped);
+    viewer.send(touch(4, "move", 0.4));
+    viewer.send(touch(5, "up", 0.5));
+    const failures = () => viewer.control.filter(({ type }) => type === "inputFailed");
+    await vi.waitFor(() => expect(failures()).toHaveLength(2));
+    // A press after it still reaches the device: the person may have allowed input meanwhile.
+    viewer.send(touch(6, "down", 0.6));
+    await vi.waitFor(() => expect(f.touches.at(-1)).toBe("down 0.6"));
+    expect(f.touches).toEqual(["down 0", "up 0.1", "down 0.3", "cancelled", "down 0.6"]);
+    expect(failures()).toEqual([
+      { type: "inputFailed", seq: 1, code: "DEVICE_INPUT_NOT_ALLOWED" },
+      { type: "inputFailed", seq: 3, code: "DEVICE_INPUT_NOT_ALLOWED" },
+    ]);
+  });
+
   it("cancels a drag when its socket closes or its access is revoked", async () => {
     const f = await host();
     const leaseId = await f.claim();

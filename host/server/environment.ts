@@ -355,6 +355,8 @@ export function createEnvironmentRuntime(
         "attachments.binary.v1",
         // `files.readGrant`, and `attachments.readGrant` by transcript path.
         "files.binary.v1",
+        // Both grants take `preview: true` and then serve a small copy of a large PNG or JPEG.
+        "files.imagePreview.v1",
         "sessions.draft",
         "sessions.plan",
         "sessions.shell",

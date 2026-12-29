@@ -64,6 +64,7 @@ const {
   bindClaudeSession,
   cancelClaudeTurn,
   compactClaudeContext,
+  configureClaudeBykitActive,
   configureClaudeBykitHook,
   respondClaudeApproval,
   respondClaudeQuestion,
@@ -4470,6 +4471,34 @@ it("injects the launch-time bykit hook only when enabled and Claude hooks are al
   } finally {
     acceptAgentDefaults({ agentDefaults: { version: 1, schemaVersion: 1, claudeHooks: true } });
     configureClaudeBykitHook(undefined);
+  }
+});
+
+it("asks for bykit reads only while bykit is on, also in a conversation that already runs", async () => {
+  let active = true;
+  configureClaudeBykitActive(async () => active);
+  const answer = invokeProviderCommand.getMockImplementation()!;
+  (invokeProviderCommand as ReturnType<typeof vi.fn>).mockImplementation(async (command: string) =>
+    command === "harness_conversation_tools_bridge"
+      ? { command: "node", args: ["host.mjs"] }
+      : await answer(),
+  );
+  const commands = async () => {
+    const { turn } = await startTurn("s-bykit-reads");
+    const args = spawned[spawned.length - 1];
+    emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    await turn;
+    return JSON.stringify(JSON.parse(args[args.indexOf("--settings") + 1]).hooks);
+  };
+  try {
+    expect(await commands()).toContain("pre-tool-hook claude --bykit");
+    active = false;
+    const off = await commands();
+    expect(off).toContain("pre-tool-hook claude");
+    expect(off).not.toContain("bykit");
+  } finally {
+    configureClaudeBykitActive(undefined);
+    invokeProviderCommand.mockImplementation(answer);
   }
 });
 

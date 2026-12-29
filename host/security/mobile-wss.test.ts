@@ -40,6 +40,7 @@ async function fixture(maxSocketsPerDevice = 4, limits?: MobileWssOptions["limit
   const authority = new MobileTlsAuthority(join(folder, "mobile-ca.json"), ENVIRONMENT);
   const material = await authority.issue(["127.0.0.1"]);
   const revoked = { value: false };
+  const projects: unknown[] = [];
   const transfers = new HostBulkTransfers({ environmentId: ENVIRONMENT });
   cleanups.push(async () => transfers.close());
   const requests: Array<{
@@ -85,7 +86,7 @@ async function fixture(maxSocketsPerDevice = 4, limits?: MobileWssOptions["limit
         ? { id: "paired.device", authorized: () => !revoked.value }
         : null,
     // projects.list results are schema-validated by the transport: an array, not an object.
-    dispatch: async () => [],
+    dispatch: async () => projects,
     limits: { maxSocketsPerDevice },
   });
   // A raw HTTP dev server stub behind the tunnel route.
@@ -233,6 +234,7 @@ async function fixture(maxSocketsPerDevice = 4, limits?: MobileWssOptions["limit
     transfers,
     requests,
     revoked,
+    projects,
   };
 }
 async function rpc(socket: WebSocket, id: string, method: string, params: unknown) {
@@ -291,6 +293,33 @@ it("relays the client's DPoP proof to the Host on upgrades and bulk reads and re
   await expect(
     input.socket({ headers: { Authorization: `Bearer ${TOKEN}`, DPoP: "not a proof" } }),
   ).rejects.toThrow(/403/);
+});
+
+it.each([
+  ["okhttp/4.12.0", false, true],
+  ["bycoda/1 CFNetwork/1568.100.1 Darwin/24.0.0", false, true],
+  ["okhttp/4.12.0", true, true],
+  ["Mozilla/5.0 Chrome/140.0", false, false],
+  ["Mozilla/5.0 Chrome/140.0", true, false],
+])("compresses frames for a phone app only (%s, direct %s)", async (agent, direct, compressed) => {
+  const input = await fixture();
+  for (let index = 0; index < 200; index++)
+    input.projects.push({ id: `project-${index}`, name: "Fixture", cwd: "C:/Fixture" });
+  const socket = await input.socket(
+    { headers: { Authorization: `Bearer ${TOKEN}`, "User-Agent": agent } },
+    direct,
+  );
+  expect(socket.extensions.includes("permessage-deflate")).toBe(compressed);
+  await hello(socket);
+  const raw = (socket as unknown as { _socket: { bytesRead: number } })._socket;
+  const before = raw.bytesRead;
+  const answer = once(socket, "message");
+  socket.send(JSON.stringify({ jsonrpc: "2.0", id: "list", method: "projects.list", params: {} }));
+  const text = String((await answer)[0]);
+  expect(JSON.parse(text).result).toEqual(input.projects);
+  const wire = raw.bytesRead - before;
+  if (compressed) expect(wire).toBeLessThan(text.length / 3);
+  else expect(wire).toBeGreaterThanOrEqual(text.length);
 });
 
 it.each([false, true])(

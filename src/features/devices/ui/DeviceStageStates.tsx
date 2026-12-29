@@ -5,11 +5,17 @@ import { t, useLocale } from "../../../shared/i18n/technical";
 import { Button } from "../../../shared/ui/Button";
 import { CollectionRow } from "../../../shared/ui/CollectionRow";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { StateIllustration } from "../../../shared/ui/StateIllustration";
 import type { DeviceSummary } from "../types";
+import { platformVersionLabel } from "../model/deviceLabels";
+import { phoneNotReady, type DeviceProblem } from "../model/deviceProblems";
+import { openExternal } from "../../../platform/tauri/openExternal";
 import { DevicePlatformIcon } from "./DevicePlatformIcon";
+
+const ANDROID_TOOLS_URL = "https://developer.android.com/tools/releases/platform-tools";
 
 /** The one "how to connect a device" help, shared by the connect and no-device states. */
 function HowToConnect() {
@@ -19,6 +25,9 @@ function HowToConnect() {
       <Text as="p" size="caption" tone="secondary" leading="relaxed">
         {t(
           "Connect an Android phone with USB debugging, or use an emulator. iOS simulators require a Mac with Xcode.",
+        )}{" "}
+        {t(
+          "If a phone does not appear, use a cable that carries data and, on Windows, install the phone maker's USB driver.",
         )}
       </Text>
     </InfoTooltip>
@@ -49,17 +58,24 @@ function SetupAccessButton({
 /** Device host is not running: one explanation and the start action, centered in the pane. */
 export function DeviceConnectState({
   installed,
+  toolsMissing,
+  checking,
   connecting,
   connectDisabled,
   setupOpen,
   onConnect,
+  onCheckAgain,
   onSetup,
 }: {
   installed: boolean;
+  /** This computer has neither Android tools nor Xcode, so there is nothing to connect with. */
+  toolsMissing: boolean;
+  checking: boolean;
   connecting: boolean;
   connectDisabled: boolean;
   setupOpen: boolean;
   onConnect: () => void;
+  onCheckAgain: () => void;
   onSetup: (anchor: HTMLElement) => void;
 }) {
   useLocale();
@@ -81,22 +97,43 @@ export function DeviceConnectState({
           leading="inherit"
           className="device-panel-state-title"
         >
-          {t("Connect a device")}
+          {toolsMissing ? t("Android tools are missing") : t("Connect a device")}
         </Text>
-        <HowToConnect />
+        {toolsMissing ? null : <HowToConnect />}
       </div>
-      <div className="device-panel-state-actions">
-        <Button
-          variant="primary"
-          loading={connecting}
-          disabled={connectDisabled}
-          disabledReason={t(
-            "Wait for the current device action to finish, or set up the device first.",
+      {toolsMissing ? (
+        <Text as="p" size="caption" tone="secondary" leading="relaxed" className="max-w-md">
+          {t(
+            "For a phone, install Google's Android SDK Platform-Tools. For emulators, install Android Studio. iOS simulators need a Mac with Xcode.",
           )}
-          onClick={onConnect}
-        >
-          {installed ? t("Connect devices") : t("Set up and connect")}
-        </Button>
+        </Text>
+      ) : null}
+      <div className="device-panel-state-actions">
+        {toolsMissing ? (
+          <>
+            <Button
+              variant="primary"
+              onClick={() => void openExternal(ANDROID_TOOLS_URL).catch(() => undefined)}
+            >
+              {t("Get Android tools")}
+            </Button>
+            <Button variant="ghost" loading={checking} onClick={onCheckAgain}>
+              {t("Check again")}
+            </Button>
+          </>
+        ) : (
+          <Button
+            variant="primary"
+            loading={connecting}
+            disabled={connectDisabled}
+            disabledReason={t(
+              "Wait for the current device action to finish, or set up the device first.",
+            )}
+            onClick={onConnect}
+          >
+            {installed ? t("Connect devices") : t("Set up and connect")}
+          </Button>
+        )}
         <SetupAccessButton onSetup={onSetup} expanded={setupOpen} />
       </div>
     </Text>
@@ -139,6 +176,84 @@ function DeviceRow({
       </span>
       {action}
     </div>
+  );
+}
+
+/**
+ * A connected phone that cannot be used yet: which phone, what to do on it, and that the panel is
+ * watching for it. The list is read again on its own, so Refresh is only a shortcut.
+ */
+function PhoneNotReadyState({
+  device,
+  problem,
+  refreshing,
+  refreshDisabled,
+  onRefresh,
+  onSetup,
+}: {
+  device: DeviceSummary;
+  problem?: DeviceProblem;
+  refreshing: boolean;
+  refreshDisabled: boolean;
+  onRefresh: () => void;
+  onSetup: (anchor: HTMLElement) => void;
+}) {
+  useLocale();
+  const { title, message, help, scene, permanent } = problem ?? phoneNotReady();
+  return (
+    <Text
+      as="div"
+      size="caption"
+      tone="inherit"
+      leading="inherit"
+      className="device-panel-state device-panel-connect"
+    >
+      <StateIllustration name={scene ?? "unreachable"} size="panel" />
+      <div className="flex max-w-full min-w-0 items-center gap-1.5">
+        <DevicePlatformIcon platform={device.platform} active={false} />
+        <Text truncate size="caption" tone="secondary">
+          {`${device.name}, ${platformVersionLabel(device)}`}
+        </Text>
+      </div>
+      <div className="flex items-center gap-1">
+        <Text
+          as="p"
+          size="body"
+          tone="primary"
+          weight="medium"
+          leading="inherit"
+          className="device-panel-state-title"
+        >
+          <LiveText text={title} />
+        </Text>
+        {help ? (
+          <InfoTooltip label={help.label}>
+            <Text as="p" size="caption" tone="secondary" leading="relaxed">
+              {help.text}
+            </Text>
+          </InfoTooltip>
+        ) : null}
+      </div>
+      {message ? (
+        <Text as="p" size="caption" tone="secondary" leading="relaxed" className="max-w-md">
+          {message}
+        </Text>
+      ) : null}
+      {permanent ? null : <LoadingText delay={false}>{t("Waiting for the phone…")}</LoadingText>}
+      <div className="device-panel-state-actions">
+        <Button
+          loading={refreshing}
+          disabled={refreshDisabled}
+          disabledReason={t(
+            "Wait for the current device action to finish, or set up the device first.",
+          )}
+          onClick={onRefresh}
+        >
+          {t("Refresh devices")}
+        </Button>
+        <SetupAccessButton onSetup={onSetup} />
+      </div>
+    </Text>
   );
 }
 
@@ -204,6 +319,7 @@ export function DeviceWaitingState({
   selected,
   loadingDevices,
   error,
+  problem,
   live,
   facts,
   booting,
@@ -220,6 +336,8 @@ export function DeviceWaitingState({
   selected: string;
   loadingDevices: boolean;
   error: boolean;
+  /** Why the chosen device cannot be used yet. */
+  problem?: DeviceProblem;
   live: boolean;
   facts: (item: DeviceSummary) => string;
   booting: boolean;
@@ -252,6 +370,17 @@ export function DeviceWaitingState({
         />
       </Text>
     ) : null;
+  if (device?.physical && !device.booted)
+    return (
+      <PhoneNotReadyState
+        device={device}
+        problem={problem}
+        refreshing={refreshing}
+        refreshDisabled={refreshDisabled}
+        onRefresh={onRefresh}
+        onSetup={onSetup}
+      />
+    );
   if (device && !device.booted)
     return (
       <Text
@@ -265,44 +394,19 @@ export function DeviceWaitingState({
           item={device}
           facts={facts(device)}
           action={
-            device.physical ? (
-              <Button
-                loading={refreshing}
-                disabled={refreshDisabled}
-                disabledReason={t(
-                  "Wait for the current device action to finish, or set up the device first.",
-                )}
-                onClick={onRefresh}
-              >
-                {t("Refresh devices")}
-              </Button>
-            ) : (
-              <Button
-                variant="primary"
-                loading={booting}
-                disabled={bootDisabled}
-                disabledReason={t(
-                  "Wait for the current device action to finish, or set up the device first.",
-                )}
-                onClick={onBoot}
-              >
-                {device.platform === "ios" ? t("Start simulator") : t("Start emulator")}
-              </Button>
-            )
+            <Button
+              variant="primary"
+              loading={booting}
+              disabled={bootDisabled}
+              disabledReason={t(
+                "Wait for the current device action to finish, or set up the device first.",
+              )}
+              onClick={onBoot}
+            >
+              {device.platform === "ios" ? t("Start simulator") : t("Start emulator")}
+            </Button>
           }
         />
-        {device.physical ? (
-          <div className="device-panel-waiting-actions">
-            <InfoTooltip label={t("How to connect")}>
-              <Text as="p" size="caption" tone="secondary" leading="relaxed">
-                {t(
-                  "This phone is not available. Connect it with USB debugging enabled and unlocked, then refresh devices.",
-                )}
-              </Text>
-            </InfoTooltip>
-            <SetupAccessButton onSetup={onSetup} />
-          </div>
-        ) : null}
       </Text>
     );
   if (device?.booted && !error) {

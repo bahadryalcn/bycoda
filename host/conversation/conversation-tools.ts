@@ -1366,7 +1366,7 @@ export const CONVERSATION_TOOLS = {
         minimum: 1,
         maximum: 65535,
         description:
-          "Optional TCP port to check first. It does not set the port; the command must do that.",
+          "Optional TCP port the server should use. The command must set it; if it is taken, the command is rewritten to a free one.",
       },
     },
     ["command"],
@@ -1754,7 +1754,7 @@ function conversationToolDescription(action: string) {
   if (action === "devServers.details")
     return "Inspect one project's dev server by id, including endpoints and process identity; tree=true includes the process tree and its impact. Use the returned identity/impact for stop or restart when required. Listening is not proof that the application is healthy; inspect logs and the page.";
   if (action === "devServers.start")
-    return `Start a persistent dev server or watcher (Metro, Vite, Next.js, watchers) in this project's working directory instead of a background shell—no provider timeout, survives turn/session end, and shows logs and controls in Servers. ${commandShellGuidance()}. If expectedPort is taken, nothing starts and conflict.servers[].error names a free port and the next call. Check devServers.list before starting. A pending response contains operationId. Poll devServers.operation.status with this ID, the action and the exact original tool input. If the request times out, use its original request ID for status. Verify the resulting endpoint and logs before reporting readiness.`;
+    return `Start a persistent dev server or watcher (Metro, Vite, Next.js, watchers) in this project's working directory instead of a background shell—no provider timeout, survives turn/session end, and shows logs and controls in Servers. ${commandShellGuidance()}. If its port is taken, the same call starts it on the next free port, leaves the port's owner running, and note says what ran; use the returned endpoint. conflict means no port worked; its servers[].error names the next call. End it with devServers.stop, or with your pages by headless.close {all:true,servers:true}. A pending response contains operationId. Poll devServers.operation.status with this ID, the action and the exact original tool input. If the request times out, use its original request ID for status. Verify the resulting endpoint and logs before reporting readiness.`;
   if (action === "resources.read")
     return "Read host-observed resource diagnostics for this conversation. These measurements describe the host's sampled runtime, not provider billing/quota or a full performance benchmark. Does not collect arbitrary files, execute commands or change resource limits.";
   throw new Error(`Missing Conversation Tool description: ${action}`);

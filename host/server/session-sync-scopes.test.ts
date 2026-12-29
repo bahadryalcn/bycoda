@@ -130,6 +130,30 @@ it("reads session metadata while another scope holds the writer", async () => {
   }
 });
 
+it.each(["sessionReminders.list", "desktop.nearby.list", "epics.list"])(
+  "answers %s while another scope holds the writer",
+  async (method) => {
+    const s = await setupHost(cleanups);
+    await s.store.db.prepare("UPDATE devices SET management=1").run();
+    // The first call creates what the service keeps, which does need the writer.
+    const expected = await s.call(method);
+    expect(expected.error).toBeUndefined();
+    const entered = gate();
+    const release = gate();
+    const held = s.store.db.storeScope(async () => {
+      entered.open();
+      await release.opened;
+    });
+    await entered.opened;
+    try {
+      await expect(s.call(method)).resolves.toEqual(expected);
+    } finally {
+      release.open();
+      await held;
+    }
+  },
+);
+
 it("never shows uncommitted state and shows it once committed", async () => {
   const { s, sessionId } = await hostedSession();
   await s.store.flushAll();

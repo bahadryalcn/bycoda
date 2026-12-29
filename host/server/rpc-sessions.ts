@@ -91,6 +91,7 @@ export async function handleSessionsRpc(
     | "sessionQueueService"
     | "attachmentOwnership"
     | "transcriptImageGrants"
+    | "imagePreviews"
     | "attachmentUploadGrants"
     | "readSessionView"
     | "bindQuestionUpload"
@@ -883,6 +884,8 @@ export async function handleSessionsRpc(
           (sessionId) =>
             dependencies.sessionService.attachmentView(sessionId, request.domainContext),
         );
+        const preview =
+          request.params.preview === true ? await dependencies.imagePreviews.get(file) : undefined;
         const issued =
           file.size > 0
             ? dependencies.transcriptImageGrants.issue({
@@ -890,16 +893,17 @@ export async function handleSessionsRpc(
                 principalId: request.tokenHash,
                 sessionId: file.sessionId,
                 rawPath: file.rawPath,
-                resolvedPath: file.resolvedPath,
-                version: file.version,
-                size: file.size,
+                resolvedPath: preview?.path ?? file.resolvedPath,
+                version: preview?.version ?? file.version,
+                size: preview?.size ?? file.size,
                 mimeType: "application/octet-stream",
               })
             : undefined;
         request.result = {
           ...(issued ? { streamPath: issued.streamPath, expiresAt: issued.expiresAt } : {}),
-          size: file.size,
+          size: preview?.size ?? file.size,
           version: file.version,
+          ...(preview ? { preview: { mimeType: preview.mimeType, originalSize: file.size } } : {}),
           ...(file.servedPath ? { servedPath: file.servedPath } : {}),
         };
         break;
@@ -913,23 +917,29 @@ export async function handleSessionsRpc(
         request.result = { streamPath: undefined, size: 0 };
         break;
       }
+      const preview =
+        request.params.preview === true
+          ? await dependencies.imagePreviews.get(streamInfo)
+          : undefined;
+      const { size, mimeType } = preview ?? streamInfo;
       const issued = dependencies.transcriptImageGrants.issue({
         kind: "attachment",
         principalId: request.tokenHash,
         sessionId: streamInfo.sessionId,
         attachmentId: streamInfo.attachmentId,
-        resolvedPath: streamInfo.resolvedPath,
-        version: streamInfo.version,
-        size: streamInfo.size,
-        mimeType: streamInfo.mimeType,
+        resolvedPath: preview?.path ?? streamInfo.resolvedPath,
+        version: preview?.version ?? streamInfo.version,
+        size,
+        mimeType,
       });
       if (!issued) throw new Error("Unable to issue attachment read grant");
       request.result = {
         streamPath: issued.streamPath,
-        size: streamInfo.size,
-        mimeType: streamInfo.mimeType,
+        size,
+        mimeType,
         version: streamInfo.version,
         expiresAt: issued.expiresAt,
+        ...(preview ? { preview: { mimeType, originalSize: streamInfo.size } } : {}),
       };
       break;
     }

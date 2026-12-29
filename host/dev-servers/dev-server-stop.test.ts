@@ -149,6 +149,23 @@ describe.runIf(windows)("Windows tree termination", () => {
     expect(alive(server.pid!)).toBe(true);
   }, 60_000);
 
+  it("reads the process table again when Windows cancels the query, and only then", async () => {
+    // Windows cancels a query while others run; one busy moment must not fail the stop.
+    const table = (error: string, failures: number) =>
+      `$script:queries=0;function Get-CimInstance { $script:queries++;if($script:queries -le ${failures}){Write-Error -ErrorId '${error}' -Message "refused $script:queries"} }`;
+    const server = idle();
+    const birth = await birthOf(server.pid!);
+    const script = windowsTreeTerminationScript(request(server.pid!, birth), process.pid);
+    await expect(run(`${table("HRESULT 0x80041003,Denied", 1)}\n${script}`)).rejects.toThrow(
+      "refused 1",
+    );
+    expect(alive(server.pid!)).toBe(true);
+    const result = parseTreeTermination(
+      await run(`${table("HRESULT 0x80041032,Cancelled", 2)}\n${script}`),
+    );
+    expect(result.stopped).toEqual([{ pid: server.pid, startedAt: birth }]);
+  }, 60_000);
+
   it("refuses the Host itself and malformed identities before running anything", () => {
     expect(() => windowsTreeTerminationScript(request(process.pid, "1"), process.pid)).toThrow(
       "host process",

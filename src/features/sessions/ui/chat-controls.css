@@ -55,6 +55,11 @@
   padding-block-end: 0.25rem;
 }
 
+/* The frame's docked minimum fits the full layout; here it would leave a gap under the box. */
+[data-composer][data-composer-reading] [data-composer-frame] {
+  min-block-size: 0;
+}
+
 .composer-send-controls {
   margin-inline-start: auto;
   align-self: flex-end;

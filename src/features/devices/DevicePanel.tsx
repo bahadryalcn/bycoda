@@ -22,7 +22,9 @@ import { useImageObjectUrl } from "../../shared/hooks/useImageObjectUrl";
 import { useDeviceStatus } from "./hooks/useDeviceStatus";
 import { useDeviceLiveStream } from "./hooks/useDeviceLiveStream";
 import { useClearRecoveredOutage } from "./hooks/useClearRecoveredOutage";
+import { useWaitForDevice } from "./hooks/useWaitForDevice";
 import { kindLabel, platformVersionLabel, stateLabel } from "./model/deviceLabels";
+import { deviceProblem, splitDiscoveryErrors } from "./model/deviceProblems";
 import { createAnnotationDraftCache } from "./model/annotationDraftCache";
 import {
   createSocketTouchSession,
@@ -189,15 +191,8 @@ function DevicePanelSurface({
   const [frame, setFrame] = useState<DeviceFrame | undefined>(
     saved?.annotations[saved.selected]?.frame,
   );
-  function readableDeviceError(error: string): string | undefined {
-    if (/DEVICE_CONTROL_BUSY/.test(error)) return t("Device control held by another controller");
-    if (/DEVICE_CONTROL_LEASE_INVALID/.test(error)) return t("Device control expired.");
-    if (/DEVICE_INSPECTION_STALE/.test(error))
-      return t("The device screen changed. Refresh inspection before selecting a node.");
-    if (/DEVICE_INSPECTION_UNSUPPORTED/.test(error))
-      return t("This device does not provide a structured accessibility tree.");
-    return undefined;
-  }
+  /** Why a listed device cannot be used yet, by device ID. */
+  const [deviceProblems, setDeviceProblems] = useState<Record<string, string>>({});
   const [connectionUnavailable, setConnectionUnavailable] = useState(false);
   const [discoveryUnavailable, setDiscoveryUnavailable] = useState(false);
   const [listFailure, setListFailure] = useState<{ cause: unknown; disconnected: boolean }>();
@@ -612,13 +607,15 @@ function DevicePanelSurface({
   const requestedDevice = deviceRequest?.deviceId;
   const applyDevices = useCallback(
     (value: Awaited<ReturnType<DevicePanelApi["list"]>>) => {
-      const warning = value.errors.length ? value.errors.join("\n") : undefined;
+      const { failures, devices: problems } = splitDiscoveryErrors(value.errors);
+      setDeviceProblems(problems);
+      const warning = failures.length ? failures.join("\n") : undefined;
       if (warning)
         recordUiLog("warn", "devices.list", "Device discovery reported platform errors", {
-          count: value.errors.length,
+          count: failures.length,
         });
       setListFailure(warning ? { cause: warning, disconnected: false } : undefined);
-      setDiscoveryUnavailable(value.errors.length > 0);
+      setDiscoveryUnavailable(failures.length > 0);
       if (!warning && !retainedOutcome.current && errorOperationRef.current === "refresh") {
         setError(undefined);
       }
@@ -666,13 +663,20 @@ function DevicePanelSurface({
         const preferred =
           value.devices.find((device) => device.booted && device.physical) ??
           value.devices.find((device) => device.booted) ??
+          value.devices.find((device) => device.physical) ??
           value.devices[0];
         selectDevice(preferred?.id ?? "", !!preferred?.booted, true);
       } else if (!current.booted) {
         setFrame(undefined);
         setLive(false);
         setOutput("");
-      }
+      } else if (
+        autoLive &&
+        current.physical &&
+        devicesRef.current.some((device) => device.id === current.id && !device.booted)
+      )
+        // The phone was just approved or reconnected.
+        setLive(true);
     },
     [
       selectDevice,
@@ -1211,6 +1215,15 @@ function DevicePanelSurface({
     });
   };
   const device = devices.find((item) => item.id === selected);
+  useWaitForDevice(
+    visible &&
+      !!status?.running &&
+      devicesLoaded &&
+      !busy &&
+      (device ? device.physical && !device.booted : !devices.length),
+    api.list,
+    applyDevices,
+  );
   const ownershipSupported =
     status?.controlProtocol === 1 && !!api.claimControl && !!api.releaseControl;
   const controlReady = visible && !!status?.running && !!device?.booted && ownershipSupported;
@@ -1636,7 +1649,6 @@ function DevicePanelSurface({
     visible &&
     status?.running &&
     status.touchProtocol !== 1 &&
-    (status.platform === "win32" || status.platform === "darwin") &&
     status.platforms.some((entry) => entry.platform === "android" && entry.available);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- probes the Host for optional touch support, independent of inventory and first-frame reads
   useEffect(() => {
@@ -1788,19 +1800,21 @@ function DevicePanelSurface({
     : "";
   // A completed action explains its own unreadable screen, so the failure is not shown twice.
   const actionScreenError = actionCompleted && shownErrorOperation === "capture";
+  const problem = shownError ? deviceProblem(shownError) : undefined;
   const errorBanner = shownError && !discoveryShownCentrally && status && !actionScreenError && (
     <div className="device-panel-error">
       <ErrorNotice
         variant="banner"
         detail={shownError}
         title={
-          readableDeviceError(shownError) ??
+          problem?.title ??
           (discoveryError
             ? t("Could not load devices")
             : shownErrorOperation === "capture"
               ? t("Device screen unavailable")
               : t("Device action failed"))
         }
+        message={problem?.message}
       />
     </div>
   );
@@ -1835,7 +1849,7 @@ function DevicePanelSurface({
           context="panel"
           illustration="unreachable"
           title={
-            readableDeviceError(shownError ?? "") ??
+            problem?.title ??
             (discoveryError || operation === "status"
               ? t("Could not load devices")
               : t("Device action failed"))
@@ -1853,6 +1867,9 @@ function DevicePanelSurface({
       {status && !status.running && (
         <DeviceConnectState
           installed={status.installed}
+          toolsMissing={!sdkAvailable}
+          checking={operation === "status"}
+          onCheckAgain={refreshStatus}
           connecting={operation === "connect"}
           connectDisabled={unavailable("connect", sdkAvailable)}
           setupOpen={surface === "setup"}
@@ -1935,7 +1952,7 @@ function DevicePanelSurface({
                 notice={
                   deviceNotice && {
                     error: deviceNotice.error,
-                    display: readableDeviceError(deviceNotice.text) ?? deviceNotice.text,
+                    display: deviceProblem(deviceNotice.text)?.title ?? deviceNotice.text,
                     onDismiss: () => setDeviceNotice(undefined),
                   }
                 }
@@ -2297,6 +2314,9 @@ function DevicePanelSurface({
                     selected={selected}
                     loadingDevices={loadingDevices || discoveryFailure.pending}
                     error={!!shownError}
+                    problem={
+                      deviceProblems[selected] ? deviceProblem(deviceProblems[selected]) : undefined
+                    }
                     live={live}
                     facts={(item) =>
                       `${platformVersionLabel(item)}, ${kindLabel(item)}, ${stateLabel(item)}`

@@ -1,5 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import { spawnOffMainThread, type SpawnLikeChild } from "../execution/spawn-worker";
+import { DeviceInputRefusedError, isInputRefusal } from "./android-input-refusal";
 
 /** After a kill signal, wait this long for a graceful exit before SIGKILL and giving up. */
 const KILL_GRACE_MS = 2000;
@@ -52,6 +53,7 @@ export function deviceBinaryCommand(
     const output: Buffer[] = [];
     let diagnostic = "";
     let bytes = 0;
+    let inputRefused = false;
     let failure: Error | undefined;
     let settled = false;
     const timers = new Set<NodeJS.Timeout>();
@@ -80,17 +82,21 @@ export function deviceBinaryCommand(
     };
     const exitResult = (code: number | null) => {
       if (failure) reject(failure);
-      else if (code !== 0)
+      else if (code === 0) resolve(Buffer.concat(output));
+      else {
+        const text = Buffer.concat(output).toString("utf8");
         reject(
-          new Error(
-            `Device command failed (${code}): ${diagnostic || Buffer.concat(output).toString("utf8").slice(-2000)}`,
-          ),
+          inputRefused || isInputRefusal(text)
+            ? new DeviceInputRefusedError()
+            : new Error(`Device command failed (${code}): ${diagnostic || text.slice(-2000)}`),
         );
-      else resolve(Buffer.concat(output));
+      }
     };
     later(() => fail(new Error("Device command timed out")), options.timeoutMs ?? 30_000);
     const collect = (chunk: Buffer, stderr: boolean) => {
       bytes += chunk.length;
+      // Checked before the tail is cut: a long stack trace follows the reason.
+      if (stderr) inputRefused ||= isInputRefusal(diagnostic + chunk.toString());
       if (bytes > maxBytes) {
         fail(new Error(`Device command output exceeds ${maxBytes / (1024 * 1024)} MiB`));
       } else if (stderr) diagnostic = `${diagnostic}${chunk.toString()}`.slice(-2000);

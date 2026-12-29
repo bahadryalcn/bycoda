@@ -90,7 +90,7 @@ it("names callable inputs of the everyday coding tools for roles that may start 
     mcpCatalog("conversation").map((tool) => [tool.action, tool.inputSchema]),
   );
   const text = bycodaToolGuidance(groups);
-  for (const name of ["devServers.start", "headless.page", "browser.preview"]) {
+  for (const name of ["devServers.start", "headless.page", "headless.close", "browser.preview"]) {
     const listed = new RegExp(`conversation:${name.replace(".", "\\.")} \\{([^}]+)\\}`).exec(
       text,
     )![1];

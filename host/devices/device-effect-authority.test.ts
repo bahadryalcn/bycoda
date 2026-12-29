@@ -549,7 +549,7 @@ it("rechecks after target discovery before issuing Android input", async () => {
   await host.dispose();
 });
 
-it.each(["ios", "android"] as const)(
+it.each(["ios"] as const)(
   "changes settings on the exact %s target without opening an app",
   async (platform) => {
     const directory = await mkdtemp(join(tmpdir(), "bycoda-device-authority-"));

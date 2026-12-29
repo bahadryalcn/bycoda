@@ -1,3 +1,5 @@
+import { ImagePreviews } from "../attachments/image-preview";
+import { dirname, join } from "node:path";
 import { createHash } from "node:crypto";
 import { WS_LIMITS } from "../../src/shared/model/host-contracts";
 import { normalizeJsonWire } from "../transport/normalized-wire";
@@ -74,6 +76,9 @@ export function createSubscriptionsRuntime(
     environmentId: dependencies.engine.store.environmentId,
   });
   const transcriptImageGrants = new TranscriptImageGrants();
+  const imagePreviews = new ImagePreviews(
+    join(dirname(dependencies.engine.store.attachmentDir), "image-previews"),
+  );
   const attachmentUploadGrants = new AttachmentUploadGrants();
   const previousTaskDelete = dependencies.tasks.onDelete;
   const taskDeleted: NonNullable<typeof dependencies.tasks.onDelete> = (task) => {
@@ -578,6 +583,7 @@ export function createSubscriptionsRuntime(
   return {
     bulkTransfers,
     transcriptImageGrants,
+    imagePreviews,
     attachmentUploadGrants,
     previousTaskDelete,
     taskDeleted,

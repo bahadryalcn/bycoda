@@ -10,6 +10,7 @@ import {
   type DeviceEffectContext,
 } from "./device-authority";
 import { deviceCommand } from "./device-process";
+import { DeviceInputRefusedError, onInputRefused } from "./android-input-refusal";
 import { openPinnedControl } from "./pinned-scrcpy";
 
 const SERIAL = /^[A-Za-z0-9_.:-]{1,200}$/;
@@ -48,13 +49,15 @@ type ControlSocket = {
 };
 export type AndroidTouchControl = {
   controlSocket: ControlSocket;
-  proc: Pick<ChildProcess, "once">;
+  proc: Pick<ChildProcess, "once"> & Partial<Pick<ChildProcess, "stdout" | "stderr">>;
   close(): Promise<void>;
 };
 export type AndroidTouchPoint = { x: number; y: number; width: number; height: number };
 type Point = AndroidTouchPoint;
 type Session = {
   control: AndroidTouchControl;
+  /** The phone drops this session's input; it stays so until a new session asks again. */
+  refused: boolean;
   packageRoot: string;
   leaseId: string;
   effect: DeviceEffectContext;
@@ -403,6 +406,12 @@ export class AndroidDeviceTouch {
       await this.retire(device, device.session);
     assertNotExpired();
     let session = device.session;
+    if (session?.refused) {
+      // Nothing reached the screen, so no pointer is down.
+      session.held = undefined;
+      if (touch.phase === "cancel") return;
+      throw new DeviceInputRefusedError();
+    }
 
     if (touch.phase === "down") {
       if (session?.held) throw new Error("DEVICE_TOUCH_ORDER");
@@ -481,6 +490,7 @@ export class AndroidDeviceTouch {
     }
     const session: Session = {
       control,
+      refused: false,
       packageRoot,
       leaseId,
       effect,
@@ -495,6 +505,9 @@ export class AndroidDeviceTouch {
     control.controlSocket.on("error", lost);
     control.controlSocket.once("close", lost);
     control.proc.once("exit", lost);
+    onInputRefused(control.proc, () => {
+      session.refused = true;
+    });
     return session;
   }
 

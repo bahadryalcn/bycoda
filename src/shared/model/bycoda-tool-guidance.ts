@@ -181,7 +181,7 @@ const SERVERS = `Other MCP servers: ${BYWIRE} (find, call, join).`;
 const DISCOVER = `Find bycoda tools with ${BYCODA_HUB_SEARCH}. ${QUERY}`;
 // Most coding turns use these three tools. Naming their inputs here saves the search and describe
 // rounds; the Host still validates every field and says what is wrong.
-const DIRECT = `${BYCODA_HUB_CALL} {id,input} without search: conversation:devServers.start {command,expectedPort?} for dev servers/watchers, not background shell (killed on timeout); conversation:headless.page {url,click?:[css],waitFor?:css,text?:css,eval?:js,screenshot?} own check; conversation:browser.preview {requestId,url}.`;
+const DIRECT = `${BYCODA_HUB_CALL} {id,input} without search: conversation:devServers.start {command,expectedPort?} for dev servers/watchers, not background shell (killed on timeout); conversation:headless.page {url,click?:[css],waitFor?:css,text?:css,eval?:js,screenshot?} own check; conversation:headless.close {all:true,servers:true} ends both; conversation:browser.preview {requestId,url}.`;
 // A model searches only for what it knows may exist, so the owner text names the domains once and
 // carves out managed dev servers, devices, and browsers against raw shell reflexes. The domain
 // list is a cue, not an index: the empty query returns the categories this session really has.

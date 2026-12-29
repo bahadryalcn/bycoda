@@ -6,6 +6,77 @@ const fixture = "/tests/browser/host-tools/host-tools.html";
 const captures = "temp/verification/2026-10-26-device-panel";
 const recoveryCaptures = "temp/verification/device-failure-grace";
 
+for (const [state, theme, width] of [
+  ["waiting", "light", 800],
+  ["waiting", "dark", 1280],
+  ["tools", "light", 800],
+  ["tools", "dark", 1280],
+] as const) {
+  test(`says what is missing before a device can be used: ${state} ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const panel = page.getByRole("region", { name: "Devices", exact: true });
+    const capture = () =>
+      page.screenshot({
+        path: `temp/verification/phone-input/${state}-${theme}-${width}.png`,
+        animations: "disabled",
+      });
+    if (state === "tools") {
+      await page.goto(`${fixture}?detached=1&noDeviceTools=1&theme=${theme}`);
+      await expect(panel.getByText("Android tools are missing")).toBeVisible();
+      await expect(panel.getByRole("button", { name: "Get Android tools" })).toBeEnabled();
+      await expect(panel.getByRole("button", { name: "Check again" })).toBeEnabled();
+      return void (await capture());
+    }
+    await page.goto(`${fixture}?detached=1&phone=waiting&theme=${theme}`);
+    await page.getByRole("button", { name: "Connect devices", exact: true }).click();
+    await expect(panel.getByText("tap Allow on its USB debugging question")).toBeVisible();
+    await expect(panel.getByText("Could not load devices")).toHaveCount(0);
+    await expect(panel.getByText("Waiting for the phone…")).toBeVisible();
+    await capture();
+    await panel.getByRole("img", { name: "No question on the phone?" }).hover();
+    await expect(page.getByRole("tooltip")).toContainText("Revoke USB debugging authorizations");
+    await page.mouse.move(1, 1);
+    // A docked, narrow panel still shows the whole message and both actions.
+    await page.setViewportSize({ width: 360, height: 560 });
+    await expect(panel.getByRole("button", { name: "Setup and access" })).toBeInViewport();
+    await page.screenshot({
+      path: `temp/verification/phone-input/waiting-${theme}-360.png`,
+      animations: "disabled",
+    });
+    await page.setViewportSize({ width, height: 800 });
+    // Approving on the phone is enough: nobody has to refresh the list.
+    await page.evaluate(() => {
+      (window as unknown as { hostToolFixture: { phone: string } }).hostToolFixture.phone =
+        "approved";
+    });
+    await expect(page.getByRole("img", { name: "Current device screen" })).toBeVisible({
+      timeout: 10_000,
+    });
+  });
+}
+
+for (const { theme, width } of themeByWidth([800, 1280])) {
+  test(`a phone that refuses input says how to allow it ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`${fixture}?detached=1&devicesReady=1&theme=${theme}`);
+    await page.getByRole("button", { name: "Connect devices", exact: true }).click();
+    await expect(page.getByRole("img", { name: "Current device screen" })).toBeVisible();
+    await page.evaluate(() => {
+      (
+        window as unknown as { hostToolFixture: { deviceInputRefused: boolean } }
+      ).hostToolFixture.deviceInputRefused = true;
+    });
+    await page.getByRole("button", { name: "Home", exact: true }).click();
+    const alert = page.locator(".device-panel-error").getByRole("alert");
+    await expect(alert).toContainText("USB debugging (Security settings)");
+    await page.screenshot({
+      path: `temp/verification/phone-input/refused-${theme}-${width}.png`,
+      animations: "disabled",
+    });
+    expect(await alert.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+  });
+}
+
 test("opening discovery silently recovers from one failed read", async ({ page }) => {
   await page.goto(`${fixture}?detached=1&devicesReady=1&deviceListFailures=1`);
   const panel = page.getByRole("region", { name: "Devices", exact: true });

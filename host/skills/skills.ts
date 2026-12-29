@@ -17,6 +17,7 @@ import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import type { DiscoveredSkill } from "../../src/platform/tauri/fs";
 import { skillInvocationFlags } from "../../src/integrations/harness/core/skillPolicy";
+import { forEachConcurrent } from "../../src/shared/lib/concurrent";
 import { readStateFile, readStateFileSync } from "../storage/atomic-write";
 import { claudePluginSettings, installedPluginScope, pluginEnabled } from "./claude-plugins";
 
@@ -212,6 +213,28 @@ function installedProvider(dir: string): string | undefined | null {
 /** App-owned skills; `.system` keeps them out of deletion. */
 export const appSkillsRoot = (home = homedir()) => join(home, ".bycoda-host", "skills", ".system");
 
+type SkillRoot = { root: string; scope: string; source: string; namespace?: string };
+
+/** Every fixed skill folder, highest priority first; enabled plugins follow these. */
+function skillRoots(project: string | null, home: string): SkillRoot[] {
+  const user = (dir: string, source: string) => ({ root: join(home, dir), scope: "user", source });
+  const own = (dir: string, source: string) =>
+    project ? [{ root: join(project, dir), scope: "project", source }] : [];
+  return [
+    // App-owned name: first, so the skill cap or a stale copy cannot hide this version.
+    { root: appSkillsRoot(home), scope: "user", source: "bycoda" },
+    ...own(".agents/skills", "agents"),
+    user(".agents/skills", "agents"),
+    ...HARNESS_DIRS.flatMap(([dir, source]) => [...own(dir, source), user(dir, source)]),
+    user(".pi/agent/skills", "pi"),
+    user(".omp/agent/skills", "omp"),
+    user(".codex/skills/.system", "codex"),
+    ...own(".gemini/antigravity/skills", "antigravity"),
+    user(".gemini/antigravity/skills", "antigravity"),
+    ...AGY_SKILL_DIRS.map((dir) => user(dir, "antigravity")),
+  ];
+}
+
 /** Highest priority first; the same real root is scanned once. */
 function* listSkillRootsInOrder(project: string | null, home: string) {
   const seen = new Set<string>();
@@ -228,21 +251,7 @@ function* listSkillRootsInOrder(project: string | null, home: string) {
       yield namespace ? { ...skill, name: `${namespace}:${skill.name}` } : skill;
   }
 
-  // App-owned name: first, so the skill cap or a stale copy cannot hide this version.
-  yield* add(appSkillsRoot(home), "user", "bycoda");
-  if (project) yield* add(join(project, ".agents/skills"), "project", "agents");
-  yield* add(join(home, ".agents/skills"), "user", "agents");
-  for (const [dir, source] of HARNESS_DIRS) {
-    if (project) yield* add(join(project, dir), "project", source);
-    yield* add(join(home, dir), "user", source);
-  }
-  yield* add(join(home, ".pi/agent/skills"), "user", "pi");
-  yield* add(join(home, ".omp/agent/skills"), "user", "omp");
-  yield* add(join(home, ".codex/skills/.system"), "user", "codex");
-  if (project) yield* add(join(project, ".gemini/antigravity/skills"), "project", "antigravity");
-  const antigravity = join(home, ".gemini/antigravity/skills");
-  if (isDir(antigravity)) yield* add(antigravity, "user", "antigravity");
-  for (const dir of AGY_SKILL_DIRS) yield* add(join(home, dir), "user", "antigravity");
+  for (const { root, scope, source } of skillRoots(project, home)) yield* add(root, scope, source);
   for (const plugin of claudePluginRoots(home, project)) {
     yield* add(plugin.root, plugin.scope, "claude", plugin.namespace);
   }
@@ -441,8 +450,13 @@ class SkillInventoryChangedError extends Error {
 }
 /** Parallel child starts can touch skill folders mid-scan; a fresh scan almost always settles. */
 const DISCOVERY_ATTEMPTS = 3;
+/**
+ * An agent's start waits for discovery. One file at a time, a few hundred skills waited for the
+ * event loop thousands of times: 0.2 s on an idle Host, but seconds on a busy one.
+ */
+const DISCOVERY_CONCURRENCY = 64;
 
-/** Async, lazy metadata discovery for execution paths; no bodies or policy cached. */
+/** Async metadata discovery for execution paths; no bodies or policy cached. */
 export async function listHostSkillCandidatesAsync(
   project: string | null,
   home = homedir(),
@@ -485,7 +499,7 @@ async function discoverSkillCandidatesOnce(
   }
   // No installation discovered during an await may silently broaden a prepared
   // operation. Changed directory/marker/frontmatter identity requires a fresh try.
-  for (const [path, expected] of budget.stamps) {
+  await forEachConcurrent([...budget.stamps], DISCOVERY_CONCURRENCY, async ([path, expected]) => {
     const value = await lstat(path).then(
       async (info) =>
         info.isSymbolicLink()
@@ -494,7 +508,7 @@ async function discoverSkillCandidatesOnce(
       (error: NodeJS.ErrnoException) => `error:${error.code}`,
     );
     if (value !== expected) throw new SkillInventoryChangedError();
-  }
+  });
   return { skills, truncated: budget.truncated };
 }
 
@@ -553,115 +567,113 @@ async function* listSkillRootsInOrderAsync(
   budget: DiscoveryBudget,
 ) {
   const seen = new Set<string>();
-  async function* add(root: string, scope: string, source: string, namespace?: string) {
-    if (budget.remaining <= 0) {
-      budget.truncated = true;
-      return;
-    }
-    let key = root;
-    try {
-      key = await realpath(root);
-    } catch {
-      /* missing root: nothing to scan */
-    }
-    if (seen.has(key)) return;
-    seen.add(key);
-    await discoveryStat(root, budget);
-    for await (const skill of scanRootAsync(root, scope, source, budget))
-      yield namespace ? { ...skill, name: `${namespace}:${skill.name}` } : skill;
-  }
-
-  // App-owned name: first, so the skill cap or a stale copy cannot hide this version.
-  yield* add(appSkillsRoot(home), "user", "bycoda");
-  if (project) yield* add(join(project, ".agents/skills"), "project", "agents");
-  yield* add(join(home, ".agents/skills"), "user", "agents");
-  for (const [dir, source] of HARNESS_DIRS) {
-    if (project) yield* add(join(project, dir), "project", source);
-    yield* add(join(home, dir), "user", source);
-  }
-  yield* add(join(home, ".pi/agent/skills"), "user", "pi");
-  yield* add(join(home, ".omp/agent/skills"), "user", "omp");
-  yield* add(join(home, ".codex/skills/.system"), "user", "codex");
-  if (project) yield* add(join(project, ".gemini/antigravity/skills"), "project", "antigravity");
-  const antigravity = join(home, ".gemini/antigravity/skills");
-  yield* add(antigravity, "user", "antigravity");
-  for (const dir of AGY_SKILL_DIRS) yield* add(join(home, dir), "user", "antigravity");
+  yield* await scanRootsAsync(skillRoots(project, home), seen, budget);
   if (budget.remaining <= 0) {
     budget.truncated = true;
     return;
   }
-  for (const plugin of await claudePluginRootsAsync(home, project, budget)) {
-    if (budget.remaining <= 0) {
-      budget.truncated = true;
-      return;
-    }
-    yield* add(plugin.root, plugin.scope, "claude", plugin.namespace);
-  }
+  const plugins = await claudePluginRootsAsync(home, project, budget);
+  yield* await scanRootsAsync(
+    plugins.map((plugin) => ({ ...plugin, source: "claude" })),
+    seen,
+    budget,
+  );
 }
 
-async function* scanRootAsync(
-  root: string,
-  scope: string,
-  source: string,
+/** Folders are read side by side; order and entry budget follow the roots, not the disk. */
+async function scanRootsAsync(
+  roots: SkillRoot[],
+  seen: Set<string>,
   budget: DiscoveryBudget,
-): AsyncGenerator<DiscoveredSkill> {
-  let entries: string[];
-  try {
-    entries = await readdir(root);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (budget.requireCompleteMetadata && code !== "ENOENT" && code !== "ENOTDIR")
+): Promise<DiscoveredSkill[]> {
+  const keys: string[] = [];
+  await forEachConcurrent(roots, DISCOVERY_CONCURRENCY, async ({ root }, index) => {
+    // A missing root has nothing to scan.
+    keys[index] = await realpath(root).catch(() => root);
+  });
+  const fresh = roots.filter((_, index) => !seen.has(keys[index]) && seen.add(keys[index]));
+  const entries: string[][] = [];
+  await forEachConcurrent(fresh, DISCOVERY_CONCURRENCY, async ({ root }, index) => {
+    await discoveryStat(root, budget);
+    try {
+      entries[index] = await readdir(root);
+    } catch (error) {
+      entries[index] = [];
+      const code = (error as NodeJS.ErrnoException).code;
+      if (budget.requireCompleteMetadata && code !== "ENOENT" && code !== "ENOTDIR")
+        budget.truncated = true;
+    }
+  });
+  const folders: { from: SkillRoot; folder: string }[] = [];
+  for (const [index, from] of fresh.entries()) {
+    if (budget.remaining <= 0) {
       budget.truncated = true;
+      break;
+    }
+    for (const folder of entries[index]) {
+      if (folder.startsWith(".") || folder === "skills-cursor") continue;
+      if (budget.remaining-- <= 0) {
+        budget.truncated = true;
+        break;
+      }
+      folders.push({ from, folder });
+    }
+  }
+  const found: (DiscoveredSkill | undefined)[] = [];
+  await forEachConcurrent(folders, DISCOVERY_CONCURRENCY, async ({ from, folder }, index) => {
+    const skill = await readSkillFolder(from, folder, budget);
+    found[index] =
+      skill && from.namespace ? { ...skill, name: `${from.namespace}:${skill.name}` } : skill;
+  });
+  return found.filter((skill) => skill !== undefined);
+}
+
+async function readSkillFolder(
+  { root, scope, source }: SkillRoot,
+  folder: string,
+  budget: DiscoveryBudget,
+): Promise<DiscoveredSkill | undefined> {
+  const dir = join(root, folder);
+  const entry = await discoveryStat(dir, budget);
+  if (!entry || !(await stat(dir).catch(() => undefined))?.isDirectory()) return;
+  const installProvider = await installedProviderAsync(dir, budget);
+  if (installProvider === null) return;
+  let file: string | undefined;
+  for (const candidate of [join(dir, "SKILL.md"), join(dir, "skill.md")])
+    if (await discoveryStat(candidate, budget)) {
+      if ((await stat(candidate).catch(() => undefined))?.isFile()) {
+        file = candidate;
+        break;
+      }
+    }
+  if (!file) return;
+  const fallback = slugName(folder);
+  if (!fallback) return;
+  let text: string;
+  try {
+    text = await readPrefixAsync(file, MAX_FRONTMATTER_BYTES);
+  } catch {
+    if (budget.requireCompleteMetadata) budget.truncated = true;
     return;
   }
-  for (const folder of entries) {
-    if (folder.startsWith(".") || folder === "skills-cursor") continue;
-    if (budget.remaining-- <= 0) {
-      budget.truncated = true;
-      return;
-    }
-    const dir = join(root, folder);
-    const entry = await discoveryStat(dir, budget);
-    if (!entry || !(await stat(dir).catch(() => undefined))?.isDirectory()) continue;
-    const installProvider = await installedProviderAsync(dir, budget);
-    if (installProvider === null) continue;
-    let file: string | undefined;
-    for (const candidate of [join(dir, "SKILL.md"), join(dir, "skill.md")])
-      if (await discoveryStat(candidate, budget)) {
-        if ((await stat(candidate).catch(() => undefined))?.isFile()) {
-          file = candidate;
-          break;
-        }
-      }
-    if (!file) continue;
-    const fallback = slugName(folder);
-    if (!fallback) continue;
-    let text: string;
-    try {
-      text = await readPrefixAsync(file, MAX_FRONTMATTER_BYTES);
-    } catch {
-      if (budget.requireCompleteMetadata) budget.truncated = true;
-      continue;
-    }
-    const incomplete =
-      budget.requireCompleteMetadata &&
-      Buffer.byteLength(text, "utf8") >= MAX_FRONTMATTER_BYTES &&
-      /^\uFEFF?---/.test(text) &&
-      !/\n---/.test(text);
-    // Keep an incomplete record in precedence order so a lower-priority copy cannot replace it.
-    if (incomplete) budget.truncated = true;
-    const { name, description } = parseFrontmatter(text, fallback);
-    if (!name) continue;
-    yield {
-      ...(installProvider ? { installProvider } : {}),
-      ...(incomplete ? { modelInvocable: false } : skillInvocationFlags(text)),
-      name,
-      description: incomplete ? "" : description,
-      path: file.replace(/\\/g, "/"),
-      scope,
-      source,
-    } as DiscoveredSkill;
-  }
+  const incomplete =
+    budget.requireCompleteMetadata &&
+    Buffer.byteLength(text, "utf8") >= MAX_FRONTMATTER_BYTES &&
+    /^\uFEFF?---/.test(text) &&
+    !/\n---/.test(text);
+  // Keep an incomplete record in precedence order so a lower-priority copy cannot replace it.
+  if (incomplete) budget.truncated = true;
+  const { name, description } = parseFrontmatter(text, fallback);
+  if (!name) return;
+  return {
+    ...(installProvider ? { installProvider } : {}),
+    ...(incomplete ? { modelInvocable: false } : skillInvocationFlags(text)),
+    name,
+    description: incomplete ? "" : description,
+    path: file.replace(/\\/g, "/"),
+    scope,
+    source,
+  } as DiscoveredSkill;
 }
 
 async function claudePluginRootsAsync(

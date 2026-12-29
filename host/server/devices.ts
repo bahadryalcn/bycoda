@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 import { activeChildSessionPids } from "../../src/integrations/harness/core/child";
 import {
+  configureClaudeBykitActive,
   configureClaudeBykitHook,
   configureClaudeChromeAccess,
 } from "../../src/integrations/harness/providers/claude/claude";
@@ -35,7 +36,11 @@ import { RuntimeLogsService } from "../execution/runtime-logs";
 import { RuntimeLogWaiter } from "../execution/runtime-log-wait";
 import { RuntimeTerminalLogs } from "../execution/runtime-terminal-logs";
 import { readBykitAutoUpdate, readBykitEnabled } from "../bykit/bykit-hint";
-import { resolveBykitHookCommand } from "../bykit/bykit-hook";
+import {
+  MINIMUM_BYKIT_HOOK_VERSION,
+  resolveBykitHookCommand,
+  resolveVerifiedBykitBinary,
+} from "../bykit/bykit-hook";
 import { setManagedBykitDataDir } from "../bykit/bykit-path";
 import { BykitUpdater } from "../bykit/bykit-updater";
 import { HeadlessPages } from "../headless/headless-pages";
@@ -178,6 +183,10 @@ export function createDevicesRuntime(
       claudeConfigDir: await claudeConfigDir(accountId),
       cwd,
     }),
+  );
+  configureClaudeBykitActive(
+    async () =>
+      !!(await resolveVerifiedBykitBinary(dependencies.engine.store, MINIMUM_BYKIT_HOOK_VERSION)),
   );
   connectClaudeSkills(featureDirectory);
   connectAntigravitySkills(featureDirectory);

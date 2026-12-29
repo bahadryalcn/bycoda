@@ -63,9 +63,10 @@ async function requireDeviceManagement(
   { engine }: Pick<ServerBindings, "engine">,
   { tokenHash }: Pick<OwnerRpcRequest, "tokenHash">,
 ): Promise<void> {
-  const allowed = await engine.store.db
-    .prepare("SELECT id FROM devices WHERE hash=? AND management>0")
-    .get(tokenHash);
+  // Beside the writer queue: the desktop asks every few seconds.
+  const allowed = await engine.store.db.readScope(() =>
+    engine.store.db.prepare("SELECT id FROM devices WHERE hash=? AND management>0").get(tokenHash),
+  );
   if (!allowed) throw new Error("Device management permission required.");
 }
 

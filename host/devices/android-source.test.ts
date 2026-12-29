@@ -29,7 +29,7 @@ async function open() {
   const session = {
     meta: { width: 576, height: 1280 },
     controlSocket: socket,
-    proc: new EventEmitter(),
+    proc: Object.assign(new EventEmitter(), { stderr: new EventEmitter() }),
     readFrame: async () => {
       while (!queue.length) await new Promise<void>((resolve) => (wake = resolve));
       return queue.shift()!;
@@ -43,6 +43,7 @@ async function open() {
   };
   const pictures: SourcePicture[] = [];
   const input: InputState[] = [];
+  const refusals: Error[] = [];
   let display = { width: 1344, height: 2992 };
   const source = await openAndroidSource(
     {
@@ -52,7 +53,11 @@ async function open() {
       readDisplay: async () => display,
     },
     "emulator-5554",
-    { picture: (picture) => pictures.push(picture), input: (state) => input.push(state) },
+    {
+      picture: (picture) => pictures.push(picture),
+      input: (state) => input.push(state),
+      refused: (cause) => refusals.push(cause),
+    },
     new AbortController().signal,
   );
   return {
@@ -62,6 +67,7 @@ async function open() {
     writes,
     pictures,
     input,
+    refusals,
     send,
     turn: () => (display = { width: 2992, height: 1344 }),
   };
@@ -134,4 +140,20 @@ it("ends with its sockets, and a device that stopped reading is not queued for",
   await clean.source.ended;
   await clean.source.close();
   expect(clean.session.close).toHaveBeenCalledTimes(1);
+});
+
+it("hears from the input server that the phone refuses input", async () => {
+  const f = await open();
+  const { stderr } = f.session.proc;
+  stderr.emit("data", Buffer.from("[server] INFO: Device: phone\n"));
+  expect(f.refusals).toEqual([]);
+  stderr.emit("data", Buffer.from("[server] ERROR: Injecting input events requires the caller to"));
+  stderr.emit(
+    "data",
+    Buffer.from(" have the INJECT_EVENTS permission.\n[server] ERROR: Make sure"),
+  );
+  expect(f.refusals.map(({ message }) => message.split(":")[0])).toEqual([
+    "DEVICE_INPUT_NOT_ALLOWED",
+  ]);
+  await f.source.close();
 });

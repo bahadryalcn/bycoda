@@ -747,7 +747,9 @@ function AgentTranscriptComponent({
             )
               onHistoryScroll(event.currentTarget.scrollTop, true);
           }}
-          className="agent-transcript h-full overflow-y-auto overscroll-none [overflow-anchor:none] font-mono text-ui-secondary leading-5"
+          // relative: absolutely positioned children (sr-only text) stay inside the scroller. Outside
+          // it they give the pane's clipping ancestors a scroll range, which lifts the composer.
+          className="agent-transcript relative h-full overflow-y-auto overscroll-none [overflow-anchor:none] font-mono text-ui-secondary leading-5"
         >
           {(remoteHistoryLoading || pagingLoading) &&
           !remoteHistoryError &&

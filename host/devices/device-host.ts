@@ -1,7 +1,7 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess, type StdioOptions } from "node:child_process";
 import { HostDomainRefusalError } from "../domains/context";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, stat, unlink } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, rm, stat, unlink } from "node:fs/promises";
 import { delimiter, dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { createServer, type Socket } from "node:net";
@@ -30,6 +30,17 @@ import {
   iosBundleId,
 } from "./device-action-values";
 import { AndroidDeviceTouch } from "./android-device-touch";
+import { DeviceInputRefusedError, isInputRefusal } from "./android-input-refusal";
+import {
+  deviceOffMessage,
+  emulatorFailure,
+  parseAdbDevices,
+  parseAndroidVersion,
+  parseAvdNames,
+  tooOldToView,
+  type AndroidVersion,
+} from "./android-readiness";
+import { androidSdkRoot, pathDirectories, standaloneToolDirectories } from "./android-sdk";
 import { DeviceControlLeases } from "./device-control-leases";
 import { iosCaptureDisplay } from "./ios-display";
 import { inspectionFingerprint, inspectionNodes, type InspectionNode } from "./device-inspection";
@@ -104,7 +115,7 @@ const ACTIVE_DISCOVERY_REFRESH_MS = 650;
 type DeviceDiscoverySources = {
   hub?: PromiseSettledResult<HubDevices>;
   native?: PromiseSettledResult<DeviceSummary[] | undefined>;
-  macAndroid?: PromiseSettledResult<DeviceSummary[]>;
+  androidSdk?: PromiseSettledResult<DeviceSummary[]>;
 };
 type DeviceDiscovery = DeviceDiscoverySources & {
   key: string;
@@ -366,6 +377,10 @@ export class DeviceHost {
   private lastCapture?: { id: string; maxEdge?: number; frame: DeviceFrame; time: number };
   /** AVD name per connected emulator serial; each lookup is an adb round trip. */
   private readonly emulatorNames = new Map<string, string>();
+  /** Android version per connected serial, read once per connection. */
+  private readonly androidVersions = new Map<string, AndroidVersion>();
+  /** What keeps connected phones or emulators from being used, from the last full listing. */
+  private androidProblems: string[] = [];
   private readonly agentSessions = new Set<string>();
   private readonly agentTargets = new Map<string, string>();
   private readonly stateDir: string;
@@ -438,21 +453,12 @@ export class DeviceHost {
   }
   private get env() {
     const env = { ...(this.options.env ?? process.env) };
-    const sdk =
-      this.platform === "darwin"
-        ? join(homedir(), "Library/Android/sdk")
-        : this.platform === "win32"
-          ? join(env.LOCALAPPDATA ?? join(homedir(), "AppData/Local"), "Android/Sdk")
-          : this.platform === "linux"
-            ? join(env.HOME ?? homedir(), "Android", "Sdk")
-            : undefined;
-    if (
-      !env.ANDROID_HOME &&
-      !env.ANDROID_SDK_ROOT &&
-      sdk &&
-      existsSync(join(sdk, "platform-tools"))
-    )
-      env.ANDROID_HOME = sdk;
+    const androidRoot = androidSdkRoot(this.platform, env);
+    if (androidRoot) {
+      env.ANDROID_HOME = androidRoot;
+      // The emulator and the hub must not resolve the older name to another SDK.
+      if (env.ANDROID_SDK_ROOT) env.ANDROID_SDK_ROOT = androidRoot;
+    }
     const developer = "/Applications/Xcode.app/Contents/Developer";
     if (
       this.platform === "darwin" &&
@@ -463,12 +469,12 @@ export class DeviceHost {
     const javaHome = "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home";
     if (this.platform === "darwin" && !env.JAVA_HOME && existsSync(join(javaHome, "bin/java")))
       env.JAVA_HOME = javaHome;
-    const androidRoot = env.ANDROID_HOME ?? env.ANDROID_SDK_ROOT;
     const searchPaths = [
       ...(androidRoot ? [join(androidRoot, "platform-tools"), join(androidRoot, "emulator")] : []),
       ...(env.JAVA_HOME ? [join(env.JAVA_HOME, "bin")] : []),
-      ...(env.PATH ?? env.Path ?? "").split(delimiter),
-    ].filter(Boolean);
+      ...pathDirectories(env),
+      ...standaloneToolDirectories(this.platform, env),
+    ];
     env.PATH = [...new Set(searchPaths)].join(delimiter);
     return env;
   }
@@ -553,7 +559,6 @@ export class DeviceHost {
   }
   async status(effect?: DeviceEffectContext): Promise<DeviceHostStatus> {
     await assertDeviceAuthority(effect);
-    const sdk = this.env.ANDROID_HOME ?? this.env.ANDROID_SDK_ROOT;
     // CommandLineTools also ships xcrun, but cannot run the iOS simulator.
     if (
       this.platform === "darwin" &&
@@ -571,9 +576,8 @@ export class DeviceHost {
       };
     }
     const ios = this.platform === "darwin" && (await this.iosSupport!.result);
-    const android =
-      !!sdk &&
-      existsSync(join(sdk, "platform-tools", this.platform === "win32" ? "adb.exe" : "adb"));
+    // A phone needs only adb; emulators also need the rest of an SDK.
+    const android = !!this.findAndroidBinary("adb");
     const installed = await this.installed("hub");
     const result: DeviceHostStatus = {
       running:
@@ -599,7 +603,7 @@ export class DeviceHost {
           available: android,
           reason: android
             ? undefined
-            : "Set ANDROID_HOME or ANDROID_SDK_ROOT to an Android SDK with platform-tools, emulator and an AVD.",
+            : "Android tools were not found on this computer. Install Android SDK Platform-Tools for a phone or Android Studio for emulators; for another location, set ANDROID_HOME.",
         },
       ],
     };
@@ -633,8 +637,6 @@ export class DeviceHost {
     admitted?: () => void,
   ) {
     if (this.closing || this.disposed || !this.origin) throw new Error("Device host is stopped");
-    if (!["win32", "darwin"].includes(this.platform))
-      throw new Error("Live touch requires an Android device on a Windows or macOS Host");
     if (touch.phase === "down" && !(await this.runningAndroid(id)))
       throw new Error("Live touch requires a running Android device");
     await assertDeviceAuthority(effect);
@@ -648,13 +650,7 @@ export class DeviceHost {
   }
 
   async prepareTouch(id: string, leaseId: string, effect: DeviceEffectContext) {
-    if (
-      this.closing ||
-      this.disposed ||
-      !this.origin ||
-      !["win32", "darwin"].includes(this.platform)
-    )
-      return;
+    if (this.closing || this.disposed || !this.origin) return;
     if (!(await this.runningAndroid(id))) return;
     // A viewer's live session already carries input; a second one would only cost time.
     if (this.sources.live(id)) return;
@@ -895,11 +891,14 @@ export class DeviceHost {
       env.PATH,
     ]);
   }
+  /** Windows lists Android as its native platform; elsewhere it is a source of its own. */
+  private get canDiscoverAndroidSdk() {
+    return this.platform !== "win32" && !!this.findAndroidBinary("adb");
+  }
   private beginDiscovery(refreshAfterMs: number) {
     const key = this.discoveryKey();
     const canDiscoverNative = this.platform === "darwin" || this.platform === "win32";
-    const canDiscoverMacAndroid =
-      this.platform === "darwin" && !!(this.env.ANDROID_HOME || this.env.ANDROID_SDK_ROOT);
+    const canDiscoverAndroidSdk = this.canDiscoverAndroidSdk;
     let discovery = this.discovery;
     if (
       !discovery ||
@@ -917,7 +916,7 @@ export class DeviceHost {
             ? {
                 hub: discovery.hub,
                 native: discovery.native,
-                macAndroid: discovery.macAndroid,
+                androidSdk: discovery.androidSdk,
               }
             : undefined,
         ready: new Promise<void>((resolve) => {
@@ -946,14 +945,14 @@ export class DeviceHost {
             current.hub = value;
           },
           (value) =>
-            (!canDiscoverNative && !canDiscoverMacAndroid) ||
+            (!canDiscoverNative && !canDiscoverAndroidSdk) ||
             !!(value.simulators?.length || value.emulators?.length),
         ),
         (current.nativeComplete = observe(
           canDiscoverNative
             ? this.platform === "darwin"
               ? this.listIos()
-              : this.listWindowsAndroid()
+              : this.listAndroid()
             : Promise.resolve(undefined),
           (value) => {
             current.native = value;
@@ -965,15 +964,13 @@ export class DeviceHost {
           (value) => (value?.length ?? 0) > 0,
         )),
         observe(
-          canDiscoverMacAndroid
-            ? this.listConnectedAndroid()
-            : Promise.resolve([] as DeviceSummary[]),
+          canDiscoverAndroidSdk ? this.listAndroid() : Promise.resolve([] as DeviceSummary[]),
           (value) => {
-            current.macAndroid = value;
-            if (value.status === "fulfilled" && canDiscoverMacAndroid)
+            current.androidSdk = value;
+            if (value.status === "fulfilled" && canDiscoverAndroidSdk)
               this.invalidateMissingAndroid(value.value);
           },
-          (value) => canDiscoverMacAndroid && value.length > 0,
+          (value) => canDiscoverAndroidSdk && value.length > 0,
         ),
       ]).then(() => {
         current.completedAt = monotonicNow();
@@ -988,8 +985,7 @@ export class DeviceHost {
     await assertDeviceAuthority(effect);
     const nativePlatform = this.platform === "darwin" ? "ios" : "android";
     const canDiscoverNative = this.platform === "darwin" || this.platform === "win32";
-    const canDiscoverMacAndroid =
-      this.platform === "darwin" && !!(this.env.ANDROID_HOME || this.env.ANDROID_SDK_ROOT);
+    const canDiscoverAndroidSdk = this.canDiscoverAndroidSdk;
     const discovery = this.beginDiscovery(DISCOVERY_TTL_MS);
     await Promise.race([discovery.ready, discovery.complete]);
     // Gather sources that settle together, without holding healthy results for
@@ -1013,11 +1009,11 @@ export class DeviceHost {
     });
     const hub = discovery.hub ?? discovery.previous?.hub ?? pending("Optional hub");
     const native = discovery.native ?? discovery.previous?.native ?? pending("Native");
-    const macAndroid = discovery.macAndroid ?? discovery.previous?.macAndroid ?? pending("Android");
+    const androidSdk = discovery.androidSdk ?? discovery.previous?.androidSdk ?? pending("Android");
     if (
       hub.status === "rejected" &&
       (native.status === "rejected" || !native.value) &&
-      (!canDiscoverMacAndroid || macAndroid.status === "rejected")
+      (!canDiscoverAndroidSdk || androidSdk.status === "rejected")
     ) {
       throw hub.reason;
     }
@@ -1031,7 +1027,13 @@ export class DeviceHost {
           ["ios", "android"].includes(item.platform),
       )
       .slice(0, 200);
-    let errors = (result.errors ?? []).map((value) => String(value.message).slice(0, 500));
+    // The hub asks avdmanager, which needs Java and may belong to another SDK than the emulator.
+    // With an SDK, its own tools name every phone and emulator this Host can start.
+    let errors = (result.errors ?? [])
+      .map((value) => String(value.message).slice(0, 500))
+      .filter((error) => !canDiscoverAndroidSdk || !/android/i.test(error))
+      // The hub looks for simulators on every system; only a Mac can have them.
+      .filter((error) => this.platform === "darwin" || !/apple|xcrun|simctl/i.test(error));
     // The hub hides simulators without usage history and cannot invoke Windows
     // avdmanager.bat. Native discovery includes fresh devices without a shell.
     if (canDiscoverNative) {
@@ -1051,12 +1053,14 @@ export class DeviceHost {
     // A Mac hub failure can still affect optional discovery capabilities.
     if (hub.status === "rejected" && this.platform === "darwin")
       errors.push(String(hub.reason).slice(0, 500));
-    if (macAndroid.status === "fulfilled") {
-      for (const item of macAndroid.value) {
-        devices = devices.filter((device) => device.id !== item.id);
-        devices.push(item);
-      }
-    } else errors.push(String(macAndroid.reason).slice(0, 500));
+    if (canDiscoverAndroidSdk) {
+      if (androidSdk.status === "fulfilled")
+        devices = [
+          ...devices.filter((device) => device.platform !== "android"),
+          ...androidSdk.value,
+        ];
+      else errors.push(String(androidSdk.reason).slice(0, 500));
+    }
     // Retained devices are presentation data, not proof the refresh completed.
     // The Windows hub only enumerates Android, already replaced by the fresh SDK result.
     const nativeCoversHub =
@@ -1066,8 +1070,10 @@ export class DeviceHost {
     if (!nativeCoversHub && !discovery.hub && discovery.previous?.hub)
       errors.push(pending("Optional hub").reason);
     if (!discovery.native && discovery.previous?.native) errors.push(pending("Native").reason);
-    if (!discovery.macAndroid && discovery.previous?.macAndroid)
+    if (!discovery.androidSdk && discovery.previous?.androidSdk)
       errors.push(pending("Android").reason);
+    const android = this.platform === "win32" ? native : androidSdk;
+    if (android.status === "fulfilled") errors.push(...this.androidProblems);
     await assertDeviceAuthority(effect);
     return { devices: devices.slice(0, 200), errors };
   }
@@ -1088,28 +1094,17 @@ export class DeviceHost {
       env: this.env,
       timeoutMs: 10_000,
     });
-    return output
-      .split(/\r?\n/)
-      .slice(1)
-      .flatMap((line) => {
-        const [id, state, ...details] = line.trim().split(/\s+/);
-        if (!id || state !== "device") return [];
-        return [
-          {
-            id,
-            name:
-              details
-                .find((item) => item.startsWith("model:"))
-                ?.slice(6)
-                .replaceAll("_", " ") || id,
-            platform: "android" as const,
-            version: "Android",
-            booted: true,
-            physical: !/^emulator-\d+$/.test(id),
-          },
-        ];
-      })
-      .slice(0, 200);
+    return parseAdbDevices(output)
+      .filter((device) => device.online)
+      .slice(0, 200)
+      .map(({ serial, model, emulator }) => ({
+        id: serial,
+        name: model ?? serial,
+        platform: "android" as const,
+        version: this.androidVersions.get(serial)?.release ?? "Android",
+        booted: true,
+        physical: !emulator,
+      }));
   }
   private async listIos(): Promise<DeviceSummary[]> {
     const result = JSON.parse(
@@ -1157,19 +1152,10 @@ export class DeviceHost {
   }
   private findAndroidBinary(tool: "adb" | "emulator"): string | undefined {
     const file = `${tool}${this.platform === "win32" ? ".exe" : ""}`;
-    const env = this.env;
-    const sdk = env.ANDROID_HOME ?? env.ANDROID_SDK_ROOT;
-    if (sdk) {
-      const candidate = join(sdk, tool === "adb" ? "platform-tools" : "emulator", file);
-      if (existsSync(candidate)) return candidate;
-    }
-    for (const directory of (env.PATH ?? env.Path ?? "").split(delimiter)) {
-      const cleaned = directory.trim().replace(/^"(.*)"$/, "$1");
-      if (!cleaned) continue;
-      const candidate = join(cleaned, file);
-      if (existsSync(candidate)) return candidate;
-    }
-    return undefined;
+    // The SDK's own folders come first on this PATH.
+    return pathDirectories(this.env)
+      .map((directory) => join(directory, file))
+      .find((candidate) => existsSync(candidate));
   }
   private androidBinary(tool: "adb" | "emulator") {
     const found = this.findAndroidBinary(tool);
@@ -1185,29 +1171,31 @@ export class DeviceHost {
     );
   }
   /** `onlineOnly` skips the AVD list, which cannot change while an emulator boots. */
-  private async listWindowsAndroid(onlineOnly = false): Promise<DeviceSummary[]> {
+  private async listAndroid(onlineOnly = false): Promise<DeviceSummary[]> {
     const options = { env: this.env, timeoutMs: 10_000 };
     const adb = this.androidBinary("adb");
     const emulator = !onlineOnly ? this.findAndroidBinary("emulator") : undefined;
-    const [connected, avds] = await Promise.all([
+    let emulatorProblem: string | undefined;
+    const [connected, names] = await Promise.all([
       deviceCommand(adb, ["devices", "-l"], options),
-      emulator ? deviceCommand(emulator, ["-list-avds"], options) : Promise.resolve(""),
+      emulator
+        ? deviceCommand(emulator, ["-list-avds"], options).then(
+            (output) => parseAvdNames(output).slice(0, 200),
+            (cause) => {
+              // A broken emulator install must not hide a connected phone.
+              emulatorProblem = `DEVICE_EMULATORS_UNAVAILABLE: Emulators could not be listed. ${String(cause)}`;
+              return [];
+            },
+          )
+        : [],
     ]);
-    const rows = connected.split(/\r?\n/).slice(1).slice(0, 200);
+    const rows = parseAdbDevices(connected).slice(0, 200);
     // A serial that left the adb list may come back as another AVD.
-    const online = new Set(
-      rows
-        .map((row) => row.trim().split(/\s+/))
-        .filter(([, state]) => state === "device")
-        .map(([serial]) => serial),
-    );
-    for (const serial of this.emulatorNames.keys())
-      if (!online.has(serial)) this.emulatorNames.delete(serial);
-    const names = avds
-      .split(/\r?\n/)
-      .map((name) => name.trim())
-      .filter(Boolean)
-      .slice(0, 200);
+    const online = new Set(rows.filter((row) => row.online).map((row) => row.serial));
+    for (const known of [this.emulatorNames, this.androidVersions])
+      for (const serial of known.keys()) if (!online.has(serial)) known.delete(serial);
+    if (!onlineOnly)
+      await Promise.all([...online].map((serial) => this.readAndroidVersion(adb, serial, options)));
     const devices: DeviceSummary[] = names.map((name) => ({
       id: name,
       name,
@@ -1216,33 +1204,52 @@ export class DeviceHost {
       booted: false,
       physical: false,
     }));
-    for (const row of rows) {
-      const [serial, state, ...details] = row.trim().split(/\s+/);
-      if (!serial || state !== "device") continue;
-      const emulator = /^emulator-\d+$/.test(serial);
-      const name = emulator
-        ? await this.emulatorName(adb, serial, options)
-        : details
-            .find((item) => item.startsWith("model:"))
-            ?.slice(6)
-            .replaceAll("_", " ") || serial;
+    for (const { serial, online, emulator, model } of rows) {
+      // An emulator is offline while it boots; its AVD entry already stands for it.
+      if (!online && emulator) continue;
+      const name = emulator ? await this.emulatorName(adb, serial, options) : (model ?? serial);
       // Only an emulator can replace its stopped AVD placeholder. Display names
       // are not identities: several physical phones may have the same model.
       const entry = emulator
         ? devices.find((device) => !device.physical && !device.booted && device.id === name)
         : undefined;
-      const online: DeviceSummary = {
+      const connected: DeviceSummary = {
         id: serial,
         name,
         platform: "android",
-        version: "Android",
-        booted: true,
+        version: this.androidVersions.get(serial)?.release ?? "Android",
+        booted: online,
         physical: !emulator,
       };
-      if (entry) Object.assign(entry, online);
-      else devices.push(online);
+      if (entry) Object.assign(entry, connected);
+      else devices.push(connected);
     }
+    if (!onlineOnly)
+      this.androidProblems = [
+        ...rows.flatMap((row) => (!row.emulator && row.problem ? [row.problem] : [])),
+        ...rows.flatMap((row) => {
+          const old = tooOldToView(row.serial, this.androidVersions.get(row.serial));
+          return old ? [old] : [];
+        }),
+        ...(emulatorProblem ? [emulatorProblem.slice(0, 500)] : []),
+      ];
     return devices.slice(0, 200);
+  }
+  /** Optional detail: a phone that does not answer at once is listed without its version. */
+  private async readAndroidVersion(
+    adb: string,
+    serial: string,
+    options: { env: NodeJS.ProcessEnv },
+  ) {
+    if (this.androidVersions.has(serial)) return;
+    const version = parseAndroidVersion(
+      await deviceCommand(
+        adb,
+        ["-s", serial, "shell", "getprop ro.build.version.release; getprop ro.build.version.sdk"],
+        { ...options, timeoutMs: 1000 },
+      ).catch(() => ""),
+    );
+    if (version) this.androidVersions.set(serial, version);
   }
   private async emulatorName(
     adb: string,
@@ -1251,7 +1258,10 @@ export class DeviceHost {
   ): Promise<string> {
     const known = this.emulatorNames.get(serial);
     if (known) return known;
-    const name = (await deviceCommand(adb, ["-s", serial, "emu", "avd", "name"], options))
+    // An emulator whose console does not answer is still usable under its serial.
+    const name = (
+      await deviceCommand(adb, ["-s", serial, "emu", "avd", "name"], options).catch(() => "")
+    )
       .split(/\r?\n/)
       .map((line) => line.trim())
       .find((line) => line && line !== "OK");
@@ -1277,7 +1287,7 @@ export class DeviceHost {
     const retainedNative =
       previous?.native?.status === "fulfilled" ? previous.native.value : undefined;
     const retainedAndroid =
-      previous?.macAndroid?.status === "fulfilled" ? previous.macAndroid.value : undefined;
+      previous?.androidSdk?.status === "fulfilled" ? previous.androidSdk.value : undefined;
     const retainedTarget = [
       ...(retainedHub?.simulators ?? []),
       ...(retainedHub?.emulators ?? []),
@@ -1317,7 +1327,7 @@ export class DeviceHost {
         const verified = native.value?.find((item) => item.id === id && item.booted);
         if (verified) return verified;
       }
-      const android = current.macAndroid ?? previous?.macAndroid;
+      const android = current.androidSdk ?? previous?.androidSdk;
       if (android?.status === "fulfilled") {
         const verified = android.value.find((item) => item.id === id && item.booted);
         if (verified) return verified;
@@ -1477,7 +1487,7 @@ export class DeviceHost {
       EXPO_DEVICE_HUB_EMULATOR_EXTRA_ARGS: [extra, ...GPU_RENDERING].filter(Boolean).join(" "),
     };
   }
-  private async bootWindowsAndroid(
+  private async bootAndroid(
     device: DeviceSummary,
     effect?: DeviceEffectContext,
   ): Promise<DeviceSummary> {
@@ -1495,6 +1505,12 @@ export class DeviceHost {
     rendering: string[],
     effect?: DeviceEffectContext,
   ): Promise<DeviceSummary> {
+    // Outside Windows the emulator outlives this Host: its own process group, and a file instead
+    // of a pipe that breaks when the Host restarts.
+    const detached = this.platform !== "win32";
+    const logFile = join(this.stateDir, `emulator-${randomUUID()}.log`);
+    if (detached) await mkdir(this.stateDir, { recursive: true, mode: 0o700 });
+    const logHandle = detached ? await open(logFile, "w", 0o600) : undefined;
     const child = spawn(
       this.androidBinary("emulator"),
       ["-avd", device.name, "-no-window", ...rendering],
@@ -1502,11 +1518,10 @@ export class DeviceHost {
         env: this.env,
         windowsHide: true,
         shell: false,
-        // On a Mac the emulator outlives this Host: its own process group, and no pipe that
-        // breaks when the Host restarts.
-        ...(this.platform === "darwin"
-          ? { detached: true, stdio: "ignore" as const }
-          : { stdio: ["ignore", "ignore", "pipe"] as ["ignore", "ignore", "pipe"] }),
+        // The emulator prints its errors on standard output.
+        ...(logHandle
+          ? { detached, stdio: ["ignore", logHandle.fd, logHandle.fd] as StdioOptions }
+          : { stdio: ["ignore", "pipe", "pipe"] as StdioOptions }),
       },
     );
     let failure: Error | undefined;
@@ -1515,47 +1530,58 @@ export class DeviceHost {
       failure = cause;
     });
     // Drained for the child's whole life: an unread pipe would stall the emulator.
-    child.stderr?.on("data", (chunk: Buffer) => {
-      log = `${log}${chunk.toString()}`.slice(-2000);
-    });
-    (child.stderr as Partial<Socket> | null)?.unref?.();
+    for (const pipe of [child.stdout, child.stderr]) {
+      pipe?.on("data", (chunk: Buffer) => {
+        log = `${log}${chunk.toString()}`.slice(-4000);
+      });
+      (pipe as Partial<Socket> | null)?.unref?.();
+    }
     child.unref();
-    const failed = (message: string) =>
-      new Error(log.trim() ? `${message}: ${log.trim()}` : message);
+    const failed = async (message: string) => {
+      if (detached) log = (await readFile(logFile, "utf8").catch(() => "")).slice(-4000);
+      return [emulatorFailure(log) ?? message, log.trim()].filter(Boolean).join("\n");
+    };
     try {
+      await logHandle?.close();
       const deadline = Date.now() + 180_000;
       let interval = 1000;
       while (Date.now() < deadline) {
         if (failure) throw failure;
         if (child.exitCode !== null || child.signalCode !== null)
           throw new EmulatorExitedError(
-            failed("Android emulator exited before boot completed").message,
+            await failed("Android emulator exited before boot completed"),
           );
         await assertDeviceAuthority(effect);
-        const started = (await this.listWindowsAndroid(true)).find(
+        const started = (await this.listAndroid(true)).find(
           (item) => item.name === device.name && item.booted,
         );
-        if (
-          started &&
-          (
-            await this.command(
-              effect,
-              this.androidBinary("adb"),
-              ["-s", started.id, "shell", "getprop", "sys.boot_completed"],
-              { env: this.env, timeoutMs: 10_000 },
-            )
-          ).trim() === "1"
-        )
-          return started;
+        if (started) {
+          const completed = await this.command(
+            effect,
+            this.androidBinary("adb"),
+            ["-s", started.id, "shell", "getprop", "sys.boot_completed"],
+            { env: this.env, timeoutMs: 10_000 },
+          ).catch((cause: unknown) => {
+            if (cause instanceof DeviceAuthorityRevokedError) throw cause;
+            // A device that is still starting drops connections; the next poll asks again.
+            return "";
+          });
+          if (completed.trim() === "1") return started;
+        }
         await new Promise((resolve) => setTimeout(resolve, interval));
         interval = Math.min(interval * 1.5, 5000);
       }
-      throw failed(
-        "Android emulator did not finish booting in 180 seconds; refresh the device list before retrying",
+      throw new Error(
+        await failed(
+          "Android emulator did not finish booting in 180 seconds; refresh the device list before retrying",
+        ),
       );
     } catch (cause) {
       await this.stopEmulator(child);
       throw cause;
+    } finally {
+      // A running emulator keeps writing to the unlinked file; its space is freed when it ends.
+      if (detached) await unlink(logFile).catch(() => {});
     }
   }
   /** emulator.exe is a launcher for qemu, so the whole tree goes; cleanup never needs authority. */
@@ -1572,11 +1598,12 @@ export class DeviceHost {
     return this.runExclusive(async () => {
       const device = await this.device(id);
       await assertDeviceAuthority(effect);
-      if (device.physical) throw new Error("Boot is available only for simulators and emulators");
       if (device.booted) return device;
+      if (device.physical) throw new Error(deviceOffMessage(device, "starting"));
       this.lastCapture = undefined;
-      if (this.platform === "win32" && device.platform === "android")
-        return this.bootWindowsAndroid(device, effect);
+      // The hub boots Android with its own renderer choice and hides why an emulator ended.
+      if (this.platform !== "darwin" && device.platform === "android")
+        return this.bootAndroid(device, effect);
       const result = (await (
         await this.request(
           "/api/devices/boot",
@@ -1673,7 +1700,7 @@ export class DeviceHost {
         "DEVICE_OFF",
         "conflict",
         false,
-        "Boot the device before viewing",
+        deviceOffMessage(device, "viewing"),
       );
     if (this.platform === "darwin" && device.platform === "ios") {
       // Current simctl treats '-' as a filename, not standard output.
@@ -1727,7 +1754,9 @@ export class DeviceHost {
         await unlink(displayFile).catch(() => {});
       }
     }
-    if (["win32", "darwin"].includes(this.platform) && device.platform === "android" && maxEdge) {
+    const tooOld = tooOldToView(device.id, this.androidVersions.get(device.id));
+    if (tooOld) throw new Error(tooOld);
+    if (device.platform === "android" && maxEdge) {
       // Raw pixels skip the device's slow PNG encoder; the Host scales and encodes once.
       const raw = await this.binaryCommand(
         effect,
@@ -1741,7 +1770,7 @@ export class DeviceHost {
       await assertDeviceAuthority(effect);
       if (fitted) return fittedFrame(fitted);
     }
-    if (["win32", "darwin"].includes(this.platform) && device.platform === "android") {
+    if (device.platform === "android") {
       const image = await this.binaryCommand(
         effect,
         this.androidBinary("adb"),
@@ -2026,10 +2055,12 @@ export class DeviceHost {
       if (device.platform === "ios" && device.booted)
         action = await this.framePoints(id, input, frame, effect);
     }
-    // The agent CLI has no Backspace, so that one key always goes through adb.
+    // One adb command presses a key at once; the agent CLI needs several and has no Backspace.
+    // It also reports a setting as changed on versions that ignored it.
     const directAndroid =
       device.platform === "android" &&
-      (this.platform === "win32" || (action.type === "key" && action.key === "backspace"));
+      (this.platform === "win32" ||
+        ["home", "key", "appearance", "textSize"].includes(action.type));
     // Direct keyboard input uses adb's own key allowlist and quoted text, including a lone "-".
     let args =
       directAndroid && (action.type === "key" || action.type === "type")
@@ -2040,7 +2071,7 @@ export class DeviceHost {
         "DEVICE_OFF",
         "conflict",
         false,
-        "Boot the device before interacting",
+        deviceOffMessage(device, "interacting"),
       );
     const deviceSetting =
       action.type === "appearance" || action.type === "textSize" || action.type === "permission";
@@ -2235,6 +2266,7 @@ export class DeviceHost {
       data?: { appBundleId?: string };
     };
     if (result.success !== true) {
+      if (isInputRefusal(output)) throw new DeviceInputRefusedError();
       throw new Error(
         `Device action failed: ${JSON.stringify(result.error ?? "agent-device did not confirm success").slice(0, 2000)}`,
       );

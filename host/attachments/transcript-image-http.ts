@@ -59,6 +59,8 @@ export interface TranscriptImageGrant {
   readonly version: string;
   readonly size: number;
   readonly mimeType: string;
+  /** Set when `resolvedPath` is a small preview: the version of the project file it was made from. */
+  readonly sourceVersion?: string;
   touched: number;
   expiresAt: number;
 }
@@ -102,7 +104,7 @@ export class TranscriptImageGrants {
   }
 
   issue(
-    input:
+    input: { sourceVersion?: string } & (
       | {
           kind?: "path";
           principalId: string;
@@ -133,7 +135,8 @@ export class TranscriptImageGrants {
           version: string;
           size: number;
           mimeType: "application/octet-stream";
-        },
+        }
+    ),
   ): IssuedTranscriptImageGrant | undefined {
     const kind = input.kind ?? "path";
     const rawPath = kind === "attachment" ? "" : (input as { rawPath: string }).rawPath;
@@ -171,6 +174,7 @@ export class TranscriptImageGrants {
         existing.rawPath === rawPath &&
         existing.attachmentId === attachmentId &&
         existing.version === input.version &&
+        existing.sourceVersion === input.sourceVersion &&
         existing.size === input.size &&
         existing.mimeType === input.mimeType
       ) {
@@ -203,6 +207,7 @@ export class TranscriptImageGrants {
       version: input.version,
       size: input.size,
       mimeType: input.mimeType,
+      ...(input.sourceVersion ? { sourceVersion: input.sourceVersion } : {}),
       touched: now,
       expiresAt,
     });
@@ -378,7 +383,8 @@ export function createTranscriptImageHandler(options: {
         if (grant.kind === "project") {
           if (!options.projectFile) throw new Error("Project files are not served here");
           // The path must still lead to the granted file, not to another one behind a changed link.
-          if ((await options.projectFile(grant.rawPath, principal)).version !== grant.version) {
+          const { version } = await options.projectFile(grant.rawPath, principal);
+          if (version !== (grant.sourceVersion ?? grant.version)) {
             options.grants.delete(grantId);
             response.writeHead(409).end();
             return true;

@@ -7,6 +7,7 @@ import { Check, Download, Play, RefreshCw, Square } from "../../../shared/ui/ico
 import { StatusDot } from "../../../shared/ui/StatusDot";
 import { DEVICE_HUB_VERSION } from "../../../shared/model/host-contracts/native-devices";
 import { platformLabel } from "../model/deviceLabels";
+import { platformReason } from "../model/deviceProblems";
 import type { DeviceHostStatus } from "../types";
 import { DevicePlatformIcon } from "./DevicePlatformIcon";
 
@@ -111,7 +112,7 @@ export function DeviceSetupPanel({
                 {platformLabel(item.platform)}
               </Text>
               <Text as="div" size="inherit" tone="secondary">
-                {item.available ? t("SDK detected") : (item.reason ?? t("Unavailable"))}
+                {item.available ? t("SDK detected") : platformReason(item)}
               </Text>
             </div>
             {item.available ? <Check className="icon-sm" tone="success" aria-hidden /> : null}

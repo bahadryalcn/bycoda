@@ -28,6 +28,8 @@ export type TouchPoint = Pick<DeviceTouch, "x" | "y">;
 export type SourceEvents = {
   picture(picture: SourcePicture): void;
   input(state: InputState): void;
+  /** The device dropped a touch it had already been handed. */
+  refused(cause: Error): void;
 };
 /** One live connection to a device: its picture and its input. */
 export type SourceConnection = {
@@ -57,6 +59,8 @@ export type SourcePorts = {
 export type SourceViewer = {
   picture(picture: DevicePicture): void;
   input(state: InputState): void;
+  /** The device dropped a touch it had already been handed. */
+  refused?(cause: Error): void;
   /** The device can no longer be shown; the viewer is already detached. */
   ended(cause: Error): void;
 };
@@ -343,6 +347,9 @@ export class DeviceSources {
           input: (state) => {
             input = state;
             if (entry.connection) this.setInput(entry, state);
+          },
+          refused: (cause) => {
+            for (const viewer of entry.viewers) viewer.refused?.(cause);
           },
         },
         opening.signal,

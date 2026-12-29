@@ -247,7 +247,7 @@ it("requires a booted device for capture and prevents booting a physical device"
   // The connection help sits behind its info button, not in the layout.
   expect(container.textContent).not.toContain("This phone is not available");
   expect(container.querySelector('[aria-label="How to connect"]')).not.toBeNull();
-  expect(container.textContent).toContain("Not ready");
+  expect(container.textContent).toContain("The phone is not ready");
   expect(button("Refresh devices")).toBeDefined();
   expect(api.boot).not.toHaveBeenCalled();
   expect(api.capture).not.toHaveBeenCalled();

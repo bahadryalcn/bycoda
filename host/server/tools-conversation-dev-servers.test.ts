@@ -42,8 +42,14 @@ async function fixture() {
     { command: "node server.js", projectId: "owner" },
     [{ id: "owner", name: "Owner", path: cwd }],
   )) as DevServerStartResult;
-  const call = async (projectId: string, action: string, input: Record<string, unknown>) => {
-    const principal = { kind: "session", projectId, sessionId: "session", provider: "codex" };
+  const pages = vi.fn(async () => ({ ok: true, exitCode: 0, text: "Closed 5 of 5 pages." }));
+  const call = async (
+    projectId: string,
+    action: string,
+    input: Record<string, unknown>,
+    sessionId = "session",
+  ) => {
+    const principal = { kind: "session", projectId, sessionId, provider: "codex" };
     const request: Record<string, unknown> = {
       conversationPrincipal: principal,
       params: { action, input },
@@ -64,6 +70,8 @@ async function fixture() {
         },
         inHost: async () => false,
         conversationDelegation: { agentRole: async () => "owner" },
+        featureMeta: async () => ({ projectId, session: {} }),
+        headlessPages: { call: pages },
         devServers,
       } as never,
       request as never,
@@ -72,8 +80,30 @@ async function fixture() {
   };
   discovery.listeners.mockClear();
   discovery.processes.mockClear();
-  return { discovery, live, call, id: started.server!.id };
+  return { discovery, live, call, pages, id: started.server!.id };
 }
+
+it("ends the conversation's pages and its own server in one call", async () => {
+  const { live, call, pages, id } = await fixture();
+  const cleanup = { all: true, servers: true };
+  // The fixture's server was started by the owner in the app: no conversation may end it.
+  expect(await call("owner", "headless.close", cleanup)).toMatchObject({ ok: true, servers: [] });
+  expect(live.has(managed.pid)).toBe(true);
+  await call("owner", "devServers.stop", { id });
+  live.set(managed.pid, managed);
+  await call("owner", "devServers.start", { command: "node server.js" });
+  expect(await call("owner", "headless.close", cleanup, "another")).toMatchObject({ servers: [] });
+  expect(live.has(managed.pid)).toBe(true);
+  // A page that cannot be closed is reported and does not keep the server running.
+  pages.mockRejectedValueOnce(new Error("browser gone"));
+  expect(await call("owner", "headless.close", cleanup)).toMatchObject({
+    ok: false,
+    text: "browser gone",
+    servers: [{ state: "stopped" }],
+  });
+  expect(live.has(managed.pid)).toBe(false);
+  expect(live.has(external.pid)).toBe(true);
+});
 
 it.each(["devServers.stop", "devServers.kill"])(
   "runs %s on this project's managed server without scanning the machine",

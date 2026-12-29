@@ -750,12 +750,35 @@ export async function dispatchConversationTools(
         if (own.projectId !== projectId)
           throw new Error("Conversation belongs to another project.");
         const root = await resolveHostWorktreeAsync(project.cwd, sessionWorkCwd(own.session));
-        request.result = await dependencies.headlessPages.call(action, args, {
+        const pages = dependencies.headlessPages.call(action, args, {
           projectId,
           sessionId: boundPrincipal.sessionId,
           root,
           authorized: scopedDeviceAuthorized,
         });
+        if (action === "headless.close" && args.servers === true) {
+          // A page that fails to close must not leave the servers running, or the reverse.
+          const [closed, servers] = await Promise.all([
+            pages.catch((error: unknown) => ({
+              ok: false,
+              exitCode: 1,
+              text: error instanceof Error ? error.message : String(error),
+            })),
+            dependencies.devServers.stopStartedBy(
+              { owner: `${projectId}\0${boundPrincipal.sessionId}` },
+              [{ id: project.id, name: project.name, path: project.cwd }],
+              async () => {
+                if (!(await scopedDeviceAuthorized()))
+                  throw new Error("Session authority revoked.");
+              },
+            ),
+          ]);
+          request.result = {
+            ...closed,
+            ok: closed.ok && servers.every((server) => server.state === "stopped"),
+            servers,
+          };
+        } else request.result = await pages;
       } else if (isFileConversationTool(action)) {
         const own = await dependencies.featureMeta(boundPrincipal.sessionId);
         if (own.projectId !== projectId)
@@ -1435,6 +1458,8 @@ export async function dispatchConversationTools(
               action,
               { ...args, projectId, cwd: project.cwd },
               projects,
+              undefined,
+              { owner: `${projectId}\0${boundPrincipal.sessionId}` },
             );
             if (action === "devServers.logs") {
               const logs = request.result as { available: boolean; output: string };
