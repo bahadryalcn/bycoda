@@ -85,9 +85,14 @@ export function localHostEnvironmentId(): string | undefined {
 function loadProjectIds(): Record<string, string> {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(PROJECT_ID_KEY) ?? "{}");
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, string>)
-      : {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [rawKey, id] of Object.entries(parsed)) {
+      if (typeof id !== "string") continue;
+      const key = pathKey(rawKey);
+      if (!(key in out) || rawKey === key) out[key] = id;
+    }
+    return out;
   } catch {
     return {};
   }
