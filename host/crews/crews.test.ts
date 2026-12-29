@@ -7,7 +7,7 @@ import { CrewRequestConflictError } from "./crew-request-conflict";
 import { HostCrews } from "./crews";
 import { savedPromptWords } from "../sessions/saved-prompt";
 import { recordOwnerWords } from "../sessions/saved-words";
-import { readCrewRun } from "./crew-scheduler-projection";
+import { readCrewRun, readCrewState, writeCrewState } from "./crew-scheduler-projection";
 import type { HostTasks } from "../tasks/tasks";
 import type { HostEngine } from "../engine";
 import type { HostTask } from "../../src/features/tasks/model/hostTasks";
@@ -685,6 +685,110 @@ describe("host crews", () => {
     const firstRun = (await f.service.list(f.project.id)).runs.find((r) => r.id === "run-first");
     expect(firstRun?.status).toBe("active");
     expect(firstRun?.error).toBeUndefined();
+  });
+  it("reads routingRevision lazily at most once per tick so corrupt routing only fails runs that need routing", async () => {
+    const f = await setup();
+    const leadDelivery = {
+      session: {
+        runtimeMode: "supervised",
+        harness: "codex",
+        model: "codex:fixture",
+        modelSettings: {},
+        title: "Delivery Coordinator",
+        blocks: [],
+      },
+      projectId: f.project.id,
+      status: "idle",
+      runId: undefined as string | undefined,
+    };
+    const leadStopped = {
+      ...structuredClone(leadDelivery),
+      status: "interrupted",
+    };
+    const deliveryPrincipal = { projectId: f.project.id, sessionId: "lead-delivery" };
+    await f.service.startRun(
+      f.project.id,
+      "crew",
+      "Delivery work",
+      "run-delivery",
+      "supervised",
+      deliveryPrincipal,
+    );
+    await f.service.startRun(f.project.id, "crew", "Stopped work", "run-stopped", "supervised", {
+      projectId: f.project.id,
+      sessionId: "lead-stopped",
+    });
+    await f.service.call(
+      "crews.request",
+      { runId: "run-delivery", requestId: "req-delivery", text: "Deliver despite routing failure" },
+      f.project.id,
+      deliveryPrincipal,
+    );
+    const baseSession = vi.mocked(f.store.session).getMockImplementation();
+    vi.mocked(f.store.session).mockImplementation(async (id: string) => {
+      if (id === "lead-delivery") return leadDelivery as Awaited<ReturnType<HostStore["session"]>>;
+      if (id === "lead-stopped") return leadStopped as Awaited<ReturnType<HostStore["session"]>>;
+      return baseSession
+        ? baseSession(id)
+        : (leadDelivery as Awaited<ReturnType<HostStore["session"]>>);
+    });
+    // Seed two active runs waiting on coordinator routing, placed before unrelated runs in tick order.
+    const deliveryRun = (await readCrewRun(f.store, "run-delivery"))!;
+    const makeWaitingRun = (id: string) => ({
+      ...structuredClone(deliveryRun),
+      id,
+      coordinatorSessionId: undefined,
+      routingWait: {},
+      messages: [],
+      notifications: {},
+      launch: {
+        candidate: deliveryRun.coordinatorCandidate!,
+        runtimeMode: "supervised" as const,
+        prompt: "Waiting work",
+      },
+    });
+    await f.store.transaction(async () => {
+      const state = await readCrewState(f.store);
+      state.runs.unshift(makeWaitingRun("run-routing-1"), makeWaitingRun("run-routing-2"));
+      await writeCrewState(f.store, state);
+    });
+
+    // 1. Failing routingRevision once per tick does not block unrelated coordinator delivery.
+    f.engine.command.mockClear();
+    const routingRevisionSpy = vi
+      .spyOn(f.service as unknown as { routingRevision: () => Promise<string> }, "routingRevision")
+      .mockRejectedValueOnce(new Error("Corrupt model routing record"));
+    await expect(f.service.tick()).rejects.toThrow(
+      /Crew scheduling failed for 2 runs \(run-routing-1:.*Corrupt model routing record.*run-routing-2:/,
+    );
+    expect(routingRevisionSpy).toHaveBeenCalledTimes(1);
+    const sends = f.engine.command.mock.calls.filter(
+      ([cmd]) => cmd.type === "send" && cmd.sessionId === "lead-delivery",
+    );
+    expect(sends).toHaveLength(1);
+    expect(sends[0]![0]).toMatchObject({
+      text: expect.stringContaining("Deliver despite routing failure"),
+    });
+    expect((await readCrewRun(f.store, "run-stopped"))?.status).toBe("paused");
+
+    // 2. Corrupt persisted modelRouting row in SQLite is still read once and isolated to routing runs.
+    routingRevisionSpy.mockRestore();
+    const realRevisionSpy = vi.spyOn(
+      f.service as unknown as { routingRevision: () => Promise<string> },
+      "routingRevision",
+    );
+    await f.store.transaction(async () => {
+      await f.store.db.exec(
+        "CREATE TABLE IF NOT EXISTS host_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+      );
+      await f.store.db
+        .prepare("INSERT OR REPLACE INTO host_settings (key, value) VALUES (?, ?)")
+        .run("modelRouting", "{corrupt json");
+    });
+    await expect(f.service.tick()).rejects.toThrow(
+      /Crew scheduling failed for 2 runs \(run-routing-1:.*run-routing-2:/,
+    );
+    expect(realRevisionSpy).toHaveBeenCalledTimes(1);
   });
   it.each(["idle", "interrupted"] as const)(
     "resumes %s planning with one durable continuation without repeating it",
