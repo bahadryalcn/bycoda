@@ -2145,7 +2145,6 @@ mod tests {
         let state_file = base.join("registered.txt");
         let calls_file = base.join("calls.log");
         let fail_once_flag = base.join("fail-install-once");
-        let fail_uninstall_once_flag = base.join("fail-uninstall-once");
         let fail_second_install_flag = base.join("fail-second-install");
         let fake_host = r#"
 import fs from 'node:fs';
@@ -2153,19 +2152,17 @@ const args = process.argv.slice(2);
 const stateFile = process.env.BYCODA_TEST_STATE;
 const callsFile = process.env.BYCODA_TEST_CALLS;
 const failOnce = process.env.BYCODA_TEST_FAIL_ONCE;
-const failUninstallOnce = process.env.BYCODA_TEST_FAIL_UNINSTALL_ONCE;
-const failUninstallCode = Number(process.env.BYCODA_TEST_FAIL_UNINSTALL_CODE || '0');
+const failUninstall = process.env.BYCODA_TEST_FAIL_UNINSTALL === '1';
+const keepStateOnUninstall = process.env.BYCODA_TEST_KEEP_STATE_ON_UNINSTALL === '1';
 const failSecondInstall = process.env.BYCODA_TEST_FAIL_SECOND_INSTALL;
 const failInstall = process.env.BYCODA_TEST_FAIL_INSTALL === '1';
 const failConn = process.env.BYCODA_TEST_FAIL_CONN === '1';
 if (callsFile) fs.appendFileSync(callsFile, `${args.join(' ')}\n`, 'utf8');
 if (args[0] === 'service' && args[1] === 'uninstall') {
-  if (failUninstallCode === 3) process.exit(3);
-  try { fs.unlinkSync(stateFile); } catch {}
-  if (failUninstallOnce && fs.existsSync(failUninstallOnce)) {
-    fs.unlinkSync(failUninstallOnce);
-    process.exit(1);
+  if (!keepStateOnUninstall) {
+    try { fs.unlinkSync(stateFile); } catch {}
   }
+  if (failUninstall) process.exit(1);
   process.exit(0);
 }
 if (args[0] === 'service' && args[1] === 'install') {
@@ -2258,23 +2255,8 @@ if (args[0] === 'connection-info') {
         assert_eq!(calls.matches("service uninstall").count(), 1, "{calls}");
         assert_eq!(calls.matches("service install").count(), 1, "{calls}");
 
-        // 3. Uninstall fails halfway (removes registration and exits 1) -> recovery restores registration.
-        std::fs::write(&fail_uninstall_once_flag, "1").unwrap();
-        let mut cmd = installer_command(&script_path);
-        cmd.env("BYCODA_HOST_ARCHIVE", "bundled-fixture")
-            .env("BYCODA_HOST_FORCE_UPGRADE", "0")
-            .env("BYCODA_HOST_REPAIR", "1")
-            .env("BYCODA_HOST_PORT", "41234")
-            .env("BYCODA_TEST_STATE", &state_file)
-            .env("BYCODA_TEST_FAIL_UNINSTALL_ONCE", &fail_uninstall_once_flag);
-        let output = crate::fs::output_with_timeout(&mut cmd, Duration::from_secs(60)).unwrap();
-        assert!(!output.status.success());
-        assert_eq!(
-            std::fs::read_to_string(&state_file).unwrap(),
-            format!("{}|41234", host_mjs.to_string_lossy())
-        );
-
-        // 4. Uninstall exit 3 (old host still serving) -> no recovery uninstall/reinstall runs.
+        // 3. Uninstall fails halfway every time (real exit 1, old host stopped) ->
+        // rollback installs the previous service directly without being blocked by a second uninstall.
         std::fs::write(&calls_file, "").unwrap();
         let mut cmd = installer_command(&script_path);
         cmd.env("BYCODA_HOST_ARCHIVE", "bundled-fixture")
@@ -2283,7 +2265,52 @@ if (args[0] === 'connection-info') {
             .env("BYCODA_HOST_PORT", "41234")
             .env("BYCODA_TEST_STATE", &state_file)
             .env("BYCODA_TEST_CALLS", &calls_file)
-            .env("BYCODA_TEST_FAIL_UNINSTALL_CODE", "3");
+            .env("BYCODA_TEST_FAIL_UNINSTALL", "1")
+            .env("BYCODA_TEST_FAIL_CONN", "1");
+        let output = crate::fs::output_with_timeout(&mut cmd, Duration::from_secs(60)).unwrap();
+        assert!(!output.status.success());
+        assert_eq!(
+            std::fs::read_to_string(&state_file).unwrap(),
+            format!("{}|41234", host_mjs.to_string_lossy())
+        );
+
+        // 4. Uninstall fails with real exit 1 while the old host may still be running
+        // (live PID in running.json or connection-info answers) -> skip reinstall so two Hosts never run.
+        let running_json = base.join("running.json");
+        std::fs::write(
+            &running_json,
+            format!(r#"{{"pid":{}}}"#, std::process::id()),
+        )
+        .unwrap();
+        std::fs::write(&calls_file, "").unwrap();
+        let mut cmd = installer_command(&script_path);
+        cmd.env("BYCODA_HOST_ARCHIVE", "bundled-fixture")
+            .env("BYCODA_HOST_FORCE_UPGRADE", "0")
+            .env("BYCODA_HOST_REPAIR", "1")
+            .env("BYCODA_HOST_PORT", "41234")
+            .env("BYCODA_TEST_STATE", &state_file)
+            .env("BYCODA_TEST_CALLS", &calls_file)
+            .env("BYCODA_TEST_FAIL_UNINSTALL", "1")
+            .env("BYCODA_TEST_KEEP_STATE_ON_UNINSTALL", "1")
+            .env("BYCODA_TEST_FAIL_CONN", "1");
+        let output = crate::fs::output_with_timeout(&mut cmd, Duration::from_secs(60)).unwrap();
+        assert!(!output.status.success());
+        let calls = std::fs::read_to_string(&calls_file).unwrap();
+        assert_eq!(calls.matches("service uninstall").count(), 1, "{calls}");
+        assert_eq!(calls.matches("service install").count(), 0, "{calls}");
+        std::fs::remove_file(&running_json).unwrap();
+
+        // 4b. Uninstall fails with real exit 1 while connection-info still answers -> skip reinstall.
+        std::fs::write(&calls_file, "").unwrap();
+        let mut cmd = installer_command(&script_path);
+        cmd.env("BYCODA_HOST_ARCHIVE", "bundled-fixture")
+            .env("BYCODA_HOST_FORCE_UPGRADE", "0")
+            .env("BYCODA_HOST_REPAIR", "1")
+            .env("BYCODA_HOST_PORT", "41234")
+            .env("BYCODA_TEST_STATE", &state_file)
+            .env("BYCODA_TEST_CALLS", &calls_file)
+            .env("BYCODA_TEST_FAIL_UNINSTALL", "1")
+            .env("BYCODA_TEST_KEEP_STATE_ON_UNINSTALL", "1");
         let output = crate::fs::output_with_timeout(&mut cmd, Duration::from_secs(60)).unwrap();
         assert!(!output.status.success());
         let calls = std::fs::read_to_string(&calls_file).unwrap();
@@ -2297,7 +2324,8 @@ if (args[0] === 'connection-info') {
             .env("BYCODA_HOST_REPAIR", "1")
             .env("BYCODA_HOST_PORT", "41234")
             .env("BYCODA_TEST_STATE", &state_file)
-            .env("BYCODA_TEST_FAIL_INSTALL", "1");
+            .env("BYCODA_TEST_FAIL_INSTALL", "1")
+            .env("BYCODA_TEST_FAIL_CONN", "1");
         let output = crate::fs::output_with_timeout(&mut cmd, Duration::from_secs(60)).unwrap();
         assert!(!output.status.success());
         let stderr = String::from_utf8_lossy(&output.stderr);

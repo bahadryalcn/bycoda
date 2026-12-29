@@ -116,6 +116,29 @@ function Invoke-BycodaRecovery([string] $Executable, [string[]] $ArgList, [int] 
   }
 }
 
+# Returns $true when a Host process may still be serving or holding the data
+# directory, so recovery must not start a second Host.
+function Test-BycodaHostMayBeRunning([string] $RecoveryNode, [string] $RecoveryEntry) {
+  if ((Invoke-BycodaRecovery $RecoveryNode @($RecoveryEntry, 'connection-info') 5000) -eq 0) {
+    return $true
+  }
+  $runningPath = Join-Path $base 'running.json'
+  if (Test-Path -LiteralPath $runningPath) {
+    try {
+      $running = Get-Content -Raw -LiteralPath $runningPath | ConvertFrom-Json
+      if ($null -eq $running -or -not ($running.pid -is [int] -or $running.pid -is [long]) -or [int]$running.pid -le 0) {
+        return $true
+      }
+      if ($null -ne (Get-Process -Id ([int]$running.pid) -ErrorAction SilentlyContinue)) {
+        return $true
+      }
+    } catch {
+      return $true
+    }
+  }
+  return $false
+}
+
 New-Item -ItemType Directory -Force -Path $base | Out-Null
 Protect-BycodaDirectory $base
 $lock = $null
@@ -237,6 +260,7 @@ try {
   $hostStopped = $true
   $priorServiceRemoved = $false
   $sameRuntimeRegistered = $false
+  $uninstallFailed = $false
   # An upgrade changes the task in one step below; only a repair registers it from nothing.
   $replaceService = $forceUpgrade -and -not $repair -and -not $noService -and -not $appMode -and $existed
   try {
@@ -246,11 +270,8 @@ try {
       & $node $entry service uninstall --preserve-mode | Out-Null
       $uninstallWatch.Stop()
       $timings.uninstallMs = $uninstallWatch.ElapsedMilliseconds
-      if ($LASTEXITCODE -eq 3) {
-        $hostStopped = $false
-        throw 'Could not stop the old host service.'
-      }
       if ($LASTEXITCODE -ne 0) {
+        $uninstallFailed = $true
         throw 'Could not uninstall the old host service.'
       }
     }
@@ -330,15 +351,26 @@ try {
       }
     }
     if ($hostStopped -and -not $noService -and -not $appMode -and $previousRuntime -and -not $sameRuntimeRegistered -and ($priorServiceRemoved -or $runtime -ne $previousRuntime)) {
-      $uninstallExit = Invoke-BycodaRecovery $node @($entry, 'service', 'uninstall', '--preserve-mode') 30000
-      if ($uninstallExit -ne 0) {
-        $rollbackErrors.Add("could not clear failed service registration (exit $uninstallExit)")
+      $prevNode = Join-Path $previousRuntime 'node.exe'
+      $prevEntry = Join-Path $previousRuntime 'host.mjs'
+      $recoveryInstallArgs = @($prevEntry, 'service', 'install', '--port', [string]$hostPort)
+      if (-not $bundledArchive) { $recoveryInstallArgs += '--ssh-setup' }
+      if ($uninstallFailed) {
+        if (-not (Test-BycodaHostMayBeRunning $prevNode $prevEntry)) {
+          $installExit = Invoke-BycodaRecovery $prevNode $recoveryInstallArgs 30000
+          if ($installExit -ne 0) {
+            $rollbackErrors.Add("could not restore previous service registration (exit $installExit)")
+          }
+        }
       } else {
-        $prevNode = Join-Path $previousRuntime 'node.exe'
-        $prevEntry = Join-Path $previousRuntime 'host.mjs'
-        $installExit = Invoke-BycodaRecovery $prevNode @($prevEntry, 'service', 'install', '--port', [string]$hostPort) 30000
-        if ($installExit -ne 0) {
-          $rollbackErrors.Add("could not restore previous service registration (exit $installExit)")
+        $uninstallExit = Invoke-BycodaRecovery $node @($entry, 'service', 'uninstall', '--preserve-mode') 30000
+        if ($uninstallExit -eq 0 -or -not (Test-BycodaHostMayBeRunning $prevNode $prevEntry)) {
+          $installExit = Invoke-BycodaRecovery $prevNode $recoveryInstallArgs 30000
+          if ($installExit -ne 0) {
+            $rollbackErrors.Add("could not restore previous service registration (exit $installExit)")
+          }
+        } else {
+          $rollbackErrors.Add("could not clear failed service registration (exit $uninstallExit)")
         }
       }
     }

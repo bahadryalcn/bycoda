@@ -23,6 +23,7 @@ COMMITTED=0
 PREVIOUS_LAUNCHER=
 PRIOR_SERVICE_REMOVED=0
 SAME_RUNTIME_REGISTERED=0
+UNINSTALL_FAILED=0
 # Set while a previously registered service may need recovery on failure.
 ROLLBACK=0
 
@@ -49,6 +50,27 @@ run_bounded() {
   kill "$WATCH_PID" 2>/dev/null || true
   wait "$WATCH_PID" 2>/dev/null || true
   return "$CMD_STATUS"
+}
+
+# Returns 0 when a Host process may still be serving or holding the data
+# directory, so recovery must not start a second Host.
+host_may_be_running() {
+  PROBE_BIN=$1
+  if [ -n "$PROBE_BIN" ] && [ -x "$PROBE_BIN" ]; then
+    if run_bounded 5 "$PROBE_BIN" connection-info >/dev/null 2>&1; then
+      return 0
+    fi
+  fi
+  if [ -f "$BASE/running.json" ]; then
+    OLD_PID=$(sed -n 's/.*"pid"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$BASE/running.json" 2>/dev/null | head -n 1 || true)
+    case "$OLD_PID" in
+      ''|0|*[!0-9]*) return 0 ;;
+    esac
+    if kill -0 "$OLD_PID" 2>/dev/null; then
+      return 0
+    fi
+  fi
+  return 1
 }
 
 publish_runtime() {
@@ -103,7 +125,21 @@ on_exit() {
       fi
       UNINSTALL_BIN=${CANDIDATE:-$RECOVERY_BIN}
       if [ -n "$RECOVERY_BIN" ] && [ -n "$UNINSTALL_BIN" ]; then
-        if run_bounded 30 "$UNINSTALL_BIN" service uninstall --preserve-mode >/dev/null 2>&1; then
+        DO_REINSTALL=0
+        if [ "$UNINSTALL_FAILED" = 1 ]; then
+          if ! host_may_be_running "$RECOVERY_BIN"; then
+            DO_REINSTALL=1
+          fi
+        else
+          if run_bounded 30 "$UNINSTALL_BIN" service uninstall --preserve-mode >/dev/null 2>&1; then
+            DO_REINSTALL=1
+          elif ! host_may_be_running "$RECOVERY_BIN"; then
+            DO_REINSTALL=1
+          else
+            echo 'Host recovery failed: could not clear failed service registration.' >&2
+          fi
+        fi
+        if [ "$DO_REINSTALL" = 1 ]; then
           if [ -n "$ARCHIVE" ]; then
             if ! run_bounded 30 "$RECOVERY_BIN" service install --port "$HOST_PORT" >/dev/null 2>&1; then
               echo 'Host recovery failed: could not restore previous service registration.' >&2
@@ -113,8 +149,6 @@ on_exit() {
               echo 'Host recovery failed: could not restore previous service registration.' >&2
             fi
           fi
-        else
-          echo 'Host recovery failed: could not clear failed service registration.' >&2
         fi
       fi
     fi
@@ -225,7 +259,10 @@ if [ "$NO_SERVICE" != 1 ]; then
   fi
   if [ "$EXISTED" = 1 ] && { [ "$FORCE_UPGRADE" = 1 ] || [ "${BYCODA_HOST_REPAIR:-0}" = 1 ]; } && [ "$APP_MODE" != 1 ]; then
     PRIOR_SERVICE_REMOVED=1
-    "$CANDIDATE" service uninstall --preserve-mode >/dev/null
+    if ! "$CANDIDATE" service uninstall --preserve-mode >/dev/null; then
+      UNINSTALL_FAILED=1
+      exit 1
+    fi
   fi
   if [ -n "$ARCHIVE" ]; then
     "$CANDIDATE" service install --port "$HOST_PORT" >/dev/null

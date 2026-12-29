@@ -1561,6 +1561,7 @@ fn bootstrap_tracks_prior_service_removal_and_defers_unix_publication() {
     assert!(unix.contains("POINTER_PUBLISHED=1"));
     assert!(unix.contains("LAUNCHER_PUBLISHED=1"));
     assert!(unix.contains("SAME_RUNTIME_REGISTERED=1"));
+    assert!(unix.contains("host_may_be_running"));
     assert!(unix.contains("timeout -k 2"));
     assert!(unix.contains("\"$CANDIDATE\" service install"));
     assert!(unix.contains("CONNECTION_INFO=$(\"$CANDIDATE\" connection-info"));
@@ -1581,6 +1582,7 @@ fn bootstrap_tracks_prior_service_removal_and_defers_unix_publication() {
     assert!(windows.contains("$priorServiceRemoved = $true"));
     assert!(windows.contains("$sameRuntimeRegistered = $true"));
     assert!(windows.contains("-not $sameRuntimeRegistered"));
+    assert!(windows.contains("Test-BycodaHostMayBeRunning"));
     assert!(windows.contains("Invoke-BycodaRecovery"));
     assert!(windows.contains("Host recovery failed:"));
     let try_pos = windows
@@ -1616,7 +1618,6 @@ fn unix_bootstrap_repairs_and_rolls_back_same_runtime_and_preserves_app_mode_on_
     let state_file = root.join("registered.txt");
     let log_file = root.join("calls.log");
     let fail_once_flag = root.join("fail-install-once");
-    let fail_uninstall_once_flag = root.join("fail-uninstall-once");
     let fail_second_install_flag = root.join("fail-second-install");
 
     let fake_host = r#"#!/bin/sh
@@ -1630,9 +1631,10 @@ case "${1:-}" in
   service)
     case "${2:-}" in
       uninstall)
-        rm -f "$BYCODA_TEST_STATE"
-        if [ -n "${BYCODA_TEST_FAIL_UNINSTALL_ONCE:-}" ] && [ -f "$BYCODA_TEST_FAIL_UNINSTALL_ONCE" ]; then
-          rm -f "$BYCODA_TEST_FAIL_UNINSTALL_ONCE"
+        if [ "${BYCODA_TEST_KEEP_STATE_ON_UNINSTALL:-0}" != 1 ]; then
+          rm -f "$BYCODA_TEST_STATE"
+        fi
+        if [ "${BYCODA_TEST_FAIL_UNINSTALL:-0}" = 1 ]; then
           exit 1
         fi
         ;;
@@ -1744,8 +1746,7 @@ esac
         "1"
     );
 
-    // 2b. Halfway uninstall failure during repair still triggers ROLLBACK recovery.
-    std::fs::write(&fail_uninstall_once_flag, "1").unwrap();
+    // 2b. Halfway uninstall failure (always exit 1, old host stopped) restores registration directly.
     let status = Command::new("/bin/sh")
         .arg(&script_path)
         .env("HOME", &root)
@@ -1756,7 +1757,8 @@ esac
         .env("BYCODA_TEST_STATE", &state_file)
         .env("BYCODA_TEST_LOG", &log_file)
         .env("BYCODA_TEST_FAIL_ONCE", root.join("unused-flag"))
-        .env("BYCODA_TEST_FAIL_UNINSTALL_ONCE", &fail_uninstall_once_flag)
+        .env("BYCODA_TEST_FAIL_UNINSTALL", "1")
+        .env("BYCODA_TEST_FAIL_CONN", "1")
         .env("BYCODA_TEST_VERSION", env!("CARGO_PKG_VERSION"))
         .output()
         .unwrap();
@@ -1765,6 +1767,38 @@ esac
         std::fs::read_to_string(&state_file).unwrap().trim(),
         format!("{}|41234", old_runtime.display())
     );
+
+    // 2c. Uninstall stop failure (real exit 1 while old host still runs) skips reinstall.
+    std::fs::write(&log_file, "").unwrap();
+    let running_json = base.join("running.json");
+    std::fs::write(
+        &running_json,
+        format!(r#"{{"pid":{}}}"#, std::process::id()),
+    )
+    .unwrap();
+    let status = Command::new("/bin/sh")
+        .arg(&script_path)
+        .env("HOME", &root)
+        .env("BYCODA_HOST_ARCHIVE", "bundled-fixture")
+        .env("BYCODA_HOST_FORCE_UPGRADE", "0")
+        .env("BYCODA_HOST_REPAIR", "1")
+        .env("BYCODA_HOST_PORT", "41234")
+        .env("BYCODA_TEST_STATE", &state_file)
+        .env("BYCODA_TEST_LOG", &log_file)
+        .env("BYCODA_TEST_FAIL_ONCE", root.join("unused-flag"))
+        .env("BYCODA_TEST_FAIL_UNINSTALL", "1")
+        .env("BYCODA_TEST_KEEP_STATE_ON_UNINSTALL", "1")
+        .env("BYCODA_TEST_FAIL_CONN", "1")
+        .env("BYCODA_TEST_VERSION", env!("CARGO_PKG_VERSION"))
+        .output()
+        .unwrap();
+    assert!(!status.status.success());
+    let log_text = std::fs::read_to_string(&log_file).unwrap();
+    assert!(
+        !log_text.contains("service install"),
+        "must not reinstall while old Host may still be running: {log_text}"
+    );
+    std::fs::remove_file(&running_json).unwrap();
 
     // 3. Failed Unix SSH upgrade from app mode leaves launcher and runtime-path unchanged.
     std::fs::remove_file(&state_file).unwrap();
