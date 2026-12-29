@@ -2132,7 +2132,11 @@ mod tests {
 
         // Locate node.exe on PATH and copy into the isolated temp runtime so the
         // script executes only inside the temp folder and never touches the real Host.
-        let where_out = Command::new("where.exe").arg("node.exe").output().unwrap();
+        let where_out = crate::fs::output_with_timeout(
+            Command::new("where.exe").arg("node.exe"),
+            Duration::from_secs(10),
+        )
+        .unwrap();
         assert!(where_out.status.success(), "node.exe required on PATH");
         let node_src = String::from_utf8_lossy(&where_out.stdout)
             .lines()

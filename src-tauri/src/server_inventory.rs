@@ -33,6 +33,11 @@ pub struct ServerMetadata {
 /// Number of entries in TAB_GROUP_COLORS; keep in sync with tabGroups.ts.
 const SERVER_COLOR_COUNT: u64 = 9;
 
+/// Every window lists the shared server inventory, so each of them has to refresh.
+fn emit_inventory_changed(app: &AppHandle) {
+    let _ = app.emit("server-inventory-changed", ());
+}
+
 /// Applies one color key of a metadata patch. Returns Ok(false) for keys this helper does
 /// not own. A JSON null removes the key so the stored record carries no color at all.
 fn apply_color_patch(current: &mut Value, key: &str, value: &Value) -> Result<bool, String> {
@@ -132,7 +137,7 @@ pub fn server_activity_bookmark(
     record["metadata"]["activity"] =
         serde_json::to_value(metadata.activity).map_err(|_| "Invalid metadata")?;
     remote::write_store_values(&path, &records)?;
-    let _ = app.emit("server-inventory-changed", ());
+    emit_inventory_changed(&app);
     Ok(())
 }
 
@@ -360,7 +365,7 @@ pub(crate) fn server_ssh_save_reviewed(
         |record| crate::ssh_configuration::resolve_record(&app, record),
         remote::write_store_values,
         || {
-            let _ = app.emit("server-inventory-changed", ());
+            emit_inventory_changed(&app);
         },
     )
 }
@@ -486,7 +491,7 @@ pub fn server_ssh_identity_set(
     let projected = project_with_effective(&app, &updated)?;
     *record = updated;
     remote::write_store_values(&path, &records)?;
-    let _ = app.emit("server-inventory-changed", ());
+    emit_inventory_changed(&app);
     Ok(projected)
 }
 
@@ -633,7 +638,7 @@ pub fn server_metadata_update(
     record["metadata"] = current;
     remote::write_store_values(&path, &records)?;
     drop(_guard);
-    let _ = app.emit("server-inventory-changed", ());
+    emit_inventory_changed(&app);
     Ok(())
 }
 
@@ -659,7 +664,7 @@ pub(crate) fn server_ssh_remove_reviewed(
         expected,
         remote::write_store_values,
         || {
-            let _ = app.emit("server-inventory-changed", ());
+            emit_inventory_changed(&app);
         },
     )
 }
@@ -880,7 +885,7 @@ pub(crate) fn mark_used(app: &AppHandle, id: &str) -> Result<(), String> {
     record["metadata"]["activity"] =
         serde_json::to_value(metadata.activity).map_err(|_| "Invalid metadata")?;
     remote::write_store_values(&path, &records)?;
-    let _ = app.emit("server-inventory-changed", ());
+    emit_inventory_changed(app);
     Ok(())
 }
 
