@@ -40,7 +40,20 @@ import { ExplorerMenu, type ExplorerMenuItem } from "../../files/public/Explorer
 
 import { RefNameDialog } from "./RefNameDialog";
 
-export type GraphRun = (label: string, action: () => Promise<unknown>) => Promise<boolean>;
+export type GraphRunOptions = {
+  /** Caller owns error display (for example an inline modal error); do not publish global feedback. */
+  inlineError?: boolean;
+  /** Action is safe to retry from the workspace banner. */
+  retryable?: boolean;
+  /** Operation can leave working-tree conflicts that require returning to Working tree view. */
+  revealConflicts?: boolean;
+};
+
+export type GraphRun = (
+  label: string,
+  action: () => Promise<unknown>,
+  options?: GraphRunOptions,
+) => Promise<boolean>;
 const reference = (branch: GitBranchInfo) =>
   branch.remote ? `${branch.remote}/${branch.name}` : branch.name;
 
@@ -106,12 +119,15 @@ export function GitGraphBranches({
         );
       return;
     }
-    await run(t("Updating branches…"), () =>
-      id === "merge"
-        ? gitMerge(cwd, ref)
-        : id === "rebase"
-          ? gitRebase(cwd, ref)
-          : gitCheckout(cwd, branch.name, branch.remote),
+    await run(
+      t("Updating branches…"),
+      () =>
+        id === "merge"
+          ? gitMerge(cwd, ref)
+          : id === "rebase"
+            ? gitRebase(cwd, ref)
+            : gitCheckout(cwd, branch.name, branch.remote),
+      { revealConflicts: id === "merge" || id === "rebase" },
     );
   };
   const items = (branch: GitBranchInfo): ExplorerMenuItem[] => [
@@ -317,16 +333,20 @@ export function GitGraphBranches({
           error={nameError}
           onCancel={() => setNaming(null)}
           onSubmit={(name) =>
-            void run(t("Updating branches…"), async () => {
-              try {
-                if (naming.rename) await gitRenameBranch(cwd, naming.reference, name);
-                else await gitCreateBranchFrom(cwd, name, naming.reference);
-                setNaming(null);
-              } catch (error) {
-                setNameError(presentRemoteError(error, { explicit: true }));
-                throw error;
-              }
-            })
+            void run(
+              t("Updating branches…"),
+              async () => {
+                try {
+                  if (naming.rename) await gitRenameBranch(cwd, naming.reference, name);
+                  else await gitCreateBranchFrom(cwd, name, naming.reference);
+                  setNaming(null);
+                } catch (error) {
+                  setNameError(presentRemoteError(error, { explicit: true }));
+                  throw error;
+                }
+              },
+              { inlineError: true },
+            )
           }
         />
       ) : null}

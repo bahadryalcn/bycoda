@@ -14,8 +14,10 @@ import { t, useLocale } from "../../../shared/i18n/git";
 import { useFormat } from "../../../shared/i18n";
 import { fileCountLabel } from "../model/gitGraphDisplay";
 import {
+  gitConflicts,
   gitDiffIndex,
   gitFetch,
+  gitOperationState,
   gitPull,
   gitPush,
   gitStash,
@@ -54,7 +56,7 @@ import { invalidateGitIndex } from "../model/gitIndexStore";
 import { invalidateWatchedFiles } from "../../files/public/fileWatch";
 import { confirmGitAction } from "../model/gitConfirmation";
 import { discardConflictCopy } from "./gitConfirmCopy";
-import { GitGraphBranches } from "./GitGraphBranches";
+import { GitGraphBranches, type GraphRunOptions } from "./GitGraphBranches";
 import { GitGraphCommitInspector } from "./GitGraphCommitInspector";
 import { GitGraphConflictEditor } from "./GitGraphConflictEditor";
 import { GitChangesPanel } from "./GitChangesPanel";
@@ -276,7 +278,7 @@ export function GitGraphWorkspace({
     invalidateWatchedFiles();
     notifyGitChanged(cwd, "refs");
   };
-  const run = async (label: string, action: () => Promise<unknown>) => {
+  const run = async (label: string, action: () => Promise<unknown>, options?: GraphRunOptions) => {
     if (!supported || busy) return false;
     if (dirty && label !== t("Saving conflict resolution…") && label !== t("Resolving conflict…")) {
       if (!(await confirmGitAction(discardConflictCopy()))) return false;
@@ -287,16 +289,26 @@ export function GitGraphWorkspace({
       await withGitOperation(cwd, label, action);
       return true;
     } catch (error) {
-      setGitFeedback(cwd, {
-        kind: "error",
-        // The progress label names the action that failed ("Fetching…" -> "Fetching failed").
-        title: t("{p0} failed", { p0: label.replace(/…$/, "") }),
-        detail: presentRemoteError(error, { explicit: true }),
-        retry: async () => {
-          await run(label, action);
-        },
-      });
-      onCommit(null);
+      if (!options?.inlineError) {
+        setGitFeedback(cwd, {
+          kind: "error",
+          // The progress label names the action that failed ("Fetching…" -> "Fetching failed").
+          title: t("{p0} failed", { p0: label.replace(/…$/, "") }),
+          detail: presentRemoteError(error, { explicit: true }),
+          retry: options?.retryable
+            ? async () => {
+                await run(label, action, options);
+              }
+            : undefined,
+        });
+      }
+      if (options?.revealConflicts) {
+        const [op, activeConflicts] = await Promise.all([
+          gitOperationState(cwd).catch(() => null),
+          gitConflicts(cwd).catch(() => []),
+        ]);
+        if (op || activeConflicts.length > 0) onCommit(null);
+      }
       return false;
     } finally {
       changed();
@@ -339,7 +351,7 @@ export function GitGraphWorkspace({
       reason: hostReason ?? (index.data?.remote ? undefined : t("No remotes")),
       disabled: !supported || !!busy || !index.data?.remote,
       pending: t("Fetching…"),
-      run: () => void run(t("Fetching…"), () => gitFetch(cwd)),
+      run: () => void run(t("Fetching…"), () => gitFetch(cwd), { retryable: true }),
     },
     pull: {
       label: t("Pull"),
@@ -349,7 +361,8 @@ export function GitGraphWorkspace({
         (index.data?.upstream ? operationReason : t("This branch has no upstream branch.")),
       disabled: !supported || !!busy || !index.data?.upstream || !!index.data?.operation,
       pending: t("Pulling…"),
-      run: () => void run(t("Pulling…"), () => gitPull(cwd)),
+      run: () =>
+        void run(t("Pulling…"), () => gitPull(cwd), { retryable: true, revealConflicts: true }),
     },
     push: {
       label: canPublish ? t("Publish Branch") : t("Push"),
@@ -357,7 +370,7 @@ export function GitGraphWorkspace({
       reason: hostReason ?? (index.data?.remote ? operationReason : t("No remotes")),
       disabled: !supported || !!busy || !index.data?.remote || !!index.data?.operation,
       pending: t("Pushing…"),
-      run: () => void run(t("Pushing…"), () => gitPush(cwd)),
+      run: () => void run(t("Pushing…"), () => gitPush(cwd), { retryable: true }),
     },
   };
   const primarySync: keyof typeof syncActions = tracking?.behind
@@ -524,6 +537,7 @@ export function GitGraphWorkspace({
           kind={feedback.kind}
           title={feedback.title}
           detail={feedback.detail}
+          onRetry={feedback.retry ? () => void feedback.retry?.() : undefined}
           onDismiss={() => setGitFeedback(cwd, null)}
         />
       ) : null}
