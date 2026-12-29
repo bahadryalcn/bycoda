@@ -160,20 +160,40 @@ export interface ShortcutRecorderProps {
   className?: string;
 }
 
-const RESERVED: ShortcutBinding[] = [
-  { shortcut: "mod+w", label: "Close tab" },
-  { shortcut: "mod+t", label: "New tab" },
-  { shortcut: "mod+n", label: "New window" },
-  { shortcut: "mod+q", label: "Quit" },
-  { shortcut: "mod+l", label: "Address bar" },
-  { shortcut: "mod+r", label: "Reload" },
-  { shortcut: "mod+shift+t", label: "Reopen tab" },
-  { shortcut: "mod+c", label: "Copy" },
-  { shortcut: "mod+v", label: "Paste" },
-  { shortcut: "mod+x", label: "Cut" },
-  { shortcut: "mod+z", label: "Undo" },
-  { shortcut: "mod+a", label: "Select all" },
-];
+function reservedBindings(t: ReturnType<typeof useT>): ShortcutBinding[] {
+  return [
+    { shortcut: "mod+w", label: t("Close tab") },
+    { shortcut: "mod+t", label: t("New tab") },
+    { shortcut: "mod+n", label: t("New window") },
+    { shortcut: "mod+q", label: t("Quit") },
+    { shortcut: "mod+l", label: t("Address bar") },
+    { shortcut: "mod+r", label: t("Reload") },
+    { shortcut: "mod+shift+t", label: t("Reopen tab") },
+    { shortcut: "mod+c", label: t("Copy") },
+    { shortcut: "mod+v", label: t("Paste") },
+    { shortcut: "mod+x", label: t("Cut") },
+    { shortcut: "mod+z", label: t("Undo") },
+    { shortcut: "mod+a", label: t("Select all") },
+  ];
+}
+
+function renderConflictMessage(
+  t: ReturnType<typeof useT>,
+  label: string,
+  strongClassName: string,
+): ReactNode {
+  const marker = "\u0000";
+  const text = t("Shortcut conflict: {p0}", { p0: marker });
+  const index = text.indexOf(marker);
+  if (index === -1) return t("Shortcut conflict: {p0}", { p0: label });
+  return (
+    <>
+      {text.slice(0, index)}
+      <strong className={strongClassName}>{label}</strong>
+      {text.slice(index + marker.length)}
+    </>
+  );
+}
 
 type Pending = { shortcut: string; conflict: ShortcutBinding; reserved: boolean };
 
@@ -275,9 +295,6 @@ export function ShortcutRecorder({
     };
   }, []);
 
-  const spoken = (shortcut: string | null) =>
-    shortcut ? spokenShortcut(shortcut, platform, t) : "none";
-
   const commit = useCallback(
     (next: string | null, replaced?: ShortcutBinding) => {
       setPending(null);
@@ -307,6 +324,8 @@ export function ShortcutRecorder({
     setLive([]);
   };
 
+  const reserved = reservedBindings(t);
+
   const conflictFor = (shortcut: string): Pending | null => {
     const normal = normalizeShortcut(shortcut, platform);
     if (current && normalizeShortcut(current, platform) === normal) return null;
@@ -314,10 +333,10 @@ export function ShortcutRecorder({
       (binding) => normalizeShortcut(binding.shortcut, platform) === normal,
     );
     if (taken) return { shortcut, conflict: taken, reserved: false };
-    const reserved = warnReserved
-      ? RESERVED.find((binding) => normalizeShortcut(binding.shortcut, platform) === normal)
+    const matchedReserved = warnReserved
+      ? reserved.find((binding) => normalizeShortcut(binding.shortcut, platform) === normal)
       : undefined;
-    return reserved ? { shortcut, conflict: reserved, reserved: true } : null;
+    return matchedReserved ? { shortcut, conflict: matchedReserved, reserved: true } : null;
   };
 
   const liveMods = (event: ReactKeyboardEvent) => {
@@ -366,7 +385,7 @@ export function ShortcutRecorder({
     const { mods, key } = splitShortcut(shortcut);
     const strong = mods.has("mod") || mods.has("ctrl") || mods.has("alt") || mods.has("meta");
     if (requireModifier && !strong && !/^f\d+$/.test(key)) {
-      const hint = t("Record shortcut");
+      const hint = t("Include Ctrl, Alt, or Command with another key, or press a function key.");
       setNudge(hint);
       setAnnouncement(hint);
       setLive(liveMods(event));
@@ -395,16 +414,20 @@ export function ShortcutRecorder({
   const state = recording ? "recording" : pending ? "conflict" : "idle";
   const canReset = !recording && (pending !== null || (current ?? null) !== (restoreTo ?? null));
   const canClear = !recording && !!current && !pending;
+  const pendingLabel = pending
+    ? pending.reserved
+      ? (reserved.find(
+          (binding) =>
+            normalizeShortcut(binding.shortcut, platform) ===
+            normalizeShortcut(pending.conflict.shortcut, platform),
+        )?.label ?? pending.conflict.label)
+      : pending.conflict.label
+    : null;
   const message = pending
     ? {
         tone: "warning" as const,
         key: `c-${pending.shortcut}`,
-        body: (
-          <>
-            {t("Shortcut conflict: {p0}", { p0: "" })}{" "}
-            <strong className={styles.strong}>{pending.conflict.label}</strong>
-          </>
-        ),
+        body: renderConflictMessage(t, pendingLabel!, styles.strong),
       }
     : nudge
       ? { tone: "hint" as const, key: `n-${nudge}`, body: <>{nudge}</> }
@@ -465,7 +488,7 @@ export function ShortcutRecorder({
           }}
         >
           <span className={styles.srOnly}>
-            {recording ? t("Press keys") : shown ? spoken(shown) : placeholder}
+            {recording ? t("Press keys") : shown ? spokenShortcut(shown, platform, t) : placeholder}
           </span>
           <span className={styles.row} aria-hidden="true">
             {recording && <span className={styles.dot} data-reduced={reduced || undefined} />}
@@ -559,7 +582,11 @@ export function ShortcutRecorder({
                     size="sm"
                     iconOnly
                     motion="none"
-                    label={`Reset to ${restoreTo ? spokenShortcut(restoreTo, platform, t) : "none"}`}
+                    label={
+                      restoreTo
+                        ? t("Reset to {p0}", { p0: spokenShortcut(restoreTo, platform, t) })
+                        : t("Reset to no shortcut")
+                    }
                     onClick={() => {
                       commit(restoreTo ?? null);
                       buttonRef.current?.focus();
