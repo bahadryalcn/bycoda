@@ -1,14 +1,26 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { refreshSessionLayout, startLegacyTransfer } from "./sessionOrganizationSync";
+import {
+  refreshSessionLayout,
+  startLegacyTransfer,
+  useSessionOrganizationSync,
+} from "./sessionOrganizationSync";
 
-const sync = vi.hoisted(() => vi.fn());
+const state = vi.hoisted(() => ({
+  sync: vi.fn(),
+  legacyPaths: ["open", "other"] as string[],
+  groupLayout: vi.fn(),
+}));
 vi.mock("./sessionOrganizationHost", () => ({
-  legacyPaths: () => ["open", "other"],
-  syncLayout: sync,
+  legacyPaths: () => state.legacyPaths,
+  syncLayout: state.sync,
 }));
 vi.mock("./sessionOrganizationCache", () => ({
   nativeLayout: () => true,
-  groupPaths: () => ["open", "other"],
+  groupLayout: state.groupLayout,
+  groupPaths: (cwd: string) => (cwd === "active" ? ["active"] : ["open", "other"]),
 }));
 vi.mock("../../group-lock/public/projectLock", () => ({ isProjectLocked: () => false }));
 vi.mock("../../projects/public/recents", () => ({
@@ -22,11 +34,13 @@ vi.mock("../../projects/public/projectRepositories", () => ({
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  sync.mockReset();
+  state.sync.mockReset();
+  state.groupLayout.mockReset();
+  state.legacyPaths = ["open", "other"];
 });
 
 it("does not make agent folder reads wait for or fail with an unrelated peer", async () => {
-  sync.mockImplementation(async (path) => {
+  state.sync.mockImplementation(async (path) => {
     if (path === "other") throw new Error("offline");
     return true;
   });
@@ -38,26 +52,26 @@ it("backs off only failed legacy paths and suspends all transfer work while hidd
   vi.useFakeTimers();
   const page = Object.assign(new EventTarget(), { hidden: true });
   vi.stubGlobal("document", page);
-  sync.mockImplementation(async (path) => path === "open");
+  state.sync.mockImplementation(async (path) => path === "open");
   const stop = startLegacyTransfer();
   try {
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(sync).not.toHaveBeenCalled();
+    expect(state.sync).not.toHaveBeenCalled();
     page.hidden = false;
     page.dispatchEvent(new Event("visibilitychange"));
-    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(state.sync).toHaveBeenCalledTimes(2));
     await vi.advanceTimersByTimeAsync(60_000);
-    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(state.sync).toHaveBeenCalledTimes(3));
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(sync.mock.calls.map(([path]) => path)).toEqual(["open", "other", "other"]);
+    expect(state.sync.mock.calls.map(([path]) => path)).toEqual(["open", "other", "other"]);
     page.hidden = true;
     page.dispatchEvent(new Event("visibilitychange"));
     await vi.advanceTimersByTimeAsync(200_000);
-    expect(sync).toHaveBeenCalledTimes(3);
+    expect(state.sync).toHaveBeenCalledTimes(3);
     page.hidden = false;
     page.dispatchEvent(new Event("visibilitychange"));
-    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(4));
-    expect(sync.mock.calls[3][0]).toBe("other");
+    await vi.waitFor(() => expect(state.sync).toHaveBeenCalledTimes(4));
+    expect(state.sync.mock.calls[3][0]).toBe("other");
   } finally {
     stop();
   }
@@ -67,16 +81,107 @@ it("stops retrying deterministically blocked legacy paths while continuing trans
   vi.useFakeTimers();
   const page = Object.assign(new EventTarget(), { hidden: false });
   vi.stubGlobal("document", page);
-  sync.mockImplementation(async (path) => (path === "open" ? "blocked" : false));
+  state.sync.mockImplementation(async (path) => (path === "open" ? "blocked" : false));
   const stop = startLegacyTransfer();
   try {
-    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(state.sync).toHaveBeenCalledTimes(2));
     await vi.advanceTimersByTimeAsync(60_000);
-    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(3));
+    await vi.waitFor(() => expect(state.sync).toHaveBeenCalledTimes(3));
     await vi.advanceTimersByTimeAsync(120_000);
-    await vi.waitFor(() => expect(sync).toHaveBeenCalledTimes(4));
-    expect(sync.mock.calls.map(([path]) => path)).toEqual(["open", "other", "other", "other"]);
+    await vi.waitFor(() => expect(state.sync).toHaveBeenCalledTimes(4));
+    expect(state.sync.mock.calls.map(([path]) => path)).toEqual([
+      "open",
+      "other",
+      "other",
+      "other",
+    ]);
   } finally {
     stop();
+  }
+});
+
+it("pauses active polling while hidden (including hide during read), refreshes once on return, avoids overlapping focus calls and stops after unmount", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  state.legacyPaths = [];
+  let hidden = true;
+  const originalHidden = Object.getOwnPropertyDescriptor(Document.prototype, "hidden");
+  Object.defineProperty(document, "hidden", {
+    configurable: true,
+    get: () => hidden,
+  });
+
+  let releaseRead: (() => void) | undefined;
+  state.sync.mockImplementation(
+    () =>
+      new Promise<boolean>((resolve) => {
+        releaseRead = () => resolve(true);
+      }),
+  );
+
+  function Harness() {
+    useSessionOrganizationSync("active", "");
+    return null;
+  }
+
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    // 1. Mounted while hidden: no read and no active timer.
+    await act(async () => root.render(createElement(Harness)));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(state.sync).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+
+    // 2. Visibility return triggers exactly one refresh; overlapping focus does not start a second.
+    hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.waitFor(() => expect(state.sync).toHaveBeenCalledTimes(1));
+    window.dispatchEvent(new Event("focus"));
+    await Promise.resolve();
+    expect(state.sync).toHaveBeenCalledTimes(1);
+
+    // 3. Hide while read is in flight: settling must not arm a timer.
+    hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    releaseRead?.();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(state.sync).toHaveBeenCalledTimes(1);
+
+    // 4. Return to visible triggers one refresh, completes and arms the visible poll timer.
+    state.sync.mockResolvedValue(true);
+    hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.waitFor(() => expect(state.sync).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(vi.getTimerCount()).toBe(1);
+
+    // 5. Hiding while idle clears the pending timer.
+    hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(state.sync).toHaveBeenCalledTimes(2);
+
+    // 6. Unmount stops all future focus, visibility and timer work.
+    await act(async () => root.unmount());
+    hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(state.sync).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    await act(async () => root.unmount());
+    if (originalHidden) Object.defineProperty(document, "hidden", originalHidden);
+    else delete (document as { hidden?: boolean }).hidden;
   }
 });
