@@ -55,6 +55,7 @@ class Discovery implements DevServerProcessDiscovery {
     if (live && live.startedAt !== identity.startedAt) throw new Error("PID reused");
     if (force || !this.stubborn) this.live.delete(identity.pid);
   });
+  terminateTree?: DevServerProcessDiscovery["terminateTree"];
 }
 
 function fixture(options: Partial<DevServersOptions> = {}) {
