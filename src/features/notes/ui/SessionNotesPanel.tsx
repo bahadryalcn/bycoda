@@ -62,6 +62,7 @@ import {
   NOTES_CHANGED_EVENT,
   noteHeading,
   noteTitle,
+  noteTitleError,
   withNoteHeading,
   peekNoteSummaries,
   summarizeNote,
@@ -746,8 +747,10 @@ const PanelNoteEditor = memo(function PanelNoteEditor({
         nextTitle === current.title &&
         nextBody === current.body &&
         sameTags(nextTags, current.tags)
-      )
+      ) {
+        if (!restored.unadmittedInputs?.length) setSaveError(null);
         return;
+      }
       setSaving(true);
       try {
         const saved = await upsertNote(
@@ -1081,9 +1084,25 @@ const PanelNoteEditor = memo(function PanelNoteEditor({
           detail={saveError}
           action={{
             label: t("Retry"),
+            disabled:
+              recovering ||
+              saving ||
+              Boolean(restored.unadmittedInputs?.length) ||
+              Boolean(noteTitleError(title)),
+            disabledReason: recovering
+              ? t("Saving recovery copy…")
+              : restored.unadmittedInputs?.length
+                ? t("Edit the unadmitted text before retrying.")
+                : noteTitleError(title)
+                  ? noteTitleError(title)!
+                  : t("Saving…"),
             onClick: () => {
-              if (!inputOwner.allowed()) return;
-              setSaveError(null);
+              if (
+                !inputOwner.allowed() ||
+                restored.unadmittedInputs?.length ||
+                noteTitleError(titleRef.current)
+              )
+                return;
               void saveNow();
             },
           }}

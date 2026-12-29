@@ -564,10 +564,7 @@ it.each(["copy", "create"])(
     expect(body().value).toBe(draft);
     expect(stored.some((note) => note.sourceSessionId === sessionId)).toBe(false);
     expect(container.textContent).toContain("Could not save note");
-    act(() => {
-      button("Details: Could not save note").click();
-    });
-    expect(document.body.textContent).toContain(
+    expect(container.textContent).toContain(
       failure === "copy" ? "Image copy failed" : "Recovery creation failed",
     );
     failRecovery = false;

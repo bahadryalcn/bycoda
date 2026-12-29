@@ -16,7 +16,7 @@ import {
   type Draft,
   draftInputOwner,
 } from "../noteDrafts";
-import { getNote, NOTES_CHANGED_EVENT, noteTitle, upsertNote } from "../notes";
+import { getNote, NOTES_CHANGED_EVENT, noteTitle, noteTitleError, upsertNote } from "../notes";
 import { TextareaField } from "../../../shared/ui/TextareaField";
 import { ToastCard } from "../../../shared/ui/ToastCard";
 import { Toast, ToastSlot } from "../../../shared/ui/ToastRegion";
@@ -33,11 +33,13 @@ import { CopyButton } from "../../../shared/ui/CopyButton";
 const retryingDrafts = new Set<string>();
 
 async function retryDraft(id: string, draft: Draft) {
-  if (retryingDrafts.has(id) || draft.unadmittedInputs?.length) return;
+  const draftTitle = (draft.edits.current.title ?? draft.saved?.title ?? draft.base.title).trim();
+  if (retryingDrafts.has(id) || draft.unadmittedInputs?.length || noteTitleError(draftTitle))
+    return;
   const work = draftInputOwner(draft).operation("recovery-retry");
   if (!work) return;
   retryingDrafts.add(id);
-  setDraftError(draft, null);
+  notifyDrafts();
   try {
     await enqueueNoteSave(
       id,
@@ -122,26 +124,33 @@ export function NoteDraftRecoveryNotice() {
       {privateInputs.map((input) => (
         <PrivateInputRecovery key={input.id} input={input} />
       ))}
-      {visibleFailed.map(([id, draft]) => (
-        <Toast
-          key={id}
-          tone="danger"
-          title={t("Could not save note")}
-          detail={draft.error ?? undefined}
-          onDismiss={() => closeDraftNotice(draft)}
-          action={{
-            label: t("Retry save"),
-            pending: retryingDrafts.has(id),
-            disabled: !!draft.unadmittedInputs?.length,
-            onClick: () => void retryDraft(id, draft),
-          }}
-        >
-          <Text as="p" size="secondary" tone="inherit" weight="medium" className="wrap-anywhere">
-            {(draft.edits.current.title ?? draft.saved?.title ?? draft.base.title).trim() ||
-              t("Untitled")}
-          </Text>
-        </Toast>
-      ))}
+      {visibleFailed.map(([id, draft]) => {
+        const rawTitle = draft.edits.current.title ?? draft.saved?.title ?? draft.base.title;
+        const titleBlocked = noteTitleError(rawTitle);
+        const unadmitted = Boolean(draft.unadmittedInputs?.length);
+        return (
+          <Toast
+            key={id}
+            tone="danger"
+            title={t("Could not save note")}
+            detail={draft.error ?? undefined}
+            onDismiss={() => closeDraftNotice(draft)}
+            action={{
+              label: t("Retry save"),
+              pending: retryingDrafts.has(id),
+              disabled: unadmitted || Boolean(titleBlocked),
+              disabledReason: unadmitted
+                ? t("Edit the unadmitted text before retrying.")
+                : (titleBlocked ?? undefined),
+              onClick: () => void retryDraft(id, draft),
+            }}
+          >
+            <Text as="p" size="secondary" tone="inherit" weight="medium" className="wrap-anywhere">
+              {rawTitle.trim() || t("Untitled")}
+            </Text>
+          </Toast>
+        );
+      })}
     </>
   );
 }
