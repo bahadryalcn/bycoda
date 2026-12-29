@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { Attachment } from "../../sessions/public/attachments";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
@@ -31,6 +31,7 @@ export type RepeatSource = HostTask & { machineId: string; cwd: string };
  */
 export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onClose: () => void }) {
   useLocale();
+  const machinesErrorId = useId();
   const [prefill] = useState(() => recipeFromTask(task));
   const [name, setName] = useState(prefill.name);
   const [steps, setSteps] = useState(prefill.recipe.steps);
@@ -45,17 +46,24 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
     staleTime: 30_000,
     retry: false,
   });
+  const hasMachines = machines.data !== undefined;
+  const machinesLoadError =
+    !hasMachines && machines.isError
+      ? (presentRemoteError(machines.error, { explicit: true }) ?? t("Could not load machines."))
+      : null;
   const displayName = automationName({ name, prompt: "", workRecipe: { version: 1, steps } });
   const valid = !readingFiles && !!displayName && recipeStepsValid(steps);
   const blocked = saving
     ? undefined
     : readingFiles
       ? t("Reading…")
-      : !machines.data
-        ? t("Loading…")
-        : !valid
-          ? t("Fill in every step first.")
-          : undefined;
+      : machinesLoadError
+        ? undefined
+        : !hasMachines
+          ? t("Loading…")
+          : !valid
+            ? t("Fill in every step first.")
+            : undefined;
 
   const save = async (run: boolean) => {
     if (!valid || saving) return;
@@ -113,8 +121,9 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
           <Button
             variant="secondary"
             type="button"
-            disabled={!valid || !!saving || !machines.data}
+            disabled={!valid || !!saving || !hasMachines}
             disabledReason={blocked}
+            aria-describedby={machinesLoadError ? machinesErrorId : undefined}
             loading={saving === "save"}
             onClick={() => void save(false)}
           >
@@ -123,8 +132,9 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
           <Button
             variant="primary"
             type="button"
-            disabled={!valid || !!saving || !machines.data}
+            disabled={!valid || !!saving || !hasMachines}
             disabledReason={blocked}
+            aria-describedby={machinesLoadError ? machinesErrorId : undefined}
             loading={saving === "run"}
             onClick={() => void save(true)}
           >
@@ -162,6 +172,20 @@ export function RepeatRecipeDialog({ task, onClose }: { task: RepeatSource; onCl
           }}
           onChange={setSteps}
         />
+        {machinesLoadError ? (
+          <div id={machinesErrorId}>
+            <InlineError
+              details={machinesLoadError}
+              retry={{
+                label: t("Retry"),
+                onRetry: () => void machines.refetch(),
+                disabled: machines.isFetching,
+              }}
+            >
+              {t("Could not load machines.")}
+            </InlineError>
+          </div>
+        ) : null}
         {error ? <InlineError details={error} /> : null}
       </div>
     </Modal>
