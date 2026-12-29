@@ -234,7 +234,7 @@ async function publish(path: string, bytes: Buffer, check: Check, effect: Effect
 const sameFile = (a: Stats, b: Stats) => a.dev === b.dev && a.ino === b.ino;
 
 type RelocateOptions = {
-  rollbackLstat?: typeof lstat;
+  rollbackLstat?: (path: string) => Promise<Stats>;
 };
 
 /** Rename and move give the same file a new name, so times, mode, streams and xattrs stay.
