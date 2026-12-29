@@ -157,6 +157,18 @@ it("says where the code works and the one thing that widens it", async () => {
     });
     expect(container.textContent).not.toContain("The saved mobile port");
     expect(container.querySelector('[role="status"]')?.textContent).toContain("63888");
+
+    await shown({
+      lan: {
+        mode: "lan",
+        state: "unavailable",
+        reason: "phone-pairing-error:invalid-response",
+      },
+      tailscale,
+    });
+    expect(container.textContent).not.toContain("phone-pairing-error");
+    expect(container.textContent).not.toContain("Invalid phone pairing response");
+    expect(container.querySelector('[role="status"]')?.textContent).toContain("Kopplungsantwort");
   } finally {
     await act(async () => {
       await setLanguagePreference("en");

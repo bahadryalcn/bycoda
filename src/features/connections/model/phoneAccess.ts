@@ -1,10 +1,8 @@
 import type { MobileAccessStatus } from "../../../integrations/mobile-access";
 import type { MobileAccessMode } from "../../../integrations/mobile-lan";
-import { errorText } from "../../../shared/lib/errors";
-import { phonePairingCode } from "./phonePairingContract";
+import { phonePairingCode, rejectedListenerReason } from "./phonePairingContract";
 import type { PhoneAccess, PhonePairingApi, PhonePairingCreated } from "./phonePairingTypes";
 import type { RemoteMachine } from "./protocol";
-import { sanitizeConnectionError } from "./remoteConnection";
 
 /** The order a phone tries them in: home first, then Tailscale. */
 const MODES: readonly MobileAccessMode[] = ["lan", "tailscale"];
@@ -26,7 +24,7 @@ async function onBoth(
       access[mode] = result.value;
     } else if (result.status === "rejected" && options.failClosed) {
       const prior = previous[mode];
-      const reason = sanitizeConnectionError(errorText(result.reason));
+      const reason = rejectedListenerReason(result.reason);
       access[mode] = {
         mode,
         state: "unavailable",
