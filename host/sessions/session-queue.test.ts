@@ -1401,3 +1401,410 @@ it("clears stale editingId on Host restart, lease release, and expired editor le
   const taken = await timed.serve("lease", "chat", "desktop:fresh", { leaseAware: true });
   expect(taken.editingId).toBeUndefined();
 });
+
+it("expires an edit from a non-holder independently of another client's lease renewals and live takeover", async () => {
+  const db = new StoreDatabase(":memory:");
+  databases.push(db);
+  const clock = { at: 10_000 };
+  const queues = new SessionQueues(db, () => clock.at);
+  const initial = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true },
+    {
+      before: { messages: [] },
+      after: { messages: [message("m")], status: "active" },
+    },
+  );
+  const leasedA = await queues.serve("lease", "chat", "desktop:a", { leaseAware: true });
+  expect(leasedA.drain?.holder).toBe("desktop:a");
+
+  // Client B edits without holding the drain lease while A keeps renewing its lease.
+  const editingB = await queues.serve(
+    "change",
+    "chat",
+    "remote:b",
+    { leaseAware: true },
+    { before: leasedA, after: { ...leasedA, editingId: "m" } },
+  );
+  expect(editingB.editingId).toBe("m");
+  expect("editingClientId" in editingB).toBe(false);
+  expect("editingExpiresAt" in editingB).toBe(false);
+  await queues.markSteer("chat", "m", "run-1");
+
+  // Halfway through, both A (lease) and B (editor get) renew: B's edit still blocks sends and parked steers.
+  clock.at += QUEUE_LEASE_TTL_MS / 2;
+  expect(await queues.renew("chat", "desktop:a", leasedA.drain!.epoch)).not.toBeNull();
+  const seenB = await queues.serve("get", "chat", "remote:b", { leaseAware: true });
+  expect(seenB.editingId).toBe("m");
+
+  clock.at += QUEUE_LEASE_TTL_MS / 2 + 1_000;
+  // Past the initial expiry, B's renewal keeps the edit alive.
+  expect(await queues.renew("chat", "desktop:a", leasedA.drain!.epoch)).not.toBeNull();
+  expect((await queues.reapStale("chat")).editingId).toBe("m");
+  expect(await queues.nextParked("chat", "run-1")).toEqual({ kind: "blocked" });
+
+  // Now B disappears while A keeps renewing its lease: B's edit expires on its own clock.
+  clock.at += QUEUE_LEASE_TTL_MS / 2;
+  expect(await queues.renew("chat", "desktop:a", leasedA.drain!.epoch)).not.toBeNull();
+  // Parked delivery succeeds immediately once B's edit expired, without needing a restart.
+  const parked = await queues.nextParked("chat", "run-1");
+  expect(parked).toMatchObject({ kind: "claimed", row: { id: "m" } });
+  expect((await queues.get("chat")).editingId).toBeUndefined();
+  // Release the parked claim to test live takeover next.
+  await queues.settleParked("chat", (parked as { token: string }).token, "not_delivered");
+
+  // Live takeover: B holds the lease and edits, A takes over the lease, B disappears.
+  const bLease = await queues.serve("lease", "chat", "desktop:b", {
+    leaseAware: true,
+    takeover: true,
+  });
+  const bEditing = await queues.serve(
+    "change",
+    "chat",
+    "desktop:b",
+    { leaseAware: true },
+    { before: bLease, after: { ...bLease, editingId: "m" } },
+  );
+  expect(bEditing.editingId).toBe("m");
+  const aTakeover = await queues.serve("lease", "chat", "desktop:a", {
+    leaseAware: true,
+    takeover: true,
+  });
+  expect(aTakeover.drain?.holder).toBe("desktop:a");
+  expect(aTakeover.editingId).toBe("m"); // Active editor's draft is preserved on takeover.
+
+  // A keeps renewing its lease; B disappears. B's edit expires and unblocks A's queued send.
+  clock.at += QUEUE_LEASE_TTL_MS / 2;
+  expect(await queues.renew("chat", "desktop:a", aTakeover.drain!.epoch)).not.toBeNull();
+  expect((await queues.reapStale("chat")).editingId).toBe("m");
+  clock.at += QUEUE_LEASE_TTL_MS / 2 + 1_000;
+  expect(await queues.renew("chat", "desktop:a", aTakeover.drain!.epoch)).not.toBeNull();
+  const afterExpiry = await queues.reapStale("chat");
+  expect(afterExpiry.editingId).toBeUndefined();
+  const asserted = await queues.assertSend("chat", "m", "desktop:a", afterExpiry.revision, false, {
+    epoch: aTakeover.drain!.epoch,
+  });
+  expect(asserted.messages[0].id).toBe("m");
+  expect(initial.revision).toBeGreaterThan(0);
+});
+
+it("keeps an installed mobile edit alive without editToken while refusing zombie renewal of tokenized edits", async () => {
+  const db = new StoreDatabase(":memory:");
+  databases.push(db);
+  const clock = { at: 10_000 };
+  const queues = new SessionQueues(db, () => clock.at);
+  const initial = await queues.serve(
+    "change",
+    "chat",
+    "desktop:win",
+    { leaseAware: true },
+    { before: { messages: [] }, after: { messages: [message("m")], status: "active" } },
+  );
+  const leased = await queues.serve("lease", "chat", "desktop:win", { leaseAware: true });
+  const edited = await queues.serve(
+    "change",
+    "chat",
+    "desktop:win",
+    { leaseAware: true, editToken: "tok-crashed" },
+    { before: leased, after: { ...leased, editingId: "m" } },
+  );
+  expect(edited.editingId).toBe("m");
+  expect("editingHolders" in edited).toBe(false);
+
+  // Crashed desktop restarts with the same persistent clientId and no open editor: plain GETs and
+  // drain-lease renewals across several TTLs must not renew the crashed edit.
+  for (let i = 0; i < 4; i++) {
+    clock.at += QUEUE_LEASE_TTL_MS / 2;
+    expect(await queues.renew("chat", "desktop:win", leased.drain!.epoch)).not.toBeNull();
+    await queues.serve("get", "chat", "desktop:win", { leaseAware: true });
+  }
+  const reaped = await queues.reapStale("chat");
+  expect(reaped.editingId).toBeUndefined();
+
+  // Installed mobile build (no editToken) opens an edit and polls GET: edit stays alive across TTLs.
+  const mobileEditing = await queues.serve(
+    "change",
+    "chat",
+    "mobile:phone",
+    { leaseAware: false, takeOwnership: false },
+    { before: reaped, after: { ...reaped, editingId: "m" } },
+  );
+  expect(mobileEditing.editingId).toBe("m");
+  for (let i = 0; i < 4; i++) {
+    clock.at += QUEUE_LEASE_TTL_MS / 2;
+    const polled = await queues.serve("get", "chat", "mobile:phone", { leaseAware: true });
+    expect(polled.editingId).toBe("m");
+  }
+  expect((await queues.reapStale("chat")).editingId).toBe("m");
+  expect(initial.revision).toBeGreaterThan(0);
+});
+
+it("keeps a row locked while editor B stays open after editor A disappears", async () => {
+  const db = new StoreDatabase(":memory:");
+  databases.push(db);
+  const clock = { at: 10_000 };
+  const queues = new SessionQueues(db, () => clock.at);
+  const seeded = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true },
+    { before: { messages: [] }, after: { messages: [message("m", "original")], status: "active" } },
+  );
+  const editingA = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true, editToken: "tok-a" },
+    { before: seeded, after: { ...seeded, editingId: "m" } },
+  );
+  // B opens the same row while A already holds it.
+  const editingB = await queues.serve(
+    "change",
+    "chat",
+    "desktop:b",
+    { leaseAware: true, editToken: "tok-b" },
+    { before: editingA, after: { ...editingA, editingId: "m" } },
+  );
+  expect(editingB.editingId).toBe("m");
+  await queues.markSteer("chat", "m", "run-1");
+
+  // A disappears while B keeps renewing: past several TTLs, nothing is sent and B keeps its draft.
+  for (let i = 0; i < 4; i++) {
+    clock.at += QUEUE_LEASE_TTL_MS / 2;
+    await queues.serve("get", "chat", "desktop:b", { leaseAware: true, editToken: "tok-b" });
+    expect((await queues.reapStale("chat")).editingId).toBe("m");
+    expect(await queues.nextParked("chat", "run-1")).toEqual({ kind: "blocked" });
+  }
+  // B saves its edited draft cleanly.
+  const current = await queues.serve("get", "chat", "desktop:b", {
+    leaseAware: true,
+    editToken: "tok-b",
+  });
+  const saved = await queues.serve(
+    "change",
+    "chat",
+    "desktop:b",
+    { leaseAware: true, editToken: "tok-b" },
+    {
+      before: current,
+      after: { ...current, messages: [message("m", "edited by B")], editingId: undefined },
+    },
+  );
+  expect(saved.editingId).toBeUndefined();
+  expect(saved.messages[0].text).toBe("edited by B");
+});
+
+it("does not let a delayed release with an old epoch clear a newer lease or edit of the same client", async () => {
+  const db = new StoreDatabase(":memory:");
+  databases.push(db);
+  const clock = { at: 10_000 };
+  const queues = new SessionQueues(db, () => clock.at);
+  await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true },
+    { before: { messages: [] }, after: { messages: [message("m")], status: "active" } },
+  );
+  const lease1 = await queues.serve("lease", "chat", "desktop:a", { leaseAware: true });
+  expect(lease1.drain?.epoch).toBe(1);
+  // Lease expires and the same client acquires epoch 2 and opens a new edit.
+  clock.at += QUEUE_LEASE_TTL_MS + 1_000;
+  const lease2 = await queues.serve("lease", "chat", "desktop:a", { leaseAware: true });
+  expect(lease2.drain?.epoch).toBe(2);
+  const editing2 = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true, editToken: "tok-2" },
+    { before: lease2, after: { ...lease2, editingId: "m" } },
+  );
+  expect(editing2.editingId).toBe("m");
+
+  // Delayed releases from epoch 1 (with no token or with an old token) must not clear epoch 2 or its edit.
+  await queues.serve("release", "chat", "desktop:a", { leaseAware: true, epoch: 1 });
+  await queues.serve("release", "chat", "desktop:a", {
+    leaseAware: true,
+    epoch: 1,
+    editToken: "tok-1",
+  });
+  const afterDelayed = await queues.get("chat");
+  expect(queues.live(afterDelayed)).toBe(true);
+  expect(afterDelayed.drain?.epoch).toBe(2);
+  expect(afterDelayed.editingId).toBe("m");
+
+  // Also verify legacy (tokenless) edit under epoch 2 is protected from delayed epoch 1 release.
+  const cleared = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true, editToken: "tok-2" },
+    { before: editing2, after: { ...editing2, editingId: undefined } },
+  );
+  await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true },
+    { before: cleared, after: { ...cleared, editingId: "m" } },
+  );
+  await queues.serve("release", "chat", "desktop:a", { leaseAware: true, epoch: 1 });
+  expect((await queues.get("chat")).editingId).toBe("m");
+});
+
+it("keeps a row locked when one of two live editors saves changed text until the other ends", async () => {
+  const db = new StoreDatabase(":memory:");
+  databases.push(db);
+  const clock = { at: 10_000 };
+  const queues = new SessionQueues(db, () => clock.at);
+  const seeded = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true },
+    { before: { messages: [] }, after: { messages: [message("m", "original")], status: "active" } },
+  );
+  const editingA = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true, editToken: "tok-a" },
+    { before: seeded, after: { ...seeded, editingId: "m" } },
+  );
+  const editingB = await queues.serve(
+    "change",
+    "chat",
+    "desktop:b",
+    { leaseAware: true, editToken: "tok-b" },
+    { before: editingA, after: { ...editingA, editingId: "m" } },
+  );
+  await queues.markSteer("chat", "m", "run-1");
+
+  // A saves edited text while B is still editing the same row: text updates, but B keeps the row locked.
+  const savedByA = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true, editToken: "tok-a" },
+    {
+      before: editingB,
+      after: { ...editingB, messages: [message("m", "edited by A")], editingId: undefined },
+    },
+  );
+  expect(savedByA.messages[0].text).toBe("edited by A");
+  expect(savedByA.editingId).toBe("m");
+  expect(await queues.nextParked("chat", "run-1")).toEqual({ kind: "blocked" });
+
+  // Once B ends its edit, the row unlocks and can be sent.
+  const endedB = await queues.serve(
+    "change",
+    "chat",
+    "desktop:b",
+    { leaseAware: true, editToken: "tok-b" },
+    { before: savedByA, after: { ...savedByA, editingId: undefined } },
+  );
+  expect(endedB.editingId).toBeUndefined();
+  expect(await queues.nextParked("chat", "run-1")).toMatchObject({
+    kind: "claimed",
+    row: { id: "m", text: "edited by A" },
+  });
+});
+
+it("keeps B locked when A retries the same tokenized save after its token was already removed", async () => {
+  const db = new StoreDatabase(":memory:");
+  databases.push(db);
+  const clock = { at: 10_000 };
+  const queues = new SessionQueues(db, () => clock.at);
+  const seeded = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true },
+    { before: { messages: [] }, after: { messages: [message("m", "original")], status: "active" } },
+  );
+  const editingA = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true, editToken: "tok-a" },
+    { before: seeded, after: { ...seeded, editingId: "m" } },
+  );
+  const editingB = await queues.serve(
+    "change",
+    "chat",
+    "desktop:b",
+    { leaseAware: true, editToken: "tok-b" },
+    { before: editingA, after: { ...editingA, editingId: "m" } },
+  );
+  const savePayload = {
+    before: editingB,
+    after: { ...editingB, messages: [message("m", "edited by A")], editingId: undefined },
+  };
+  // First save removes A's token and keeps B locked.
+  const firstSave = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true, editToken: "tok-a" },
+    savePayload,
+  );
+  expect(firstSave.editingId).toBe("m");
+  // Lost reply: A retries the exact same tokenized save; A's token is already gone, yet B must stay locked.
+  const retriedSave = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true, editToken: "tok-a" },
+    savePayload,
+  );
+  expect(retriedSave.editingId).toBe("m");
+  expect(retriedSave.messages[0].text).toBe("edited by A");
+  // A caller without an editToken keeps existing behavior (clears editingId).
+  const clearedWithoutToken = await queues.serve(
+    "change",
+    "chat",
+    "desktop:c",
+    { leaseAware: true },
+    { before: retriedSave, after: { ...retriedSave, editingId: undefined } },
+  );
+  expect(clearedWithoutToken.editingId).toBeUndefined();
+});
+
+it("does not let a delayed epoch 1 release clear a new edit opened after a takeover", async () => {
+  const db = new StoreDatabase(":memory:");
+  databases.push(db);
+  const clock = { at: 10_000 };
+  const queues = new SessionQueues(db, () => clock.at);
+  await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true },
+    { before: { messages: [] }, after: { messages: [message("m")], status: "active" } },
+  );
+  const leaseA = await queues.serve("lease", "chat", "desktop:a", { leaseAware: true });
+  expect(leaseA.drain?.epoch).toBe(1);
+  // B takes over A's epoch 1 lease.
+  const leaseB = await queues.serve("lease", "chat", "desktop:b", {
+    leaseAware: true,
+    takeover: true,
+  });
+  expect(leaseB.drain).toMatchObject({ holder: "desktop:b", epoch: 2 });
+
+  // A opens a new edit without holding a lease (recorded without an epoch), then A's delayed epoch 1 release arrives.
+  const editingA = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true },
+    { before: leaseB, after: { ...leaseB, editingId: "m" } },
+  );
+  expect(editingA.editingId).toBe("m");
+  await queues.serve("release", "chat", "desktop:a", { leaseAware: true, epoch: 1 });
+  const after = await queues.get("chat");
+  expect(after.editingId).toBe("m");
+  expect(after.drain).toMatchObject({ holder: "desktop:b", epoch: 2 });
+});

@@ -209,10 +209,9 @@ export class QueueDrainer {
     if (this.closed) return;
     try {
       let queue = await this.queues.get(id);
-      // The sender of a claimed row is gone: its delivery is unconfirmed. A
-      // claim is looked at whatever the queue's state, or it would block every
-      // send to the conversation for good.
-      if (queue.claim) queue = await this.queues.reapStale(id);
+      // The sender of a claimed row or the editor of a row is gone: reap it
+      // whatever the queue's state, so neither blocks the conversation for good.
+      if (queue.claim || queue.editingId) queue = await this.queues.reapStale(id);
       if (!queue.messages.length || queue.status !== "active") {
         this.waiting.delete(id);
         return;

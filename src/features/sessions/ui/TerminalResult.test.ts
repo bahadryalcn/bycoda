@@ -85,6 +85,21 @@ it("shows a draft's result as a block that opens its details, copies and can be 
   expect(onChange).toHaveBeenCalledWith([], 0);
 });
 
+it("explains why removing a terminal result is disabled when a caller passes a reason", async () => {
+  const reason = "Preparing session checkpoint. Your draft is kept.";
+  await render(
+    createElement(ComposerCitations, {
+      citations: [result],
+      disabled: true,
+      disabledReason: reason,
+      onChange: vi.fn(),
+    }),
+  );
+  const removeBtn = named(container, "Remove terminal result");
+  expect(removeBtn.getAttribute("aria-disabled")).toBe("true");
+  expect(removeBtn.getAttribute("aria-description")).toBe(reason);
+});
+
 it("shows a sent result once: inline where the text names it, otherwise as a block", async () => {
   const list = (text: string) => createElement(ChatCitationList, { citations: [result], text });
   await render(list("Why did [quote1] fail?"));

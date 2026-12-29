@@ -94,7 +94,7 @@ function hasActiveQueueWork(
     options?.foreignLease
   )
     return true;
-  if (queue.claim) return true;
+  if (queue.claim || queue.editingId) return true;
   if (queue.steerWhenReady && Object.keys(queue.steerWhenReady).length > 0) return true;
   if (queue.messages.length === 0) return false;
   if (queue.messages.some((row) => row.deliveryUnknown)) return true;
@@ -541,9 +541,15 @@ export function useSharedRemoteQueue(
         },
       };
     },
-    edit: (id: string, text: string, attachments: Attachment[]) =>
-      mutate((queue) => editRemoteMessage(queue, id, text, attachments)),
-    setEditing: (id?: string) => mutate((queue) => setRemoteEditing(queue, id)),
+    edit: (id: string, text: string, attachments: Attachment[]) => {
+      client.endLocalEdit(id);
+      return mutate((queue) => editRemoteMessage(queue, id, text, attachments));
+    },
+    setEditing: (id?: string) => {
+      if (id) client.beginLocalEdit(id);
+      else client.endLocalEdit();
+      return mutate((queue) => setRemoteEditing(queue, id));
+    },
     reorder: (ids: string[]) => mutate((queue) => reorderRemoteMessages(queue, ids)),
     release: async (isCurrent: () => boolean = () => true) => {
       await client.retry();

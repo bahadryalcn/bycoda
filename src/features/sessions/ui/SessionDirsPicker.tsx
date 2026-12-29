@@ -1,6 +1,7 @@
 import { Text } from "../../../shared/ui/Text";
 import { Alert } from "../../../shared/ui/Alert";
 import { Button } from "../../../shared/ui/Button";
+import { LiveText } from "../../../shared/ui/LiveText";
 import {
   PickerFooter,
   PickerList,
@@ -318,6 +319,14 @@ export function SessionDirsPicker({
   };
 
   const blocked = picking || !enabled;
+  const worktreeCapReached =
+    worktreeMode &&
+    chosenRepos.length >= MAX_PROJECT_REPOSITORIES &&
+    projectDirs.length > MAX_PROJECT_REPOSITORIES;
+  const worktreeCapReason = t(
+    "Up to {p0} additional repositories can be selected besides the primary repository. Deselect one to choose another.",
+    { p0: MAX_PROJECT_REPOSITORIES },
+  );
   const rowText = (path: string) => ({
     title: name(path),
     description: (
@@ -330,16 +339,19 @@ export function SessionDirsPicker({
   const listed = worktreeMatching;
   const options = listed
     .filter((path) => worktreeMode || !isFixed(path))
-    .map((path) => ({
-      ...rowText(path),
-      value: DIR_PREFIX + pathKey(path),
-      group: worktreeMode ? undefined : t("Also work in"),
-      disabled:
-        blocked ||
-        (worktreeMode &&
-          !chosenKeys.has(pathKey(path)) &&
-          chosenRepos.length >= MAX_PROJECT_REPOSITORIES),
-    }));
+    .map((path) => {
+      const capped =
+        worktreeMode &&
+        !chosenKeys.has(pathKey(path)) &&
+        chosenRepos.length >= MAX_PROJECT_REPOSITORIES;
+      return {
+        ...rowText(path),
+        value: DIR_PREFIX + pathKey(path),
+        group: worktreeMode ? undefined : t("Also work in"),
+        disabled: blocked || capped,
+        disabledReason: blocked ? disabledReason : capped ? worktreeCapReason : undefined,
+      };
+    });
   const choose = (value: string) => {
     if (blocked) return;
     const path = listed.find((item) => DIR_PREFIX + pathKey(item) === value);
@@ -406,6 +418,14 @@ export function SessionDirsPicker({
               <Text as="p" size="caption" tone="secondary" className="px-3 pt-2">
                 {t("Each gets its own worktree on the session's branch")}
               </Text>
+            ) : null}
+            {worktreeCapReached ? (
+              <LiveText
+                size="caption"
+                tone="secondary"
+                className="block px-3 pt-1"
+                text={worktreeCapReason}
+              />
             ) : null}
             <PopoverSearchHeader
               type="search"

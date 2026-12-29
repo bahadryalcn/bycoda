@@ -42,6 +42,7 @@ function toolIcon(kind: ToolContextKind) {
 export function ComposerCitations({
   citations,
   disabled,
+  disabledReason,
   onChange,
   openFileComment,
   onCloseFileComment,
@@ -49,6 +50,7 @@ export function ComposerCitations({
 }: {
   citations: readonly ComposerCitation[];
   disabled?: boolean;
+  disabledReason?: string;
   /** `removed` is the index taken out, so its inline token can go with it. */
   onChange: (citations: ComposerCitation[], removed?: number) => void;
   openFileComment?: { id: string; anchor: HTMLElement };
@@ -56,6 +58,7 @@ export function ComposerCitations({
   drafts?: { current: Map<string, string> };
 }) {
   const t = useT();
+  const effectiveDisabledReason = disabledReason ?? t("Wait for the current action to finish.");
   const [editing, setEditing] = useState<{
     id: string;
     comment: string;
@@ -116,6 +119,7 @@ export function ComposerCitations({
                 key={`${citation.id}:${index}`}
                 citation={citation}
                 disabled={disabled}
+                disabledReason={effectiveDisabledReason}
                 className={styles.row}
                 onRemove={() => removeCitation(index)}
               />
@@ -196,7 +200,7 @@ export function ComposerCitations({
                   variant="ghost"
                   size="sm"
                   disabled={disabled}
-                  disabledReason={t("Action unavailable.")}
+                  disabledReason={effectiveDisabledReason}
                   onClick={(event) => editComment(citation, event.currentTarget)}
                 >
                   <Pencil />
@@ -207,7 +211,7 @@ export function ComposerCitations({
                   variant="ghost"
                   size="sm"
                   disabled={disabled}
-                  disabledReason={t("Action unavailable.")}
+                  disabledReason={effectiveDisabledReason}
                   onClick={() => removeCitation(index)}
                 >
                   <X />
@@ -275,7 +279,7 @@ export function ComposerCitations({
                   iconOnly
                   label={t("Remove citation")}
                   disabled={disabled}
-                  disabledReason={t("Action unavailable.")}
+                  disabledReason={effectiveDisabledReason}
                   onClick={() => {
                     removeCitation(citations.indexOf(editingCitation));
                     closeEditor();
@@ -298,7 +302,7 @@ export function ComposerCitations({
                 size="sm"
                 variant="primary"
                 disabled={disabled}
-                disabledReason={t("Action unavailable.")}
+                disabledReason={effectiveDisabledReason}
                 onClick={() => {
                   onChange(
                     citations.map((c) =>

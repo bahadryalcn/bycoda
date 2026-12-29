@@ -472,12 +472,14 @@ export class ConversationThreadWorkTools {
     if (hash(lookup(await read()) ?? null) !== currentHash)
       throw new Error("Work changed during approval. Read it again.");
     await check();
+    const pendingValue = JSON.stringify({
+      fingerprint,
+      status: "uncertain",
+      ...(ownership ? { ownership } : {}),
+    });
     const claimed = await this.store.db
       .prepare("INSERT OR IGNORE INTO metadata(key,value) VALUES(?,?)")
-      .run(
-        key,
-        JSON.stringify({ fingerprint, status: "uncertain", ...(ownership ? { ownership } : {}) }),
-      );
+      .run(key, pendingValue);
     if (Number(claimed.changes) !== 1) {
       const claimedReceipt = await this.store.db
         .prepare("SELECT value FROM metadata WHERE key=?")
@@ -486,22 +488,38 @@ export class ConversationThreadWorkTools {
         throw new Error("Work requestId was reused with changed input.");
       return { status: "uncertain", action, requestId, targetId: id };
     }
-    // Persist intent before effects. Any thrown/uncertain result retains the same
-    // receipt across restart, never starting another provider run automatically.
-    const result = await qualify(async () => {
-      if (hash(lookup(await read()) ?? null) !== currentHash)
-        throw new Error("Work changed during qualification. Read it again.");
-      const execution = creating
-        ? await this.resolveExecution(composed ? (input.draft as Input).execution : input.execution)
-        : undefined;
-      if (execution && execution.poolRowId !== reviewedExecution?.poolRowId)
-        throw new Error("The assistant's model pool changed during approval. Review again.");
-      if (composed) return this.compose(composed.draft);
-      return this.execute(action, input, principal.projectId, id, current, execution, {
-        kind: "voice",
-        sessionId: principal.threadId,
+    // Persist intent before effects. Any thrown/uncertain result after entering the mutation
+    // retains the same receipt across restart; a definite refusal before entry deletes only this
+    // call's unchanged pending receipt so a retry goes through fresh review.
+    let entered = false;
+    let result: unknown;
+    try {
+      result = await qualify(async () => {
+        if (hash(lookup(await read()) ?? null) !== currentHash)
+          throw new Error("Work changed during qualification. Read it again.");
+        const execution = creating
+          ? await this.resolveExecution(
+              composed ? (input.draft as Input).execution : input.execution,
+            )
+          : undefined;
+        if (execution && execution.poolRowId !== reviewedExecution?.poolRowId)
+          throw new Error("The assistant's model pool changed during approval. Review again.");
+        entered = true;
+        if (composed) return this.compose(composed.draft);
+        return this.execute(action, input, principal.projectId, id, current, execution, {
+          kind: "voice",
+          sessionId: principal.threadId,
+        });
       });
-    });
+    } catch (error) {
+      if (!entered) {
+        await this.store.db
+          .prepare("DELETE FROM metadata WHERE key=? AND value=?")
+          .run(key, pendingValue)
+          .catch(() => undefined);
+      }
+      throw error;
+    }
     await check();
     await this.track(action, principal, id, current, input, composed);
     const created = creating

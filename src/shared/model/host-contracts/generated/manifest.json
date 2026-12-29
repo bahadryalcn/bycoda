@@ -68492,6 +68492,10 @@
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
             "type": "string"
           },
+          "editToken": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+            "type": "string"
+          },
           "epoch": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
           "leaseAware": { "type": "boolean" },
           "ownerId": { "type": "string" },
@@ -69179,6 +69183,10 @@
         "properties": {
           "claimId": { "type": "string" },
           "clientId": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+            "type": "string"
+          },
+          "editToken": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
             "type": "string"
           },
@@ -69876,6 +69884,10 @@
             "type": "string"
           },
           "deferred": { "type": "boolean" },
+          "editToken": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+            "type": "string"
+          },
           "epoch": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
           "leaseAware": { "type": "boolean" },
           "ownerId": { "type": "string" },
@@ -70569,6 +70581,10 @@
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
             "type": "string"
           },
+          "editToken": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+            "type": "string"
+          },
           "epoch": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
           "leaseAware": { "type": "boolean" },
           "ownerId": { "type": "string" },
@@ -71255,6 +71271,10 @@
         "properties": {
           "claimId": { "type": "string" },
           "clientId": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+            "type": "string"
+          },
+          "editToken": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
             "type": "string"
           },
@@ -71945,6 +71965,10 @@
         "properties": {
           "claimId": { "type": "string" },
           "clientId": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+            "type": "string"
+          },
+          "editToken": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
             "type": "string"
           },
@@ -131101,6 +131125,10 @@
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
                   "type": "string"
                 },
+                "editToken": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                  "type": "string"
+                },
                 "epoch": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                 "leaseAware": { "type": "boolean" },
                 "ownerId": { "type": "string" },
@@ -132513,6 +132541,10 @@
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
                   "type": "string"
                 },
+                "editToken": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                  "type": "string"
+                },
                 "epoch": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                 "leaseAware": { "type": "boolean" },
                 "ownerId": { "type": "string" },
@@ -132543,6 +132575,10 @@
               "properties": {
                 "claimId": { "type": "string" },
                 "clientId": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "editToken": {
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
                   "type": "string"
                 },
@@ -132586,6 +132622,10 @@
                   "type": "string"
                 },
                 "deferred": { "type": "boolean" },
+                "editToken": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                  "type": "string"
+                },
                 "epoch": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                 "leaseAware": { "type": "boolean" },
                 "ownerId": { "type": "string" },
@@ -132622,6 +132662,10 @@
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
                   "type": "string"
                 },
+                "editToken": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                  "type": "string"
+                },
                 "epoch": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                 "leaseAware": { "type": "boolean" },
                 "ownerId": { "type": "string" },
@@ -132652,6 +132696,10 @@
               "properties": {
                 "claimId": { "type": "string" },
                 "clientId": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                  "type": "string"
+                },
+                "editToken": {
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
                   "type": "string"
                 },
@@ -137142,5 +137190,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "891053184ee50d9220c589149de72b8ba0f1bfe1bffe6d4fcfed655720a17b98"
+  "schemaHash": "78460e915d8426fbe288a7d187737cae01590887f8f7753489c234ddbd021e1d"
 }

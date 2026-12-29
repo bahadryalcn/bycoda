@@ -141,6 +141,40 @@ describe("management authority and uncertain delivery", () => {
     expect(events).toEqual(["review", "capture", "effect", "release"]);
   });
 
+  it("persists failed instead of uncertain when qualification refuses before execute, even with delayed acknowledgement", async () => {
+    const f = fixture();
+    let qualifyCalls = 0;
+    const qualify = async <T>(effect: () => Promise<T>): Promise<T> => {
+      qualifyCalls++;
+      if (qualifyCalls === 1) {
+        await new Promise((resolve) => setTimeout(resolve, 15));
+        throw new Error("Project became private");
+      }
+      return effect();
+    };
+    const result = await f.tools.call(
+      "preferences.patch",
+      { requestId: "pre-exec-refusal", expectedRevision: "rev", change: {} },
+      principal,
+      async () => true,
+      qualify,
+      { acknowledgeAfterMs: 1, targetDigest: "digest-1" },
+    );
+    expect(f.execute).not.toHaveBeenCalled();
+    expect(qualifyCalls).toBe(2);
+    expect(result).toMatchObject({
+      requestId: "pre-exec-refusal",
+      state: "failed",
+      error: "Project became private",
+    });
+    const [stored] = [...f.receipts.values()];
+    expect(stored).toMatchObject({
+      state: "failed",
+      error: "Project became private",
+      targetDigest: "digest-1",
+    });
+  });
+
   it("keeps global thread receipts stable across restart and separate from project scope", async () => {
     const f = fixture();
     const global: GlobalManagementPrincipal = {
