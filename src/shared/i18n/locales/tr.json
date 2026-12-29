@@ -14739,6 +14739,8 @@
   "Tailscale Funnel publishes this computer on the internet at a ts.net address. It differs from Tailscale (private), which only your own devices can reach. Funnel must be allowed for your tailnet.": "Tailscale Funnel bu bilgisayarı ts.net adresinde internete açar. Yalnızca kendi cihazlarının ulaşabildiği Tailscale (özel) seçeneğinden farklıdır. Funnel'a tailnet'in için izin verilmiş olmalıdır.",
   "Tailscale Funnel is not enabled for this computer yet. Open the approval page, enable Funnel, then start the tunnel again.": "Tailscale Funnel bu bilgisayar için henüz etkin değil. Onay sayfasını açın, Funnel'ı etkinleştirin, sonra tüneli yeniden başlatın.",
   "Tailscale Funnel is not enabled for this computer yet.": "Tailscale Funnel bu bilgisayar için henüz etkin değil.",
+  "All Tailscale Funnel ports (443, 8443, 10000) are already in use on {p0}.": "{p0} üzerinde tüm Tailscale Funnel portları (443, 8443, 10000) zaten kullanımda.",
+  "All Tailscale Funnel ports (443, 8443, 10000) are already in use on this computer.": "Bu bilgisayarda tüm Tailscale Funnel portları (443, 8443, 10000) zaten kullanımda.",
   "Checking available planning models…": "Kullanılabilir planlama modelleri denetleniyor…",
   "No planning model is available.": "Kullanılabilir planlama modeli yok.",
   "This model is already selected.": "Bu model zaten seçili.",

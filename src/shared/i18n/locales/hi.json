@@ -12212,6 +12212,8 @@
   "This port is bycoda itself. Choose Remote access to share it.": "यह पोर्ट स्वयं bycoda का है। इसे साझा करने के लिए रिमोट एक्सेस चुनें।",
   "Tailscale Funnel is not enabled for {p0} yet.": "{p0} के लिए Tailscale Funnel अभी चालू नहीं है।",
   "Tailscale Funnel is not enabled for this computer yet.": "इस कंप्यूटर के लिए Tailscale Funnel अभी चालू नहीं है।",
+  "All Tailscale Funnel ports (443, 8443, 10000) are already in use on {p0}.": "{p0} पर सभी Tailscale Funnel पोर्ट (443, 8443, 10000) पहले से उपयोग में हैं।",
+  "All Tailscale Funnel ports (443, 8443, 10000) are already in use on this computer.": "इस कंप्यूटर पर सभी Tailscale Funnel पोर्ट (443, 8443, 10000) पहले से उपयोग में हैं।",
   "The local service is not listening on {p0}.": "स्थानीय सेवा {p0} पर सुन नहीं रही है।",
   "The local service is not listening on this computer.": "स्थानीय सेवा इस कंप्यूटर पर सुन नहीं रही है।",
   "The tunnel provider could not connect.": "टनल प्रदाता कनेक्ट नहीं हो सका।",

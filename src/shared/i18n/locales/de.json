@@ -14739,6 +14739,8 @@
   "Tailscale Funnel publishes this computer on the internet at a ts.net address. It differs from Tailscale (private), which only your own devices can reach. Funnel must be allowed for your tailnet.": "Tailscale Funnel macht diesen Computer unter einer ts.net-Adresse im Internet erreichbar. Das unterscheidet sich von Tailscale (privat), das nur Ihre eigenen Geräte erreichen. Funnel muss für Ihr Tailnet erlaubt sein.",
   "Tailscale Funnel is not enabled for this computer yet. Open the approval page, enable Funnel, then start the tunnel again.": "Tailscale Funnel ist für diesen Computer noch nicht aktiviert. Öffnen Sie die Genehmigungsseite, aktivieren Sie Funnel und starten Sie den Tunnel dann erneut.",
   "Tailscale Funnel is not enabled for this computer yet.": "Tailscale Funnel ist für diesen Computer noch nicht aktiviert.",
+  "All Tailscale Funnel ports (443, 8443, 10000) are already in use on {p0}.": "Alle Tailscale-Funnel-Ports (443, 8443, 10000) werden auf {p0} bereits verwendet.",
+  "All Tailscale Funnel ports (443, 8443, 10000) are already in use on this computer.": "Alle Tailscale-Funnel-Ports (443, 8443, 10000) werden auf diesem Computer bereits verwendet.",
   "Checking available planning models…": "Verfügbare Planungsmodelle werden geprüft…",
   "No planning model is available.": "Kein Planungsmodell verfügbar.",
   "This model is already selected.": "Dieses Modell ist bereits ausgewählt.",

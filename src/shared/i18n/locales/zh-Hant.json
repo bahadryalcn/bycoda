@@ -14739,6 +14739,8 @@
   "Tailscale Funnel publishes this computer on the internet at a ts.net address. It differs from Tailscale (private), which only your own devices can reach. Funnel must be allowed for your tailnet.": "Tailscale Funnel 會透過 ts.net 地址將此電腦釋出到網際網路。它不同於只有你自己的裝置才能訪問的 Tailscale（私有）。必須為你的 tailnet 允許 Funnel。",
   "Tailscale Funnel is not enabled for this computer yet. Open the approval page, enable Funnel, then start the tunnel again.": "此電腦尚未啟用 Tailscale Funnel。請開啟批准頁面啟用 Funnel，然後重新啟動隧道。",
   "Tailscale Funnel is not enabled for this computer yet.": "此電腦尚未啟用 Tailscale Funnel。",
+  "All Tailscale Funnel ports (443, 8443, 10000) are already in use on {p0}.": "{p0} 上的所有 Tailscale Funnel 埠（443、8443、10000）皆已被佔用。",
+  "All Tailscale Funnel ports (443, 8443, 10000) are already in use on this computer.": "此電腦上的所有 Tailscale Funnel 埠（443、8443、10000）皆已被佔用。",
   "Checking available planning models…": "正在檢查可用的規劃模型…",
   "No planning model is available.": "沒有可用的規劃模型。",
   "This model is already selected.": "已選擇此模型。",

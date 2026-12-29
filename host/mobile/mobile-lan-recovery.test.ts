@@ -121,7 +121,10 @@ it("keeps the same replacement port for an environment and skips taken candidate
     expect(port >= 20000 && port < 40000).toBe(true);
 });
 
-it.each(["plain", "tls"])("never replaces EADDRINUSE saved %s port", async (target) => {
+it.each([
+  ["plain", 63888],
+  ["tls", 64749],
+] as const)("never replaces EADDRINUSE saved %s port and names it", async (target, port) => {
   const f = await fixture(
     target === "plain" ? "EADDRINUSE" : undefined,
     target === "tls" ? "EADDRINUSE" : undefined,
@@ -129,16 +132,38 @@ it.each(["plain", "tls"])("never replaces EADDRINUSE saved %s port", async (targ
   await f.access.start();
   expect(await f.access.status()).toMatchObject({
     state: "unavailable",
-    reason: "The saved mobile port is in use. Free it and retry.",
+    reason: `The saved mobile port (${port}) is in use. Free port ${port} and retry.`,
   });
   expect((target === "plain" ? f.plain : f.secure).listen).toHaveBeenCalledTimes(1);
   expect(JSON.parse(await readFile(f.file, "utf8"))).toMatchObject({ port: 63888, tlsPort: 64749 });
 });
 
+it("does not claim port 0 was saved when EACCES fallback exhausts ports with EADDRINUSE", async () => {
+  const f = await fixture("EACCES", undefined, true);
+  let calls = 0;
+  f.plain.listen.mockImplementation((port: number, _host: string, onListen: () => void) => {
+    calls += 1;
+    const code = port === 0 ? "EADDRINUSE" : "EACCES";
+    queueMicrotask(() => {
+      const error = Object.assign(new Error(code), { code });
+      if (!f.plain.server.emit("error", error)) onListen();
+    });
+  });
+  await f.access.start();
+  expect(calls).toBeGreaterThan(2);
+  const status = await f.access.status();
+  expect(status).toMatchObject({
+    state: "unavailable",
+    reason: "No free mobile port is available on this computer. Free a local port and retry.",
+  });
+  expect(status.reason).not.toContain("(0)");
+  expect(status.reason).not.toContain("port 0");
+});
+
 it.each([
   [
     "EACCES",
-    "The mobile port is blocked by Windows or system policy. Choose another port or check network permissions.",
+    "The mobile port is blocked by Windows or system policy. Check firewall or network permissions and retry.",
   ],
   [
     "EADDRNOTAVAIL",

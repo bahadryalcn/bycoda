@@ -14797,6 +14797,8 @@
   "Tailscale Funnel publishes this computer on the internet at a ts.net address. It differs from Tailscale (private), which only your own devices can reach. Funnel must be allowed for your tailnet.": "Tailscale Funnel công bố máy tính này lên internet tại địa chỉ ts.net. Khác với Tailscale (riêng tư), chỉ thiết bị của bạn tới được. Funnel phải được cho phép trong tailnet.",
   "Tailscale Funnel is not enabled for this computer yet. Open the approval page, enable Funnel, then start the tunnel again.": "Máy tính này chưa bật Tailscale Funnel. Mở trang phê duyệt, bật Funnel rồi khởi động lại đường hầm.",
   "Tailscale Funnel is not enabled for this computer yet.": "Máy tính này chưa bật Tailscale Funnel.",
+  "All Tailscale Funnel ports (443, 8443, 10000) are already in use on {p0}.": "Tất cả cổng Tailscale Funnel (443, 8443, 10000) trên {p0} đều đang được sử dụng.",
+  "All Tailscale Funnel ports (443, 8443, 10000) are already in use on this computer.": "Tất cả cổng Tailscale Funnel (443, 8443, 10000) trên máy tính này đều đang được sử dụng.",
   "Checking available planning models…": "Đang kiểm tra mô hình lập kế hoạch khả dụng…",
   "No planning model is available.": "Không có mô hình lập kế hoạch.",
   "This model is already selected.": "Mô hình này đã được chọn.",

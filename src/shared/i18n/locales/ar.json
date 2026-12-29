@@ -5633,6 +5633,8 @@
   "This port is bycoda itself. Choose Remote access to share it.": "هذا المنفذ خاص بـ bycoda نفسه. اختر «الوصول البعيد» لمشاركته.",
   "Tailscale Funnel is not enabled for {p0} yet.": "لم يُفعَّل Tailscale Funnel بعد على {p0}.",
   "Tailscale Funnel is not enabled for this computer yet.": "لم يُفعَّل Tailscale Funnel بعد على هذا الحاسوب.",
+  "All Tailscale Funnel ports (443, 8443, 10000) are already in use on {p0}.": "جميع منافذ Tailscale Funnel (443 و8443 و10000) قيد الاستخدام بالفعل على {p0}.",
+  "All Tailscale Funnel ports (443, 8443, 10000) are already in use on this computer.": "جميع منافذ Tailscale Funnel (443 و8443 و10000) قيد الاستخدام بالفعل على هذا الحاسوب.",
   "The local service is not listening on {p0}.": "الخدمة المحلية لا تستمع على {p0}.",
   "The local service is not listening on this computer.": "الخدمة المحلية لا تستمع على هذا الحاسوب.",
   "The tunnel provider could not connect.": "تعذّر اتصال مزوّد النفق.",
