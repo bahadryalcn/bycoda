@@ -144,3 +144,229 @@ it("keeps usable cached machine data when a background refresh fails", async () 
   expect(findButton("Save recipe")?.getAttribute("aria-disabled")).not.toBe("true");
   expect(findButton("Save and run")?.getAttribute("aria-disabled")).not.toBe("true");
 });
+
+function makeSavedAutomation(id: string, name: string, updatedAt = 10) {
+  const configuration = {
+    id,
+    projectId: "proj-1",
+    name,
+    prompt: "",
+    harness: "codex" as const,
+    model: "codex:default",
+    modelSettings: {},
+    runtimeMode: "supervised" as const,
+    scheduleKind: "weekdays" as const,
+    minute: 0,
+    time: "09:00",
+    dayOfWeek: 1,
+    maxRunsPerDay: 0,
+    enabled: false,
+    nextRunAt: 0,
+    createdAt: 1,
+    updatedAt,
+  };
+  return {
+    id,
+    name,
+    cwd: "/work/app",
+    harness: "codex" as const,
+    model: "codex:default",
+    modelSettings: {},
+    runtimeMode: "supervised" as const,
+    runInBackground: true,
+    enabled: false,
+    prompt: "",
+    triggers: [],
+    triggerKind: "time" as const,
+    triggerEvent: "",
+    scheduleKind: "weekdays" as const,
+    minute: 0,
+    time: "09:00",
+    dayOfWeek: 1,
+    maxRunsPerDay: 0,
+    nextRunAt: 0,
+    createdAt: 1,
+    updatedAt,
+    host: {
+      machineId: "local",
+      machineName: "This computer",
+      environmentId: "env-local",
+      projectId: "proj-1",
+      configuration,
+    },
+  };
+}
+
+it("keeps one definition when Save and run fails to start, skips repeat save when unchanged, and guards later edits", async () => {
+  vi.spyOn(hostAutomationClient, "backgroundMachines").mockResolvedValue([LOCAL_MACHINE]);
+  let revision = 10;
+  const savedIds = new Set<string>();
+  const saveSpy = vi
+    .spyOn(hostAutomationClient, "saveHostAutomation")
+    .mockImplementation(async (_machines, draft) => {
+      const id = draft.id ?? draft.hostCreateId!;
+      savedIds.add(id);
+      return makeSavedAutomation(id, draft.name || "Nightly audit", ++revision) as never;
+    });
+  const runSpy = vi
+    .spyOn(hostAutomationClient, "runHostAutomationNow")
+    .mockRejectedValueOnce(new Error("Host busy"))
+    .mockResolvedValueOnce(undefined);
+  const runsSpy = vi.spyOn(hostAutomationClient, "listHostAutomationRuns").mockResolvedValue([]);
+  const onClose = vi.fn();
+  const client = makeClient();
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client },
+        createElement(RepeatRecipeDialog, { task: sampleTask, onClose }),
+      ),
+    ),
+  );
+  await vi.waitFor(() =>
+    expect(findButton("Save and run")?.getAttribute("aria-disabled")).not.toBe("true"),
+  );
+
+  // First Save and run saves once, then fails to start; dialog stays open and distinguishes start failure.
+  await act(async () => findButton("Save and run")!.click());
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("Recipe saved, but starting it failed."),
+  );
+  expect(saveSpy).toHaveBeenCalledTimes(1);
+  expect(runSpy).toHaveBeenCalledTimes(1);
+  expect(runsSpy).toHaveBeenCalledTimes(1);
+  expect(onClose).not.toHaveBeenCalled();
+
+  // Clicking Save and run again without edits skips repeat save and targets the exact saved automation.
+  await act(async () => findButton("Save and run")!.click());
+  await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(saveSpy).toHaveBeenCalledTimes(1);
+  expect(runSpy).toHaveBeenCalledTimes(2);
+  expect(savedIds.size).toBe(1);
+  expect(runSpy.mock.calls[1]![0].id).toBe(runSpy.mock.calls[0]![0].id);
+
+  // Second scenario: save succeeds, start fails, user edits name, then clicks Save recipe -> guarded edit on same ID.
+  saveSpy.mockClear();
+  runSpy.mockReset().mockRejectedValueOnce(new Error("Host busy"));
+  runsSpy.mockResolvedValue([]);
+  onClose.mockClear();
+  savedIds.clear();
+  act(() => root.render(null));
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: makeClient() },
+        createElement(RepeatRecipeDialog, { task: sampleTask, onClose }),
+      ),
+    ),
+  );
+  await vi.waitFor(() =>
+    expect(findButton("Save and run")?.getAttribute("aria-disabled")).not.toBe("true"),
+  );
+  await act(async () => findButton("Save and run")!.click());
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("Recipe saved, but starting it failed."),
+  );
+  const firstId = [...savedIds][0]!;
+  const nameInput = document.querySelector<HTMLInputElement>("input")!;
+  await act(async () => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    set.call(nameInput, "Renamed after save");
+    nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => findButton("Save recipe")!.click());
+  await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(saveSpy).toHaveBeenCalledTimes(2);
+  expect(savedIds.size).toBe(1);
+  expect(saveSpy.mock.calls[1]![1]).toMatchObject({
+    id: firstId,
+    name: "Renamed after save",
+    hostConfiguration: expect.objectContaining({ id: firstId }),
+  });
+
+  // Third scenario: unchanged Save recipe after failed start closes without a second save.
+  saveSpy.mockClear();
+  runSpy.mockReset().mockRejectedValueOnce(new Error("Host busy"));
+  onClose.mockClear();
+  savedIds.clear();
+  act(() => root.render(null));
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: makeClient() },
+        createElement(RepeatRecipeDialog, { task: sampleTask, onClose }),
+      ),
+    ),
+  );
+  await vi.waitFor(() =>
+    expect(findButton("Save and run")?.getAttribute("aria-disabled")).not.toBe("true"),
+  );
+  await act(async () => findButton("Save and run")!.click());
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("Recipe saved, but starting it failed."),
+  );
+  await act(async () => findButton("Save recipe")!.click());
+  await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(saveSpy).toHaveBeenCalledTimes(1);
+  expect(savedIds.size).toBe(1);
+});
+
+it("reconciles uncertain launches before offering another start", async () => {
+  vi.spyOn(hostAutomationClient, "backgroundMachines").mockResolvedValue([LOCAL_MACHINE]);
+  vi.spyOn(hostAutomationClient, "saveHostAutomation").mockImplementation(
+    async (_machines, draft) =>
+      makeSavedAutomation(draft.id ?? draft.hostCreateId!, draft.name || "Nightly audit") as never,
+  );
+  const runSpy = vi
+    .spyOn(hostAutomationClient, "runHostAutomationNow")
+    .mockRejectedValueOnce(new Error("Connection lost"));
+  const runsSpy = vi
+    .spyOn(hostAutomationClient, "listHostAutomationRuns")
+    .mockRejectedValueOnce(new Error("Still offline"))
+    .mockResolvedValueOnce([
+      {
+        id: "run-1",
+        automationId: "any",
+        trigger: "manual",
+        scheduledFor: 100,
+        createdAt: 100,
+        status: "running",
+      },
+    ]);
+  const onClose = vi.fn();
+
+  await act(async () =>
+    root.render(
+      createElement(
+        QueryClientProvider,
+        { client: makeClient() },
+        createElement(RepeatRecipeDialog, { task: sampleTask, onClose }),
+      ),
+    ),
+  );
+  await vi.waitFor(() =>
+    expect(findButton("Save and run")?.getAttribute("aria-disabled")).not.toBe("true"),
+  );
+
+  await act(async () => findButton("Save and run")!.click());
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain(
+      "Recipe saved, but start status could not be confirmed.",
+    ),
+  );
+  // Starting again stays blocked until status is reconciled.
+  expect(findButton("Save and run")?.getAttribute("aria-disabled")).toBe("true");
+  expect(runSpy).toHaveBeenCalledTimes(1);
+
+  // Reconciling finds the manual run already started and closes without launching a duplicate.
+  const checkBtn = findButton("Check status");
+  expect(checkBtn).toBeTruthy();
+  await act(async () => checkBtn!.click());
+  await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(runsSpy).toHaveBeenCalledTimes(2);
+  expect(runSpy).toHaveBeenCalledTimes(1);
+});
