@@ -5,6 +5,7 @@ import {
   draftPlacements,
   groupLayout,
   handoverKey,
+  queueFolderDraft,
   readOrganization,
   rebaseOrganizationCache,
   saveOrganization,
@@ -382,6 +383,38 @@ it("retires a bound draft after local or external folder deletion, but keeps it 
   fixture.locked.delete(other);
   await syncLayout(cwd, true);
   expect(draftPlacements(cwd)).toEqual([]);
+});
+
+it("keeps a pending linked draft when linked=true runs before the project group copies are registered", async () => {
+  const inactive = "remote://env/home/inactive";
+  const inactivePeer = "remote://other/home/inactive";
+  fixture.request.mockResolvedValue({ revision: 1, folders: [], order: {} });
+  queueFolderDraft(inactive, "draft", "peer-folder");
+  fixture.bound = true;
+
+  // Startup legacy transfer runs syncLayout(inactive, true) before groupLayout registers all copies.
+  await syncLayout(inactive, true);
+  expect(draftPlacements(inactive)).toHaveLength(1);
+
+  // Also keep the draft if groupLayout was initialized with only [cwd] while linked=true.
+  groupLayout(inactive, []);
+  await syncLayout(inactive, true);
+  expect(draftPlacements(inactive)).toHaveLength(1);
+
+  // Once the full linked group is registered and the peer confirms the folder is absent, retire it.
+  localStorage.setItem(
+    cacheKey(inactivePeer),
+    JSON.stringify({
+      environmentId: "other",
+      projectId: "project",
+      revision: 1,
+      folders: [],
+      order: {},
+    }),
+  );
+  groupLayout(inactive, [inactivePeer]);
+  await syncLayout(inactive, true);
+  expect(draftPlacements(inactive)).toEqual([]);
 });
 
 it("retains the primary apply error when the follow-up receipt read also fails", async () => {

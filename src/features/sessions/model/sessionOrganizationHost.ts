@@ -28,6 +28,7 @@ import {
   announceLayout,
   cacheKey,
   cachedCopy,
+  hasRegisteredGroup,
   combinedLayout,
   draftPlacements,
   finishFolderDraft,
@@ -249,7 +250,9 @@ export function syncLayout(cwd: string, linked: boolean): Promise<SyncLayoutOutc
           ? next.folders.find((entry) => entry.id === targetFolderId)
           : undefined;
         if (!folder) {
+          const fullCopiesKnown = !linked || (hasRegisteredGroup(cwd) && allPaths.length > 1);
           const allCopiesConfirmed =
+            fullCopiesKnown &&
             allPaths.length > 0 &&
             allPaths.length === paths.length &&
             allPaths.every((path) => aliases.has(path));
