@@ -330,16 +330,42 @@ pub(crate) fn server_ssh_save_reviewed(
     import_only: Option<bool>,
     expected: Option<&str>,
 ) -> Result<ServerRecord, String> {
+    let path = remote::store_path(&app)?;
+    save_ssh_reviewed_with(
+        state.store.as_ref(),
+        &path,
+        id,
+        name,
+        endpoint,
+        import_only,
+        expected,
+        |record| crate::ssh_configuration::resolve_record(&app, record),
+        remote::write_store_values,
+        || {
+            let _ = app.emit("server-inventory-changed", ());
+        },
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn save_ssh_reviewed_with(
+    store: &std::sync::Mutex<()>,
+    path: &std::path::Path,
+    id: Option<String>,
+    name: String,
+    endpoint: SshEndpoint,
+    import_only: Option<bool>,
+    expected: Option<&str>,
+    resolve: impl Fn(&Value) -> Result<SshEndpoint, String>,
+    write: impl FnOnce(&std::path::Path, &[Value]) -> Result<(), String>,
+    notify: impl FnOnce(),
+) -> Result<ServerRecord, String> {
     ssh_security::validate_endpoint(&endpoint)?;
     if name.trim().is_empty() || name.len() > 200 || name.chars().any(char::is_control) {
         return Err("Enter a valid server name".into());
     }
-    let _guard = state
-        .store
-        .lock()
-        .map_err(|_| "Connection store is locked")?;
-    let path = remote::store_path(&app)?;
-    let mut records = remote::read_store_values(&path)?;
+    let guard = store.lock().map_err(|_| "Connection store is locked")?;
+    let mut records = remote::read_store_values(path)?;
     if let Some(expected) = expected {
         if inventory_revision(&records)? != expected {
             return Err("Server inventory changed; review again".into());
@@ -350,7 +376,7 @@ pub(crate) fn server_ssh_save_reviewed(
             .iter()
             .filter(|record| record.get("kind").and_then(Value::as_str) == Some("ssh"))
         {
-            let saved = match crate::ssh_configuration::resolve_record(&app, record) {
+            let saved = match resolve(record) {
                 Ok(saved) => saved,
                 Err(_) => match project(record)?.ssh_endpoint {
                     Some(base) => base,
@@ -408,9 +434,14 @@ pub(crate) fn server_ssh_save_reviewed(
     if identity_changed {
         detach_identity_inheritance(&mut value);
     }
-    let projected = project_with_effective(&app, &value)?;
-    records.push(value.clone());
-    remote::write_store_values(&path, &records)?;
+    let mut projected = project(&value)?;
+    if projected.ssh_endpoint.is_some() {
+        projected.effective_ssh_endpoint = Some(resolve(&value)?);
+    }
+    records.push(value);
+    write(path, &records)?;
+    drop(guard);
+    notify();
     Ok(projected)
 }
 
@@ -602,12 +633,29 @@ pub(crate) fn server_ssh_remove_reviewed(
     id: String,
     expected: Option<&str>,
 ) -> Result<(), String> {
-    let _guard = state
-        .store
-        .lock()
-        .map_err(|_| "Connection store is locked")?;
     let path = remote::store_path(&app)?;
-    let mut records = remote::read_store_values(&path)?;
+    remove_ssh_reviewed_with(
+        state.store.as_ref(),
+        &path,
+        id,
+        expected,
+        remote::write_store_values,
+        || {
+            let _ = app.emit("server-inventory-changed", ());
+        },
+    )
+}
+
+fn remove_ssh_reviewed_with(
+    store: &std::sync::Mutex<()>,
+    path: &std::path::Path,
+    id: String,
+    expected: Option<&str>,
+    write: impl FnOnce(&std::path::Path, &[Value]) -> Result<(), String>,
+    notify: impl FnOnce(),
+) -> Result<(), String> {
+    let guard = store.lock().map_err(|_| "Connection store is locked")?;
+    let mut records = remote::read_store_values(path)?;
     if let Some(expected) = expected {
         if inventory_revision(&records)? != expected {
             return Err("Server inventory changed; review again".into());
@@ -621,7 +669,10 @@ pub(crate) fn server_ssh_remove_reviewed(
         return Err("Use the host connection editor for this machine".into());
     }
     records.retain(|r| r.get("id").and_then(Value::as_str) != Some(&id));
-    remote::write_store_values(&path, &records)
+    write(path, &records)?;
+    drop(guard);
+    notify();
+    Ok(())
 }
 
 pub(crate) fn resolve_ssh_endpoint(app: &AppHandle, id: &str) -> Result<SshEndpoint, String> {
@@ -1339,6 +1390,140 @@ mod tests {
         .unwrap();
         assert!(after.iter().all(|row| row.configuration_error.is_none()));
         assert!(groups::list(&groups_path).is_ok());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ssh_save_and_remove_broadcast_after_unlocking_and_never_notify_on_rejection() {
+        let root = std::env::temp_dir().join(format!(
+            "bycoda-inventory-broadcast-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("remote_machines.json");
+        remote::write_store_values(&path, &[]).unwrap();
+        let store = std::sync::Mutex::new(());
+        let plain_resolve = |record: &Value| {
+            project(record)?
+                .ssh_endpoint
+                .ok_or_else(|| "Not a personal SSH connection".into())
+        };
+        let endpoint = SshEndpoint {
+            host: "broadcast.invalid".into(),
+            user: Some("alice".into()),
+            port: 22,
+            ..Default::default()
+        };
+
+        // Create notifies once after releasing store lock.
+        let mut notifications = 0usize;
+        let created = save_ssh_reviewed_with(
+            &store,
+            &path,
+            None,
+            "Primary".into(),
+            endpoint.clone(),
+            None,
+            None,
+            plain_resolve,
+            remote::write_store_values,
+            || {
+                assert!(
+                    store.try_lock().is_ok(),
+                    "store lock must be released before notifying"
+                );
+                notifications += 1;
+            },
+        )
+        .unwrap();
+        assert_eq!(notifications, 1);
+
+        // Edit notifies once after releasing store lock.
+        let revision = inventory_revision(&remote::read_store_values(&path).unwrap()).unwrap();
+        let edited = save_ssh_reviewed_with(
+            &store,
+            &path,
+            Some(created.id.clone()),
+            "Primary Renamed".into(),
+            endpoint.clone(),
+            None,
+            Some(&revision),
+            plain_resolve,
+            remote::write_store_values,
+            || {
+                assert!(store.try_lock().is_ok());
+                notifications += 1;
+            },
+        )
+        .unwrap();
+        assert_eq!(edited.name, "Primary Renamed");
+        assert_eq!(notifications, 2);
+
+        // Stale revision and write errors never notify.
+        assert!(save_ssh_reviewed_with(
+            &store,
+            &path,
+            Some(created.id.clone()),
+            "Stale".into(),
+            endpoint.clone(),
+            None,
+            Some(&revision),
+            plain_resolve,
+            remote::write_store_values,
+            || notifications += 1,
+        )
+        .is_err());
+        assert!(save_ssh_reviewed_with(
+            &store,
+            &path,
+            Some(created.id.clone()),
+            "Write Error".into(),
+            endpoint,
+            None,
+            None,
+            plain_resolve,
+            |_, _| Err("disk full".into()),
+            || notifications += 1,
+        )
+        .is_err());
+        assert!(remove_ssh_reviewed_with(
+            &store,
+            &path,
+            created.id.clone(),
+            Some(&revision),
+            remote::write_store_values,
+            || notifications += 1,
+        )
+        .is_err());
+        assert!(remove_ssh_reviewed_with(
+            &store,
+            &path,
+            created.id.clone(),
+            None,
+            |_, _| Err("disk full".into()),
+            || notifications += 1,
+        )
+        .is_err());
+        assert_eq!(notifications, 2);
+
+        // Removal notifies once after releasing store lock.
+        let current_revision =
+            inventory_revision(&remote::read_store_values(&path).unwrap()).unwrap();
+        remove_ssh_reviewed_with(
+            &store,
+            &path,
+            created.id,
+            Some(&current_revision),
+            remote::write_store_values,
+            || {
+                assert!(store.try_lock().is_ok());
+                notifications += 1;
+            },
+        )
+        .unwrap();
+        assert_eq!(notifications, 3);
+        assert!(remote::read_store_values(&path).unwrap().is_empty());
 
         let _ = std::fs::remove_dir_all(&root);
     }
