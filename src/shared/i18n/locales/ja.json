@@ -11094,7 +11094,7 @@
   "Applies to all providers and total caps.": "すべてのプロバイダーと合計上限に適用されます。",
   "Cost limits (all providers)": "費用の上限（すべてのプロバイダー）",
   "Clear all cost limits?": "すべての費用の上限をクリアしますか？",
-  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "費用の上限をオフにすると、この下書き内の {p0} の日次・週次・月次の USD 上限がクリアされます。トークン上限とリザーブ設定はそのまま残ります。「変更を保存」を選ぶまで反映されず、保存前にこの下書きを破棄できます。",
+  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "費用の上限をオフにすると、この下書き内の {p0} の日次・週次・月次の USD 上限がクリアされます。トークン上限と「空けておく割合」のリザーブはそのまま残ります。「変更を保存」を選ぶまで反映されず、保存前にこの下書きを破棄できます。",
   "Clear cost limits": "費用の上限をクリア",
   "Keep free (%)": "空けておく割合 (%)",
   "Finish with findings": "指摘を残して完了",

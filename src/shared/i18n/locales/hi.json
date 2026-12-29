@@ -8123,7 +8123,7 @@
   "Applies to all providers and total caps.": "सभी प्रदाताओं और कुल सीमाओं पर लागू होता है।",
   "Cost limits (all providers)": "लागत सीमाएँ (सभी प्रदाता)",
   "Clear all cost limits?": "सभी लागत सीमाएँ साफ़ करें?",
-  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "लागत सीमाएँ बंद करने से इस ड्राफ़्ट में {p0} की दैनिक, साप्ताहिक और मासिक USD सीमाएँ साफ़ हो जाती हैं। टोकन सीमाएँ और मुक्त रिज़र्व यथावत रहते हैं। जब तक आप परिवर्तन सहेजें नहीं चुनते तब तक कुछ नहीं बदलता, और आप सहेजने से पहले इस ड्राफ़्ट को छोड़ सकते हैं।",
+  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "लागत सीमाएँ बंद करने से इस ड्राफ़्ट में {p0} की दैनिक, साप्ताहिक और मासिक USD सीमाएँ साफ़ हो जाती हैं। टोकन सीमाएँ और खाली रखें रिज़र्व यथावत रहते हैं। जब तक आप परिवर्तन सहेजें नहीं चुनते तब तक कुछ नहीं बदलता, और आप सहेजने से पहले इस ड्राफ़्ट को छोड़ सकते हैं।",
   "Clear cost limits": "लागत सीमाएँ साफ़ करें",
   "Plan share by job": "कार्य के अनुसार प्लान हिस्सा",
   "An estimate of how much of each account's plan window the biggest jobs used. Providers report only a total, so every value is approximate.": "सबसे बड़े कार्यों ने हर खाते की प्लान विंडो का कितना हिस्सा उपयोग किया, इसका अनुमान। प्रदाता केवल कुल बताते हैं, इसलिए हर मान अनुमानित है।",

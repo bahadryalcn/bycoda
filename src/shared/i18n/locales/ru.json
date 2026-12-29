@@ -11048,7 +11048,7 @@
   "Applies to all providers and total caps.": "Применяется ко всем провайдерам и общим лимитам.",
   "Cost limits (all providers)": "Лимиты стоимости (все провайдеры)",
   "Clear all cost limits?": "Очистить все лимиты стоимости?",
-  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "Выключение лимитов стоимости очищает дневные, недельные и месячные лимиты в USD для {p0} в этом черновике. Лимиты токенов и резервы остаются без изменений. Ничего не изменится, пока вы не выберете Сохранить изменения, и этот черновик можно отменить до сохранения.",
+  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "Выключение лимитов стоимости очищает дневные, недельные и месячные лимиты в USD для {p0} в этом черновике. Лимиты токенов и резервы «Оставить свободным» остаются без изменений. Ничего не изменится, пока вы не выберете Сохранить изменения, и этот черновик можно отменить до сохранения.",
   "Clear cost limits": "Очистить лимиты стоимости",
   "Keep free (%)": "Оставить свободным (%)",
   "Finish with findings": "Завершить с замечаниями",

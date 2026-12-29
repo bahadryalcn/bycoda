@@ -11097,7 +11097,7 @@
   "Applies to all providers and total caps.": "Застосовується до всіх провайдерів і загальних лімітів.",
   "Cost limits (all providers)": "Ліміти витрат (усі провайдери)",
   "Clear all cost limits?": "Очистити всі ліміти витрат?",
-  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "Вимкнення лімітів витрат очищує денні, тижневі та місячні ліміти в USD для {p0} у цій чернетці. Ліміти токенів і резерви залишаються без змін. Нічого не зміниться, доки ви не виберете Зберегти зміни, а цю чернетку можна скасувати перед збереженням.",
+  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "Вимкнення лімітів витрат очищує денні, тижневі та місячні ліміти в USD для {p0} у цій чернетці. Ліміти токенів і резерви «Залишати вільним» залишаються без змін. Нічого не зміниться, доки ви не виберете Зберегти зміни, а цю чернетку можна скасувати перед збереженням.",
   "Clear cost limits": "Очистити ліміти витрат",
   "Keep free (%)": "Залишати вільним (%)",
   "Finish with findings": "Завершити із зауваженнями",

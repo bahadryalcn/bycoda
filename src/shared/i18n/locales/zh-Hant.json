@@ -11094,7 +11094,7 @@
   "Applies to all providers and total caps.": "適用於所有供應商與總限額。",
   "Cost limits (all providers)": "費用限額（所有供應商）",
   "Clear all cost limits?": "清除所有費用限額？",
-  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "關閉費用限額會清除此草稿中 {p0} 的每日、每週與每月美元限額。權杖限額和保留額度會保持不變。在您選擇「儲存變更」之前不會生效，您可以在儲存前放棄此草稿。",
+  "Turning off Cost limits clears the daily, weekly, and monthly USD caps for {p0} in this draft. Token limits and Keep free reserves stay as they are. Nothing changes until you choose Save changes, and you can discard this draft before saving.": "關閉費用限額會清除此草稿中 {p0} 的每日、每週與每月美元限額。權杖限額和「保留空閒」預留會保持不變。在您選擇「儲存變更」之前不會生效，您可以在儲存前放棄此草稿。",
   "Clear cost limits": "清除費用限額",
   "Keep free (%)": "保留空閒 (%)",
   "Finish with findings": "保留髮現並完成",
