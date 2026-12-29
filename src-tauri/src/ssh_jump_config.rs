@@ -20,6 +20,37 @@ pub struct SshJumpPolicy {
     pub known_hosts_file: Option<String>,
 }
 
+/// Quotes an already-expanded path for an OpenSSH configuration option (`argv_split`).
+/// Normalizes Windows separators to `/` so UNC prefixes and `\'` never collapse, escapes
+/// literal Unix backslashes, and rejects control characters, quotes, `%` tokens, and
+/// OpenSSH `${VAR}` environment expansion (or any `$` when `reject_all_dollars` is set).
+pub(crate) fn quote_config_path_for(
+    expanded: &str,
+    windows: bool,
+    reject_all_dollars: bool,
+) -> Result<String, String> {
+    if expanded.is_empty()
+        || expanded.len() > 4096
+        || expanded
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '"' | '%') || (reject_all_dollars && c == '$'))
+        || expanded.contains("${")
+    {
+        return Err("Invalid expanded SSH file reference".into());
+    }
+    // OpenSSH's quoted configuration lexer treats backslashes as escapes.
+    let value = if windows {
+        expanded.replace('\\', "/")
+    } else {
+        expanded.replace('\\', "\\\\")
+    };
+    Ok(format!("\"{value}\""))
+}
+
+pub(crate) fn quote_config_path(expanded: &str) -> Result<String, String> {
+    quote_config_path_for(expanded, cfg!(windows), false)
+}
+
 fn literal_path(value: &str) -> Result<String, String> {
     if value.is_empty()
         || value.len() > 4096
@@ -46,18 +77,8 @@ fn literal_path(value: &str) -> Result<String, String> {
         }
         value.into()
     };
-    // OpenSSH's quoted configuration lexer treats backslashes as escapes.
-    #[cfg(windows)]
-    let value = value.replace('\\', "/");
-    #[cfg(not(windows))]
-    let value = value.replace('\\', "\\\\");
-    if value
-        .chars()
-        .any(|c| c.is_control() || matches!(c, '"' | '%' | '$'))
-    {
-        return Err("Invalid expanded jump file reference".into());
-    }
-    Ok(format!("\"{value}\""))
+    quote_config_path_for(&value, cfg!(windows), true)
+        .map_err(|_| "Invalid expanded jump file reference".into())
 }
 
 pub(crate) fn validate(hops: &[SshJumpPolicy]) -> Result<(), String> {
