@@ -123,7 +123,7 @@ export function FontPicker({
       searchPlaceholder={t("Search fonts…")}
       emptyLabel={emptyLabel}
       footer={({ close }) => (
-        <div className="font-picker-footer">
+        <div className="grid w-full gap-1.5">
           {installed.status === "error" ? (
             <InlineError
               live="polite"
