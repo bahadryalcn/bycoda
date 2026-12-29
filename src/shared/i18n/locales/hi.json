@@ -8343,7 +8343,7 @@
   "Runtime program": "रनटाइम प्रोग्राम",
   "Choose the runtime program": "रनटाइम प्रोग्राम चुनें",
   "Choose…": "चुनें…",
-  "The scan is incomplete. Choose a smaller model folder or scan again.": "स्कैन अधूरा है। छोटा मॉडल फ़ोल्डर चुनें या फिर स्कैन करें।",
+  "The scan is incomplete. Some models or services may be missing. Scan again to check.": "स्कैन अधूरा है। कुछ मॉडल या सेवाएँ छूट सकती हैं। जाँचने के लिए फिर स्कैन करें।",
   "Scanning Host {p1}…": "कंप्यूटर को स्कैन कर रहा है {p1}...",
   "Nothing found.": "कुछ नहीं मिला।",
   "Installing…": "इंस्टॉल हो रहा है…",

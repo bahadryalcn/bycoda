@@ -10831,7 +10831,7 @@
   "Found: {p1}": "Знайдено: {p1}",
   "Model found, but no runtime was found. Choose the runtime program under Advanced to connect it.": "Модель знайдено, але середовище виконання — ні. Оберіть програму виконання в розділі «Додатково» для підключення.",
   "Runtime program": "Програма виконання",
-  "The scan is incomplete. Choose a smaller model folder or scan again.": "Сканування неповне. Оберіть меншу теку моделі або проскануйте знову.",
+  "The scan is incomplete. Some models or services may be missing. Scan again to check.": "Сканування неповне. Деяких моделей або служб може не вистачати. Проскануйте знову, щоб перевірити.",
   "Minimum confidence": "Мінімальна впевненість",
   "Save and scan": "Зберегти й сканувати",
   "Scan with these settings": "Сканувати з цими налаштуваннями",

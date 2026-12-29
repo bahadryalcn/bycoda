@@ -43,7 +43,7 @@ export function ScanSettings({
 }: {
   hostId?: string;
   client: DecisionModelsClient;
-  onScan: () => Promise<void>;
+  onScan: (options?: { scopeChanged?: boolean }) => Promise<void>;
   scanning?: boolean;
 }) {
   const instanceId = useId();
@@ -157,7 +157,7 @@ export function ScanSettings({
           setSaved(next);
           setSaving(false);
           setOpen(false);
-          void onScan().catch(() => undefined);
+          void onScan({ scopeChanged: true }).catch(() => undefined);
         },
         (error: unknown) => {
           setSaveError(error);

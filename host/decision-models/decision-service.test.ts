@@ -269,6 +269,49 @@ describe("DecisionModelsService without sources", () => {
       scan.mockRestore();
     }
   });
+  it("does not copy candidates across different scopes when a second scan is cancelled empty", async () => {
+    let clock = 1_000_000;
+    const scoped = new DecisionModelsService({ directory, secrets, now: () => clock });
+    const candidateA = { id: "model:scope-a", label: "Scope A model", kind: "model_file" as const };
+    const scan = vi
+      .spyOn(discovery, "scan")
+      .mockResolvedValueOnce({ found: [candidateA] })
+      .mockImplementationOnce(
+        async (_config, signal) =>
+          new Promise((resolve) => {
+            signal.addEventListener("abort", () => resolve({ found: [], incomplete: true }), {
+              once: true,
+            });
+          }),
+      );
+    try {
+      await scoped.updateDiscoverySettings({ extraPorts: [8080] });
+      expect(await scoped.scanDiscovery()).toEqual({
+        found: [candidateA],
+        scannedAt: 1_000_000,
+      });
+
+      // Change scope and cancel an empty second scan at a later time.
+      await scoped.updateDiscoverySettings({ extraPorts: [9090] });
+      clock = 2_000_000;
+      const pending = scoped.scanDiscovery();
+      await vi.waitFor(() => expect(scan).toHaveBeenCalledTimes(2));
+      expect(scoped.cancelDiscovery()).toEqual({ cancelled: true });
+      const second = await pending;
+      expect(second).toEqual({
+        found: [],
+        incomplete: true,
+        scannedAt: 2_000_000,
+      });
+      expect(await scoped.discoveryResults()).toEqual({
+        found: [],
+        incomplete: true,
+        scannedAt: 2_000_000,
+      });
+    } finally {
+      scan.mockRestore();
+    }
+  });
   describe("empty discovery cache", () => {
     const DAY_MS = 24 * 60 * 60 * 1000;
     let clock: number;

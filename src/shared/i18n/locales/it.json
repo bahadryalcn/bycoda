@@ -11101,7 +11101,7 @@
   "Found: {p1}": "Trovato: {p1}",
   "Model found, but no runtime was found. Choose the runtime program under Advanced to connect it.": "Modello trovato, ma nessun runtime. Scegli il programma di runtime in Avanzate per collegarlo.",
   "Runtime program": "Programma di runtime",
-  "The scan is incomplete. Choose a smaller model folder or scan again.": "La scansione è incompleta. Scegli una cartella più piccola o scansiona di nuovo.",
+  "The scan is incomplete. Some models or services may be missing. Scan again to check.": "La scansione è incompleta. Alcuni modelli o servizi potrebbero mancare. Scansiona di nuovo per verificare.",
   "Minimum confidence": "Fiducia minima",
   "Save and scan": "Salva e scansiona",
   "Scan with these settings": "Scansiona con queste impostazioni",

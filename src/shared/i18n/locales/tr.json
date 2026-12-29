@@ -10827,7 +10827,7 @@
   "Found: {p1}": "Bulundu: {p1}",
   "Model found, but no runtime was found. Choose the runtime program under Advanced to connect it.": "Model bulundu, çalıştırma programı bulunamadı. Bağlamak için Gelişmiş bölümünden çalıştırma programını seçin.",
   "Runtime program": "Çalıştırma programı",
-  "The scan is incomplete. Choose a smaller model folder or scan again.": "Tarama tamamlanamadı. Daha dar kapsamlı model klasörü seçin veya yeniden tarayın.",
+  "The scan is incomplete. Some models or services may be missing. Scan again to check.": "Tarama tamamlanamadı. Bazı modeller veya hizmetler eksik olabilir. Kontrol etmek için yeniden tarayın.",
   "Minimum confidence": "Asgari güven",
   "Save and scan": "Kaydet ve tara",
   "Scan with these settings": "Bu ayarlarla tara",

@@ -11097,7 +11097,7 @@
   "Found: {p1}": "Tìm thấy: {p1}",
   "Model found, but no runtime was found. Choose the runtime program under Advanced to connect it.": "Tìm thấy mô hình nhưng không thấy runtime. Chọn chương trình runtime trong Nâng cao để kết nối.",
   "Runtime program": "Chương trình runtime",
-  "The scan is incomplete. Choose a smaller model folder or scan again.": "Quét chưa hoàn tất. Chọn thư mục mô hình nhỏ hơn hoặc quét lại.",
+  "The scan is incomplete. Some models or services may be missing. Scan again to check.": "Quét chưa hoàn tất. Một số mô hình hoặc dịch vụ có thể bị thiếu. Hãy quét lại để kiểm tra.",
   "Minimum confidence": "Độ tin cậy tối thiểu",
   "Save and scan": "Lưu và quét",
   "Scan with these settings": "Quét với cài đặt này",

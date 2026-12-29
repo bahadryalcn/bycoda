@@ -319,12 +319,26 @@ export class DecisionModelsService implements DecisionService {
           config,
           AbortSignal.any([controller.signal, AbortSignal.timeout(SCAN_TIMEOUT_MS)]),
         );
-        const keptEarlier = result.incomplete && result.found.length === 0;
-        this.lastScan = {
-          result: keptEarlier ? { ...result, found: this.lastScan?.result.found ?? [] } : result,
-          scannedAt: this.now(),
-          scope: scanScope(config.discovery),
-        };
+        const scope = scanScope(config.discovery);
+        const sameScope = this.lastScan?.scope === scope;
+        const keptEarlier =
+          result.incomplete &&
+          result.found.length === 0 &&
+          sameScope &&
+          (this.lastScan?.result.found.length ?? 0) > 0;
+        if (keptEarlier && this.lastScan) {
+          this.lastScan = {
+            result: { ...result, found: this.lastScan.result.found },
+            scannedAt: this.lastScan.scannedAt,
+            scope: this.lastScan.scope,
+          };
+        } else {
+          this.lastScan = {
+            result,
+            scannedAt: this.now(),
+            scope,
+          };
+        }
         return { ...this.lastScan.result, scannedAt: this.lastScan.scannedAt };
       })
       .finally(() => {

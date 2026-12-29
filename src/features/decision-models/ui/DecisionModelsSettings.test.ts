@@ -570,6 +570,52 @@ describe("DecisionModelsSettings found on this computer", () => {
     expect(buttonByText("Scan again")).toBeDefined();
   });
 
+  it("clears prior candidates after a scope change ends incomplete empty, stays consistent on remount, and uses neutral guidance", async () => {
+    let cachedResult: {
+      found: DiscoveryCandidate[];
+      incomplete?: boolean;
+      scannedAt?: number;
+    } = {
+      found: [
+        {
+          id: "scope-a-model",
+          label: "Old scope model",
+          kind: "model_file",
+          detail: "D:\\OldModels\\clef.gguf",
+        },
+      ],
+      scannedAt: 1_000_000,
+    };
+    const { client } = createClient({
+      results: async () => cachedResult,
+      scan: async () => {
+        cachedResult = { found: [], incomplete: true, scannedAt: 2_000_000 };
+        return cachedResult;
+      },
+    });
+    mounted = mountDecisionUi(createElement(DecisionModelsSettings, { client }));
+    await settleDecisionUi();
+    expect(bodyText()).toContain("Old scope model");
+
+    clickButton("Scan settings");
+    await settleDecisionUi();
+    const portsInput = document.querySelector<HTMLInputElement>('input[placeholder="8080, 9000"]')!;
+    setInputValue(portsInput, "9090");
+    await settleDecisionUi();
+    clickButton("Save and scan");
+    await settleDecisionUi();
+
+    expect(bodyText()).not.toContain("Old scope model");
+    expect(bodyText()).toContain("The scan is incomplete.");
+    expect(bodyText()).not.toContain("Choose a smaller model folder");
+
+    unmountDecisionUi(mounted);
+    mounted = mountDecisionUi(createElement(DecisionModelsSettings, { client }));
+    await settleDecisionUi();
+    expect(bodyText()).not.toContain("Old scope model");
+    expect(bodyText()).toContain("The scan is incomplete.");
+  });
+
   it("shows cancellation failure while the original scan remains active", async () => {
     let finish!: (result: { found: DiscoveryCandidate[] }) => void;
 

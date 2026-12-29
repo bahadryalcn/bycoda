@@ -11393,7 +11393,7 @@
   "Found: {p1}": "Ditemukan: {p1}",
   "Model found, but no runtime was found. Choose the runtime program under Advanced to connect it.": "Model ditemukan, tetapi runtime tidak ditemukan. Pilih program runtime di bagian Lanjutan untuk menghubungkannya.",
   "Runtime program": "Program runtime",
-  "The scan is incomplete. Choose a smaller model folder or scan again.": "Pemindaian tidak lengkap. Pilih folder model yang lebih kecil atau pindai lagi.",
+  "The scan is incomplete. Some models or services may be missing. Scan again to check.": "Pemindaian tidak lengkap. Beberapa model atau layanan mungkin terlewat. Pindai lagi untuk memeriksa.",
   "Minimum confidence": "Keyakinan minimum",
   "Save and scan": "Simpan dan pindai",
   "Scan with these settings": "Pindai dengan pengaturan ini",

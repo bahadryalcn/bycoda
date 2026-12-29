@@ -12777,7 +12777,7 @@
   "Runtime program": "برنامج التشغيل",
   "Choose the runtime program": "اختيار برنامج التشغيل",
   "Choose…": "اختيار…",
-  "The scan is incomplete. Choose a smaller model folder or scan again.": "الفحص غير مكتمل. اختر مجلد نموذج أصغر أو افحص مجددًا.",
+  "The scan is incomplete. Some models or services may be missing. Scan again to check.": "الفحص غير مكتمل. قد تكون بعض النماذج أو الخدمات مفقودة. افحص مجددًا للتحقق.",
   "Scanning Host {p1}…": "جارٍ فحص الكمبيوتر {p1}...",
   "Nothing found.": "لم يُعثر على شيء.",
   "Installing…": "جارٍ التثبيت…",

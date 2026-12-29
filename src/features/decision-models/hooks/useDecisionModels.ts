@@ -92,30 +92,36 @@ export function useDecisionModels(client: DecisionModelsClient) {
     }
   }, [client, track]);
 
-  const scan = useCallback(() => {
-    if (scanFlight.current) return scanFlight.current;
-    scanGeneration.current++;
-    setScanning(true);
-    setScanError(null);
-    const operation = (async () => {
-      try {
-        const result = await client.discovery.scan({});
-        if (alive.current) {
-          setFound((previous) =>
-            result.incomplete && result.found.length === 0 ? previous : result.found,
-          );
-          setScanIncomplete(result.incomplete ?? false);
+  const scan = useCallback(
+    (options?: { scopeChanged?: boolean }) => {
+      if (scanFlight.current) return scanFlight.current;
+      scanGeneration.current++;
+      setScanning(true);
+      setScanError(null);
+      const keepSameScope = !options?.scopeChanged;
+      const operation = (async () => {
+        try {
+          const result = await client.discovery.scan({});
+          if (alive.current) {
+            setFound((previous) =>
+              keepSameScope && result.incomplete && result.found.length === 0
+                ? previous
+                : result.found,
+            );
+            setScanIncomplete(result.incomplete ?? false);
+          }
+        } catch (error: unknown) {
+          if (alive.current) setScanError(error);
+        } finally {
+          scanFlight.current = null;
+          if (alive.current) setScanning(false);
         }
-      } catch (error: unknown) {
-        if (alive.current) setScanError(error);
-      } finally {
-        scanFlight.current = null;
-        if (alive.current) setScanning(false);
-      }
-    })();
-    scanFlight.current = operation;
-    return operation;
-  }, [client]);
+      })();
+      scanFlight.current = operation;
+      return operation;
+    },
+    [client],
+  );
 
   const cancelScan = useCallback(async () => {
     if (!scanFlight.current) return;

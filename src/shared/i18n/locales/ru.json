@@ -10782,7 +10782,7 @@
   "Found: {p1}": "Найдено: {p1}",
   "Model found, but no runtime was found. Choose the runtime program under Advanced to connect it.": "Модель найдена, но среда выполнения не найдена. Выберите программу среды выполнения в «Дополнительно», чтобы подключить её.",
   "Runtime program": "Программа среды выполнения",
-  "The scan is incomplete. Choose a smaller model folder or scan again.": "Сканирование неполное. Выберите папку модели поменьше или сканируйте снова.",
+  "The scan is incomplete. Some models or services may be missing. Scan again to check.": "Сканирование неполное. Часть моделей или служб могла быть пропущена. Сканируйте снова для проверки.",
   "Minimum confidence": "Минимальная уверенность",
   "Save and scan": "Сохранить и сканировать",
   "Scan with these settings": "Сканировать с этими настройками",

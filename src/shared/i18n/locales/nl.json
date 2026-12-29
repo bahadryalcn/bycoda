@@ -10831,7 +10831,7 @@
   "Found: {p1}": "Gevonden: {p1}",
   "Model found, but no runtime was found. Choose the runtime program under Advanced to connect it.": "Model gevonden, maar geen runtime. Kies het runtimeprogramma onder Geavanceerd om het te verbinden.",
   "Runtime program": "Runtimeprogramma",
-  "The scan is incomplete. Choose a smaller model folder or scan again.": "De scan is onvolledig. Kies een kleinere modelmap of scan opnieuw.",
+  "The scan is incomplete. Some models or services may be missing. Scan again to check.": "De scan is onvolledig. Mogelijk ontbreken er modellen of services. Scan opnieuw om te controleren.",
   "Minimum confidence": "Minimale betrouwbaarheid",
   "Save and scan": "Opslaan en scannen",
   "Scan with these settings": "Scannen met deze instellingen",

@@ -10825,7 +10825,7 @@
   "Found: {p1}": "検出：{p1}",
   "Model found, but no runtime was found. Choose the runtime program under Advanced to connect it.": "モデルは見つかりましたが、実行プログラムが見つかりません。接続するには詳細設定で実行プログラムを選択してください。",
   "Runtime program": "実行プログラム",
-  "The scan is incomplete. Choose a smaller model folder or scan again.": "スキャンは未完了です。範囲の小さいモデルフォルダーを選択するか、再スキャンしてください。",
+  "The scan is incomplete. Some models or services may be missing. Scan again to check.": "スキャンは未完了です。一部のモデルやサービスが見つからない場合があります。確認するには再スキャンしてください。",
   "Minimum confidence": "最低信頼度",
   "Save and scan": "保存してスキャン",
   "Scan with these settings": "この設定でスキャン",

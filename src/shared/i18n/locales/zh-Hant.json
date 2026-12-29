@@ -10825,7 +10825,7 @@
   "Found: {p1}": "已找到：{p1}",
   "Model found, but no runtime was found. Choose the runtime program under Advanced to connect it.": "已找到模型，但未找到執行程式。請在高階選項中選擇執行程式以連線模型。",
   "Runtime program": "執行程式",
-  "The scan is incomplete. Choose a smaller model folder or scan again.": "掃描未完成。請選擇範圍更小的模型資料夾或重新掃描。",
+  "The scan is incomplete. Some models or services may be missing. Scan again to check.": "掃描未完成。可能遺漏了部分模型或服務。請重新掃描以檢查。",
   "Minimum confidence": "最低置信度",
   "Save and scan": "儲存並掃描",
   "Scan with these settings": "使用這些設定掃描",

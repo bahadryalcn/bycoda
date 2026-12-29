@@ -10528,7 +10528,7 @@
   "The folder scan reached its search limit. Choose a smaller folder to find more models.": "폴더 스캔이 탐색 한도에 도달했습니다. 모델을 더 찾으려면 더 작은 하위 폴더를 선택하세요.",
   "Model found, but no runtime was found. Choose the runtime program under Advanced to connect it.": "모델은 찾았지만 런타임을 찾지 못했습니다. 연결하려면 고급에서 런타임 프로그램을 직접 선택하세요.",
   "Runtime program": "런타임 프로그램",
-  "The scan is incomplete. Choose a smaller model folder or scan again.": "스캔이 완료되지 않았습니다. 더 작은 모델 폴더를 선택하거나 다시 스캔하세요.",
+  "The scan is incomplete. Some models or services may be missing. Scan again to check.": "스캔이 완료되지 않았습니다. 일부 모델이나 서비스가 누락되었을 수 있습니다. 확인하려면 다시 스캔하세요.",
   "Minimum confidence": "최소 신뢰도",
   "Save and scan": "저장 후 스캔",
   "Scan with these settings": "이 설정으로 스캔",
