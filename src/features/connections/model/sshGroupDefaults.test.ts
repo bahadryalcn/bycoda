@@ -113,6 +113,19 @@ it("rejects partial ports/default references and bounds environment count/total 
   expect(sshGroupDraftError(draft)).toBe("powershell-budget");
   draft.shellKind = "posix";
   expect(sshGroupProfileFromDraft(draft)).toBeDefined();
+
+  // A variable named `__proto__` must be serialized as a normal key for budget calculation
+  // and match the native Rust PowerShell command byte length.
+  draft.shellKind = "powershell";
+  draft.environment = [
+    { name: "__proto__", value: "x".repeat(4096) },
+    { name: "APP_A", value: "a".repeat(200) },
+  ];
+  expect(powershellEnvironmentCommandBytes(draft.environment)).toBeGreaterThanOrEqual(8000);
+  expect(sshGroupProfileFromDraft(draft)).toBeUndefined();
+  expect(sshGroupDraftError(draft)).toBe("powershell-budget");
+  draft.shellKind = "posix";
+  expect(sshGroupProfileFromDraft(draft)).toBeDefined();
 });
 it("sends exact revision/binding/digest CAS inputs and refreshes only after successful writes", async () => {
   await saveSshGroupDefaults(group, 3);

@@ -358,6 +358,26 @@ mod tests {
             validate_group_environment_budget(&quoted_unicode, Some(RemoteShellKind::Posix))
                 .is_ok()
         );
+
+        // Same `__proto__` input tested in `sshGroupDefaults.test.ts` exceeds the PowerShell
+        // budget while remaining valid for POSIX.
+        let proto_env = vec![
+            LiteralEnvironment {
+                name: "__proto__".into(),
+                value: "x".repeat(4096),
+            },
+            LiteralEnvironment {
+                name: "APP_A".into(),
+                value: "a".repeat(200),
+            },
+        ];
+        assert!(
+            validate_group_environment_budget(&proto_env, Some(RemoteShellKind::Powershell))
+                .is_err()
+        );
+        assert!(
+            validate_group_environment_budget(&proto_env, Some(RemoteShellKind::Posix)).is_ok()
+        );
     }
     #[test]
     fn powershell_prologue_runs_on_windows_powershell_5_1() {

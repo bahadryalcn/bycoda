@@ -88,7 +88,7 @@ export function powershellEnvironmentCommandBytes(
   const sorted = [...environment].sort((left, right) =>
     left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
   );
-  const record: Record<string, string> = {};
+  const record: Record<string, string> = Object.create(null);
   for (const entry of sorted) record[entry.name] = entry.value;
   const jsonBytes = new TextEncoder().encode(JSON.stringify(record)).length;
   const prologueBytes =
