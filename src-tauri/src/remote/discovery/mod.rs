@@ -753,6 +753,9 @@ fn discover(app: AppHandle) -> Vec<MachineCandidate> {
         }
         let mut list = Vec::new();
         for server in servers {
+            if server.configuration_error.is_some() {
+                continue;
+            }
             if let Some(ssh) = server.effective_ssh_endpoint.or(server.ssh_endpoint) {
                 let mut c = candidate(&ssh.host, "servers");
                 c.name = server.name;

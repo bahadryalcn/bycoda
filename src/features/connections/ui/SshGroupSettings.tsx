@@ -140,6 +140,17 @@ export function SshGroupSettings({
         initializedRef.current = true;
         setInitialized(true);
       }
+    } else if (server.metadata.sshInheritance) {
+      // Allow explicit unbinding or group replacement even when the currently saved group
+      // can no longer resolve (e.g. deleted group or over-budget environment).
+      setExpected(server.metadata.sshInheritance);
+      if (!initializedRef.current) {
+        setSelected(server.metadata.sshInheritance.groupId);
+        setFields(server.metadata.sshInheritance.fields);
+        setEnvironment(server.metadata.sshInheritance.environment);
+        initializedRef.current = true;
+        setInitialized(true);
+      }
     }
     const failed = results.find((result) => result.status === "rejected");
     if (failed?.status === "rejected")
@@ -174,6 +185,7 @@ export function SshGroupSettings({
           setProblem({ title: t("SSH configuration changed.") });
           return;
         }
+        setProblem(undefined);
         setPreview({ value, scope, reviewed: true });
       },
       (reason) => {
@@ -462,6 +474,9 @@ export function SshGroupSettings({
               disabled={busy || loading}
               options={[
                 { value: "none", label: t("No inherited group") },
+                ...(selected && !groups.some((group) => group.id === selected)
+                  ? [{ value: selected, label: selected }]
+                  : []),
                 ...groups.map((group) => ({ value: group.id, label: group.name })),
               ]}
             />

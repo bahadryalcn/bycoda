@@ -171,6 +171,8 @@ pub struct ServerRecord {
     pub ssh_endpoint: Option<SshEndpoint>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effective_ssh_endpoint: Option<SshEndpoint>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub configuration_error: Option<String>,
     pub metadata: ServerMetadata,
 }
 
@@ -186,6 +188,7 @@ pub(crate) fn project(record: &Value) -> Result<ServerRecord, String> {
             machine: None,
             ssh_endpoint: Some(record.ssh_endpoint),
             effective_ssh_endpoint: None,
+            configuration_error: None,
             metadata: record.metadata,
         })
     } else {
@@ -203,9 +206,67 @@ pub(crate) fn project(record: &Value) -> Result<ServerRecord, String> {
             machine: Some(machine),
             ssh_endpoint: None,
             effective_ssh_endpoint: None,
+            configuration_error: None,
             metadata,
         })
     }
+}
+
+fn sanitize_configuration_error(error: &str) -> String {
+    let cleaned: String = error
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(240)
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        "Saved SSH group configuration could not be resolved; review inheritance before connecting"
+            .into()
+    } else {
+        trimmed.into()
+    }
+}
+
+fn project_for_inventory(app: &AppHandle, value: &Value) -> Result<ServerRecord, String> {
+    project_for_inventory_with(value, |record| {
+        crate::ssh_configuration::resolve_record(app, record)
+    })
+}
+
+fn project_for_inventory_with(
+    value: &Value,
+    resolve: impl FnOnce(&Value) -> Result<SshEndpoint, String>,
+) -> Result<ServerRecord, String> {
+    let mut record = project(value)?;
+    if record.ssh_endpoint.is_some() {
+        match resolve(value) {
+            Ok(effective) => record.effective_ssh_endpoint = Some(effective),
+            Err(error) => {
+                record.effective_ssh_endpoint = None;
+                record.configuration_error = Some(sanitize_configuration_error(&error));
+            }
+        }
+    }
+    Ok(record)
+}
+
+fn inventory_list_with(
+    records: &[Value],
+    resolve: impl Fn(&Value) -> Result<SshEndpoint, String>,
+) -> Result<Vec<ServerRecord>, String> {
+    records
+        .iter()
+        .map(|record| project_for_inventory_with(record, &resolve))
+        .collect()
+}
+
+fn reviewed_inventory_with(
+    records: &[Value],
+    resolve: impl Fn(&Value) -> Result<SshEndpoint, String>,
+) -> Result<(Vec<ServerRecord>, String), String> {
+    let revision = inventory_revision(records)?;
+    let values = inventory_list_with(records, resolve)?;
+    Ok((values, revision))
 }
 
 #[tauri::command(async)]
@@ -217,9 +278,10 @@ pub fn server_inventory_list(
         .store
         .lock()
         .map_err(|_| "Connection store is locked")?;
-    remote::read_store_values(&remote::store_path(&app)?)?
+    let records = remote::read_store_values(&remote::store_path(&app)?)?;
+    records
         .iter()
-        .map(|record| project_with_effective(&app, record))
+        .map(|record| project_for_inventory(&app, record))
         .collect()
 }
 
@@ -243,12 +305,9 @@ pub(crate) fn reviewed_inventory(
         .lock()
         .map_err(|_| "Connection store is locked")?;
     let records = remote::read_store_values(&remote::store_path(app)?)?;
-    let revision = inventory_revision(&records)?;
-    let values = records
-        .iter()
-        .map(|record| project_with_effective(app, record))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok((values, revision))
+    reviewed_inventory_with(&records, |record| {
+        crate::ssh_configuration::resolve_record(app, record)
+    })
 }
 
 #[tauri::command(async)]
@@ -291,7 +350,13 @@ pub(crate) fn server_ssh_save_reviewed(
             .iter()
             .filter(|record| record.get("kind").and_then(Value::as_str) == Some("ssh"))
         {
-            let saved = crate::ssh_configuration::resolve_record(&app, record)?;
+            let saved = match crate::ssh_configuration::resolve_record(&app, record) {
+                Ok(saved) => saved,
+                Err(_) => match project(record)?.ssh_endpoint {
+                    Some(base) => base,
+                    None => continue,
+                },
+            };
             if same_endpoint(&saved, &endpoint) {
                 return Err(
                     "This SSH endpoint is already saved; edit the existing server instead".into(),
@@ -1095,5 +1160,186 @@ mod tests {
         let value = serde_json::to_string(&project(&record).unwrap()).unwrap();
         assert!(!value.contains("must-not-leave-native"));
         assert!(value.contains("host-id"));
+    }
+
+    #[test]
+    fn inventory_lists_isolate_broken_groups_keep_writes_strict_and_allow_unbinding() {
+        use crate::ssh_configuration::{
+            effective_with, inheritance_set_with, resolve_record_with, ReviewedInheritanceChange,
+        };
+        use crate::ssh_group_defaults::{
+            self as groups, ConnectionDefaults, GroupDefaults, Inheritance, InheritedField,
+            LiteralEnvironment, RemoteShellKind,
+        };
+        let root = std::env::temp_dir().join(format!(
+            "bycoda-inventory-broken-group-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let groups_path = root.join("ssh-group-defaults.json");
+        let store_path = root.join("remote_machines.json");
+
+        // Save an over-budget PowerShell group (two valid 3 KiB values exceed 8000 bytes after double encoding).
+        let over_budget_group = GroupDefaults {
+            id: "over-budget".into(),
+            revision: 0,
+            name: "Over Budget".into(),
+            defaults: ConnectionDefaults {
+                user: Some("ops".into()),
+                port: Some(2222),
+                ..Default::default()
+            },
+            environment: vec![
+                LiteralEnvironment {
+                    name: "APP_A".into(),
+                    value: "a".repeat(3072),
+                },
+                LiteralEnvironment {
+                    name: "APP_B".into(),
+                    value: "b".repeat(3072),
+                },
+            ],
+            shell_kind: Some(RemoteShellKind::Powershell),
+        };
+        let over_budget_file = json!({
+            "groups": [{
+                "id": over_budget_group.id,
+                "revision": 1,
+                "name": over_budget_group.name,
+                "defaults": over_budget_group.defaults,
+                "environment": over_budget_group.environment,
+                "shellKind": "powershell",
+            }]
+        });
+        std::fs::write(&groups_path, serde_json::to_vec(&over_budget_file).unwrap()).unwrap();
+
+        let missing_binding = Inheritance {
+            group_id: "missing-group".into(),
+            fields: vec![InheritedField::User],
+            environment: false,
+        };
+        let over_budget_binding = Inheritance {
+            group_id: "over-budget".into(),
+            fields: vec![InheritedField::User],
+            environment: true,
+        };
+        let records = vec![
+            json!({
+                "id": "paired-host",
+                "name": "Paired Host",
+                "endpoint": "https://host.invalid",
+                "environmentId": "env-1",
+                "token": "secret-token"
+            }),
+            json!({
+                "id": "healthy-ssh",
+                "name": "Healthy SSH",
+                "kind": "ssh",
+                "sshEndpoint": {"host": "healthy.invalid", "port": 22, "user": "alice"},
+                "metadata": {"tags": [], "favorite": false}
+            }),
+            json!({
+                "id": "broken-missing",
+                "name": "Broken Missing",
+                "kind": "ssh",
+                "sshEndpoint": {"host": "missing.invalid", "port": 22},
+                "metadata": {"tags": [], "favorite": false, "sshInheritance": missing_binding}
+            }),
+            json!({
+                "id": "broken-budget",
+                "name": "Broken Budget",
+                "kind": "ssh",
+                "sshEndpoint": {"host": "budget.invalid", "port": 22},
+                "metadata": {"tags": [], "favorite": false, "sshInheritance": over_budget_binding}
+            }),
+        ];
+        remote::write_store_values(&store_path, &records).unwrap();
+
+        // Both list projections isolate broken group resolution while keeping healthy rows and revision.
+        let list =
+            inventory_list_with(&records, |record| resolve_record_with(&groups_path, record))
+                .unwrap();
+        let (reviewed, revision) =
+            reviewed_inventory_with(&records, |record| resolve_record_with(&groups_path, record))
+                .unwrap();
+        assert_eq!(list.len(), 4);
+        assert_eq!(reviewed.len(), 4);
+        assert_eq!(revision.len(), 64);
+
+        for rows in [&list, &reviewed] {
+            let host = rows.iter().find(|r| r.id == "paired-host").unwrap();
+            assert!(host.machine.is_some());
+            assert!(host.configuration_error.is_none());
+
+            let healthy = rows.iter().find(|r| r.id == "healthy-ssh").unwrap();
+            assert_eq!(
+                healthy
+                    .effective_ssh_endpoint
+                    .as_ref()
+                    .map(|e| e.host.as_str()),
+                Some("healthy.invalid")
+            );
+            assert!(healthy.configuration_error.is_none());
+
+            let missing = rows.iter().find(|r| r.id == "broken-missing").unwrap();
+            assert_eq!(
+                missing.ssh_endpoint.as_ref().map(|e| e.host.as_str()),
+                Some("missing.invalid")
+            );
+            assert!(missing.effective_ssh_endpoint.is_none());
+            assert!(missing
+                .configuration_error
+                .as_deref()
+                .is_some_and(|e| e.contains("no longer exists")));
+
+            let budget = rows.iter().find(|r| r.id == "broken-budget").unwrap();
+            assert_eq!(
+                budget.ssh_endpoint.as_ref().map(|e| e.host.as_str()),
+                Some("budget.invalid")
+            );
+            assert!(budget.effective_ssh_endpoint.is_none());
+            assert!(budget
+                .configuration_error
+                .as_deref()
+                .is_some_and(|e| e.contains("PowerShell command budget")));
+        }
+
+        // Strict resolution still fails for broken records.
+        assert!(resolve_record_with(&groups_path, &records[2]).is_err());
+        assert!(resolve_record_with(&groups_path, &records[3]).is_err());
+
+        // Explicit unbinding succeeds for both missing and over-budget groups.
+        let lock = std::sync::Mutex::new(());
+        for (id, binding, record) in [
+            ("broken-missing", missing_binding, &records[2]),
+            ("broken-budget", over_budget_binding, &records[3]),
+        ] {
+            let clean_preview = effective_with(&groups_path, record, None).unwrap();
+            let mut notified = false;
+            inheritance_set_with(
+                &lock,
+                &groups_path,
+                || Ok(store_path.clone()),
+                ReviewedInheritanceChange {
+                    connection_id: id.into(),
+                    inheritance: None,
+                    expected_inheritance: Some(binding),
+                    expected_configuration_digest: clean_preview.digest,
+                },
+                || notified = true,
+            )
+            .unwrap();
+            assert!(notified);
+        }
+
+        let repaired = remote::read_store_values(&store_path).unwrap();
+        let after = inventory_list_with(&repaired, |record| {
+            resolve_record_with(&groups_path, record)
+        })
+        .unwrap();
+        assert!(after.iter().all(|row| row.configuration_error.is_none()));
+        assert!(groups::list(&groups_path).is_ok());
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

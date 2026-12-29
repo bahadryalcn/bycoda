@@ -1,6 +1,6 @@
 import { t } from "../../../shared/i18n";
 import { confirmInApp } from "../../../shared/model/appConfirm";
-import type { ServerRecord } from "./serverInventory";
+import { usableSshEndpoint, type ServerRecord } from "./serverInventory";
 import { previewSshConfiguration } from "./sshGroupDefaults";
 
 export type SshWorkspaceContext = {
@@ -66,7 +66,7 @@ export function registerSshWorkspaceUi(value: SshWorkspaceUiOwner) {
   };
 }
 export function projectSshWorkspaceConnection(server: ServerRecord): SshWorkspaceConnection {
-  const endpoint = server.effectiveSshEndpoint ?? server.sshEndpoint;
+  const endpoint = usableSshEndpoint(server);
   if (
     server.kind !== "ssh" ||
     !endpoint ||

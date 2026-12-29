@@ -30,7 +30,10 @@ const mocks = vi.hoisted(() => ({
   save: vi.fn(),
   retry: vi.fn(),
 }));
-vi.mock("../model/serverInventory", () => ({ updateServerMetadata: mocks.save }));
+vi.mock("../model/serverInventory", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../model/serverInventory")>()),
+  updateServerMetadata: mocks.save,
+}));
 vi.mock("../model/sshForwards", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../model/sshForwards")>()),
   listSshForwards: mocks.list,

@@ -13,7 +13,11 @@ import { InlineError } from "../../../shared/ui/InlineError";
 import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
 import { FolderOpen, Terminal, Lock } from "../../../shared/ui/icons";
 import { t } from "../../../shared/i18n";
-import { setServerSshIdentity, type ServerRecord } from "../model/serverInventory";
+import {
+  setServerSshIdentity,
+  usableSshEndpoint,
+  type ServerRecord,
+} from "../model/serverInventory";
 import { SshAgentForwarding } from "./SshAgentForwarding";
 import { useOpenAgentServerTerminal, useOpenServerTerminal } from "./ServersTerminalWorkspace";
 import { ServerFiles } from "./ServerFiles";
@@ -56,16 +60,13 @@ export function ServersConnectionTools({
     saved: ServerRecord;
   }>();
   const currentServer = identityUpdate?.base === server ? identityUpdate.saved : server;
-  const selectedIdentity =
-    currentServer.effectiveSshEndpoint?.identityFile ??
-    currentServer.sshEndpoint?.identityFile ??
-    currentServer.machine?.ssh?.identityFile;
+  const configurationError = currentServer.configurationError;
+  const endpoint = usableSshEndpoint(currentServer);
+  const selectedIdentity = endpoint?.identityFile ?? currentServer.machine?.ssh?.identityFile;
   const canAssignKey = server.kind === "ssh" || Boolean(server.machine?.ssh);
-  const endpoint = currentServer.effectiveSshEndpoint ?? currentServer.sshEndpoint;
   const jumpChain = endpoint ? sshJumpChain(endpoint) : [];
   const sshUser =
-    currentServer.effectiveSshEndpoint?.user ??
-    currentServer.sshEndpoint?.user ??
+    endpoint?.user ??
     (currentServer.machine?.ssh?.target.includes("@")
       ? currentServer.machine.ssh.target.split("@")[0]
       : undefined);
@@ -115,13 +116,19 @@ export function ServersConnectionTools({
                       await openTerminal(currentServer);
                     })
                   }
-                  disabled={busy}
+                  disabled={busy || Boolean(configurationError)}
+                  disabledReason={configurationError}
                 >
                   <Terminal aria-hidden className="icon-sm" />
                   {t("Connect via SSH")}
                 </Button>
               ) : null}
-              <Button variant="secondary" onClick={() => setFiles(true)}>
+              <Button
+                variant="secondary"
+                disabled={Boolean(configurationError)}
+                disabledReason={configurationError}
+                onClick={() => setFiles(true)}
+              >
                 <FolderOpen aria-hidden className="icon-sm" />
                 {t("Files")}
               </Button>
@@ -136,6 +143,11 @@ export function ServersConnectionTools({
           </TabList>
         </div>
         <div className="min-w-0 px-4 py-4">
+          {configurationError ? (
+            <InlineError details={configurationError} className="mbe-3">
+              {t("Invalid configuration")}
+            </InlineError>
+          ) : null}
           {error && !security ? (
             <InlineError details={error} className="mbe-3">
               {t("Could not complete this action.")}
@@ -239,7 +251,13 @@ export function ServersConnectionTools({
           ) : null}
           <TabPanel value="automation" keepMounted>
             {server.kind === "ssh" ? (
-              <Button variant="secondary" className="mbe-4" onClick={() => setRunbooks(true)}>
+              <Button
+                variant="secondary"
+                className="mbe-4"
+                disabled={Boolean(configurationError)}
+                disabledReason={configurationError}
+                onClick={() => setRunbooks(true)}
+              >
                 {t("SSH runbooks")}
               </Button>
             ) : null}
@@ -253,7 +271,12 @@ export function ServersConnectionTools({
           <TabPanel value="settings" keepMounted className="min-w-0">
             <div className="flex flex-wrap gap-2">
               {(server.kind === "ssh" || server.machine?.ssh) && openAgentTerminal ? (
-                <Button variant="secondary" onClick={() => setAgentReview(true)}>
+                <Button
+                  variant="secondary"
+                  disabled={Boolean(configurationError)}
+                  disabledReason={configurationError}
+                  onClick={() => setAgentReview(true)}
+                >
                   {t("Forward SSH agent")}
                 </Button>
               ) : null}
@@ -298,12 +321,12 @@ export function ServersConnectionTools({
       {groupSettings && server.kind === "ssh" ? (
         <SshGroupSettings key={server.id} server={server} onClose={() => setGroupSettings(false)} />
       ) : null}
-      {files ? (
+      {files && !configurationError ? (
         <ServerFiles
           key={server.id}
           connectionId={server.id}
           serverName={server.name}
-          endpoint={server.effectiveSshEndpoint ?? server.sshEndpoint}
+          endpoint={endpoint}
           onClose={() => setFiles(false)}
         />
       ) : null}

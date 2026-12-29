@@ -36,7 +36,7 @@ fn effective(
     effective_with(&groups::file_path(app)?, record, inheritance)
 }
 
-fn effective_with(
+pub(crate) fn effective_with(
     groups_path: &Path,
     record: &Value,
     inheritance: Option<&groups::Inheritance>,
@@ -55,13 +55,20 @@ fn effective_with(
 
 /// Caller holds the canonical connection-store lock. Never migrates legacy labels.
 pub(crate) fn resolve_record(app: &AppHandle, record: &Value) -> Result<SshEndpoint, String> {
+    resolve_record_with(&groups::file_path(app)?, record)
+}
+
+pub(crate) fn resolve_record_with(
+    groups_path: &Path,
+    record: &Value,
+) -> Result<SshEndpoint, String> {
     let inheritance = selection(record)?;
     if inheritance.is_none() {
         return server_inventory::project(record)?
             .ssh_endpoint
             .ok_or("Not a personal SSH connection".into());
     }
-    let resolved = effective(app, record, inheritance.as_ref())?;
+    let resolved = effective_with(groups_path, record, inheritance.as_ref())?;
     Ok(runtime_endpoint(resolved))
 }
 
@@ -240,6 +247,15 @@ pub(crate) fn server_ssh_inheritance_set(
     )
 }
 
+#[cfg(test)]
+pub(crate) struct ReviewedInheritanceChange {
+    pub(crate) connection_id: String,
+    pub(crate) inheritance: Option<groups::Inheritance>,
+    pub(crate) expected_inheritance: Option<groups::Inheritance>,
+    pub(crate) expected_configuration_digest: String,
+}
+
+#[cfg(not(test))]
 struct ReviewedInheritanceChange {
     connection_id: String,
     inheritance: Option<groups::Inheritance>,
@@ -247,7 +263,7 @@ struct ReviewedInheritanceChange {
     expected_configuration_digest: String,
 }
 
-fn inheritance_set_with(
+pub(crate) fn inheritance_set_with(
     connections: &Mutex<()>,
     groups_path: &Path,
     path: impl FnOnce() -> Result<PathBuf, String>,
