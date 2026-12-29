@@ -2184,6 +2184,71 @@ describe("natural close resource cleanup (#2227)", () => {
       process.off("unhandledRejection", onUnhandled);
     }
   });
+
+  it("records surviving children born after the last scan during close check and keeps lease across list(..., true)", async () => {
+    const release = vi.fn(async () => {});
+    const f = fixture({ startActivity: async () => release });
+    f.spawnProcess.mockImplementation(() => {
+      f.discovery.live.set(391, { ...root, pid: 391, startedAt: "cmd-root-391" });
+      const child = Object.assign(new EventEmitter(), {
+        pid: 391,
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+        exitCode: null as number | null,
+        signalCode: null as NodeJS.Signals | null,
+      });
+      f.children.push(child as unknown as ChildProcess);
+      return child as unknown as ChildProcess;
+    });
+    await f.service.startWorkspace(
+      {
+        workspaceId: "workspace-late-child",
+        runId: "r-late-child",
+        kinds: ["vite"],
+        command: "cmd /c node server.js",
+        cwd: process.cwd(),
+        projectId: "project",
+      },
+      projects,
+    );
+    // First scan sees only the root cmd process.
+    await f.service.list(projects, true);
+    expect(await f.service.portLeases.list("workspace-late-child")).toHaveLength(1);
+
+    // Child is born after the last scan and outlives the root cmd process.
+    f.discovery.live.set(392, {
+      ...root,
+      pid: 392,
+      parentPid: 391,
+      startedAt: "late-child-392",
+      name: "node",
+    });
+    f.discovery.live.delete(391);
+    f.children[0].emit("exit", 0, null);
+    f.children[0].emit("close", 0, null);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    // Close check must have recorded the surviving child and kept the lease and activity.
+    expect(await f.service.portLeases.list("workspace-late-child")).toHaveLength(1);
+    expect(release).not.toHaveBeenCalled();
+
+    // Subsequent forced list() scan must also keep the lease until the child is gone.
+    await f.service.list(projects, true);
+    expect(await f.service.portLeases.list("workspace-late-child")).toHaveLength(1);
+    expect(release).not.toHaveBeenCalled();
+
+    // Even if root PID 391 is later reused by an unrelated process, recorded child 392 keeps ownership.
+    f.discovery.live.set(391, { pid: 391, startedAt: "unrelated-reused-391", name: "other" });
+    await f.service.list(projects, true);
+    expect(await f.service.portLeases.list("workspace-late-child")).toHaveLength(1);
+    expect(release).not.toHaveBeenCalled();
+
+    // Once the surviving child exits, forced list() retires the tree and releases resources.
+    f.discovery.live.delete(392);
+    await f.service.list(projects, true);
+    expect(await f.service.portLeases.list("workspace-late-child")).toHaveLength(0);
+    expect(release).toHaveBeenCalledTimes(1);
+  });
 });
 
 it("answers a plain list from the last good scan while a fresh scan runs", async () => {

@@ -656,9 +656,22 @@ export class DevServersService {
       // An unreadable root identity cannot prove retirement; keep fenced.
       if (samePidAsRoot && !samePidAsRoot.startedAt) return;
       const rootPidReused = !!samePidAsRoot && !liveRoot;
-      if (liveRoot) {
-        for (const child of devServerDescendants(liveRoot, processes)) {
+      // Never adopt children of a reused root PID; only inspect orphans while root.pid is free or live.
+      const descendants = liveRoot
+        ? devServerDescendants(liveRoot, processes)
+        : rootPidReused
+          ? []
+          : devServerDescendants(root, processes);
+      let hasUncertainDescendant = false;
+      for (const child of descendants) {
+        if (child.startedAt) record.identities.set(child.pid, child);
+        else hasUncertainDescendant = true;
+      }
+      for (const process of processes) {
+        if (!same(record.identities.get(process.pid), process)) continue;
+        for (const child of devServerDescendants(process, processes)) {
           if (child.startedAt) record.identities.set(child.pid, child);
+          else hasUncertainDescendant = true;
         }
       }
       const hasUncertainKnown = processes.some(
@@ -667,9 +680,7 @@ export class DevServersService {
       const owned = processes.filter((process) =>
         same(record.identities.get(process.pid), process),
       );
-      // Never adopt children of a reused root PID; only inspect orphans while root.pid is free or live.
-      const unrecordedOrphans = rootPidReused ? [] : devServerDescendants(root, processes);
-      if (hasUncertainKnown || owned.length > 0 || unrecordedOrphans.length > 0) return;
+      if (hasUncertainKnown || hasUncertainDescendant || owned.length > 0) return;
       record.treeRetired = true;
       await this.releaseRetiredResources(record);
     })()
@@ -875,16 +886,35 @@ export class DevServersService {
       const servers: DevServer[] = [];
       for (const record of this.managed.values()) {
         const root = record.server.process;
-        const liveRoot = root && processes.find((process) => same(root, process));
+        const samePidAsRoot = root
+          ? processes.find((process) => process.pid === root.pid)
+          : undefined;
+        const liveRoot = samePidAsRoot && same(root, samePidAsRoot) ? samePidAsRoot : undefined;
+        const rootPidReused = !!samePidAsRoot && !liveRoot;
+        const rootIdentityUncertain = !!samePidAsRoot && !samePidAsRoot.startedAt;
         // A quick identity lookup may know only the birth; the scan adds name and command.
         if (liveRoot) record.server.process = liveRoot;
-        const children = liveRoot ? devServerDescendants(liveRoot, processes) : [];
+        const children = liveRoot
+          ? devServerDescendants(liveRoot, processes)
+          : root && !rootPidReused && !record.treeRetired
+            ? devServerDescendants(root, processes)
+            : [];
+        let hasUncertainDescendant = false;
         for (const child of children) {
           if (child.startedAt) record.identities.set(child.pid, child);
+          else hasUncertainDescendant = true;
         }
-        const hasUncertainProcess = processes.some(
-          (process) => !process.startedAt && record.identities.has(process.pid),
-        );
+        for (const process of processes) {
+          if (!same(record.identities.get(process.pid), process)) continue;
+          for (const child of devServerDescendants(process, processes)) {
+            if (child.startedAt) record.identities.set(child.pid, child);
+            else hasUncertainDescendant = true;
+          }
+        }
+        const hasUncertainProcess =
+          rootIdentityUncertain ||
+          hasUncertainDescendant ||
+          processes.some((process) => !process.startedAt && record.identities.has(process.pid));
         const owned = processes.filter((process) =>
           same(record.identities.get(process.pid), process),
         );
