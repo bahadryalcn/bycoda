@@ -56,8 +56,13 @@ export function DesktopHelperSetup({
   const attempted = useRef(false);
   const applied = useRef(false);
   const driverRef = useRef(driver);
-  const requestSeqRef = useRef(0);
-  const latestAppliedSeqRef = useRef(0);
+  const driverEpochRef = useRef(0);
+  const pollSeqRef = useRef(0);
+  const latestPollAppliedRef = useRef(0);
+  const stalePollBeforeRef = useRef(0);
+  const actionErrorPollFloorRef = useRef(0);
+  const actionSeqRef = useRef(0);
+  const latestActionAppliedRef = useRef(0);
   useEffect(() => {
     onPendingChange?.(preparing);
     return () => onPendingChange?.(false);
@@ -68,8 +73,9 @@ export function DesktopHelperSetup({
   useEffect(() => {
     if (driverRef.current !== driver) {
       driverRef.current = driver;
-      const epoch = ++requestSeqRef.current;
-      latestAppliedSeqRef.current = epoch;
+      driverEpochRef.current += 1;
+      stalePollBeforeRef.current = pollSeqRef.current;
+      actionErrorPollFloorRef.current = pollSeqRef.current;
       attempted.current = false;
       applied.current = false;
       setState(undefined);
@@ -77,6 +83,7 @@ export function DesktopHelperSetup({
       setActionError(undefined);
       setPending(false);
     }
+    const epoch = driverEpochRef.current;
     // Status reads chain on a timer that stops while the window is hidden; returning to the window reads at once.
     let cancelled = false,
       reading = false,
@@ -89,27 +96,39 @@ export function DesktopHelperSetup({
     async function read() {
       if (reading) return;
       reading = true;
-      const reqSeq = ++requestSeqRef.current;
+      const pollSeq = ++pollSeqRef.current;
       try {
         const next = await desktopHelperRequest({
           op: "status",
           ...(driver === "agent-desktop" ? {} : { driver }),
         });
-        if (!cancelled && reqSeq >= latestAppliedSeqRef.current) {
-          latestAppliedSeqRef.current = reqSeq;
+        if (
+          !cancelled &&
+          driverEpochRef.current === epoch &&
+          pollSeq > stalePollBeforeRef.current &&
+          pollSeq >= latestPollAppliedRef.current
+        ) {
+          latestPollAppliedRef.current = pollSeq;
           failures = 0;
           setState(next);
           setReadError(undefined);
-          setActionError((prev) => {
-            if (!prev) return undefined;
-            if (next.phase === "ready") return undefined;
-            if (prev.op === "cancel" && next.phase !== "preparing") return undefined;
-            return prev;
-          });
+          if (pollSeq > actionErrorPollFloorRef.current) {
+            setActionError((prev) => {
+              if (!prev) return undefined;
+              if (next.phase === "ready") return undefined;
+              if (prev.op === "cancel" && next.phase !== "preparing") return undefined;
+              return prev;
+            });
+          }
         }
       } catch (cause) {
-        if (!cancelled && reqSeq >= latestAppliedSeqRef.current) {
-          latestAppliedSeqRef.current = reqSeq;
+        if (
+          !cancelled &&
+          driverEpochRef.current === epoch &&
+          pollSeq > stalePollBeforeRef.current &&
+          pollSeq >= latestPollAppliedRef.current
+        ) {
+          latestPollAppliedRef.current = pollSeq;
           failures += 1;
           setReadError(errorText(cause));
         }
@@ -135,22 +154,25 @@ export function DesktopHelperSetup({
   }, [driver, reload]);
   async function act(op: "prepare" | "cancel") {
     if (pending) return;
-    const reqSeq = ++requestSeqRef.current;
-    const activeDriver = driver;
+    const epoch = driverEpochRef.current;
+    const actionSeq = ++actionSeqRef.current;
+    stalePollBeforeRef.current = Math.max(stalePollBeforeRef.current, pollSeqRef.current);
     setPending(true);
     setActionError(undefined);
     try {
       const next = await desktopHelperRequest({ op, ...driverField });
-      if (driverRef.current !== activeDriver || reqSeq < latestAppliedSeqRef.current) return;
-      latestAppliedSeqRef.current = reqSeq;
+      if (driverEpochRef.current !== epoch || actionSeq < latestActionAppliedRef.current) return;
+      latestActionAppliedRef.current = actionSeq;
+      stalePollBeforeRef.current = Math.max(stalePollBeforeRef.current, pollSeqRef.current);
       setState(next);
       setReadError(undefined);
     } catch (cause) {
-      if (driverRef.current !== activeDriver || reqSeq < latestAppliedSeqRef.current) return;
-      latestAppliedSeqRef.current = reqSeq;
+      if (driverEpochRef.current !== epoch || actionSeq < latestActionAppliedRef.current) return;
+      latestActionAppliedRef.current = actionSeq;
+      actionErrorPollFloorRef.current = pollSeqRef.current;
       setActionError({ op, detail: errorText(cause) });
     } finally {
-      if (driverRef.current === activeDriver) setPending(false);
+      if (driverEpochRef.current === epoch) setPending(false);
     }
   }
   useEffect(() => {

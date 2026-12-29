@@ -300,3 +300,52 @@ it("preserves cancel failure across preparing and failed polls, ignores stale st
     vi.useRealTimers();
   }
 });
+
+it.each(["prepare", "cancel"] as const)(
+  "still shows %s rejection when a background status poll finishes while the action is pending",
+  async (op) => {
+    vi.useFakeTimers();
+    try {
+      const initialPhase =
+        op === "prepare" ? { phase: "missing" } : { phase: "preparing", stage: "building" };
+      let rejectAction!: (error: Error) => void;
+      mock.request.mockImplementation((input) => {
+        if (input.op === "status") return Promise.resolve(initialPhase);
+        if (input.op === op) {
+          return new Promise((_, reject) => {
+            rejectAction = reject;
+          });
+        }
+        return Promise.resolve(initialPhase);
+      });
+      await render();
+
+      // Click Install (prepare) or Stop preparation (cancel) and keep the action pending.
+      await act(async () => {
+        const label = op === "prepare" ? "Install" : "Stop preparation";
+        [...container.querySelectorAll<HTMLButtonElement>("button")]
+          .find((button) => button.textContent === label)!
+          .click();
+        await Promise.resolve();
+      });
+
+      // A background status poll starts and completes while the action is still pending.
+      await act(async () => vi.advanceTimersByTimeAsync(2000));
+
+      // Now the pending action rejects: its error must NOT be dropped as stale.
+      await act(async () => {
+        rejectAction(new Error(`${op} failed after poll`));
+        await Promise.resolve();
+      });
+      expect(container.textContent).toContain("Could not prepare the helper.");
+      await act(async () =>
+        [...container.querySelectorAll<HTMLButtonElement>("button")]
+          .find((button) => button.getAttribute("aria-label")?.startsWith("Details"))!
+          .click(),
+      );
+      expect(document.body.textContent).toContain(`${op} failed after poll`);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
