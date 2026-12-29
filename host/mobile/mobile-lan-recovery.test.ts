@@ -141,13 +141,15 @@ it.each([
 it("does not claim port 0 was saved when EACCES fallback exhausts ports with EADDRINUSE", async () => {
   const f = await fixture("EACCES", undefined, true);
   let calls = 0;
-  f.plain.listen.mockImplementation((port: number, _host: string, onListen: () => void) => {
+  f.plain.listen.mockImplementation((...args: unknown[]) => {
+    const [port, _host, onListen] = args as [number, string, () => void];
     calls += 1;
     const code = port === 0 ? "EADDRINUSE" : "EACCES";
     queueMicrotask(() => {
       const error = Object.assign(new Error(code), { code });
       if (!f.plain.server.emit("error", error)) onListen();
     });
+    return f.plain.server;
   });
   await f.access.start();
   expect(calls).toBeGreaterThan(2);

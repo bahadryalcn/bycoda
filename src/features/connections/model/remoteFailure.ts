@@ -496,12 +496,25 @@ export function isConnectionOrConnectingError(error: unknown): boolean {
   return isConnectionFailure(classifyRemoteError(error)) || isMachineConnectingRefusal(error);
 }
 
+/** Reasons that stop the whole machine link, so its one connection notice explains them. */
+const PRESENTED_LINK_REASONS = [
+  PAIRING_REFUSED,
+  PROOF_REQUIRED,
+  ROUTE_REJECTED,
+  WS_BLOCKED_REASON,
+  WS_DISCOVERY_REASON,
+  WS_IDENTITY_REASON,
+  WS_SCHEMA_REASON,
+  WS_TLS_REASON,
+];
+
 /** Whether a presented (possibly translated) string is one of `presentRemoteError`'s own
  * machine-outage sentences rather than an independent operation failure. */
 export function isPresentedConnectionOutage(error: unknown): boolean {
   const text = remoteErrorText(error).trim();
   if (!text) return false;
   return (
+    PRESENTED_LINK_REASONS.some((reason) => text === localizeConnectionReason(reason)) ||
     text === t("Waiting for the connection to this computer. Try again once it is back.") ||
     text === t("The machine did not answer. It may be off, asleep or offline.") ||
     text === t("This machine is not connected on this computer.") ||
