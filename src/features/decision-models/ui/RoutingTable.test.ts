@@ -211,6 +211,86 @@ it("reconciles removed sources from retained edits without discarding unrelated 
   }
 });
 
+it("drops invalid threshold text when a task loses its last source via Host removal or manual removal", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const save = vi.fn().mockResolvedValue({});
+  const sourceA = {
+    id: "s1",
+    name: "Alpha",
+    kind: "local" as const,
+    adapter: "systemone" as const,
+    status: "ready" as const,
+  };
+  const sourceB = {
+    id: "s2",
+    name: "Beta",
+    kind: "local" as const,
+    adapter: "systemone" as const,
+    status: "ready" as const,
+  };
+  try {
+    await act(async () =>
+      root.render(
+        createElement(RoutingTable, {
+          routing: {
+            screen_state: { sourceIds: ["s1"], threshold: 0.85 },
+            sentiment: { sourceIds: ["s2"], threshold: 0.85 },
+          },
+          sources: [sourceA, sourceB],
+          busy: false,
+          onSave: save,
+        }),
+      ),
+    );
+    await act(async () =>
+      [...container.querySelectorAll("button")].find((b) => b.textContent === "Customize")!.click(),
+    );
+    // Type an invalid threshold on screen_state and a valid edit on sentiment.
+    const inputs = [...container.querySelectorAll<HTMLInputElement>('input[inputmode="decimal"]')];
+    setInputValue(inputs[0]!, "unfinished");
+    setInputValue(inputs[1]!, "0.75");
+    const saveButton = () =>
+      [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.textContent === "Save routing",
+      );
+    expect(saveButton()!.disabled).toBe(true);
+
+    // Host removes s1, pruning screen_state's only source.
+    await act(async () =>
+      root.render(
+        createElement(RoutingTable, {
+          routing: {
+            sentiment: { sourceIds: ["s2"], threshold: 0.85 },
+          },
+          sources: [sourceB],
+          busy: false,
+          onSave: save,
+        }),
+      ),
+    );
+    expect(saveButton()!.disabled).toBe(false);
+
+    // Now type an invalid threshold on sentiment, then remove its last source (Beta) by hand.
+    const remainingInput = container.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!;
+    setInputValue(remainingInput, "bad");
+    expect(saveButton()!.disabled).toBe(true);
+    const picker = container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+    await act(async () => picker.click());
+    const betaCheckbox = document.querySelector<HTMLInputElement>(
+      '[role="dialog"] input[type="checkbox"]',
+    )!;
+    await act(async () => betaCheckbox.click());
+    expect(saveButton()!.disabled).toBe(false);
+    await act(async () => saveButton()!.click());
+    expect(save).toHaveBeenCalledOnce();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
 it("confirms persisted routing on its save button and clears confirmation on edits", async () => {
   const container = document.createElement("div");
   document.body.append(container);
