@@ -6103,6 +6103,7 @@
   "Selected model does not support text actions. Choose a supported model.": "Le modèle sélectionné ne prend pas en charge les actions textuelles. Choisissez un modèle compatible.",
   "Use global defaults": "Utiliser les valeurs globales par défaut",
   "Finish or cancel the account operation before switching providers.": "Terminez ou annulez l’opération du compte avant de changer de fournisseur.",
+  "Finish or cancel the account operation before changing provider visibility.": "Terminez ou annulez l’opération du compte avant de modifier la visibilité du fournisseur.",
   "Keep one model enabled. Hide the provider to remove it from the picker.": "Gardez un modèle activé. Masquez le fournisseur pour le retirer du sélecteur.",
   "Saved Inbox scope is unavailable. Retry before changing it.": "Le périmètre enregistré de la boîte de réception est indisponible. Réessayez avant de le modifier.",
   "The Jira background refresh setting is unavailable. Retry before changing it.": "Le paramètre d'actualisation de Jira en arrière-plan est indisponible. Réessayez avant de le modifier.",

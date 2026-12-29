@@ -7538,6 +7538,7 @@
   "Retrying save…": "Nuovo tentativo di salvataggio…",
   "Use global defaults": "Usa i predefiniti globali",
   "Finish or cancel the account operation before switching providers.": "Completa o annulla l'operazione sull'account prima di cambiare provider.",
+  "Finish or cancel the account operation before changing provider visibility.": "Completa o annulla l'operazione sull'account prima di modificare la visibilità del provider.",
   "Keep one model enabled. Hide the provider to remove it from the picker.": "Tieni un modello attivo. Nascondi il provider per toglierlo dal selettore.",
   "Saved Inbox scope is unavailable. Retry before changing it.": "L'ambito salvato della posta in arrivo non è disponibile. Riprova prima di cambiarlo.",
   "The Jira background refresh setting is unavailable. Retry before changing it.": "L'impostazione di aggiornamento in background di Jira non è disponibile. Riprova prima di cambiarla.",

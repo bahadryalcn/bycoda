@@ -3646,6 +3646,7 @@
   "Could not check CLI updates: {p0}": "CLI अपडेट जाँचे नहीं जा सके: {p0}",
   "Search providers…": "प्रदाता खोजें…",
   "Finish or cancel the account operation before switching providers.": "प्रदाता बदलने से पहले खाता प्रक्रिया पूरी करें या रद्द करें।",
+  "Finish or cancel the account operation before changing provider visibility.": "प्रदाता की दृश्यता बदलने से पहले खाता प्रक्रिया पूरी करें या रद्द करें।",
   "Play right away": "तुरंत चलाएं",
   "Download, then play": "डाउनलोड करें, फिर चलाएं",
   "Data saver": "डेटा सेवर",

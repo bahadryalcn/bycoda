@@ -6103,6 +6103,7 @@
   "Selected model does not support text actions. Choose a supported model.": "選択したモデルはテキスト操作に対応していません。対応するモデルを選択してください。",
   "Use global defaults": "グローバルの既定値を使用",
   "Finish or cancel the account operation before switching providers.": "プロバイダーを切り替える前に、アカウントの操作を完了またはキャンセルしてください。",
+  "Finish or cancel the account operation before changing provider visibility.": "プロバイダーの表示設定を変更する前に、アカウントの操作を完了またはキャンセルしてください。",
   "Keep one model enabled. Hide the provider to remove it from the picker.": "モデルを1つ有効にしてください。選択リストから除くには、プロバイダーを非表示にします。",
   "Saved Inbox scope is unavailable. Retry before changing it.": "保存済みの受信トレイの対象範囲を読み込めません。変更する前に再試行してください。",
   "The Jira background refresh setting is unavailable. Retry before changing it.": "Jira のバックグラウンド更新の設定を利用できません。変更する前に再試行してください。",

@@ -6764,6 +6764,7 @@
   "Retrying save…": "Kaydetme yeniden deneniyor…",
   "Use global defaults": "Genel varsayılanları kullan",
   "Finish or cancel the account operation before switching providers.": "Sağlayıcı değiştirmeden önce hesap işlemini tamamlayın veya iptal edin.",
+  "Finish or cancel the account operation before changing provider visibility.": "Sağlayıcı görünürlüğünü değiştirmeden önce hesap işlemini tamamlayın veya iptal edin.",
   "Keep one model enabled. Hide the provider to remove it from the picker.": "Bir modeli etkin tutun. Sağlayıcıyı seçim listesinden kaldırmak için gizleyin.",
   "Saved Inbox scope is unavailable. Retry before changing it.": "Kayıtlı Gelen Kutusu kapsamına erişilemiyor. Değiştirmeden önce yeniden deneyin.",
   "The Jira background refresh setting is unavailable. Retry before changing it.": "Jira arka plan yenileme ayarına erişilemiyor. Değiştirmeden önce yeniden deneyin.",

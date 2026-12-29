@@ -6980,6 +6980,7 @@
   "Retrying save…": "Повторне збереження…",
   "Use global defaults": "Використати глобальні стандарти",
   "Finish or cancel the account operation before switching providers.": "Завершіть або скасуйте операцію з акаунтом перед зміною провайдера.",
+  "Finish or cancel the account operation before changing provider visibility.": "Завершіть або скасуйте операцію з акаунтом перед зміною видимості провайдера.",
   "Keep one model enabled. Hide the provider to remove it from the picker.": "Залиште ввімкненою принаймні одну модель. Приховайте провайдера, щоб прибрати його зі списку.",
   "Saved Inbox scope is unavailable. Retry before changing it.": "Збережена область скриньки недоступна. Повторіть спробу перед її зміною.",
   "The Jira background refresh setting is unavailable. Retry before changing it.": "Налаштування фонового оновлення Jira недоступне. Повторіть спробу перед зміною.",

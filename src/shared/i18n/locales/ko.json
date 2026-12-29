@@ -3091,6 +3091,7 @@
   "Search prompt templates": "프롬프트 템플릿 검색",
   "No matching templates": "일치하는 템플릿이 없습니다",
   "Finish or cancel the account operation before switching providers.": "제공업체를 전환하기 전에 현재 계정 작업을 완료하거나 취소하세요.",
+  "Finish or cancel the account operation before changing provider visibility.": "제공업체 표시 여부를 변경하기 전에 현재 계정 작업을 완료하거나 취소하세요.",
   "Keep one model enabled. Hide the provider to remove it from the picker.": "모델을 하나 이상 활성화해 두세요. 선택기에서 빼려면 제공업체를 숨기면 됩니다.",
   "Saved Inbox scope is unavailable. Retry before changing it.": "저장된 받은편지함 범위를 불러올 수 없습니다. 변경하기 전에 다시 시도하세요.",
   "The Jira background refresh setting is unavailable. Retry before changing it.": "Jira 백그라운드 새로고침 설정을 불러올 수 없습니다. 변경하기 전에 다시 시도하세요.",

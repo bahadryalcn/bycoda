@@ -6980,6 +6980,7 @@
   "Retrying save…": "Opslaan opnieuw proberen…",
   "Use global defaults": "Algemene standaarden gebruiken",
   "Finish or cancel the account operation before switching providers.": "Voltooi of annuleer de accountbewerking voordat je van provider wisselt.",
+  "Finish or cancel the account operation before changing provider visibility.": "Voltooi of annuleer de accountbewerking voordat je de zichtbaarheid van de provider wijzigt.",
   "Keep one model enabled. Hide the provider to remove it from the picker.": "Houd één model ingeschakeld. Verberg de provider om deze uit de kiezer te verwijderen.",
   "Saved Inbox scope is unavailable. Retry before changing it.": "Opgeslagen inboxbereik is niet beschikbaar. Probeer opnieuw voordat je dit wijzigt.",
   "The Jira background refresh setting is unavailable. Retry before changing it.": "De instelling voor achtergrondvernieuwing van Jira is niet beschikbaar. Probeer opnieuw voordat je deze wijzigt.",

@@ -7125,6 +7125,7 @@
   "Could not check CLI updates: {p0}": "تعذّر فحص تحديثات CLI: {p0}",
   "Search providers…": "ابحث في المزوّدين…",
   "Finish or cancel the account operation before switching providers.": "أنهِ أو ألغِ عملية الحساب الجارية قبل تبديل المزوّد.",
+  "Finish or cancel the account operation before changing provider visibility.": "أنهِ أو ألغِ عملية الحساب الجارية قبل تغيير ظهور المزوّد.",
   "Play right away": "التشغيل فورًا",
   "Download, then play": "التنزيل ثم التشغيل",
   "Stream while you watch.": "البث المباشر أثناء المشاهدة.",

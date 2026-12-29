@@ -6980,6 +6980,7 @@
   "Retrying save…": "Ponawianie zapisu…",
   "Use global defaults": "Użyj globalnych domyślnych",
   "Finish or cancel the account operation before switching providers.": "Zakończ albo anuluj operację konta przed przełączeniem dostawców.",
+  "Finish or cancel the account operation before changing provider visibility.": "Zakończ albo anuluj operację konta przed zmianą widoczności dostawcy.",
   "Keep one model enabled. Hide the provider to remove it from the picker.": "Zostaw włączony jeden model. Ukryj dostawcę, aby usunąć go z wyboru.",
   "Saved Inbox scope is unavailable. Retry before changing it.": "Zapisany zakres skrzynki jest niedostępny. Ponów przed zmianą.",
   "The Jira background refresh setting is unavailable. Retry before changing it.": "Ustawienie odświeżania Jira w tle jest niedostępne. Ponów przed zmianą.",

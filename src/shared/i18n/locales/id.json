@@ -8308,6 +8308,7 @@
   "Retrying save…": "Mencoba menyimpan ulang…",
   "Use global defaults": "Gunakan bawaan global",
   "Finish or cancel the account operation before switching providers.": "Selesaikan atau batalkan operasi akun sebelum berganti provider.",
+  "Finish or cancel the account operation before changing provider visibility.": "Selesaikan atau batalkan operasi akun sebelum mengubah visibilitas provider.",
   "Keep one model enabled. Hide the provider to remove it from the picker.": "Pertahankan minimal satu model aktif. Sembunyikan provider untuk menghapusnya dari pemilih.",
   "Saved Inbox scope is unavailable. Retry before changing it.": "Cakupan Kotak Masuk tersimpan tidak tersedia. Coba lagi sebelum mengubahnya.",
   "The Jira background refresh setting is unavailable. Retry before changing it.": "Pengaturan muat ulang latar belakang Jira tidak tersedia. Coba lagi sebelum mengubahnya.",

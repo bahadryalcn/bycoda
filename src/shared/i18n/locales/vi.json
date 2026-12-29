@@ -7528,6 +7528,7 @@
   "Retrying save…": "Đang thử lưu lại…",
   "Use global defaults": "Dùng mặc định chung",
   "Finish or cancel the account operation before switching providers.": "Hoàn tất hoặc hủy thao tác tài khoản trước khi đổi nhà cung cấp.",
+  "Finish or cancel the account operation before changing provider visibility.": "Hoàn tất hoặc hủy thao tác tài khoản trước khi thay đổi chế độ hiển thị nhà cung cấp.",
   "Keep one model enabled. Hide the provider to remove it from the picker.": "Giữ một mô hình được bật. Ẩn nhà cung cấp để bỏ khỏi bộ chọn.",
   "Saved Inbox scope is unavailable. Retry before changing it.": "Không có phạm vi Hộp thư đến đã lưu. Thử lại trước khi đổi.",
   "The Jira background refresh setting is unavailable. Retry before changing it.": "Không có cài đặt làm mới Jira trong nền. Thử lại trước khi đổi.",
