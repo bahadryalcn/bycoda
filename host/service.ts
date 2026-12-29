@@ -15,7 +15,11 @@ import {
 } from "./windows";
 import { elapsedSince, monotonicNow } from "../src/shared/lib/time/timestamps";
 import { preparePosixNode } from "./node-engine";
-import { verifyHostStopped } from "./lifecycle-state";
+import {
+  HOST_START_WAIT_ATTEMPTS,
+  HOST_START_WAIT_POLL_MS,
+  verifyHostStopped,
+} from "./lifecycle-state";
 import { probeHostOwner } from "./owner";
 import windowsRegistration from "./service/registration.ps1?raw";
 
@@ -426,9 +430,7 @@ export function commandSucceeds(
   });
 }
 
-/** 180 s at the 100 ms poll below. */
-export const HOST_START_WAIT_ATTEMPTS = 1800;
-export const HOST_START_WAIT_POLL_MS = 100;
+export { HOST_START_WAIT_ATTEMPTS, HOST_START_WAIT_POLL_MS };
 
 /** `service install --replace` ends with this when the old Host could not be stopped. */
 export const HOST_NOT_STOPPED_EXIT = 3;

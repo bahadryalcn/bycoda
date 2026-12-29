@@ -30,6 +30,7 @@ import {
   readHostRecord,
   readRunningHost,
   verifyHostStopped,
+  waitForDetachedHostStart,
   type RunningHost as Running,
 } from "./lifecycle-state";
 import { acquireHostOwner, probeHostOwner } from "./owner";
@@ -558,17 +559,11 @@ Connect another computer using an SSH forward to the loopback port.`);
     );
     child.unref();
     closeSync(log);
-    for (let i = 0; i < (process.platform === "win32" ? 150 : 50); i++) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      const state = readRunning();
-      if (state && state.pid === child.pid) {
-        console.log(
-          `Host started on 127.0.0.1:${state.port}. It will continue after this terminal closes.`,
-        );
-        return;
-      }
-    }
-    throw new Error(`Host did not start. See ${join(directory, "host.log")}`);
+    const state = await waitForDetachedHostStart({ directory, child, readRunning });
+    console.log(
+      `Host started on 127.0.0.1:${state.port}. It will continue after this terminal closes.`,
+    );
+    return;
   }
   if (command === "serve" && process.platform === "win32") {
     // Use Windows trust for outbound TLS, preserving bundled and explicitly configured CAs.
