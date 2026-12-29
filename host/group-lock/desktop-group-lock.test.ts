@@ -346,6 +346,118 @@ describe("grants", () => {
     expect(live.groupLock.access("phone").groupIds.size).toBe(0);
   });
 
+  it("keeps both grant kinds for multiple principals across concurrent same-lifetime windows, a lone 21s gap, and peer-pruned rejoin, but revokes on restart, legacy peer, or lock change", () => {
+    let clock = 100_000;
+    const live = new DesktopLive(() => clock);
+    const LIFE_1 = "11111111-1111-4111-8111-111111111111";
+    const LIFE_2 = "22222222-2222-4222-8222-222222222222";
+    const grantBothPrincipals = () => {
+      live.groupLock.grantGroup("phone-a", "locked");
+      live.groupLock.grantHidden("phone-a");
+      live.groupLock.grantGroup("phone-b", "locked");
+      live.groupLock.grantHidden("phone-b");
+    };
+    const expectBothActive = () => {
+      for (const principal of ["phone-a", "phone-b"]) {
+        const access = live.groupLock.access(principal);
+        expect(access.groupIds.has("locked")).toBe(true);
+        expect(access.hiddenList).toBe(true);
+      }
+    };
+    const expectBothRevoked = () => {
+      for (const principal of ["phone-a", "phone-b"]) {
+        expect(live.groupLock.access(principal)).toEqual({
+          groupIds: new Set(),
+          hiddenList: false,
+        });
+      }
+    };
+
+    // First beat establishes app lifetime LIFE_1.
+    live.beat({
+      clientId: "win-1",
+      sessions: [],
+      groupLock: { version: 1, lifetimeId: LIFE_1, epoch: `${LIFE_1}:0` },
+    });
+    grantBothPrincipals();
+    expectBothActive();
+
+    // 1. Concurrent same-lifetime window opens with its own clientId: grants remain intact.
+    clock += 5_000;
+    live.beat({
+      clientId: "win-2",
+      sessions: [],
+      groupLock: { version: 1, lifetimeId: LIFE_1, epoch: `${LIFE_1}:0` },
+    });
+    expectBothActive();
+
+    // 2. Peer-pruned rejoin: win-2 beats after 21s, pruning win-1; win-1 rejoins with same lifetime+epoch.
+    clock += 21_000;
+    live.beat({
+      clientId: "win-2",
+      sessions: [],
+      groupLock: { version: 1, lifetimeId: LIFE_1, epoch: `${LIFE_1}:0` },
+    });
+    expectBothActive();
+    clock += 1_000;
+    live.beat({
+      clientId: "win-1",
+      sessions: [],
+      groupLock: { version: 1, lifetimeId: LIFE_1, epoch: `${LIFE_1}:0` },
+    });
+    expectBothActive();
+
+    // 3. Lone window 21-second gap: win-1 returns after >20s alone with unchanged lifetime+epoch.
+    clock += 21_000;
+    live.beat({
+      clientId: "win-1",
+      sessions: [],
+      groupLock: { version: 1, lifetimeId: LIFE_1, epoch: `${LIFE_1}:0` },
+    });
+    expectBothActive();
+
+    // 4. Ambiguous legacy client (no lifetimeId) still revokes even alongside a fresh peer.
+    clock += 2_000;
+    live.beat({
+      clientId: "legacy-win",
+      sessions: [],
+      groupLock: { version: 1, epoch: `${LIFE_1}:0` },
+    });
+    expectBothRevoked();
+
+    // 5. Real restart (new lifetimeId, even with a fresh peer and same epoch string) revokes all.
+    live.beat({
+      clientId: "win-1",
+      sessions: [],
+      groupLock: { version: 1, lifetimeId: LIFE_1, epoch: `${LIFE_1}:0` },
+    });
+    grantBothPrincipals();
+    expectBothActive();
+    clock += 2_000;
+    live.beat({
+      clientId: "win-3",
+      sessions: [],
+      groupLock: { version: 1, lifetimeId: LIFE_2, epoch: `${LIFE_1}:0` },
+    });
+    expectBothRevoked();
+
+    // 6. Lock / password change (epoch increment on same lifetime) revokes all.
+    live.beat({
+      clientId: "win-3",
+      sessions: [],
+      groupLock: { version: 1, lifetimeId: LIFE_2, epoch: `${LIFE_2}:0` },
+    });
+    grantBothPrincipals();
+    expectBothActive();
+    clock += 2_000;
+    live.beat({
+      clientId: "win-3",
+      sessions: [],
+      groupLock: { version: 1, lifetimeId: LIFE_2, epoch: `${LIFE_2}:1` },
+    });
+    expectBothRevoked();
+  });
+
   it("lock drops one group or every group of the calling device only", () => {
     const live = liveWithSnapshot();
     live.groupLock.grantGroup("phone", "locked");
