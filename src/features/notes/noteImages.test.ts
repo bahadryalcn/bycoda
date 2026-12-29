@@ -452,6 +452,56 @@ describe("original image display continuation", () => {
     ).rejects.toBe(failed);
     expect(request.mock.calls.map(([method]) => method)).toEqual(["notes.images.save"]);
   });
+  it("preserves both application and failure outcomes when the first image rejects with a string and a later one fails display", async () => {
+    hostImages();
+    const actual = request.getMockImplementation()!;
+    request.mockImplementation((method: string, params: HostParams) => {
+      if (method === "notes.images.save")
+        return Promise.resolve({
+          name: "saved-unshown.png",
+          markdownPath: "/note-assets/original/saved-unshown.png",
+        });
+      if (method === "notes.images.read") return Promise.reject(new Error("Display failed"));
+      return actual(method, params);
+    });
+    invoke.mockImplementation(
+      async (command: string, args: { paths?: string[]; path?: string }) => {
+        if (command === "inspect_paths")
+          return (args.paths ?? []).map((path) => ({
+            path,
+            name: path.split("/").pop() ?? "image.png",
+            size: 7,
+            isDir: false,
+          }));
+        if (command === "read_file_base64") {
+          if (args.path === "C:/incoming/denied.png") return Promise.reject("Permission denied");
+          return "aW1hZ2U=";
+        }
+        throw new Error(command);
+      },
+    );
+    let thrown: unknown;
+    try {
+      await saveNoteImagesFromPaths("original", [
+        "C:/incoming/denied.png",
+        "C:/incoming/saved-unshown.png",
+      ]);
+    } catch (err: unknown) {
+      thrown = err;
+    }
+    expect(thrown).toBeInstanceOf(Error);
+    expect((thrown as Error).message).toBe("Permission denied");
+    expect(noteImageApplicationErrors(thrown).map((error) => error.asset)).toEqual([
+      { name: "saved-unshown.png", markdownPath: "/note-assets/original/saved-unshown.png" },
+    ]);
+    expect(noteImageFailures(thrown)).toEqual([
+      { name: "denied.png", reason: "Permission denied" },
+      {
+        name: "saved-unshown.png",
+        reason: "Image saved; display preparation failed: Display failed",
+      },
+    ]);
+  });
 });
 
 it("reports failed rollback without hiding the original recovery failure", async () => {
