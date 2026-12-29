@@ -345,6 +345,43 @@ describe("ByPilot Linux input", () => {
     expect(effects().slice(3)).toEqual(pasted);
   });
 
+  it("restores the clipboard with an independent bounded signal when paste is aborted", async () => {
+    const controller = new AbortController();
+    const seen: { args: string[]; signal?: AbortSignal; timeoutMs?: number }[] = [];
+    const { helper } = desktop({
+      reply: (args) => {
+        if (args[0] === "press") {
+          controller.abort(new Error("stopped"));
+          return undefined;
+        }
+        return undefined;
+      },
+    });
+    const wrapped: ByPilotLinuxOptions["helper"] = async (args, options) => {
+      seen.push({ args, signal: options?.signal, timeoutMs: options?.timeoutMs });
+      if (args[0] === "press") {
+        controller.abort(new Error("stopped"));
+        options?.signal?.throwIfAborted();
+        throw new Error("aborted");
+      }
+      return helper(args, options);
+    };
+    const linux = engine(wrapped);
+    await expect(
+      linux.pointerAction(
+        { target: "screen", action: "paste", text: "hello" },
+        { signal: controller.signal, confirm: () => true },
+      ),
+    ).rejects.toThrow();
+    const restore = seen.at(-1);
+    expect(restore?.args).toEqual(["clipboard-set", "--", "owner's note"]);
+    expect(restore?.signal).toBeDefined();
+    expect(restore?.signal).not.toBe(controller.signal);
+    expect(restore?.signal?.aborted).toBe(false);
+    expect(restore?.timeoutMs).toBeGreaterThan(0);
+    expect(restore?.timeoutMs).toBeLessThanOrEqual(5_000);
+  });
+
   it("leaves the clipboard alone when it cannot be saved", async () => {
     const { helper, effects } = desktop({
       reply: (args) => (args[0] === "clipboard-get" ? failed("not_delivered") : undefined),
