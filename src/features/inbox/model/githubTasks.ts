@@ -1049,9 +1049,9 @@ async function fetchInboxItems(
   const unique = uniqueInboxProjects(projects);
   const preferredPaths = unique.map((project) => project.path);
   const cacheKey = inboxListCacheKey(projects, query);
-  const previousCache = inboxListCaches.get(cacheKey);
+  const currentCache = () => inboxListCaches.get(cacheKey);
+  const previousCache = currentCache();
   const previousSources = previousCache?.githubSources;
-  const previousRepoSources = previousCache?.repoSources;
 
   // Providers are independent, so a slow one does not hold the others back.
   // Each reports its own error; the merge below keeps the fixed provider order.
@@ -1139,11 +1139,22 @@ async function fetchInboxItems(
             sources.delete(key);
             return;
           }
+          const current = currentCache();
+          const latestPrevious = current?.githubSources?.get(key) ?? previous;
+          const retained =
+            latestPrevious?.items ??
+            current?.items.filter(
+              (item) =>
+                item.provider === "github" &&
+                item.repo.toLowerCase() === project.repo.toLowerCase() &&
+                item.kind === kind,
+            ) ??
+            [];
           sources.set(key, {
-            items: previous?.items ?? [],
+            items: retained,
             error: `${project.repo} (${kind}): ${message}`,
-            readAt: previous?.readAt,
-            ...(previous?.limited ? { limited: true } : {}),
+            readAt: latestPrevious?.readAt,
+            ...(latestPrevious?.limited ? { limited: true } : {}),
           });
         }
       }),
@@ -1157,8 +1168,25 @@ async function fetchInboxItems(
       // Discovery failure is not evidence that a formerly visible repository
       // was deleted. Preserve only receipts owned by that exact checkout.
       const prefix = `${normalizeProjectPath(path)}:`;
-      for (const [key, previous] of previousSources ?? []) {
-        if (key.startsWith(prefix) && !sources.has(key)) sources.set(key, previous);
+      const current = currentCache();
+      const latestSources = current?.githubSources ?? previousSources;
+      let retainedFromSources = false;
+      for (const [key, previous] of latestSources ?? []) {
+        if (key.startsWith(prefix) && !sources.has(key)) {
+          sources.set(key, previous);
+          retainedFromSources = true;
+        }
+      }
+      if (!retainedFromSources) {
+        const retained =
+          current?.items.filter(
+            (item) =>
+              item.provider === "github" &&
+              item.projectPath &&
+              sameProjectPath(item.projectPath, path),
+          ) ?? [];
+        if (retained.length)
+          sources.set(`discovery:${normalizeProjectPath(path)}`, { items: retained });
       }
     });
     const errors = [
@@ -1214,14 +1242,13 @@ async function fetchInboxItems(
     repoSources?: Map<string, RepoInboxSource>;
   }> =>
     (await connected()).connected
-      ? fetchRepositoryInboxItems(
-          provider,
-          unique,
-          query,
-          preferredPaths,
-          previousRepoSources?.[provider],
-          previousCache?.items.filter((item) => item.provider === provider) ?? [],
-        )
+      ? fetchRepositoryInboxItems(provider, unique, query, preferredPaths, () => {
+          const cache = currentCache();
+          return {
+            sources: cache?.repoSources?.[provider],
+            items: cache?.items.filter((item) => item.provider === provider) ?? [],
+          };
+        })
       : { items: [] };
 
   type ProviderRead = {
@@ -1265,10 +1292,11 @@ async function fetchInboxItems(
       ready.set(provider, value);
       const errors: InboxProviderErrors = {};
       for (const [name, result] of ready) if (result.error) errors[name] = result.error;
+      const latestPrevious = currentCache() ?? previous;
       const items = dedupeInboxItems(
         [
           ...jobs.flatMap(([name]) => ready.get(name)?.items ?? []),
-          ...(previous?.items.filter((item) => {
+          ...(latestPrevious?.items.filter((item) => {
             if (!ready.has(item.provider)) return true;
             const entry = ready.get(item.provider);
             return Boolean(entry?.error && item.provider !== "github" && !entry.repoSources);
@@ -1301,8 +1329,9 @@ async function fetchInboxItems(
   if (gitlab.repoSources) repoSources.gitlab = gitlab.repoSources;
   if (azuredevops.repoSources) repoSources.azuredevops = azuredevops.repoSources;
 
+  const latestPrevious = currentCache() ?? previous;
   return {
-    jiraPage: jira.jiraPage ?? (jira.error ? previous?.jiraPage : undefined),
+    jiraPage: jira.jiraPage ?? (jira.error ? latestPrevious?.jiraPage : undefined),
     githubSources: github.sources,
     ...(Object.keys(repoSources).length ? { repoSources } : {}),
     items: dedupeInboxItems(
@@ -1328,8 +1357,10 @@ async function fetchRepositoryInboxItems(
   projects: readonly { path: string }[],
   query: InboxQuery,
   preferredPaths: readonly string[],
-  previousSources?: Map<string, RepoInboxSource>,
-  previousItems: readonly InboxItem[] = [],
+  readPrevious: () => {
+    sources?: Map<string, RepoInboxSource>;
+    items: readonly InboxItem[];
+  },
 ): Promise<{
   items: InboxItem[];
   error?: string;
@@ -1386,6 +1417,7 @@ async function fetchRepositoryInboxItems(
             ...(inboxReadReachedLimit(items.length, query) ? { limited: true } : {}),
           });
         } catch (error) {
+          const { sources: previousSources, items: previousItems } = readPrevious();
           const previous = previousSources?.get(key);
           const retained = previous?.items ?? previousItems.filter((item) => item.kind === kind);
           sources.set(key, {
@@ -1430,6 +1462,7 @@ async function fetchRepositoryInboxItems(
           ...(inboxReadReachedLimit(items.length, query) ? { limited: true } : {}),
         });
       } catch (error) {
+        const { sources: previousSources, items: previousItems } = readPrevious();
         const previous = previousSources?.get(key);
         const retained =
           previous?.items ??
@@ -1452,6 +1485,7 @@ async function fetchRepositoryInboxItems(
     const path = projects[index]!.path;
     discoveryErrors.push(`${path}: ${inboxErrorMessage(result.reason)}`);
     const prefix = `${normalizeProjectPath(path)}:`;
+    const { sources: previousSources, items: previousItems } = readPrevious();
     let retainedFromSources = false;
     for (const [key, previous] of previousSources ?? []) {
       if (key.startsWith(prefix) && !sources.has(key)) {

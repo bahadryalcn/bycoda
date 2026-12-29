@@ -185,3 +185,60 @@ it("pauses active polling while hidden (including hide during read), refreshes o
     else delete (document as { hidden?: boolean }).hidden;
   }
 });
+
+it("runs one immediate return refresh when the window hides and shows again during an in-flight read", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  state.legacyPaths = [];
+  let hidden = false;
+  const originalHidden = Object.getOwnPropertyDescriptor(Document.prototype, "hidden");
+  Object.defineProperty(document, "hidden", {
+    configurable: true,
+    get: () => hidden,
+  });
+
+  let releaseFirst: (() => void) | undefined;
+  state.sync.mockImplementationOnce(
+    () =>
+      new Promise<boolean>((resolve) => {
+        releaseFirst = () => resolve(true);
+      }),
+  );
+  state.sync.mockResolvedValue(true);
+
+  function Harness() {
+    useSessionOrganizationSync("active", "");
+    return null;
+  }
+
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(Harness)));
+    await vi.waitFor(() => expect(state.sync).toHaveBeenCalledTimes(1));
+
+    // Hide and show again while the first read is still running.
+    hidden = true;
+    document.dispatchEvent(new Event("visibilitychange"));
+    hidden = false;
+    document.dispatchEvent(new Event("visibilitychange"));
+    // Another visibility/focus return while still running coalesces into the single pending refresh.
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(state.sync).toHaveBeenCalledTimes(1);
+
+    // Once the first read settles, the queued return refresh runs immediately without waiting 4s.
+    releaseFirst?.();
+    await vi.waitFor(() => expect(state.sync).toHaveBeenCalledTimes(2));
+    // No third immediate read fires; only the 4s poll timer is armed.
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(state.sync).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(1);
+  } finally {
+    await act(async () => root.unmount());
+    if (originalHidden) Object.defineProperty(document, "hidden", originalHidden);
+    else delete (document as { hidden?: boolean }).hidden;
+  }
+});

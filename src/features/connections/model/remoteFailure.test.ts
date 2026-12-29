@@ -339,6 +339,43 @@ describe("presentRemoteError", () => {
     }
   });
 
+  it("reports unknown outcome instead of telling the user to retry when an RPC_WS_* failure is uncertain", () => {
+    const uncertainRouteChanged = Object.assign(
+      new Error("RPC_WS_ROUTE_CHANGED: Native connection changed during the request"),
+      { code: "RPC_WS_ROUTE_CHANGED", uncertain: true },
+    );
+    const serializedRouteChanged =
+      "RPC_WS_ROUTE_CHANGED: Native connection changed during the request. The operation outcome is unknown; refresh state before retrying.";
+    for (const sample of [uncertainRouteChanged, serializedRouteChanged]) {
+      const presented = presentRemoteError(sample, { explicit: true });
+      expect(presented).toBe(
+        "The connection changed while the request was running. Its outcome is unknown; refresh before retrying an action.",
+      );
+      expect(presented).not.toContain("before the request started");
+    }
+
+    for (const code of [
+      "RPC_WS_STORE",
+      "RPC_WS_TASK",
+      "RPC_WS_DISCOVERY",
+      "RPC_WS_DETACHED",
+      "RPC_WS_CANCELLED",
+      "RPC_WS_DEADLINE",
+      "RPC_WS_OVERLOAD",
+      "RPC_WS_INTERRUPTED",
+      "RPC_WS_UNAVAILABLE",
+      "RPC_WS_RESULT",
+    ] as const) {
+      const typed = Object.assign(new Error(`${code}: Native request did not confirm`), {
+        code,
+        uncertain: true,
+      });
+      const presented = presentRemoteError(typed, { explicit: true });
+      expect(presented).toContain("outcome is unknown");
+      expect(presented).not.toMatch(/\bTry again\b/i);
+    }
+  });
+
   it("strips the host prefix", () => {
     expect(presentRemoteError("Host rejected request: bad path")).toBe("bad path");
   });

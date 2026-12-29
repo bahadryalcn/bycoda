@@ -123,3 +123,67 @@ it("translates a pre-write error, invalidates the failed preview, and allows a f
   expect(native.refresh).toHaveBeenCalledOnce();
   expect(button("Abbrechen")).toBeUndefined();
 });
+
+it("translates every fixed native Termius validation, reader and key sentence in non-English locales", async () => {
+  const { termiusText } = await import("../model/termiusImport");
+  await setLanguagePreference("de");
+  const sentences = [
+    "Migration preview identity is already in use",
+    "Migration import is already in progress",
+    "Close another migration preview and try again",
+    "Select valid records from the migration preview",
+    "Invalid SSH endpoint; this record cannot be imported",
+    "Migration preview is busy",
+    "Termius contains an invalid server name",
+    "Review proxy or host-chain settings before importing this record",
+    "Connection store is locked",
+    "Could not find application data",
+    "Server metadata is too large or invalid",
+    "Invalid SSH host or port",
+    "Invalid SSH username",
+    "Could not find the Termius profile folder",
+    "Termius data not found. Choose its profile folder.",
+    "Could not read Termius data",
+    "Could not read Termius data. Close Termius and try again.",
+    "Termius data must not contain symbolic links",
+    "Termius data exceeds the migration size limit",
+    "Termius record is nested too deeply",
+    "Unsupported Termius record value. Update the migration reader.",
+    "A Termius record could not be decoded. No records were imported.",
+    "A compressed Termius record is invalid. No records were imported.",
+    "Termius record has no stable identifier",
+    "Invalid encrypted Termius field",
+    "Termius data could not be decrypted with this account's local key",
+    "Invalid text in Termius data",
+    "Unsupported Termius encryption version. No records were imported.",
+    "Invalid Termius local key",
+    "Invalid SSH port in Termius",
+    "SSH key could not be linked",
+    "Termius contains too many hosts for one migration",
+    "Termius local key is not a supported 32-byte key",
+    "Termius local key not found. Open Termius with this Windows account first.",
+    "Invalid Termius local key record",
+    "The system keychain did not respond. Unlock it or answer its access prompt, then try the import again.",
+    "The system keychain tool (security) was not found, so the Termius local key could not be read. Install it and try the import again.",
+    "The system keychain tool (secret-tool) was not found, so the Termius local key could not be read. Install it and try the import again.",
+    "Termius local key was not available from the system keychain",
+    "SSH key destination must not be a link",
+    "Could not inspect SSH key destination",
+    "Could not create the private SSH key folder",
+    "Could not protect the SSH key folder",
+    "Windows did not identify the SSH key owner in time. Try the import again.",
+    "Could not identify the SSH key owner",
+    "Termius key is not a supported private key file",
+    "Could not save the imported SSH key",
+    "Could not verify the existing imported SSH key",
+    "Imported SSH key destination already contains different data",
+  ];
+  for (const sentence of sentences) {
+    expect(termiusText(sentence)).not.toBe(sentence);
+  }
+  const incomplete = termiusText(
+    "Could not save the imported SSH key Import may be incomplete. Scan Termius again before trying again.",
+  );
+  expect(incomplete).not.toContain("Could not save the imported SSH key");
+  expect(incomplete).not.toContain("Import may be incomplete");
+});
