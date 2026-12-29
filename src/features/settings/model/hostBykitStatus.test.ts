@@ -282,5 +282,22 @@ describe("bykit update status fields and RPC actions", () => {
     await pCheck;
     expect(getHostBykitSnapshot().status?.version).toBe("0.6.0");
     expect(getHostBykitSnapshot().status?.updateAvailable).toBe(false);
+
+    // 3. A load that starts and ends while an install runs must not make the install result stale.
+    const slowInstall = deferred<unknown>();
+    const lateLoad = deferred<unknown>();
+    vi.mocked(remoteRequest)
+      .mockReturnValueOnce(slowInstall.promise)
+      .mockReturnValueOnce(lateLoad.promise)
+      .mockResolvedValueOnce({ bykitStatus: { ...base, version: "0.6.0", updating: true } });
+    const pSlowInstall = installHostBykitUpdate();
+    const pLateLoad = loadHostBykitStatus();
+    await loadHostBykitStatus();
+    slowInstall.resolve({ bykitStatus: { ...base, version: "0.7.0" } });
+    await pSlowInstall;
+    expect(getHostBykitSnapshot().status?.version).toBe("0.7.0");
+    lateLoad.resolve({ bykitStatus: { ...base, version: "0.6.0" } });
+    await pLateLoad;
+    expect(getHostBykitSnapshot().status?.version).toBe("0.7.0");
   });
 });

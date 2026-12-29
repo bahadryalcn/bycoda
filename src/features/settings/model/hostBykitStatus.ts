@@ -156,13 +156,13 @@ export async function checkHostBykitUpdate(): Promise<HostBykitStatus | null> {
 /** Downloads, verifies SHA-256, and installs the latest bykit release on this computer's Host. */
 export function installHostBykitUpdate(): Promise<HostBykitStatus | null> {
   if (inflightInstall) return inflightInstall;
-  const seq = ++statusRequestSeq;
   patchStore({ updating: true });
   const run = (async () => {
     try {
       const machine = await localHost();
       const response = await remoteRequest<unknown>(machine.id, "bykit.update.install", {});
-      return publishStatus(seq, parseHostBykitStatus(response));
+      // A read that began while the install ran saw the old version, so order this by its end.
+      return publishStatus(++statusRequestSeq, parseHostBykitStatus(response));
     } finally {
       inflightInstall = null;
       patchStore({ updating: false });
