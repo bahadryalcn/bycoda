@@ -606,11 +606,15 @@ describe("import notes and failure reasons", () => {
   });
 
   it.each([
-    ["before", 0, []],
-    ["after", 2, ["Acme"]],
+    ["before", 0, [], false],
+    ["after", 1, ["Acme"], true],
   ] as const)(
     "attaches accurate completed summary counts when privacy mutation rejects %s registration",
-    async (phase, expectedProjects, expectedGroups) => {
+    async (phase, expectedProjects, expectedGroups, expectedProjectsSaved) => {
+      localStorage.setItem(
+        "bycoda.recentProjects",
+        JSON.stringify([{ path: "G:/Projects/Acme/alpha", openedAt: 1 }]),
+      );
       privacy.fail = phase;
       const h = harness({
         readClaude: async () => ({
@@ -642,6 +646,7 @@ describe("import notes and failure reasons", () => {
         readOnly: 1,
         truncated: 1,
         projects: expectedProjects,
+        projectsSaved: expectedProjectsSaved,
         groups: expectedGroups,
       });
     },

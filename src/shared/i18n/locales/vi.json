@@ -15861,6 +15861,7 @@
   "Include {p0}": "Gồm {p0}",
   "Side questions take text only. Remove the attachments or card, or send this without /btw.": "Câu hỏi phụ chỉ nhận văn bản. Gỡ tệp đính kèm hoặc thẻ, hoặc gửi không kèm /btw.",
   "Imported conversations were stored, but their folders could not be added to the sidebar.": "Đã lưu các cuộc trò chuyện được nhập, nhưng không thêm được thư mục của chúng vào thanh bên.",
+  "Imported conversations and folders were saved, but sidebar updates could not be completed.": "Đã lưu các cuộc trò chuyện và thư mục được nhập, nhưng không thể hoàn tất việc cập nhật thanh bên.",
   "The import could not be completed.": "Không hoàn tất được việc nhập.",
   "Import error": "Lỗi nhập",
   "Server scope": "Phạm vi máy chủ",

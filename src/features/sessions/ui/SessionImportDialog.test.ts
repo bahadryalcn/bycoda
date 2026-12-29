@@ -374,10 +374,14 @@ describe("SessionImportDialog", () => {
 
   it.each([
     ["before", 0],
-    ["after", 2],
+    ["after", 1],
   ] as const)(
     "preserves read-only, truncated, and actual registered project counts when grouping fails %s registration",
     async (phase, expectedProjects) => {
+      localStorage.setItem(
+        "bycoda.recentProjects",
+        JSON.stringify([{ path: "G:/Projects/app", openedAt: 1 }]),
+      );
       privacy.fail = phase;
       const baseImpl = invoke.getMockImplementation()!;
       invoke.mockImplementation(async (command: string, args?: Record<string, unknown>) => {
@@ -416,12 +420,16 @@ describe("SessionImportDialog", () => {
       expect(text()).toContain("Large conversations: 1.");
       if (expectedProjects > 0) {
         expect(text()).toContain(`Folders added to the sidebar: ${expectedProjects}`);
+        expect(text()).toContain(
+          "Imported conversations and folders were saved, but sidebar updates could not be completed.",
+        );
+        expect(text()).not.toContain("their folders could not be added to the sidebar");
       } else {
         expect(text()).not.toContain("Folders added to the sidebar:");
+        expect(text()).toContain(
+          "Imported conversations were stored, but their folders could not be added to the sidebar.",
+        );
       }
-      expect(text()).toContain(
-        "Imported conversations were stored, but their folders could not be added to the sidebar.",
-      );
     },
   );
 });

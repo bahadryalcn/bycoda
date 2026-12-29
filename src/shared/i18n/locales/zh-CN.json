@@ -15852,6 +15852,7 @@
   "Include {p0}": "包含 {p0}",
   "Side questions take text only. Remove the attachments or card, or send this without /btw.": "旁支问题仅支持文本。请移除附件或卡片，或不使用 /btw 发送。",
   "Imported conversations were stored, but their folders could not be added to the sidebar.": "已保存导入的对话，但无法将其文件夹添加到侧边栏。",
+  "Imported conversations and folders were saved, but sidebar updates could not be completed.": "已保存导入的对话和文件夹，但未能完成侧边栏更新。",
   "The import could not be completed.": "无法完成导入。",
   "Import error": "导入错误",
   "Server scope": "服务器范围",

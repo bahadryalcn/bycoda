@@ -4931,6 +4931,7 @@
   "Started by another session": "다른 세션에서 시작됨",
   "Side questions take text only. Remove the attachments or card, or send this without /btw.": "사이드 질문은 텍스트만 받습니다. 첨부 파일이나 카드를 제거하거나 /btw 없이 보내세요.",
   "Imported conversations were stored, but their folders could not be added to the sidebar.": "가져온 대화는 저장되었지만 폴더를 사이드바에 추가하지 못했습니다.",
+  "Imported conversations and folders were saved, but sidebar updates could not be completed.": "가져온 대화와 폴더는 저장되었지만 사이드바 업데이트를 완료하지 못했습니다.",
   "The import could not be completed.": "가져오기를 완료하지 못했습니다.",
   "Import error": "가져오기 오류",
   "Open as tab": "탭으로 열기",

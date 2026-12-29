@@ -15852,6 +15852,7 @@
   "Include {p0}": "Включить {p0}",
   "Side questions take text only. Remove the attachments or card, or send this without /btw.": "Побочные вопросы принимают только текст. Удалите вложения или карточку либо отправьте без /btw.",
   "Imported conversations were stored, but their folders could not be added to the sidebar.": "Импортированные диалоги сохранены, но их папки не удалось добавить на боковую панель.",
+  "Imported conversations and folders were saved, but sidebar updates could not be completed.": "Импортированные диалоги и папки сохранены, но не удалось завершить обновление боковой панели.",
   "The import could not be completed.": "Импорт не удалось завершить.",
   "Import error": "Ошибка импорта",
   "Server scope": "Область сервера",

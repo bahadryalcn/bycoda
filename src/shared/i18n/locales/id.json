@@ -15876,6 +15876,7 @@
   "Started by another session": "Dimulai oleh sesi lain",
   "Side questions take text only. Remove the attachments or card, or send this without /btw.": "Pertanyaan sampingan hanya menerima teks. Hapus lampiran atau kartu, atau kirim tanpa /btw.",
   "Imported conversations were stored, but their folders could not be added to the sidebar.": "Percakapan yang diimpor berhasil disimpan, tetapi foldernya tidak dapat ditambahkan ke bilah samping.",
+  "Imported conversations and folders were saved, but sidebar updates could not be completed.": "Percakapan dan folder yang diimpor berhasil disimpan, tetapi pembaruan bilah samping tidak dapat diselesaikan.",
   "The import could not be completed.": "Impor tidak dapat diselesaikan.",
   "Import error": "Kesalahan impor",
   "Server scope": "Cakupan server",

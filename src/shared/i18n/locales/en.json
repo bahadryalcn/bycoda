@@ -15852,6 +15852,7 @@
   "Include {p0}": "Include {p0}",
   "Side questions take text only. Remove the attachments or card, or send this without /btw.": "Side questions take text only. Remove the attachments or card, or send this without /btw.",
   "Imported conversations were stored, but their folders could not be added to the sidebar.": "Imported conversations were stored, but their folders could not be added to the sidebar.",
+  "Imported conversations and folders were saved, but sidebar updates could not be completed.": "Imported conversations and folders were saved, but sidebar updates could not be completed.",
   "The import could not be completed.": "The import could not be completed.",
   "Import error": "Import error",
   "Server scope": "Server scope",

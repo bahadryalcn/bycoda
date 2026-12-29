@@ -15852,6 +15852,7 @@
   "Include {p0}": "包含 {p0}",
   "Side questions take text only. Remove the attachments or card, or send this without /btw.": "旁支問題僅支援文字。請移除附件或卡片，或不使用 /btw 傳送。",
   "Imported conversations were stored, but their folders could not be added to the sidebar.": "已儲存匯入的對話，但無法將其資料夾新增到側邊欄。",
+  "Imported conversations and folders were saved, but sidebar updates could not be completed.": "已儲存匯入的對話與資料夾，但未能完成側邊欄更新。",
   "The import could not be completed.": "無法完成匯入。",
   "Import error": "匯入錯誤",
   "Server scope": "伺服器範圍",

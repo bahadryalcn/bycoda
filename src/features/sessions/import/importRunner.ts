@@ -108,6 +108,8 @@ export type ImportSummary = {
   /** Imported without the oldest part of the conversation. */
   truncated: number;
   projects: number;
+  /** True once `rememberImportedProjects` saved the sidebar recents list. */
+  projectsSaved?: boolean;
   groups: string[];
 };
 
@@ -419,6 +421,7 @@ export async function runSessionImport(input: {
     readOnly: 0,
     truncated: 0,
     projects: 0,
+    projectsSaved: false,
     groups: [],
   };
 
@@ -492,8 +495,10 @@ export async function runSessionImport(input: {
     }));
     try {
       await withRoomPrivacyMutation(() => {
-        rememberImportedProjects(entries);
-        summary.projects = entries.length;
+        const before = new Set(loadRecents(true).map((item) => pathKey(item.path)));
+        const after = rememberImportedProjects(entries);
+        summary.projectsSaved = true;
+        summary.projects = after.filter((item) => !before.has(pathKey(item.path))).length;
         if (input.groupProjects) {
           const real = [...folders.values()]
             .filter(({ target }) => target.real)

@@ -15852,6 +15852,7 @@
   "Include {p0}": "{p0} を含める",
   "Side questions take text only. Remove the attachments or card, or send this without /btw.": "サイド質問はテキストのみ受け付けます。添付ファイルまたはカードを削除するか、/btw を付けずに送信してください。",
   "Imported conversations were stored, but their folders could not be added to the sidebar.": "インポートした会話は保存されましたが、そのフォルダーをサイドバーに追加できませんでした。",
+  "Imported conversations and folders were saved, but sidebar updates could not be completed.": "インポートした会話とフォルダーは保存されましたが、サイドバーの更新を完了できませんでした。",
   "The import could not be completed.": "インポートを完了できませんでした。",
   "Import error": "インポートエラー",
   "Server scope": "サーバーの範囲",

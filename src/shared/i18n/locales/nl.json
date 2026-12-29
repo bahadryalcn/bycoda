@@ -15852,6 +15852,7 @@
   "Include {p0}": "{p0} opnemen",
   "Side questions take text only. Remove the attachments or card, or send this without /btw.": "Zijvragen accepteren alleen tekst. Verwijder de bijlagen of kaart, of verstuur dit zonder /btw.",
   "Imported conversations were stored, but their folders could not be added to the sidebar.": "Geïmporteerde gesprekken zijn opgeslagen, maar de mappen ervan konden niet aan de zijbalk worden toegevoegd.",
+  "Imported conversations and folders were saved, but sidebar updates could not be completed.": "Geïmporteerde gesprekken en mappen zijn opgeslagen, maar de zijbalkupdates konden niet worden voltooid.",
   "The import could not be completed.": "Het importeren kon niet worden voltooid.",
   "Import error": "Importfout",
   "Server scope": "Serverbereik",

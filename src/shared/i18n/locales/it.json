@@ -15861,6 +15861,7 @@
   "Include {p0}": "Includi {p0}",
   "Side questions take text only. Remove the attachments or card, or send this without /btw.": "Le domande laterali accettano solo testo. Rimuovi allegati o scheda, o invia senza /btw.",
   "Imported conversations were stored, but their folders could not be added to the sidebar.": "Le conversazioni importate sono state salvate, ma non è stato possibile aggiungere le cartelle alla barra laterale.",
+  "Imported conversations and folders were saved, but sidebar updates could not be completed.": "Le conversazioni e le cartelle importate sono state salvate, ma non è stato possibile completare gli aggiornamenti della barra laterale.",
   "The import could not be completed.": "Impossibile completare l'importazione.",
   "Import error": "Errore di importazione",
   "Server scope": "Ambito del server",

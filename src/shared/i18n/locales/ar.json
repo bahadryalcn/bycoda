@@ -4734,6 +4734,7 @@
   "Read-only conversations: {p0}. Their folder is gone or could not be matched, so a new message starts a new conversation.": "محادثات للقراءة فقط: {p0}. مجلدها غير موجود أو تعذّرت مطابقته، لذا تبدأ أي رسالة جديدة محادثة جديدة.",
   "Large conversations: {p0}. Only their most recent part was imported.": "محادثات كبيرة: {p0}. اُستورد الجزء الأحدث منها فقط.",
   "Imported conversations were stored, but their folders could not be added to the sidebar.": "حُفظت المحادثات المستوردة، لكن تعذّرت إضافة مجلداتها إلى الشريط الجانبي.",
+  "Imported conversations and folders were saved, but sidebar updates could not be completed.": "حُفظت المحادثات والمجلدات المستوردة، لكن تعذّر إكمال تحديثات الشريط الجانبي.",
   "The import could not be completed.": "تعذّر إكمال الاستيراد.",
   "Conversations that could not be imported: {p0}": "المحادثات التي تعذّر استيرادها: {p0}",
   "The conversation could not be imported.": "تعذّر استيراد المحادثة.",

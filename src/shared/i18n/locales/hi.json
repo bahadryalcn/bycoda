@@ -5204,6 +5204,7 @@
   "Read-only conversations: {p0}. Their folder is gone or could not be matched, so a new message starts a new conversation.": "केवल-पढ़ने वाली बातचीत: {p0}। उनका फ़ोल्डर नहीं है या मेल नहीं खा सका, इसलिए नया संदेश नई बातचीत शुरू करेगा।",
   "Large conversations: {p0}. Only their most recent part was imported.": "बड़ी बातचीत: {p0}। केवल उनका सबसे हालिया हिस्सा आयात किया गया।",
   "Imported conversations were stored, but their folders could not be added to the sidebar.": "आयातित बातचीत सहेजी गईं, पर उनके फ़ोल्डर साइडबार में नहीं जोड़े जा सके।",
+  "Imported conversations and folders were saved, but sidebar updates could not be completed.": "आयातित बातचीत और फ़ोल्डर सहेजे गए, लेकिन साइडबार अपडेट पूरे नहीं हो सके।",
   "The import could not be completed.": "आयात पूरा नहीं हो सका।",
   "Import error": "आयात त्रुटि",
   "Conversations that could not be imported: {p0}": "वे बातचीत जो आयात नहीं हो सकीं: {p0}",

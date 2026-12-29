@@ -15852,6 +15852,7 @@
   "Include {p0}": "{p0} einbeziehen",
   "Side questions take text only. Remove the attachments or card, or send this without /btw.": "Nebenfragen akzeptieren nur Text. Entfernen Sie die Anhänge oder die Karte, oder senden dies ohne /btw.",
   "Imported conversations were stored, but their folders could not be added to the sidebar.": "Importierte Unterhaltungen wurden gespeichert, aber ihre Ordner konnten nicht zur Seitenleiste hinzugefügt werden.",
+  "Imported conversations and folders were saved, but sidebar updates could not be completed.": "Importierte Unterhaltungen und Ordner wurden gespeichert, aber die Aktualisierung der Seitenleiste konnte nicht abgeschlossen werden.",
   "The import could not be completed.": "Der Import konnte nicht abgeschlossen werden.",
   "Import error": "Importfehler",
   "Server scope": "Serverbereich",
