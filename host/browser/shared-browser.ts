@@ -2659,12 +2659,15 @@ export class SessionBrowserRegistry {
   ) {
     const browser = this.browser(params, credential);
     const result = await browser.dispatch(method, params, credential, options);
-    if (method === "browser.close" && params.sessionId !== undefined) {
+    if (
+      method === "browser.close" &&
+      (params.ownerPresentationScope !== undefined || params.sessionId !== undefined)
+    ) {
       const key =
         params.ownerPresentationScope !== undefined
           ? JSON.stringify(["owner", fingerprint(credential), params.ownerPresentationScope])
           : JSON.stringify(["session", params.projectId, params.sessionId]);
-      this.browsers.delete(key);
+      if (this.browsers.get(key) === browser) this.browsers.delete(key);
     }
     return result;
   }

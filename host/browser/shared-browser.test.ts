@@ -702,6 +702,51 @@ it("isolates paired-owner presentation namespaces from native session browsers",
   }
 });
 
+it("frees registry capacity when closing owner-only scopes without a sessionId", async () => {
+  const loader: BrowserLoader = async () => ({
+    chromium: {
+      launch: async () => ({
+        newContext: async () => ({
+          newPage: async () => ({
+            goto: async () => {},
+            url: () => "https://example.com",
+            screenshot: async () => Buffer.from("frame"),
+            mouse: { click: async () => {}, wheel: async () => {} },
+            keyboard: { type: async () => {}, press: async () => {} },
+          }),
+        }),
+        close: async () => {},
+      }),
+    },
+  });
+  const fixedNow = () => 1_700_000_000_000;
+  const registry = new SessionBrowserRegistry(loader, fixedNow);
+  try {
+    const otherScope = { ownerPresentationScope: "scope-0" };
+    const otherClaim = await registry.dispatch("browser.claim", otherScope, "owner-b");
+    await registry.dispatch(
+      "browser.open",
+      { ...otherScope, leaseId: otherClaim.leaseId, url: "https://example.com" },
+      "owner-b",
+    );
+
+    for (let i = 0; i < 17; i++) {
+      const scope = { ownerPresentationScope: `scope-${i}` };
+      const claim = await registry.dispatch("browser.claim", scope, "owner-a");
+      await registry.dispatch(
+        "browser.open",
+        { ...scope, leaseId: claim.leaseId, url: "https://example.com" },
+        "owner-a",
+      );
+      await registry.dispatch("browser.close", { ...scope, leaseId: claim.leaseId }, "owner-a");
+    }
+
+    expect((await registry.dispatch("browser.status", otherScope, "owner-b")).open).toBe(true);
+  } finally {
+    await registry.close();
+  }
+});
+
 it("streams live frames beside a pending operation and falls back to screenshots without CDP", async () => {
   let paint: ((frame: { data: string; sessionId: number }) => void) | undefined;
   const session = {
