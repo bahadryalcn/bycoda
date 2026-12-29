@@ -69,6 +69,8 @@ export type GitMenuState = {
   tagCount: number;
   remoteCount: number;
   autoFetch: boolean;
+  /** One or more menu lookups failed to load; offers a read-only retry. */
+  lookupFailed?: boolean;
   /** A repository section of several: offers narrowing the list to it, or showing all again. */
   repositoryScope?: { only: boolean };
 };
@@ -318,6 +320,15 @@ export function gitActionsMenuItems(
             true,
             { icon: menuIcon(FolderGit2) },
           ),
+        ]
+      : []),
+    ...(state.lookupFailed
+      ? [
+          SEP,
+          entry("retry-lookups", t("Retry"), true, {
+            description: t("Couldn’t load Git options"),
+            icon: menuIcon(RefreshCw),
+          }),
         ]
       : []),
   ];

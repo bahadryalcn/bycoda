@@ -2168,7 +2168,7 @@ pub async fn git_reset(cwd: String, sha: String, mode: String) -> Result<(), Str
 #[tauri::command]
 pub async fn git_operation_state(cwd: String) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        Ok(git_operation_state_for(&expand_home(&cwd)).map(str::to_string))
+        git_operation_state_checked(&expand_home(&cwd)).map(|op| op.map(str::to_string))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2370,7 +2370,7 @@ pub struct GitRemote {
 
 #[tauri::command]
 pub async fn git_remotes(cwd: String) -> Result<Vec<GitRemote>, String> {
-    tauri::async_runtime::spawn_blocking(move || Ok(git_remotes_for(&expand_home(&cwd))))
+    tauri::async_runtime::spawn_blocking(move || git_remotes_checked(&expand_home(&cwd)))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -2392,7 +2392,7 @@ pub async fn git_remote_remove(cwd: String, name: String) -> Result<(), String> 
 /// Tag names, newest first.
 #[tauri::command]
 pub async fn git_tags(cwd: String) -> Result<Vec<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || Ok(git_tags_for(&expand_home(&cwd))))
+    tauri::async_runtime::spawn_blocking(move || git_tags_checked(&expand_home(&cwd)))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -6888,6 +6888,10 @@ fn is_index_lock_error(error: &str) -> bool {
 }
 
 fn git_checked_once(root: &Path, args: &[&str]) -> Result<(), String> {
+    git_checked_stdout(root, args).map(|_| ())
+}
+
+fn git_checked_stdout(root: &Path, args: &[&str]) -> Result<String, String> {
     let mut cmd = git_cmd_for_args(args);
     cmd.arg("--no-pager")
         .arg("-C")
@@ -6899,7 +6903,7 @@ fn git_checked_once(root: &Path, args: &[&str]) -> Result<(), String> {
     let output =
         output_with_timeout(&mut cmd, git_command_timeout(args)).map_err(|e| e.to_string())?;
     if output.status.success() {
-        return Ok(());
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -6912,6 +6916,20 @@ fn git_checked_once(root: &Path, args: &[&str]) -> Result<(), String> {
         return Err(msg.to_string());
     }
     Err(format!("git {} failed", args.join(" ")))
+}
+
+fn is_not_git_repository_error(error: &str) -> bool {
+    error
+        .to_ascii_lowercase()
+        .contains("not a git repository (or any")
+}
+
+fn git_read_in_repo(root: &Path, args: &[&str]) -> Result<Option<String>, String> {
+    match git_checked_stdout(root, args) {
+        Ok(stdout) => Ok(Some(stdout)),
+        Err(error) if is_not_git_repository_error(&error) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 pub(crate) fn git_run(root: &Path, args: &[&str]) -> Option<String> {
@@ -7706,8 +7724,13 @@ fn git_create_tag_for(root: &Path, name: &str, sha: &str) -> Result<(), String> 
     git_checked(root, &["tag", &name, sha])
 }
 
+#[cfg(test)]
 fn git_tags_for(root: &Path) -> Vec<String> {
-    git_run(
+    git_tags_checked(root).unwrap_or_default()
+}
+
+fn git_tags_checked(root: &Path) -> Result<Vec<String>, String> {
+    let Some(text) = git_read_in_repo(
         root,
         &[
             "for-each-ref",
@@ -7715,13 +7738,16 @@ fn git_tags_for(root: &Path) -> Vec<String> {
             "--format=%(refname:lstrip=2)",
             "refs/tags",
         ],
-    )
-    .unwrap_or_default()
-    .lines()
-    .map(str::trim)
-    .filter(|line| !line.is_empty())
-    .map(str::to_string)
-    .collect()
+    )?
+    else {
+        return Ok(Vec::new());
+    };
+    Ok(text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect())
 }
 
 fn git_delete_tag_for(root: &Path, name: &str) -> Result<(), String> {
@@ -7758,9 +7784,16 @@ fn git_known_remote(root: &Path, name: &str) -> Result<String, String> {
     Ok(name.to_string())
 }
 
+#[cfg(test)]
 fn git_remotes_for(root: &Path) -> Vec<GitRemote> {
-    git_run(root, &["remote", "-v"])
-        .unwrap_or_default()
+    git_remotes_checked(root).unwrap_or_default()
+}
+
+fn git_remotes_checked(root: &Path) -> Result<Vec<GitRemote>, String> {
+    let Some(text) = git_read_in_repo(root, &["remote", "-v"])? else {
+        return Ok(Vec::new());
+    };
+    Ok(text
         .lines()
         .filter_map(|line| {
             let (name, rest) = line.split_once('\t')?;
@@ -7770,7 +7803,7 @@ fn git_remotes_for(root: &Path) -> Vec<GitRemote> {
                 url: url.to_string(),
             })
         })
-        .collect()
+        .collect())
 }
 
 fn git_remote_add_for(root: &Path, name: &str, url: &str) -> Result<(), String> {
@@ -7823,6 +7856,44 @@ fn git_dir_has(root: &Path, name: &str) -> bool {
     git_stdout(root, &["rev-parse", "--git-path", name])
         .map(|path| root.join(path).exists())
         .unwrap_or(false)
+}
+
+pub(crate) fn git_operation_state_checked(root: &Path) -> Result<Option<&'static str>, String> {
+    const MARKERS: [(&str, &str); 5] = [
+        ("rebase-merge", "rebase"),
+        ("rebase-apply", "rebase"),
+        ("CHERRY_PICK_HEAD", "cherry-pick"),
+        ("REVERT_HEAD", "revert"),
+        ("MERGE_HEAD", "merge"),
+    ];
+    let Some(output) = git_read_in_repo(
+        root,
+        &[
+            "rev-parse",
+            "--git-path",
+            "rebase-merge",
+            "--git-path",
+            "rebase-apply",
+            "--git-path",
+            "CHERRY_PICK_HEAD",
+            "--git-path",
+            "REVERT_HEAD",
+            "--git-path",
+            "MERGE_HEAD",
+        ],
+    )?
+    else {
+        return Ok(None);
+    };
+    let lines: Vec<&str> = output.lines().map(str::trim).collect();
+    for (index, (_, op)) in MARKERS.iter().enumerate() {
+        if let Some(path) = lines.get(index).filter(|path| !path.is_empty()) {
+            if root.join(path).exists() {
+                return Ok(Some(*op));
+            }
+        }
+    }
+    Ok(None)
 }
 
 pub(crate) fn git_operation_state_for(root: &Path) -> Option<&'static str> {
@@ -15235,6 +15306,31 @@ mod tests {
         assert!(git_delete_tag_for(&dir.0, "").is_err());
         git_delete_tag_for(&dir.0, "v1").unwrap();
         assert_eq!(git_tags_for(&dir.0), vec!["release/v2".to_string()]);
+    }
+
+    #[test]
+    fn git_checked_reads_distinguish_empty_non_repo_and_failures() {
+        let empty_repo = tmp("git-checked-empty");
+        if !init_git_commit(&empty_repo.0, &[("a.txt", "alpha\n")]) {
+            return;
+        }
+        assert_eq!(
+            git_tags_checked(&empty_repo.0).unwrap(),
+            Vec::<String>::new()
+        );
+        assert_eq!(git_remotes_checked(&empty_repo.0).unwrap(), Vec::new());
+        assert_eq!(git_operation_state_checked(&empty_repo.0).unwrap(), None);
+
+        let non_repo = tmp("git-checked-non-repo");
+        assert_eq!(git_tags_checked(&non_repo.0).unwrap(), Vec::<String>::new());
+        assert_eq!(git_remotes_checked(&non_repo.0).unwrap(), Vec::new());
+        assert_eq!(git_operation_state_checked(&non_repo.0).unwrap(), None);
+
+        let broken = tmp("git-checked-broken");
+        std::fs::write(broken.0.join(".git"), "gitdir: ./missing-git-dir\n").unwrap();
+        assert!(git_tags_checked(&broken.0).is_err());
+        assert!(git_remotes_checked(&broken.0).is_err());
+        assert!(git_operation_state_checked(&broken.0).is_err());
     }
 
     #[test]

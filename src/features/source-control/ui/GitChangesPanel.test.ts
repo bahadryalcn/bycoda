@@ -138,6 +138,9 @@ import {
   gitStashList,
   gitStashAction,
   gitStashClear,
+  gitOperationState,
+  gitRemotes,
+  gitTags,
   gitDiffIndex,
   gitDiffFiles,
   gitDiffStats,
@@ -3602,5 +3605,137 @@ describe("GitChangesPanel Drop All Stashes", () => {
         await setDomainLanguagePreference("git", previous);
       });
     }
+  });
+});
+
+describe("GitActionsMenu lookup failure tracking and retry", () => {
+  it("reports a failing lookup while retaining successful siblings, gating destructive actions, and retrying read-only", async () => {
+    const sha = "d".repeat(40);
+    vi.mocked(gitDiffIndex).mockResolvedValue(index());
+    vi.mocked(gitOperationState).mockReset().mockResolvedValue("rebase");
+    vi.mocked(gitStashList)
+      .mockReset()
+      .mockResolvedValue([{ index: 0, sha, message: "WIP", timestamp: 1 }]);
+    vi.mocked(gitRemotes)
+      .mockReset()
+      .mockResolvedValue([{ name: "origin", url: "https://example.com/a.git" }]);
+    vi.mocked(gitTags).mockReset().mockResolvedValue([]);
+
+    await renderPanel();
+    vi.mocked(gitOperationState).mockClear();
+    vi.mocked(gitStashList).mockClear();
+    vi.mocked(gitRemotes).mockClear();
+    vi.mocked(gitTags).mockReset().mockRejectedValueOnce(new Error("tag read failed"));
+
+    await openBranchMenu();
+
+    // Error feedback is shown with retry, and menu exposes read-only Retry item.
+    expect(container.textContent).toContain("Couldn’t load Git options");
+    const retryMenuItem = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ].find((button) => button.textContent?.includes("Retry"));
+    expect(retryMenuItem).toBeDefined();
+
+    // Successful sibling (Stash) remains enabled.
+    const stashGroup = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Stash",
+    )!;
+    await act(async () => stashGroup.click());
+    await act(async () => {});
+    const dropAll = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Drop All Stashes…",
+    )!;
+    expect(dropAll.disabled).toBe(false);
+
+    // Failed lookup's destructive action (Delete Tag…) stays disabled.
+    const tagsGroup = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Tags",
+    )!;
+    await act(async () => tagsGroup.click());
+    await act(async () => {});
+    const deleteTag = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+      (button) => button.textContent?.trim() === "Delete Tag…",
+    )!;
+    expect(deleteTag.disabled).toBe(true);
+
+    // Retry only re-runs the failed lookup (tags), keeps menu open, clears error, enables Delete Tag….
+    vi.mocked(gitOperationState).mockClear();
+    vi.mocked(gitStashList).mockClear();
+    vi.mocked(gitRemotes).mockClear();
+    vi.mocked(gitTags).mockReset().mockResolvedValueOnce(["v1.0.0"]);
+    await act(async () => retryMenuItem!.click());
+    await act(async () => {});
+
+    expect(gitTags).toHaveBeenCalledTimes(1);
+    expect(gitStashList).not.toHaveBeenCalled();
+    expect(gitRemotes).not.toHaveBeenCalled();
+    expect(gitOperationState).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain("Couldn’t load Git options");
+    const deleteTagAfter = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+    ].find((button) => button.textContent?.trim() === "Delete Tag…")!;
+    expect(deleteTagAfter.disabled).toBe(false);
+  });
+
+  it.each([
+    ["operation", () => vi.mocked(gitOperationState).mockRejectedValueOnce(new Error("op failed"))],
+    ["stashes", () => vi.mocked(gitStashList).mockRejectedValueOnce(new Error("stash failed"))],
+    ["remotes", () => vi.mocked(gitRemotes).mockRejectedValueOnce(new Error("remote failed"))],
+  ] as const)(
+    "surfaces a rejected %s lookup without showing an error on empty results",
+    async (_kind, fail) => {
+      vi.mocked(gitDiffIndex).mockResolvedValue(index());
+      vi.mocked(gitOperationState).mockReset().mockResolvedValue(null);
+      vi.mocked(gitStashList).mockReset().mockResolvedValue([]);
+      vi.mocked(gitRemotes).mockReset().mockResolvedValue([]);
+      vi.mocked(gitTags).mockReset().mockResolvedValue([]);
+      await renderPanel();
+
+      // First open with genuinely empty results: no error feedback and no Retry item.
+      await openBranchMenu();
+      expect(container.textContent).not.toContain("Couldn’t load Git options");
+      expect(
+        [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].some((button) =>
+          button.textContent?.includes("Retry"),
+        ),
+      ).toBe(false);
+      // Close menu.
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[aria-label="Branch actions"]')!.click();
+      });
+
+      // Reopen with one lookup failing: surfaces feedback and Retry.
+      fail();
+      await openBranchMenu();
+      expect(container.textContent).toContain("Couldn’t load Git options");
+    },
+  );
+
+  it("ignores a late lookup response after closing the menu", async () => {
+    vi.mocked(gitDiffIndex).mockResolvedValue(index());
+    vi.mocked(gitOperationState).mockReset().mockResolvedValue(null);
+    vi.mocked(gitStashList).mockReset().mockResolvedValue([]);
+    vi.mocked(gitRemotes).mockReset().mockResolvedValue([]);
+    let rejectLateTags!: (error: Error) => void;
+    vi.mocked(gitTags)
+      .mockReset()
+      .mockImplementationOnce(
+        () =>
+          new Promise<string[]>((_resolve, reject) => {
+            rejectLateTags = reject;
+          }),
+      );
+
+    await renderPanel();
+    await openBranchMenu();
+    // Close the menu before the slow lookup settles.
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[aria-label="Branch actions"]')!.click();
+    });
+    await act(async () => {
+      rejectLateTags(new Error("stale failure after close"));
+    });
+    expect(container.textContent).not.toContain("stale failure after close");
+    expect(container.textContent).not.toContain("Couldn’t load Git options");
   });
 });
