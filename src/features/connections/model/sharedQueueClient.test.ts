@@ -1134,6 +1134,76 @@ describe("drain lease", () => {
     expect(editor.editRenewAt()).toBeUndefined();
   });
 
+  it("lets the queue move on when a restarted window with the same id syncs without opening an editor", async () => {
+    const host = leasedHost();
+    const crashed = host.client("desktop:win");
+    await crashed.initialize();
+    crashed.update((queue) => enqueueRemoteMessage(queue, waitingRow("a")));
+    await crashed.sync();
+    crashed.beginLocalEdit("a");
+    await crashed.sync();
+    expect((await host.queues.get("chat")).editingId).toBe("a");
+    const epoch = (await host.queues.get("chat")).drain!.epoch;
+
+    // App crashes and reopens within 90 s with the exact same persistent desktop clientId, no editor open.
+    const reopened = host.client("desktop:win");
+    await reopened.initialize();
+    expect(reopened.editRenewAt()).toBeUndefined();
+    for (let beat = 0; beat < 4; beat++) {
+      host.clock.at += QUEUE_LEASE_TTL_MS / 2;
+      vi.advanceTimersByTime(QUEUE_LEASE_TTL_MS / 2);
+      expect(await host.queues.renew("chat", "desktop:win", epoch)).not.toBeNull();
+      await reopened.sync();
+    }
+    const reaped = await host.queues.reapStale("chat");
+    expect(reaped.editingId).toBeUndefined();
+    await reopened.sync();
+    expect(reopened.snapshot().queue.editingId).toBeUndefined();
+    const token = await reopened.claim("a", false);
+    expect(token).toBeTruthy();
+  });
+
+  it("keeps editor B's draft alive when editor A disappears on the same row", async () => {
+    const host = leasedHost();
+    const editorA = host.client("desktop:a");
+    await editorA.initialize();
+    editorA.update((queue) => enqueueRemoteMessage(queue, waitingRow("a")));
+    await editorA.sync();
+    editorA.beginLocalEdit("a");
+    await editorA.sync();
+
+    // Window B reads the queue (already seeing A's editingId), then opens an editor on the same row.
+    const editorB = host.client("desktop:b");
+    await editorB.initialize();
+    expect(editorB.snapshot().queue.editingId).toBe("a");
+    editorB.beginLocalEdit("a");
+    await editorB.sync();
+    expect(editorB.editRenewAt()).toBeDefined();
+
+    // Window A disappears without saving or releasing. Window B keeps syncing across several TTLs.
+    for (let beat = 0; beat < 4; beat++) {
+      host.clock.at += QUEUE_LEASE_TTL_MS / 2;
+      vi.advanceTimersByTime(QUEUE_LEASE_TTL_MS / 2);
+      await editorB.sync();
+      expect((await host.queues.reapStale("chat")).editingId).toBe("a");
+      expect(editorB.snapshot().queue.editingId).toBe("a");
+      expect(editorB.snapshot().queue.messages.map((row) => row.id)).toEqual(["a"]);
+    }
+    // B saves its edited text cleanly and ends edit mode.
+    editorB.endLocalEdit("a");
+    editorB.update((queue) => ({
+      ...queue,
+      messages: queue.messages.map((row) =>
+        row.id === "a" ? { ...row, text: "Saved by B" } : row,
+      ),
+      editingId: undefined,
+    }));
+    await editorB.sync();
+    const finalQueue = await host.queues.get("chat");
+    expect(finalQueue.editingId).toBeUndefined();
+    expect(finalQueue.messages[0].text).toBe("Saved by B");
+  });
+
   it("passes the host's extra bookkeeping along without tripping over it", async () => {
     const host = leasedHost();
     const plain = host.client("desktop:win");

@@ -95,6 +95,15 @@ export type QueuedCompletionPart = {
   author: Extract<NonNullable<QueuedMessage["author"]>, { kind: "delegation" }>;
 };
 
+type StoredEditHolder = {
+  clientId: string;
+  /** Ephemeral identity minted per open editor; omitted by legacy/installed mobile clients. */
+  token?: string;
+  /** Drain lease epoch held by this client when the edit opened (used to fence stale releases). */
+  epoch?: number;
+  expiresAt: number;
+};
+
 type StoredQueue = SharedQueue & {
   /** Host-only identities and text lengths for sections of a batched completion. */
   completionParts?: Record<string, QueuedCompletionPart[]>;
@@ -115,9 +124,10 @@ type StoredQueue = SharedQueue & {
    * row the owner queued waits for the conversation's running subagents.
    */
   steeredRows?: string[];
-  /** Client that set `editingId`, Host-only so a closing or expired window does not strand it. */
+  /** Active editors holding `editingId`; Host-only, never sent on the wire. */
+  editingHolders?: StoredEditHolder[];
+  /** Legacy single-editor fields kept optional for reading older rows before migrate/save. */
   editingClientId?: string;
-  /** When `editingId` expires if its editor stops renewing; Host-only, never sent on the wire. */
   editingExpiresAt?: number;
 };
 const runOnlyRows = (queue: SharedQueue): string[] => (queue as StoredQueue).steerRunOnly ?? [];
@@ -254,12 +264,14 @@ export class SessionQueues {
       const marked = queue.steerWhenReady !== undefined || runOnlyRows(queue).length > 0;
       const staleEdit =
         queue.editingId !== undefined ||
+        (queue as StoredQueue).editingHolders !== undefined ||
         (queue as StoredQueue).editingClientId !== undefined ||
         (queue as StoredQueue).editingExpiresAt !== undefined;
       if (!owned && queue.status !== "restored" && !marked && !staleEdit) continue;
       delete queue.steerWhenReady;
       // No UI edit dialog survives a Host restart.
       delete queue.editingId;
+      delete (queue as StoredQueue).editingHolders;
       delete (queue as StoredQueue).editingClientId;
       delete (queue as StoredQueue).editingExpiresAt;
       // One that was given up on while it was being written may have been sent: it stays held,
@@ -341,14 +353,41 @@ export class SessionQueues {
     if (Number.isFinite(next)) this.leases.set(id, next);
     else this.leases.delete(id);
   }
-  /** From when an active edit may be reaped if its editor stops renewing. */
+  private editHolders(queue: SharedQueue): StoredEditHolder[] {
+    if (!queue.editingId) return [];
+    const stored = queue as StoredQueue;
+    if (Array.isArray(stored.editingHolders)) return stored.editingHolders;
+    if (stored.editingClientId) {
+      const expiresAt =
+        stored.editingExpiresAt ??
+        (queue.drain?.holder === stored.editingClientId
+          ? this.live(queue)
+            ? queue.drain.expiresAt
+            : 0
+          : this.now() + QUEUE_EDIT_TTL_MS);
+      return [{ clientId: stored.editingClientId, expiresAt }];
+    }
+    return [];
+  }
+  private holderMatches(
+    holder: StoredEditHolder,
+    clientId: string | undefined,
+    editToken: string | undefined,
+  ): boolean {
+    if (!clientId || holder.clientId !== clientId) return false;
+    // Tokenized edits renew/match only with their exact open-editor token; legacy/mobile edits
+    // have no token and match tokenless calls from the same client.
+    if (editToken !== undefined) return holder.token === editToken;
+    return holder.token === undefined;
+  }
+  /** From when an active edit may be reaped if all of its editors stop renewing. */
   private editDeadline(queue: SharedQueue): number | undefined {
     if (!queue.editingId) return undefined;
-    const stored = queue as StoredQueue;
-    if (stored.editingExpiresAt !== undefined) return stored.editingExpiresAt;
-    if (stored.editingClientId && queue.drain?.holder === stored.editingClientId)
-      return this.live(queue) ? queue.drain.expiresAt : 0;
-    return undefined;
+    const holders = this.editHolders(queue);
+    if (!holders.length) return undefined;
+    let latest = holders[0]!.expiresAt;
+    for (let i = 1; i < holders.length; i++) latest = Math.max(latest, holders[i]!.expiresAt);
+    return latest;
   }
   private editStale(queue: SharedQueue): boolean {
     const deadline = this.editDeadline(queue);
@@ -380,6 +419,7 @@ export class SessionQueues {
       agentRows: _agentRows,
       steeredRows: _steeredRows,
       completionParts: _completionParts,
+      editingHolders: _editingHolders,
       editingClientId: _editingClientId,
       editingExpiresAt: _editingExpiresAt,
       ...shared
@@ -403,10 +443,21 @@ export class SessionQueues {
       after: unknown;
     },
   ): Promise<SharedQueue> {
+    const editToken =
+      typeof params.editToken === "string" && params.editToken.length > 0
+        ? params.editToken
+        : undefined;
     if (action === "get" && params.leaseAware === true) {
       const queue = await this.get(id);
-      if (queue.editingId && queue.editingClientId === clientId && !this.editStale(queue))
-        await this.renewEdit(id, clientId);
+      if (
+        queue.editingId &&
+        !this.editStale(queue) &&
+        this.editHolders(queue).some(
+          (holder) =>
+            holder.expiresAt > this.now() && this.holderMatches(holder, clientId, editToken),
+        )
+      )
+        await this.renewEdit(id, clientId, editToken);
       return this.view(queue, true);
     }
     return this.db.scope(async () => {
@@ -415,7 +466,7 @@ export class SessionQueues {
       const epoch = Number.isSafeInteger(params.epoch) ? Number(params.epoch) : undefined;
       if (!aware) {
         await this.renew(id, clientId);
-        await this.renewEdit(id, clientId);
+        await this.renewEdit(id, clientId, editToken);
       }
       let queue: SharedQueue;
       if (action === "get") queue = await this.get(id);
@@ -437,7 +488,7 @@ export class SessionQueues {
             false,
             "Only a desktop that knows drain leases can hold one.",
           );
-        await this.release(id, clientId, epoch);
+        await this.release(id, clientId, epoch, editToken);
         queue = await this.get(id);
       } else if (action === "change") {
         await this.assertNoticesUntouched(id, change?.before, change?.after);
@@ -449,13 +500,9 @@ export class SessionQueues {
           // the lease with `lease`.
           params.takeOwnership === true && !aware ? clientId : undefined,
           clientId,
+          undefined,
+          editToken,
         );
-        if (
-          queue.editingId &&
-          (queue as StoredQueue).editingClientId === clientId &&
-          !this.editStale(queue)
-        )
-          await this.renewEdit(id, clientId);
         // Mobile now asks the home host to drain. Give back only the legacy lease
         // this exact client acquired with an older queue action, never another
         // sender's authority or a row whose delivery is already in flight.
@@ -587,9 +634,12 @@ export class SessionQueues {
     // Nothing left to send: nobody needs to hold the queue.
     if (!next.messages.length && next.drain && next.drain.expiresAt > 0)
       next.drain = { ...next.drain, expiresAt: 0 };
+    delete (next as StoredQueue).editingClientId;
+    delete (next as StoredQueue).editingExpiresAt;
     if (!next.editingId) {
-      delete (next as StoredQueue).editingClientId;
-      delete (next as StoredQueue).editingExpiresAt;
+      delete (next as StoredQueue).editingHolders;
+    } else if ((next as StoredQueue).editingHolders?.length === 0) {
+      delete (next as StoredQueue).editingHolders;
     }
     await this.db
       .prepare(
@@ -616,7 +666,7 @@ export class SessionQueues {
     } as StoredLease;
   }
   /** The holder gives its lease back (or the host takes it from a holder that makes no progress). */
-  async release(id: string, holder: string, epoch?: number): Promise<null> {
+  async release(id: string, holder: string, epoch?: number, editToken?: string): Promise<null> {
     return this.db.scope(async () => {
       await this.ready;
       const queue = await this.get(id);
@@ -626,12 +676,30 @@ export class SessionQueues {
         drain.holder === holder &&
         (epoch === undefined || drain.epoch === epoch) &&
         this.live(queue);
-      const clearEdit = !!queue.editingId && (queue as StoredQueue).editingClientId === holder;
-      if (releaseDrain || clearEdit) {
+      const staleEpoch =
+        epoch !== undefined && !!drain && drain.holder === holder && drain.epoch !== epoch;
+      const holders = this.editHolders(queue);
+      const remaining = holders.filter((entry) => {
+        if (entry.clientId !== holder) return true;
+        if (editToken !== undefined) return entry.token !== editToken;
+        // A release without an editToken never clears a tokenized edit, nor a newer epoch's edit.
+        if (entry.token !== undefined) return true;
+        if (epoch !== undefined && entry.epoch !== undefined) return entry.epoch !== epoch;
+        if (staleEpoch) return true;
+        return false;
+      });
+      const releasedEdit = remaining.length !== holders.length;
+      const liveRemaining = remaining.filter((entry) => entry.expiresAt > this.now());
+      const clearEdit = releasedEdit && liveRemaining.length === 0;
+      if (releaseDrain || releasedEdit) {
         await this.save(id, {
           ...queue,
           ...(releaseDrain ? { drain: { ...drain, expiresAt: 0 } } : {}),
-          ...(clearEdit ? { editingId: undefined } : {}),
+          ...(clearEdit
+            ? { editingId: undefined, editingHolders: undefined }
+            : releasedEdit
+              ? { editingHolders: liveRemaining }
+              : {}),
         });
       }
       return null;
@@ -716,20 +784,9 @@ export class SessionQueues {
         !this.live(queue)
       )
         return null;
-      const renewDrain = drain.expiresAt - this.now() < QUEUE_LEASE_TTL_MS - QUEUE_RENEW_AFTER_MS;
-      const ownsEdit =
-        !!queue.editingId && queue.editingClientId === holder && !this.editStale(queue);
-      const renewOwnEdit =
-        ownsEdit &&
-        (queue.editingExpiresAt === undefined ||
-          queue.editingExpiresAt - this.now() < QUEUE_EDIT_TTL_MS - QUEUE_RENEW_AFTER_MS);
-      if (!renewDrain && !renewOwnEdit) return drain;
-      const renewed = renewDrain ? { ...drain, expiresAt: this.now() + QUEUE_LEASE_TTL_MS } : drain;
-      const next: StoredQueue = {
-        ...queue,
-        drain: renewed,
-        ...(renewOwnEdit ? { editingExpiresAt: this.now() + QUEUE_EDIT_TTL_MS } : {}),
-      };
+      if (drain.expiresAt - this.now() >= QUEUE_LEASE_TTL_MS - QUEUE_RENEW_AFTER_MS) return drain;
+      const renewed = { ...drain, expiresAt: this.now() + QUEUE_LEASE_TTL_MS };
+      const next: StoredQueue = { ...queue, drain: renewed };
       await this.db
         .prepare("UPDATE session_queues SET payload=? WHERE session_id=?")
         .run(JSON.stringify(next), id);
@@ -737,19 +794,30 @@ export class SessionQueues {
       return renewed;
     });
   }
-  /** Extends a live edit owned by `clientId` once `QUEUE_RENEW_AFTER_MS` of it is used. */
-  async renewEdit(id: string, clientId: string): Promise<boolean> {
+  /** Extends a live edit owned by `clientId` (and `editToken` when tokenized) once `QUEUE_RENEW_AFTER_MS` of it is used. */
+  async renewEdit(id: string, clientId: string, editToken?: string): Promise<boolean> {
     return this.db.scope(async () => {
       await this.ready;
       const queue = await this.get(id);
-      if (!queue.editingId || queue.editingClientId !== clientId || this.editStale(queue))
-        return false;
-      if (
-        queue.editingExpiresAt !== undefined &&
-        queue.editingExpiresAt - this.now() >= QUEUE_EDIT_TTL_MS - QUEUE_RENEW_AFTER_MS
-      )
-        return true;
-      const next: StoredQueue = { ...queue, editingExpiresAt: this.now() + QUEUE_EDIT_TTL_MS };
+      if (!queue.editingId || this.editStale(queue)) return false;
+      const now = this.now();
+      const holders = this.editHolders(queue);
+      const match = holders.find(
+        (entry) => entry.expiresAt > now && this.holderMatches(entry, clientId, editToken),
+      );
+      if (!match) return false;
+      if (match.expiresAt - now >= QUEUE_EDIT_TTL_MS - QUEUE_RENEW_AFTER_MS) return true;
+      const nextHolders = holders
+        .filter((entry) => entry.expiresAt > now)
+        .map((entry) =>
+          entry === match ? { ...entry, expiresAt: now + QUEUE_EDIT_TTL_MS } : entry,
+        );
+      const next: StoredQueue = {
+        ...queue,
+        editingHolders: nextHolders,
+      };
+      delete next.editingClientId;
+      delete next.editingExpiresAt;
       await this.db
         .prepare("UPDATE session_queues SET payload=? WHERE session_id=?")
         .run(JSON.stringify(next), id);
@@ -884,6 +952,7 @@ export class SessionQueues {
     owner?: string,
     editor?: string,
     hostCompletions?: { parts: StoredQueue["completionParts"] },
+    editToken?: string,
   ): Promise<SharedQueue> {
     return this.db.scope(async () => {
       await this.ready;
@@ -901,12 +970,64 @@ export class SessionQueues {
       incoming.messages = accepted;
       const next = mergeQueueChange(current, { before: old, after: incoming }) as StoredQueue;
       if (hostCompletions) next.completionParts = hostCompletions.parts;
+      const now = this.now();
+      const existingHolders = this.editHolders(current).filter((entry) => entry.expiresAt > now);
+      delete next.editingClientId;
+      delete next.editingExpiresAt;
       if (!next.editingId) {
-        delete next.editingClientId;
-        delete next.editingExpiresAt;
-      } else if (editor && (next.editingId !== current.editingId || !next.editingClientId)) {
-        next.editingClientId = editor;
-        next.editingExpiresAt = this.now() + QUEUE_EDIT_TTL_MS;
+        // Cancelling an edit in one window keeps `editingId` live if another editor still holds it.
+        const cancelOnly =
+          !!current.editingId &&
+          old.editingId === current.editingId &&
+          !incoming.editingId &&
+          sameQueueValue(old.messages, incoming.messages) &&
+          next.messages.some((row) => row.id === current.editingId);
+        if (cancelOnly && existingHolders.length > 0) {
+          const remaining = existingHolders.filter(
+            (entry) => !this.holderMatches(entry, editor, editToken),
+          );
+          if (remaining.length > 0 && remaining.length < existingHolders.length) {
+            next.editingId = current.editingId;
+            next.editingHolders = remaining;
+          } else {
+            delete next.editingHolders;
+          }
+        } else {
+          delete next.editingHolders;
+        }
+      } else {
+        const requestingEdit =
+          !!editor &&
+          incoming.editingId === next.editingId &&
+          (next.editingId !== current.editingId ||
+            old.editingId !== incoming.editingId ||
+            editToken !== undefined);
+        if (requestingEdit) {
+          const baseHolders = next.editingId === current.editingId ? existingHolders : [];
+          const currentEpoch =
+            current.drain?.holder === editor && this.live(current)
+              ? current.drain.epoch
+              : undefined;
+          const entry: StoredEditHolder = {
+            clientId: editor,
+            ...(editToken !== undefined ? { token: editToken } : {}),
+            ...(currentEpoch !== undefined ? { epoch: currentEpoch } : {}),
+            expiresAt: now + QUEUE_EDIT_TTL_MS,
+          };
+          const index = baseHolders.findIndex((holder) =>
+            this.holderMatches(holder, editor, editToken),
+          );
+          next.editingHolders =
+            index >= 0
+              ? baseHolders.map((holder, idx) => (idx === index ? entry : holder))
+              : [...baseHolders, entry];
+        } else if (next.editingId === current.editingId && this.editStale(current)) {
+          // A bystander's unrelated change must not resurrect an already-expired edit.
+          next.editingId = undefined;
+          delete next.editingHolders;
+        } else if (existingHolders.length > 0) {
+          next.editingHolders = existingHolders;
+        }
       }
       // The queue was emptied meanwhile, so its status is gone, and both sides still name the same
       // one. A row without a status would never be sent, released or shown.

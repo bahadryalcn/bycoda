@@ -78,8 +78,23 @@ export const QUEUE_SYNC_DEADLINE_MS = 20_000;
 export const HUNG_CLAIM_MS = 30_000;
 /** Queues another computer changed, to be read at once even if idle or hidden. */
 const woken = new Set<string>();
+/** Open queued-message editors in this window, so even a row already marked edited elsewhere registers. */
+const localEditIntents = new Map<string, string>();
 let wakeAll = false;
 let runTick: (() => void) | undefined;
+/** Records whether this window itself opened or closed a queued-message edit dialog. */
+export function noteLocalQueuedEdit(sessionId: string, messageId?: string): void {
+  if (messageId) localEditIntents.set(sessionId, messageId);
+  else localEditIntents.delete(sessionId);
+  const entry = localQueues.get(sessionId);
+  if (entry) {
+    if (messageId) entry.client.beginLocalEdit(messageId);
+    else entry.client.endLocalEdit();
+    entry.nextIdleSyncAt = 0;
+  }
+  if (localQueues.has(sessionId) || woken.size < 256) woken.add(sessionId);
+  runTick?.();
+}
 /** The host saw another computer change these shared queues (`undefined`: any). */
 export function wakeSharedLocalQueues(ids?: string[]): void {
   if (ids && ids.length === 0) return;
@@ -725,6 +740,8 @@ export function useSharedLocalQueues(
               session.id,
               desktopQueueClientId,
             );
+            const openEdit = localEditIntents.get(session.id);
+            if (openEdit) client.beginLocalEdit(openEdit);
             client.allowAutomaticLease = () => !!sessionById(sessionsRef.current, session.id);
             entry = {
               client,

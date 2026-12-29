@@ -107,6 +107,7 @@ const base = {
   clientId: IdentifierSchema,
   leaseAware: z.boolean().optional(),
   epoch: SafeCounterSchema.optional(),
+  editToken: IdentifierSchema.optional(),
   ownerId: text.optional(),
   claimId: text.optional(),
 };
