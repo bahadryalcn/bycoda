@@ -129,6 +129,58 @@ export function knownLocalModelMessage(message: string): string | undefined {
       return t("Model could not be loaded by the local recognizer.");
     case "Downloaded model is incomplete.":
       return t("Downloaded model is incomplete.");
+    case "Downloaded model is incomplete. Download it again to repair it.":
+      return t("Downloaded model is incomplete. Download it again to repair it.");
+    case "Not enough disk space for the model download. Free space and try again.":
+      return t("Not enough disk space for the model download. Free space and try again.");
+    case "The model download could not write to the bycoda voice folder. Check its permissions and try again.":
+      return t(
+        "The model download could not write to the Bycoda voice folder. Check its permissions and try again.",
+      );
+    case "The download stalled: no data arrived for several minutes. Check the connection and try again.":
+      return t(
+        "The download stalled: no data arrived for several minutes. Check the connection and try again.",
+      );
+    case "The download took longer than the maximum allowed time and was stopped. Try again on a faster connection.":
+      return t(
+        "The download took longer than the maximum allowed time and was stopped. Try again on a faster connection.",
+      );
+    case "The voice Python runtime could not be started. Run voice setup again.":
+      return t("The voice Python runtime could not be started. Run voice setup again.");
+    case "The model downloader produced too much output and was stopped. Try again.":
+      return t("The model downloader produced too much output and was stopped. Try again.");
+    case "The huggingface_hub package is missing from the voice environment. Run voice setup again.":
+      return t(
+        "The huggingface_hub package is missing from the voice environment. Run voice setup again.",
+      );
+    case "A Python package the downloader needs is missing from the voice environment. Run voice setup again.":
+      return t(
+        "A Python package the downloader needs is missing from the voice environment. Run voice setup again.",
+      );
+    case "A downloaded model file failed verification. Delete the partial model and download it again.":
+      return t(
+        "A downloaded model file failed verification. Delete the partial model and download it again.",
+      );
+    case "A downloaded model file failed verification. Try downloading it again.":
+      return t("A downloaded model file failed verification. Try downloading it again.");
+    case "The model repository is not available from the download service. Try again later.":
+      return t("The model repository is not available from the download service. Try again later.");
+    case "The connection to the model download service failed. Check the connection and try again.":
+      return t(
+        "The connection to the model download service failed. Check the connection and try again.",
+      );
+    case "The voice model folder could not be prepared for download.":
+      return t("The voice model folder could not be prepared for download.");
+    case "GGUF dictation models are unavailable on this platform.":
+      return t("GGUF dictation models are unavailable on this platform.");
+    case "The local dictation runtime folder is invalid.":
+      return t("The local dictation runtime folder is invalid.");
+    case "Installing GGUF dictation models requires npm on this computer.":
+      return t("Installing GGUF dictation models requires npm on this computer.");
+    case "Could not install the local GGUF dictation runtime.":
+      return t("Could not install the local GGUF dictation runtime.");
+    case "Model download exceeded its catalog size.":
+      return t("Model download exceeded its catalog size.");
     default:
       return undefined;
   }
