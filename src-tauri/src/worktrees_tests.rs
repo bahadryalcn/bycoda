@@ -620,6 +620,140 @@ fn abandoned_temp_receipt_alone_does_not_block_untouched_startup_reconciliation(
 }
 
 #[test]
+fn unregistered_retry_through_alias_or_case_variant_clears_journal_and_fence() {
+    let repo = repo();
+    let root = repo.0.join("repo");
+    let target = create(&root, "retry-alias", "main", false).unwrap();
+    let unrelated = create(&root, "keep-unrelated", "main", false).unwrap();
+    let target_path = Path::new(&target.path);
+    let unrelated_path = Path::new(&unrelated.path);
+    let main = list(&root).unwrap().remove(0).path;
+
+    let journal_dir = removal_journal_directory(&root).unwrap();
+    std::fs::create_dir_all(&journal_dir).unwrap();
+    let receipt = journal_dir.join("retry-alias.json");
+    let saved = NativeRemovalJournal {
+        path: target.path.clone(),
+        branch: "retry-alias".into(),
+        head: target.head.clone(),
+        manifest: native_removal_manifest(target_path).unwrap(),
+    };
+    std::fs::write(&receipt, serde_json::to_vec(&saved).unwrap()).unwrap();
+    git_checked(
+        &root,
+        &["worktree", "remove", "--force", "--", &target.path],
+    )
+    .unwrap();
+    std::fs::create_dir_all(target_path).unwrap();
+
+    let alias_parent = repo.0.join("trusted-parent-alias");
+    directory_link(&alias_parent, target_path.parent().unwrap());
+    let alias_target = alias_parent.join(target_path.file_name().unwrap());
+
+    let file = journal();
+    prepare_removal(&file, target_path, &main).unwrap();
+    prepare_removal(&file, unrelated_path, &main).unwrap();
+    crate::worktree_lifecycle::block_removal_recovery(target_path);
+
+    remove_tracked(&file, &root, &alias_target, false).unwrap();
+    assert!(!target_path.exists());
+    assert!(!receipt.exists());
+    assert_eq!(
+        pending_removals(&file).unwrap(),
+        [(unrelated.path.clone(), main.clone())]
+    );
+    // Recreate folder to verify the recovery fence was cleared and does not block spawns.
+    std::fs::create_dir_all(target_path).unwrap();
+    assert!(crate::worktree_lifecycle::reserve_spawn(target_path).is_ok());
+
+    #[cfg(windows)]
+    {
+        let case_tree = create(&root, "retry-case", "main", false).unwrap();
+        let case_path = Path::new(&case_tree.path);
+        let case_receipt = journal_dir.join("retry-case.json");
+        let case_saved = NativeRemovalJournal {
+            path: case_tree.path.clone(),
+            branch: "retry-case".into(),
+            head: case_tree.head.clone(),
+            manifest: native_removal_manifest(case_path).unwrap(),
+        };
+        std::fs::write(&case_receipt, serde_json::to_vec(&case_saved).unwrap()).unwrap();
+        git_checked(
+            &root,
+            &["worktree", "remove", "--force", "--", &case_tree.path],
+        )
+        .unwrap();
+        std::fs::create_dir_all(case_path).unwrap();
+
+        let upper_name = case_path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .to_ascii_uppercase();
+        let case_variant = case_path.parent().unwrap().join(upper_name);
+        prepare_removal(&file, case_path, &main).unwrap();
+        crate::worktree_lifecycle::block_removal_recovery(case_path);
+
+        remove_tracked(&file, &root, &case_variant, false).unwrap();
+        assert!(!case_path.exists());
+        assert!(!case_receipt.exists());
+        assert_eq!(
+            pending_removals(&file).unwrap(),
+            [(unrelated.path.clone(), main)]
+        );
+        std::fs::create_dir_all(case_path).unwrap();
+        assert!(crate::worktree_lifecycle::reserve_spawn(case_path).is_ok());
+    }
+
+    let _ = detach_removal_link(&repo.0, &alias_parent);
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+#[test]
+fn startup_reconciliation_keeps_registered_tree_intact_with_equivalent_alternate_key() {
+    let repo = repo();
+    let root = repo.0.join("repo");
+    let tree = create(&root, "registered-alt-key", "main", false).unwrap();
+    let path = Path::new(&tree.path);
+    std::fs::write(path.join("keep.txt"), "must remain intact").unwrap();
+    let main = list(&root).unwrap().remove(0).path;
+
+    let journal_dir = removal_journal_directory(&root).unwrap();
+    std::fs::create_dir_all(&journal_dir).unwrap();
+    let receipt = journal_dir.join("registered.json");
+    let saved = NativeRemovalJournal {
+        path: tree.path.clone(),
+        branch: "registered-alt-key".into(),
+        head: tree.head.clone(),
+        manifest: native_removal_manifest(path).unwrap(),
+    };
+    std::fs::write(&receipt, serde_json::to_vec(&saved).unwrap()).unwrap();
+
+    let alias_parent = repo.0.join("startup-alias");
+    directory_link(&alias_parent, path.parent().unwrap());
+    let alt_key = alias_parent.join(path.file_name().unwrap());
+
+    let file = journal();
+    prepare_removal(&file, &alt_key, &main).unwrap();
+    reconcile_removals(&file).unwrap();
+
+    // Still registered: startup must leave files, registration, receipt and pending row intact.
+    assert!(path.join("keep.txt").exists());
+    assert!(receipt.exists());
+    assert!(list(&root)
+        .unwrap()
+        .iter()
+        .any(|entry| same_path(Path::new(&entry.path), path)));
+    assert_eq!(
+        pending_removals(&file).unwrap(),
+        [(path_to_js(&alt_key), main)]
+    );
+
+    let _ = detach_removal_link(&repo.0, &alias_parent);
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+#[test]
 fn orchestration_worktree_starts_from_the_lead_checkout_contents() {
     let repo = repo();
     let root = repo.0.join("repo");
@@ -848,7 +982,7 @@ fn removal_journal_is_idempotent_removable_and_reports_corruption() {
         pending_removals(&file).unwrap(),
         [(path_to_js(&path), "/first-project".to_string())]
     );
-    finish_removal(&file, &path_to_js(&path)).unwrap();
+    finish_removal(&file, &path).unwrap();
     assert!(pending_removals(&file).unwrap().is_empty());
     std::fs::write(&file, "not json").unwrap();
     assert!(pending_removals(&file).unwrap_err().contains("corrupt"));

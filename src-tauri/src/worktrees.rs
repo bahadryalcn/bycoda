@@ -137,7 +137,7 @@ fn list(root: &Path) -> Result<Vec<Worktree>, String> {
     )?))
 }
 
-fn same_path(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
     let a =
         crate::worktree_lifecycle::canonical_workspace_path(a).unwrap_or_else(|_| a.to_path_buf());
     let b =
@@ -925,7 +925,9 @@ fn git_remove_and_reconcile(root: &Path, tree: &Worktree, force: bool) -> Result
     }
     args.extend(["--", tree.path.as_str()]);
     let result = git_checked(root, &args);
-    let registered = list(root)?.iter().any(|entry| entry.path == tree.path);
+    let registered = list(root)?
+        .iter()
+        .any(|entry| same_path(Path::new(&entry.path), Path::new(&tree.path)));
     if !registered {
         return recover_remnants(root, Path::new(&tree.path));
     }
@@ -1360,15 +1362,15 @@ fn pending_removals(file: &Path) -> Result<Vec<(String, String)>, String> {
 /// Records the removal before Git is touched. An existing entry stays as it is.
 fn prepare_removal(file: &Path, path: &Path, project_cwd: &str) -> Result<(), String> {
     change_journal(file, |removals| {
-        removals
-            .entry(path_to_js(path))
-            .or_insert_with(|| project_cwd.to_owned());
+        if !removals.keys().any(|key| same_path(Path::new(key), path)) {
+            removals.insert(path_to_js(path), project_cwd.to_owned());
+        }
     })
 }
 
-fn finish_removal(file: &Path, path: &str) -> Result<(), String> {
+fn finish_removal(file: &Path, path: &Path) -> Result<(), String> {
     change_journal(file, |removals| {
-        removals.remove(path);
+        removals.retain(|key, _| !same_path(Path::new(key), path));
     })
 }
 
@@ -1417,7 +1419,9 @@ fn reconcile_removal(file: &Path, path: &str, project: &str) -> Result<(), Strin
             Ok(scan) if !scan.matching.is_empty() => {
                 // Registered partial removals need a fresh explicit review;
                 // never force through new source changes during startup.
-                let registered = list(root)?.iter().any(|entry| entry.path == path);
+                let registered = list(root)?
+                    .iter()
+                    .any(|entry| same_path(Path::new(&entry.path), worktree));
                 if registered {
                     return Ok(());
                 }
@@ -1438,7 +1442,7 @@ fn reconcile_removal(file: &Path, path: &str, project: &str) -> Result<(), Strin
                 ))
             }
         }
-        finish_removal(file, path)
+        finish_removal(file, worktree)
     })
 }
 
@@ -1468,7 +1472,7 @@ fn remove_tracked(
                 return Err(error);
             }
             remove(root, path, force)?;
-            finish_removal(journal, &path_to_js(path))?;
+            finish_removal(journal, path)?;
             let main = list(root)?
                 .into_iter()
                 .find(|entry| entry.is_main)
@@ -1493,12 +1497,12 @@ fn remove_tracked(
             // Keep the journal and process-start fence through partial or uncertain failures.
             return Err(error);
         }
-        finish_removal(journal, &tree.path).map_err(|cleanup| {
+        finish_removal(journal, Path::new(&tree.path)).map_err(|cleanup| {
             format!("{error}. The cleanup journal stays until recovery on restart: {cleanup}")
         })?;
         return Err(error);
     }
-    if let Err(error) = finish_removal(journal, &tree.path) {
+    if let Err(error) = finish_removal(journal, Path::new(&tree.path)) {
         log::warn!("Worktree removed; recovery journal cleanup will retry on restart: {error}");
     }
     Ok(WorktreeRemoval {
