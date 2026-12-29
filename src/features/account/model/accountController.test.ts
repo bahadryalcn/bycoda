@@ -367,6 +367,74 @@ describe("account controller", () => {
     expect(unconfigured.native.status).toHaveBeenCalledTimes(2);
   });
 
+  it("re-reads status before starting sign-in when provider is unknown and recovers a stored Supabase session", async () => {
+    const scope = "supabase:bycoda:staging:https://api.test:https://auth.test/auth/v1";
+    const t = setup({ signedIn: true, authProvider: "supabase", storageScope: scope });
+    t.native.status.mockRejectedValueOnce(new AccountNativeError("keychain", "store busy"));
+    await t.controller.start();
+    expect(t.controller.getState()).toMatchObject({ phase: "signed-out", notice: null });
+    expect(t.controller.getAuthProvider()).toBe("clerk");
+
+    // Clicking sign-in while status is unknown must re-read status and recover the Supabase session instead of starting Clerk sign-in.
+    await t.controller.signIn();
+    expect(t.native.status).toHaveBeenCalledTimes(2);
+    expect(t.native.signInStart).not.toHaveBeenCalled();
+    expect(t.openExternal).not.toHaveBeenCalled();
+    expect(t.controller.getAuthProvider()).toBe("supabase");
+    const state = t.controller.getState();
+    expect(state).toMatchObject({ phase: "signed-in", stale: false });
+    if (state.phase !== "signed-in") throw new Error("expected signed in");
+    expect(readDeviceId(state.context.user.id, t.storage, scope)).toBe(state.deviceId);
+  });
+
+  it("reports a retryable error and keeps unverifiedSession when status fails again on sign-in click", async () => {
+    const scope = "supabase:bycoda:staging:https://api.test:https://auth.test/auth/v1";
+    const t = setup({ signedIn: true, authProvider: "supabase", storageScope: scope });
+    t.native.status
+      .mockRejectedValueOnce(new AccountNativeError("keychain", "store busy"))
+      .mockRejectedValueOnce(new AccountNativeError("keychain", "store still busy"));
+    await t.controller.start();
+    expect(t.controller.getState()).toMatchObject({ phase: "signed-out", notice: null });
+
+    await t.controller.signIn();
+    expect(t.native.status).toHaveBeenCalledTimes(2);
+    expect(t.native.signInStart).not.toHaveBeenCalled();
+    expect(t.controller.getState()).toMatchObject({
+      phase: "signed-out",
+      notice: "sign-in-failed",
+      message: "store still busy",
+    });
+
+    // A later foreground/online revalidate can still recover the stored Supabase session.
+    t.advance(60_000);
+    await t.controller.revalidate();
+    expect(t.native.status).toHaveBeenCalledTimes(3);
+    expect(t.controller.getAuthProvider()).toBe("supabase");
+    expect(t.controller.getState()).toMatchObject({ phase: "signed-in", stale: false });
+  });
+
+  it("preserves unverifiedSession when a browser sign-in start is refused", async () => {
+    const t = setup({ signedIn: true });
+    t.goOffline();
+    await t.controller.start();
+    expect(t.controller.getState()).toMatchObject({ phase: "signed-out", notice: null });
+
+    t.native.signInStart.mockRejectedValueOnce(
+      new AccountNativeError("failed", "provider refused"),
+    );
+    await t.controller.signIn();
+    expect(t.controller.getState()).toMatchObject({
+      phase: "signed-out",
+      notice: "sign-in-failed",
+      message: "provider refused",
+    });
+
+    t.goOnline();
+    t.advance(60_000);
+    await t.controller.revalidate();
+    expect(t.controller.getState()).toMatchObject({ phase: "signed-in", stale: false });
+  });
+
   it("ignores a cache older than seven days", async () => {
     const stale = {
       [CACHE_KEY]: JSON.stringify({
