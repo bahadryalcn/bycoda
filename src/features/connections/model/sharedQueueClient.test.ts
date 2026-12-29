@@ -1204,6 +1204,203 @@ describe("drain lease", () => {
     expect(finalQueue.messages[0].text).toBe("Saved by B");
   });
 
+  it("retries without editToken on change, get and release when an older Host reports params: unrecognized editToken", async () => {
+    const oldSchemaError = (method: string) =>
+      new Error(`Invalid Host RPC request: ${method} (params: unrecognized editToken)`);
+    const makeClientAgainstOld = (
+      host: ReturnType<typeof leasedHost>,
+      rejectActions: Set<string>,
+      seen: { method: string; hasToken: boolean }[],
+    ) => {
+      const base = host.client("desktop:win");
+      const raw = (base as unknown as { request: QueueTransport }).request;
+      const wrapped: QueueTransport = async (method, params) => {
+        const hasToken = "editToken" in params;
+        seen.push({ method, hasToken });
+        const action = method.replace(/^sessions\.queue\./, "");
+        if (hasToken && rejectActions.has(action)) throw oldSchemaError(method);
+        return raw(method, params);
+      };
+      return new SharedQueueClient(
+        "machine",
+        "host",
+        "chat",
+        "desktop:win",
+        wrapped,
+        async (_machineId, files) => files,
+      );
+    };
+
+    // 1. Old schema rejects editToken on change (and all subsequent calls skip editToken).
+    {
+      const host = leasedHost();
+      const seed = host.client("desktop:seed");
+      await seed.initialize();
+      seed.update((queue) => enqueueRemoteMessage(queue, waitingRow("a")));
+      await seed.sync();
+
+      const seen: { method: string; hasToken: boolean }[] = [];
+      const client = makeClientAgainstOld(host, new Set(["change", "get", "release"]), seen);
+      await client.initialize();
+      client.beginLocalEdit("a");
+      await client.sync();
+      expect((await host.queues.get("chat")).editingId).toBe("a");
+      expect(seen.filter((call) => call.method === "sessions.queue.change")).toEqual([
+        { method: "sessions.queue.change", hasToken: true },
+        { method: "sessions.queue.change", hasToken: false },
+      ]);
+      // Subsequent get and release remember editToken is unsupported and omit it.
+      await client.sync();
+      await client.releaseLease();
+      expect((await host.queues.get("chat")).editingId).toBeUndefined();
+    }
+
+    // 2. Old schema rejects editToken specifically on get.
+    {
+      const host = leasedHost();
+      const seed = host.client("desktop:seed");
+      await seed.initialize();
+      seed.update((queue) => enqueueRemoteMessage(queue, waitingRow("a")));
+      await seed.sync();
+
+      const seen: { method: string; hasToken: boolean }[] = [];
+      const client = makeClientAgainstOld(host, new Set(["get"]), seen);
+      await client.initialize();
+      client.beginLocalEdit("a");
+      await client.sync();
+      expect((await host.queues.get("chat")).editingId).toBe("a");
+      const getsAfterChange = seen.filter(
+        (call, index) => call.method === "sessions.queue.get" && index > 0,
+      );
+      expect(getsAfterChange).toEqual([
+        { method: "sessions.queue.get", hasToken: true },
+        { method: "sessions.queue.get", hasToken: false },
+      ]);
+    }
+
+    // 3. Old schema rejects editToken specifically on release.
+    {
+      const host = leasedHost();
+      const seed = host.client("desktop:seed");
+      await seed.initialize();
+      seed.update((queue) => enqueueRemoteMessage(queue, waitingRow("a")));
+      await seed.sync();
+
+      const seen: { method: string; hasToken: boolean }[] = [];
+      const client = makeClientAgainstOld(host, new Set(["release"]), seen);
+      await client.initialize();
+      client.beginLocalEdit("a");
+      await client.sync();
+      await client.releaseLease();
+      expect(seen.filter((call) => call.method === "sessions.queue.release")).toEqual([
+        { method: "sessions.queue.release", hasToken: true },
+        { method: "sessions.queue.release", hasToken: false },
+      ]);
+      expect(client.editRenewAt()).toBeUndefined();
+    }
+  });
+
+  it("preserves a local edit token opened while a GET is pending so renewals match past 90 seconds", async () => {
+    const host = leasedHost();
+    const seed = host.client("desktop:holder");
+    await seed.initialize();
+    seed.update((queue) => enqueueRemoteMessage(queue, waitingRow("a")));
+    await seed.sync();
+
+    const base = host.client("desktop:editor");
+    const raw = (base as unknown as { request: QueueTransport }).request;
+    let holdNextGet = false;
+    let releaseGet!: () => void;
+    let getHeld!: () => void;
+    const heldReady = new Promise<void>((resolve) => {
+      getHeld = resolve;
+    });
+    const sentTokens: { method: string; token?: string }[] = [];
+    const wrapped: QueueTransport = async <T>(method: string, params: Record<string, unknown>) => {
+      if (method === "sessions.queue.change" || method === "sessions.queue.get") {
+        sentTokens.push({ method, token: params.editToken as string | undefined });
+      }
+      if (method === "sessions.queue.get" && holdNextGet) {
+        holdNextGet = false;
+        const result = await raw<T>(method, params);
+        getHeld();
+        await new Promise<void>((resolve) => {
+          releaseGet = resolve;
+        });
+        return result;
+      }
+      return raw<T>(method, params);
+    };
+    const editor = new SharedQueueClient(
+      "machine",
+      "host",
+      "chat",
+      "desktop:editor",
+      wrapped,
+      async (_machineId, files) => files,
+    );
+    await editor.initialize();
+
+    // Start a GET, open a local edit while that GET is still pending, then let the stale GET answer arrive.
+    holdNextGet = true;
+    const syncing = editor.sync();
+    await heldReady;
+    editor.beginLocalEdit("a");
+    releaseGet();
+    await syncing;
+
+    const changeToken = sentTokens.find((entry) => entry.method === "sessions.queue.change")?.token;
+    expect(changeToken).toBeTruthy();
+
+    // Advance fake time well past 90 s: renewals must carry the exact registered token and keep editingId alive.
+    for (let beat = 0; beat < 4; beat++) {
+      host.clock.at += QUEUE_LEASE_TTL_MS / 2;
+      vi.advanceTimersByTime(QUEUE_LEASE_TTL_MS / 2);
+      await editor.sync();
+      expect((await host.queues.reapStale("chat")).editingId).toBe("a");
+    }
+    const renewalGets = sentTokens.filter(
+      (entry) => entry.method === "sessions.queue.get" && entry.token === changeToken,
+    );
+    expect(renewalGets.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("returns the refusal instead of looping forever when registering a second editor fails with QUEUE_FULL", async () => {
+    const host = leasedHost();
+    const editorA = host.client("desktop:a");
+    await editorA.initialize();
+    editorA.update((queue) => enqueueRemoteMessage(queue, waitingRow("a")));
+    await editorA.sync();
+    editorA.beginLocalEdit("a");
+    await editorA.sync();
+
+    const base = host.client("desktop:b");
+    const raw = (base as unknown as { request: QueueTransport }).request;
+    let calls = 0;
+    const wrapped: QueueTransport = async (method, params) => {
+      calls++;
+      if (calls > 10) throw new Error("Infinite retry loop detected");
+      if (method === "sessions.queue.change")
+        throw new Error("Host rejected request [QUEUE_FULL]: Shared queue is full.");
+      return raw(method, params);
+    };
+    const editorB = new SharedQueueClient(
+      "machine",
+      "host",
+      "chat",
+      "desktop:b",
+      wrapped,
+      async (_machineId, files) => files,
+    );
+    await editorB.initialize();
+    calls = 0;
+    // Register editor B on row "a" (already edited by A): definite refusal must reject promptly with bounded calls.
+    editorB.beginLocalEdit("a");
+    await expect(editorB.sync()).rejects.toThrow(/Shared queue is full/);
+    expect(calls).toBeLessThanOrEqual(2);
+    expect(editorB.snapshot().error).toContain("Shared queue is full");
+  });
+
   it("passes the host's extra bookkeeping along without tripping over it", async () => {
     const host = leasedHost();
     const plain = host.client("desktop:win");

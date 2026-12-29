@@ -676,16 +676,14 @@ export class SessionQueues {
         drain.holder === holder &&
         (epoch === undefined || drain.epoch === epoch) &&
         this.live(queue);
-      const staleEpoch =
-        epoch !== undefined && !!drain && drain.holder === holder && drain.epoch !== epoch;
       const holders = this.editHolders(queue);
       const remaining = holders.filter((entry) => {
         if (entry.clientId !== holder) return true;
         if (editToken !== undefined) return entry.token !== editToken;
-        // A release without an editToken never clears a tokenized edit, nor a newer epoch's edit.
+        // A release without an editToken never clears a tokenized edit.
         if (entry.token !== undefined) return true;
-        if (epoch !== undefined && entry.epoch !== undefined) return entry.epoch !== epoch;
-        if (staleEpoch) return true;
+        // When an epoch is given, remove only a holder recorded under that exact epoch.
+        if (epoch !== undefined) return entry.epoch !== epoch;
         return false;
       });
       const releasedEdit = remaining.length !== holders.length;
@@ -975,14 +973,14 @@ export class SessionQueues {
       delete next.editingClientId;
       delete next.editingExpiresAt;
       if (!next.editingId) {
-        // Cancelling an edit in one window keeps `editingId` live if another editor still holds it.
-        const cancelOnly =
+        // When one active editor finishes (saves or cancels) while another live editor still holds
+        // the same row, remove only the caller's holder so the row stays locked until all finish.
+        const rowStillQueued =
           !!current.editingId &&
           old.editingId === current.editingId &&
           !incoming.editingId &&
-          sameQueueValue(old.messages, incoming.messages) &&
           next.messages.some((row) => row.id === current.editingId);
-        if (cancelOnly && existingHolders.length > 0) {
+        if (rowStillQueued && existingHolders.length > 0) {
           const remaining = existingHolders.filter(
             (entry) => !this.holderMatches(entry, editor, editToken),
           );

@@ -61,8 +61,9 @@ const MAX_INLINE_PAYLOAD_CHARS = 512 * 1024;
 export const QUEUE_EDIT_RENEW_MS = 30_000;
 /** The host answered that it has no `sessions.queue.release`. */
 let releaseUnsupported = false;
-/** An older WebSocket Host's strict schema rejected the optional `editToken` field. */
-const UNRECOGNIZED_EDIT_TOKEN = /unrecognized key.*editToken|editToken.*unrecognized/i;
+/** An older WebSocket Host's strict schema rejected the optional `editToken` field
+ * (either Host formatted `params: unrecognized editToken` or raw Zod `Unrecognized key`). */
+const UNRECOGNIZED_EDIT_TOKEN = /unrecognized[^)]*\beditToken\b|\beditToken\b.*unrecognized/i;
 
 /** What a merge compares of a queue: rows, status and the row being edited. */
 const queueFields = (queue: RemoteQueue): RemoteQueue => ({
@@ -139,6 +140,14 @@ type DurableSlot = {
   last: Promise<void>;
 };
 
+/** Open queued-message editor owned by this client instance (ephemeral; never persisted). */
+type LocalEditState = {
+  rowId: string;
+  token: string;
+  registered: boolean;
+  renewedAt: number;
+};
+
 export class SharedQueueClient {
   private base: SharedQueue = { messages: [], revision: 0 };
   private desired: RemoteQueue = this.base;
@@ -156,12 +165,9 @@ export class SharedQueueClient {
   private conflict = false;
   private missing = false;
   private hasBaseline = false;
-  /** Row id this client itself placed into edit mode, its per-open-editor identity, and last renewal time. */
-  private localEditingId?: string;
-  private localEditToken?: string;
-  private localEditRegistered = false;
-  private localEditRenewedAt = 0;
-  /** Token of a local edit being closed, sent on the outgoing change so another open editor stays live. */
+  /** Single owner of this client instance's open queued-message editor. */
+  private localEdit?: LocalEditState;
+  /** Token of a registered local edit being closed, sent once on change so other editors stay live. */
   private closingEditToken?: string;
   private editTokenUnsupported = false;
   private state: {
@@ -337,12 +343,12 @@ export class SharedQueueClient {
     this.listeners.forEach((listener) => listener());
   }
   private needsEditRegistration(): boolean {
+    const edit = this.localEdit;
     return (
-      !!this.localEditingId &&
-      !!this.localEditToken &&
-      !this.localEditRegistered &&
-      this.desired.editingId === this.localEditingId &&
-      this.desired.messages.some((row) => row.id === this.localEditingId)
+      !!edit &&
+      !edit.registered &&
+      this.desired.editingId === edit.rowId &&
+      this.desired.messages.some((row) => row.id === edit.rowId)
     );
   }
   private dirty() {
@@ -671,14 +677,20 @@ export class SharedQueueClient {
       void this.attachmentWrites.catch(() => {});
     }
   }
+  private openLocalEdit(rowId: string): void {
+    if (this.localEdit?.rowId === rowId) return;
+    this.localEdit = {
+      rowId,
+      token: crypto.randomUUID(),
+      registered: false,
+      renewedAt: Date.now(),
+    };
+    this.closingEditToken = undefined;
+  }
   /** Registers an open edit dialog in this client instance with a fresh ephemeral edit identity. */
   beginLocalEdit(id: string): void {
-    if (this.localEditingId === id && this.localEditToken) return;
-    this.localEditingId = id;
-    this.localEditToken = crypto.randomUUID();
-    this.localEditRegistered = false;
-    this.localEditRenewedAt = Date.now();
-    this.closingEditToken = undefined;
+    if (this.localEdit?.rowId === id) return;
+    this.openLocalEdit(id);
     if (this.state.loaded && !this.conflict && !this.base.claim) {
       if (this.desired.editingId !== id) this.desired = { ...this.desired, editingId: id };
       this.emit();
@@ -687,31 +699,20 @@ export class SharedQueueClient {
   }
   /** Ends this client instance's open edit dialog, carrying its token once so other editors stay live. */
   endLocalEdit(id?: string): void {
-    if (!this.localEditingId || (id && this.localEditingId !== id)) return;
-    if (this.localEditToken && this.localEditRegistered) {
-      this.closingEditToken = this.localEditToken;
-    }
-    this.localEditingId = undefined;
-    this.localEditToken = undefined;
-    this.localEditRegistered = false;
-    this.localEditRenewedAt = 0;
+    if (!this.localEdit || (id && this.localEdit.rowId !== id)) return;
+    if (this.localEdit.registered) this.closingEditToken = this.localEdit.token;
+    this.localEdit = undefined;
   }
   update(change: (queue: RemoteQueue) => RemoteQueue, takeOwnership = false): boolean {
     if (!this.state.loaded || this.conflict || this.base.claim) return false;
     const before = this.desired;
     this.desired = change(before);
     if (this.desired.editingId && this.desired.editingId !== before.editingId) {
-      if (this.localEditingId !== this.desired.editingId || !this.localEditToken) {
-        this.localEditingId = this.desired.editingId;
-        this.localEditToken = crypto.randomUUID();
-        this.localEditRegistered = false;
-        this.localEditRenewedAt = Date.now();
-        this.closingEditToken = undefined;
-      }
+      this.openLocalEdit(this.desired.editingId);
     } else if (
       !this.desired.editingId &&
       before.editingId &&
-      this.localEditingId === before.editingId
+      this.localEdit?.rowId === before.editingId
     ) {
       this.endLocalEdit(before.editingId);
     }
@@ -844,11 +845,7 @@ export class SharedQueueClient {
         fetched = true;
         this.base = value;
         this.desired = value;
-        if (this.localEditingId && value.editingId !== this.localEditingId) {
-          this.localEditingId = undefined;
-          this.localEditToken = undefined;
-          this.localEditRegistered = false;
-        }
+        this.reconcileLocalEditFromHost(value);
         // A nonzero revision includes an empty, previously consumed queue.
         // Old device backups must never resurrect those messages.
         if (!value.revision && legacy?.messages.length) {
@@ -1006,15 +1003,15 @@ export class SharedQueueClient {
             const ownership = this.takeOwnership;
             const registerEdit = this.needsEditRegistration();
             const wired = await this.wire(sent);
+            const edit = this.localEdit;
             const after =
-              registerEdit && this.localEditingId && wired.editingId !== this.localEditingId
-                ? { ...wired, editingId: this.localEditingId }
+              registerEdit && edit && wired.editingId !== edit.rowId
+                ? { ...wired, editingId: edit.rowId }
                 : wired;
             const takeover = this.takeover;
-            const previousEditingId = this.base.editingId;
             const editTokenToSend =
-              after.editingId && after.editingId === this.localEditingId && this.localEditToken
-                ? this.localEditToken
+              after.editingId && edit && after.editingId === edit.rowId
+                ? edit.token
                 : !after.editingId && this.closingEditToken
                   ? this.closingEditToken
                   : undefined;
@@ -1039,7 +1036,7 @@ export class SharedQueueClient {
             }
             if (editTokenToSend && editTokenToSend === this.closingEditToken)
               this.closingEditToken = undefined;
-            this.trackLocalEdit(previousEditingId, after.editingId, value.editingId);
+            this.noteLocalEditChange(after.editingId, value.editingId, editTokenToSend);
             if (ownership && this.leased && this.mayHold())
               value = await this.acquire(value, takeover);
             // Edits made while the request was in flight are applied after its result.
@@ -1059,11 +1056,8 @@ export class SharedQueueClient {
           const before = this.base;
           this.reading = !interactive;
           const activeEditToken =
-            this.localEditingId &&
-            this.localEditToken &&
-            this.localEditRegistered &&
-            this.base.editingId === this.localEditingId
-              ? this.localEditToken
+            this.localEdit?.registered && this.base.editingId === this.localEdit.rowId
+              ? this.localEdit.token
               : undefined;
           const value = await this.call<SharedQueue>(
             "get",
@@ -1079,27 +1073,13 @@ export class SharedQueueClient {
           if (this.dirty()) {
             this.desired = mergeQueueChange(value, { before, after: this.desired });
             this.base = value;
-            if (this.localEditingId) {
-              if (value.editingId === this.localEditingId) this.localEditRenewedAt = Date.now();
-              else {
-                this.localEditingId = undefined;
-                this.localEditToken = undefined;
-                this.localEditRegistered = false;
-              }
-            }
+            this.reconcileLocalEditFromHost(value, activeEditToken);
             continue;
           }
           const cleanBefore = this.base === this.desired ? before : undefined;
           this.base = value;
           this.desired = value;
-          if (this.localEditingId) {
-            if (value.editingId === this.localEditingId) this.localEditRenewedAt = Date.now();
-            else {
-              this.localEditingId = undefined;
-              this.localEditToken = undefined;
-              this.localEditRegistered = false;
-            }
-          }
+          this.reconcileLocalEditFromHost(value, activeEditToken);
           // Work waits and nobody holds the queue: this desktop takes the lease
           // so it, not the host, drains. A live holder is left alone.
           if (this.leased && this.mayHold() && this.wantsLease(value))
@@ -1161,8 +1141,8 @@ export class SharedQueueClient {
       progress = true;
       let value: SharedQueue;
       const stepEditToken =
-        step.after.editingId && step.after.editingId === this.localEditingId && this.localEditToken
-          ? this.localEditToken
+        step.after.editingId && this.localEdit && step.after.editingId === this.localEdit.rowId
+          ? this.localEdit.token
           : undefined;
       try {
         value = await this.call<SharedQueue>("change", {
@@ -1191,11 +1171,8 @@ export class SharedQueueClient {
         // Changed again meanwhile: the newer change is tried first.
         if (this.desired !== sent) continue;
         this.desired = step.undo(sent);
-        if (this.localEditingId && this.desired.editingId !== this.localEditingId) {
-          this.localEditingId = undefined;
-          this.localEditToken = undefined;
-          this.localEditRegistered = false;
-        }
+        if (this.localEdit && this.desired.editingId !== this.localEdit.rowId)
+          this.localEdit = undefined;
         if (step.holds) this.notice = undoneNotice(reason);
         // The copy is all that is left of the change. It is saved together with the undo.
         if (row) this.copies.delete(row.id);
@@ -1211,13 +1188,17 @@ export class SharedQueueClient {
       };
       this.desired = mergeQueueChange(value, pending);
       this.base = value;
-      this.trackLocalEdit(before.editingId, step.after.editingId, value.editingId);
+      this.noteLocalEditChange(step.after.editingId, value.editingId, stepEditToken);
       for (const row of step.after.messages)
         this.attachmentScope?.finishJob(`queue-upload:${row.id}`);
       this.persist();
       this.emit(true);
     }
-    return progress || !this.dirty() || this.leased === true;
+    return (
+      progress ||
+      !this.dirty() ||
+      (this.leased === true && !this.needsEditRegistration() && !this.closingEditToken)
+    );
   }
   async retry(): Promise<void> {
     if (this.running) {
@@ -1284,9 +1265,8 @@ export class SharedQueueClient {
       status: "paused",
       editingId: undefined,
     };
-    this.localEditingId = undefined;
-    this.localEditToken = undefined;
-    this.localEditRegistered = false;
+    this.localEdit = undefined;
+    this.closingEditToken = undefined;
     this.conflict = false;
     this.notice = duplicated
       ? t(
@@ -1396,36 +1376,44 @@ export class SharedQueueClient {
       return value;
     }
   }
-  private trackLocalEdit(
-    beforeEditingId: string | undefined,
+  private noteLocalEditChange(
     requestedEditingId: string | undefined,
     storedEditingId: string | undefined,
+    sentEditToken: string | undefined,
   ) {
-    if (
-      requestedEditingId &&
-      storedEditingId === requestedEditingId &&
-      (requestedEditingId !== beforeEditingId || this.localEditingId === requestedEditingId)
-    ) {
-      this.localEditingId = storedEditingId;
-      this.localEditToken ??= crypto.randomUUID();
-      this.localEditRegistered = true;
-      this.localEditRenewedAt = Date.now();
-    } else if (!storedEditingId || storedEditingId !== this.localEditingId) {
-      this.localEditingId = undefined;
-      this.localEditToken = undefined;
-      this.localEditRegistered = false;
+    const edit = this.localEdit;
+    if (!edit) return;
+    if (requestedEditingId === edit.rowId) {
+      if (storedEditingId === edit.rowId && (!sentEditToken || sentEditToken === edit.token)) {
+        this.localEdit = { ...edit, registered: true, renewedAt: Date.now() };
+      } else if (storedEditingId !== edit.rowId) {
+        this.localEdit = undefined;
+      }
+    } else if (edit.registered && storedEditingId !== edit.rowId) {
+      this.localEdit = undefined;
+    }
+  }
+  private reconcileLocalEditFromHost(value: SharedQueue, renewedToken?: string) {
+    const edit = this.localEdit;
+    if (!edit) return;
+    if (!value.messages.some((row) => row.id === edit.rowId)) {
+      this.localEdit = undefined;
+      return;
+    }
+    // Keep a pending local opening intact until its `change` registers it with the Host.
+    if (!edit.registered) return;
+    if (value.editingId === edit.rowId) {
+      if (renewedToken && renewedToken === edit.token) edit.renewedAt = Date.now();
+    } else {
+      this.localEdit = undefined;
     }
   }
   /** When (this clock) an active edit started by this client should be renewed on the Host. */
   editRenewAt(): number | undefined {
-    if (
-      !this.leased ||
-      !this.localEditingId ||
-      !this.localEditRegistered ||
-      this.base.editingId !== this.localEditingId
-    )
+    const edit = this.localEdit;
+    if (!this.leased || !edit || !edit.registered || this.base.editingId !== edit.rowId)
       return undefined;
-    return this.localEditRenewedAt + QUEUE_EDIT_RENEW_MS;
+    return edit.renewedAt + QUEUE_EDIT_RENEW_MS;
   }
   /** The lease this client holds, to be kept alive by the desktop heartbeat. */
   heldLease(): { sessionId: string; epoch: number } | undefined {
@@ -1450,13 +1438,19 @@ export class SharedQueueClient {
    */
   async releaseLease(): Promise<void> {
     const held = this.heldLease();
+    const edit = this.localEdit;
     const editing =
       this.clientId.startsWith("desktop:") &&
-      !!this.localEditingId &&
-      !!this.localEditRegistered &&
-      this.base.editingId === this.localEditingId;
+      !!edit &&
+      edit.registered &&
+      this.base.editingId === edit.rowId;
     if ((!held && !editing) || releaseUnsupported) return;
-    const editToken = editing && !this.editTokenUnsupported ? this.localEditToken : undefined;
+    const editToken = editing && !this.editTokenUnsupported ? edit.token : undefined;
+    const clearReleased = () => {
+      const drain = this.base.drain;
+      if (held && drain) this.base = { ...this.base, drain: { ...drain, expiresAt: 0 } };
+      if (editing && this.localEdit?.token === edit.token) this.localEdit = undefined;
+    };
     try {
       await this.request("sessions.queue.release", {
         sessionId: this.sessionId,
@@ -1465,13 +1459,7 @@ export class SharedQueueClient {
         ...(held ? { epoch: held.epoch } : {}),
         ...(editToken ? { editToken } : {}),
       });
-      const drain = this.base.drain;
-      if (held && drain) this.base = { ...this.base, drain: { ...drain, expiresAt: 0 } };
-      if (editing) {
-        this.localEditingId = undefined;
-        this.localEditToken = undefined;
-        this.localEditRegistered = false;
-      }
+      clearReleased();
     } catch (error) {
       if (editToken && UNRECOGNIZED_EDIT_TOKEN.test(String(error))) {
         this.editTokenUnsupported = true;
@@ -1482,6 +1470,7 @@ export class SharedQueueClient {
             leaseAware: true,
             ...(held ? { epoch: held.epoch } : {}),
           });
+          clearReleased();
         } catch {
           // Best-effort cleanup on unload.
         }

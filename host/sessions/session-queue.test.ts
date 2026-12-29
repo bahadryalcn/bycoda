@@ -1654,3 +1654,97 @@ it("does not let a delayed release with an old epoch clear a newer lease or edit
   await queues.serve("release", "chat", "desktop:a", { leaseAware: true, epoch: 1 });
   expect((await queues.get("chat")).editingId).toBe("m");
 });
+
+it("keeps a row locked when one of two live editors saves changed text until the other ends", async () => {
+  const db = new StoreDatabase(":memory:");
+  databases.push(db);
+  const clock = { at: 10_000 };
+  const queues = new SessionQueues(db, () => clock.at);
+  const seeded = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true },
+    { before: { messages: [] }, after: { messages: [message("m", "original")], status: "active" } },
+  );
+  const editingA = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true, editToken: "tok-a" },
+    { before: seeded, after: { ...seeded, editingId: "m" } },
+  );
+  const editingB = await queues.serve(
+    "change",
+    "chat",
+    "desktop:b",
+    { leaseAware: true, editToken: "tok-b" },
+    { before: editingA, after: { ...editingA, editingId: "m" } },
+  );
+  await queues.markSteer("chat", "m", "run-1");
+
+  // A saves edited text while B is still editing the same row: text updates, but B keeps the row locked.
+  const savedByA = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true, editToken: "tok-a" },
+    {
+      before: editingB,
+      after: { ...editingB, messages: [message("m", "edited by A")], editingId: undefined },
+    },
+  );
+  expect(savedByA.messages[0].text).toBe("edited by A");
+  expect(savedByA.editingId).toBe("m");
+  expect(await queues.nextParked("chat", "run-1")).toEqual({ kind: "blocked" });
+
+  // Once B ends its edit, the row unlocks and can be sent.
+  const endedB = await queues.serve(
+    "change",
+    "chat",
+    "desktop:b",
+    { leaseAware: true, editToken: "tok-b" },
+    { before: savedByA, after: { ...savedByA, editingId: undefined } },
+  );
+  expect(endedB.editingId).toBeUndefined();
+  expect(await queues.nextParked("chat", "run-1")).toMatchObject({
+    kind: "claimed",
+    row: { id: "m", text: "edited by A" },
+  });
+});
+
+it("does not let a delayed epoch 1 release clear a new edit opened after a takeover", async () => {
+  const db = new StoreDatabase(":memory:");
+  databases.push(db);
+  const clock = { at: 10_000 };
+  const queues = new SessionQueues(db, () => clock.at);
+  await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true },
+    { before: { messages: [] }, after: { messages: [message("m")], status: "active" } },
+  );
+  const leaseA = await queues.serve("lease", "chat", "desktop:a", { leaseAware: true });
+  expect(leaseA.drain?.epoch).toBe(1);
+  // B takes over A's epoch 1 lease.
+  const leaseB = await queues.serve("lease", "chat", "desktop:b", {
+    leaseAware: true,
+    takeover: true,
+  });
+  expect(leaseB.drain).toMatchObject({ holder: "desktop:b", epoch: 2 });
+
+  // A opens a new edit without holding a lease (recorded without an epoch), then A's delayed epoch 1 release arrives.
+  const editingA = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true },
+    { before: leaseB, after: { ...leaseB, editingId: "m" } },
+  );
+  expect(editingA.editingId).toBe("m");
+  await queues.serve("release", "chat", "desktop:a", { leaseAware: true, epoch: 1 });
+  const after = await queues.get("chat");
+  expect(after.editingId).toBe("m");
+  expect(after.drain).toMatchObject({ holder: "desktop:b", epoch: 2 });
+});
