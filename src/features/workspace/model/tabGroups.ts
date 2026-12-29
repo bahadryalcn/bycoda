@@ -190,7 +190,12 @@ function migrateNow(): boolean {
       const keys = byName.get(name);
       if (keys) {
         for (const key of keys) {
-          if (!Object.hasOwn(record, key) && !Object.hasOwn(next, key)) next[key] = value;
+          if (
+            !Object.prototype.hasOwnProperty.call(record, key) &&
+            !Object.prototype.hasOwnProperty.call(next, key)
+          ) {
+            next[key] = value;
+          }
         }
         changed = true;
         continue;
