@@ -875,29 +875,33 @@ mod tests {
         let labels = PresenceLabels::default();
 
         // Incomplete setup explains why availability choices are disabled.
-        let mut setup = crate::assistant_presence::View::default();
-        setup.source_token = Some("tok".into());
-        setup.status = Some(crate::assistant_presence::Status {
-            state: crate::assistant_presence::Presence::Present,
-            setup_complete: false,
-            assistant_name: None,
-            choice: None,
-        });
+        let setup = crate::assistant_presence::View {
+            source_token: Some("tok".into()),
+            status: Some(crate::assistant_presence::Status {
+                state: crate::assistant_presence::Presence::Present,
+                setup_complete: false,
+                assistant_name: None,
+                choice: None,
+            }),
+            ..Default::default()
+        };
         assert_eq!(
             presence_notice_labels(&setup, &labels),
             vec!["Finish Assistant setup"]
         );
 
         // Stale read (failed refresh with prior status) explains the disabled choices.
-        let mut stale = crate::assistant_presence::View::default();
-        stale.source_token = Some("tok".into());
-        stale.status = Some(crate::assistant_presence::Status {
-            state: crate::assistant_presence::Presence::Present,
-            setup_complete: true,
-            assistant_name: None,
-            choice: None,
-        });
-        stale.status_error = true;
+        let stale = crate::assistant_presence::View {
+            source_token: Some("tok".into()),
+            status: Some(crate::assistant_presence::Status {
+                state: crate::assistant_presence::Presence::Present,
+                setup_complete: true,
+                assistant_name: None,
+                choice: None,
+            }),
+            status_error: true,
+            ..Default::default()
+        };
         assert_eq!(
             presence_notice_labels(&stale, &labels),
             vec!["Could not refresh availability"]
