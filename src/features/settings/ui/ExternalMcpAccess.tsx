@@ -7,7 +7,7 @@ import { Group, Row, Select, SettingsFeedback } from "../../../shared/ui/setting
 import { NumberField } from "../../../shared/ui/NumberField";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { t, useFormat, useLocale } from "../../../shared/i18n";
+import { t, useFormat, useLocale, useT } from "../../../shared/i18n";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { Code } from "../../../shared/ui/Code";
@@ -93,21 +93,43 @@ export function externalMcpExamples(endpoint: string) {
   };
 }
 
+type RefreshResult =
+  | { status: "ok"; machineId: string; tokens: Grant[] }
+  | { status: "stale" }
+  | { status: "failed" };
+
+type UncertainCreate =
+  | {
+      status: "needs-refresh" | "refresh-failed";
+      beforeIds: ReadonlySet<string>;
+      submittedName: string;
+      submittedProjectId: string;
+    }
+  | {
+      status: "reconciled";
+      submittedName: string;
+      submittedProjectId: string;
+      matched: Grant[];
+    };
+
 function CreateToken({
   machine,
   projects,
+  tokens,
   cwd,
   hubScope,
   onClose,
-  onCreated,
+  onRefresh,
 }: {
   machine: RemoteMachine;
   projects: HostProject[];
+  tokens: Grant[];
   cwd: string;
   hubScope: boolean;
   onClose: () => void;
-  onCreated: () => void;
+  onRefresh: () => Promise<RefreshResult>;
 }) {
+  const t = useT();
   const [name, setName] = useState("");
   const [projectId, setProjectId] = useState(
     projects.find((p) => p.cwd === cwd)?.id ?? projects[0]?.id ?? "",
@@ -121,10 +143,12 @@ function CreateToken({
   });
   const [secret, setSecret] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [errorTitle, setErrorTitle] = useState("");
-  const [uncertain, setUncertain] = useState(false);
+  const [uncertain, setUncertain] = useState<UncertainCreate | null>(null);
   const formId = useId();
   const pending = useRef(false);
+  const reconciling = useRef(false);
   const alive = useRef(true);
   const nameField = useRef<HTMLInputElement>(null);
   const tokenField = useRef<HTMLInputElement>(null);
@@ -139,12 +163,61 @@ function CreateToken({
       alive.current = false;
     };
   }, []);
+  const needsRefresh =
+    uncertain?.status === "needs-refresh" || uncertain?.status === "refresh-failed";
+  const duplicateMatch =
+    uncertain?.status === "reconciled" &&
+    uncertain.matched.length > 0 &&
+    name.trim() === uncertain.submittedName &&
+    projectId === uncertain.submittedProjectId;
+  const submitBlocked = needsRefresh || duplicateMatch || refreshing;
+
+  async function reconcile() {
+    if (!uncertain || uncertain.status === "reconciled" || reconciling.current || pending.current)
+      return;
+    reconciling.current = true;
+    setRefreshing(true);
+    const snapshot = uncertain;
+    try {
+      const result = await onRefresh();
+      if (!alive.current) return;
+      if (result.status !== "ok" || result.machineId !== machine.id) {
+        setUncertain({ ...snapshot, status: "refresh-failed" });
+        return;
+      }
+      const matched = result.tokens.filter(
+        (grant) =>
+          !grant.oauth &&
+          !snapshot.beforeIds.has(grant.id) &&
+          grant.name === snapshot.submittedName &&
+          grant.projectId === snapshot.submittedProjectId,
+      );
+      setUncertain({
+        status: "reconciled",
+        submittedName: snapshot.submittedName,
+        submittedProjectId: snapshot.submittedProjectId,
+        matched,
+      });
+    } finally {
+      reconciling.current = false;
+      if (alive.current) setRefreshing(false);
+    }
+  }
+
+  function closeDialog() {
+    if (pending.current || reconciling.current) return;
+    if (needsRefresh) void onRefresh();
+    setSecret(null);
+    onClose();
+  }
+
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (pending.current || secret || uncertain) return;
+    if (pending.current || reconciling.current || secret || submitBlocked) return;
     const duration = Number(days);
+    const trimmedName = name.trim();
     if (
-      !name.trim() ||
+      !trimmedName ||
       !projects.some((p) => p.id === projectId) ||
       !Number.isInteger(duration) ||
       duration < 1 ||
@@ -154,9 +227,11 @@ function CreateToken({
       setErrorTitle(t("Choose a project, at least one scope, and a duration from 1 to 366 days."));
       return;
     }
+    const beforeIds = new Set(tokens.map((grant) => grant.id));
     pending.current = true;
     setBusy(true);
     setErrorTitle("");
+    setUncertain(null);
     const scopes: Scopes = {};
     for (const group of groups)
       if (modes[group]) scopes[group] = modes[group].split(",") as ("read" | "write")[];
@@ -165,7 +240,7 @@ function CreateToken({
         machine.id,
         "mcp.tokens.create",
         {
-          name: name.trim(),
+          name: trimmedName,
           projectId,
           scopes,
           expiresAt: Date.now() + duration * 86400_000,
@@ -173,13 +248,16 @@ function CreateToken({
       );
       if (!alive.current) return;
       setSecret(result.token);
-      onCreated();
+      void onRefresh();
     } catch {
       // Never render an RPC error payload: it could contain credential material.
       if (alive.current) {
-        setUncertain(true);
-        setErrorTitle(t("Token creation failed. Refresh the list before trying again."));
-        onCreated();
+        setUncertain({
+          status: "needs-refresh",
+          beforeIds,
+          submittedName: trimmedName,
+          submittedProjectId: projectId,
+        });
       }
     } finally {
       pending.current = false;
@@ -189,30 +267,24 @@ function CreateToken({
   return (
     <Modal
       title={secret ? t("Token created") : t("Create token")}
-      onClose={() => {
-        if (!pending.current) {
-          setSecret(null);
-          onClose();
-        }
-      }}
+      onClose={closeDialog}
       size="sm"
       footer={
         secret ? (
           <ModalActions start={<CopyButton size="sm" text={secret} label={t("Copy token")} />}>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                setSecret(null);
-                onClose();
-              }}
-            >
+            <Button variant="primary" size="sm" onClick={closeDialog}>
               {t("Done")}
             </Button>
           </ModalActions>
         ) : (
           <ModalActions>
-            <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy || refreshing}
+              disabledReason={t("Wait for the current operation to finish")}
+              onClick={closeDialog}
+            >
               {t("Cancel")}
             </Button>
             <Button
@@ -221,8 +293,12 @@ function CreateToken({
               type="submit"
               form={formId}
               loading={busy}
-              disabled={uncertain}
-              disabledReason={t("Refresh the token list before trying again.")}
+              disabled={submitBlocked}
+              disabledReason={
+                duplicateMatch
+                  ? t("Change the details or close to revoke the existing token.")
+                  : t("Refresh the token list before trying again.")
+              }
             >
               {t("Create token")}
             </Button>
@@ -316,6 +392,55 @@ function CreateToken({
               />
             </Disclosure>
             {errorTitle && <SettingsFeedback state="error">{errorTitle}</SettingsFeedback>}
+            {needsRefresh ? (
+              <SettingsFeedback
+                state="error"
+                action={{
+                  label: t("Refresh tokens"),
+                  pending: refreshing,
+                  onClick: () => void reconcile(),
+                }}
+              >
+                {uncertain.status === "refresh-failed"
+                  ? t(
+                      "Could not refresh the token list. Try refreshing again before creating another token.",
+                    )
+                  : t("Token creation failed. Refresh the list before trying again.")}
+              </SettingsFeedback>
+            ) : null}
+            {uncertain?.status === "reconciled" && uncertain.matched.length === 0 ? (
+              <InlineMessage tone="info">
+                {t(
+                  'Token list refreshed. No new token was created for "{p0}". You can try creating it again.',
+                  { p0: uncertain.submittedName },
+                )}
+              </InlineMessage>
+            ) : null}
+            {uncertain?.status === "reconciled" && uncertain.matched.length > 0 ? (
+              <div className={styles.stack}>
+                <SettingsFeedback state="warning">
+                  {t(
+                    'Token list refreshed. "{p0}" was already created on this host, but its secret cannot be shown again. Close to revoke it or change the details to create another.',
+                    { p0: uncertain.submittedName },
+                  )}
+                </SettingsFeedback>
+                {uncertain.matched.map((grant) => (
+                  <MetaLine
+                    key={grant.id}
+                    items={[
+                      grant.name,
+                      projects.find((p) => p.id === grant.projectId)?.name ?? grant.projectId,
+                      ...Object.entries(grant.scopes).map(
+                        ([group, scopeModes]) =>
+                          `${mcpGroupLabel(group)}: ${scopeModes
+                            .map((mode) => (mode === "read" ? t("Read") : t("Write")))
+                            .join(", ")}`,
+                      ),
+                    ]}
+                  />
+                ))}
+              </div>
+            ) : null}
           </div>
         </Text>
       )}
@@ -362,7 +487,7 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
       window.removeEventListener("focus", wake);
     };
   }, [data?.tokens, now]);
-  async function refresh() {
+  async function refresh(): Promise<RefreshResult> {
     const version = ++epoch.current;
     setLoading(true);
     setErrorTitle("");
@@ -382,23 +507,25 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
           () => undefined,
         ),
       ]);
-      if (version === epoch.current) {
-        setData({
-          machine,
-          projects,
-          tokens: [...oauthRows(result.oauthClients), ...result.tokens],
-          hubScope: result.hubScope === true,
-          remote,
-        });
-        setNow(Date.now());
-      }
+      if (version !== epoch.current) return { status: "stale" };
+      const tokens = [...oauthRows(result.oauthClients), ...result.tokens];
+      setData({
+        machine,
+        projects,
+        tokens,
+        hubScope: result.hubScope === true,
+        remote,
+      });
+      setNow(Date.now());
+      return { status: "ok", machineId: machine.id, tokens };
     } catch {
-      if (version === epoch.current)
-        setErrorTitle(
-          t(
-            "External MCP access unavailable. Check the local host connection and version, then refresh.",
-          ),
-        );
+      if (version !== epoch.current) return { status: "stale" };
+      setErrorTitle(
+        t(
+          "External MCP access unavailable. Check the local host connection and version, then refresh.",
+        ),
+      );
+      return { status: "failed" };
     } finally {
       if (version === epoch.current) setLoading(false);
     }
@@ -721,10 +848,11 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
         <CreateToken
           machine={data.machine}
           projects={data.projects}
+          tokens={data.tokens}
           cwd={cwd}
           hubScope={data.hubScope}
           onClose={() => setCreating(false)}
-          onCreated={() => void refresh()}
+          onRefresh={refresh}
         />
       )}
     </Group>
