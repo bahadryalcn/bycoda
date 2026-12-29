@@ -307,6 +307,7 @@ export function ProjectActionDialog({
             <ShortcutRecorder
               label={t("Keybinding")}
               platform={shortcutPlatform}
+              allowBareFunctionKeys={false}
               placeholder={t("Click here and press a shortcut")}
               description={t("Del disables. Esc cancels.")}
               value={recorderShortcutFromStored(draft.shortcut, shortcutPlatform)}

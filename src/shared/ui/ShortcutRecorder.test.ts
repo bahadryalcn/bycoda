@@ -265,6 +265,34 @@ it("places the conflict label inside translations that have text after {p0}", as
   expect(status()).toBe("Already taken by Search files in this app");
 });
 
+it("matches modifier hint and acceptance for bare function keys when allowBareFunctionKeys is false", async () => {
+  const change = vi.fn();
+  await act(async () =>
+    root.render(
+      createElement(ShortcutRecorder, {
+        label: "Action shortcut",
+        platform: "other",
+        allowBareFunctionKeys: false,
+        onValueChange: change,
+      }),
+    ),
+  );
+  await act(async () => recorder().click());
+  await press(recorder(), { key: "a", code: "KeyA" });
+  expect(recorder().getAttribute("aria-pressed")).toBe("true");
+  expect([...container.querySelectorAll('[data-tone="hint"]')].at(-1)?.textContent).toBe(
+    "Include Ctrl, Alt or Command with another key.",
+  );
+
+  await press(recorder(), { key: "F5", code: "F5" });
+  expect(recorder().getAttribute("aria-pressed")).toBe("true");
+  expect(change).not.toHaveBeenCalled();
+
+  await press(recorder(), { key: "F5", code: "F5", ctrlKey: true });
+  expect(recorder().getAttribute("aria-pressed")).toBe("false");
+  expect(change).toHaveBeenCalledWith("mod+f5", { replaced: undefined });
+});
+
 it("renders a key cap as a tabular kbd element that forwards its ref and props", async () => {
   await act(async () =>
     root.render(

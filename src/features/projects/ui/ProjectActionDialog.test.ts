@@ -265,6 +265,44 @@ it("shows the localized duplicate project shortcut reason immediately and allows
   }
 });
 
+it("refuses bare letters and bare F5 with a consistent hint before accepting Ctrl+F5", async () => {
+  const onSave = vi.fn();
+  const unmount = await mountDialog({ onSave });
+  try {
+    await act(async () => recorder().click());
+    await press(recorder(), { key: "a", code: "KeyA" });
+    expect(recorder().getAttribute("aria-pressed")).toBe("true");
+    const hintAfterLetter =
+      [...document.querySelectorAll('[data-tone="hint"]')].at(-1)?.textContent ?? "";
+    expect(hintAfterLetter).toBe("Include Ctrl, Alt or Command with another key.");
+    expect(hintAfterLetter).not.toContain("function key");
+
+    await press(recorder(), { key: "F5", code: "F5" });
+    expect(recorder().getAttribute("aria-pressed")).toBe("true");
+    const hintAfterF5 =
+      [...document.querySelectorAll('[data-tone="hint"]')].at(-1)?.textContent ?? "";
+    expect(hintAfterF5).toBe("Include Ctrl, Alt or Command with another key.");
+    expect(onSave).not.toHaveBeenCalled();
+
+    await press(recorder(), { key: "F5", code: "F5", ctrlKey: true });
+    expect(recorder().getAttribute("aria-pressed")).toBe("false");
+    expect([...document.querySelectorAll("kbd")].map((cap) => cap.textContent)).toEqual([
+      "Ctrl",
+      "F5",
+    ]);
+    await act(async () =>
+      [...document.querySelectorAll<HTMLButtonElement>("button")]
+        .find((item) => item.textContent === "Save action")!
+        .click(),
+    );
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ shortcut: "Control+F5" }),
+    );
+  } finally {
+    await unmount();
+  }
+});
+
 it("selects an action glyph without submitting or discarding the current draft", async () => {
   const host = document.createElement("div");
   document.body.append(host);
