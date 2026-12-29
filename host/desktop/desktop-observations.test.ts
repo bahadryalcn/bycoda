@@ -149,7 +149,10 @@ it.each(["darwin", "win32", "linux"] as const)(
     const f = await fixture({ platform, mask });
     const input = { op: "screenshot", app: "Editor", windowId: "window-one" };
     expect((await f.control.request(input, agent)).screenshot?.data).toBe("safe");
-    expect(mask).toHaveBeenCalledExactlyOnceWith({ data: png, width: 1, height: 1 });
+    expect(mask).toHaveBeenCalledExactlyOnceWith(
+      { data: png, width: 1, height: 1 },
+      expect.any(AbortSignal),
+    );
     mask.mockRejectedValueOnce(new Error("raw vision error"));
     await expect(f.control.request(input, agent)).rejects.toThrow(/masking failed/);
   },

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatSessionTitle, type Session } from "../../features/sessions/model/session";
 import { saveHostSessionBinding } from "../../features/connections/model/sessionExecutionBinding";
 import { formatReminderTime } from "../../features/sessions/model/sessionReminders";
+import { SESSION_REMINDERS_CAPABILITY } from "../../shared/model/host-contracts/session-reminders";
 import { HOVER_CARD_CLOSE_MS, TOOLTIP_DELAY_MS } from "../../shared/ui/Tooltip";
 import { passTimeouts, tooltipText } from "../../shared/ui/testing/tooltipText.test-support";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -2111,6 +2112,9 @@ describe("sidebar session GitHub links", () => {
 describe("sidebar session reminders", () => {
   it("puts an unopened remote conversation on Snoozed and cancels on its own Host", async () => {
     vi.spyOn(connections, "remoteMachineFor").mockResolvedValue(undefined);
+    vi.spyOn(connections, "cachedRemoteCapabilities").mockImplementation((env) =>
+      env === "office" ? [SESSION_REMINDERS_CAPABILITY] : undefined,
+    );
     const project = rememberRemoteProject("office", { id: "work", cwd: "/repo" } as HostProject);
     const row = { ...props.sessions[0], id: "unopened", cwd: project.key };
     props.lastSessionsOpen = true;

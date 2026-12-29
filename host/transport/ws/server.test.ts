@@ -442,6 +442,203 @@ describe("native WebSocket upgrade and negotiation", () => {
     }
   });
 
+  it("strips CrewMessage truncation flags only for older mobile clients across crew RPCs", async () => {
+    const message = {
+      id: "m1",
+      from: "owner",
+      text: "preview…",
+      createdAt: 1,
+      truncated: true,
+      previewTruncated: true,
+    };
+    const definition = {
+      id: "def1",
+      name: "Crew",
+      agents: [],
+      policy: { maxParallel: 1, maxAssignments: 1, maxRunMinutes: 30, allowSubagents: false },
+      updatedAt: 1,
+    };
+    const run = {
+      id: "run1",
+      projectId: "p",
+      definition,
+      status: "active",
+      assignments: [],
+      messages: [message],
+      notifications: {},
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    const runView = {
+      ...run,
+      tasks: [],
+    };
+    const runDetail = {
+      ...runView,
+      pendingInputs: [],
+    };
+    const directory = {
+      definitions: [definition],
+      agents: [],
+      runs: [runView],
+    };
+    const replies: Record<string, unknown> = {
+      "crews.list": directory,
+      "crews.get": runDetail,
+      "crews.start": run,
+      "crews.pause": run,
+      "crews.resume": run,
+      "crews.stop": run,
+      "crews.finish": run,
+      "crews.request": message,
+      "crews.resolve": message,
+    };
+    const host = await fixture({
+      methods: Object.keys(replies),
+      dispatch: async (method) => replies[method],
+    });
+    for (const [clientKind, crewMessageTruncation, keepsFlags] of [
+      ["mobile", false, false],
+      ["mobile", true, true],
+      ["desktop", false, true],
+    ] as const) {
+      const client = host.connect();
+      await client.opened;
+      await client.request("hello", "connection.hello", {
+        environmentId: ENVIRONMENT,
+        supportedWireVersions: [WS_WIRE_VERSION],
+        supportedSchemaVersions: [HOST_SCHEMA_VERSION],
+        clientId: `${clientKind}-${crewMessageTruncation}`,
+        clientKind,
+        ...(crewMessageTruncation ? { crewMessageTruncation: true } : {}),
+      });
+      for (const method of Object.keys(replies)) {
+        const reply = await client.request(`req-${method}`, method, {
+          projectId: "p",
+          ...(method === "crews.start"
+            ? { definitionId: "def1", prompt: "hi", requestId: "r1" }
+            : method === "crews.request"
+              ? { runId: "run1", requestId: "r1", text: "hi" }
+              : method === "crews.resolve"
+                ? { runId: "run1", requestId: "r1" }
+                : method === "crews.list"
+                  ? {}
+                  : { runId: "run1" }),
+        });
+        if (!("result" in reply)) throw new Error(`Expected result for ${method}`);
+        const actualMessage =
+          method === "crews.request" || method === "crews.resolve"
+            ? (reply.result as Record<string, unknown>)
+            : method === "crews.list"
+              ? (reply.result as { runs: { messages: Record<string, unknown>[] }[] }).runs[0]!
+                  .messages[0]!
+              : (reply.result as { messages: Record<string, unknown>[] }).messages[0]!;
+        if (keepsFlags) {
+          expect(actualMessage).toMatchObject({ truncated: true, previewTruncated: true });
+        } else {
+          expect("truncated" in actualMessage).toBe(false);
+          expect("previewTruncated" in actualMessage).toBe(false);
+          expect(actualMessage).toMatchObject({ id: "m1", from: "owner", text: "preview…" });
+        }
+      }
+    }
+    // Canonical objects were not mutated.
+    expect(message).toMatchObject({ truncated: true, previewTruncated: true });
+  });
+
+  it("omits no_eligible_model with a readable error only for older mobile clients", async () => {
+    const skippedRun = {
+      id: "run-skipped",
+      automationId: "auto-1",
+      trigger: "scheduled",
+      scheduledFor: 10,
+      createdAt: 10,
+      completedAt: 11,
+      status: "skipped",
+      reason: "no_eligible_model",
+      error: "Skipped: no eligible automation model (entry-1: rate_limited).",
+    };
+    const otherRun = {
+      id: "run-active",
+      automationId: "auto-1",
+      trigger: "scheduled",
+      scheduledFor: 9,
+      createdAt: 9,
+      completedAt: 9,
+      status: "skipped",
+      reason: "previous_run_active",
+    };
+    const replies: Record<string, unknown> = {
+      "automations.runs": [skippedRun, otherRun],
+      "automations.runNow": skippedRun,
+      "automations.decide": skippedRun,
+      "automations.stopRun": skippedRun,
+    };
+    const host = await fixture({
+      methods: Object.keys(replies),
+      dispatch: async (method) => replies[method],
+    });
+    for (const [clientKind, supportsReason, keepsReason] of [
+      ["mobile", false, false],
+      ["mobile", true, true],
+      ["desktop", false, true],
+    ] as const) {
+      const client = host.connect();
+      await client.opened;
+      await client.request("hello", "connection.hello", {
+        environmentId: ENVIRONMENT,
+        supportedWireVersions: [WS_WIRE_VERSION],
+        supportedSchemaVersions: [HOST_SCHEMA_VERSION],
+        clientId: `${clientKind}-${supportsReason}`,
+        clientKind,
+        ...(supportsReason ? { automationNoEligibleModelReason: true } : {}),
+      });
+      const expectOk = (reply: Awaited<ReturnType<typeof client.request>>) => {
+        if (!("result" in reply)) throw new Error("Expected successful RPC result");
+        return reply.result;
+      };
+      const list = expectOk(
+        await client.request("runs", "automations.runs", { automationId: "auto-1" }),
+      ) as Record<string, unknown>[];
+      expect(list[1]).toMatchObject({ id: "run-active", reason: "previous_run_active" });
+      for (const candidate of [
+        list[0]!,
+        expectOk(
+          await client.request("runNow", "automations.runNow", { automationId: "auto-1" }),
+        ) as Record<string, unknown>,
+        expectOk(
+          await client.request("decide", "automations.decide", {
+            automationId: "auto-1",
+            runId: "run-skipped",
+            approve: true,
+          }),
+        ) as Record<string, unknown>,
+        expectOk(
+          await client.request("stopRun", "automations.stopRun", {
+            automationId: "auto-1",
+            runId: "run-skipped",
+          }),
+        ) as Record<string, unknown>,
+      ]) {
+        if (keepsReason) {
+          expect(candidate).toMatchObject({
+            status: "skipped",
+            reason: "no_eligible_model",
+            error: skippedRun.error,
+          });
+        } else {
+          expect("reason" in candidate).toBe(false);
+          expect(candidate.status).toBe("skipped");
+          expect(candidate.error).toBe(
+            "No eligible model was available. Check your model limits and connected accounts in Settings.",
+          );
+        }
+      }
+    }
+    // Canonical object was not mutated.
+    expect(skippedRun.reason).toBe("no_eligible_model");
+  });
+
   it("requires native bearer authentication and leaves an ordinary HTTP listener usable", async () => {
     const host = await fixture();
     const missing = host.connect({ token: null });
