@@ -305,6 +305,38 @@ describe("model action recovery", () => {
     expect(document.body.textContent).toContain("cancel rpc rejected");
     expect(document.body.textContent).not.toContain("Disconnect voice before managing models.");
   });
+  it("preserves and masks direct string rejections from list and cancel RPCs", async () => {
+    await render(vi.fn(), "");
+    api.list.mockRejectedValueOnce(
+      "Host RPC failed for ada@example.com token=secret-value-12345 at /Users/ada/models",
+    );
+    await render(vi.fn(), "owned/small");
+    expect(host.textContent).toContain("Could not load local models.");
+    const listDetails = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Details",
+    );
+    expect(listDetails).toBeTruthy();
+    await act(async () => listDetails!.click());
+    expect(document.body.textContent).toContain("Host RPC failed");
+    expect(document.body.textContent).not.toContain("ada@example.com");
+    expect(document.body.textContent).not.toContain("secret-value-12345");
+    expect(document.body.textContent).not.toContain("/Users/ada/models");
+
+    // Close popover, discover working job, and reject cancel with a direct string.
+    await act(async () => listDetails!.click());
+    job = { state: "working", id: "small", action: "test" };
+    await render(vi.fn(), "");
+    api.cancel.mockRejectedValueOnce("cancel denied for Bearer super-secret-token");
+    await click("Cancel", host);
+    expect(host.textContent).toContain("Could not request cancellation. Try again.");
+    const cancelDetails = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Details",
+    );
+    expect(cancelDetails).toBeTruthy();
+    await act(async () => cancelDetails!.click());
+    expect(document.body.textContent).toContain("cancel denied");
+    expect(document.body.textContent).not.toContain("super-secret-token");
+  });
   it("retains selection until confirmed deletion completes and permits retry after start failure", async () => {
     const change = vi.fn();
     api.start.mockRejectedValueOnce(new Error("Disconnect voice before managing models."));

@@ -1,3 +1,4 @@
+import { redactDiagnosticText } from "@bycoda/account-contracts";
 import { VoicePreferenceRow as Row } from "./VoicePreferenceRow";
 import {
   LocalDictationModelRow,
@@ -36,7 +37,9 @@ type ModelFeedback = {
 };
 
 function safeCauseDetail(cause: unknown): string {
-  return cause instanceof Error ? cause.message.trim() : "";
+  const raw = cause instanceof Error ? cause.message : typeof cause === "string" ? cause : "";
+  const trimmed = raw.trim();
+  return trimmed ? redactDiagnosticText(trimmed).trim() : "";
 }
 
 /** Browse and manage transcription models owned by the local Host. */
@@ -233,7 +236,7 @@ export function LocalDictationModels({
               }}
               extra={
                 hostText && (!knownText || localModelMessageHasDetail(hostText)) ? (
-                  <ErrorDetails title={headline} detail={hostText} />
+                  <ErrorDetails title={headline} detail={redactDiagnosticText(hostText)} />
                 ) : undefined
               }
             >
