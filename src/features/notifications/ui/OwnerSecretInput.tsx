@@ -10,8 +10,9 @@ import { Modal, ModalActions, ModalFooter } from "../../../shared/ui/Modal";
 import { PasswordField } from "../../../shared/ui/PasswordField";
 import {
   cancelOwnerSecretInput,
+  isOwnerSecretTooLong,
+  MAX_OWNER_SECRET_BYTES,
   submitOwnerSecretInput,
-  MAX_OWNER_SECRET_LENGTH,
   type OwnerSecretInput,
 } from "../model/ownerSecretInputs";
 
@@ -53,20 +54,24 @@ export function OwnerSecretHeader({ request }: { request: OwnerSecretInput }) {
   );
 }
 
-/** The typed text lives in this component only until submit, which clears it before settling. */
+/** The typed text lives in this component only until acceptance, or until unmount on removal. */
 export function OwnerSecretForm({ request }: { request: OwnerSecretInput }) {
   const t = useT();
   const formId = useId();
   const { formatNumber } = useFormat();
   const [value, setValue] = useState("");
+  const [submitError, setSubmitError] = useState<string>();
   const { purpose } = parseOwnerSecretMessage(request.message);
-  const tooLong = value.length > MAX_OWNER_SECRET_LENGTH;
+  const tooLong = isOwnerSecretTooLong(value);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!value || tooLong) return;
-    const entered = value;
-    setValue("");
-    submitOwnerSecretInput(request.id, entered);
+    if (submitOwnerSecretInput(request.id, value)) {
+      setValue("");
+      setSubmitError(undefined);
+    } else {
+      setSubmitError(t("Could not save the secret. Check its length and try again."));
+    }
   };
   return (
     <form id={formId} className="flex flex-col gap-3" autoComplete="off" onSubmit={submit}>
@@ -80,14 +85,17 @@ export function OwnerSecretForm({ request }: { request: OwnerSecretInput }) {
         value={value}
         error={
           tooLong
-            ? t("Secret must be {p0} characters or fewer.", {
-                p0: formatNumber(MAX_OWNER_SECRET_LENGTH, {
+            ? t("Secret must be {p0} bytes or fewer.", {
+                p0: formatNumber(MAX_OWNER_SECRET_BYTES, {
                   useGrouping: false,
                 }),
               })
-            : undefined
+            : submitError
         }
-        onChange={(event) => setValue(event.currentTarget.value)}
+        onChange={(event) => {
+          setValue(event.currentTarget.value);
+          if (submitError) setSubmitError(undefined);
+        }}
         autoFocus
         autoComplete="new-password"
         autoCapitalize="off"

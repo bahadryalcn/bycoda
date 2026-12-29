@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { OwnerSecretForm, OwnerSecretHeader, parseOwnerSecretMessage } from "./OwnerSecretInput";
 import {
-  MAX_OWNER_SECRET_LENGTH,
+  MAX_OWNER_SECRET_BYTES,
   submitOwnerSecretInput,
   type OwnerSecretInput,
 } from "../model/ownerSecretInputs";
@@ -53,19 +53,47 @@ const submit = async () => {
   });
 };
 
-it("preserves an oversized in-memory draft and explains the limit without submitting or truncating it", async () => {
-  const value = "x".repeat(MAX_OWNER_SECRET_LENGTH + 1);
+it("preserves an oversized in-memory draft and explains the byte limit without submitting or truncating it", async () => {
+  // 4,097 copies of "é" are 4,097 UTF-16 code units but 8,194 UTF-8 bytes.
+  const value = "é".repeat(MAX_OWNER_SECRET_BYTES / 2 + 1);
   const input = await enter(value);
+  const submitButton = container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  expect(submitButton.getAttribute("aria-disabled")).toBe("true");
   await submit();
   expect(submitOwnerSecretInput).not.toHaveBeenCalled();
   expect(input.value).toBe(value);
   expect(input.type).toBe("password");
   expect(input.getAttribute("aria-invalid")).toBe("true");
-  expect(container.textContent).toContain("Secret must be 8192 characters or fewer.");
+  expect(container.textContent).toContain("Secret must be 8192 bytes or fewer.");
+});
+
+it("accepts a multi-byte draft at the exact 8192-byte ceiling and clears it on acceptance", async () => {
+  const exact = "é".repeat(MAX_OWNER_SECRET_BYTES / 2);
+  const input = await enter(exact);
+  const submitButton = container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  expect(submitButton.disabled).toBe(false);
+  expect(submitButton.getAttribute("aria-disabled")).toBeNull();
+  await submit();
+  expect(submitOwnerSecretInput).toHaveBeenCalledOnce();
+  expect(submitOwnerSecretInput).toHaveBeenCalledWith("synthetic", exact);
+  expect(input.value).toBe("");
+});
+
+it("retains the draft and explains a rejected submission inline without echoing the secret", async () => {
+  vi.mocked(submitOwnerSecretInput).mockReturnValueOnce(false);
+  const draft = "synthetic-retryable-value";
+  const input = await enter(draft);
+  await submit();
+  expect(submitOwnerSecretInput).toHaveBeenCalledOnce();
+  expect(input.value).toBe(draft);
+  expect(container.textContent).toContain(
+    "Could not save the secret. Check its length and try again.",
+  );
+  expect(container.textContent).not.toContain(draft);
 });
 
 it("accepts a corrected draft with exact whitespace and clears it after submission", async () => {
-  await enter("x".repeat(MAX_OWNER_SECRET_LENGTH + 1));
+  await enter("x".repeat(MAX_OWNER_SECRET_BYTES + 1));
   await submit();
   const input = await enter(" synthetic value ");
   await submit();

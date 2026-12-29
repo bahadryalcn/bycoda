@@ -14,7 +14,19 @@ export type OwnerSecretInput = OwnerRequestSource & {
   deadline: number;
 };
 
-export const MAX_OWNER_SECRET_LENGTH = 8192;
+const utf8Encoder = new TextEncoder();
+export const MAX_OWNER_SECRET_BYTES = 8192;
+export const MAX_OWNER_SECRET_LENGTH = MAX_OWNER_SECRET_BYTES;
+
+/** Exact UTF-8 byte length of a secret candidate, shared by the form and model. */
+export function ownerSecretByteLength(value: string): number {
+  return utf8Encoder.encode(value).length;
+}
+
+/** True when `value` exceeds the Host secret UTF-8 byte ceiling. */
+export function isOwnerSecretTooLong(value: string): boolean {
+  return ownerSecretByteLength(value) > MAX_OWNER_SECRET_BYTES;
+}
 const MAX_DEADLINE_MS = 240_000;
 const store = createStore();
 let requests: readonly OwnerSecretInput[] = [];
@@ -108,12 +120,7 @@ export function requestOwnerSecretInput(
 
 /** Settles with the owner's text. Returns false, and keeps nothing, when the request is no longer open. */
 export function submitOwnerSecretInput(id: string, value: string): boolean {
-  if (
-    typeof value !== "string" ||
-    !value ||
-    new TextEncoder().encode(value).length > MAX_OWNER_SECRET_LENGTH
-  )
-    return false;
+  if (typeof value !== "string" || !value || isOwnerSecretTooLong(value)) return false;
   return finishOwnerSecretInput(id, value);
 }
 
