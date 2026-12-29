@@ -2,8 +2,15 @@
 import { act, createElement, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useEditorDraftRecovery, editorDraftRecoveryKey } from "./useEditorDraftRecovery";
-import type { EditorDraftRecoveryMetadata } from "../../../features/files/data/editorDraftRecovery";
+import {
+  useEditorDraftRecovery,
+  editorDraftRecoveryKey,
+  STARTUP_RETRY_DELAYS_MS,
+} from "./useEditorDraftRecovery";
+import {
+  EditorDraftRecoveryError,
+  type EditorDraftRecoveryMetadata,
+} from "../../../features/files/data/editorDraftRecovery";
 
 const bridge = vi.hoisted(() => ({
   list: vi.fn(),
@@ -13,7 +20,8 @@ const bridge = vi.hoisted(() => ({
   release: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true }));
-vi.mock("../../../features/files/data/editorDraftRecovery", () => ({
+vi.mock("../../../features/files/data/editorDraftRecovery", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../features/files/data/editorDraftRecovery")>()),
   listEditorDraftRecovery: bridge.list,
   hideEditorDraftRecovery: bridge.hide,
   removeEditorDraftRecovery: bridge.remove,
@@ -101,24 +109,77 @@ it("retains a single pending initial catalog through StrictMode and publishes me
   expect(result.records).toEqual([row()]);
   expect(result.loading).toBe(false);
 });
-it("loads the list again until a Host that was still starting answers", async () => {
+it("backs off transient startup failures, bounds retries, pauses in background, and skips permanent errors", async () => {
   vi.useFakeTimers();
+  const originalVisibility = Object.getOwnPropertyDescriptor(document, "visibilityState");
+  let visibility: DocumentVisibilityState = "visible";
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    get: () => visibility,
+  });
   try {
     bridge.list.mockReset().mockRejectedValue(new Error("Host is starting"));
     await mount();
-    expect(result.error).toContain("Host is starting");
-    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(result.error).toBe("transient");
+    expect(bridge.list).toHaveBeenCalledTimes(1);
+
+    // First backoff retry at 5s.
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
     expect(bridge.list).toHaveBeenCalledTimes(2);
-    bridge.list.mockResolvedValue(page());
-    await act(async () => vi.advanceTimersByTimeAsync(5000));
+
+    // Second backoff waits 10s, not 5s.
+    await act(async () => vi.advanceTimersByTimeAsync(5_000));
+    expect(bridge.list).toHaveBeenCalledTimes(2);
+
+    // Pausing in the background suspends pending startup retries.
+    visibility = "hidden";
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(bridge.list).toHaveBeenCalledTimes(2);
+
+    // Returning to visible resumes bounded backoff until exhausted.
+    visibility = "visible";
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    for (const delay of STARTUP_RETRY_DELAYS_MS.slice(1)) {
+      await act(async () => vi.advanceTimersByTimeAsync(delay));
+    }
+    const callsAtCap = bridge.list.mock.calls.length;
+    expect(callsAtCap).toBe(1 + STARTUP_RETRY_DELAYS_MS.length);
+    await act(async () => vi.advanceTimersByTimeAsync(300_000));
+    expect(bridge.list).toHaveBeenCalledTimes(callsAtCap);
+
+    // Manual refresh remains accessible after auto-retries stop.
+    bridge.list.mockResolvedValueOnce(page());
+    await act(async () => result.refresh());
     expect(result.records).toEqual([row()]);
     expect(result.error).toBeNull();
-    await act(async () => vi.advanceTimersByTimeAsync(20_000));
-    expect(bridge.list).toHaveBeenCalledTimes(3);
+  } finally {
+    if (originalVisibility) Object.defineProperty(document, "visibilityState", originalVisibility);
+    else delete (document as { visibilityState?: DocumentVisibilityState }).visibilityState;
+    vi.useRealTimers();
+  }
+});
+
+it("does not auto-retry permanent invalid-response or unsupported inventory errors", async () => {
+  vi.useFakeTimers();
+  try {
+    bridge.list.mockReset().mockRejectedValue(new EditorDraftRecoveryError("invalid-response"));
+    await mount();
+    expect(result.error).toBe("invalid-response");
+    expect(bridge.list).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(bridge.list).toHaveBeenCalledTimes(1);
   } finally {
     vi.useRealTimers();
   }
 });
+
 it("keeps the previous catalog when a later pagination refresh fails", async () => {
   await mount();
   bridge.list
@@ -126,12 +187,12 @@ it("keeps the previous catalog when a later pagination refresh fails", async () 
     .mockRejectedValueOnce(new Error("unavailable"));
   await act(async () => result.refresh());
   expect(result.records).toEqual([row()]);
-  expect(result.error).toContain("unavailable");
+  expect(result.error).toBe("transient");
 });
 it("refuses duplicate inventory identities instead of fabricating a complete list", async () => {
   bridge.list.mockResolvedValue(page([row(), row()]));
   await mount();
-  expect(result.error).toContain("Recovery inventory changed");
+  expect(result.error).toBe("inventory-changed");
   expect(result.records).toHaveLength(0);
 });
 
@@ -221,6 +282,33 @@ it("rechecks current concealment after preparation before opening and preserves 
   });
   expect(onOpen).not.toHaveBeenCalled();
   expect(result.records).toEqual([row()]);
+  expect(result.errorReasons.has(editorDraftRecoveryKey(row()))).toBe(false);
+});
+
+it("records safe typed reasons for capacity and preparation failures and clears them on retry or removal", async () => {
+  const rows = Array.from({ length: 65 }, (_, index) => row(`doc-${index}`));
+  bridge.list.mockResolvedValueOnce(page(rows));
+  await mount();
+  // Open 64 targets to hit preflight capacity on the 65th row.
+  for (let i = 0; i < 64; i++) {
+    await act(async () => result.restore(rows[i]!));
+  }
+  const overflowKey = editorDraftRecoveryKey(rows[64]!);
+  await act(async () => {
+    await expect(result.restore(rows[64]!)).rejects.toThrow("Recovery capacity reached");
+  });
+  expect(result.errorReasons.get(overflowKey)).toBe("capacity");
+
+  // Closing one open target lets the retry succeed and clears the stored reason.
+  openTargets.delete([...openTargets][0]!);
+  bridge.prepare.mockRejectedValueOnce(new EditorDraftRecoveryError("deadline"));
+  await act(async () => {
+    await expect(result.restore(rows[64]!)).rejects.toThrow("deadline");
+  });
+  expect(result.errorReasons.get(overflowKey)).toBe("deadline");
+
+  await act(async () => result.restore(rows[64]!));
+  expect(result.errorReasons.has(overflowKey)).toBe(false);
 });
 
 it("loads hidden copies on demand, respects project concealment and removes only after exact Native acknowledgement", async () => {
