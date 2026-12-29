@@ -5,12 +5,12 @@ import { Disclosure } from "../../../shared/ui/Disclosure";
 import { FileScript } from "../../../shared/ui/icons";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 import { Text } from "../../../shared/ui/Text";
-import type { SharingKind, SharingFile } from "../model/transfers";
+import type { CrashOrigin, SharingKind, SharingFile } from "../model/transfers";
 
-export function sharingTitle(kind: SharingKind) {
+export function sharingTitle(kind: SharingKind, crashOrigin?: CrashOrigin) {
   switch (kind) {
     case "diagnostics":
-      return t("Diagnostic report");
+      return crashOrigin ? t("Crash report") : t("Diagnostic report");
     case "activity":
       return t("Active time");
     case "statistics":
@@ -24,10 +24,12 @@ export function SharingDetailsView({
   destination,
   linkedToAccount,
   files,
+  unavailableFilesNote,
 }: {
   destination: string;
   linkedToAccount: boolean;
   files?: readonly SharingFile[];
+  unavailableFilesNote?: string;
 }) {
   return (
     <div className="grid gap-4">
@@ -43,7 +45,11 @@ export function SharingDetailsView({
           )}
         </DescriptionItem>
       </DescriptionList>
-      {files?.length ? (
+      {files === undefined && unavailableFilesNote ? (
+        <Text as="p" size="caption" tone="muted">
+          {unavailableFilesNote}
+        </Text>
+      ) : files?.length ? (
         <div className="grid gap-2">
           {files.map((file) => (
             <Disclosure

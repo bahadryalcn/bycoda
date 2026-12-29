@@ -31,17 +31,29 @@ export function activitySourceNote(overview: ActivityOverview): string {
     : t("This machine + {p0} connected machines", { p0: connected });
 }
 
+/** Quiet status note when active time fell back to local machines or retained stale totals. */
+export function activityStatusNote(overview: ActivityOverview): string | null {
+  if (overview.fallback) {
+    return t("Account unavailable: {p0}", { p0: activitySourceNote(overview) });
+  }
+  if (overview.stale) {
+    return t("Could not refresh active time. Showing last loaded totals.");
+  }
+  return null;
+}
+
 /**
  * Scope switch (signed in only; it replaces the note for the cloud scope) and the per-machine or per-device breakdown
  * for `useActivityOverview`. Unreachable machines show as unavailable and never hide the rest.
  */
 export function ActivitySources({ overview }: { overview: ActivityOverview }) {
   useLocale();
+  const statusNote = activityStatusNote(overview);
   const rows =
     overview.source === "cloud"
       ? overview.devices.map((device) => ({
           key: device.id,
-          name: device.name,
+          name: device.name ?? t("Unknown device"),
           value: figures(device.totals),
         }))
       : overview.machines.map((machine) => ({
@@ -63,7 +75,11 @@ export function ActivitySources({ overview }: { overview: ActivityOverview }) {
           ]}
         />
       ) : null}
-      {overview.canChooseScope ? null : (
+      {statusNote ? (
+        <Text as="p" size="caption" tone="muted">
+          {statusNote}
+        </Text>
+      ) : overview.canChooseScope ? null : (
         <Text as="p" size="caption" tone="muted">
           {activitySourceNote(overview)}
         </Text>

@@ -86,8 +86,9 @@ test("saves workspace and appearance choices, finishes directly and can reopen",
   await expect(dialog.getByRole("button", { name: /Manage connections/ })).toBeVisible();
   await dialog.getByRole("button", { name: /5\s*Projects/ }).click();
   await expect(stepHelp).toHaveAccessibleName("Projects");
-  // Nothing is selected, so the primary Import action is disabled and Skip import finishes setup.
-  await dialog.getByRole("button", { name: "Skip import" }).click();
+  // Empty discovery finishes setup directly without a disabled Import button or duplicate Skip exit.
+  await expect(dialog.getByRole("button", { name: "Skip import" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Finish setup" }).click();
   await expect(page.getByText("Workspace ready")).toBeVisible();
   await expect(
     page
@@ -323,6 +324,13 @@ for (const { theme, width } of themeByWidth([1280]))
       animations: "disabled",
       path: `temp/verification/feature-controls/onboarding-projects-${theme}-${width}.png`,
     });
+    // Deliberately deselecting all discovered history keeps Skip import available while disabling Import 0 projects.
+    await rows.nth(1).getByRole("checkbox").uncheck();
+    await expect(page.getByRole("button", { name: "Skip import" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Import 0 projects" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
 // Neither theme nor width changes what this body asserts: one run.

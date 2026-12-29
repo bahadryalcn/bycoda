@@ -180,3 +180,46 @@ it("shows a plain sentence and puts raw error text in details when a remote defa
   await act(async () => detailsButton!.click());
   expect(document.body.textContent).toContain("RPC timeout: projects.browse");
 });
+
+it("disables modal close controls while validating clone submission, then re-enables on failure", async () => {
+  let failCheck!: (reason: Error) => void;
+  mocks.isDirectory.mockImplementationOnce(
+    () =>
+      new Promise<boolean>((_, reject) => {
+        failCheck = reject;
+      }),
+  );
+  const onClose = vi.fn();
+  await act(async () => root.render(createElement(CloneRepositoryDialog, { onClose })));
+
+  const urlInput = document.querySelector<HTMLInputElement>(
+    'input[placeholder="https://github.com/org/repo.git"]',
+  )!;
+  await typeInto(urlInput, "https://github.com/bycoda/app.git");
+
+  const headerClose = () =>
+    document.querySelector<HTMLButtonElement>('header button[aria-label="Close"]')!;
+  const cloneBtn = () =>
+    [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent === "Clone",
+    )!;
+  const backdrop = () => document.querySelector<HTMLElement>("[data-modal-layer]")!;
+
+  expect(headerClose().disabled).toBe(false);
+  await act(async () => cloneBtn().click());
+
+  expect(headerClose().disabled).toBe(true);
+  await act(async () => {
+    headerClose().click();
+    backdrop().dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(onClose).not.toHaveBeenCalled();
+
+  await act(async () => failCheck(new Error("Permission denied")));
+  expect(headerClose().disabled).toBe(false);
+  await act(async () => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(onClose).toHaveBeenCalledOnce();
+});

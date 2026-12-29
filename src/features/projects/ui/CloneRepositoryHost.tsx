@@ -251,6 +251,7 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
     <Modal
       title={t("Clone Git repository")}
       size="md"
+      closeDisabled={submitting}
       onClose={submitting ? () => {} : onClose}
       footer={
         <ModalActions>
