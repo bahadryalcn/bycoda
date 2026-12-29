@@ -80,16 +80,12 @@ export function ShareComputerTab({ machine }: { machine: RemoteMachine | undefin
 
   const busy = pending || cancelling || cleaningUp;
   const copyFallback = t("The link could not be copied. Try again.");
-  const canRetryCopy =
-    !!active &&
-    active.copyFailed &&
-    Date.now() < active.share.endsAt &&
-    sameProviders(active.internet, internet);
+  const canRetryCopy = !!active && active.copyFailed && sameProviders(active.internet, internet);
 
   const copy = () => {
     if (busy) return;
     setProblem(undefined);
-    if (canRetryCopy) {
+    if (canRetryCopy && Date.now() < active.share.endsAt) {
       const target = active;
       void copyAsync(() =>
         copyText(target.share.url)

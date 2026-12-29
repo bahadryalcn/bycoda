@@ -68,7 +68,7 @@ it("localizes the backpressure error in non-English locales", async () => {
     await expect(input.enqueue("c")).resolves.toBe(false);
     expect(failure).toHaveBeenCalledOnce();
     expect(failure.mock.calls[0]?.[0]).toBeInstanceOf(Error);
-    expect((failure.mock.calls[0]?.[0] as Error).message).toBe("Terminal girişi birikti.");
+    expect(failure.mock.calls[0]?.[0]).toHaveProperty("message", "Terminal girişi birikti.");
     input.dispose();
   } finally {
     await setLanguagePreference(previousLanguage);
