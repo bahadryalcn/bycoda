@@ -3,10 +3,13 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     process::{Child, Command, ExitStatus, Stdio},
+    sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
 };
 
 const STOP_WAIT: Duration = Duration::from_secs(60);
+const MAX_CAPTURED_PIPE_BYTES: usize = 128 * 1024;
+const PIPE_DRAIN_WAIT: Duration = Duration::from_secs(1);
 
 fn runtime(base: &Path) -> Result<PathBuf, String> {
     let pointer = fs::read_to_string(base.join("runtime-path"))
@@ -271,6 +274,87 @@ pub(super) fn run_cli(base: &Path, args: &[&str], timeout: Duration) -> Result<S
     run_command(command, timeout)
 }
 
+struct PipeState {
+    kept: Vec<u8>,
+    finished: bool,
+}
+
+struct FinishPipeOnDrop(Arc<(Mutex<PipeState>, Condvar)>);
+
+impl Drop for FinishPipeOnDrop {
+    fn drop(&mut self) {
+        let mut guard = self.0 .0.lock().unwrap_or_else(|e| e.into_inner());
+        guard.finished = true;
+        self.0 .1.notify_all();
+    }
+}
+
+struct PipeCollector {
+    state: Arc<(Mutex<PipeState>, Condvar)>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl PipeCollector {
+    fn spawn(mut pipe: Box<dyn Read + Send>) -> Self {
+        let state = Arc::new((
+            Mutex::new(PipeState {
+                kept: Vec::new(),
+                finished: false,
+            }),
+            Condvar::new(),
+        ));
+        let reader_state = Arc::clone(&state);
+        let handle = std::thread::spawn(move || {
+            let _finish = FinishPipeOnDrop(Arc::clone(&reader_state));
+            let mut chunk = [0u8; 4096];
+            loop {
+                match pipe.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(read) => {
+                        let mut guard = reader_state.0.lock().unwrap_or_else(|e| e.into_inner());
+                        let remaining = MAX_CAPTURED_PIPE_BYTES.saturating_sub(guard.kept.len());
+                        if remaining > 0 {
+                            guard.kept.extend_from_slice(&chunk[..read.min(remaining)]);
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                }
+            }
+        });
+        Self {
+            state,
+            handle: Some(handle),
+        }
+    }
+
+    fn collect_until(mut self, deadline: Instant) -> String {
+        let (lock, ready) = &*self.state;
+        let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        while !guard.finished {
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                break;
+            };
+            let (next, wait_result) = ready
+                .wait_timeout(guard, remaining)
+                .unwrap_or_else(|e| e.into_inner());
+            guard = next;
+            if wait_result.timed_out() {
+                break;
+            }
+        }
+        let finished = guard.finished;
+        let text = String::from_utf8_lossy(&guard.kept).trim().to_owned();
+        drop(guard);
+        if finished {
+            if let Some(handle) = self.handle.take() {
+                let _ = handle.join();
+            }
+        }
+        text
+    }
+}
+
 pub(super) fn run_command(mut command: Command, timeout: Duration) -> Result<String, String> {
     command
         .stdin(Stdio::null())
@@ -278,53 +362,42 @@ pub(super) fn run_command(mut command: Command, timeout: Duration) -> Result<Str
         .stderr(Stdio::piped());
     let mut tree = OwnedTree::spawn(command)
         .map_err(|error| format!("Could not run the Host CLI: {error}"))?;
-    let collect = |mut pipe: Box<dyn Read + Send>| {
-        std::thread::spawn(move || {
-            let mut kept = Vec::new();
-            let _ = (&mut pipe).take(128 * 1024).read_to_end(&mut kept);
-            let _ = std::io::copy(&mut pipe, &mut std::io::sink());
-            String::from_utf8_lossy(&kept).trim().to_owned()
-        })
-    };
-    let stdout = collect(Box::new(tree.child.stdout.take().expect("piped stdout")));
-    let stderr = collect(Box::new(tree.child.stderr.take().expect("piped stderr")));
+    let stdout = PipeCollector::spawn(Box::new(tree.child.stdout.take().expect("piped stdout")));
+    let stderr = PipeCollector::spawn(Box::new(tree.child.stderr.take().expect("piped stderr")));
     let deadline = Instant::now() + timeout;
     let status = loop {
         match tree.child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
             Ok(None) => {
-                let reaped = tree.terminate_and_reap(
+                let _ = tree.terminate_and_reap(
                     Duration::from_secs(2),
                     "The Host lifecycle command tree did not exit after timeout.",
                 );
-                if reaped.is_ok() {
-                    let _ = stdout.join();
-                    let _ = stderr.join();
-                }
+                let drain_deadline = Instant::now() + PIPE_DRAIN_WAIT;
+                let _ = stdout.collect_until(drain_deadline);
+                let _ = stderr.collect_until(drain_deadline);
                 return Err("The Host lifecycle command did not finish.".into());
             }
             Err(error) => {
-                let reaped = tree.terminate_and_reap(
+                let _ = tree.terminate_and_reap(
                     Duration::from_secs(2),
                     "The Host lifecycle command tree did not exit after a wait error.",
                 );
-                if reaped.is_ok() {
-                    let _ = stdout.join();
-                    let _ = stderr.join();
-                }
+                let drain_deadline = Instant::now() + PIPE_DRAIN_WAIT;
+                let _ = stdout.collect_until(drain_deadline);
+                let _ = stderr.collect_until(drain_deadline);
                 return Err(format!(
                     "Could not wait for the Host lifecycle command: {error}"
                 ));
             }
         }
     };
-    let out = stdout
-        .join()
-        .map_err(|_| "Could not read the Host CLI response.".to_owned());
-    let err = stderr.join().unwrap_or_default();
+    let drain_deadline = Instant::now() + PIPE_DRAIN_WAIT;
+    let out = stdout.collect_until(drain_deadline);
+    let err = stderr.collect_until(drain_deadline);
     if status.success() {
-        out
+        Ok(out)
     } else {
         Err(if err.is_empty() {
             format!("Host CLI failed with {status}.")
@@ -477,5 +550,101 @@ mod tests {
         );
         let _ = unrelated.kill();
         let _ = unrelated.wait();
+    }
+
+    #[test]
+    fn run_command_bounds_pipe_drain_and_returns_partial_output_when_descendant_holds_pipe() {
+        const MODE_ENV: &str = "BYCODA_LIFECYCLE_PIPE_HOLD_TEST_MODE";
+        if std::env::var(MODE_ENV).as_deref() == Ok("hold-pipe-after-exit") {
+            use std::io::Write;
+            let mut command;
+            #[cfg(windows)]
+            {
+                command = Command::new("ping.exe");
+                crate::hide_window_console(&mut command);
+                command.args(["-n", "6", "127.0.0.1"]);
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::CommandExt;
+                command = Command::new("/bin/sh");
+                command.args(["-c", "sleep 6"]);
+                command.process_group(0);
+            }
+            // Inherit stdout/stderr so the pipe stays open after this child exits.
+            let _ = command
+                .stdin(Stdio::null())
+                .stdout(Stdio::inherit())
+                .stderr(Stdio::inherit())
+                .spawn()
+                .unwrap();
+            println!("partial stdout");
+            let _ = std::io::stdout().flush();
+            return;
+        }
+
+        let mut helper = Command::new(std::env::current_exe().unwrap());
+        helper
+            .args([
+                "--exact",
+                "host_lifecycle::process::tests::run_command_bounds_pipe_drain_and_returns_partial_output_when_descendant_holds_pipe",
+                "--nocapture",
+            ])
+            .env(MODE_ENV, "hold-pipe-after-exit");
+
+        let start = Instant::now();
+        let result = run_command(helper, Duration::from_secs(5));
+        let elapsed = start.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(3),
+            "run_command waited too long for an open pipe: {elapsed:?}"
+        );
+        let output = result.expect("expected partial stdout on normal exit");
+        assert!(
+            output.contains("partial stdout"),
+            "expected partial stdout in {output:?}"
+        );
+    }
+
+    #[test]
+    fn pipe_collector_bounds_wait_and_returns_bytes_read_so_far() {
+        struct StallingPipe {
+            initial: Option<Vec<u8>>,
+            release: Arc<(Mutex<bool>, Condvar)>,
+        }
+
+        impl Read for StallingPipe {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if let Some(bytes) = self.initial.take() {
+                    let count = bytes.len().min(buf.len());
+                    buf[..count].copy_from_slice(&bytes[..count]);
+                    return Ok(count);
+                }
+                let (lock, cv) = &*self.release;
+                let mut released = lock.lock().unwrap();
+                while !*released {
+                    released = cv.wait(released).unwrap();
+                }
+                Ok(0)
+            }
+        }
+
+        let release = Arc::new((Mutex::new(false), Condvar::new()));
+        let collector = PipeCollector::spawn(Box::new(StallingPipe {
+            initial: Some(b"  read before stall  \n".to_vec()),
+            release: Arc::clone(&release),
+        }));
+
+        let start = Instant::now();
+        let text = collector.collect_until(Instant::now() + Duration::from_millis(120));
+        assert_eq!(text, "read before stall");
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "collect_until should return promptly at its deadline"
+        );
+
+        // Release the background reader so the test leaves no blocked thread behind.
+        *release.0.lock().unwrap() = true;
+        release.1.notify_all();
     }
 }
