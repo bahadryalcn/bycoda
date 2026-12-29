@@ -84,4 +84,21 @@ export const NATIVE_LABEL_KEYS: readonly string[] = [
   // desktop_shortcut.rs.
   "Computer control stop failed",
   "Open Computer use settings and retry Stop.",
+  // window/quit_finalization.rs and webview_recovery/webview2.rs.
+  "Quit",
+  "Restart",
+  "Install update",
+  "Keep running",
+  "Later",
+  "Keep open",
+  "1 agent",
+  "{p0} agents",
+  "1 terminal",
+  "{p0} terminals",
+  "1 automation",
+  "{p0} automations",
+  "{p0}'s Host is still running {p1}. It will stop.",
+  "{p0} could not check whether its Host is running work. Agents, terminals and automations it runs will stop.",
+  "{p0}'s interface stopped unexpectedly. Restart now? Running terminals and desktop agents will stop.",
+  "{p0}'s interface keeps stopping and could not recover. Quit now? Running terminals and desktop agents will stop.",
 ];
