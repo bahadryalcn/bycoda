@@ -2319,7 +2319,8 @@ for (const theme of ["light", "dark"]) {
     expect((await calls("ssh_runbook_preview"))[0].input.intentId).toBe("synthetic-intent");
     await modal.getByRole("button", { name: "Approve and run", exact: true }).click();
     const auth = page.getByRole("dialog", { name: "HTTP proxy authentication", exact: true });
-    await expect(auth).toContainText("fixture-book");
+    await expect(auth).toContainText("Inspect remote state");
+    await expect(auth).not.toContainText("fixture-book");
     expect(await calls("ssh_runbook_start")).toHaveLength(0);
     const basic = auth.getByRole("radio", { name: "Basic", exact: true });
     await auth

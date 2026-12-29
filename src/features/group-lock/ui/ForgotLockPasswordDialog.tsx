@@ -14,7 +14,7 @@ import { incompleteMessage } from "./PasswordPromptDialog";
 type Props = { onClose: () => void };
 
 export function ForgotLockPasswordDialog({ onClose }: Props) {
-  useLocale();
+  const locale = useLocale();
   const formId = useId();
   const [text, setText] = useState("");
   const [pending, setPending] = useState(false);
@@ -32,7 +32,7 @@ export function ForgotLockPasswordDialog({ onClose }: Props) {
   );
 
   const phrase = t("reset lock");
-  const phraseMatches = text.trim().toLowerCase() === phrase.toLowerCase();
+  const phraseMatches = text.trim().toLocaleLowerCase(locale) === phrase.toLocaleLowerCase(locale);
 
   const closeOnce = () => {
     if (closed.current) return;

@@ -16,7 +16,8 @@ import {
   type SshWorkspaceStatus,
 } from "../model/sshMobileWorkspaceControl";
 import { serverTerminalRestoreState } from "../model/serverTerminalRestoreState";
-vi.mock("../model/serverInventory", () => ({
+vi.mock("../model/serverInventory", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../model/serverInventory")>()),
   useServerInventory: () => ({ servers: [server], loaded: true, loading: false }),
 }));
 const closePolicy = vi.hoisted(() => ({ confirm: vi.fn(async () => true) }));

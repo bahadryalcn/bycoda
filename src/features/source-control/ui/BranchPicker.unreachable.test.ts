@@ -17,6 +17,7 @@ vi.mock("../hooks/useProjectWorktrees", () => ({
 import { adoptRemoteMachineInventory } from "../../connections/model/connections";
 import { recordRemoteConnection, resetRemoteHealth } from "../../connections/model/remoteHealth";
 import { remotePath } from "../../connections/model/remoteProjects";
+import { BranchManagerDialog } from "./BranchManagerDialog";
 import { BranchPicker } from "./BranchPicker";
 
 const MACHINE = { id: "m1", name: "Desk", endpoint: "http://desk", environmentId: "env" };
@@ -100,4 +101,91 @@ it("still says No repo when a successful read reports no repository", async () =
   gitBranches.mockResolvedValue(null);
   await render(CWD4);
   expect(trigger()?.textContent).toContain("No repo");
+});
+
+it("shows Unavailable with retry on local read failure instead of No repo, then recovers", async () => {
+  const localCwd = "/local-branch-failure";
+  gitBranches.mockRejectedValueOnce(new Error("fatal: detected dubious ownership in repository"));
+  await render(localCwd);
+  expect(trigger()?.textContent).toContain("Unavailable");
+  expect(trigger()?.textContent).not.toContain("No repo");
+  expect(trigger()?.getAttribute("aria-label")).toBe("Couldn’t load branches for this project.");
+  expect(trigger()?.disabled).toBe(false);
+
+  await act(async () => trigger()!.click());
+  expect(document.body.textContent).toContain("Couldn’t load branches for this project.");
+  expect(document.body.textContent).not.toContain("No branches");
+
+  gitBranches.mockResolvedValueOnce({
+    current: "main",
+    detached: false,
+    branches: [{ name: "main", current: true, remote: null }],
+  });
+  const retry = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Try again",
+  )!;
+  expect(retry).toBeDefined();
+  await act(async () => retry.click());
+  await act(async () => undefined);
+  expect(trigger()?.textContent).toContain("main");
+  expect(document.body.textContent).not.toContain("Couldn’t load branches for this project.");
+});
+
+it("shows load error with retry in BranchManagerDialog for uncached and cached failures and recovers without remount", async () => {
+  const localCwd = "/local-branch-manager-recovery";
+  gitBranches.mockRejectedValueOnce(new Error("permission denied"));
+  await act(async () =>
+    root.render(createElement(BranchManagerDialog, { cwd: localCwd, onClose: vi.fn() })),
+  );
+  expect(document.body.textContent).toContain("Couldn’t load branches for this project.");
+  expect(document.body.textContent).not.toContain("No branches");
+
+  // Retry recovers without remounting the dialog.
+  gitBranches.mockResolvedValueOnce({
+    current: "main",
+    detached: false,
+    branches: [
+      { name: "main", current: true, remote: null },
+      { name: "develop", current: false, remote: null },
+    ],
+  });
+  const retryUncached = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Try again",
+  )!;
+  await act(async () => retryUncached.click());
+  await act(async () => undefined);
+  expect(document.body.textContent).toContain("develop");
+  expect(document.body.textContent).not.toContain("Couldn’t load branches for this project.");
+
+  // Cached failure preserves loaded branches while showing refresh failure and retry.
+  gitBranches.mockRejectedValueOnce(new Error("git timed out"));
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await act(async () =>
+    root.render(createElement(BranchManagerDialog, { cwd: localCwd, onClose: vi.fn() })),
+  );
+  expect(document.body.textContent).toContain("develop");
+  expect(document.body.textContent).toContain(
+    "Couldn’t refresh Branches. Showing last loaded data.",
+  );
+
+  // Retry clears the cached-failure banner and updates branches without remounting.
+  gitBranches.mockResolvedValueOnce({
+    current: "main",
+    detached: false,
+    branches: [
+      { name: "main", current: true, remote: null },
+      { name: "develop", current: false, remote: null },
+      { name: "release", current: false, remote: null },
+    ],
+  });
+  const retryCached = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Try again",
+  )!;
+  await act(async () => retryCached.click());
+  await act(async () => undefined);
+  expect(document.body.textContent).toContain("release");
+  expect(document.body.textContent).not.toContain(
+    "Couldn’t refresh Branches. Showing last loaded data.",
+  );
 });

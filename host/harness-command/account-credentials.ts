@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { desktopDataDirs } from "../providers/desktop-data-dirs";
 import {
+  invalidateAntigravityEvidence,
   managedAccountDir,
   providerAccountDir,
   providerAccountEnvironment,
@@ -78,6 +79,7 @@ export async function removeProviderAccountCredentials(
       // The CLI's output can carry key details; never forward it.
       throw new Error(`Could not sign out of the ${provider} CLI profile`);
     }
+    if (provider === "antigravity") invalidateAntigravityEvidence();
     return null;
   }
   const roots = await desktopDataDirs();
@@ -91,6 +93,7 @@ export async function removeProviderAccountCredentials(
     for (const selector of selectors) await deleteClaudeKeychain(selector, keychain);
   }
   if (!dir) return null;
+  if (provider === "antigravity") invalidateAntigravityEvidence(dir);
   const info = await lstat(dir);
   if (info.isSymbolicLink() || info.isFile()) await unlink(dir);
   else await rm(dir, { recursive: true, force: true });

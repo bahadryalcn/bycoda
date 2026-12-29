@@ -10,7 +10,8 @@ import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { t } from "../../../shared/i18n";
 import { Badge, StatusBadge } from "../../../shared/ui/Badge";
 import { EmptyState } from "../../../shared/ui/EmptyState";
-import { InlineError } from "../../../shared/ui/InlineError";
+import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
+import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { ConfirmMorph } from "../../../shared/ui/ConfirmMorph";
 import { Button } from "../../../shared/ui/Button";
 import { NumberField } from "../../../shared/ui/NumberField";
@@ -19,7 +20,11 @@ import { RadioGroup } from "../../../shared/ui/RadioGroup";
 import { SearchInput } from "../../../shared/ui/SearchInput";
 import { errorText } from "../../../shared/lib/errors";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
-import { updateServerMetadata, type ServerRecord } from "../model/serverInventory";
+import {
+  updateServerMetadata,
+  usableSshEndpoint,
+  type ServerRecord,
+} from "../model/serverInventory";
 import {
   forwardRuntimeId,
   startSshForward,
@@ -174,7 +179,27 @@ export function ServerForwards({
                   : `127.0.0.1:${rule.localPort} → ${rule.targetHost}:${rule.targetPort}`}
               </Text>
               {status?.error ? (
-                <InlineError details={status.error}>{t("Port forwarding failed")}</InlineError>
+                reconnecting ? (
+                  <InlineMessage
+                    tone="neutral"
+                    extra={
+                      <ErrorDetails
+                        title={t("Connection dropped. Reconnecting automatically.")}
+                        detail={status.error}
+                      />
+                    }
+                  >
+                    {t("Connection dropped. Reconnecting automatically.")}
+                  </InlineMessage>
+                ) : unknown ? (
+                  <InlineError details={status.error}>
+                    {t(
+                      "Could not confirm that port forwarding stopped. Retry stop before starting again.",
+                    )}
+                  </InlineError>
+                ) : (
+                  <InlineError details={status.error}>{t("Port forwarding failed")}</InlineError>
+                )
               ) : null}
               <div className="flex flex-wrap gap-2">
                 {/* Until the status is verified the badge says so; no second "unknown" control. */}
@@ -182,14 +207,21 @@ export function ServerForwards({
                   <Button
                     loading={busy === rule.id || stopping}
                     loadingLabel={stopping ? t("Stopping…") : undefined}
-                    disabled={Boolean(busy) || stopping}
+                    disabled={
+                      Boolean(busy) || stopping || (!running && Boolean(server.configurationError))
+                    }
                     disabledReason={
-                      busy || stopping ? t("Wait for the current action to finish.") : undefined
+                      busy || stopping
+                        ? t("Wait for the current action to finish.")
+                        : !running
+                          ? server.configurationError
+                          : undefined
                     }
                     onClick={() =>
                       void run(rule.id, async () => {
                         if (running) return stopSshForward(runtimeId);
-                        const endpoint = server.effectiveSshEndpoint ?? server.sshEndpoint;
+                        if (server.configurationError) throw new Error(server.configurationError);
+                        const endpoint = usableSshEndpoint(server);
                         const ticket = endpoint
                           ? await proxy.request({
                               connectionId: server.id,

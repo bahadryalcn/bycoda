@@ -18,6 +18,10 @@ import { parseRemotePath } from "./remoteProjects";
  * (host/git/git-actions.ts). */
 export const GIT_ACTIONS = "git.actions";
 
+/** Clearing the stash list only when it still matches the reviewed snapshot
+ * (host/git/git-actions.ts). */
+export const GIT_STASH_CLEAR_SNAPSHOT = "git.stash.clearSnapshot";
+
 /** Reading the three versions of a conflicted file (host/git/git-conflicts.ts). */
 export const GIT_CONFLICTS = "git.conflicts";
 

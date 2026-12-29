@@ -213,47 +213,77 @@ it("lists recovery metadata without auto-resume and requires fresh upload replac
   }
 });
 
-it("asks for replacement consent only when the remote filename already exists", async () => {
+it("requires fresh replacement consent for every upload, resets on rename, and refreshes the listing", async () => {
   const context = await setup();
   try {
     await context.list();
-    // A new name uploads without a consent step and never claims consent.
+    // Even an absent name requires explicit consent because the directory can change remotely.
     native.open.mockResolvedValueOnce("C:/chosen.txt");
     await act(async () => context.button("Upload").click());
-    expect(context.host.querySelector('input[type="checkbox"]')).toBeNull();
-    expect(context.button("Upload file").disabled).toBe(false);
-    native.invoke.mockResolvedValueOnce(123);
-    await act(async () => context.button("Upload file").click());
-    expect(native.invoke).toHaveBeenCalledWith(
-      "ssh_sftp_upload",
-      expect.objectContaining({
-        connectionId: "canonical-server",
-        localPath: "C:/chosen.txt",
-        remotePath: "./chosen.txt",
-        overwriteConfirmed: false,
-      }),
-    );
-    expect(context.host.textContent).toContain("123 B");
-    // An existing name needs fresh explicit consent every time.
-    native.open.mockResolvedValueOnce("C:/file.txt");
-    await act(async () => context.button("Upload").click());
-    expect(context.button("Upload file").getAttribute("aria-disabled")).toBe("true");
     const checkbox = context.host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(checkbox).not.toBeNull();
     expect(checkbox.checked).toBe(false);
+    expect(context.button("Upload file").getAttribute("aria-disabled")).toBe("true");
     await act(async () => checkbox.click());
     expect(context.button("Upload file").disabled).toBe(false);
-    native.invoke.mockResolvedValueOnce(5);
+    // Renaming resets consent so the owner confirms the new target name.
+    const nameInput = context.host.querySelector<HTMLInputElement>('input[value="chosen.txt"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        nameInput,
+        "renamed.txt",
+      );
+      nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(checkbox.checked).toBe(false);
+    expect(context.button("Upload file").getAttribute("aria-disabled")).toBe("true");
+    await act(async () => checkbox.click());
+    expect(context.button("Upload file").disabled).toBe(false);
+    native.invoke.mockImplementation(async (command: string) => {
+      if (command === "ssh_sftp_upload") return 123;
+      if (command === "ssh_sftp_list")
+        return [...initialEntries, { name: "renamed.txt", kind: "file", size: 123 }];
+      return [];
+    });
+    await act(async () => context.button("Upload file").click());
+    const uploadCall = native.invoke.mock.calls.find(([cmd]) => cmd === "ssh_sftp_upload")!;
+    expect(uploadCall[1]).toMatchObject({
+      connectionId: "canonical-server",
+      localPath: "C:/chosen.txt",
+      remotePath: "./renamed.txt",
+      overwriteConfirmed: true,
+    });
+    const listCalls = native.invoke.mock.calls.filter(([cmd]) => cmd === "ssh_sftp_list");
+    const refreshCall = listCalls.at(-1)!;
+    expect(refreshCall[1]).toMatchObject({ connectionId: "canonical-server", path: "." });
+    expect((refreshCall[1] as { operationId: string }).operationId).not.toBe(
+      (uploadCall[1] as { operationId: string }).operationId,
+    );
+    expect(context.host.textContent).toContain("123 B");
+    expect(context.host.textContent).toContain("renamed.txt");
+
+    // Preserve the upload result when the post-upload listing refresh fails.
+    native.open.mockResolvedValueOnce("C:/file.txt");
+    await act(async () => context.button("Upload").click());
+    const secondCheckbox = context.host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    expect(secondCheckbox.checked).toBe(false);
+    expect(context.button("Upload file").getAttribute("aria-disabled")).toBe("true");
+    await act(async () => secondCheckbox.click());
+    native.invoke.mockImplementation(async (command: string) => {
+      if (command === "ssh_sftp_upload") return 5;
+      if (command === "ssh_sftp_list") throw new Error("refresh failed");
+      return [];
+    });
     await act(async () => context.button("Upload file").click());
     expect(native.invoke).toHaveBeenCalledWith(
       "ssh_sftp_upload",
       expect.objectContaining({ remotePath: "./file.txt", overwriteConfirmed: true }),
     );
-    native.open.mockResolvedValueOnce("C:/file.txt");
-    await act(async () => context.button("Upload").click());
-    expect(context.host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked).toBe(
-      false,
+    expect(context.host.textContent).toContain("5 B");
+    expect(context.host.querySelector('[role="alert"]')?.textContent).toContain(
+      "Could not complete the file action.",
     );
-    expect(context.button("Upload file").getAttribute("aria-disabled")).toBe("true");
+    expect(context.host.querySelector('input[value="file.txt"]')).toBeNull();
   } finally {
     await context.cleanup();
   }
@@ -405,6 +435,12 @@ it("binds explicit SFTP list/download/upload to one approved operation and cance
     );
     native.open.mockResolvedValueOnce("C:/chosen.txt");
     await act(async () => context.button("Upload").click());
+    expect(context.button("Upload file").getAttribute("aria-disabled")).toBe("true");
+    await act(async () =>
+      context.host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
+    );
+    // Cancelling the follow-up list approval preserves the upload result.
+    approval.request.mockResolvedValueOnce("one-operation-ticket").mockResolvedValueOnce(null);
     await act(async () => context.button("Upload file").click());
     const upload = approval.request.mock.calls.find(
       ([request]) => request.operation.kind === "sftpUpload",
@@ -412,15 +448,24 @@ it("binds explicit SFTP list/download/upload to one approved operation and cance
     expect(upload.operation).toMatchObject({
       localPath: "C:/chosen.txt",
       remotePath: "./chosen.txt",
-      overwriteConfirmed: false,
+      overwriteConfirmed: true,
     });
     expect(native.invoke).toHaveBeenCalledWith(
       "ssh_sftp_upload",
       expect.objectContaining({
         operationId: upload.operation.operationId,
+        overwriteConfirmed: true,
         httpProxyTicketId: "one-operation-ticket",
       }),
     );
+    const listApprovals = approval.request.mock.calls.filter(
+      ([request]) => request.operation.kind === "sftpList",
+    );
+    const refreshApproval = listApprovals.at(-1)![0];
+    expect(refreshApproval.operation).toMatchObject({ kind: "sftpList", path: "." });
+    expect(refreshApproval.operation.operationId).not.toBe(upload.operation.operationId);
+    expect(context.host.textContent).toContain("12 B");
+    expect(context.host.querySelector('[role="alert"]')).toBeNull();
   } finally {
     await context.cleanup();
   }
@@ -496,5 +541,85 @@ it("binds recovery resume/discard authorization to the exact recovery and overwr
     );
   } finally {
     await second.cleanup();
+  }
+});
+
+it("clears upload replacement consent when navigating to another remote directory or back", async () => {
+  const context = await setup();
+  try {
+    await context.list();
+    native.open.mockResolvedValueOnce("C:/chosen.txt");
+    await act(async () => context.button("Upload").click());
+    const checkbox = () => context.host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    await act(async () => checkbox().click());
+    expect(checkbox().checked).toBe(true);
+    expect(context.button("Upload file").disabled).toBe(false);
+
+    // Navigating into another directory clears consent bound to the prior directory.
+    native.invoke.mockImplementation(async (command: string) =>
+      command === "ssh_sftp_list" ? [{ name: "other.txt", kind: "file" }] : [],
+    );
+    await act(async () => context.button("folder").click());
+    expect(checkbox().checked).toBe(false);
+    expect(context.button("Upload file").getAttribute("aria-disabled")).toBe("true");
+
+    // Returning to the original directory must not resurrect cleared consent.
+    native.invoke.mockImplementation(async (command: string) =>
+      command === "ssh_sftp_list" ? initialEntries : [],
+    );
+    await act(async () =>
+      context.host
+        .querySelector<HTMLButtonElement>('button[aria-label="Parent directory"]')!
+        .click(),
+    );
+    expect(checkbox().checked).toBe(false);
+    expect(context.button("Upload file").getAttribute("aria-disabled")).toBe("true");
+  } finally {
+    await context.cleanup();
+  }
+});
+
+it("clears resume replacement consent when closing review or switching recoveries", async () => {
+  const context = await setup([
+    {
+      id: "recovery-a",
+      direction: "upload",
+      localPath: "C:/a.txt",
+      remotePath: "/dir-a/name.txt",
+      partialBytes: 5,
+    },
+    {
+      id: "recovery-b",
+      direction: "upload",
+      localPath: "C:/b.txt",
+      remotePath: "/dir-b/name.txt",
+      partialBytes: 5,
+    },
+  ]);
+  try {
+    const reviewButtons = () =>
+      Array.from(context.host.querySelectorAll("button")).filter(
+        (element) => element.textContent === "Review resume",
+      );
+    const checkbox = () => context.host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    await act(async () => reviewButtons()[0]!.click());
+    await act(async () => checkbox().click());
+    expect(checkbox().checked).toBe(true);
+    expect(context.button("Resume").disabled).toBe(false);
+
+    // Switching to another recovery clears consent.
+    await act(async () => reviewButtons()[1]!.click());
+    expect(checkbox().checked).toBe(false);
+    expect(context.button("Resume").getAttribute("aria-disabled")).toBe("true");
+
+    // Closing review and reopening the same recovery requires fresh consent.
+    await act(async () => checkbox().click());
+    expect(checkbox().checked).toBe(true);
+    await act(async () => context.button("Close").click());
+    await act(async () => reviewButtons()[1]!.click());
+    expect(checkbox().checked).toBe(false);
+    expect(context.button("Resume").getAttribute("aria-disabled")).toBe("true");
+  } finally {
+    await context.cleanup();
   }
 });

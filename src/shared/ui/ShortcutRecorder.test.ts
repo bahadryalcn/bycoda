@@ -2,8 +2,26 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setLanguagePreference, t } from "../i18n";
 import { ShortcutKbd } from "./ShortcutKbd";
 import { ShortcutRecorder } from "./ShortcutRecorder";
+
+const conflictTemplate = vi.hoisted(() => ({ value: null as string | null }));
+vi.mock("../i18n", async (original) => {
+  const actual = await original<typeof import("../i18n")>();
+  return {
+    ...actual,
+    useT: () => {
+      const bound = actual.useT();
+      return (key: string, params?: Record<string, string | number>) => {
+        if (key === "Shortcut conflict: {p0}" && conflictTemplate.value !== null) {
+          return conflictTemplate.value.replace("{p0}", String(params?.p0 ?? ""));
+        }
+        return bound(key, params);
+      };
+    },
+  };
+});
 
 let root: Root;
 let container: HTMLDivElement;
@@ -14,9 +32,11 @@ beforeEach(() => {
   root = createRoot(container);
 });
 afterEach(async () => {
+  conflictTemplate.value = null;
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  await setLanguagePreference("en");
 });
 
 const press = (target: Element, init: KeyboardEventInit) =>
@@ -153,6 +173,124 @@ it("asks before taking a bound shortcut and keeps the old value when canceled", 
   await act(async () => cancel.click());
   expect(change).not.toHaveBeenCalled();
   expect(container.querySelector("[data-state]")!.getAttribute("data-state")).toBe("idle");
+});
+
+it("localizes reserved conflicts, reset button names, and modifier hints in a non-English locale", async () => {
+  await setLanguagePreference("tr");
+  const change = vi.fn();
+  await act(async () =>
+    root.render(
+      createElement(ShortcutRecorder, {
+        label: "Kısayol",
+        platform: "other",
+        defaultValue: "mod+p",
+        onValueChange: change,
+      }),
+    ),
+  );
+
+  // Press bare letter 'a' during capture: explains modifiers and function keys, then accepts a valid chord.
+  await act(async () => recorder().click());
+  await press(recorder(), { key: "a", code: "KeyA" });
+  expect(change).not.toHaveBeenCalled();
+  expect(recorder().getAttribute("aria-pressed")).toBe("true");
+  const hintMessage =
+    [...container.querySelectorAll('[data-tone="hint"]')].at(-1)?.textContent ?? "";
+  expect(hintMessage).not.toBe(t("Record shortcut"));
+  expect(hintMessage).toContain("Ctrl");
+  expect(status()).toBe(hintMessage);
+
+  // Press reserved Ctrl+W: shows and announces translated reserved label.
+  await press(recorder(), { key: "w", code: "KeyW", ctrlKey: true });
+  expect(container.querySelector("[data-state]")!.getAttribute("data-state")).toBe("conflict");
+  const closeTabLabel = t("Close tab");
+  expect(closeTabLabel).not.toBe("Close tab");
+  const warning =
+    [...container.querySelectorAll('[data-tone="warning"]')].at(-1)?.textContent ?? "";
+  expect(warning).toContain(closeTabLabel);
+  expect(warning).not.toContain("Close tab");
+  expect(status()).toBe(t("Shortcut conflict: {p0}", { p0: closeTabLabel }));
+
+  // Reset button with defaultValue has localized accessible name (never "Reset to ...").
+  const resetWithDefault = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (btn) => btn.getAttribute("aria-label")?.includes("P"),
+  );
+  expect(resetWithDefault?.getAttribute("aria-label")).not.toContain("Reset to");
+  expect(resetWithDefault?.getAttribute("aria-label")).toBe(
+    t("Reset to {p0}", { p0: `${t("Control")} P` }),
+  );
+
+  // Now commit a valid chord and test reset button without a default value.
+  await act(async () => recorder().click());
+  await press(recorder(), { key: "y", code: "KeyY", ctrlKey: true, altKey: true });
+  expect(change).toHaveBeenCalledWith("mod+alt+y", { replaced: undefined });
+
+  await act(async () =>
+    root.render(
+      createElement(ShortcutRecorder, {
+        label: "Kısayol",
+        platform: "other",
+        defaultValue: null,
+        value: "mod+alt+y",
+        onValueChange: change,
+      }),
+    ),
+  );
+  const resetWithoutDefault = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (btn) => btn.getAttribute("aria-label") === t("Reset to no shortcut"),
+  );
+  expect(resetWithoutDefault).toBeDefined();
+  expect(
+    [...container.querySelectorAll<HTMLButtonElement>("button")].some((btn) =>
+      btn.getAttribute("aria-label")?.includes("Reset to none"),
+    ),
+  ).toBe(false);
+});
+
+it("places the conflict label inside translations that have text after {p0}", async () => {
+  conflictTemplate.value = "Already taken by {p0} in this app";
+  await act(async () =>
+    root.render(
+      createElement(ShortcutRecorder, {
+        label: "Open palette",
+        platform: "other",
+        bindings: [{ shortcut: "mod+k", label: "Search files" }],
+      }),
+    ),
+  );
+  await act(async () => recorder().click());
+  await press(recorder(), { key: "k", code: "KeyK", ctrlKey: true });
+  const messageText = container.querySelector('[data-tone="warning"] span')?.textContent;
+  expect(messageText).toBe("Already taken by Search files in this app");
+  expect(status()).toBe("Already taken by Search files in this app");
+});
+
+it("matches modifier hint and acceptance for bare function keys when allowBareFunctionKeys is false", async () => {
+  const change = vi.fn();
+  await act(async () =>
+    root.render(
+      createElement(ShortcutRecorder, {
+        label: "Action shortcut",
+        platform: "other",
+        allowBareFunctionKeys: false,
+        onValueChange: change,
+      }),
+    ),
+  );
+  await act(async () => recorder().click());
+  await press(recorder(), { key: "a", code: "KeyA" });
+  expect(recorder().getAttribute("aria-pressed")).toBe("true");
+  expect([...container.querySelectorAll('[data-tone="hint"]')].at(-1)?.textContent).toBe(
+    "Include Ctrl, Alt or Command with another key.",
+  );
+
+  await press(recorder(), { key: "F5", code: "F5" });
+  expect(recorder().getAttribute("aria-pressed")).toBe("true");
+  expect(change).not.toHaveBeenCalled();
+
+  await press(recorder(), { key: "F5", code: "F5", ctrlKey: true });
+  expect(recorder().getAttribute("aria-pressed")).toBe("false");
+  expect(change).toHaveBeenCalledWith("mod+f5", { replaced: undefined });
 });
 
 it("renders a key cap as a tabular kbd element that forwards its ref and props", async () => {

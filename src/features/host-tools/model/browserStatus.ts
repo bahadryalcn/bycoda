@@ -1,11 +1,23 @@
 import { t } from "../../../shared/i18n/technical";
 
+type BrowserControlState = {
+  controlling: boolean;
+  heldBy?: object;
+};
+
 type StatusInput = {
   state?: { open: boolean; controlling: boolean; heldBy?: object };
   error: string;
   busy: boolean;
   setupRequired: boolean;
 };
+
+/** Explain why control is unavailable, blaming another device only when a holder is known. */
+export function browserControlUnavailableReason(state?: BrowserControlState) {
+  return state?.heldBy && !state.controlling
+    ? t("Browser control is unavailable. Try again when the other device releases it.")
+    : t("Browser control is unavailable right now. Wait a moment or refresh, then try again.");
+}
 
 /** Explain input availability without treating a missing frame as a successful action. */
 export function browserInputDisabledReason({
@@ -16,7 +28,7 @@ export function browserInputDisabledReason({
   selecting,
 }: {
   busy: boolean;
-  state?: { open: boolean; controlling: boolean };
+  state?: { open: boolean; controlling: boolean; heldBy?: object };
   frameCurrent: boolean;
   inputBlocked: boolean;
   selecting: boolean;
@@ -26,7 +38,7 @@ export function browserInputDisabledReason({
     : !state?.open
       ? t("Open a website")
       : !state.controlling
-        ? t("Browser control is unavailable. Try again when the other device releases it.")
+        ? browserControlUnavailableReason(state)
         : !frameCurrent || inputBlocked
           ? t("Refresh the frame to view this page.")
           : selecting
@@ -60,7 +72,7 @@ export function browserStatusPresentation({ state, error, busy, setupRequired }:
     : setupRequired
       ? t("Browser setup required")
       : state?.open && state.heldBy && !state.controlling
-        ? t("Browser control is unavailable. Try again when the other device releases it.")
+        ? browserControlUnavailableReason(state)
         : browserStatus;
   return { errorSummary, statusTone, statusLabel };
 }

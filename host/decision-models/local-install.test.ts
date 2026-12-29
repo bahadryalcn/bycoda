@@ -486,4 +486,49 @@ describe("local model installation", () => {
     });
     expect(existsSync(userFile)).toBe(true);
   });
+
+  it("decides ownership per recorded file and keeps user files in the same folder on uninstall", async () => {
+    const installer = makeInstaller({
+      catalog: catalogWith({}),
+      download: downloadingWith(MODEL_BYTES),
+    });
+    await installer.install({ modelId: "test-model", confirm: INSTALL_CONFIRMATION });
+    const folder = join(root, "test-model");
+    const installedPath = join(folder, "clef.gguf");
+    const userPath = join(folder, "user-custom.gguf");
+    writeFileSync(userPath, "user-placed-model");
+
+    const installedSource: DecisionSource = {
+      id: "src-installed",
+      name: "Installed",
+      kind: "local",
+      adapter: "systemone",
+      status: "stopped",
+      local: { modelPath: installedPath },
+    };
+    const userSource: DecisionSource = {
+      id: "src-user-in-folder",
+      name: "User Model",
+      kind: "local",
+      adapter: "systemone",
+      status: "stopped",
+      local: { modelPath: userPath },
+    };
+
+    expect(await installer.isManagedInstall(installedSource)).toBe(true);
+    expect(await installer.isManagedInstall(userSource)).toBe(false);
+
+    // Attempting to uninstall the user-placed model deletes nothing.
+    await installer.uninstall(userSource);
+    expect(existsSync(installedPath)).toBe(true);
+    expect(existsSync(join(folder, "install.json"))).toBe(true);
+    expect(existsSync(userPath)).toBe(true);
+
+    // Uninstalling the recorded model removes only recorded files and install.json, leaving the user file intact.
+    await installer.uninstall(installedSource);
+    expect(existsSync(installedPath)).toBe(false);
+    expect(existsSync(join(folder, "install.json"))).toBe(false);
+    expect(existsSync(userPath)).toBe(true);
+    expect(readFileSync(userPath, "utf8")).toBe("user-placed-model");
+  });
 });

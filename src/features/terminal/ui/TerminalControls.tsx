@@ -67,6 +67,7 @@ export function TerminalControls({
   mode,
   onModeChange,
   ready,
+  closed,
   suggestionsAllowed,
   onStartupReview,
   fontSize,
@@ -168,6 +169,7 @@ export function TerminalControls({
         mode={mode}
         onModeChange={onModeChange}
         ready={ready}
+        closed={closed}
         suggestionsAllowed={suggestionsAllowed}
         remoteShell={remoteTools}
         onStartupReview={onStartupReview}

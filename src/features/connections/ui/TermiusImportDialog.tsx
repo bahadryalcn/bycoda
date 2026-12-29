@@ -116,9 +116,10 @@ export function TermiusImportDialog({
     pending.current = true;
     setBusy(true);
     setImportMessage(undefined);
+    const failedTicket = preview.ticket;
     try {
       const result = await invoke<TermiusOutcome>("termius_import_apply", {
-        ticket: preview.ticket,
+        ticket: failedTicket,
         sourceIds: [...selected],
         importKeys,
       });
@@ -129,12 +130,17 @@ export function TermiusImportDialog({
         setSelected(new Set());
       }
     } catch (cause) {
-      if (mounted.current)
+      if (ticket.current === failedTicket) ticket.current = undefined;
+      void invoke("termius_import_forget", { ticket: failedTicket }).catch(() => {});
+      if (mounted.current) {
+        setPreview(undefined);
+        setSelected(new Set());
         setImportMessage(
           typeof cause === "string"
             ? termiusText(cause)
             : t("Could not import Termius records. Try again."),
         );
+      }
     } finally {
       pending.current = false;
       if (mounted.current) setBusy(false);

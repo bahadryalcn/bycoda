@@ -153,6 +153,50 @@ describe("MessageReplyComposer", () => {
     expect(readReplyDraft(key).body).toBe("");
   });
 
+  it("surfaces uncertain delivery instead of claiming unsent on a timed-out send and keeps the draft on retry", async () => {
+    const key = replyDraftKey("acc", "t1");
+    writeReplyDraftBody(key, "Check before retry");
+    const timeoutMessage =
+      "Microsoft Teams did not answer in time. The message may already have been sent; check the conversation before sending it again.";
+    vi.mocked(invoke).mockRejectedValueOnce(new Error(timeoutMessage)).mockResolvedValueOnce(sent);
+    const onSent = vi.fn();
+    act(() =>
+      root.render(
+        createElement(MessageReplyComposer, {
+          thread: { ...thread, provider: "teams", title: "Design sync" },
+          replyAddress: null,
+          onSent,
+        }),
+      ),
+    );
+
+    await pressSend();
+    expect(container.textContent).toContain(
+      "The reply may already have been sent. Check the conversation before trying again.",
+    );
+    expect(container.textContent).not.toContain("The reply was not sent.");
+    expect(container.querySelector("textarea")?.value).toBe("Check before retry");
+    const retry = [...container.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Try again",
+    )!;
+    expect(retry).toBeDefined();
+    await act(async () => {
+      retry.click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(onSent).toHaveBeenCalledWith(sent);
+    const calls = vi.mocked(invoke).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect((calls[1][1] as { requestId: string }).requestId).toBe(
+      (calls[0][1] as { requestId: string }).requestId,
+    );
+    expect(container.querySelector("textarea")?.value).toBe("");
+    expect(readReplyDraft(key).body).toBe("");
+  });
+
   it("shows no destination hint for chat providers, and an email address only when the header lacks it", () => {
     render(vi.fn());
     expect(container.textContent).not.toContain("#general");

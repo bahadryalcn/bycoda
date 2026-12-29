@@ -84,3 +84,44 @@ it("says nothing instead of guessing when the machine cannot tell", async () => 
   await show({ disabledNames: ["other"], disabledPaths: [] });
   expect(container.textContent).toBe("");
 });
+
+it("qualifies default-account visibility only for personal Grok .grok and personal Antigravity listings", async () => {
+  const reach = {
+    agents: ["grok", "antigravity"] as const,
+    skills: {
+      personalGrok: ["listed", "search"] as const,
+      personalAgy: ["listed", "listed"] as const,
+      personalClaude: ["listed", "search"] as const,
+      projectShared: ["listed", "listed"] as const,
+    },
+  };
+  const renderDetails = async (props: { name: string; scope?: string; source?: string }) => {
+    await act(async () => {
+      root.render(
+        createElement(SkillReachDetails, {
+          reach: {
+            agents: [...reach.agents],
+            skills: Object.fromEntries(
+              Object.entries(reach.skills).map(([key, values]) => [key, [...values]]),
+            ),
+          },
+          ...props,
+        }),
+      );
+    });
+    return container.textContent ?? "";
+  };
+
+  expect(await renderDetails({ name: "personalGrok", scope: "user", source: "grok" })).toContain(
+    "Personal-folder visibility assumes the default account.",
+  );
+  expect(await renderDetails({ name: "personalAgy", scope: "user", source: "agents" })).toContain(
+    "Personal-folder visibility assumes the default account.",
+  );
+  expect(
+    await renderDetails({ name: "personalClaude", scope: "user", source: "claude" }),
+  ).not.toContain("Personal-folder visibility assumes the default account.");
+  expect(
+    await renderDetails({ name: "projectShared", scope: "project", source: "grok" }),
+  ).not.toContain("Personal-folder visibility assumes the default account.");
+});

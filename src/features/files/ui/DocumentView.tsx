@@ -1,10 +1,11 @@
+import { Alert } from "../../../shared/ui/Alert";
 import { Button } from "../../../shared/ui/Button";
 import { Progress } from "../../../shared/ui/Progress";
 import { Text as UiText } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { Lock, LockOpen, Save, ShieldCheck, ShieldOff } from "../../../shared/ui/icons";
-import { t, useLocale } from "../../../shared/i18n/technical";
+import { useT } from "../../../shared/i18n";
 import {
   Suspense,
   lazy,
@@ -20,8 +21,10 @@ import { MediaVisibilityContext } from "../model/mediaVisibility";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
 import {
   basename,
+  isFileChangedError,
   prepareLocalFile,
   readBinaryFile,
+  readRemoteFileVersion,
   writeBinaryFile,
 } from "../../../platform/tauri/fs";
 import { displayPath } from "../../../shared/lib/paths";
@@ -73,12 +76,32 @@ type Props = {
 type LoadState =
   | { status: "loading"; received?: number; total?: number }
   | { status: "cancelled" }
-  | { status: "ready"; path: string; bytes: Uint8Array; unlocked?: boolean }
+  | { status: "ready"; path: string; bytes: Uint8Array; loadId: number; unlocked?: boolean }
   | { status: "error"; problem: DocumentProblem };
 
+type SaveOptions = { hasNewerEdits?: () => boolean };
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a === b) return true;
+  if (a.byteLength !== b.byteLength) return false;
+  for (let i = 0; i < a.byteLength; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
+async function sha256Hex(bytes: Uint8Array): Promise<string | undefined> {
+  if (typeof crypto === "undefined" || !crypto.subtle) return undefined;
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const digest = await crypto.subtle.digest("SHA-256", copy);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /**
- * Document preview with opt-in editing for Word and UDF. Reads the bytes the same way
- * the image viewer does, then hands them to a lazily loaded format viewer.
+ * Document preview with opt-in editing for UDF and direct editing for sheets; Word is
+ * view only. Reads the bytes the same way the image viewer does, then hands them to a
+ * lazily loaded format viewer.
  */
 export function DocumentView({
   path,
@@ -88,7 +111,7 @@ export function DocumentView({
   fitContent = false,
   visible = true,
 }: Props) {
-  useLocale();
+  const t = useT();
   const paneVisible = useContext(MediaVisibilityContext);
   const shown = visible && paneVisible;
   // A viewer that was never shown has nothing to display yet; the first show latches the load.
@@ -103,27 +126,167 @@ export function DocumentView({
   const [documentSaveState, setDocumentSaveState] = useState<{
     dirty: boolean;
     saving: boolean;
+    mounting?: boolean;
     save: () => void;
   } | null>(null);
   const [udfSigned, setUdfSigned] = useState<boolean | null>(null);
-  const richEditable = kind === "docx" || kind === "udf";
+  const [diskConflict, setDiskConflict] = useState(false);
+  const loadSeqRef = useRef(0);
+  const currentPathRef = useRef(path);
+  const activeLoadRef = useRef<{ path: string; loadId: number } | null>(null);
+  const readyBytesRef = useRef<Uint8Array | null>(null);
+  const saveStateRef = useRef(documentSaveState);
+  const manualReloadRef = useRef(false);
+  const pendingSaveBytesRef = useRef<Map<string, Set<Uint8Array>>>(new Map());
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- syncs latest ready load identity, path, save state, and bytes for async save callbacks
+  useEffect(() => {
+    currentPathRef.current = path;
+    saveStateRef.current = documentSaveState;
+    if (state.status === "ready" && state.path === path) {
+      readyBytesRef.current = state.bytes;
+      activeLoadRef.current = { path: state.path, loadId: state.loadId };
+    } else {
+      readyBytesRef.current = null;
+      activeLoadRef.current = null;
+    }
+  }, [state, path, documentSaveState]);
   const { surfaceTheme, effectiveTheme, toggle: toggleSurfaceTheme } = useSurfaceTheme(path);
   const canSave = !readBytes && !fitContent;
   const editing =
-    richEditable && canSave && state.status === "ready" && state.path === path && !!state.unlocked;
-  const format = kind === "udf" ? "UDF" : "Word";
-  const lockLabel = editing ? t("Lock {p0}", { p0: format }) : t("Unlock {p0}", { p0: format });
+    kind === "udf" &&
+    canSave &&
+    state.status === "ready" &&
+    state.path === path &&
+    !!state.unlocked;
+  const lockLabel = editing ? t("Lock {p0}", { p0: "UDF" }) : t("Unlock {p0}", { p0: "UDF" });
   const saveBytes = useCallback(
-    async (nextBytes: Uint8Array) => {
-      await writeBinaryFile(path, nextBytes);
-      setState({ status: "ready", path, bytes: nextBytes });
+    async (nextBytes: Uint8Array, options?: SaveOptions): Promise<boolean> => {
+      const expectedPath = path;
+      const started = activeLoadRef.current;
+      const expectedLoadId = started?.path === expectedPath ? started.loadId : null;
+      const originalBytes = readyBytesRef.current;
+      // Ignore completions belonging to a different file after switching tabs/files.
+      if (currentPathRef.current !== expectedPath) return false;
+      setDiskConflict(false);
+
+      // Compare current on-disk content with the loaded baseline right before overwriting, so a
+      // file changed meanwhile is never overwritten with stale memory bytes.
+      const isSameFile = () => currentPathRef.current === expectedPath;
+      const isSameLoad = () =>
+        isSameFile() &&
+        (expectedLoadId === null ||
+          (activeLoadRef.current?.path === expectedPath &&
+            activeLoadRef.current?.loadId === expectedLoadId));
+      const isRemote = Boolean(parseRemotePath(expectedPath));
+      let remoteBaseVersion: string | undefined;
+      if (originalBytes) {
+        if (isRemote) {
+          const versionBefore = await readRemoteFileVersion(expectedPath);
+          if (!isSameFile()) return false;
+          const diskBytes = await prepareLocalFile(expectedPath, {
+            maxBytes: MAX_DOCUMENT_BYTES,
+          }).then((local) => readBinaryFile(local));
+          if (!isSameFile()) return false;
+          const versionAfter = await readRemoteFileVersion(expectedPath);
+          if (!isSameFile()) return false;
+          if (!isSameLoad()) {
+            setDiskConflict(true);
+            return false;
+          }
+          if (
+            !bytesEqual(diskBytes, originalBytes) ||
+            (versionBefore !== undefined && versionAfter !== versionBefore)
+          ) {
+            setDiskConflict(true);
+            return false;
+          }
+          remoteBaseVersion = versionBefore;
+        } else {
+          const diskBytes = await readBinaryFile(expectedPath);
+          if (!isSameFile()) return false;
+          if (!isSameLoad()) {
+            setDiskConflict(true);
+            return false;
+          }
+          if (!bytesEqual(diskBytes, originalBytes)) {
+            setDiskConflict(true);
+            return false;
+          }
+        }
+      }
+
+      const expectedSha256 =
+        originalBytes && !isRemote ? await sha256Hex(originalBytes) : undefined;
+      if (!isSameFile()) return false;
+      if (!isSameLoad()) {
+        setDiskConflict(true);
+        return false;
+      }
+      let pendingForPath = pendingSaveBytesRef.current.get(expectedPath);
+      if (!pendingForPath) {
+        pendingForPath = new Set();
+        pendingSaveBytesRef.current.set(expectedPath, pendingForPath);
+      }
+      pendingForPath.add(nextBytes);
+      try {
+        try {
+          await writeBinaryFile(expectedPath, nextBytes, {
+            expectedSha256,
+            baseVersion: remoteBaseVersion,
+          });
+        } catch (error) {
+          if (isFileChangedError(error)) {
+            if (isSameFile()) setDiskConflict(true);
+            return false;
+          }
+          throw error;
+        }
+        // Ignore obsolete save completions if the file or load identity changed while writing.
+        if (!isSameLoad()) {
+          return false;
+        }
+        const keepUnlocked = options?.hasNewerEdits?.() ?? false;
+        setState((current) => {
+          if (
+            current.status !== "ready" ||
+            current.path !== expectedPath ||
+            (expectedLoadId !== null && current.loadId !== expectedLoadId)
+          ) {
+            return current;
+          }
+          return {
+            ...current,
+            bytes: nextBytes,
+            unlocked: keepUnlocked ? current.unlocked : false,
+          };
+        });
+        return true;
+      } finally {
+        pendingForPath.delete(nextBytes);
+        if (pendingForPath.size === 0) {
+          pendingSaveBytesRef.current.delete(expectedPath);
+        }
+      }
     },
     [path],
   );
+  const handleToggleLock = () =>
+    setState((current) =>
+      current.status === "ready" && current.path === path
+        ? { ...current, unlocked: !editing }
+        : current,
+    );
   // The open action belongs to the file it came from; a different file starts clean.
   const actionOwner = useMemo(() => ({ path, externalPath }), [path, externalPath]);
   const openAction = useDefaultAppOpen(actionOwner, externalPath ?? path);
-  const reload = useCallback(() => setReloadKey((value) => value + 1), []);
+  const reload = useCallback(() => {
+    manualReloadRef.current = true;
+    setReloadKey((value) => value + 1);
+  }, []);
+  const watchReload = useCallback(() => {
+    manualReloadRef.current = false;
+    setReloadKey((value) => value + 1);
+  }, []);
   const name = basename(path);
   // Only a copy from a connected machine has a transfer to abort; local reads and attachments do not.
   const transferable = !readBytes && !!parseRemotePath(path);
@@ -140,12 +303,19 @@ export function DocumentView({
     reload();
   };
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Clears the conflict notice when switching to a different file.
+  useEffect(() => {
+    setDiskConflict(false);
+  }, [path]);
+
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Loads bytes for the displayed file and cancels superseded transfers.
   useEffect(() => {
     // Legacy .doc has nothing to parse; a viewer never shown has no reader yet.
     if (!kind || kind === "doc" || !opened) return;
     // This read supersedes any change noticed before it started.
     changedWhileHidden.current = false;
+    const isManualReload = manualReloadRef.current;
+    manualReloadRef.current = false;
     let cancelled = false;
     const controller = new AbortController();
     transfer.current = controller;
@@ -175,7 +345,43 @@ export function DocumentView({
       (bytes) => {
         if (cancelled) return;
         const problem = documentSizeProblem(bytes.byteLength);
-        setState(problem ? { status: "error", problem } : { status: "ready", path, bytes });
+        if (problem) {
+          setState({ status: "error", problem });
+          return;
+        }
+        const matchesPendingSave = (() => {
+          const pending = pendingSaveBytesRef.current.get(path);
+          if (!pending) return false;
+          for (const snapshot of pending) {
+            if (bytesEqual(snapshot, bytes)) return true;
+          }
+          return false;
+        })();
+        // Never overwrite an active draft or in-flight save on an automatic watcher reload;
+        // surface the changed-on-disk notice so the user can keep their draft or reload explicitly.
+        if (
+          !isManualReload &&
+          activeLoadRef.current?.path === path &&
+          readyBytesRef.current !== null &&
+          !bytesEqual(readyBytesRef.current, bytes) &&
+          !matchesPendingSave &&
+          (saveStateRef.current?.dirty || saveStateRef.current?.saving)
+        ) {
+          setDiskConflict(true);
+          return;
+        }
+        setState((current) => {
+          // Ignore file-watcher echoes of bytes we already committed in-place or of an
+          // in-flight save whose write reached disk before its IPC response returned.
+          if (
+            current.status === "ready" &&
+            current.path === path &&
+            (bytesEqual(current.bytes, bytes) || matchesPendingSave)
+          ) {
+            return current;
+          }
+          return { status: "ready", path, bytes, loadId: ++loadSeqRef.current };
+        });
       },
       (cause: unknown) => {
         // The Cancel button already showed its own state.
@@ -196,8 +402,8 @@ export function DocumentView({
     shownRef.current = shown;
     if (!shown || !changedWhileHidden.current) return;
     changedWhileHidden.current = false;
-    if (cancelledPath.current !== path) reload();
-  }, [shown, path, reload]);
+    if (cancelledPath.current !== path) watchReload();
+  }, [shown, path, watchReload]);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribes to external changes of the open file.
   useEffect(() => {
@@ -212,14 +418,14 @@ export function DocumentView({
       timer = window.setTimeout(() => {
         // Covered during the debounce: leave the reload for the next show.
         if (!shownRef.current) changedWhileHidden.current = true;
-        else if (cancelledPath.current !== path) reload();
+        else if (cancelledPath.current !== path) watchReload();
       }, 50);
     });
     return () => {
       window.clearTimeout(timer);
       stop();
     };
-  }, [path, reload, readBytes]);
+  }, [path, watchReload, readBytes]);
 
   const loadShownCentrally = useConnectionErrorShownCentrally(
     state.status === "error" ? documentProblemDetail(state.problem) : undefined,
@@ -285,6 +491,7 @@ export function DocumentView({
         <FormatViewer
           kind={kind as DocumentKind}
           bytes={state.bytes}
+          loadId={state.loadId}
           path={path}
           displayFilePath={displayPath(path, cwd)}
           fitContent={fitContent}
@@ -342,7 +549,7 @@ export function DocumentView({
                 </UiText>
               </Tooltip>
             ) : null}
-            {richEditable &&
+            {kind === "udf" &&
             canSave &&
             documentSaveState &&
             state.status === "ready" &&
@@ -354,7 +561,7 @@ export function DocumentView({
                 label={lockLabel}
                 tooltip={lockLabel}
                 tooltipDetails={
-                  kind === "udf" && udfSigned && !editing
+                  udfSigned && !editing
                     ? [
                         t(
                           "This UDF file contains an electronic signature. Saving edits will remove the signature.",
@@ -362,18 +569,16 @@ export function DocumentView({
                       ]
                     : undefined
                 }
-                disabled={documentSaveState?.saving}
-                disabledReason={t("Saving…")}
-                onClick={() =>
-                  setState((current) =>
-                    current === state ? { ...state, unlocked: !editing } : current,
-                  )
+                disabled={documentSaveState?.saving || documentSaveState?.mounting}
+                disabledReason={
+                  documentSaveState?.mounting ? t("Converting document…") : t("Saving…")
                 }
+                onClick={handleToggleLock}
               >
                 {editing ? <LockOpen className="icon-sm" /> : <Lock className="icon-sm" />}
               </Button>
             ) : null}
-            {richEditable && documentSaveState ? (
+            {kind === "udf" && documentSaveState ? (
               <>
                 {documentSaveState.dirty ? (
                   <UiText size="caption" tone="muted" className="me-1">
@@ -389,9 +594,17 @@ export function DocumentView({
                     label={t("Save")}
                     tooltip={t("Save")}
                     shortcut="Mod+S"
-                    disabled={!documentSaveState.dirty || documentSaveState.saving}
+                    disabled={
+                      !documentSaveState.dirty ||
+                      documentSaveState.saving ||
+                      documentSaveState.mounting
+                    }
                     disabledReason={
-                      documentSaveState.saving ? t("Saving…") : t("No unsaved changes")
+                      documentSaveState.mounting
+                        ? t("Converting document…")
+                        : documentSaveState.saving
+                          ? t("Saving…")
+                          : t("No unsaved changes")
                     }
                     loading={documentSaveState.saving}
                     onClick={documentSaveState.save}
@@ -406,6 +619,22 @@ export function DocumentView({
         </UiText>
       ) : null}
       <div data-surface-theme={surfaceTheme} className="flex min-h-0 flex-1 flex-col">
+        {diskConflict ? (
+          <Alert
+            tone="warning"
+            className="mx-2.5 mt-2 shrink-0"
+            action={{
+              label: t("Reload from disk"),
+              onClick: () => {
+                setDiskConflict(false);
+                reload();
+              },
+            }}
+            onDismiss={() => setDiskConflict(false)}
+          >
+            {t("This file changed on disk since you opened it. Your draft was kept.")}
+          </Alert>
+        ) : null}
         <SurfaceSelection
           active={shown && !editing}
           className="min-h-0 flex-1"
@@ -432,6 +661,7 @@ export function DocumentView({
 function FormatViewer({
   kind,
   bytes,
+  loadId,
   path,
   displayFilePath,
   fitContent,
@@ -444,31 +674,28 @@ function FormatViewer({
 }: {
   kind: DocumentKind;
   bytes: Uint8Array;
+  loadId: number;
   path: string;
   displayFilePath: string;
   fitContent?: boolean;
   shown: boolean;
   surfaceTheme?: "light" | "dark";
   onDocumentSaveStateChange?: (
-    state: { dirty: boolean; saving: boolean; save: () => void } | null,
+    state: { dirty: boolean; saving: boolean; mounting?: boolean; save: () => void } | null,
   ) => void;
   onUdfSignatureChange?: (signed: boolean | null) => void;
   unlocked: boolean;
-  onSaveBytes?: (nextBytes: Uint8Array) => Promise<void>;
+  onSaveBytes?: (nextBytes: Uint8Array, options?: SaveOptions) => Promise<boolean | void>;
 }) {
-  useLocale();
   if (kind === "pdf") return <PdfViewer bytes={bytes} />;
   if (kind === "docx")
     return (
       <FilePreviewSearch active={shown} contentVersion={path}>
         <DocxViewer
-          unlocked={unlocked}
           bytes={bytes}
           active={shown}
           displayFilePath={displayFilePath}
           surfaceTheme={surfaceTheme}
-          onSaveStateChange={onDocumentSaveStateChange}
-          onSaveBytes={onSaveBytes}
         />
       </FilePreviewSearch>
     );
@@ -478,6 +705,7 @@ function FormatViewer({
         <UdfViewer
           unlocked={unlocked}
           bytes={bytes}
+          loadId={loadId}
           active={shown}
           displayFilePath={displayFilePath}
           surfaceTheme={surfaceTheme}
@@ -490,6 +718,7 @@ function FormatViewer({
   return (
     <SheetViewer
       bytes={bytes}
+      loadId={loadId}
       path={path}
       format={kind === "csv" || kind === "tsv" ? kind : undefined}
       fitContent={fitContent}
@@ -509,7 +738,7 @@ function Loading({
   total?: number;
   onCancel?: () => void;
 }) {
-  useLocale();
+  const t = useT();
   return (
     <div className="grid h-full place-items-center p-3">
       {onCancel ? (

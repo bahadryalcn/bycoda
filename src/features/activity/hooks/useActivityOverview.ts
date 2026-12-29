@@ -14,7 +14,7 @@ const REFRESH_MS = 60_000;
 /** `all`: the account's cloud summary over every device. `machines`: this machine plus connected Hosts. */
 export type ActivityScope = "all" | "machines";
 
-export type DeviceActivity = { id: string; name: string; totals: ActivityTotals };
+export type DeviceActivity = { id: string; name: string | null; totals: ActivityTotals };
 
 export type ActivityOverview = {
   /** Where the figures come from: the cloud (signed in, scope `all`) or the machines read directly. */
@@ -25,6 +25,10 @@ export type ActivityOverview = {
   canChooseScope: boolean;
   summary: ActivitySummary | null;
   failed: boolean;
+  /** Cloud summary failed before any cloud success, so machine figures are shown instead. */
+  fallback: boolean;
+  /** A refresh failed while retaining previously loaded totals from the active source. */
+  stale: boolean;
   /** Per-machine totals (source `machines`). */
   machines: MachineActivity[];
   /** Per-device totals (source `cloud`). */
@@ -39,14 +43,23 @@ type Loader<T> = { key: string; load: () => Promise<T> };
  * once when the window becomes visible again. `onError` fires on the first failure after a success.
  */
 function usePolled<T>(loader: Loader<T> | null, onError?: (error: unknown) => void) {
-  const [state, setState] = useState<{ value: T | null; failed: boolean }>({
+  const [state, setState] = useState<{ key: string | null; value: T | null; failed: boolean }>({
+    key: null,
     value: null,
     failed: false,
   });
   const key = loader?.key ?? null;
   const load = loader?.load;
   useEffect(() => {
-    if (key === null || !load) return;
+    if (key === null || !load) {
+      setState({ key: null, value: null, failed: false });
+      return;
+    }
+    setState((current) =>
+      current.key === key && !current.failed
+        ? current
+        : { key, value: current.key === key ? current.value : null, failed: false },
+    );
     let cancelled = false;
     let inFlight = false;
     let failing = false;
@@ -56,9 +69,14 @@ function usePolled<T>(loader: Loader<T> | null, onError?: (error: unknown) => vo
       try {
         const value = await load();
         failing = false;
-        if (!cancelled) setState({ value, failed: false });
+        if (!cancelled) setState({ key, value, failed: false });
       } catch (error) {
-        if (!cancelled) setState((current) => ({ value: current.value, failed: true }));
+        if (!cancelled)
+          setState((current) => ({
+            key,
+            value: current.key === key ? current.value : null,
+            failed: true,
+          }));
         if (!failing) {
           failing = true;
           onError?.(error);
@@ -82,7 +100,9 @@ function usePolled<T>(loader: Loader<T> | null, onError?: (error: unknown) => vo
     // `key` stands for the loader; `load` is a new closure on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
   }, [key]);
-  return state;
+  return state.key === key
+    ? { value: state.value, failed: state.failed }
+    : { value: null, failed: false };
 }
 
 const zone = () => dateTimeFormat().resolvedOptions().timeZone;
@@ -106,9 +126,17 @@ export function useActivityOverview(): ActivityOverview {
     refs.length > 0
       ? {
           key: refs.map((ref) => ref.id).join("|"),
-          load: () => {
+          load: async () => {
             const timeZone = zone();
-            return loadCombinedActivity(refs, localDateFor(new Date(), timeZone), timeZone);
+            const combined = await loadCombinedActivity(
+              refs,
+              localDateFor(new Date(), timeZone),
+              timeZone,
+            );
+            if (!combined.machines.some((machine) => machine.status === "ok")) {
+              throw new Error("No machine answered.");
+            }
+            return combined;
           },
         }
       : null,
@@ -145,17 +173,25 @@ export function useActivityOverview(): ActivityOverview {
   const devices: DeviceActivity[] = useCloud
     ? (cloud.value?.summary.perDevice ?? []).map((entry) => ({
         id: entry.deviceId,
-        name: cloud.value?.names.get(entry.deviceId) ?? entry.deviceId,
+        name: cloud.value?.names.get(entry.deviceId) ?? null,
         totals: { today: entry.today, week: entry.week, month: entry.month, year: entry.year },
       }))
     : [];
+  const summary = useCloud ? (cloud.value?.summary ?? null) : (local.value?.summary ?? null);
+  const fallback = wantsCloud && !useCloud && cloud.failed && local.value !== null;
+  const stale = (useCloud && cloud.failed) || (!useCloud && local.value !== null && local.failed);
+  const failed =
+    summary === null &&
+    (wantsCloud ? cloud.failed && (refs.length === 0 || local.failed) : local.failed);
   return {
     source: useCloud ? "cloud" : "machines",
     scope: signedIn ? choice : "machines",
     setScope,
     canChooseScope: signedIn,
-    summary: useCloud ? (cloud.value?.summary ?? null) : (local.value?.summary ?? null),
-    failed: !useCloud && local.value === null && local.failed,
+    summary,
+    failed,
+    fallback,
+    stale,
     machines: local.value?.machines ?? [],
     devices,
   };

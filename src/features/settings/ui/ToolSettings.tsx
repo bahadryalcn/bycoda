@@ -10,6 +10,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -51,7 +52,9 @@ import {
   DEVICE_HUB_VERSION,
 } from "../../../shared/model/host-contracts/native-devices";
 import {
+  HostBykitInstallError,
   checkHostBykitUpdate,
+  describeBykitUpdateError,
   getHostBykitSnapshot,
   installHostBykitUpdate,
   loadHostBykitStatus,
@@ -60,6 +63,7 @@ import {
   type HostBykitPlatform,
   type HostBykitSource,
   type HostBykitStatus,
+  type HostBykitUpdateErrorCause,
 } from "../model/hostBykitStatus";
 
 const ActiveToolSettingsTab = createContext<ToolSettingsTab | null>(null);
@@ -598,9 +602,10 @@ export function DevServersSettingsPage() {
 
 type BykitReadiness =
   | { state: "unknown" }
+  | { state: "unsupported" }
   | { state: "loading" }
   | { state: "ready"; status: HostBykitStatus }
-  | { state: "error" };
+  | { state: "error"; message: string };
 
 function bykitPlatformLabel(platform: HostBykitPlatform): string {
   switch (platform) {
@@ -699,20 +704,33 @@ function bykitReadinessView(
       description: readyDescription,
     };
   }
+  if (readiness.state === "error") {
+    return {
+      badge: <StatusBadge status="warning">{t("Unknown")}</StatusBadge>,
+      description: undefined,
+    };
+  }
+  if (readiness.state === "unsupported") {
+    return {
+      badge: <StatusBadge status="queued">{t("Unknown")}</StatusBadge>,
+      description: t("This Host does not report bykit status yet."),
+    };
+  }
   return {
-    badge: (
-      <StatusBadge status={readiness.state === "error" ? "warning" : "queued"}>
-        {t("Unknown")}
-      </StatusBadge>
-    ),
-    description: t("Host readiness could not be verified."),
+    badge: <StatusBadge status="queued">{t("Unknown")}</StatusBadge>,
+    description: t("Host bykit status is only available in the desktop app."),
   };
 }
 
 type BykitUpdateNotice =
   | { kind: "current" }
   | { kind: "updated"; version: string }
-  | { kind: "error"; action: "check" | "install"; message: string };
+  | {
+      kind: "error";
+      action: "check" | "install";
+      message: string;
+      cause?: HostBykitUpdateErrorCause | null;
+    };
 
 export function BykitSettingsPage() {
   useLocale();
@@ -730,24 +748,53 @@ export function BykitSettingsPage() {
   const [notice, setNotice] = useState<BykitUpdateNotice | null>(null);
   const [savingAutoUpdate, setSavingAutoUpdate] = useState(false);
   const [autoUpdateError, setAutoUpdateError] = useState<string | null>(null);
+  const statusRequestId = useRef(0);
+  const loadingStatusRef = useRef(false);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sync the mounted bykit readiness indicator with this computer's Host and ignore late replies on unmount.
   useEffect(() => {
     if (!tauri) return;
-    let active = true;
-    loadHostBykitStatus().then(
-      (status) => {
-        if (!active) return;
-        setReadiness(status ? { state: "ready", status } : { state: "unknown" });
-      },
-      () => {
-        if (!active) return;
-        setReadiness({ state: "error" });
-      },
-    );
+    const requestId = ++statusRequestId.current;
+    loadingStatusRef.current = true;
+    void loadHostBykitStatus()
+      .then(
+        (status) => {
+          if (statusRequestId.current !== requestId) return;
+          setReadiness(status ? { state: "ready", status } : { state: "unsupported" });
+        },
+        (error: unknown) => {
+          if (statusRequestId.current !== requestId) return;
+          setReadiness({ state: "error", message: errorText(error) });
+        },
+      )
+      .finally(() => {
+        if (statusRequestId.current === requestId) loadingStatusRef.current = false;
+      });
     return () => {
-      active = false;
+      statusRequestId.current += 1;
+      loadingStatusRef.current = false;
     };
   }, [tauri]);
+
+  const onRetryStatus = () => {
+    if (!tauri || loadingStatusRef.current) return;
+    const requestId = ++statusRequestId.current;
+    loadingStatusRef.current = true;
+    setReadiness({ state: "loading" });
+    void loadHostBykitStatus()
+      .then(
+        (next) => {
+          if (statusRequestId.current !== requestId) return;
+          setReadiness(next ? { state: "ready", status: next } : { state: "unsupported" });
+        },
+        (error: unknown) => {
+          if (statusRequestId.current !== requestId) return;
+          setReadiness({ state: "error", message: errorText(error) });
+        },
+      )
+      .finally(() => {
+        if (statusRequestId.current === requestId) loadingStatusRef.current = false;
+      });
+  };
 
   const effectiveReadiness: BykitReadiness =
     readiness.state === "ready" && shared.status
@@ -781,7 +828,12 @@ export function BykitSettingsPage() {
           }
           setReadiness({ state: "ready", status: next });
           if (next.updateError) {
-            setNotice({ kind: "error", action: "check", message: next.updateError });
+            setNotice({
+              kind: "error",
+              action: "check",
+              message: next.updateError,
+              cause: next.updateErrorCause,
+            });
           } else if (!next.updateAvailable) {
             setNotice({ kind: "current" });
           }
@@ -810,7 +862,12 @@ export function BykitSettingsPage() {
           }
           setReadiness({ state: "ready", status: next });
           if (next.updateError) {
-            setNotice({ kind: "error", action: "install", message: next.updateError });
+            setNotice({
+              kind: "error",
+              action: "install",
+              message: next.updateError,
+              cause: next.updateErrorCause,
+            });
           } else if (next.version) {
             setNotice({ kind: "updated", version: next.version });
           } else {
@@ -818,7 +875,30 @@ export function BykitSettingsPage() {
           }
         },
         (error: unknown) => {
-          setNotice({ kind: "error", action: "install", message: errorText(error) });
+          if (error instanceof HostBykitInstallError) {
+            if (error.status) setReadiness({ state: "ready", status: error.status });
+            setNotice({
+              kind: "error",
+              action: "install",
+              message: errorText(error),
+              cause: error.causeCode,
+            });
+            return;
+          }
+          return Promise.resolve(loadHostBykitStatus())
+            .catch(() => null)
+            .then((next) => {
+              if (next) setReadiness({ state: "ready", status: next });
+              setNotice({
+                kind: "error",
+                action: "install",
+                message: errorText(error),
+                cause:
+                  next?.updateErrorOperation === "install" && next.updateError
+                    ? next.updateErrorCause
+                    : undefined,
+              });
+            });
         },
       )
       .finally(() => setUpdating(false));
@@ -847,31 +927,58 @@ export function BykitSettingsPage() {
     hasCheckAction: canManageUpdates,
   });
 
+  const autoUpdateDisabledReason = canEditAutoUpdate
+    ? undefined
+    : effectiveReadiness.state === "loading"
+      ? t("Checking Host bykit status…")
+      : effectiveReadiness.state === "error"
+        ? t("Retry Host bykit status above to change automatic updates.")
+        : effectiveReadiness.state === "unknown"
+          ? t("Host bykit status is only available in the desktop app.")
+          : t("This Host does not support automatic bykit updates yet.");
+
   const hostError = status?.updateError ?? null;
   // Older Hosts do not say what failed: the title stays neutral and Retry only reads.
   const hostErrorOperation = status?.updateErrorOperation;
+  const noticeFailure =
+    notice?.kind === "error"
+      ? describeBykitUpdateError(t, {
+          cause: notice.cause,
+          detail: notice.message,
+          operation: notice.action,
+        })
+      : null;
+  const hostFailure = hostError
+    ? describeBykitUpdateError(t, {
+        cause: status?.updateErrorCause,
+        detail: hostError,
+        operation: hostErrorOperation,
+      })
+    : null;
   const statusFeedback =
-    notice?.kind === "error" ? (
+    effectiveReadiness.state === "error" ? (
+      <SettingsFeedback
+        state="error"
+        details={effectiveReadiness.message}
+        retry={{ onRetry: onRetryStatus }}
+      >
+        {t("Could not read Host bykit status.")}
+      </SettingsFeedback>
+    ) : notice?.kind === "error" && noticeFailure ? (
       <SettingsFeedback
         state="error"
         details={notice.message}
         retry={{ onRetry: notice.action === "install" ? onInstallUpdate : onCheckUpdates }}
       >
-        {notice.action === "install"
-          ? t("Could not update bykit.")
-          : t("Could not check for bykit updates.")}
+        {noticeFailure.headline}
       </SettingsFeedback>
-    ) : hostError ? (
+    ) : hostError && hostFailure ? (
       <SettingsFeedback
         state="error"
         details={hostError}
         retry={{ onRetry: hostErrorOperation === "install" ? onInstallUpdate : onCheckUpdates }}
       >
-        {hostErrorOperation === "install"
-          ? t("Could not update bykit.")
-          : hostErrorOperation === "check"
-            ? t("Could not check for bykit updates.")
-            : t("{p0} update failed", { p0: "bykit" })}
+        {hostFailure.headline}
       </SettingsFeedback>
     ) : notice?.kind === "updated" ? (
       <SettingsFeedback state="success">
@@ -945,6 +1052,8 @@ export function BykitSettingsPage() {
         info={t(
           "When on, the Host installs verified bykit updates in the background. When off, it checks for new releases and lets you update here.",
         )}
+        disabled={!canEditAutoUpdate}
+        disabledReason={autoUpdateDisabledReason}
         feedback={
           autoUpdateError ? (
             <SettingsFeedback state="error" details={autoUpdateError}>

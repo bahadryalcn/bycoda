@@ -56,9 +56,16 @@ import { ZoomBadge } from "./ZoomBadge";
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3;
 
+export type DocumentSaveContext = {
+  /** Evaluates whether the user edited the document after this save's snapshot was taken. */
+  hasNewerEdits: () => boolean;
+};
+
 export type DocumentSaveState = {
   dirty: boolean;
   saving: boolean;
+  /** True while progressive DOM mount is still appending remaining document blocks. */
+  mounting?: boolean;
   save: () => void;
 };
 
@@ -152,17 +159,25 @@ export function RichDocumentPages({
   headerBody?: HTMLElement | null;
   footerBody?: HTMLElement | null;
   onSaveStateChange?: (state: DocumentSaveState | null) => void;
-  onSerializeAndSave?: (page: HTMLElement) => Promise<void>;
+  onSerializeAndSave?: (page: HTMLElement, context: DocumentSaveContext) => Promise<boolean | void>;
 }) {
   useLocale();
   const canSave = Boolean(onSerializeAndSave);
-  const editable = canSave && !readOnly;
   const scrollRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
   const handleButtonRef = useRef<HTMLButtonElement>(null);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [mountComplete, setMountComplete] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const mountCompleteRef = useRef(false);
+  const editVersionRef = useRef(0);
+  const saveSeqRef = useRef(0);
+  const editable = canSave && !readOnly && mountComplete;
+  const markDirty = useCallback(() => {
+    editVersionRef.current += 1;
+    setDirty(true);
+  }, []);
   const [selectionPopup, setSelectionPopup] = useState<SelectionPopupState | null>(null);
   const [copiedSelection, setCopiedSelection] = useState(false);
   const [cursorHandle, setCursorHandle] = useState<CursorHandleState | null>(null);
@@ -170,12 +185,18 @@ export function RichDocumentPages({
 
   // Retain nodes through StrictMode effect replay without parsing sanitized HTML a second time.
   const nodes = useMemo(() => [...body.childNodes], [body]);
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- progressively attaches owned sanitized document DOM nodes into the page container
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- progressively attaches owned sanitized document DOM nodes into the page container and unlocks editing/saving only once complete
   useLayoutEffect(() => {
     const page = pageRef.current;
     if (!page) return;
+    mountCompleteRef.current = false;
+    setMountComplete(false);
     let index = 0;
     let frame = 0;
+    const finishMount = () => {
+      mountCompleteRef.current = true;
+      setMountComplete(true);
+    };
     const append = () => {
       const fragment = document.createDocumentFragment();
       const deadline = performance.now() + 6;
@@ -186,6 +207,7 @@ export function RichDocumentPages({
       } while (index < nodes.length && count < 50 && performance.now() < deadline);
       page.append(fragment);
       if (index < nodes.length) frame = requestAnimationFrame(append);
+      else finishMount();
     };
     if (nodes.length) {
       append();
@@ -193,13 +215,26 @@ export function RichDocumentPages({
       const p = document.createElement("p");
       p.appendChild(document.createElement("br"));
       page.appendChild(p);
+      finishMount();
+    } else {
+      finishMount();
     }
     return () => {
       cancelAnimationFrame(frame);
+      mountCompleteRef.current = false;
       for (const node of nodes) body.append(node);
       page.replaceChildren();
     };
   }, [body, nodes, canSave]);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- resets edit/save tracking when a new document load replaces body
+  useEffect(() => {
+    editVersionRef.current = 0;
+    saveSeqRef.current += 1;
+    setDirty(false);
+    setSaving(false);
+    setSaveError(null);
+  }, [body]);
 
   const { zoom, reset } = useAnchoredZoom(scrollRef, zoomKind, {
     min: MIN_ZOOM,
@@ -207,16 +242,35 @@ export function RichDocumentPages({
   });
 
   const handleSave = useCallback(async () => {
-    if (readOnly || !onSerializeAndSave || !pageRef.current || !dirty || saving) return;
+    if (
+      !mountCompleteRef.current ||
+      readOnly ||
+      !onSerializeAndSave ||
+      !pageRef.current ||
+      !dirty ||
+      saving
+    )
+      return;
+    const snapshotVersion = editVersionRef.current;
+    const saveSeq = ++saveSeqRef.current;
     setSaving(true);
     setSaveError(null);
     try {
-      await onSerializeAndSave(pageRef.current);
-      setDirty(false);
+      const saved = await onSerializeAndSave(pageRef.current, {
+        hasNewerEdits: () => editVersionRef.current > snapshotVersion,
+      });
+      if (saveSeq !== saveSeqRef.current) return;
+      if (saved !== false && editVersionRef.current === snapshotVersion) {
+        setDirty(false);
+      }
     } catch (error) {
-      setSaveError(errorText(error));
+      if (saveSeq === saveSeqRef.current) {
+        setSaveError(errorText(error));
+      }
     } finally {
-      setSaving(false);
+      if (saveSeq === saveSeqRef.current) {
+        setSaving(false);
+      }
     }
   }, [dirty, onSerializeAndSave, readOnly, saving]);
 
@@ -228,12 +282,13 @@ export function RichDocumentPages({
     onSaveStateChange({
       dirty,
       saving,
+      mounting: !mountComplete,
       save: () => {
         void saveCallbackRef.current();
       },
     });
     return () => onSaveStateChange(null);
-  }, [canSave, dirty, saving, onSaveStateChange]);
+  }, [canSave, dirty, saving, mountComplete, onSaveStateChange]);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- binds window Ctrl/Cmd+S shortcut while editing a rich document
   useEffect(() => {
@@ -355,10 +410,10 @@ export function RichDocumentPages({
       if (!editable || !pageRef.current) return;
       pageRef.current.focus();
       document.execCommand(command, false, value);
-      setDirty(true);
+      markDirty();
       requestAnimationFrame(refreshSelectionAndCursor);
     },
-    [editable, refreshSelectionAndCursor],
+    [editable, markDirty, refreshSelectionAndCursor],
   );
 
   const applyAlignment = useCallback(
@@ -379,12 +434,12 @@ export function RichDocumentPages({
       if (target) {
         if (align === "left") target.removeAttribute("data-align");
         else target.setAttribute("data-align", align);
-        setDirty(true);
+        markDirty();
         requestAnimationFrame(refreshSelectionAndCursor);
       }
       setBlockMenuOpen(false);
     },
-    [editable, cursorHandle, refreshSelectionAndCursor],
+    [editable, cursorHandle, markDirty, refreshSelectionAndCursor],
   );
 
   const applyBlock = useCallback(
@@ -402,12 +457,12 @@ export function RichDocumentPages({
       if (!editable || !page) return;
       page.focus();
       if (applyBlockKind(page, id as BlockKind, cursorHandle?.block ?? null)) {
-        setDirty(true);
+        markDirty();
         requestAnimationFrame(refreshSelectionAndCursor);
       }
       setBlockMenuOpen(false);
     },
-    [editable, cursorHandle, refreshSelectionAndCursor, applyAlignment],
+    [editable, cursorHandle, markDirty, refreshSelectionAndCursor, applyAlignment],
   );
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -453,7 +508,7 @@ export function RichDocumentPages({
     if (event.key === " " && !mod && !event.altKey && !event.shiftKey) {
       if (tryLiveMarkdownShortcut(page)) {
         event.preventDefault();
-        setDirty(true);
+        markDirty();
         requestAnimationFrame(refreshSelectionAndCursor);
         return;
       }
@@ -462,7 +517,7 @@ export function RichDocumentPages({
     if (event.key === "Tab") {
       if (handleTableTab(page, event.shiftKey)) {
         event.preventDefault();
-        setDirty(true);
+        markDirty();
         requestAnimationFrame(refreshSelectionAndCursor);
         return;
       }
@@ -519,7 +574,7 @@ export function RichDocumentPages({
         if (!pageRef.current) return;
         pageRef.current.focus();
         if (cycleHeading(pageRef.current)) {
-          setDirty(true);
+          markDirty();
           requestAnimationFrame(refreshSelectionAndCursor);
         }
       },
@@ -696,7 +751,7 @@ export function RichDocumentPages({
           suppressContentEditableWarning
           onInput={() => {
             if (editable) {
-              setDirty(true);
+              markDirty();
               requestAnimationFrame(refreshSelectionAndCursor);
             }
           }}
@@ -721,7 +776,7 @@ export function RichDocumentPages({
             if (!plain) return;
             event.preventDefault();
             document.execCommand("insertText", false, plain);
-            setDirty(true);
+            markDirty();
           }}
           className={`${DOCUMENT_CLASS} [zoom:var(--doc-zoom,1)]`}
           // `zoom` scales text, spacing and the page width together.

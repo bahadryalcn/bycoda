@@ -969,6 +969,16 @@ fn encode_path_component(value: &str) -> String {
 }
 
 fn gitlab_repo_for(root: &Path, gitlab_url: &str) -> Result<String, String> {
+    match std::fs::metadata(root) {
+        Ok(meta) if !meta.is_dir() => {
+            return Err("Cannot open working directory: not a directory".into());
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(format!("Cannot open working directory: {error}"));
+        }
+        Err(_) => {}
+    }
     let mut cmd = Command::new("git");
     crate::hide_window_console(&mut cmd);
     cmd.args(["config", "--get-regexp", r"^remote\..*\.url$"])
@@ -1398,6 +1408,14 @@ mod tests {
         let repo = gitlab_repo_for(&root, "https://gitlab.example.com");
         let _ = fs::remove_dir_all(&root);
         assert_eq!(repo, Ok("acme/web".to_string()));
+    }
+
+    #[test]
+    fn reports_missing_directory_distinct_from_missing_git() {
+        let missing =
+            std::env::temp_dir().join(format!("bycoda-gitlab-missing-{}", uuid::Uuid::new_v4()));
+        let err = gitlab_repo_for(&missing, "https://gitlab.example.com").unwrap_err();
+        assert!(err.starts_with("Cannot open working directory:"), "{err}");
     }
 
     #[test]

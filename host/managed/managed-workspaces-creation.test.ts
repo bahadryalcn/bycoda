@@ -24,12 +24,42 @@ import {
   invalidateHostWorktrees,
   removeSiblingWorktree,
   rollbackExtraWorktree,
+  rollbackManagedWorkspaceGit,
   siblingBlocker,
 } from "../git/git-worktrees";
+
+const hooks = vi.hoisted(() => ({
+  statErrorFor: undefined as undefined | ((target: string) => Error | undefined),
+  rollbackErrorFor: undefined as undefined | ((repository: string) => Error | undefined),
+}));
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    stat: async (...args: Parameters<typeof actual.stat>) => {
+      const injected = hooks.statErrorFor?.(String(args[0]));
+      if (injected) throw injected;
+      return actual.stat(...args);
+    },
+  };
+});
+vi.mock("../git/git-worktrees", async (original) => {
+  const actual = await original<typeof import("../git/git-worktrees")>();
+  return {
+    ...actual,
+    rollbackExtraWorktree: async (record: Parameters<typeof actual.rollbackExtraWorktree>[0]) => {
+      const injected = hooks.rollbackErrorFor?.(record.repository);
+      if (injected) throw injected;
+      return actual.rollbackExtraWorktree(record);
+    },
+  };
+});
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 60_000 });
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
+  hooks.statErrorFor = undefined;
+  hooks.rollbackErrorFor = undefined;
   vi.restoreAllMocks();
   for (const fn of cleanup.splice(0).reverse()) await fn();
   invalidateHostWorktrees();
@@ -612,6 +642,311 @@ it("boot recovery never throws: a vanished sibling repository drops its row, a b
   const [workspace] = await f.store.managedWorkspaces();
   await f.store.saveWorkspaceBranchRename(workspace.id, "by/gone-a", "by/gone-b");
   await expect(f.registry.recoverBranchRenames()).resolves.toBeUndefined();
+});
+
+it.each(["EACCES", "EIO", "ENOTDIR"] as const)(
+  "boot recovery keeps a journaled sibling row on %s stat failure, processes neighbors, and clears on retry",
+  async (code) => {
+    const f = await fixture();
+    const extraA = makeRepo(f.parent, "extra-a");
+    const extraB = makeRepo(f.parent, "extra-b");
+    const realExtraA = realpathSync(extraA);
+    const save = f.store.saveWorkspaceReceipt.bind(f.store);
+    vi.spyOn(f.store, "saveWorkspaceReceipt").mockImplementation(async (scope, ...rest) => {
+      if (scope === "workspace.prepare.result") throw new Error("host crashed");
+      return save(scope, ...rest);
+    });
+    await expect(
+      f.registry.prepare({ ...f.request, repositories: [extraA, extraB] }),
+    ).rejects.toThrow("host crashed");
+
+    const opsBefore = await f.store.uncommittedSiblingOperations();
+    expect(opsBefore).toHaveLength(1);
+    const operationId = opsBefore[0];
+    const siblingsBefore = await f.store.workspaceSiblings({ operationId });
+    expect(siblingsBefore).toHaveLength(2);
+
+    hooks.rollbackErrorFor = (repository) =>
+      repository.toLowerCase() === realExtraA.toLowerCase()
+        ? new Error(`rollback failed (${code})`)
+        : undefined;
+    hooks.statErrorFor = (target) =>
+      target.toLowerCase() === realExtraA.toLowerCase()
+        ? Object.assign(new Error(`stat failed: ${code}`), { code })
+        : undefined;
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await expect(f.registry.recoverSiblings()).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(`rollback failed (${code})`));
+    } finally {
+      warn.mockRestore();
+    }
+
+    // Affected row stays journaled while neighbor row was cleaned up.
+    expect(await f.store.uncommittedSiblingOperations()).toEqual([operationId]);
+    const remaining = await f.store.workspaceSiblings({ operationId });
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].repository.toLowerCase()).toBe(realExtraA.toLowerCase());
+
+    // After transient error resolves, retry clears the retained sibling row.
+    hooks.rollbackErrorFor = undefined;
+    hooks.statErrorFor = undefined;
+    await expect(f.registry.recoverSiblings()).resolves.toBeUndefined();
+    expect(await f.store.uncommittedSiblingOperations()).toEqual([]);
+  },
+);
+
+it("boot recovery after EIO keeps a sibling worktree and its row when the user adds a file and locks it", async () => {
+  const f = await fixture();
+  const extra = makeRepo(f.parent, "extra-user-locked");
+  const realExtra = realpathSync(extra);
+  const save = f.store.saveWorkspaceReceipt.bind(f.store);
+  const saveSpy = vi
+    .spyOn(f.store, "saveWorkspaceReceipt")
+    .mockImplementation(async (scope, ...rest) => {
+      if (scope === "workspace.prepare.result") throw new Error("host crashed");
+      return save(scope, ...rest);
+    });
+  await expect(f.registry.prepare({ ...f.request, repositories: [extra] })).rejects.toThrow(
+    "host crashed",
+  );
+  saveSpy.mockRestore();
+  const [operationId] = await f.store.uncommittedSiblingOperations();
+  const [sibling] = await f.store.workspaceSiblings({ operationId });
+
+  // First boot sees EIO: sibling row is preserved.
+  hooks.rollbackErrorFor = () => new Error("rollback failed (EIO)");
+  hooks.statErrorFor = (target) =>
+    target.toLowerCase() === realExtra.toLowerCase()
+      ? Object.assign(new Error("stat failed: EIO"), { code: "EIO" })
+      : undefined;
+  const warn1 = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await expect(f.registry.recoverSiblings()).resolves.toBeUndefined();
+  } finally {
+    warn1.mockRestore();
+  }
+  expect(await f.store.uncommittedSiblingOperations()).toEqual([operationId]);
+
+  // Access returns, and meanwhile the user added a file and locked the sibling worktree.
+  hooks.rollbackErrorFor = undefined;
+  hooks.statErrorFor = undefined;
+  const userFile = join(sibling.path, "user-work.txt");
+  writeFileSync(userFile, "important work\n");
+  gitAt(extra, "worktree", "lock", "--reason", "user work", sibling.path);
+
+  const warn2 = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await expect(f.registry.recoverSiblings()).resolves.toBeUndefined();
+    expect(warn2).toHaveBeenCalledWith(expect.stringContaining(sibling.path));
+  } finally {
+    warn2.mockRestore();
+  }
+  expect(existsSync(userFile)).toBe(true);
+  expect(readFileSync(userFile, "utf8")).toBe("important work\n");
+  expect(await f.store.uncommittedSiblingOperations()).toEqual([operationId]);
+
+  // Repeating prepare on the same request must also keep the user's file, lock and row.
+  await expect(f.registry.prepare({ ...f.request, repositories: [extra] })).rejects.toThrow();
+  expect(existsSync(userFile)).toBe(true);
+  expect(readFileSync(userFile, "utf8")).toBe("important work\n");
+  expect(await f.store.uncommittedSiblingOperations()).toEqual([operationId]);
+
+  // Even a clean worktree with a user lock must be kept (not force-removed as half-finished).
+  rmSync(userFile, { force: true });
+  const warn3 = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    await expect(f.registry.recoverSiblings()).resolves.toBeUndefined();
+    expect(warn3).toHaveBeenCalledWith(expect.stringContaining("locked"));
+  } finally {
+    warn3.mockRestore();
+  }
+  expect(existsSync(sibling.path)).toBe(true);
+  expect(await f.store.uncommittedSiblingOperations()).toEqual([operationId]);
+  await expect(f.registry.prepare({ ...f.request, repositories: [extra] })).rejects.toThrow(
+    "locked",
+  );
+  expect(existsSync(sibling.path)).toBe(true);
+});
+
+it("rollback cleans an initializing checkout with missing tracked files but preserves added user files", async () => {
+  const f = await fixture();
+  const extra = makeRepo(f.parent, "extra-partial");
+  const base = gitAt(extra, "rev-parse", "HEAD");
+  const siblingPath = join(f.parent, "wt-partial-sibling");
+  const siblingRecord = { repository: extra, path: siblingPath, branch: "by/partial1", base };
+  gitAt(extra, "worktree", "add", "-b", siblingRecord.branch, siblingPath);
+  gitAt(extra, "worktree", "lock", "--reason", "initializing", siblingPath);
+  // Simulate cancellation mid-checkout: a tracked file was never written.
+  rmSync(join(siblingPath, "source.txt"));
+  await rollbackExtraWorktree(siblingRecord);
+  expect(existsSync(siblingPath)).toBe(false);
+  expect(branches(extra)).toBe("");
+
+  // Primary workspace rollback also cleans an initializing checkout with missing tracked files.
+  const primaryBase = gitAt(f.cwd, "rev-parse", "HEAD");
+  const primaryPath = join(f.parent, "wt-partial-primary");
+  const primaryBranch = "by/partial-main";
+  const primaryId = "ws-partial-primary";
+  gitAt(f.cwd, "update-ref", `refs/bycoda/workspaces/${primaryId}`, primaryBase);
+  gitAt(f.cwd, "worktree", "add", "-b", primaryBranch, primaryPath);
+  gitAt(f.cwd, "worktree", "lock", "--reason", "initializing", primaryPath);
+  rmSync(join(primaryPath, "source.txt"));
+  await rollbackManagedWorkspaceGit(f.cwd, {
+    id: primaryId,
+    projectId: f.project.id,
+    environmentId: "local",
+    repositoryId: "repo",
+    owner: f.request.owner,
+    path: primaryPath,
+    branchRef: `refs/heads/${primaryBranch}`,
+    baseRef: "refs/heads/main",
+    baseCommit: primaryBase,
+    targetBranchRef: "refs/heads/main",
+    state: "idle",
+    directoryState: "present",
+    revision: 0,
+    lastActivityAt: Date.now(),
+    pinned: false,
+  });
+  expect(existsSync(primaryPath)).toBe(false);
+  expect(branches(f.cwd)).toBe("");
+
+  // An initializing checkout that holds a user file must survive rollback.
+  const userSiblingPath = join(f.parent, "wt-partial-user");
+  const userRecord = { repository: extra, path: userSiblingPath, branch: "by/partial2", base };
+  gitAt(extra, "worktree", "add", "-b", userRecord.branch, userSiblingPath);
+  gitAt(extra, "worktree", "lock", "--reason", "initializing", userSiblingPath);
+  rmSync(join(userSiblingPath, "source.txt"));
+  const addedFile = join(userSiblingPath, "user-added.txt");
+  writeFileSync(addedFile, "keep me\n");
+  await expect(rollbackExtraWorktree(userRecord)).rejects.toThrow("uncommitted");
+  expect(existsSync(addedFile)).toBe(true);
+  expect(readFileSync(addedFile, "utf8")).toBe("keep me\n");
+});
+
+it("recovers an interrupted initializing checkout without an index and with stale index.lock, while keeping user files or edits", async () => {
+  const f = await fixture();
+  const extra = makeRepo(f.parent, "extra-interrupted");
+  for (const repo of [f.cwd, extra]) {
+    writeFileSync(join(repo, ".gitignore"), "*.log\n");
+    writeFileSync(join(repo, "alpha.txt"), "alpha-committed-content\n");
+    writeFileSync(join(repo, "beta.txt"), "beta-committed-content-long-line\n");
+    mkdirSync(join(repo, "nested"), { recursive: true });
+    writeFileSync(join(repo, "nested", "gamma.txt"), "gamma-committed\n");
+    gitAt(repo, "add", ".");
+    gitAt(repo, "commit", "-qm", "more files");
+  }
+
+  const worktreeAdminDir = (wtPath: string) => {
+    const pointer = readFileSync(join(wtPath, ".git"), "utf8").trim();
+    const match = /^gitdir:\s*(.+)$/i.exec(pointer);
+    if (!match) throw new Error(`Unexpected .git file in ${wtPath}: ${pointer}`);
+    return match[1].trim();
+  };
+
+  /** Reproduces a killed `git worktree add`: missing index, stale index.lock, initializing lock, partial files. */
+  const simulateInterruptedCheckout = (repo: string, wtPath: string) => {
+    const admin = worktreeAdminDir(wtPath);
+    rmSync(join(admin, "index"), { force: true });
+    writeFileSync(join(admin, "index.lock"), "stale lock");
+    gitAt(repo, "worktree", "lock", "--reason", "initializing", wtPath);
+    // Keep alpha.txt and .gitignore; remove the rest as if checkout stopped partway through.
+    rmSync(join(wtPath, "source.txt"), { force: true });
+    rmSync(join(wtPath, "nested"), { recursive: true, force: true });
+    return admin;
+  };
+
+  // (a) + (b) Primary killed mid-checkout: no index, stale index.lock, initializing lock, missing
+  //     files, and one 0-byte partly written file. Retry by prepare succeeds and leaves no index.lock.
+  const save = f.store.saveWorkspaceReceipt.bind(f.store);
+  const crashPrimary = vi
+    .spyOn(f.store, "saveWorkspaceReceipt")
+    .mockImplementation(async (scope, ...rest) => {
+      if (scope === "workspace.materialized") throw new Error("host killed mid-primary");
+      return save(scope, ...rest);
+    });
+  await expect(f.registry.prepare({ ...f.request, repositories: [extra] })).rejects.toThrow(
+    "host killed mid-primary",
+  );
+  crashPrimary.mockRestore();
+
+  const [primary] = await f.store.managedWorkspaces();
+  simulateInterruptedCheckout(f.cwd, primary.path);
+  writeFileSync(join(primary.path, "beta.txt"), "");
+
+  // Now fail right after the sibling worktree is created so we can interrupt the sibling too.
+  const crashSibling = vi
+    .spyOn(f.store, "saveWorkspaceReceipt")
+    .mockImplementation(async (scope, ...rest) => {
+      if (scope === "workspace.prepare.result") throw new Error("host killed mid-sibling");
+      return save(scope, ...rest);
+    });
+  await expect(f.registry.prepare({ ...f.request, repositories: [extra] })).rejects.toThrow(
+    "host killed mid-sibling",
+  );
+  crashSibling.mockRestore();
+
+  // Primary retry succeeded cleanly even with missing index, stale index.lock and empty beta.txt.
+  expect(readFileSync(join(primary.path, "alpha.txt"), "utf8")).toBe("alpha-committed-content\n");
+  expect(readFileSync(join(primary.path, "beta.txt"), "utf8")).toBe(
+    "beta-committed-content-long-line\n",
+  );
+  expect(readFileSync(join(primary.path, "nested", "gamma.txt"), "utf8")).toBe("gamma-committed\n");
+  expect(gitAt(primary.path, "status", "--porcelain")).toBe("");
+  expect(existsSync(join(worktreeAdminDir(primary.path), "index.lock"))).toBe(false);
+
+  // Now interrupt the sibling with missing index, stale index.lock, initializing lock and a strict
+  // prefix partial write of beta.txt, then retry prepare again.
+  const [operationId] = await f.store.uncommittedSiblingOperations();
+  const [sibling] = await f.store.workspaceSiblings({ operationId });
+  simulateInterruptedCheckout(extra, sibling.path);
+  writeFileSync(join(sibling.path, "beta.txt"), "beta-committed");
+
+  const retried = await f.registry.prepare({ ...f.request, repositories: [extra] });
+  expect(retried.workspace.path).toBe(primary.path);
+  expect(retried.extraWorktrees?.[extra]).toBe(sibling.path);
+  for (const wt of [primary.path, sibling.path]) {
+    expect(readFileSync(join(wt, "alpha.txt"), "utf8")).toBe("alpha-committed-content\n");
+    expect(readFileSync(join(wt, "beta.txt"), "utf8")).toBe("beta-committed-content-long-line\n");
+    expect(readFileSync(join(wt, "nested", "gamma.txt"), "utf8")).toBe("gamma-committed\n");
+    expect(gitAt(wt, "status", "--porcelain")).toBe("");
+    expect(existsSync(join(worktreeAdminDir(wt), "index.lock"))).toBe(false);
+  }
+  expect(gitAt(f.cwd, "worktree", "list", "--porcelain")).not.toContain("locked");
+  expect(gitAt(extra, "worktree", "list", "--porcelain")).not.toContain("locked");
+
+  // (c) An interrupted checkout with an added user file, an ignored user file, or a user-edited
+  //     committed file must be preserved (never force-removed).
+  const base = gitAt(extra, "rev-parse", "HEAD");
+  for (const scenario of ["added-file", "ignored-file", "edited-file"] as const) {
+    const wtPath = join(f.parent, `wt-keep-${scenario}`);
+    const record = { repository: extra, path: wtPath, branch: `by/keep-${scenario}`, base };
+    gitAt(extra, "worktree", "add", "-b", record.branch, wtPath);
+    simulateInterruptedCheckout(extra, wtPath);
+    let protectedFile: string;
+    let expectedContent: string;
+    if (scenario === "added-file") {
+      protectedFile = join(wtPath, "user-note.txt");
+      expectedContent = "user added\n";
+      writeFileSync(protectedFile, expectedContent);
+    } else if (scenario === "ignored-file") {
+      protectedFile = join(wtPath, "user-notes.log");
+      expectedContent = "ignored user file\n";
+      writeFileSync(protectedFile, expectedContent);
+    } else {
+      protectedFile = join(wtPath, "alpha.txt");
+      expectedContent = "alpha-edited-by-user\n";
+      writeFileSync(protectedFile, expectedContent);
+    }
+    await expect(rollbackExtraWorktree(record)).rejects.toThrow("uncommitted");
+    await expect(createExtraWorktree({ ...record, journal: [record] })).rejects.toThrow(
+      "uncommitted",
+    );
+    expect(existsSync(protectedFile)).toBe(true);
+    expect(readFileSync(protectedFile, "utf8")).toBe(expectedContent);
+  }
 });
 
 it("rename follows into the sibling rows so the workspace stays removable", async () => {

@@ -4,6 +4,25 @@ import type { Block, ConversationRewindEntry } from "../../src/features/sessions
 import { snapshotWeight } from "../../src/features/connections/model/snapshotWeight";
 import { blockDigest, conversationHead } from "../../src/features/sync/model/conversationDigest";
 export const TRANSCRIPT_BLOCK_PREVIEW_BYTES = 64 * 1024;
+/** Worst-case JSON bytes added when `stampRemoteContent` attaches `remoteContent` with a SHA-256 digest. */
+const MAX_REMOTE_CONTENT_BYTES = Buffer.byteLength(
+  `,"remoteContent":{"revision":${Number.MAX_SAFE_INTEGER},"bytes":${Number.MAX_SAFE_INTEGER},"digest":"${"0".repeat(64)}"}`,
+);
+const AUTHOR_IDENTITY_KEYS = new Set([
+  "kind",
+  "id",
+  "name",
+  "title",
+  "reason",
+  "runId",
+  "threadId",
+  "supervisionId",
+  "jobId",
+  "operationId",
+  "activityId",
+  "blockId",
+  "address",
+]);
 /** Safety cap for non-tool blocks; message text is sent whole up to this wire JSON size. */
 export const TRANSCRIPT_BLOCK_MAX_BYTES = 1024 * 1024;
 export const REWIND_ARCHIVE_PREVIEW_BYTES = 128 * 1024;
@@ -163,6 +182,54 @@ function scrubWireValue(value: unknown, depth: number, markOmitted: () => void):
   return result;
 }
 
+function boundPreviewAuthor(
+  author: NonNullable<Block["author"]>,
+  fullBudget: number,
+  identityBudget: number,
+): { value: NonNullable<Block["author"]>; omitted: boolean } {
+  let omitted = false;
+  const scrubbed = scrubWireValue(author, 0, () => {
+    omitted = true;
+  }) as Record<string, unknown>;
+  if (Buffer.byteLength(JSON.stringify(scrubbed)) <= fullBudget)
+    return { value: scrubbed as NonNullable<Block["author"]>, omitted };
+  omitted = true;
+  // Drop bulky structured details (such as PR watch notification payloads) as a unit so
+  // the sender's identity remains valid and intact.
+  const identifying: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(scrubbed)) {
+    if (AUTHOR_IDENTITY_KEYS.has(key)) identifying[key] = value;
+  }
+  if (Buffer.byteLength(JSON.stringify(identifying)) <= identityBudget)
+    return { value: identifying as NonNullable<Block["author"]>, omitted: true };
+  // Even identifying free-text fields exceeded the budget: keep `kind` and bound string fields.
+  const bounded: Record<string, unknown> = { kind: scrubbed.kind };
+  const entries = Object.entries(identifying).filter(([key]) => key !== "kind");
+  const baseBytes = Buffer.byteLength(JSON.stringify(bounded));
+  const perField = Math.max(
+    16,
+    Math.floor((identityBudget - baseBytes) / Math.max(1, entries.length)),
+  );
+  for (const [key, value] of entries) {
+    const remaining = identityBudget - Buffer.byteLength(JSON.stringify(bounded));
+    const keyOverhead = Buffer.byteLength(JSON.stringify(key)) + 3;
+    if (remaining <= keyOverhead + 4) break;
+    const fieldBudget = Math.min(perField, remaining - keyOverhead);
+    if (typeof value === "string") {
+      const next = truncateJsonString(value, fieldBudget);
+      if (Buffer.byteLength(JSON.stringify(next)) <= remaining - keyOverhead) bounded[key] = next;
+    } else if (value && typeof value === "object" && !Array.isArray(value)) {
+      const nested: Record<string, unknown> = {};
+      for (const [subKey, subVal] of Object.entries(value as Record<string, unknown>)) {
+        if (typeof subVal === "string") nested[subKey] = truncateJsonString(subVal, 128);
+      }
+      if (Buffer.byteLength(JSON.stringify(nested)) <= remaining - keyOverhead)
+        bounded[key] = nested;
+    }
+  }
+  return { value: bounded as NonNullable<Block["author"]>, omitted: true };
+}
+
 function shrinkBlockToPreview(
   block: Block,
   fullBytes: number,
@@ -174,7 +241,60 @@ function shrinkBlockToPreview(
 } {
   const fields = prepareTransportFields(block);
   let omitted = fields.omitted;
-  let remaining = TRANSCRIPT_BLOCK_PREVIEW_BYTES - 96;
+  // Always reserve room for `stampRemoteContent` (including optional SHA-256 digest).
+  const maxPayloadBytes = TRANSCRIPT_BLOCK_PREVIEW_BYTES - MAX_REMOTE_CONTENT_BYTES;
+  const shell: Record<string, unknown> = {
+    id: fields.id,
+    role: fields.role,
+    ...(fields.agentText ? { agentText: fields.agentText } : {}),
+  };
+  const preparedText = truncateJsonString(fields.text, 32 * 1024);
+  if (preparedText.length < block.text.length) omitted = true;
+  const preparedTextBytes = Buffer.byteLength(JSON.stringify(preparedText));
+  const shellTextBytes = Buffer.byteLength(JSON.stringify({ ...shell, text: "" }));
+  const available = Math.max(0, maxPayloadBytes - shellTextBytes);
+  let boundedAuthor: Block["author"] | undefined;
+  if (fields.author) {
+    const reservedForFullAuthor = Math.min(preparedTextBytes, 16 * 1024);
+    const reservedForIdentity = Math.min(preparedTextBytes, 4 * 1024);
+    const authorResult = boundPreviewAuthor(
+      fields.author,
+      Math.max(256, available - reservedForFullAuthor),
+      Math.max(256, available - reservedForIdentity),
+    );
+    boundedAuthor = authorResult.value;
+    if (authorResult.omitted) omitted = true;
+  }
+  const coreWithoutText: Record<string, unknown> = {
+    id: fields.id,
+    role: fields.role,
+    ...(boundedAuthor ? { author: boundedAuthor } : {}),
+    ...(fields.agentText ? { agentText: fields.agentText } : {}),
+  };
+  const coreWithoutTextBytes =
+    Buffer.byteLength(JSON.stringify({ ...coreWithoutText, text: "" })) - 2;
+  const textBudget = Math.max(2, Math.min(32 * 1024, maxPayloadBytes - coreWithoutTextBytes));
+  const boundedText =
+    preparedTextBytes <= textBudget ? preparedText : truncateJsonString(fields.text, textBudget);
+  if (boundedText.length < block.text.length) omitted = true;
+  const core: Record<string, unknown> = {
+    ...coreWithoutText,
+    text: boundedText,
+  };
+  if (fields.turnOutcome) {
+    const withOutcome = { ...core, turnOutcome: fields.turnOutcome };
+    if (Buffer.byteLength(JSON.stringify(withOutcome)) <= maxPayloadBytes)
+      core.turnOutcome = fields.turnOutcome;
+    else omitted = true;
+  }
+  if (fields.turnStoppedAt !== undefined) {
+    const withStoppedAt = { ...core, turnStoppedAt: fields.turnStoppedAt };
+    if (Buffer.byteLength(JSON.stringify(withStoppedAt)) <= maxPayloadBytes)
+      core.turnStoppedAt = fields.turnStoppedAt;
+    else omitted = true;
+  }
+  // Reserve 32 bytes for comma/outputTruncated overhead when merging optional fields.
+  let remaining = Math.max(0, maxPayloadBytes - Buffer.byteLength(JSON.stringify(core)) - 32);
   const clip = (value: unknown, depth: number): unknown => {
     if (typeof value === "string") {
       const result = truncateJsonString(value, remaining);
@@ -240,21 +360,13 @@ function shrinkBlockToPreview(
     }
     return result;
   };
-  const prepared = {
-    id: fields.id,
-    role: fields.role,
-    // Before the text, which can use up the budget: without them it would look like the owner's.
-    ...(fields.author ? { author: fields.author } : {}),
-    ...(fields.agentText ? { agentText: fields.agentText } : {}),
-    text: truncateJsonString(fields.text, 32 * 1024),
-    ...(fields.turnOutcome ? { turnOutcome: fields.turnOutcome } : {}),
-    ...(fields.turnStoppedAt !== undefined ? { turnStoppedAt: fields.turnStoppedAt } : {}),
+  const optional: Record<string, unknown> = {
     ...(fields.attachments ? { attachments: fields.attachments } : {}),
     ...(fields.image ? { image: fields.image } : {}),
     ...fields.rest,
   };
-  if (prepared.text.length < block.text.length) omitted = true;
-  const preview = clip(prepared, 0) as Block | undefined;
+  const preview =
+    Object.keys(optional).length > 0 ? (clip(optional, 0) as Partial<Block> | undefined) : {};
   let marker = forceMarker || omitted;
   const toolShortened =
     (!!block.tool?.output && (preview?.tool?.output?.length ?? 0) < block.tool.output.length) ||
@@ -263,20 +375,21 @@ function shrinkBlockToPreview(
       (preview?.tool?.preview?.output?.length ?? 0) < block.tool.preview.output.length);
   if (toolShortened && preview?.tool) preview.tool.outputTruncated = true;
   let result = {
-    ...(preview ?? { id: block.id, role: block.role, text: prepared.text }),
+    ...core,
+    ...preview,
     id: block.id,
     role: block.role,
-    text: typeof preview?.text === "string" ? preview.text : prepared.text,
-    ...(marker ? { remoteContent: { revision: 0, bytes: fullBytes } } : {}),
+    text: boundedText,
   } as Block;
-  if (Buffer.byteLength(JSON.stringify(result)) > TRANSCRIPT_BLOCK_PREVIEW_BYTES) {
+  if (Buffer.byteLength(JSON.stringify(result)) > maxPayloadBytes) {
     marker = true;
-    result = {
-      id: block.id,
-      role: block.role,
-      text: truncateJsonString(block.text, 32 * 1024),
-      remoteContent: { revision: 0, bytes: fullBytes },
-    } as Block;
+    result = core as Block;
+    if (Buffer.byteLength(JSON.stringify(result)) > maxPayloadBytes) {
+      result = {
+        ...coreWithoutText,
+        text: truncateJsonString(fields.text, textBudget),
+      } as Block;
+    }
   }
   return { value: result, bytes: fullBytes, remote: marker };
 }

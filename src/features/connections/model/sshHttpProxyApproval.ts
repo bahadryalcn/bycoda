@@ -29,10 +29,15 @@ export type SshHttpProxyOperation =
     }
   | { kind: "sftpResume"; operationId: string; recoveryId: string; overwriteConfirmed: boolean }
   | { kind: "sftpDiscard"; operationId: string; recoveryId: string };
+export type SshHttpProxyDisplay = {
+  runbookName?: string;
+  targetName?: string;
+};
 export type SshHttpProxyRequest = {
   connectionId?: string;
   endpoint: SshEndpoint;
   operation: SshHttpProxyOperation;
+  display?: SshHttpProxyDisplay;
 };
 export type SshHttpProxyApproval = { ticketId: string; expiresInSeconds: number };
 export function validHttpProxyCredentials(username: string, password: string) {

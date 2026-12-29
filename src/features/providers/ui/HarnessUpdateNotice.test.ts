@@ -22,7 +22,8 @@ vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tauri-apps/api/core")>()),
   isTauri: () => bykitMock.isTauri(),
 }));
-vi.mock("../../settings/public/hostBykitStatus", () => ({
+vi.mock("../../settings/public/hostBykitStatus", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../settings/public/hostBykitStatus")>()),
   loadHostBykitStatus: () => bykitMock.loadHostBykitStatus(),
   checkHostBykitUpdate: () => bykitMock.checkHostBykitUpdate(),
   installHostBykitUpdate: () => bykitMock.installHostBykitUpdate(),
@@ -413,8 +414,25 @@ describe("HarnessUpdateNotice", () => {
       expect(notice.textContent).toContain("bykit");
       expect(notice.textContent).toContain("0.4.6 → 0.4.9");
 
-      // Failure surfaces inline error + Retry.
-      bykitMock.installHostBykitUpdate.mockRejectedValueOnce(new Error("checksum mismatch"));
+      // Rejected install RPC reads the Host's current status cause (e.g. rate-limited HTTP 403),
+      // renders localized recovery guidance, keeps diagnostics collapsed behind Details, and offers Retry.
+      bykitMock.installHostBykitUpdate.mockRejectedValueOnce(
+        new Error("bykit latest release check failed: HTTP 403"),
+      );
+      bykitMock.loadHostBykitStatus.mockResolvedValueOnce({
+        available: true,
+        enabled: true,
+        source: "managed",
+        version: "0.4.6",
+        platform: "windows",
+        missingTools: [],
+        latestVersion: "0.4.9",
+        updateAvailable: true,
+        autoUpdate: false,
+        updateError: "bykit latest release check failed: HTTP 403",
+        updateErrorOperation: "install",
+        updateErrorCause: "rate_limit",
+      });
       const updateButton = () =>
         Array.from(
           notice.querySelectorAll<HTMLButtonElement>(
@@ -428,6 +446,11 @@ describe("HarnessUpdateNotice", () => {
       expect(notice.textContent).toContain(
         withHarness ? "Could not update bykit." : "bykit update failed",
       );
+      expect(notice.textContent).toContain(
+        "GitHub rate-limited the request. Wait a few minutes and try again.",
+      );
+      expect(notice.textContent).not.toContain("HTTP 403");
+      expect(notice.textContent).toContain("Details");
       expect(updateButton().textContent).toBe("Retry");
 
       // Retry installs and confirms 0.4.9 without provider model-discovery text.

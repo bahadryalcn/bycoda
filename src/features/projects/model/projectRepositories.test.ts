@@ -232,4 +232,33 @@ describe("refreshProjectRepositories", () => {
     await refreshProjectRepositories([PC], connected);
     expect(Object.keys(loadProjectRepositories())).toEqual([pathKey(PC)]);
   });
+
+  it("normalizes legacy extended Windows drive keys in repositories and separated lists", () => {
+    localStorage.setItem(
+      "bycoda.projectRepositories",
+      JSON.stringify({
+        "//?/g:/only-legacy": "github.com/owner/legacy",
+        "//?/g:/both": "github.com/owner/old",
+        "g:/both": "github.com/owner/new",
+        "g:/both-reversed": "github.com/owner/new",
+        "//?/g:/both-reversed": "github.com/owner/old",
+        "remote://PC//?/g:/remote": "github.com/owner/remote",
+      }),
+    );
+    localStorage.setItem(
+      "bycoda.projectLinkSeparate",
+      JSON.stringify(["//?/g:/only-legacy", "remote://PC//?/g:/remote"]),
+    );
+    resetProjectRepositoryReads();
+    expect(loadProjectRepositories()).toEqual({
+      "g:/only-legacy": "github.com/owner/legacy",
+      "g:/both": "github.com/owner/new",
+      "g:/both-reversed": "github.com/owner/new",
+      "remote://PC/g:/remote": "github.com/owner/remote",
+    });
+    expect([...loadSeparatedProjects()].sort()).toEqual([
+      "g:/only-legacy",
+      "remote://PC/g:/remote",
+    ]);
+  });
 });

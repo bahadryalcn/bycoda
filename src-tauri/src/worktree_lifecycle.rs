@@ -163,7 +163,10 @@ pub(crate) fn block_removal_recovery(path: &Path) {
         .recovery_blocks
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    if !blocked.iter().any(|entry| entry == &path) {
+    if !blocked
+        .iter()
+        .any(|entry| crate::worktrees::same_path(entry, &path))
+    {
         blocked.push(path);
     }
 }
@@ -174,7 +177,7 @@ pub(crate) fn finish_removal_recovery(path: &Path) {
         .recovery_blocks
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .retain(|entry| entry != &path);
+        .retain(|entry| !crate::worktrees::same_path(entry, &path));
 }
 
 /// Resolve trusted ancestors (for example macOS /var -> /private/var), while

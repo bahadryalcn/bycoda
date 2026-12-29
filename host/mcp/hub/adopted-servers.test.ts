@@ -94,6 +94,72 @@ it("imports Claude Desktop commands without asking for a URL or changing the sou
   expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(source);
 });
 
+it("preserves custom stdio cwd across reopen and reports unresolved env without values", async () => {
+  const { home, open, files } = setup();
+  const customDir = join(home, "custom-workdir");
+  mkdirSync(customDir, { recursive: true });
+  const envName = "BYCODA_TEST_IMPORT_RESOLVED_ENV";
+  const missingEnvName = "BYCODA_TEST_IMPORT_MISSING_ENV";
+  const previous = process.env[envName];
+  const previousMissing = process.env[missingEnvName];
+  process.env[envName] = "resolved-secret-value";
+  delete process.env[missingEnvName];
+  try {
+    write(files.claudeConfig, {
+      mcpServers: {
+        worker: {
+          command: "node",
+          args: ["worker.mjs"],
+          cwd: customDir,
+          env: {
+            RESOLVED_KEY: `\${${envName}}`,
+            UNRESOLVED_KEY: `\${${missingEnvName}}`,
+          },
+        },
+      },
+    });
+    const hub = open();
+    const imported = (await hub.manageServer(
+      { action: "import", name: "worker" },
+      undefined,
+      async () => {},
+    )) as {
+      kind: string;
+      config: { command?: string; cwd?: string };
+      needsSignIn: boolean;
+      needsCredentials?: boolean;
+      warnings?: { setting: string; name?: string; reason: string }[];
+    };
+    expect(imported.kind).toBe("stdio");
+    expect(imported.config.cwd).toBe(customDir);
+    expect(imported.needsSignIn).toBe(false);
+    expect(imported.needsCredentials).toBe(true);
+    expect(imported.warnings).toEqual([
+      { setting: "env", name: "UNRESOLVED_KEY", reason: "empty" },
+    ]);
+    expect(JSON.stringify(imported)).not.toContain("resolved-secret-value");
+
+    const reopened = open();
+    const effective = (await reopened.inventory(undefined, true)).find(
+      (def) => def.managed?.name === "worker",
+    );
+    expect(effective).toMatchObject({
+      kind: "stdio",
+      command: "node",
+      args: ["worker.mjs"],
+      cwd: customDir,
+    });
+    expect(await reopened.projectCredentialsFor(undefined, effective!)).toMatchObject({
+      values: { RESOLVED_KEY: "resolved-secret-value" },
+    });
+  } finally {
+    if (previous === undefined) delete process.env[envName];
+    else process.env[envName] = previous;
+    if (previousMissing === undefined) delete process.env[missingEnvName];
+    else process.env[missingEnvName] = previousMissing;
+  }
+});
+
 it("imports documented provider files and reports invalid files without contents", async () => {
   const { home, project, open } = setup();
   write(join(home, ".cursor", "mcp.json"), {

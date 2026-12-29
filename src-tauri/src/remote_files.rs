@@ -45,6 +45,7 @@ struct CopyTransfer {
     path: PathBuf,
     expected: u64,
     received: u64,
+    synced: bool,
     complete: bool,
     source: String,
     touched: Instant,
@@ -515,6 +516,7 @@ fn begin(base: &Path, name: &str, size: u64, key: &str) -> Result<String, String
         path,
         expected: size,
         received: 0,
+        synced: false,
         complete: false,
         source,
         touched: Instant::now(),
@@ -642,56 +644,158 @@ pub async fn append_remote_file_copy(id: String, offset: u64, data: String) -> R
         .map_err(|error| error.to_string())?
 }
 
+struct StagedManifest(Option<PathBuf>);
+
+impl StagedManifest {
+    fn path(&self) -> &Path {
+        self.0.as_deref().expect("staged manifest path")
+    }
+
+    fn disarmed(&mut self) {
+        self.0.take();
+    }
+}
+
+impl Drop for StagedManifest {
+    fn drop(&mut self) {
+        if let Some(temp) = self.0.take() {
+            let _ = std::fs::remove_file(temp);
+        }
+    }
+}
+
+fn stage_manifest_file(directory: &Path, bytes: &[u8]) -> Result<StagedManifest, String> {
+    let temp = directory.join(format!(".bycoda-copy-{}.tmp", uuid::Uuid::new_v4()));
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let written = options.open(&temp).and_then(|mut file| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    });
+    if let Err(error) = written {
+        let _ = std::fs::remove_file(&temp);
+        return Err(error.to_string());
+    }
+    Ok(StagedManifest(Some(temp)))
+}
+
+fn rename_manifest_atomic(temp: &Path, directory: &Path) -> Result<(), String> {
+    // ast-grep-ignore: rust-rename-without-fsync -- stage_manifest_file syncs this temp file before it is renamed
+    std::fs::rename(temp, directory.join(MANIFEST)).map_err(|error| error.to_string())
+}
+
+fn ensure_active_transfer(
+    id: &str,
+    transfer_arc: &Arc<Mutex<CopyTransfer>>,
+    transfer: &CopyTransfer,
+) -> Result<(), String> {
+    if transfer.complete {
+        return Err("File download is no longer active".into());
+    }
+    let active = transfers()
+        .lock()
+        .map_err(|_| "File transfers are unavailable")?
+        .get(id)
+        .is_some_and(|current| Arc::ptr_eq(current, transfer_arc));
+    if !active {
+        return Err("File download is no longer active".into());
+    }
+    Ok(())
+}
+
+fn finish_with(
+    id: &str,
+    authorize: impl FnOnce(&Path, &Path) -> Result<(), String>,
+    commit_manifest: impl FnOnce(&Path, &Path) -> Result<(), String>,
+) -> Result<String, String> {
+    let transfer_arc = transfers()
+        .lock()
+        .map_err(|_| "File transfers are unavailable")?
+        .get(id)
+        .cloned()
+        .ok_or("File download is no longer active")?;
+    let mut transfer = transfer_arc
+        .lock()
+        .map_err(|_| "File transfers are unavailable")?;
+    ensure_active_transfer(id, &transfer_arc, &transfer)?;
+    transfer.touched = Instant::now();
+    if transfer.received != transfer.expected {
+        return Err("File download is incomplete".into());
+    }
+    if !transfer.synced {
+        let file = transfer.file.as_ref().ok_or("File download is closed")?;
+        file.sync_all().map_err(|error| error.to_string())?;
+        transfer.synced = true;
+    }
+    // Close the write handle once synced so the file modification time settles
+    // before reading it and before external apps open the committed copy.
+    transfer.file.take();
+    authorize(&transfer.path, &transfer.base)?;
+    let manifest = CopyManifest {
+        source: transfer.source.clone(),
+        name: transfer
+            .path
+            .file_name()
+            .ok_or("Missing file name")?
+            .to_string_lossy()
+            .into_owned(),
+        size: transfer.expected,
+        modified: modified(&transfer.path).ok_or("Could not read the file modification time")?,
+    };
+    let bytes = serde_json::to_vec(&manifest).map_err(|error| error.to_string())?;
+    // Write and sync the temp manifest before taking the map lock, then run the
+    // final active-identity check, atomic rename, and removal under the same
+    // `transfers()` lock so `cancel` can never return before publication completes.
+    let mut staged = stage_manifest_file(&transfer.directory, &bytes)?;
+    let removed = {
+        let mut map = transfers()
+            .lock()
+            .map_err(|_| "File transfers are unavailable")?;
+        if transfer.complete
+            || !map
+                .get(id)
+                .is_some_and(|current| Arc::ptr_eq(current, &transfer_arc))
+        {
+            return Err("File download is no longer active".into());
+        }
+        commit_manifest(staged.path(), &transfer.directory)?;
+        staged.disarmed();
+        transfer.complete = true;
+        map.remove(id)
+    };
+    let path = transfer.path.to_string_lossy().into_owned();
+    drop(transfer);
+    drop(removed);
+    Ok(path)
+}
+
+fn cancel(id: &str) -> Result<(), String> {
+    let removed = transfers()
+        .lock()
+        .map_err(|_| "File transfers are unavailable")?
+        .remove(id);
+    drop(removed);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn finish_remote_file_copy(app: AppHandle, id: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let transfer = transfers()
-            .lock()
-            .map_err(|_| "File transfers are unavailable")?
-            .remove(&id)
-            .ok_or("File download is no longer active")?;
-        let mut transfer = transfer
-            .lock()
-            .map_err(|_| "File transfers are unavailable")?;
-        if transfer.received != transfer.expected {
-            return Err("File download is incomplete".into());
-        }
-        transfer
-            .file
-            .take()
-            .ok_or("File download is closed")?
-            .sync_all()
-            .map_err(|error| error.to_string())?;
-        crate::file_access::grant_produced_file(&app, &transfer.path, &transfer.base, STORAGE)?;
-        app.asset_protocol_scope()
-            .allow_file(&transfer.path)
-            .map_err(|error| error.to_string())?;
-        let manifest = CopyManifest {
-            source: transfer.source.clone(),
-            name: transfer
-                .path
-                .file_name()
-                .ok_or("Missing file name")?
-                .to_string_lossy()
-                .into_owned(),
-            size: transfer.expected,
-            modified: modified(&transfer.path)
-                .ok_or("Could not read the file modification time")?,
-        };
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let bytes = serde_json::to_vec(&manifest).map_err(|error| error.to_string())?;
-        options
-            .open(transfer.directory.join(MANIFEST))
-            .and_then(|mut file| file.write_all(&bytes))
-            .map_err(|error| error.to_string())?;
-        transfer.complete = true;
-        Ok(transfer.path.to_string_lossy().into_owned())
+        finish_with(
+            &id,
+            |path, base| {
+                crate::file_access::grant_produced_file(&app, path, base, STORAGE)?;
+                app.asset_protocol_scope()
+                    .allow_file(path)
+                    .map_err(|error| error.to_string())
+            },
+            rename_manifest_atomic,
+        )
     })
     .await
     .map_err(|error| error.to_string())?
@@ -699,16 +803,9 @@ pub async fn finish_remote_file_copy(app: AppHandle, id: String) -> Result<Strin
 
 #[tauri::command]
 pub async fn cancel_remote_file_copy(id: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let removed = transfers()
-            .lock()
-            .map_err(|_| "File transfers are unavailable")?
-            .remove(&id);
-        drop(removed);
-        Ok(())
-    })
-    .await
-    .map_err(|error| error.to_string())?
+    tauri::async_runtime::spawn_blocking(move || cancel(&id))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 /// Grant the asset protocol only after the existing native file-access decision.
@@ -744,6 +841,8 @@ pub async fn prepare_local_file(
 mod tests {
     use super::*;
 
+    static TEST_TRANSFERS: Mutex<()> = Mutex::new(());
+
     #[test]
     fn filenames_are_portable_and_cannot_escape_the_copy_directory() {
         assert_eq!(safe_name("/tmp/../résumé.mp4"), "résumé.mp4");
@@ -754,6 +853,7 @@ mod tests {
 
     #[test]
     fn transfer_rejects_out_of_order_and_oversized_chunks_and_cleans_partial_files() {
+        let _serial = TEST_TRANSFERS.lock().unwrap_or_else(|e| e.into_inner());
         let base = std::env::temp_dir().join(format!("bycoda-copy-test-{}", uuid::Uuid::new_v4()));
         let id = begin(&base, "video.mp4", 3, "remote://mac/video.mp4:version").unwrap();
         let path = transfers().lock().unwrap()[&id]
@@ -772,6 +872,7 @@ mod tests {
 
     #[test]
     fn cached_copies_match_the_source_version_and_preserve_user_edits() {
+        let _serial = TEST_TRANSFERS.lock().unwrap_or_else(|e| e.into_inner());
         let base = std::env::temp_dir().join(format!("bycoda-copy-test-{}", uuid::Uuid::new_v4()));
         let key = "remote://mac/report.pdf:version-one";
         let id = begin(&base, "report.pdf", 3, key).unwrap();
@@ -902,6 +1003,7 @@ mod tests {
 
     #[test]
     fn sweep_removes_expired_copies_and_old_interrupted_transfers_only() {
+        let _serial = TEST_TRANSFERS.lock().unwrap_or_else(|e| e.into_inner());
         let (base, root) = scratch();
         let expired = stored(&root, "old", 10, Duration::from_secs(31 * 24 * HOURS));
         let kept = stored(&root, "kept", 10, Duration::from_secs(2 * HOURS));
@@ -920,6 +1022,237 @@ mod tests {
         assert!(!stale.exists());
         assert!(kept.exists());
         assert!(fresh.exists());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn finish_retains_transfer_for_same_id_retry_and_early_finish_allows_remaining_append() {
+        let _serial = TEST_TRANSFERS.lock().unwrap_or_else(|e| e.into_inner());
+        let base = std::env::temp_dir().join(format!("bycoda-copy-retry-{}", uuid::Uuid::new_v4()));
+        let key = "remote://mac/archive.bin:v1";
+        let id = begin(&base, "archive.bin", 6, key).unwrap();
+
+        // Append only the first half, then attempt finish early: must fail without dropping state.
+        append(&id, 0, "YWJj").unwrap();
+        assert_eq!(
+            finish_with(&id, |_, _| Ok(()), rename_manifest_atomic).unwrap_err(),
+            "File download is incomplete"
+        );
+        // Append the remaining bytes on the same ID.
+        append(&id, 3, "ZGVm").unwrap();
+
+        // Inject a one-shot manifest failure: transfer stays registered and synced for retry.
+        let mut failed_once = false;
+        let first = finish_with(
+            &id,
+            |_, _| Ok(()),
+            |_temp, _dir| {
+                failed_once = true;
+                Err("transient disk busy".into())
+            },
+        );
+        assert!(failed_once);
+        assert_eq!(first.unwrap_err(), "transient disk busy");
+        assert!(transfers().lock().unwrap().contains_key(&id));
+
+        // Retry finish on the exact same ID without appending again: commits cleanly and removes entry.
+        let committed = finish_with(&id, |_, _| Ok(()), rename_manifest_atomic).unwrap();
+        assert_eq!(std::fs::read(&committed).unwrap(), b"abcdef");
+        assert!(!transfers().lock().unwrap().contains_key(&id));
+        assert_eq!(
+            cached(&base, key).unwrap().as_deref(),
+            Some(Path::new(&committed))
+        );
+
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn concurrent_finish_publishes_once_and_cancel_invalidates_waiting_finish() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Barrier;
+
+        let _serial = TEST_TRANSFERS.lock().unwrap_or_else(|e| e.into_inner());
+        let base =
+            std::env::temp_dir().join(format!("bycoda-copy-concurrent-{}", uuid::Uuid::new_v4()));
+        let key1 = "remote://mac/concurrent.bin:v1";
+        let id1 = begin(&base, "concurrent.bin", 3, key1).unwrap();
+        append(&id1, 0, "YWJj").unwrap();
+
+        let published = Arc::new(AtomicUsize::new(0));
+        let entered = Arc::new(Barrier::new(2));
+        let release = Arc::new(Barrier::new(2));
+        let id1_first = id1.clone();
+        let pub_first = published.clone();
+        let entered_first = entered.clone();
+        let release_first = release.clone();
+        let first = std::thread::spawn(move || {
+            finish_with(
+                &id1_first,
+                |_, _| {
+                    entered_first.wait();
+                    release_first.wait();
+                    Ok(())
+                },
+                |temp, dir| {
+                    pub_first.fetch_add(1, Ordering::SeqCst);
+                    rename_manifest_atomic(temp, dir)
+                },
+            )
+        });
+
+        // Wait until first holds the transfer lock, then start second so both share the Arc.
+        entered.wait();
+        let arc_probe = transfers().lock().unwrap().get(&id1).cloned().unwrap();
+        let id1_second = id1.clone();
+        let pub_second = published.clone();
+        let second = std::thread::spawn(move || {
+            finish_with(
+                &id1_second,
+                |_, _| Ok(()),
+                |temp, dir| {
+                    pub_second.fetch_add(1, Ordering::SeqCst);
+                    rename_manifest_atomic(temp, dir)
+                },
+            )
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        // Strong count reaches 4: map + arc_probe + first + second waiting on the transfer lock.
+        while Arc::strong_count(&arc_probe) < 4 {
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        drop(arc_probe);
+        release.wait();
+
+        let first_result = first.join().unwrap();
+        let second_result = second.join().unwrap();
+        assert!(first_result.is_ok(), "{first_result:?}");
+        assert_eq!(
+            second_result.unwrap_err(),
+            "File download is no longer active"
+        );
+        assert_eq!(published.load(Ordering::SeqCst), 1);
+
+        // Cancel invalidates a waiting finish call before it can authorize or publish.
+        let key2 = "remote://mac/cancelled.bin:v1";
+        let id2 = begin(&base, "cancelled.bin", 3, key2).unwrap();
+        append(&id2, 0, "ZGVm").unwrap();
+        let arc2 = transfers().lock().unwrap().get(&id2).cloned().unwrap();
+        let guard2 = arc2.lock().unwrap();
+        let pub_cancel = Arc::new(AtomicUsize::new(0));
+        let pub_cancel_worker = pub_cancel.clone();
+        let id2_worker = id2.clone();
+        let waiting = std::thread::spawn(move || {
+            finish_with(
+                &id2_worker,
+                |_, _| Ok(()),
+                |temp, dir| {
+                    pub_cancel_worker.fetch_add(1, Ordering::SeqCst);
+                    rename_manifest_atomic(temp, dir)
+                },
+            )
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        // Strong count reaches 3: map + arc2 + waiting thread blocked on guard2.
+        while Arc::strong_count(&arc2) < 3 {
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        cancel(&id2).unwrap();
+        drop(guard2);
+        drop(arc2);
+        assert_eq!(
+            waiting.join().unwrap().unwrap_err(),
+            "File download is no longer active"
+        );
+        assert_eq!(pub_cancel.load(Ordering::SeqCst), 0);
+        assert!(cached(&base, key2).unwrap().is_none());
+
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn cancel_cannot_return_before_publication_and_still_allow_manifest_rename() {
+        use std::sync::Barrier;
+
+        let _serial = TEST_TRANSFERS.lock().unwrap_or_else(|e| e.into_inner());
+        let base =
+            std::env::temp_dir().join(format!("bycoda-copy-cancel-race-{}", uuid::Uuid::new_v4()));
+        let key = "remote://mac/race.bin:v1";
+        let id = begin(&base, "race.bin", 3, key).unwrap();
+        append(&id, 0, "YWJj").unwrap();
+
+        let at_publish = Arc::new(Barrier::new(2));
+        let release_publish = Arc::new(Barrier::new(2));
+        let at_publish_worker = at_publish.clone();
+        let release_publish_worker = release_publish.clone();
+        let id_worker = id.clone();
+        let finish = std::thread::spawn(move || {
+            finish_with(
+                &id_worker,
+                |_, _| Ok(()),
+                |temp, dir| {
+                    at_publish_worker.wait();
+                    release_publish_worker.wait();
+                    rename_manifest_atomic(temp, dir)
+                },
+            )
+        });
+
+        // Pause right before manifest publication and invoke cancel concurrently.
+        // Because final active check + atomic rename must share the transfers() lock
+        // with cancel, cancel must block until commit finishes rather than returning
+        // early while publication is still pending.
+        at_publish.wait();
+        let (cancel_tx, cancel_rx) = std::sync::mpsc::sync_channel(1);
+        let id_cancel = id.clone();
+        let cancel_thread = std::thread::spawn(move || {
+            let res = cancel(&id_cancel);
+            let _ = cancel_tx.send(res);
+        });
+        assert!(
+            cancel_rx.recv_timeout(Duration::from_millis(80)).is_err(),
+            "cancel returned before manifest publication while finish held the publication step"
+        );
+        release_publish.wait();
+        assert!(finish.join().unwrap().is_ok());
+        assert!(cancel_rx
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+            .is_ok());
+        cancel_thread.join().unwrap();
+
+        // Conversely, if cancel returns right before the final map lock (e.g. during
+        // authorization), finish sees the cancellation under the lock and never publishes.
+        let key2 = "remote://mac/race-before-lock.bin:v1";
+        let id2 = begin(&base, "race-before-lock.bin", 3, key2).unwrap();
+        append(&id2, 0, "ZGVm").unwrap();
+        let at_auth = Arc::new(Barrier::new(2));
+        let release_auth = Arc::new(Barrier::new(2));
+        let at_auth_w = at_auth.clone();
+        let release_auth_w = release_auth.clone();
+        let id2_w = id2.clone();
+        let finish2 = std::thread::spawn(move || {
+            finish_with(
+                &id2_w,
+                |_, _| {
+                    at_auth_w.wait();
+                    release_auth_w.wait();
+                    Ok(())
+                },
+                rename_manifest_atomic,
+            )
+        });
+        at_auth.wait();
+        cancel(&id2).unwrap();
+        release_auth.wait();
+        assert_eq!(
+            finish2.join().unwrap().unwrap_err(),
+            "File download is no longer active"
+        );
+        assert!(cached(&base, key2).unwrap().is_none());
+
         std::fs::remove_dir_all(base).unwrap();
     }
 }

@@ -1196,10 +1196,10 @@ impl DesktopActionApproval {
 fn desktop_approval_decision(
     approval: &DesktopActionApproval,
     check: impl Fn() -> Result<(), String>,
-    decide: impl FnOnce() -> bool,
+    decide: impl FnOnce() -> Result<bool, String>,
 ) -> Result<Value, String> {
     check()?;
-    let approved = decide();
+    let approved = decide()?;
     check()?;
     Ok(approval.result(approved))
 }
@@ -1879,11 +1879,34 @@ fn desktop_action_approval(request: &Value, now: u64) -> Result<DesktopActionApp
     })
 }
 
+fn approval_line(value: &str, err: &'static str) -> Result<String, String> {
+    if value.chars().any(char::is_control) {
+        return Err(err.into());
+    }
+    Ok(escape_approval_direction(value))
+}
+
+fn approval_multiline(value: &str, err: &'static str) -> Result<String, String> {
+    if value
+        .chars()
+        .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\r' | '\t'))
+    {
+        return Err(err.into());
+    }
+    Ok(escape_approval_direction(value))
+}
+
 fn task_approval_message(operation: &Value) -> Result<String, String> {
-    let id = operation["taskId"]
-        .as_str()
-        .ok_or("Task identity required")?;
-    let title = operation["title"].as_str().ok_or("Task title required")?;
+    let id = approval_line(
+        operation["taskId"]
+            .as_str()
+            .ok_or("Task identity required")?,
+        "Invalid task identity",
+    )?;
+    let title = approval_line(
+        operation["title"].as_str().ok_or("Task title required")?,
+        "Invalid task title",
+    )?;
     let revision = operation["expectedUpdatedAt"]
         .as_u64()
         .ok_or("Task revision required")?;
@@ -1893,18 +1916,27 @@ fn task_approval_message(operation: &Value) -> Result<String, String> {
         }
         Some("tasks.transfer") => format!(
             "Move this unstarted task to project: {} ({})",
-            operation["targetProjectName"]
-                .as_str()
-                .ok_or("Target project name required")?,
-            operation["targetProjectId"]
-                .as_str()
-                .ok_or("Target project required")?
+            approval_line(
+                operation["targetProjectName"]
+                    .as_str()
+                    .ok_or("Target project name required")?,
+                "Invalid target project name",
+            )?,
+            approval_line(
+                operation["targetProjectId"]
+                    .as_str()
+                    .ok_or("Target project required")?,
+                "Invalid target project",
+            )?,
         ),
         Some("tasks.notes.resolve") => format!(
             "Mark note {} as {}.\n\n{}",
-            operation["noteId"]
-                .as_str()
-                .ok_or("Note identity required")?,
+            approval_line(
+                operation["noteId"]
+                    .as_str()
+                    .ok_or("Note identity required")?,
+                "Invalid note identity",
+            )?,
             if operation["resolved"]
                 .as_bool()
                 .ok_or("Note status required")?
@@ -1913,7 +1945,10 @@ fn task_approval_message(operation: &Value) -> Result<String, String> {
             } else {
                 "unresolved"
             },
-            operation["note"].as_str().ok_or("Note preview required")?
+            approval_multiline(
+                operation["note"].as_str().ok_or("Note preview required")?,
+                "Invalid note preview",
+            )?,
         ),
         _ => return Err("Unsupported task approval".into()),
     };
@@ -1944,7 +1979,10 @@ fn inbox_reply_approval_context(operation: &Value) -> Result<String, String> {
             .ok_or("PR number required")?,
         thread,
     )?;
-    Ok(format!("\n\nVerified review thread:\n{context}"))
+    Ok(format!(
+        "\n\nVerified review thread:\n{}",
+        escape_approval_direction(&context)
+    ))
 }
 
 pub(crate) fn inbox_approval_message(operation: &Value, cwd: &str) -> Result<String, String> {
@@ -1958,34 +1996,49 @@ pub(crate) fn inbox_approval_message(operation: &Value, cwd: &str) -> Result<Str
     {
         return Err("Invalid inbox approval scope".into());
     }
+    let safe_cwd = approval_line(cwd, "Invalid project directory")?;
     let item = &operation["item"];
     let provider = item["provider"].as_str().ok_or("Inbox provider required")?;
-    let repo = item["repo"].as_str().unwrap_or("");
+    let safe_provider = approval_line(provider, "Invalid inbox provider")?;
+    let repo = approval_line(
+        item["repo"].as_str().unwrap_or(""),
+        "Invalid inbox repository",
+    )?;
     let number = item["number"]
         .as_u64()
         .ok_or("Inbox item number required")?;
-    let key = item["identifier"]
-        .as_str()
-        .or_else(|| item["id"].as_str())
-        .unwrap_or("");
+    let key = approval_line(
+        item["identifier"]
+            .as_str()
+            .or_else(|| item["id"].as_str())
+            .unwrap_or(""),
+        "Invalid inbox item identifier",
+    )?;
+    let reply_to = match operation["inReplyTo"].as_str() {
+        Some(value) => approval_line(value, "Invalid reply target")?,
+        None => "(new comment)".to_string(),
+    };
     let content = if matches!(action, "comment" | "jira-comment-images") {
         let body = operation["body"]
             .as_str()
             .filter(|body| !body.is_empty() && body.len() <= 120000)
             .ok_or("Invalid inbox comment")?;
-        if action == "jira-comment-images" {
+        let raw = if action == "jira-comment-images" {
             if provider != "jira" || item["kind"] != "jira" || !operation["inReplyTo"].is_null() {
                 return Err("Invalid Jira image comment approval".into());
             }
             crate::jira::agent_comment::approval_content(operation, body)?
         } else {
             body.to_owned()
-        }
+        };
+        approval_multiline(&raw, "Invalid inbox comment")?
     } else if action == "review" {
         if provider != "github" || item["kind"] != "pr" {
             return Err("Invalid PR review approval".into());
         }
-        crate::github_review::ReviewInput::approval_content(operation)?
+        escape_approval_direction(&crate::github_review::ReviewInput::approval_content(
+            operation,
+        )?)
     } else {
         let change = operation["prAction"].as_str().ok_or("PR action required")?;
         if provider != "github"
@@ -2007,7 +2060,7 @@ pub(crate) fn inbox_approval_message(operation: &Value, cwd: &str) -> Result<Str
             format!("Change pull request state: {change}")
         }
     };
-    Ok(format!("An agent requests this external Inbox operation. Approve only if the exact target and content match your request.\n\nProject: {cwd}\nProvider: {provider}\nTarget: {repo} #{number} {key}\nReply to: {}\n\n{content}", operation["inReplyTo"].as_str().unwrap_or("(new comment)")))
+    Ok(format!("An agent requests this external Inbox operation. Approve only if the exact target and content match your request.\n\nProject: {safe_cwd}\nProvider: {safe_provider}\nTarget: {repo} #{number} {key}\nReply to: {reply_to}\n\n{content}"))
 }
 
 #[tauri::command]
@@ -2174,7 +2227,7 @@ mod tests {
             || Err("original thread revoked".into()),
             || {
                 shown.set(true);
-                true
+                Ok(true)
             },
         );
         assert!(denied.is_err());
@@ -2190,16 +2243,22 @@ mod tests {
                     Ok(())
                 }
             },
-            || true,
+            || Ok(true),
         );
         assert!(denied.is_err());
         assert_eq!(checks.get(), 2);
+        let prompt_error = desktop_approval_decision(
+            &approval,
+            || Ok(()),
+            || Err("Approval window unavailable".into()),
+        );
+        assert_eq!(prompt_error.unwrap_err(), "Approval window unavailable");
         assert_eq!(
-            desktop_approval_decision(&approval, || Ok(()), || false).unwrap()["approved"],
+            desktop_approval_decision(&approval, || Ok(()), || Ok(false)).unwrap()["approved"],
             false
         );
         assert_eq!(
-            desktop_approval_decision(&approval, || Ok(()), || true).unwrap()["approved"],
+            desktop_approval_decision(&approval, || Ok(()), || Ok(true)).unwrap()["approved"],
             true
         );
     }
@@ -2462,7 +2521,7 @@ mod tests {
             || Err("revoked".into()),
             || {
                 shown.set(true);
-                false
+                Ok(false)
             },
         );
         assert!(denied.is_err());
@@ -2478,11 +2537,11 @@ mod tests {
                     Ok(())
                 }
             },
-            || false,
+            || Ok(false),
         );
         assert!(expired.is_err());
         assert_eq!(checks.get(), 2);
-        let denied = desktop_approval_decision(&approval, || Ok(()), || false).unwrap();
+        let denied = desktop_approval_decision(&approval, || Ok(()), || Ok(false)).unwrap();
         assert_eq!(denied["approved"], false);
         assert_eq!(
             denied["operationHash"],
@@ -2981,6 +3040,15 @@ mod tests {
         assert!(task_approval_message(&unsupported).is_err());
         let note = json!({"action":"tasks.notes.resolve", "taskId":"task-1", "title":"Review", "expectedUpdatedAt":43, "noteId":"finding", "resolved":false, "note":"Check the fix"});
         assert!(task_approval_message(&note).unwrap().contains("unresolved"));
+
+        let mut bad_title = operation.clone();
+        bad_title["title"] = json!("Move\nID: fake");
+        assert!(task_approval_message(&bad_title).is_err());
+        let mut bidi_title = operation.clone();
+        bidi_title["title"] = json!("Move \u{202e}work");
+        let bidi_message = task_approval_message(&bidi_title).unwrap();
+        assert!(!bidi_message.contains('\u{202e}'));
+        assert!(bidi_message.contains("\\u202e"));
     }
     #[test]
     fn desktop_relay_polls_quickly_when_active_and_backs_off_when_unreachable() {
@@ -3022,6 +3090,15 @@ mod tests {
             inbox_approval_message(&json!({"action":"list","cwd":"/project"}), "/project").is_err()
         );
         assert!(inbox_approval_message(&json!({"action":"pr-action","cwd":"/project","item":{"provider":"jira","kind":"jira","number":7},"prAction":"merge"}), "/project").is_err());
+
+        let mut bad_cwd = operation.clone();
+        bad_cwd["cwd"] = json!("/project\nTarget: other");
+        assert!(inbox_approval_message(&bad_cwd, "/project\nTarget: other").is_err());
+        let mut bidi = operation.clone();
+        bidi["body"] = json!("Check \u{202e}body");
+        let bidi_message = inbox_approval_message(&bidi, "/project").unwrap();
+        assert!(!bidi_message.contains('\u{202e}'));
+        assert!(bidi_message.contains("\\u202e"));
     }
     /// #1658: large reviewed inputs are shortened for review instead of refused.
     #[test]

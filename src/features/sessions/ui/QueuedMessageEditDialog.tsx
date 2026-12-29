@@ -1054,6 +1054,7 @@ function QueueEditContent({
                   <ComposerCitations
                     citations={citations}
                     disabled={parentClosed}
+                    disabledReason={parentClosed ? saveReason : undefined}
                     onChange={changeCitations}
                     drafts={citationCommentDrafts}
                   />
@@ -1085,7 +1086,7 @@ function QueueEditContent({
               canAttach ? (
                 <ComposerAddMenu
                   disabled={parentClosed}
-                  disabledReason={t("This queued message is no longer available.")}
+                  disabledReason={parentClosed ? saveReason : undefined}
                   onUpload={() => void collect((capacity) => pickAttachments(undefined, capacity))}
                 />
               ) : undefined
@@ -1114,6 +1115,7 @@ function QueueEditContent({
               placeholder={t("Message")}
               readOnly={parentClosed}
               disabled={false}
+              disabledReason={parentClosed ? saveReason : undefined}
               spellCheck={false}
               onInlineAttachments={setInlineAttachments}
               onRemoveAttachment={remove}

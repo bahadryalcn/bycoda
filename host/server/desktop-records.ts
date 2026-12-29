@@ -6,7 +6,7 @@ import { EditorDrafts } from "../editor-drafts/editor-drafts";
 import { HarnessCommandService } from "../harness-command/harness-command-service";
 import { readProviderBinaryOverrides } from "../providers/provider-binary";
 import { OrchestrationRuns } from "../orchestration/run-state";
-import { ReminderDelivery } from "../reminders/reminder-delivery";
+import { deliverSessionReminders, ReminderDelivery } from "../reminders/reminder-delivery";
 import { SessionReminders } from "../reminders/session-reminders";
 import { SessionImport } from "../session-import/session-import";
 import { SessionSearch } from "../search/session-search";
@@ -39,19 +39,9 @@ export function createDesktopRecordsRuntime(
     sessionReminders,
     // Due reminders fire here, without a desktop window: the desktop re-reads on its next
     // heartbeat (`remindersRevision`) and phones get a push while nobody uses the desktop.
-    reminderDelivery: new ReminderDelivery(sessionReminders, async (due) => {
-      const rows: { sessionId: string; projectId: string; title: string }[] = [];
-      for (const reminder of due) {
-        const value = await store.session(reminder.sessionId).catch(() => undefined);
-        if (value)
-          rows.push({
-            sessionId: reminder.sessionId,
-            projectId: value.projectId,
-            title: value.session.title ?? "",
-          });
-      }
-      await dependencies.pushNotifications.remind(rows);
-    }),
+    reminderDelivery: new ReminderDelivery(sessionReminders, (due) =>
+      deliverSessionReminders(due, store, dependencies.pushNotifications),
+    ),
     orchestrationRuns: new OrchestrationRuns(store),
     sideThreads: new SideThreads(store),
     sessionImport: new SessionImport(store, (ids) => engine.bindImported(ids)),

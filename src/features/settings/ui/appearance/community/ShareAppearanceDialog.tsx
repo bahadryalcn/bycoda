@@ -23,6 +23,8 @@ import { TextField } from "../../../../../shared/ui/TextField";
 import { TextareaField } from "../../../../../shared/ui/TextareaField";
 import { Check, Copy, ExternalLink } from "../../../../../shared/ui/icons";
 import {
+  AccountSignIn,
+  AccountSignInNotice,
   accountApi,
   accountAppearanceUrl,
   isSignedIn,
@@ -378,34 +380,34 @@ export function ShareAppearanceDialog({ target, onClose }: ShareAppearanceDialog
   if (!isSignedIn(accountState)) {
     const signingIn = accountState.phase === "signing-in";
     const starting = accountState.phase === "starting";
+    const supabase = account.authProvider === "supabase" && !starting;
+    const cancelAndClose = () => {
+      // Cancel abandons the sign-in too, not only this dialog.
+      if (signingIn) account.cancelSignIn().catch((cause: unknown) => console.error(cause));
+      onClose();
+    };
     return (
       <Modal
         size="sm"
         title={t("Share appearance")}
-        onClose={onClose}
+        onClose={cancelAndClose}
         footer={
           <ModalActions>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                // Cancel abandons the sign-in too, not only this dialog.
-                if (signingIn)
-                  account.cancelSignIn().catch((cause: unknown) => console.error(cause));
-                onClose();
-              }}
-            >
+            <Button variant="ghost" onClick={cancelAndClose}>
               {t("Cancel")}
             </Button>
-            <Button
-              variant="primary"
-              loading={signingIn || starting}
-              loadingLabel={signingIn ? t("Signing in…") : t("Checking account…")}
-              onClick={() => {
-                account.signIn().catch((cause: unknown) => console.error(cause));
-              }}
-            >
-              {t("Sign in")}
-            </Button>
+            {!supabase ? (
+              <Button
+                variant="primary"
+                loading={signingIn || starting}
+                loadingLabel={signingIn ? t("Signing in…") : t("Checking account…")}
+                onClick={() => {
+                  account.signIn().catch((cause: unknown) => console.error(cause));
+                }}
+              >
+                {t("Sign in")}
+              </Button>
+            ) : null}
           </ModalActions>
         }
       >
@@ -418,6 +420,32 @@ export function ShareAppearanceDialog({ target, onClose }: ShareAppearanceDialog
               "Sign in with your Bycoda account to publish appearances and create shareable links.",
             )}
           </InlineMessage>
+          {supabase &&
+          (accountState.phase === "signed-out" || accountState.phase === "signing-in") ? (
+            <AccountSignIn
+              embedded
+              showOptionalInfo={false}
+              showDetails={false}
+              state={accountState}
+              authProvider={account.authProvider}
+              onSignIn={() => {
+                account.signIn().catch((cause: unknown) => console.error(cause));
+              }}
+              onSignInWithProvider={account.signInWithProvider}
+              onCancel={() => {
+                account.cancelSignIn().catch((cause: unknown) => console.error(cause));
+              }}
+              onRequestEmailCode={account.requestEmailCode}
+              onVerifyEmailCode={account.verifyEmailCode}
+              onSignInWithPassword={account.signInWithPassword}
+            />
+          ) : accountState.phase === "signed-out" && accountState.notice ? (
+            <AccountSignInNotice
+              notice={accountState.notice}
+              message={accountState.message}
+              showDetails={false}
+            />
+          ) : null}
         </div>
       </Modal>
     );

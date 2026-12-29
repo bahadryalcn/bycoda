@@ -9,5 +9,5 @@ export {
   type ActivityOverview,
   type ActivityScope,
 } from "./hooks/useActivityOverview";
-export { ActivitySources, activitySourceNote } from "./ui/ActivitySources";
+export { ActivitySources, activitySourceNote, activityStatusNote } from "./ui/ActivitySources";
 export { loadCombinedActivity, combineMachineDays, machineRefs } from "./model/machineActivity";

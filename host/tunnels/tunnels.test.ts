@@ -89,7 +89,7 @@ describe("external tunnels host ownership", () => {
     expect(overview.tunnels[0]).toMatchObject({ state: "starting", canStop: true });
     expect(s.launch).not.toHaveBeenCalled();
     // A repeated request joins the download instead of starting another one.
-    expect((await s.service.start(dev)).id).toBe(overview.tunnels[0].id);
+    expect(await s.service.start(dev)).toMatchObject({ id: overview.tunnels[0].id, reused: true });
     expect(s.install).toHaveBeenCalledOnce();
     finish("/private/cloudflared");
     expect((await starting).state).toBe("starting");
@@ -588,5 +588,72 @@ describe("external tunnels host ownership", () => {
     expect(await s.service.stop({ id: record.id })).toMatchObject({ state: "stopped" });
     expect(s.stops[0]).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(await s.service.status())).not.toContain("private-process-details");
+  });
+
+  it("tracks concurrent share holders and stops only when the last holder or manual stop releases", async () => {
+    const s = await setup();
+    const first = await s.service.start({
+      provider: "cloudflare",
+      target: "host",
+      holder: "window-a",
+    });
+    expect(first).toMatchObject({ state: "starting", leased: true });
+    s.callbacks[0]({ type: "ready", publicUrl: "https://shared-a.trycloudflare.com" });
+    await s.service.status();
+
+    const joined = await s.service.start({
+      provider: "cloudflare",
+      target: "host",
+      holder: "window-b",
+    });
+    expect(joined).toMatchObject({ id: first.id, reused: true, leased: true });
+
+    await s.service.start({
+      provider: "cloudflare",
+      target: "host",
+      automatic: true,
+      holder: "window-a",
+    });
+    await s.service.start({
+      provider: "cloudflare",
+      target: "host",
+      automatic: true,
+      holder: "window-b",
+    });
+
+    // Window A's rollback releases only A's lease; Window B keeps the tunnel and automatic flag.
+    const afterA = await s.service.stop({ id: first.id, holder: "window-a" });
+    expect(afterA).toMatchObject({ id: first.id, state: "ready", retained: true });
+    expect(s.stops[0]).not.toHaveBeenCalled();
+    expect((await s.service.status()).automaticHostAccess).toBe(true);
+
+    // Window B releasing the final lease stops the tunnel and clears automatic.
+    const afterB = await s.service.stop({ id: first.id, holder: "window-b" });
+    expect(afterB).toMatchObject({ id: first.id, state: "stopped" });
+    expect(s.stops[0]).toHaveBeenCalledTimes(1);
+    expect((await s.service.status()).automaticHostAccess).toBe(false);
+
+    // A manually opened tunnel (no holder) cannot be stopped by a share holder, but manual stop stops all.
+    const manual = await s.service.start({ provider: "cloudflare", target: "host" });
+    s.callbacks[1]({ type: "ready", publicUrl: "https://manual-b.trycloudflare.com" });
+    await s.service.status();
+    await s.service.start({
+      provider: "cloudflare",
+      target: "host",
+      automatic: true,
+      holder: "window-c",
+    });
+    expect(await s.service.stop({ id: manual.id, holder: "window-c" })).toMatchObject({
+      id: manual.id,
+      state: "ready",
+      retained: true,
+    });
+    expect(s.stops[1]).not.toHaveBeenCalled();
+    expect(await s.service.stop({ id: manual.id })).toMatchObject({
+      id: manual.id,
+      state: "stopped",
+    });
+    expect(s.stops[1]).toHaveBeenCalledTimes(1);
+    await s.service.close();
   });
 });

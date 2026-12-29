@@ -2,6 +2,7 @@ import { featureHost } from "../../connections/public/hostFeatureClient";
 import { remoteRequest } from "../../connections/public/connections";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
 import { classifyFailureLifetime } from "../../connections/public/transientFailure";
+import { t } from "../../../shared/i18n";
 import type {
   HostTerminal,
   HostTerminalRead,
@@ -117,6 +118,11 @@ export function createHostShell(
         handlers.onExit(result.terminal.exitCode);
         return;
       }
+      if (result.terminal.state === "unknown") {
+        stopped = true;
+        handlers.onFailure(new Error(t("Terminal state is unknown")));
+        return;
+      }
       next = result.hasMore ? 0 : idleDelay();
     } catch (reason) {
       if (stopped) return;
@@ -163,7 +169,7 @@ export function createHostShell(
       if (!stopped) schedule(0);
     },
     async write(data: string): Promise<void> {
-      if (!call || !terminalId || exited) throw new Error("Terminal is disconnected.");
+      if (!call || !terminalId || exited) throw new Error(t("Terminal is disconnected."));
       // Sent once and never retried: a repeated key would type twice.
       for (const chunk of hostShellInputChunks(data))
         await call("terminals.write", { id: terminalId, data: chunk });

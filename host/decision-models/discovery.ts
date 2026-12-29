@@ -183,7 +183,7 @@ async function windowsProcessRows(
     ["-NoProfile", "-NonInteractive", "-Command", script],
     { timeoutMs: 5_000, signal: budget },
   );
-  if (!result) return [];
+  if (!result) throw new Error("Process discovery failed.");
   return result.stdout
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -203,7 +203,7 @@ async function posixProcessRows(
     signal: budget,
     maxOutputChars: 512_000,
   });
-  if (!result) return [];
+  if (!result) throw new Error("Process discovery failed.");
   return result.stdout
     .split(/\r?\n/)
     .map((line) => line.trim())

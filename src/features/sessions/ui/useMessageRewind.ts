@@ -81,7 +81,6 @@ type FilePlanRun = {
   planRun: RefObject<{ cancelled: boolean } | null>;
   activeSessionIdRef: RefObject<string>;
   setFilePlan: (plan: SessionFilesRevertPlan | null) => void;
-  setRewindError: (error: string | null) => void;
   setFilePlanLoading: (loading: boolean) => void;
   t: ReturnType<typeof useT>;
 };
@@ -92,7 +91,6 @@ function runFilePlan({
   planRun,
   activeSessionIdRef,
   setFilePlan,
-  setRewindError,
   setFilePlanLoading,
   t,
 }: FilePlanRun) {
@@ -122,7 +120,6 @@ function runFilePlan({
         const reason =
           error instanceof Error ? error.message : t("Session file history is unavailable.");
         setFilePlan({ files: [], unavailable: reason });
-        setRewindError(reason);
       })
       .finally(() => {
         preparation.release();
@@ -184,7 +181,14 @@ async function applyRewind({
       currentSessionRef.current.adoptedAuthorityGeneration !== pendingRewind.authorityGeneration ||
       !canRewindConversation(currentSessionRef.current, pendingRewind.block.id)
     ) {
-      throw new Error(t("This conversation can no longer be rewound."));
+      setRewindError(
+        revertResultFor(requestedSessionId)
+          ? t(
+              "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.",
+            )
+          : t("This conversation can no longer be rewound."),
+      );
+      return;
     }
     const accepted = await admitted.apply(() =>
       onRewindMessage(requestedSessionId, pendingRewind.block.id),
@@ -295,7 +299,6 @@ export function useMessageRewind({
       planRun,
       activeSessionIdRef,
       setFilePlan,
-      setRewindError,
       setFilePlanLoading,
       t,
     });
@@ -359,7 +362,13 @@ export function useMessageRewind({
       session.worktreeRemoved ||
       sendBlockedReason
     ) {
-      setRewindError(t("This conversation can no longer be rewound."));
+      setRewindError(
+        revertResultFor(requestedSessionId)
+          ? t(
+              "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.",
+            )
+          : t("This conversation can no longer be rewound."),
+      );
       return;
     }
     if (mode === "files" && (filePlanLoading || !filePlan || filePlan.unavailable)) return;

@@ -282,10 +282,23 @@ export async function work(context: TaskContext): Promise<void> {
         (budgetRunActive ||
           (await context.budgets.read({ taskId: parent?.id ?? task.id })).runningRuns > 0)
       ) {
+        const expected = maintenanceRows.get(task.id);
+        const current = expected
+          ? await context.unchangedTask(task.id, expected)
+          : await context.find(task.id);
+        if (
+          !current ||
+          current.status !== task.status ||
+          current.crewExecutionId !== task.crewExecutionId ||
+          current.runId !== task.runId ||
+          current.sessionId !== task.sessionId ||
+          current.reviewer?.runId !== task.reviewer?.runId
+        )
+          continue;
         await stopTaskRuntimeRuns(context.store, context.engine, parent?.id ?? task.id, budgetRun);
         if (workCrewId(task)) await context.crewRunner?.stop(task);
         context.jobControllers.get(task.id)?.abort();
-        await context.budgetBlock(task, budgetReason, now);
+        await context.budgetBlock(task, budgetReason, now, expected);
         continue;
       }
       if (assistantRecoveryHoldsTask(await readAssistantRecovery(context.store, task.id), task))

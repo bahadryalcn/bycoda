@@ -1,7 +1,6 @@
 import { MetaLine } from "../../../shared/ui/MetaLine";
-import { errorText } from "../../../shared/lib/errors";
 import { Tooltip } from "../../../shared/ui/Tooltip";
-import { Disclosure } from "../../../shared/ui/Disclosure";
+import { InlineError } from "../../../shared/ui/InlineError";
 import { Skeleton } from "../../../shared/ui/Skeleton";
 import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
@@ -14,6 +13,7 @@ import {
   readMachineAvailability,
   useMachineReasons,
 } from "../../connections/public/machineAvailability";
+import { describeRemoteError } from "../../connections/public/remoteFailure";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
 import { applyProjectDiffStats } from "../../source-control/public/useProjectDiffStats";
 import { summarizeGroupGit } from "../model/groupGit";
@@ -21,7 +21,7 @@ import { summarizeGroupGit } from "../model/groupGit";
 type Detail =
   | { state: "loading" }
   | { state: "offline" }
-  | { state: "error"; message: string }
+  | { state: "error"; message: string; details: string }
   | {
       state: "ready";
       branch: string | null;
@@ -50,7 +50,8 @@ async function loadDetail(path: string, isCancelled: () => boolean): Promise<Det
       hasUpstream: index.upstream != null,
     };
   } catch (error) {
-    return { state: "error", message: errorText(error) };
+    const { message, details } = describeRemoteError(error);
+    return { state: "error", message, details };
   }
 }
 
@@ -80,13 +81,62 @@ export function GroupGitPopover({
   const t = useT();
   const [details, setDetails] = useState<Record<string, Detail>>({});
   const detailsRef = useRef(details);
+  const queuesRef = useRef(new Map<string, Promise<void>>());
+  const mountedRef = useRef(true);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the newest rows readable by the loader below without restarting it
   useEffect(() => {
     detailsRef.current = details;
   }, [details]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- marks the popover unmounted so queued per-machine retries stop updating state
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const key = paths.join("\0");
   const machines = [...new Set(paths.map(machineQueueKey))].filter(Boolean);
   const availability = useMachineReasons(machines).join(",");
+
+  const enqueuePaths = (
+    machinePaths: readonly string[],
+    queueKey: string,
+    isCancelled: () => boolean,
+  ) => {
+    const prev = queuesRef.current.get(queueKey) ?? Promise.resolve();
+    const next = prev.then(async () => {
+      for (const path of machinePaths) {
+        if (isCancelled()) return;
+        if (!readMachineAvailability(path).available) {
+          setDetails((current) =>
+            current[path]?.state === "offline"
+              ? current
+              : { ...current, [path]: { state: "offline" } },
+          );
+          continue;
+        }
+        const detail = await loadDetail(path, isCancelled);
+        if (!detail || isCancelled()) return;
+        setDetails((current) => ({
+          ...current,
+          [path]: readMachineAvailability(path).available ? detail : { state: "offline" },
+        }));
+      }
+    });
+    const tail = next.catch(() => {});
+    queuesRef.current.set(queueKey, tail);
+  };
+
+  const retryPath = (path: string) => {
+    if (!readMachineAvailability(path).available) {
+      setDetails((current) =>
+        current[path]?.state === "offline" ? current : { ...current, [path]: { state: "offline" } },
+      );
+      return;
+    }
+    setDetails((current) => ({ ...current, [path]: { state: "loading" } }));
+    enqueuePaths([path], machineQueueKey(path), () => !mountedRef.current);
+  };
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- reads per-machine Git details while open and reloads rows whose machine becomes available
   useEffect(() => {
@@ -132,26 +182,8 @@ export function GroupGitPopover({
       });
     }
 
-    for (const machinePaths of byMachine.values()) {
-      void (async () => {
-        for (const path of machinePaths) {
-          if (cancelled) return;
-          if (!readMachineAvailability(path).available) {
-            setDetails((current) =>
-              current[path]?.state === "offline"
-                ? current
-                : { ...current, [path]: { state: "offline" } },
-            );
-            continue;
-          }
-          const detail = await loadDetail(path, () => cancelled);
-          if (!detail || cancelled) return;
-          setDetails((current) => ({
-            ...current,
-            [path]: readMachineAvailability(path).available ? detail : { state: "offline" },
-          }));
-        }
-      })();
+    for (const [queueKey, machinePaths] of byMachine) {
+      enqueuePaths(machinePaths, queueKey, () => cancelled || !mountedRef.current);
     }
     return () => {
       cancelled = true;
@@ -213,11 +245,7 @@ export function GroupGitPopover({
                   </Text>
                 ) : !detail || detail.state === "loading" ? (
                   <Skeleton inline width="4rem" aria-hidden="true" className="shrink-0" />
-                ) : detail.state === "error" ? (
-                  <Text size="caption" tone="danger" className="shrink-0">
-                    {t("no git info")}
-                  </Text>
-                ) : (
+                ) : detail.state === "error" ? null : (
                   <Text
                     size="caption"
                     tone="muted"
@@ -249,11 +277,19 @@ export function GroupGitPopover({
                 )}
               </Button>
               {detail?.state === "error" ? (
-                <Disclosure summary={t("Details")} size="sm" textSize="caption" className="px-2.5">
-                  <Text size="caption" tone="danger" wrap="anywhere">
-                    {detail.message}
-                  </Text>
-                </Disclosure>
+                <InlineError
+                  inset="row"
+                  live="off"
+                  details={detail.details}
+                  retry={{
+                    onRetry: () => retryPath(path),
+                    ariaLabel: `${t("Try again")} ${basename(path)}`,
+                  }}
+                >
+                  {detail.message && detail.message !== detail.details
+                    ? detail.message
+                    : t("Couldn’t load Git changes")}
+                </InlineError>
               ) : null}
             </li>
           );

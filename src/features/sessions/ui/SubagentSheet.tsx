@@ -58,10 +58,10 @@ import { requestAddToChat } from "../model/quoteDraft";
 import { VIEW_SUBAGENT_EVENT } from "./subagentFocus";
 import { useStopRequests } from "./useStopRequests";
 import { SubagentStopButton } from "./SubagentStopButton";
+import { RemoteBlockLoadError } from "./RemoteBlockLoadError";
 import { useRemoteBlockLoad } from "./useRemoteBlockLoad";
 import { Button } from "../../../shared/ui/Button";
 import { ClampText } from "../../../shared/ui/ClampText";
-import { InlineError } from "../../../shared/ui/InlineError";
 import { Skeleton } from "../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../shared/ui/SkeletonList";
 import { Sheet } from "../../../shared/ui/Sheet";
@@ -494,6 +494,7 @@ function CommandDetails({
   // Opening Command details is an explicit request to inspect this command's output.
   const {
     status: loadState,
+    error: loadError,
     canLoad,
     retry: loadFull,
   } = useRemoteBlockLoad(block, { active: true, onLoadRemoteBlock });
@@ -663,13 +664,7 @@ function CommandDetails({
                 className="w-full py-1"
               />
             ) : loadState === "failed" ? (
-              <InlineError
-                retry={
-                  canLoad ? { onRetry: loadFull, label: t("Retry"), pending: false } : undefined
-                }
-              >
-                {t("Could not load the full output.")}
-              </InlineError>
+              <RemoteBlockLoadError error={loadError} canRetry={canLoad} onRetry={loadFull} />
             ) : !canLoad ? (
               <Text as="span" size="caption" tone="secondary">
                 {t("Only a summary of this output is kept here.")}
@@ -849,6 +844,7 @@ export function SubagentTrail({
   const {
     remote,
     status: remoteStatus,
+    error: remoteError,
     canLoad: canLoadRemote,
     retry: retryRemote,
   } = useRemoteBlockLoad(block, { active: true, onLoadRemoteBlock });
@@ -921,15 +917,11 @@ export function SubagentTrail({
                 className="py-1"
               />
             ) : remoteStatus === "failed" ? (
-              <InlineError
-                retry={
-                  canLoadRemote
-                    ? { onRetry: retryRemote, label: t("Retry"), pending: false }
-                    : undefined
-                }
-              >
-                {t("Could not load the full output.")}
-              </InlineError>
+              <RemoteBlockLoadError
+                error={remoteError}
+                canRetry={canLoadRemote}
+                onRetry={retryRemote}
+              />
             ) : null
           ) : null}
           {subagents.length > 0 ? (

@@ -69,6 +69,8 @@ export type DecisionSource = {
   avgMs?: number;
   lastAccuracy?: number;
   costPerMTokens?: number;
+  /** Runtime-projected only on opted-in `listSources`; never persisted in config.json. */
+  managedInstall?: boolean;
 };
 
 /** The user-editable part of a source; the Host assigns id, status and secretRef. */

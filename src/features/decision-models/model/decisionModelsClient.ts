@@ -2,6 +2,7 @@ import type { z } from "zod";
 import {
   DECISION_INSTALL_CAPABILITY,
   DECISION_MODELS_RPC,
+  DECISION_OWNERSHIP_CAPABILITY,
   type DecisionModelsMethod,
 } from "../../../shared/model/host-contracts/decision-models";
 import { remoteRequest } from "../../connections/public/connections";
@@ -28,6 +29,18 @@ export function decisionModelsClient(machineId: string) {
     sources: {
       list: (params: DecisionParams<"decisionModels.sources.list">) =>
         call("decisionModels.sources.list", params),
+      /** Whether this Host accepts `includeManaged: true` on `sources.list`. */
+      ownershipSupported: async (): Promise<boolean> => {
+        const host = await remoteRequest<{ capabilities?: unknown }>(
+          machineId,
+          "environment.describe",
+          {},
+        );
+        return (
+          Array.isArray(host.capabilities) &&
+          host.capabilities.includes(DECISION_OWNERSHIP_CAPABILITY)
+        );
+      },
       add: (params: DecisionParams<"decisionModels.sources.add">) =>
         call("decisionModels.sources.add", params),
       update: (params: DecisionParams<"decisionModels.sources.update">) =>

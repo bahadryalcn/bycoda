@@ -74,7 +74,7 @@ export function createModelRoutingService(ports: ModelRoutingPorts): ModelRoutin
         return { request, catalog };
       };
       const [signals, { request, catalog }] = await Promise.all([
-        choice?.kind === "fixed"
+        input.choice?.kind === "fixed"
           ? {
               available: () => true,
               signedIn: () => true,

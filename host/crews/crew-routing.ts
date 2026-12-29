@@ -151,6 +151,64 @@ export async function resolveCrewCandidate(
   );
 }
 
+const INITIAL_ROUTING_RETRY_BACKOFF_MS = 15_000;
+const MAX_ROUTING_RETRY_BACKOFF_MS = 5 * 60_000;
+
+/**
+ * Per-key scheduler gate for crew model-routing waits.
+ * Unknown or elapsed resets back off with a bounded exponential delay until a
+ * future reset arrives, the wait resolves/removes, or routing configuration changes.
+ */
+export class CrewRoutingRetryGate {
+  private readonly entries = new Map<
+    string,
+    { nextAttemptAt: number; attempts: number; revision: string }
+  >();
+
+  shouldBypassWaitWindow(key: string, revision: string): boolean {
+    const entry = this.entries.get(key);
+    return !entry || entry.revision !== revision;
+  }
+
+  canAttempt(
+    key: string,
+    now: number,
+    storedNextResetAt: number | undefined,
+    revision: string,
+  ): boolean {
+    const entry = this.entries.get(key);
+    // Allow one attempt when no in-memory wait has been recorded yet (e.g. after a Host
+    // restart) or when the routing revision changed, bypassing a stale stored reset.
+    if (!entry || entry.revision !== revision) return true;
+    if (storedNextResetAt !== undefined && now < storedNextResetAt) return false;
+    return now >= entry.nextAttemptAt;
+  }
+
+  recordWait(key: string, now: number, nextResetAt: number | undefined, revision: string): void {
+    if (nextResetAt !== undefined && nextResetAt > now) {
+      this.entries.set(key, { nextAttemptAt: nextResetAt, attempts: 0, revision });
+      return;
+    }
+    const previous = this.entries.get(key);
+    const attempts = previous && previous.revision === revision ? previous.attempts + 1 : 1;
+    const delay = Math.min(
+      MAX_ROUTING_RETRY_BACKOFF_MS,
+      INITIAL_ROUTING_RETRY_BACKOFF_MS * 2 ** (attempts - 1),
+    );
+    this.entries.set(key, { nextAttemptAt: now + delay, attempts, revision });
+  }
+
+  clear(key: string): void {
+    this.entries.delete(key);
+  }
+
+  prune(activeKeys: ReadonlySet<string>): void {
+    for (const key of this.entries.keys()) {
+      if (!activeKeys.has(key)) this.entries.delete(key);
+    }
+  }
+}
+
 /** Retry a quota-held coordinator and atomically retain its concrete launch target. */
 export async function retryCrewCoordinatorRouting(
   store: HostStore,
@@ -158,15 +216,43 @@ export async function retryCrewCoordinatorRouting(
   now: () => number,
   select: (memberId: string) => ReturnType<typeof resolveCrewCandidate>,
   update: (run: CrewRun) => Promise<unknown>,
+  options?: { ignoreWaitWindow?: boolean; onWait?: (wait: CrewRoutingWait) => void },
 ): Promise<CrewRun> {
   if (!run.routingWait) return run;
-  if (run.routingWait.nextResetAt !== undefined && now() < run.routingWait.nextResetAt) return run;
+  if (
+    !options?.ignoreWaitWindow &&
+    run.routingWait.nextResetAt !== undefined &&
+    now() < run.routingWait.nextResetAt
+  )
+    return run;
   const coordinator = run.definition.agents.find((agent) => agent.role === "coordinator")!;
   let selected;
   try {
     selected = await select(coordinator.id);
   } catch (error) {
     if (!(error instanceof CrewRoutingWait)) throw error;
+    options?.onWait?.(error);
+    const nextResetAt =
+      error.nextResetAt !== undefined && error.nextResetAt > now() ? error.nextResetAt : undefined;
+    if (
+      nextResetAt !== run.routingWait.nextResetAt &&
+      (nextResetAt !== undefined || options?.ignoreWaitWindow)
+    ) {
+      return await store.transaction(async () => {
+        const current = await readCrewRun(store, run.id);
+        if (
+          !current ||
+          current.projectId !== run.projectId ||
+          !current.routingWait ||
+          current.coordinatorSessionId ||
+          current.status !== "active"
+        )
+          return current ?? run;
+        current.routingWait = nextResetAt === undefined ? {} : { nextResetAt };
+        await update(current);
+        return current;
+      });
+    }
     return run;
   }
   run = await store.transaction(async () => {

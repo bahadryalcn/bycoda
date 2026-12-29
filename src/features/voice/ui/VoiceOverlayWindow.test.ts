@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const calls: { cmd: string; args?: Record<string, unknown> }[] = [];
+const micAccess = vi.hoisted(() => ({ canOpen: false }));
 let room = { left: 0, right: 900 };
 let pushState: ((state: unknown) => void) | undefined;
 
@@ -13,6 +14,10 @@ vi.mock("@tauri-apps/api/core", () => ({
     calls.push({ cmd, args });
     return cmd === "voice_overlay_room" ? room : undefined;
   }),
+}));
+vi.mock("../model/microphoneAccess", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../model/microphoneAccess")>()),
+  canOpenMicrophoneSettings: () => micAccess.canOpen,
 }));
 vi.mock("@tauri-apps/api/event", () => ({ emitTo: vi.fn(async () => {}) }));
 vi.mock("@tauri-apps/api/webviewWindow", () => ({
@@ -33,6 +38,7 @@ let root: Root;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   calls.length = 0;
+  micAccess.canOpen = false;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -289,4 +295,70 @@ it("says what failed in the alert itself", async () => {
   await show({ error: "socket hang up" });
   expect(alert()).toContain("Voice needs attention: socket hang up");
   expect(host.textContent).not.toContain("Details");
+});
+
+it("hands setup and supported microphone-block recovery actions to the owner and reports unreachable owner", async () => {
+  const { invoke } = await import("@tauri-apps/api/core");
+  const { emitTo } = await import("@tauri-apps/api/event");
+  const { saveVoiceSettings, loadVoiceSettings } = await import("../model/voiceSettings");
+  const { microphoneBlockedMessage, webviewMicrophoneBlockedMessage } =
+    await import("../model/microphoneAccess");
+  saveVoiceSettings({ ...loadVoiceSettings(), compact: false });
+  micAccess.canOpen = true;
+  await act(async () => root.render(createElement(VoiceOverlayWindow, { owner: "main" })));
+
+  const buttonNamed = (label: string) =>
+    [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent?.trim() === label,
+    );
+
+  // 1. Setup refusal offers Voice settings + Dismiss and routes through showApp to the owner.
+  await show({
+    error:
+      "Host rejected request: Voice setup is incomplete: Whisper model. Open Settings → Chat → Voice companion.",
+  });
+  expect(buttonNamed("Dismiss")).toBeTruthy();
+  const voiceSettings = buttonNamed("Voice settings");
+  expect(voiceSettings).toBeTruthy();
+  vi.mocked(emitTo).mockClear();
+  calls.length = 0;
+  await act(async () => voiceSettings!.click());
+  expect(calls.some(({ cmd }) => cmd === "voice_overlay_show_owner")).toBe(true);
+  expect(emitTo).toHaveBeenCalledWith("main", "voice_overlay_command", "openVoiceSettings");
+
+  // 2. OS-blocked microphone on supported platform offers Review access + guidance + Dismiss.
+  const blocked = microphoneBlockedMessage();
+  await show({ error: blocked });
+  expect(host.textContent).toContain(blocked);
+  expect(buttonNamed("Dismiss")).toBeTruthy();
+  const reviewAccess = buttonNamed("Review access");
+  expect(reviewAccess).toBeTruthy();
+  vi.mocked(emitTo).mockClear();
+  calls.length = 0;
+  await act(async () => reviewAccess!.click());
+  expect(calls.some(({ cmd }) => cmd === "voice_overlay_show_owner")).toBe(true);
+  expect(emitTo).toHaveBeenCalledWith("main", "voice_overlay_command", "openMicrophoneSettings");
+
+  // 3. Unreachable owner surfaces recovery feedback.
+  vi.mocked(invoke).mockRejectedValueOnce(new Error("owner gone"));
+  await act(async () => reviewAccess!.click());
+  expect(host.textContent).toContain(unreachable);
+
+  // 4. Negative cases: webview-only refusal and missing microphone never offer OS settings.
+  await show({ error: webviewMicrophoneBlockedMessage() });
+  expect(buttonNamed("Review access")).toBeUndefined();
+  expect(buttonNamed("Voice settings")).toBeUndefined();
+  expect(buttonNamed("Dismiss")).toBeTruthy();
+
+  await show({ error: "No microphone was found." });
+  expect(buttonNamed("Review access")).toBeUndefined();
+  expect(buttonNamed("Voice settings")).toBeUndefined();
+  expect(buttonNamed("Dismiss")).toBeTruthy();
+
+  // 5. Unsupported platform (canOpenMicrophoneSettings() === false) keeps guidance + Dismiss only.
+  micAccess.canOpen = false;
+  await show({ error: blocked });
+  expect(host.textContent).toContain(blocked);
+  expect(buttonNamed("Review access")).toBeUndefined();
+  expect(buttonNamed("Dismiss")).toBeTruthy();
 });

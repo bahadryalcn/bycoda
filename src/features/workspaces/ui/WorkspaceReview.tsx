@@ -6,6 +6,7 @@ import { Alert } from "../../../shared/ui/Alert";
 import { openExternal } from "../../../platform/tauri/openExternal";
 import { Button } from "../../../shared/ui/Button";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
+import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { TextField } from "../../../shared/ui/TextField";
@@ -30,6 +31,7 @@ import {
   describeRemoteError,
   isTransientTransportError,
   presentRemoteError,
+  type RemoteErrorView,
 } from "../../connections/public/remoteFailure";
 import { hostLifetimeDeadline, remainingUntil } from "../../../shared/lib/time/hostLifetime";
 import { monotonicNow } from "../../../shared/lib/time/timestamps";
@@ -92,12 +94,14 @@ export function WorkspaceReview({
     savedPublication(workspace, "attempt") ? "publish" : "merge",
   );
   const [pending, setPending] = useState<string | null>(null);
-  const [error, setError] = useState<{ title: string; detail: string } | null>(null);
-  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [error, setError] = useState<{ title: string; error: RemoteErrorView } | null>(null);
+  const [refreshError, setRefreshError] = useState<RemoteErrorView | null>(null);
   const [message, setMessage] = useState<{ text: string; tone: "success" | "warning" } | null>(
     null,
   );
-  const [capabilities, setCapabilities] = useState<string[]>([]);
+  const [capabilityState, setCapabilityState] = useState<
+    { status: "loading" } | { status: "ready"; values: string[] } | { status: "failed" }
+  >({ status: "loading" });
   const [publication, setPublication] = useState<PublicationDraft>(
     () =>
       savedPublication<PublicationDraft>(workspace, "draft") ?? {
@@ -149,16 +153,19 @@ export function WorkspaceReview({
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- reads Host publication capabilities for the active workspace context on mount/context change
   useEffect(() => {
     let live = true;
+    setCapabilityState({ status: "loading" });
     void getWorkspaceCapabilities(context)
-      .then((value) => {
-        if (live) setCapabilities(value);
+      .then((values) => {
+        if (live) setCapabilityState({ status: "ready", values });
       })
       .catch((reason) => {
+        if (!live) return;
+        setCapabilityState({ status: "failed" });
         const message = presentRemoteError(reason);
-        if (live && message)
+        if (message)
           setError({
             title: t("Couldn’t check workspace capabilities"),
-            detail: describeRemoteError(reason).details,
+            error: describeRemoteError(reason),
           });
       });
     return () => {
@@ -209,7 +216,7 @@ export function WorkspaceReview({
             action === "publish"
               ? t("Couldn’t review publication")
               : t("Couldn’t review workspace changes"),
-          detail: describeRemoteError(reason).details,
+          error: describeRemoteError(reason),
         });
       }
     } finally {
@@ -258,7 +265,7 @@ export function WorkspaceReview({
           plan.action === "merge"
             ? t("Couldn’t merge workspace changes")
             : t("Couldn’t confirm pull request creation"),
-        detail: describeRemoteError(reason).details,
+        error: describeRemoteError(reason),
       });
       if (plan.action === "merge") clearPlan();
     } finally {
@@ -317,8 +324,7 @@ export function WorkspaceReview({
       );
       if (fresh) onWorkspaceChange?.(fresh);
     } catch (reason) {
-      const { details, message } = describeRemoteError(reason);
-      setRefreshError(details || message);
+      setRefreshError(describeRemoteError(reason));
     }
   }
   async function retryWorkspaceRefresh() {
@@ -351,7 +357,7 @@ export function WorkspaceReview({
       }
       setError({
         title: t("Couldn’t check publication status"),
-        detail: describeRemoteError(reason).details,
+        error: describeRemoteError(reason),
       });
     } finally {
       lock.current = false;
@@ -392,7 +398,7 @@ export function WorkspaceReview({
     } catch (reason) {
       setError({
         title: t("Couldn’t reset publication"),
-        detail: describeRemoteError(reason).details,
+        error: describeRemoteError(reason),
       });
     } finally {
       lock.current = false;
@@ -406,16 +412,37 @@ export function WorkspaceReview({
     context.cwd && parseRemotePath(context.cwd)
       ? remotePath(workspace.environmentId, workspace.path)
       : workspace.path;
+  const canPublishPr =
+    capabilityState.status === "ready" &&
+    capabilityState.values.includes("workspaces.pr-publication.v1");
+  const createPrDisabledReason =
+    capabilityState.status === "loading"
+      ? t("Checking workspace capabilities…")
+      : capabilityState.status === "failed"
+        ? t("Couldn’t check workspace capabilities")
+        : !canPublishPr
+          ? t("Update bycoda Host to review and deliver workspace changes.")
+          : pending
+            ? t("Wait for the current operation to finish")
+            : undefined;
   return (
     <Modal
       title={mode === "publish" ? t("Create PR") : t("Review changes")}
       size="lg"
+      closeDisabled={!!pending}
       onClose={() => {
         if (!lock.current) onClose();
       }}
       footer={
         <ModalActions>
-          <Button variant="secondary" disabled={!!pending} onClick={onClose}>
+          <Button
+            variant="secondary"
+            disabled={!!pending}
+            disabledReason={pending ? t("Wait for the current operation to finish") : undefined}
+            onClick={() => {
+              if (!lock.current) onClose();
+            }}
+          >
             {t("Close")}
           </Button>
           {attempted ? (
@@ -503,12 +530,8 @@ export function WorkspaceReview({
           {mode === "merge" && (
             <Button
               variant="secondary"
-              disabled={!!pending || !capabilities.includes("workspaces.pr-publication.v1")}
-              disabledReason={
-                capabilities.includes("workspaces.pr-publication.v1")
-                  ? undefined
-                  : t("Update bycoda Host to review and deliver workspace changes.")
-              }
+              disabled={!!pending || !canPublishPr}
+              disabledReason={createPrDisabledReason}
               onClick={() => {
                 setMode("publish");
                 clearPlan();
@@ -573,24 +596,40 @@ export function WorkspaceReview({
             />
           </>
         )}
-        {error && <InlineError details={error.detail}>{error.title}</InlineError>}
+        {error &&
+          (() => {
+            const { message: sentence, details } = error.error;
+            return (
+              <ErrorNotice
+                variant="inline"
+                title={error.title}
+                message={!details || details !== sentence ? sentence : undefined}
+                detail={details || sentence}
+              />
+            );
+          })()}
         {message && (
           <InlineMessage tone={message.tone} live="polite">
             {message.text}
           </InlineMessage>
         )}
-        {refreshError && (
-          <InlineError
-            details={refreshError}
-            action={{
-              label: t("Refresh workspace status"),
-              disabled: !!pending,
-              onClick: () => void retryWorkspaceRefresh(),
-            }}
-          >
-            {t("Couldn’t refresh workspace status")}
-          </InlineError>
-        )}
+        {refreshError &&
+          (() => {
+            const { message: sentence, details } = refreshError;
+            return (
+              <ErrorNotice
+                variant="inline"
+                title={t("Couldn’t refresh workspace status")}
+                message={!details || details !== sentence ? sentence : undefined}
+                detail={details || sentence}
+                action={{
+                  label: t("Refresh workspace status"),
+                  disabled: !!pending,
+                  onClick: () => void retryWorkspaceRefresh(),
+                }}
+              />
+            );
+          })()}
         {receipt && (
           <DescriptionList>
             <DescriptionItem term={t("Branch push")}>
@@ -608,7 +647,7 @@ export function WorkspaceReview({
                       void openExternal(receipt.pullRequest.url).catch((reason) =>
                         setError({
                           title: t("Couldn’t open the pull request"),
-                          detail: describeRemoteError(reason).details,
+                          error: describeRemoteError(reason),
                         }),
                       );
                     }

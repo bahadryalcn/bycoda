@@ -80,7 +80,7 @@ pub(crate) fn terminal_launch<'a>(
     }
     match mode {
         Some("powershell") => {
-            if let Ok(program) = ssh_remote_shell::resolve_powershell(endpoint, &[]) {
+            if let Ok(program) = ssh_remote_shell::resolve_powershell(endpoint, None) {
                 launch.powershell = program;
             }
         }
@@ -97,6 +97,45 @@ pub(crate) fn terminal_launch<'a>(
         _ => {}
     }
     launch
+}
+
+/// Windows OpenSSH's default command shell has a smaller limit than the
+/// metadata model. Keep margin for its command wrapper; never drop entries.
+pub(crate) const POWERSHELL_COMMAND_BUDGET: usize = 8000;
+
+pub(crate) fn render_standalone_command(
+    environment: &[LiteralEnvironment],
+    shell: RemoteShellKind,
+    program: PowerShellProgram,
+) -> Result<String, String> {
+    let prologue = prologue(environment, shell)?;
+    let command = match shell {
+        RemoteShellKind::Posix => format!(
+            "sh -c {}",
+            crate::remote_ssh::shell_quote(&format!("{prologue}exec \"${{SHELL:-/bin/sh}}\" -l"))
+        ),
+        RemoteShellKind::Powershell => format!(
+            "{} -NoLogo -NoExit -Command \"[ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{}'))).Invoke()\"",
+            program.executable(),
+            STANDARD.encode(prologue.as_bytes())
+        ),
+    };
+    if shell == RemoteShellKind::Powershell && command.len() >= POWERSHELL_COMMAND_BUDGET {
+        return Err("Remote environment exceeds the supported PowerShell command budget".into());
+    }
+    Ok(command)
+}
+
+pub(crate) fn validate_group_environment_budget(
+    environment: &[LiteralEnvironment],
+    shell: Option<RemoteShellKind>,
+) -> Result<(), String> {
+    if environment.is_empty() {
+        return Ok(());
+    }
+    let shell = shell.ok_or("Select the remote environment shell type")?;
+    let _ = render_standalone_command(environment, shell, PowerShellProgram::Pwsh)?;
+    Ok(())
 }
 
 pub(crate) fn remote_command(
@@ -130,22 +169,20 @@ pub(crate) fn remote_command_with(
                 "Shell integration and remote environment use different shell types".into(),
             );
         }
-    }
-    let prologue = prologue(&configuration.environment, shell)?;
-    let command = if let Some(integration) = integration {
-        integration.remote_command_with_prologue(Some(&prologue))
-    } else {
-        match shell {
-            RemoteShellKind::Posix => format!("sh -c {}", crate::remote_ssh::shell_quote(&format!("{prologue}exec \"${{SHELL:-/bin/sh}}\" -l"))),
-            RemoteShellKind::Powershell => format!("{} -NoLogo -NoExit -Command \"[ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{}'))).Invoke()\"", program.executable(), STANDARD.encode(prologue.as_bytes())),
+        let prologue = prologue(&configuration.environment, shell)?;
+        let command = integration.remote_command_with_prologue(Some(&prologue));
+        if shell == RemoteShellKind::Powershell && command.len() >= POWERSHELL_COMMAND_BUDGET {
+            return Err(
+                "Remote environment exceeds the supported PowerShell command budget".into(),
+            );
         }
-    };
-    // Windows OpenSSH's default command shell has a smaller limit than the
-    // metadata model. Keep margin for its command wrapper; never drop entries.
-    if shell == RemoteShellKind::Powershell && command.len() >= 8000 {
-        return Err("Remote environment exceeds the supported PowerShell command budget".into());
+        return Ok(Some(command));
     }
-    Ok(Some(command))
+    Ok(Some(render_standalone_command(
+        &configuration.environment,
+        shell,
+        program,
+    )?))
 }
 
 /// Start a fresh interactive shell at a literal path on the paired SSH machine.
@@ -288,6 +325,59 @@ mod tests {
             Some(&ShellIntegration::for_shell("powershell").unwrap())
         )
         .is_err());
+
+        // Two individually valid 3 KiB values exceed the double-encoded PowerShell budget,
+        // while matching POSIX succeeds.
+        let two_3k = vec![
+            LiteralEnvironment {
+                name: "APP_A".into(),
+                value: "a".repeat(3072),
+            },
+            LiteralEnvironment {
+                name: "APP_B".into(),
+                value: "b".repeat(3072),
+            },
+        ];
+        assert!(
+            validate_group_environment_budget(&two_3k, Some(RemoteShellKind::Powershell)).is_err()
+        );
+        assert!(validate_group_environment_budget(&two_3k, Some(RemoteShellKind::Posix)).is_ok());
+
+        // Quoted Unicode values expand in JSON/UTF-8 and double-base64 near the exact 8000-byte boundary.
+        let quoted_unicode = vec![LiteralEnvironment {
+            name: "APP_UNI".into(),
+            value: "\"日本語\"".repeat(360),
+        }];
+        let ps_cmd = render_standalone_command(
+            &quoted_unicode,
+            RemoteShellKind::Powershell,
+            PowerShellProgram::Pwsh,
+        );
+        assert!(ps_cmd.is_err());
+        assert!(
+            validate_group_environment_budget(&quoted_unicode, Some(RemoteShellKind::Posix))
+                .is_ok()
+        );
+
+        // Same `__proto__` input tested in `sshGroupDefaults.test.ts` exceeds the PowerShell
+        // budget while remaining valid for POSIX.
+        let proto_env = vec![
+            LiteralEnvironment {
+                name: "__proto__".into(),
+                value: "x".repeat(4096),
+            },
+            LiteralEnvironment {
+                name: "APP_A".into(),
+                value: "a".repeat(200),
+            },
+        ];
+        assert!(
+            validate_group_environment_budget(&proto_env, Some(RemoteShellKind::Powershell))
+                .is_err()
+        );
+        assert!(
+            validate_group_environment_budget(&proto_env, Some(RemoteShellKind::Posix)).is_ok()
+        );
     }
     #[test]
     fn powershell_prologue_runs_on_windows_powershell_5_1() {

@@ -611,6 +611,91 @@ describe("editor drafts", () => {
     await store.db.prepare("UPDATE editor_drafts SET payload_json='{'").run();
     expect(await unsaved()).toEqual([true]);
   });
+
+  it("lists hidden drafts separately, enforces count and byte caps, refuses stale clear and reclaims capacity on confirmed clear", async () => {
+    const store = memoryStore();
+    const drafts = new EditorDrafts(store);
+    const visible = await drafts.put({ ...payload(1, "visible draft"), expectedRevision: null });
+
+    // Fill the remaining 1023 record slots with hidden drafts to reach EDITOR_DRAFT_MAX_RECORDS (1024).
+    const hiddenDigest = "a".repeat(64);
+    await store.transaction(async () => {
+      const insert = store.db.prepare(
+        "INSERT INTO editor_drafts(document_id,path,payload_json,revision,payload_digest,bytes,hidden,updated_at) VALUES(?,?,?,?,?,?,1,?)",
+      );
+      for (let i = 0; i < 1023; i++) {
+        const docId = `hidden-count-${i}`;
+        const raw = JSON.stringify({ ...payload(1, `hidden ${i}`), documentId: docId });
+        await insert.run(docId, `/work/${docId}.ts`, raw, 1, hiddenDigest, 128, 1000 + i);
+      }
+    });
+
+    // Ordinary inventory keeps only visible rows; hidden inventory lists hidden rows separately.
+    expect((await drafts.inventory()).drafts.map((entry) => entry.documentId)).toEqual(["doc-1"]);
+    const hiddenList = (await drafts.inventory({ hidden: true })).drafts;
+    expect(hiddenList).toHaveLength(1023);
+    expect(hiddenList.some((entry) => entry.documentId === "doc-1")).toBe(false);
+
+    // Count cap blocks a new document without silently evicting hidden drafts.
+    await expect(
+      drafts.put({ ...payload(1, "overflow"), documentId: "doc-new", expectedRevision: null }),
+    ).rejects.toThrow("too many editor drafts");
+    expect((await drafts.inventory({ hidden: true })).drafts).toHaveLength(1023);
+
+    // Stale revision or digest is refused and leaves the hidden draft untouched.
+    const victim = hiddenList[0]!;
+    expect(
+      await drafts.clear(victim.documentId, victim.revision + 1, victim.payloadDigest),
+    ).toEqual({ cleared: false });
+    expect(await drafts.clear(victim.documentId, victim.revision, "0".repeat(64))).toEqual({
+      cleared: false,
+    });
+    expect(await drafts.read(victim.documentId)).not.toBeNull();
+
+    // Confirmed exact clear reclaims a slot so a new draft succeeds while the visible row stays intact.
+    expect(await drafts.clear(victim.documentId, victim.revision, victim.payloadDigest)).toEqual({
+      cleared: true,
+    });
+    await drafts.put({
+      ...payload(1, "after-reclaim"),
+      documentId: "doc-new",
+      expectedRevision: null,
+    });
+    expect((await drafts.read("doc-new"))?.text).toBe("after-reclaim");
+    expect((await drafts.read("doc-1"))?.text).toBe("visible draft");
+    expect(
+      (await drafts.inventory()).drafts.map((entry) => ({
+        id: entry.documentId,
+        digest: entry.payloadDigest,
+      })),
+    ).toContainEqual({ id: "doc-1", digest: visible.payloadDigest });
+
+    // Byte cap (64 MiB) held by a hidden draft blocks a new put until explicitly cleared.
+    const byteStore = memoryStore();
+    const byteDrafts = new EditorDrafts(byteStore);
+    await byteDrafts.put({ ...payload(1, "keep visible"), expectedRevision: null });
+    const bigRaw = JSON.stringify({ ...payload(1, "big hidden"), documentId: "hidden-bytes" });
+    await byteStore.db
+      .prepare(
+        "INSERT INTO editor_drafts(document_id,path,payload_json,revision,payload_digest,bytes,hidden,updated_at) VALUES(?,?,?,?,?,?,1,?)",
+      )
+      .run("hidden-bytes", "/work/big.ts", bigRaw, 2, "b".repeat(64), 64 * 1024 * 1024, 2000);
+    await expect(
+      byteDrafts.put({
+        ...payload(1, "needs space"),
+        documentId: "doc-byte-new",
+        expectedRevision: null,
+      }),
+    ).rejects.toThrow("editor drafts are too large");
+    expect(await byteDrafts.clear("hidden-bytes", 2, "b".repeat(64))).toEqual({ cleared: true });
+    await byteDrafts.put({
+      ...payload(1, "fits now"),
+      documentId: "doc-byte-new",
+      expectedRevision: null,
+    });
+    expect((await byteDrafts.read("doc-byte-new"))?.text).toBe("fits now");
+    expect((await byteDrafts.read("doc-1"))?.text).toBe("keep visible");
+  });
 });
 
 describe("reminders and their delivery timer", () => {
@@ -701,6 +786,96 @@ describe("reminders and their delivery timer", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("drains five fresh reminders at three per tick, retries bounded unattempted rows and expires stale ones", async () => {
+    const day = 24 * 60 * 60_000;
+    let clock = 10 * day;
+    const reminders = new SessionReminders(memoryStore(), () => clock);
+    await reminders.set(["r1", "r2", "r3", "r4", "r5"], clock - 1_000);
+    const takeDueSpy = vi.spyOn(reminders, "takeDue");
+    let failR2 = true;
+    const batches: string[][] = [];
+    const delivery = new ReminderDelivery(
+      reminders,
+      async (due) => {
+        batches.push(due.map((entry) => entry.sessionId));
+        if (failR2) {
+          const transient = due.find((entry) => entry.sessionId === "r2");
+          if (transient) {
+            failR2 = false;
+            return [transient];
+          }
+        }
+        return [];
+      },
+      () => clock,
+    );
+    await delivery.tick();
+    await delivery.tick();
+    await delivery.tick();
+
+    expect(batches).toEqual([
+      ["r1", "r2", "r3"],
+      ["r4", "r5", "r2"],
+    ]);
+    // Every row was claimed once on the first tick; later ticks drain the in-memory queue only.
+    const claimed = await Promise.all(takeDueSpy.mock.results.map((result) => result.value));
+    expect(claimed.map((entry) => entry.due.length)).toEqual([5, 0, 0]);
+    expect((await reminders.list()).reminders.every((entry) => entry.firedAt === clock)).toBe(true);
+
+    // Bounded retries stop after repeated transient failures, and stale queued rows expire.
+    await reminders.set(["always-transient", "will-expire"], clock);
+    let alwaysAttempts = 0;
+    const failingDelivery = new ReminderDelivery(
+      reminders,
+      async (due) => {
+        if (due.some((entry) => entry.sessionId === "always-transient")) alwaysAttempts++;
+        return due;
+      },
+      () => clock,
+    );
+    for (let i = 0; i < 8; i++) await failingDelivery.tick();
+    expect(alwaysAttempts).toBe(5);
+
+    await reminders.set(["s1", "s2", "s3", "s4"], clock);
+    const deliveredAfterStale: string[] = [];
+    const staleDelivery = new ReminderDelivery(
+      reminders,
+      async (due) => {
+        deliveredAfterStale.push(...due.map((entry) => entry.sessionId));
+        return [];
+      },
+      () => clock,
+    );
+    await staleDelivery.tick();
+    expect(deliveredAfterStale).toEqual(["s1", "s2", "s3"]);
+    clock += day + 1_000;
+    await staleDelivery.tick();
+    expect(deliveredAfterStale).toEqual(["s1", "s2", "s3"]);
+  });
+
+  it("delivers all 101 fresh due reminders at most three per tick without dropping any", async () => {
+    const day = 24 * 60 * 60_000;
+    const clock = 10 * day;
+    const reminders = new SessionReminders(memoryStore(), () => clock);
+    const ids = Array.from({ length: 101 }, (_, index) => `rem-${String(index).padStart(3, "0")}`);
+    await reminders.set(ids, clock - 1_000);
+    const batches: string[][] = [];
+    const delivery = new ReminderDelivery(
+      reminders,
+      async (due) => {
+        batches.push(due.map((entry) => entry.sessionId));
+        return [];
+      },
+      () => clock,
+    );
+    // 101 items at 3 per tick = 34 ticks (33 * 3 + 2).
+    for (let i = 0; i < 36; i++) await delivery.tick();
+
+    expect(batches).toHaveLength(34);
+    expect(batches.every((batch) => batch.length <= 3)).toBe(true);
+    expect(batches.flat()).toEqual(ids);
   });
 });
 

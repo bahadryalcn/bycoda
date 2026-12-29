@@ -103,7 +103,7 @@ fn live_read() {
         &mut secret,
         |a, s| email::list_threads(a, s, 20, email::previews_version()),
         |a, s| slack::list_threads(a, s, 20),
-        |a, s| discord::list_threads(a, s, 20),
+        |a, s| discord::list_threads(a, s, 20).map(|list| list.threads),
     )
     .expect("list threads");
     println!("threads: {}", threads.len());

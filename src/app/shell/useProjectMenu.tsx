@@ -883,15 +883,22 @@ export function useProjectMenu({
       ...lockItems.filter((item) => item.id !== "lock-group" && item.id !== "unlock-group"),
     ];
     const deleteItems = groupItems.filter((item) => item.id === "delete-project-group");
-    if (!locked)
+    if (!locked) {
+      const removalUnavailable = !onRemoveProject;
+      const groupBusy = pathsForGroup(group.id).some((path) => isProjectBusy?.(path));
       deleteItems.push({
         id: "delete-group-with-projects",
         label: t("Delete group with projects"),
-        description: t("Projects and saved sessions will be removed. Folders stay on disk."),
+        description: removalUnavailable
+          ? t("Project removal is unavailable here.")
+          : groupBusy
+            ? t("Stop active sessions in this group first.")
+            : t("Projects and saved sessions will be removed. Folders stay on disk."),
         icon: Trash2,
         danger: true,
-        disabled: !onRemoveProject || pathsForGroup(group.id).some((path) => isProjectBusy?.(path)),
+        disabled: removalUnavailable || groupBusy,
       });
+    }
     return (
       <TabGroupMenu
         x={groupMenu.x}

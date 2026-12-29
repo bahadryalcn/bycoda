@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listenWindowAsync } from "../../../platform/tauri/listenWindow";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { errorText } from "../../../shared/lib/errors";
 import { t } from "../../../shared/i18n";
 import { isSingleLineCommand } from "./terminalSuggestions";
 
@@ -188,7 +189,7 @@ function answersRequest(state: SshShellState | undefined, requestId: string) {
 
 // The compiler cannot lower a `throw` inside the request try/catch; a call can.
 function throwShellUnavailable(): never {
-  throw new Error("Remote shell integration is unavailable");
+  throw new Error(t("Remote shell integration is unavailable"));
 }
 
 export function useSshShellIntegration(id: string, enabled: boolean) {
@@ -405,7 +406,7 @@ export function useSshShellIntegration(id: string, enabled: boolean) {
           setFailure({
             id,
             message: t("Remote shell integration is unavailable"),
-            details: String(reason),
+            details: errorText(reason),
           });
         }
       }
@@ -465,7 +466,7 @@ export function useSshShellIntegration(id: string, enabled: boolean) {
         !state.requestId ||
         !state.suggestions?.includes(value)
       )
-        throw new Error("Suggestion is stale; request a new snapshot at the shell prompt");
+        throw new Error(t("Suggestion is stale; request a new snapshot at the shell prompt"));
       await invoke("ssh_terminal_suggestion_accept", { id, requestId: state.requestId, value });
       dismiss();
     },

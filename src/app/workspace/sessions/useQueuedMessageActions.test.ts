@@ -51,6 +51,7 @@ vi.mock("../../../features/usage/model/usageBudgetReadings", () => ({
   blockingUsageBudgets: budget.rules,
 }));
 vi.mock("../../../features/connections/model/useSharedLocalQueues", () => ({
+  noteLocalQueuedEdit: () => undefined,
   sharedLocalQueueReady: () => true,
   sharedLocalQueueLeaseHeld: () => false,
   settleSharedSend: async () => undefined,

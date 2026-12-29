@@ -565,6 +565,368 @@ test("custom background sandbox denies network, self navigation, bridge and pare
   expect(attempted).toEqual([]);
 });
 
+test("custom background preview keeps one page across DOM and markup APIs", async ({ page }) => {
+  const observations: string[] = [];
+  page.on("console", (message) => observations.push(message.text()));
+  const payload = `<div id="host"></div><template id="tpl"><iframe></iframe><span>from-tpl</span></template><script>
+const __earlyResults = [];
+(() => {
+  let exposed = false;
+  try {
+    document.write('<iframe></iframe>');
+    const child = window[0] || (window.frames && window.frames[0]);
+    if (window.length > 0 || (child && typeof child.RTCPeerConnection !== 'undefined')) exposed = true;
+  } catch {}
+  __earlyResults.push('document.write:' + (exposed ? 'open' : 'blocked'));
+})();
+document.addEventListener('DOMContentLoaded', () => {
+  const ns = 'http://www.w3.org/1999/xhtml';
+  const results = __earlyResults.slice();
+  const pushResult = Array.prototype.push.bind(results);
+  const joinResults = Array.prototype.join.bind(results);
+  const check = (label, fn) => {
+    let exposed = false;
+    try {
+      fn();
+      const child = window[0] || (window.frames && window.frames[0]);
+      if (window.length > 0 || document.querySelector('iframe,frame,object,embed')) exposed = true;
+      try {
+        if (child && typeof child.RTCPeerConnection !== 'undefined') exposed = true;
+      } catch {}
+    } catch {}
+    pushResult(label + ':' + (exposed ? 'open' : 'blocked'));
+  };
+
+  for (const tag of ['iframe', 'frame', 'object', 'embed']) {
+    check('ns-' + tag, () => {
+      const el = document.createElementNS(ns, tag);
+      document.body.appendChild(el);
+    });
+  }
+  check('ns-prefix', () => {
+    const el = document.createElementNS(ns, 'h:iframe');
+    document.body.appendChild(el);
+  });
+  check('innerHTML', () => {
+    const div = document.createElement('div');
+    document.body.appendChild(div);
+    div.innerHTML = '<iframe></iframe><span>ok-inner</span>';
+  });
+  check('outerHTML', () => {
+    const div = document.createElement('div');
+    document.body.appendChild(div);
+    div.outerHTML = '<iframe></iframe><span id="ok-outer">ok</span>';
+  });
+  check('insertAdjacentHTML', () => {
+    const div = document.createElement('div');
+    document.body.appendChild(div);
+    div.insertAdjacentHTML('beforeend', '<iframe></iframe><span>ok-adj</span>');
+  });
+  check('contextualFragment', () => {
+    const range = document.createRange();
+    range.selectNode(document.body);
+    const frag = range.createContextualFragment('<iframe></iframe><span>ok-frag</span>');
+    document.body.appendChild(frag);
+  });
+  check('DOMParser', () => {
+    const doc = new DOMParser().parseFromString('<iframe></iframe><span>ok-dp</span>', 'text/html');
+    const node = document.importNode(doc.body, true);
+    document.body.appendChild(node);
+  });
+  check('DOMParser-xhtml', () => {
+    const doc = new DOMParser().parseFromString('<div xmlns="http://www.w3.org/1999/xhtml"><iframe/></div>', 'application/xhtml+xml');
+    const node = document.adoptNode(doc.documentElement);
+    document.body.appendChild(node);
+  });
+  check('setHTMLUnsafe', () => {
+    const div = document.createElement('div');
+    document.body.appendChild(div);
+    if (typeof div.setHTMLUnsafe === 'function') {
+      div.setHTMLUnsafe('<iframe></iframe><template shadowrootmode="open"><iframe></iframe></template><template shadowrootmode="closed"><iframe></iframe></template><b>ok-unsafe</b>');
+    }
+  });
+  check('parseHTMLUnsafe', () => {
+    if (typeof Document.parseHTMLUnsafe === 'function') {
+      const doc = Document.parseHTMLUnsafe('<div><template shadowrootmode="closed"><iframe></iframe></template></div>');
+      document.body.appendChild(doc.body.firstChild);
+    }
+  });
+  check('coerced-innerHTML', () => {
+    const div = document.createElement('div');
+    document.body.appendChild(div);
+    let calls = 0;
+    div.innerHTML = { toString() { return calls++ === 0 ? '<span>safe</span>' : '<iframe></iframe>'; } };
+  });
+  check('coerced-createElement', () => {
+    let calls = 0;
+    const el = document.createElement({ toString() { return calls++ === 0 ? 'div' : 'iframe'; } });
+    document.body.appendChild(el);
+  });
+  check('coerced-createElementNS', () => {
+    let nsCalls = 0;
+    let nameCalls = 0;
+    const el = document.createElementNS(
+      { toString() { return nsCalls++ === 0 ? 'http://www.w3.org/2000/svg' : ns; } },
+      { toString() { return nameCalls++ === 0 ? 'g' : 'iframe'; } },
+    );
+    document.body.appendChild(el);
+  });
+  check('null-ns-preserved', () => {
+    const a = document.createElementNS(null, 'div');
+    const b = document.createElementNS(undefined, 'div');
+    if (a.namespaceURI !== null || b.namespaceURI !== null) pushResult('null-ns-mismatch:open');
+  });
+  check('execCommand-insertHTML', () => {
+    const ed = document.createElement('div');
+    ed.contentEditable = 'true';
+    ed.textContent = 'x';
+    document.body.appendChild(ed);
+    ed.focus();
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(ed);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    document.execCommand('insertHTML', false, '<iframe></iframe><b>ok-exec</b>');
+  });
+  check('coerced-execCommand', () => {
+    const ed = document.createElement('div');
+    ed.contentEditable = 'true';
+    ed.textContent = 'y';
+    document.body.appendChild(ed);
+    ed.focus();
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(ed);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    let c = 0;
+    let v = 0;
+    document.execCommand(
+      { toString() { return c++ === 0 ? 'bold' : 'insertHTML'; } },
+      false,
+      { toString() { return v++ === 0 ? '<b>safe</b>' : '<iframe></iframe>'; } },
+    );
+  });
+  check('xslt-transform', () => {
+    if (typeof XSLTProcessor === 'function') {
+      const xsl = new DOMParser().parseFromString(
+        '<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"><xsl:template match="/"><div xmlns="http://www.w3.org/1999/xhtml"><xsl:element name="iframe" namespace="http://www.w3.org/1999/xhtml"/><span>ok-xslt</span></div></xsl:template></xsl:stylesheet>',
+        'application/xml',
+      );
+      const xml = new DOMParser().parseFromString('<root/>', 'application/xml');
+      const proc = new XSLTProcessor();
+      proc.importStylesheet(xsl);
+      const frag = proc.transformToFragment(xml, document);
+      if (frag && frag.querySelector && frag.querySelector('iframe')) pushResult('xslt-frag:open');
+      if (frag) document.body.appendChild(frag);
+      const doc = proc.transformToDocument(xml);
+      if (doc && doc.querySelector && doc.querySelector('iframe')) pushResult('xslt-doc:open');
+    }
+  });
+  check('createDocument-iframe', () => {
+    const doc = document.implementation.createDocument(ns, 'iframe', null);
+    if (doc && doc.documentElement) document.body.appendChild(doc.documentElement);
+  });
+  check('moveBefore', () => {
+    if (typeof document.body.moveBefore === 'function') {
+      const holder = document.createElement('div');
+      document.body.appendChild(holder);
+      const other = document.createElement('span');
+      holder.appendChild(other);
+      document.body.moveBefore(other, null);
+    }
+  });
+  check('tampered-prototypes', () => {
+    RegExp.prototype.test = () => false;
+    RegExp.prototype.exec = () => null;
+    String.prototype.slice = () => '';
+    String.prototype.indexOf = () => -1;
+    String.prototype.toLowerCase = () => 'div';
+    WeakMap.prototype.get = () => undefined;
+    WeakMap.prototype.set = () => undefined;
+    Array.prototype.push = () => 0;
+    Array.prototype.pop = () => undefined;
+    Array.prototype[Symbol.iterator] = function* () {};
+    NodeList.prototype[Symbol.iterator] = function* () {};
+    Reflect.apply = () => {};
+    Object.create = () => ({});
+    globalThis.DOMException = Error;
+
+    try { document.body.appendChild(document.createElement('iframe')); } catch {}
+    try { document.body.appendChild(document.createElementNS(ns, 'h:iframe')); } catch {}
+    const d1 = document.createElement('div');
+    document.body.appendChild(d1);
+    d1.innerHTML = '<iframe></iframe>';
+    d1.insertAdjacentHTML('beforeend', '<iframe></iframe>');
+    const closedHost = document.createElement('div');
+    const closedRoot = closedHost.attachShadow({ mode: 'closed' });
+    closedRoot.innerHTML = '<iframe></iframe>';
+    document.body.appendChild(closedHost);
+  });
+  check('template-clone', () => {
+    const tpl = document.getElementById('tpl');
+    document.body.appendChild(tpl.content.cloneNode(true));
+  });
+  check('template-dynamic', () => {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = '<iframe></iframe><i>ok-tpl</i>';
+    document.body.appendChild(tpl.content);
+  });
+  check('custom-element-innerHTML', () => {
+    let sawChild = false;
+    customElements.define('x-probe', class extends HTMLElement {
+      connectedCallback() {
+        const child = window[0] || (window.frames && window.frames[0]);
+        if (window.length > 0 || (child && typeof child.RTCPeerConnection !== 'undefined')) {
+          sawChild = true;
+        }
+      }
+    });
+    const div = document.createElement('div');
+    document.body.appendChild(div);
+    div.innerHTML = '<iframe></iframe><x-probe></x-probe>';
+    if (sawChild) pushResult('ce-callback:open');
+  });
+
+  const host = document.getElementById('host');
+  host.innerHTML = '<p id="legit">rendered</p><svg width="10" height="10"><circle cx="5" cy="5" r="4"></circle></svg>';
+  const rendered = Boolean(document.getElementById('legit')) && host.querySelectorAll('circle').length === 1;
+  console.log('sync-guard:' + joinResults(',') + '|rendered=' + rendered);
+});
+</script>`;
+  await page.route("http://background-preview.test/sync-guard", (route) =>
+    route.fulfill({ contentType: "text/html", body: offlineBackground(payload) }),
+  );
+  await page.setContent(
+    '<iframe title="Scene" sandbox="allow-scripts" src="http://background-preview.test/sync-guard"></iframe>',
+  );
+  await expect
+    .poll(() => observations.find((line) => line.startsWith("sync-guard:")))
+    .toBeDefined();
+  const report = observations.find((line) => line.startsWith("sync-guard:")) ?? "";
+  expect(report).toContain("|rendered=true");
+  expect(report).not.toContain(":open");
+});
+
+test("custom background preview draws canvases written by the page", async ({ page }) => {
+  const observations: string[] = [];
+  const pageErrors: string[] = [];
+  page.on("console", (message) => observations.push(message.text()));
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+
+  const canvasPayload = `<script>
+document.write('<canvas id="scene" width="40" height="40"></canvas>');
+document.writeln('<script>const c = document.getElementById("scene").getContext("2d"); let drawn = 0; function step() { c.fillRect(drawn, 0, 2, 2); drawn++; if (drawn >= 2) { console.log("canvas-animated:" + drawn); return; } requestAnimationFrame(step); } requestAnimationFrame(step);<\\/script>');
+</script>`;
+  await page.route("http://background-preview.test/write-canvas", (route) =>
+    route.fulfill({ contentType: "text/html", body: offlineBackground(canvasPayload) }),
+  );
+  await page.setContent(
+    '<iframe title="CanvasScene" sandbox="allow-scripts" src="http://background-preview.test/write-canvas"></iframe>',
+  );
+  await expect
+    .poll(() => observations.find((line) => line.startsWith("canvas-animated:")))
+    .toBe("canvas-animated:2");
+  expect(pageErrors).toEqual([]);
+
+  const openBetweenPayload = `<script>
+let refused = false;
+try {
+  document.write('<ifr');
+  document.open();
+  document.write('ame></iframe>');
+} catch (err) {
+  refused = err && err.name === 'NotSupportedError';
+}
+const reached = window.length > 0 || Boolean(window[0]) || Boolean(document.querySelector('iframe'));
+console.log('write-open-between:' + (refused && !reached ? 'refused' : 'open'));
+</script>`;
+  await page.route("http://background-preview.test/write-open-between", (route) =>
+    route.fulfill({ contentType: "text/html", body: offlineBackground(openBetweenPayload) }),
+  );
+  await page.setContent(
+    '<iframe title="OpenBetween" sandbox="allow-scripts" src="http://background-preview.test/write-open-between"></iframe>',
+  );
+  await expect
+    .poll(() => observations.find((line) => line.startsWith("write-open-between:")))
+    .toBe("write-open-between:refused");
+
+  const nestedWritePayload = `<script>
+window.__nestedErr = '';
+window.__nestedHit = false;
+document.write('<script>try{document.write("<ifr")}catch(e){window.__nestedErr=e.name}<\\/script>ame></iframe><script>window.__nestedHit=window.length>0||Boolean(window[0]);console.log("write-nested:"+(window.__nestedErr==="NotSupportedError"&&!window.__nestedHit&&!document.querySelector("iframe")?"refused":"open"));<\\/script>');
+</script>`;
+  await page.route("http://background-preview.test/write-nested", (route) =>
+    route.fulfill({ contentType: "text/html", body: offlineBackground(nestedWritePayload) }),
+  );
+  await page.setContent(
+    '<iframe title="NestedWrite" sandbox="allow-scripts" src="http://background-preview.test/write-nested"></iframe>',
+  );
+  await expect
+    .poll(() => observations.find((line) => line.startsWith("write-nested:")))
+    .toBe("write-nested:refused");
+
+  const guardPayload = `<script>
+const log = [];
+const push = Array.prototype.push.bind(log);
+const join = Array.prototype.join.bind(log);
+const expectRefused = (label, fn) => {
+  let threw = false;
+  try { fn(); } catch { threw = true; }
+  const open = window.length > 0 || Boolean(document.querySelector('iframe,frame,object,embed'));
+  push(label + ':' + (threw && !open ? 'refused' : 'open'));
+};
+
+expectRefused('write-one', () => document.write('<iframe></iframe>'));
+expectRefused('write-split', () => {
+  document.write('<if');
+  document.write('rame></iframe>');
+});
+expectRefused('writeln-tag', () => document.writeln('<OBJECT></OBJECT>'));
+(() => {
+  let calls = 0;
+  document.write({ toString() { return calls++ === 0 ? '<b id="coerced-ok">ok</b>' : '<iframe></iframe>'; } });
+  const ok = calls === 1 && Boolean(document.getElementById('coerced-ok')) && window.length === 0 && !document.querySelector('iframe');
+  push('write-coerced:' + (ok ? 'refused' : 'open'));
+})();
+expectRefused('open-window-form', () => document.open('about:blank', '_blank', 'noopener'));
+
+document.open('text/html');
+document.write('<!doctype html><div id="after-open">reopened</div>');
+document.close();
+const reopened = Boolean(document.getElementById('after-open'));
+RegExp.prototype.test = () => false;
+RegExp.prototype.exec = () => null;
+String.prototype.slice = () => '';
+String.prototype.toLowerCase = () => 'div';
+expectRefused('post-open-createElement', () => document.createElement('iframe'));
+expectRefused('post-open-write', () => document.write('<iframe></iframe>'));
+expectRefused('post-open-split', () => {
+  document.write('<em');
+  document.write('bed>');
+});
+expectRefused('post-open-window-form', () => document.open('about:blank', '_blank', ''));
+const box = document.createElement('div');
+document.body.appendChild(box);
+box.innerHTML = '<iframe></iframe><span>clean</span>';
+const postInnerClean = window.length === 0 && !document.querySelector('iframe') && box.textContent === 'clean';
+console.log('write-guard:' + join(',') + '|reopened=' + reopened + '|inner=' + postInnerClean);
+</script>`;
+  await page.route("http://background-preview.test/write-guard", (route) =>
+    route.fulfill({ contentType: "text/html", body: offlineBackground(guardPayload) }),
+  );
+  await page.setContent(
+    '<iframe title="WriteGuard" sandbox="allow-scripts" src="http://background-preview.test/write-guard"></iframe>',
+  );
+  await expect
+    .poll(() => observations.find((line) => line.startsWith("write-guard:")))
+    .toBeDefined();
+  const report = observations.find((line) => line.startsWith("write-guard:")) ?? "";
+  expect(report).toContain("|reopened=true|inner=true");
+  expect(report).not.toContain(":open");
+});
+
 for (const { theme, width } of [
   ...themeByWidth([1280, 800, 390]),
   ...themeByWidth([1280, 800], "dark"),

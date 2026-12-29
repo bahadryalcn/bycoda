@@ -127,6 +127,13 @@ fn transfer_codex_session(
 /// Copy `src` to `dst` atomically unless `dst` is already at least as new and
 /// as large. The source is never touched.
 fn copy_file_if_newer(src: &Path, dst: &Path) -> Result<(), String> {
+    copy_file_if_newer_with_replace(src, dst, |from, to| std::fs::rename(from, to))
+}
+
+fn copy_file_if_newer_with_replace<F>(src: &Path, dst: &Path, replace: F) -> Result<(), String>
+where
+    F: FnOnce(&Path, &Path) -> std::io::Result<()>,
+{
     if let (Ok(s), Ok(d)) = (std::fs::metadata(src), std::fs::metadata(dst)) {
         let src_newer = matches!(
             (s.modified(), d.modified()),
@@ -144,14 +151,13 @@ fn copy_file_if_newer(src: &Path, dst: &Path) -> Result<(), String> {
         std::process::id(),
         TEMP_SEQ.fetch_add(1, Ordering::Relaxed)
     ));
-    std::fs::copy(src, &tmp).map_err(|e| format!("Could not copy {}: {e}", src.display()))?;
-    if let Err(e) = std::fs::rename(&tmp, dst) {
-        // Some platforms will not rename over an existing file.
-        let _ = std::fs::remove_file(dst);
-        if let Err(e2) = std::fs::rename(&tmp, dst) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(format!("Could not place {}: {e} / {e2}", dst.display()));
-        }
+    if let Err(e) = std::fs::copy(src, &tmp) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("Could not copy {}: {e}", src.display()));
+    }
+    if let Err(e) = replace(&tmp, dst) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("Could not place {}: {e}", dst.display()));
     }
     Ok(())
 }
@@ -258,5 +264,96 @@ mod tests {
             assert!(transfer_claude_session(&t.0, &t.0, "/w", bad).is_err());
             assert!(transfer_codex_session(&t.0, &t.0, bad).is_err());
         }
+    }
+
+    #[test]
+    fn failed_placement_preserves_existing_destination_and_cleans_staged_file() {
+        let t = tmp();
+        let src = t.0.join("src.jsonl");
+        let dst_dir = t.0.join("dst");
+        let dst = dst_dir.join("session.jsonl");
+        std::fs::create_dir_all(&dst_dir).unwrap();
+        std::fs::write(&dst, "original-destination\n").unwrap();
+        std::fs::write(&src, "updated-source-with-more-bytes\n").unwrap();
+
+        let err = copy_file_if_newer_with_replace(&src, &dst, |staged, _target| {
+            assert!(staged.is_file());
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "injected rename failure",
+            ))
+        })
+        .unwrap_err();
+        assert!(err.contains("injected rename failure"), "{err}");
+        assert_eq!(
+            std::fs::read_to_string(&dst).unwrap(),
+            "original-destination\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&src).unwrap(),
+            "updated-source-with-more-bytes\n"
+        );
+        let remaining: Vec<_> = std::fs::read_dir(&dst_dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(remaining, vec!["session.jsonl"]);
+    }
+
+    #[test]
+    fn missing_staged_file_at_replace_preserves_existing_destination() {
+        let t = tmp();
+        let src = t.0.join("src.jsonl");
+        let dst_dir = t.0.join("dst");
+        let dst = dst_dir.join("session.jsonl");
+        std::fs::create_dir_all(&dst_dir).unwrap();
+        std::fs::write(&dst, "original-destination\n").unwrap();
+        std::fs::write(&src, "updated-source-with-more-bytes\n").unwrap();
+
+        let err = copy_file_if_newer_with_replace(&src, &dst, |staged, target| {
+            std::fs::remove_file(staged).unwrap();
+            std::fs::rename(staged, target)
+        })
+        .unwrap_err();
+        assert!(err.contains("Could not place"), "{err}");
+        assert_eq!(
+            std::fs::read_to_string(&dst).unwrap(),
+            "original-destination\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&src).unwrap(),
+            "updated-source-with-more-bytes\n"
+        );
+        let remaining: Vec<_> = std::fs::read_dir(&dst_dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(remaining, vec!["session.jsonl"]);
+    }
+
+    #[test]
+    fn copy_file_if_newer_replaces_existing_destination() {
+        let t = tmp();
+        let src = t.0.join("src.jsonl");
+        let dst_dir = t.0.join("dst");
+        let dst = dst_dir.join("session.jsonl");
+        std::fs::create_dir_all(&dst_dir).unwrap();
+        std::fs::write(&dst, "older\n").unwrap();
+        std::fs::write(&src, "newer-and-larger-transcript\n").unwrap();
+
+        copy_file_if_newer(&src, &dst).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&dst).unwrap(),
+            "newer-and-larger-transcript\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&src).unwrap(),
+            "newer-and-larger-transcript\n"
+        );
+        let remaining: Vec<_> = std::fs::read_dir(&dst_dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(remaining, vec!["session.jsonl"]);
     }
 }

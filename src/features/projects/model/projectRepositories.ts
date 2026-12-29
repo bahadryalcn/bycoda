@@ -49,7 +49,11 @@ export function loadProjectRepositories(): ProjectRepositories {
   try {
     const data: unknown = raw ? JSON.parse(raw) : null;
     if (data && typeof data === "object" && !Array.isArray(data)) {
-      for (const [key, id] of Object.entries(data)) if (typeof id === "string") value[key] = id;
+      for (const [rawKey, id] of Object.entries(data)) {
+        if (typeof id !== "string") continue;
+        const key = pathKey(rawKey);
+        if (!(key in value) || rawKey === key) value[key] = id;
+      }
     }
   } catch {
     // a damaged value is read again from git
@@ -75,7 +79,8 @@ export function loadSeparatedProjects(): SeparatedProjects {
   const value = new Set<string>();
   try {
     const data: unknown = raw ? JSON.parse(raw) : null;
-    if (Array.isArray(data)) for (const key of data) if (typeof key === "string") value.add(key);
+    if (Array.isArray(data))
+      for (const key of data) if (typeof key === "string") value.add(pathKey(key));
   } catch {
     // a damaged value separates nothing
   }

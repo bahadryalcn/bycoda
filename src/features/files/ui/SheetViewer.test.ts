@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { read, utils, write } from "xlsx";
 import SheetViewer from "./SheetViewer";
 import {
   getDomainLanguagePreference,
@@ -141,4 +142,141 @@ it("updates preview limit counts with locale while preserving technical cells an
       await setLanguagePreference("en");
     });
   }
+});
+
+it("preserves selected sheet, extra dimensions, and concurrent edits across a deferred save and second save", async () => {
+  const wb = utils.book_new();
+  utils.book_append_sheet(wb, utils.aoa_to_sheet([["s1a", "s1b"]]), "One");
+  utils.book_append_sheet(wb, utils.aoa_to_sheet([["initial", "orig"]]), "Two");
+  const initialBytes = new Uint8Array(write(wb, { type: "array", bookType: "xlsx" }));
+  vi.mocked(loadSpreadsheet)
+    .mockReset()
+    .mockResolvedValue({
+      omittedSheets: 0,
+      sheets: [
+        {
+          name: "One",
+          columns: ["A", "B"],
+          rowCount: 1,
+          totalRows: 1,
+          totalColumns: 2,
+          cells: { "0:0": "s1a", "0:1": "s1b" },
+          truncated: false,
+          budgetLimited: false,
+        },
+        {
+          name: "Two",
+          columns: ["A", "B"],
+          rowCount: 1,
+          totalRows: 1,
+          totalColumns: 2,
+          cells: { "0:0": "initial", "0:1": "orig" },
+          truncated: false,
+          budgetLimited: false,
+        },
+      ],
+    });
+
+  const writes: Uint8Array[] = [];
+  let releaseFirstWrite!: () => void;
+  const firstWrite = new Promise<void>((resolve) => {
+    releaseFirstWrite = resolve;
+  });
+
+  function Wrapper() {
+    const [bytes, setBytes] = useState<Uint8Array>(initialBytes);
+    const [loadId] = useState(1);
+    return createElement(SheetViewer, {
+      bytes,
+      loadId,
+      path: "book.xlsx",
+      onSaveBytes: async (nextBytes: Uint8Array) => {
+        writes.push(nextBytes);
+        if (writes.length === 1) await firstWrite;
+        setBytes(nextBytes);
+      },
+    });
+  }
+
+  const editCell = async (cellIndex: number, nextValue: string) => {
+    const cell = host.querySelectorAll<HTMLElement>('[role="gridcell"]')[cellIndex];
+    expect(cell).toBeTruthy();
+    await act(async () => {
+      cell.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    });
+    const input = host.querySelector<HTMLInputElement>("input");
+    expect(input).toBeTruthy();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(input, nextValue);
+      input!.dispatchEvent(new Event("input", { bubbles: true }));
+      input!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+  };
+
+  await act(async () => root.render(createElement(Wrapper)));
+  expect(loadSpreadsheet).toHaveBeenCalledTimes(1);
+
+  // Switch to sheet "Two" and add an extra row.
+  const tabs = host.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+  await act(async () => {
+    tabs[1].click();
+  });
+  expect(
+    host.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1].getAttribute("aria-selected"),
+  ).toBe("true");
+  const addRowButton = [...host.querySelectorAll("button")].find(
+    (b) => b.textContent?.trim() === "Row",
+  )!;
+  await act(async () => {
+    addRowButton.click();
+  });
+  expect(host.querySelectorAll('[role="rowheader"]').length).toBe(2);
+
+  // Edit A1 on sheet Two and start saving (deferred).
+  await editCell(0, "first");
+  const saveButton = () => host.querySelector<HTMLButtonElement>('button[aria-label="Save"]')!;
+  expect(saveButton().disabled).toBe(false);
+  act(() => {
+    saveButton().click();
+  });
+
+  // While the first write is still in flight, edit the SAME cell A1 and another cell B1.
+  await editCell(0, "second");
+  await editCell(1, "extra");
+
+  // Resolve the deferred first write.
+  await act(async () => {
+    releaseFirstWrite();
+    await firstWrite;
+  });
+
+  // Selection, extra row, concurrent edits, and dirty state must all survive without reloading.
+  expect(loadSpreadsheet).toHaveBeenCalledTimes(1);
+  expect(
+    host.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1].getAttribute("aria-selected"),
+  ).toBe("true");
+  expect(host.querySelectorAll('[role="rowheader"]').length).toBe(2);
+  expect(host.querySelectorAll('[role="gridcell"]')[0]?.getAttribute("aria-label")).toBe(
+    "A1: second",
+  );
+  expect(host.querySelectorAll('[role="gridcell"]')[1]?.getAttribute("aria-label")).toBe(
+    "B1: extra",
+  );
+  expect(host.textContent).toContain("Unsaved changes");
+  expect(saveButton().disabled).toBe(false);
+
+  // Second save commits the newer edits cleanly.
+  await act(async () => {
+    saveButton().click();
+  });
+  expect(writes).toHaveLength(2);
+  expect(host.textContent).not.toContain("Unsaved changes");
+  expect(
+    host.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1].getAttribute("aria-selected"),
+  ).toBe("true");
+  expect(host.querySelectorAll('[role="rowheader"]').length).toBe(2);
+  const secondBook = read(writes[1], { type: "array" });
+  expect(secondBook.Sheets.Two.A1?.v).toBe("second");
+  expect(secondBook.Sheets.Two.B1?.v).toBe("extra");
 });

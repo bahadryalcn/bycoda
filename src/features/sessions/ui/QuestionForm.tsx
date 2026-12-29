@@ -209,6 +209,9 @@ function QuestionFormContent({
               })}
             </InlineError>
           ) : null}
+          {ctrl.missingAttachmentNotice ? (
+            <InlineError>{ctrl.missingAttachmentNotice}</InlineError>
+          ) : null}
           {status ? (
             <Text
               as="div"
@@ -238,7 +241,7 @@ function QuestionFormContent({
           ) : null}
           <QuestionAttachmentError
             message={ctrl.attachmentNotice}
-            blocked={ctrl.recovery.blocked}
+            blocked={ctrl.recovery.blocked || ctrl.recovery.reconcileFailed}
             retry={ctrl.recovery.retry}
           />
         </div>
@@ -321,7 +324,7 @@ function QuestionFormContent({
               size="sm"
               type="submit"
               disabled={!ready || held}
-              disabledReason={!ready && !held ? ctrl.incompleteReason : undefined}
+              disabledReason={ctrl.submitDisabledReason}
               loading={leadingIcon ? sending && !dismissing : undefined}
               loadingLabel={leadingIcon && sending && !dismissing ? pendingLabel : undefined}
               startIcon={

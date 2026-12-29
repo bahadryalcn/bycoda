@@ -44,6 +44,14 @@ describe("snippetAround", () => {
     expect(snippet.startsWith("…")).toBe(true);
     expect(snippet).toContain("sidebar chips");
   });
+
+  it("aligns offsets after 60 Turkish dotted prefixes and matches both directions", () => {
+    const text = `${"İstanbul ".repeat(60)}target_token trailing`;
+    const snippet = snippetAround(text, "target_token");
+    expect(snippet).toContain("target_token");
+    expect(snippetAround("İstanbul merkez", "istanbul")).toBe("İstanbul merkez");
+    expect(snippetAround("istanbul merkez", "İstanbul")).toBe("istanbul merkez");
+  });
 });
 
 describe("loaded result limits", () => {
@@ -174,6 +182,38 @@ describe("searchSessionMessages", () => {
     expect(hits[0]?.blockId).toBe("u1");
     expect(hits[0]?.preview.toLowerCase()).toContain("sidebar");
   });
+
+  it("matches Turkish text in both directions and aligns positions after 60 dotted prefixes", () => {
+    const session = newSession("cursor", "/tmp/a");
+    session.blocks = [
+      { id: "tr", role: "user", text: "İstanbul için not" },
+      { id: "ascii", role: "assistant", text: "istanbul icin not" },
+      { id: "long", role: "assistant", text: `${"İstanbul ".repeat(60)}target_token end` },
+    ];
+    const input = [
+      {
+        id: session.id,
+        cwd: session.cwd,
+        harness: session.harness,
+        title: session.title,
+        updatedAt: 1,
+        blocks: session.blocks,
+      },
+    ];
+    expect(searchSessionMessages(input, "istanbul").map((hit) => hit.blockId)).toEqual([
+      "tr",
+      "ascii",
+      "long",
+    ]);
+    expect(searchSessionMessages(input, "İstanbul").map((hit) => hit.blockId)).toEqual([
+      "tr",
+      "ascii",
+      "long",
+    ]);
+    const [longHit] = searchSessionMessages(input, "target_token");
+    expect(longHit?.preview).toContain("target_token");
+    expect(longHit?.positions?.map((pos) => longHit.preview[pos]).join("")).toBe("target_token");
+  });
 });
 
 describe("searchRecentProjects", () => {
@@ -226,6 +266,52 @@ describe("merge and group", () => {
     const merged = mergeHits([low], [high]);
     expect(merged).toHaveLength(1);
     expect(merged[0]).toMatchObject({ title: "Better", score: 20 });
+  });
+
+  it("keeps message positions paired strictly with the winning snippet in mergeHits", () => {
+    const live: AppSearchHit = {
+      id: "message:s1:b1",
+      kind: "message",
+      sessionId: "s1",
+      cwd: "/tmp/a",
+      harness: "cursor",
+      title: "One",
+      updatedAt: 1,
+      blockId: "b1",
+      role: "assistant",
+      preview: "live snippet alpha",
+      positions: [13, 14, 15, 16, 17],
+      score: 20,
+    };
+    const hostDifferent: AppSearchHit = {
+      ...live,
+      preview: "alpha ... beta",
+      positions: [0, 1, 2, 3, 4, 10, 11, 12, 13],
+      score: 16,
+    };
+    const [winnerLive] = mergeHits([live], [hostDifferent]);
+    expect(winnerLive).toMatchObject({
+      preview: "live snippet alpha",
+      positions: [13, 14, 15, 16, 17],
+    });
+
+    const hostWins: AppSearchHit = { ...hostDifferent, score: 30 };
+    const [winnerHost] = mergeHits([live], [hostWins]);
+    expect(winnerHost).toMatchObject({
+      preview: "alpha ... beta",
+      positions: [0, 1, 2, 3, 4, 10, 11, 12, 13],
+    });
+
+    const sameSnippetNoPos: AppSearchHit = {
+      ...hostDifferent,
+      positions: undefined,
+      score: 25,
+    };
+    const [winnerSame] = mergeHits([sameSnippetNoPos], [hostDifferent]);
+    expect(winnerSame).toMatchObject({
+      preview: "alpha ... beta",
+      positions: [0, 1, 2, 3, 4, 10, 11, 12, 13],
+    });
   });
 
   it("limits each section for the all scope", () => {

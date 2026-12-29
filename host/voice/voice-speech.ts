@@ -25,6 +25,7 @@ export type VoiceSpeechDependencies = {
  * Audio is measured in base64 characters (what the client receives), not chunk count alone. */
 const MAX_QUEUED_CHUNKS = 410;
 const MAX_QUEUED_AUDIO_CHARS = 8 * 1024 * 1024;
+const ENDED_DRAIN_GRACE_MS = 30_000;
 const OVERFLOW_ERROR = "Speech playback fell behind and was stopped. Try again.";
 
 /** One warm synthesizer: a local Python worker, or ElevenLabs over HTTPS.
@@ -47,7 +48,7 @@ export class VoiceSpeechService {
     if (config.engine === "elevenlabs") {
       const loading = (this.loading = (async () => {
         const key = await this.dependencies.cloudKey?.("elevenlabs").catch(() => undefined);
-        if (!key) throw new Error("Add your ElevenLabs API key in Chat settings.");
+        if (!key) throw new Error("Add your ElevenLabs API key in Voice settings.");
         this.cloud = { key, ...(config.voiceId ? { voiceId: config.voiceId } : {}) };
       })());
       loading.catch(() => {
@@ -102,7 +103,7 @@ export class VoiceSpeechService {
       });
       const failed = () => {
         clearTimeout(timer);
-        reject(new Error("Natural voice disconnected. Check voice setup in Chat settings."));
+        reject(new Error("Natural voice disconnected. Check voice setup in Voice settings."));
         if (this.child === child) this.close();
       };
       child.on("error", failed);
@@ -119,8 +120,8 @@ export class VoiceSpeechService {
     if (language !== undefined && (typeof language !== "string" || !/^[a-z]{2}$/.test(language)))
       throw new Error("Invalid voice language.");
     if (!this.child && !this.cloud) throw new Error("Natural voice is not connected.");
-    // The synthesizer is shared: avoid silently interrupting another window's voice.
-    if ([...this.speeches.values()].some((speech) => speech.owner !== owner))
+    // The synthesizer is shared: avoid silently interrupting another window's active synthesis.
+    if ([...this.speeches.values()].some((speech) => speech.owner !== owner && !speech.ended))
       throw new Error("Natural voice is speaking in another window.");
     this.release(owner);
     const id = randomUUID();
@@ -169,18 +170,33 @@ export class VoiceSpeechService {
     speech.timer.unref();
   }
 
+  private armDrainExpiry(id: string, ms = ENDED_DRAIN_GRACE_MS) {
+    const speech = this.speeches.get(id);
+    if (!speech) return;
+    clearTimeout(speech.timer);
+    speech.timer = setTimeout(() => {
+      if (this.speeches.get(id) !== speech) return;
+      speech.timer = undefined;
+      this.speeches.delete(id);
+    }, ms);
+    speech.timer.unref();
+  }
+
   private deliver(id: string, chunk: VoiceChunk) {
     const speech = this.speeches.get(id);
     if (!speech || speech.ended) return;
     if (chunk.done) speech.ended = true;
     clearTimeout(speech.timer);
+    speech.timer = undefined;
     if (!chunk.done) this.armDeadline(id, 15_000);
     if (speech.waiter) {
       const waiter = speech.waiter;
       speech.waiter = undefined;
       waiter(chunk);
-    } else if (this.fits(speech, chunk)) speech.chunks.push(chunk);
-    else this.overflow(id, speech, chunk.done === true);
+    } else if (this.fits(speech, chunk)) {
+      speech.chunks.push(chunk);
+      if (chunk.done) this.armDrainExpiry(id);
+    } else this.overflow(id, speech, chunk.done === true);
   }
 
   private fits(speech: Speech, chunk: VoiceChunk) {
@@ -193,12 +209,14 @@ export class VoiceSpeechService {
    * dropped so no stale part replays, and the reason is the terminal error chunk that next() returns. */
   private overflow(id: string, speech: Speech, finished: boolean) {
     clearTimeout(speech.timer);
+    speech.timer = undefined;
     speech.ended = true;
     if (!finished) {
       if (speech.abort) speech.abort.abort();
       else this.child?.stdin!.write(JSON.stringify({ cancel: id }) + "\n");
     }
     speech.chunks = [{ done: true, error: OVERFLOW_ERROR }];
+    this.armDrainExpiry(id);
   }
 
   async next(owner: string, id: unknown): Promise<VoiceChunk> {
@@ -218,7 +236,13 @@ export class VoiceSpeechService {
         };
         speech.waiter = done;
       }));
-    if (chunk.done) this.speeches.delete(String(id));
+    if (chunk.done) {
+      clearTimeout(speech.timer);
+      speech.timer = undefined;
+      this.speeches.delete(String(id));
+    } else if (speech.ended && this.speeches.get(String(id)) === speech) {
+      this.armDrainExpiry(String(id));
+    }
     return chunk;
   }
 
@@ -226,8 +250,11 @@ export class VoiceSpeechService {
     const speech = typeof id === "string" ? this.speeches.get(id) : undefined;
     if (!speech || speech.owner !== owner) return;
     clearTimeout(speech.timer);
-    if (speech.abort) speech.abort.abort();
-    else this.child?.stdin!.write(JSON.stringify({ cancel: id }) + "\n");
+    speech.timer = undefined;
+    if (!speech.ended) {
+      if (speech.abort) speech.abort.abort();
+      else this.child?.stdin!.write(JSON.stringify({ cancel: id }) + "\n");
+    }
     speech.waiter?.({ done: true });
     this.speeches.delete(String(id));
   }

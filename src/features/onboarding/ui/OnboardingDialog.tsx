@@ -308,9 +308,9 @@ export default function OnboardingDialog({ onFinish, onImported, onOpenProject }
   );
 }
 
-type ProjectsFailure = { action: "load" | "import" | "add"; detail: string };
+type ProjectsFailure = { action: "load" | "import"; detail: string };
 
-function projectsFailureTitle(action: ProjectsFailure["action"]): string {
+function projectsFailureTitle(action: ProjectsFailure["action"] | "add"): string {
   switch (action) {
     case "load":
       return t("Could not read this computer’s conversation history.");
@@ -341,6 +341,7 @@ function Projects({
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ProjectsFailure | null>(null);
+  const [addError, setAddError] = useState<string | null>(null);
   const [progress, setProgress] = useState<ImportProgress | null>(null);
   const [summary, setSummary] = useState<ImportSummary | null>(null);
   const [adding, setAdding] = useState(false);
@@ -413,14 +414,21 @@ function Projects({
     running.current = true;
     setAdding(true);
     onBusy(true);
+    setAddError(null);
+    const remembered: string[] = [];
     try {
       const paths = await pickFolders();
-      for (const path of paths) await rememberProject(path);
-      setAddedFolders((current) => [...new Set([...current, ...paths])]);
-      onImported();
+      for (const path of paths) {
+        await rememberProject(path);
+        remembered.push(path);
+      }
     } catch (reason) {
-      setError({ action: "add", detail: errorText(reason) });
+      setAddError(errorText(reason));
     } finally {
+      if (remembered.length) {
+        setAddedFolders((current) => [...new Set([...current, ...remembered])]);
+        onImported();
+      }
       running.current = false;
       setAdding(false);
       onBusy(false);
@@ -433,6 +441,8 @@ function Projects({
   });
   const listing = !loading && !summary && !importing;
   const empty = listing && !error && folders.length === 0;
+  const finishReady =
+    Boolean(summary) || (listing && selected.size === 0 && (empty || addedFolders.length > 0));
   const chooseFolders = (
     <Button
       disabled={busy}
@@ -456,6 +466,9 @@ function Projects({
               title={projectsFailureTitle(error.action)}
               detail={error.detail}
             />
+          ) : null}
+          {addError ? (
+            <ErrorNotice variant="banner" title={projectsFailureTitle("add")} detail={addError} />
           ) : null}
           {loading ? (
             <SkeletonList
@@ -655,7 +668,13 @@ function Projects({
           {addedFolders.length ? (
             <div className="mt-3 flex flex-col gap-2">
               <Text as="p" size="inherit" tone="muted" leading="normal">
-                <LiveText text={t("{p0} project folders added.", { p0: addedFolders.length })} />
+                <LiveText
+                  text={
+                    addedFolders.length === 1
+                      ? t("1 project folder added.")
+                      : t("{p0} project folders added.", { p0: addedFolders.length })
+                  }
+                />
               </Text>
               {addedFolders.map((path) => (
                 <div className="onboarding-project" key={path}>
@@ -712,33 +731,33 @@ function Projects({
             </Button>
           }
         >
+          {!finishReady ? (
+            <Button
+              disabled={busy}
+              disabledReason={busy ? t("Wait for the current operation to finish") : undefined}
+              onClick={onFinish}
+              variant="ghost"
+              type="button"
+            >
+              {t("Skip import")}
+            </Button>
+          ) : null}
           <Button
-            disabled={busy || !!summary}
-            disabledReason={
-              summary
-                ? t("The import is finished. Use Finish setup.")
-                : t("Wait for the current operation to finish")
-            }
-            onClick={onFinish}
-            variant="ghost"
-            type="button"
-          >
-            {t("Skip import")}
-          </Button>
-          <Button
-            disabled={busy || (!summary && !selected.size)}
+            disabled={busy || (!finishReady && !selected.size)}
             disabledReason={
               busy
                 ? t("Wait for the current operation to finish")
-                : t("Choose at least one project.")
+                : !finishReady && !selected.size
+                  ? t("Choose at least one project.")
+                  : undefined
             }
             loading={importing}
-            onClick={summary ? onFinish : () => void start()}
+            onClick={finishReady ? onFinish : () => void start()}
             reserveLabels={[t("Finish setup"), t("Import {p0} projects", { p0: folders.length })]}
             variant="primary"
             type="button"
           >
-            {summary ? t("Finish setup") : t("Import {p0} projects", { p0: selected.size })}
+            {finishReady ? t("Finish setup") : t("Import {p0} projects", { p0: selected.size })}
           </Button>
         </OnboardingFooter>
       ) : null}

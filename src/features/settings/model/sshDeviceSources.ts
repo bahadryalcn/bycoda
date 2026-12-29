@@ -44,6 +44,7 @@ export type SshDeviceEndpoint = {
 export type SshRouteRefusal =
   | "notSsh"
   | "noEndpoint"
+  | "configurationError"
   | "jumpPolicies"
   | "httpProxy"
   | "powershell"
@@ -98,10 +99,14 @@ const bracketIpv6 = (host: string) =>
  * they never reach this mapping.
  */
 export function mapSshDeviceEndpoint(
-  server: Pick<ServerRecord, "kind" | "sshEndpoint" | "effectiveSshEndpoint">,
+  server: Pick<
+    ServerRecord,
+    "kind" | "sshEndpoint" | "effectiveSshEndpoint" | "configurationError"
+  >,
   shellKind?: "posix" | "powershell" | null,
 ): SshEndpointMapping {
   if (server.kind !== "ssh") return { ok: false, refusal: "notSsh" };
+  if (server.configurationError) return { ok: false, refusal: "configurationError" };
   const source: SshEndpoint | undefined = server.effectiveSshEndpoint ?? server.sshEndpoint;
   if (!source?.host) return { ok: false, refusal: "noEndpoint" };
   if (source.jumpPolicies?.length) return { ok: false, refusal: "jumpPolicies" };
@@ -134,6 +139,8 @@ export function sshRouteRefusalText(refusal: SshRouteRefusal): string {
       return t("This server runs bycoda Host. Add it as a Host machine instead.");
     case "noEndpoint":
       return t("This server has no saved SSH address.");
+    case "configurationError":
+      return t("Invalid configuration");
     case "jumpPolicies":
       return t("Per-hop jump host settings are not supported for devices.");
     case "httpProxy":
@@ -147,6 +154,7 @@ export function sshRouteRefusalText(refusal: SshRouteRefusal): string {
 
 /** The shell is a group default the saved record does not carry, so read the resolved preview. */
 export async function resolveSshDeviceEndpoint(server: ServerRecord): Promise<SshEndpointMapping> {
+  if (server.configurationError) return { ok: false, refusal: "configurationError" };
   const inheritance = server.metadata.sshInheritance ?? null;
   const shellKind = inheritance
     ? (await previewSshConfiguration(server.id, inheritance, true)).configuration.shellKind

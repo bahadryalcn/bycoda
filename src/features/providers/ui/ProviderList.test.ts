@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { createElement } from "react";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { ProviderDetailHeader } from "./ProviderStatusGroup";
@@ -52,6 +53,70 @@ it("keeps CLI versions out of Accounts metadata and marks default and auth seman
   expect(html).toContain('aria-label="Codex, Signed in, Default provider"');
   expect(html).toContain('aria-current="true"');
   expect(html).toContain("Show Codex in the model picker");
+});
+
+it("keeps a busy picker switch focusable with an accessible account-operation reason, blocks toggling, and restores toggling when cleared", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const onPickerVisible = vi.fn();
+  const hiddenEntry: ProviderListEntry = { ...entry, inPicker: false };
+  try {
+    await act(async () =>
+      root.render(
+        createElement(ProviderList, {
+          entries: [hiddenEntry],
+          active: "codex",
+          probed: true,
+          disabled: true,
+          onSelect: vi.fn(),
+          onPickerVisible,
+        }),
+      ),
+    );
+    const toggle = host.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    expect(toggle).not.toBeNull();
+    // Focusable busy state, not natively disabled.
+    expect(toggle.disabled).toBe(false);
+    expect(toggle.getAttribute("aria-busy")).toBe("true");
+    expect(toggle.getAttribute("aria-disabled")).toBe("true");
+    const describedBy = toggle.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    const reasonText = describedBy!
+      .split(/\s+/)
+      .map((id) => document.getElementById(id)?.textContent ?? "")
+      .join(" ");
+    expect(reasonText).toContain("account operation");
+
+    // Clicking while busy does not toggle visibility.
+    await act(async () => toggle.click());
+    expect(onPickerVisible).not.toHaveBeenCalled();
+
+    // Clearing busy removes the busy state and lets a hidden provider be re-enabled.
+    await act(async () =>
+      root.render(
+        createElement(ProviderList, {
+          entries: [hiddenEntry],
+          active: "codex",
+          probed: true,
+          disabled: false,
+          onSelect: vi.fn(),
+          onPickerVisible,
+        }),
+      ),
+    );
+    const readyToggle = host.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    expect(readyToggle.getAttribute("aria-busy")).not.toBe("true");
+    expect(readyToggle.getAttribute("aria-disabled")).not.toBe("true");
+    expect(readyToggle.getAttribute("aria-describedby")).toBeNull();
+    await act(async () => readyToggle.click());
+    expect(onPickerVisible).toHaveBeenCalledWith("codex", true);
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
 });
 
 it("shows standalone sign-in once in the header without inferring readiness from installation", () => {

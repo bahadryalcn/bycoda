@@ -13,10 +13,27 @@ function bookTypeFor(format?: "csv" | "tsv", path?: string): BookType {
   return "xlsx";
 }
 
-function cellObjectFromInput(value: string): CellObject {
+function cellObjectFromInput(value: string, bookType: BookType): CellObject {
   const trimmed = value.trim();
-  if (trimmed.startsWith("=")) {
-    return { t: "s", f: trimmed.slice(1), v: trimmed };
+  if (trimmed.startsWith("=") && trimmed.length > 1) {
+    if (bookType === "csv" || bookType === "txt") {
+      return { t: "s", v: value };
+    }
+    const formula = trimmed.slice(1);
+    if (bookType === "ods") {
+      // SheetJS ODS skips type "z" cells and turns numeric undefined into #NUM!;
+      // string type with omitted value emits table:formula without a bogus literal cache.
+      return { t: "s", f: formula };
+    }
+    if (bookType === "biff8") {
+      // SheetJS CE cannot compile formula strings to BIFF8 RPN (`cell.bf`); writing a string
+      // cell would silently turn the formula into plain text, and omitting `v` would blank it.
+      throw new Error(
+        "Legacy .xls files cannot save formula edits without losing formula semantics; convert to .xlsx to edit formulas.",
+      );
+    }
+    // XLSX: emit <f> without a bogus cached <v> or numeric #NUM! error cache.
+    return { t: "z", f: formula };
   }
   if (trimmed === "TRUE" || trimmed === "FALSE") {
     return { t: "b", v: trimmed === "TRUE" };
@@ -37,6 +54,7 @@ export function applySpreadsheetEdits(
   edits: SheetCellEdits,
   options?: { format?: "csv" | "tsv"; path?: string },
 ): Uint8Array {
+  const bookType = bookTypeFor(options?.format, options?.path);
   const workbook =
     options?.format === "csv" || options?.format === "tsv"
       ? read(new TextDecoder().decode(bytes), {
@@ -67,7 +85,7 @@ export function applySpreadsheetEdits(
       if (rawValue === "") {
         delete sheet[address];
       } else {
-        sheet[address] = cellObjectFromInput(rawValue);
+        sheet[address] = cellObjectFromInput(rawValue, bookType);
       }
       if (r > maxRow) maxRow = r;
       if (c > maxCol) maxCol = c;
@@ -79,7 +97,6 @@ export function applySpreadsheetEdits(
     });
   }
 
-  const bookType = bookTypeFor(options?.format, options?.path);
   const out = write(workbook, {
     type: "array",
     bookType,

@@ -104,7 +104,11 @@ export function useMcpSignInRequests(): McpSignInRequests {
     try {
       await dismissMcpSignInRequest(entry);
     } catch {
-      // The request stays listed, so the owner can dismiss it again.
+      toast.show({
+        tone: "danger",
+        title: entry.server,
+        message: t("Could not decline this sign-in request. Try again."),
+      });
     } finally {
       setDismissing("");
     }

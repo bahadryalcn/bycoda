@@ -14,14 +14,19 @@ import { createSessionRemover } from "./sessionRemoval";
 const mocks = vi.hoisted(() => ({
   archive: vi.fn(async (_id: string, _archived: boolean) => {}),
   remove: vi.fn(async (_id: string) => {}),
+  forget: vi.fn(async (_harness: string, _id: string) => {}),
 }));
 vi.mock("../data/sessionStore", () => ({
   setSessionArchived: mocks.archive,
   deleteSession: mocks.remove,
 }));
+vi.mock("../../../integrations/harness/core/registry", () => ({
+  forgetHarnessSession: mocks.forget,
+}));
 beforeEach(() => {
   mocks.archive.mockReset().mockResolvedValue(undefined);
   mocks.remove.mockReset().mockResolvedValue(undefined);
+  mocks.forget.mockReset().mockResolvedValue(undefined);
 });
 
 const storage = (mode: "archive" | "delete") => (mode === "archive" ? mocks.archive : mocks.remove);
@@ -272,5 +277,16 @@ describe.each(["archive", "delete"] as const)("%s lifecycle", (mode) => {
     await f.run();
     expect(f.read().tabs[0].terminalPanes[0].files).toContain(terminal);
     expect(f.commit.mock.calls[0][0].closedTabs).toEqual([]);
+  });
+});
+
+it("deletes the conversation and reports structured provider-cleanup warning when provider release fails", async () => {
+  const f = fixture("delete");
+  mocks.forget.mockRejectedValueOnce(new Error("EPERM: process busy"));
+  expect(await f.run()).toBe(true);
+  expect(mocks.remove).toHaveBeenCalledOnce();
+  expect(f.warn).toHaveBeenCalledExactlyOnceWith({
+    kind: "provider-cleanup",
+    detail: "EPERM: process busy",
   });
 });

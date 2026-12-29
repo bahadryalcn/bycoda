@@ -2662,6 +2662,102 @@ async fn run_ws_blocking<T: Send + 'static>(
         })?
 }
 
+/// Maps an `environment.describe` discovery error to an allowlisted `WsFailure` without ever
+/// copying raw native error text (which may contain credentials, command lines or paths).
+fn classify_discovery_failure(error: &str) -> WsFailure {
+    let lower = error.to_ascii_lowercase();
+    if error.contains("[RPC_PROOF_REQUIRED]") {
+        return WsFailure::local(
+            "RPC_WS_IDENTITY",
+            "[RPC_PROOF_REQUIRED] Re-pair this computer over a private connection",
+        );
+    }
+    if error.contains("[RPC_AUTHORIZATION]") {
+        return WsFailure::local(
+            "RPC_WS_IDENTITY",
+            "[RPC_AUTHORIZATION] Machine refused pairing",
+        );
+    }
+    if lower.contains("host identity changed") {
+        return WsFailure::local("RPC_WS_IDENTITY", "Saved Host identity changed");
+    }
+    if error.contains("[RPC_ROUTE_REJECTED]") {
+        return WsFailure::local(
+            "RPC_WS_BLOCKED",
+            "[RPC_ROUTE_REJECTED] Route header or proxy was refused",
+        );
+    }
+    if lower.contains("machine connection is disabled") {
+        return WsFailure::local("RPC_WS_DISABLED", "Machine connection is disabled");
+    }
+    if lower.contains("host is not running on the machine") {
+        return WsFailure::local("RPC_WS_UNAVAILABLE", "Host is not running on the machine");
+    }
+    if lower.contains("bycoda host on this computer is being updated") {
+        return WsFailure::local(
+            "RPC_WS_UNAVAILABLE",
+            "Machine is unreachable. bycoda Host on this computer is being updated; it answers again in about a minute.",
+        );
+    }
+    if lower.contains("connection attempt is in progress") {
+        return WsFailure::local(
+            "RPC_WS_UNAVAILABLE",
+            "Machine is unreachable right now: a connection attempt is in progress.",
+        );
+    }
+    if lower.contains("no active ssh tunnel") {
+        return WsFailure::local(
+            "RPC_WS_SSH",
+            "Machine is unreachable. No active SSH tunnel.",
+        );
+    }
+    if error.contains("[RPC_DNS]") {
+        return WsFailure::local(
+            "RPC_WS_UNAVAILABLE",
+            "[RPC_DNS] Machine address could not be resolved",
+        );
+    }
+    if error.contains("[RPC_PROXY]") {
+        return WsFailure::local(
+            "RPC_WS_UNAVAILABLE",
+            "[RPC_PROXY] Network proxy could not connect",
+        );
+    }
+    if error.contains("[RPC_TIMEOUT]") {
+        return WsFailure::local("RPC_WS_DEADLINE", "[RPC_TIMEOUT] Host discovery timed out");
+    }
+    if lower.contains("ssh connection failed")
+        || lower.contains("ssh timed out")
+        || lower.contains("could not start openssh")
+    {
+        if lower.contains("remote host identification has changed")
+            || lower.contains("host key verification failed")
+            || lower.contains("no matching host key type")
+        {
+            return WsFailure::local(
+                "RPC_WS_SSH",
+                "SSH connection failed: Host key verification failed.",
+            );
+        }
+        if lower.contains("permission denied")
+            || lower.contains("authentication failed")
+            || lower.contains("too many authentication failures")
+            || lower.contains("passphrase")
+            || lower.contains("no mutual signature algorithm")
+        {
+            return WsFailure::local("RPC_WS_SSH", "SSH connection failed: Permission denied.");
+        }
+        if lower.contains("ssh timed out") {
+            return WsFailure::local("RPC_WS_SSH", "SSH timed out connecting to the machine.");
+        }
+        return WsFailure::local("RPC_WS_SSH", "SSH connection failed.");
+    }
+    if lower.contains("machine is unreachable") {
+        return WsFailure::local("RPC_WS_UNAVAILABLE", "Machine is unreachable.");
+    }
+    WsFailure::local("RPC_WS_DISCOVERY", "Authenticated Host discovery failed")
+}
+
 /// Desktop adapters attach with a saved machine ID. Tokens and SSH credentials
 /// remain in this process; the sink is scoped to the invoking Tauri window.
 #[tauri::command]
@@ -2682,7 +2778,7 @@ pub async fn host_connection_attach(
             json!({}),
             allow_connect != Some(false),
         )
-        .map_err(|_| WsFailure::local("RPC_WS_DISCOVERY", "Authenticated Host discovery failed"))?;
+        .map_err(|error| classify_discovery_failure(&error))?;
         if descriptor["environmentId"].as_str() != Some(machine.environment_id.as_str()) {
             state.invalidate_ws(&machine.id);
             return Err(WsFailure::local(

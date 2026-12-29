@@ -1284,6 +1284,12 @@ it("preserves unadmitted native title/body callbacks, invalidates the cut and ho
     body.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
   });
   await act(async () => new Promise((resolve) => setTimeout(resolve, 450)));
+  // Library Retry stays disabled with its warning intact while the title is unadmitted.
+  const libraryRetry = button("Retry");
+  expect(libraryRetry.getAttribute("aria-disabled")).toBe("true");
+  expect(host.textContent).toContain("This input was not admitted.");
+  await act(async () => libraryRetry.click());
+  expect(host.textContent).toContain("This input was not admitted.");
   expect(invoke.mock.calls.some(([command]) => command === "notes.upsert")).toBe(false);
   const data = await ready();
   const rows = data.snapshots.filter((row) => row.snapshot.noteId === stored.id);
@@ -1297,6 +1303,13 @@ it("preserves unadmitted native title/body callbacks, invalidates the cut and ho
     rows.some((row) => (row.snapshot.canonical as { body?: string })?.body?.includes("exact")),
   ).toBe(false);
   data.release();
+
+  // An admitted edit re-enables Retry and allows saving again.
+  await input(title, "Admitted title");
+  expect(button("Retry").getAttribute("aria-disabled")).toBeNull();
+  await act(async () => button("Retry").click());
+  expect(invoke.mock.calls.some(([command]) => command === "notes.upsert")).toBe(true);
+  expect(stored.title).toBe("Admitted title");
 });
 
 it("preserves an oversized direct native body callback as unadmitted data without a Native effect or implicit blur retry", async () => {
@@ -1306,6 +1319,20 @@ it("preserves an oversized direct native body callback as unadmitted data withou
   const body = dockView().contentDOM;
   const raw = "x".repeat(8 * 1024 * 1024 + 1);
   await dockInput(raw);
+  // Dock Retry is disabled and never clears the unadmitted warning or triggers an upsert.
+  const dockRetry = [...host.querySelectorAll<HTMLButtonElement>("[data-notes-panel] button")].find(
+    (node) => node.textContent?.trim() === "Retry",
+  )!;
+  expect(dockRetry.getAttribute("aria-disabled")).toBe("true");
+  expect(host.querySelector("[data-notes-panel]")?.textContent).toContain(
+    "This input was not admitted.",
+  );
+  await act(async () => dockRetry.click());
+  expect(host.querySelector("[data-notes-panel]")?.textContent).toContain(
+    "This input was not admitted.",
+  );
+  expect(invoke.mock.calls.some(([command]) => command === "notes.upsert")).toBe(false);
+
   await act(async () => body.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
   await act(async () => root.render(null));
   await act(async () =>

@@ -564,10 +564,7 @@ it.each(["copy", "create"])(
     expect(body().value).toBe(draft);
     expect(stored.some((note) => note.sourceSessionId === sessionId)).toBe(false);
     expect(container.textContent).toContain("Could not save note");
-    act(() => {
-      button("Details: Could not save note").click();
-    });
-    expect(document.body.textContent).toContain(
+    expect(container.textContent).toContain(
       failure === "copy" ? "Image copy failed" : "Recovery creation failed",
     );
     failRecovery = false;
@@ -730,4 +727,112 @@ it("shows the library's Document editor with tabs, tags and word count", async (
   await input(body(), "Hello ![x.png](/note-assets/x.png)");
   expect(container.querySelector("[data-note-preview] img")).toBeTruthy();
   expect(container.querySelector("[data-note-preview]")?.textContent).not.toContain("![x.png]");
+});
+
+it("forces a fresh notes.list on list Retry even when summaries are already cached", async () => {
+  await render();
+  const listCalls = () => invoke.mock.calls.filter(([command]) => command === "notes.list").length;
+  const before = listCalls();
+  const original = invoke.getMockImplementation()!;
+  let remainingFailures = 2;
+  invoke.mockImplementation((command, args) => {
+    if (command === "notes.list" && remainingFailures > 0) {
+      remainingFailures -= 1;
+      return Promise.reject(new Error(`List failure #${2 - remainingFailures}`));
+    }
+    return original(command, args);
+  });
+
+  // Trigger a change-event refresh while the summary cache is still warm.
+  await act(async () => {
+    window.dispatchEvent(new Event("bycoda:notes-changed"));
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(listCalls()).toBe(before + 1);
+  expect(container.textContent).toContain("Could not load or update notes.");
+  expect(container.textContent).toContain("List failure #1");
+
+  // First retry must issue a new notes.list and retain the failure banner on rejection.
+  await click("Retry");
+  expect(listCalls()).toBe(before + 2);
+  expect(container.textContent).toContain("Could not load or update notes.");
+  expect(container.textContent).toContain("List failure #2");
+
+  // Second retry succeeds with updated summaries and refreshes the picker.
+  stored = [
+    ...stored,
+    {
+      id: "fresh-project-note",
+      slug: "fresh-project-note",
+      title: "Fresh project note",
+      body: "Updated content",
+      sourceCwd: "/work/app",
+      tags: [],
+      createdAt: 10,
+      updatedAt: 10,
+    },
+  ];
+  await click("Retry");
+  expect(listCalls()).toBe(before + 3);
+  expect(container.textContent).not.toContain("Could not load or update notes.");
+  await act(async () => {
+    container.querySelector<HTMLButtonElement>('button[aria-label="Switch note"]')?.click();
+  });
+  expect(noteRow("Fresh project note")).not.toBeNull();
+});
+
+it("disables Retry with a conflict reason when an external change arrives after a failed save", async () => {
+  await render();
+  const own = stored.find((note) => note.sourceSessionId === sessionId)!;
+  const original = invoke.getMockImplementation()!;
+  let failSave = true;
+  invoke.mockImplementation((command, args) =>
+    command === "notes.upsert" && failSave
+      ? Promise.reject(new Error("Disk full"))
+      : original(command, args),
+  );
+  await input(body(), "Unsaved draft");
+  await act(async () => {
+    body().focus();
+    body().blur();
+  });
+  expect(container.textContent).toContain("Could not save note");
+  const retryButton = () =>
+    [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (node) => node.textContent?.trim() === "Retry",
+    )!;
+  expect(retryButton().getAttribute("aria-disabled")).toBeNull();
+
+  // An external change triggers conflict while the save error banner is still shown.
+  stored = stored.map((note) =>
+    note.id === own.id ? { ...note, body: "External body", updatedAt: 950 } : note,
+  );
+  invalidateNotes();
+  await act(async () => {
+    window.dispatchEvent(new Event("bycoda:notes-changed"));
+  });
+  expect(container.textContent).toContain("Your draft is preserved");
+  expect(retryButton().getAttribute("aria-disabled")).toBe("true");
+  expect(retryButton().getAttribute("aria-description")).toBe(
+    "Resolve the conflict before retrying.",
+  );
+
+  // Clicking disabled Retry does not issue another upsert.
+  const upsertsBefore = invoke.mock.calls.filter(([command]) => command === "notes.upsert").length;
+  await act(async () => {
+    retryButton().click();
+  });
+  expect(invoke.mock.calls.filter(([command]) => command === "notes.upsert").length).toBe(
+    upsertsBefore,
+  );
+
+  // Resolving the conflict with Keep my draft re-enables Retry if saving still fails, then succeeds once storage recovers.
+  await click("Keep my draft");
+  expect(container.textContent).not.toContain("Your draft is preserved");
+  expect(retryButton().getAttribute("aria-disabled")).toBeNull();
+  failSave = false;
+  await click("Retry");
+  expect(stored.find((note) => note.id === own.id)?.body).toBe("Unsaved draft");
+  expect(container.textContent).not.toContain("Could not save note");
 });

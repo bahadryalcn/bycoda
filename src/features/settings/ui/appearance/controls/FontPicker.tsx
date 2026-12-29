@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
+import { isImeComposition } from "../../../../../shared/lib/keyboard";
 import { Button } from "../../../../../shared/ui/Button";
+import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError";
 import { SelectTrigger } from "../../../../../shared/ui/Select";
 import { TextField } from "../../../../../shared/ui/TextField";
 import { ChevronDown } from "../../../../../shared/ui/icons";
@@ -15,7 +17,7 @@ import {
   registerBundledFont,
 } from "../../../model/bundledFonts";
 import { SYSTEM_FONT, sanitizeCustomFontName } from "../../../model/fontPreference";
-import { useInstalledFonts } from "../../../model/installedFonts";
+import { retryInstalledFonts, useInstalledFonts } from "../../../model/installedFonts";
 import "./FontPicker.css";
 
 const fontStack = (family: string | undefined, monospace: boolean) =>
@@ -100,6 +102,14 @@ export function FontPicker({
     setCustomDraft("");
     close();
   };
+  const emptyLabel =
+    installed.status === "loading"
+      ? t("Loading…")
+      : installed.status === "error"
+        ? t("Could not load installed fonts.")
+        : installed.status === "unavailable"
+          ? t("Installed fonts are unavailable.")
+          : t("No matching fonts");
   return (
     <SearchableSelect
       label={label}
@@ -111,31 +121,50 @@ export function FontPicker({
       onChange={onChange}
       onClose={() => setCustomDraft("")}
       searchPlaceholder={t("Search fonts…")}
-      emptyLabel={installed.status === "loading" ? t("Loading…") : t("No matching fonts")}
+      emptyLabel={emptyLabel}
       footer={({ close }) => (
-        <div className="font-picker-custom">
-          <TextField
-            label={t("Installed font name…")}
-            hideLabel
-            fieldSize="sm"
-            placeholder={t("Installed font name…")}
-            value={customDraft}
-            onChange={(event) => setCustomDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" || !cleanCustom) return;
-              event.preventDefault();
-              applyCustom(close);
-            }}
-          />
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={!cleanCustom}
-            disabledReason={t("Enter a name.")}
-            onClick={() => applyCustom(close)}
-          >
-            {t("Use")}
-          </Button>
+        <div className="grid w-full gap-1.5">
+          {installed.status === "error" ? (
+            <InlineError
+              live="polite"
+              retry={{
+                onRetry: () => {
+                  void retryInstalledFonts();
+                },
+              }}
+            >
+              {t("Could not load installed fonts.")}
+            </InlineError>
+          ) : installed.status === "unavailable" ? (
+            <InlineMessage tone="neutral" live="off">
+              {t("Installed fonts are unavailable.")}
+            </InlineMessage>
+          ) : null}
+          <div className="font-picker-custom">
+            <TextField
+              label={t("Installed font name…")}
+              hideLabel
+              fieldSize="sm"
+              placeholder={t("Installed font name…")}
+              value={customDraft}
+              onChange={(event) => setCustomDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || isImeComposition(event.nativeEvent) || !cleanCustom)
+                  return;
+                event.preventDefault();
+                applyCustom(close);
+              }}
+            />
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={!cleanCustom}
+              disabledReason={t("Enter a name.")}
+              onClick={() => applyCustom(close)}
+            >
+              {t("Use")}
+            </Button>
+          </div>
         </div>
       )}
       renderTrigger={({ props, selected }) => {

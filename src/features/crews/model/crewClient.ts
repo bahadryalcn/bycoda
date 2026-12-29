@@ -38,10 +38,10 @@ import {
 } from "./crew";
 
 /**
- * A run as `crews.list` returns it. The list is deliberately lightweight: `launch`
- * and `pendingDelivery` are omitted, member instructions are blank, message text
- * is clipped (`CREW_LIST_MESSAGE_LIMIT`) and `title` is the request's first line.
- * Code that needs the full request must treat it as unavailable.
+ * A run as `crews.list` or `crews.get` returns it. Both omit `launch` and
+ * `pendingDelivery` and blank member instructions. `crews.list` clips long
+ * message previews at grapheme boundaries (`CREW_LIST_MESSAGE_LIMIT`) with
+ * `previewTruncated: true`; `crews.get` returns the full stored message text.
  * `definition` is the team snapshot taken when the work started.
  */
 export type CrewRunView = CrewRun & {

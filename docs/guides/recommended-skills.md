@@ -115,7 +115,9 @@ The estimate counts description characters for eligible skills and lists the
 largest descriptions first. Tokens are approximate, at one token per four
 UTF-8 bytes of description text, rounded up. The startup visibility line
 explains whether the adapter can specify skill paths, observe the provider's
-catalog, or cannot verify startup visibility. A partial estimate counts only
+catalog, or cannot verify startup visibility. For providers whose personal
+skill folders depend on the active login (Grok Build and Antigravity), the
+estimate assumes the default account. A partial estimate counts only
 the metadata the scan could include. Actual prompt usage depends on the
 provider's configuration, packages, startup mode and how it builds context.
 

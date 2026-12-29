@@ -5,8 +5,17 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useServerInventory, refreshServerInventory, type ServerRecord } from "./serverInventory";
 import { invoke } from "@tauri-apps/api/core";
 import { adoptRemoteMachineInventory } from "./connections";
+const nativeListeners = vi.hoisted(() => new Set<() => void>());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("./connections", () => ({ adoptRemoteMachineInventory: vi.fn() }));
+vi.mock("../../../platform/tauri/listenWindow", () => ({
+  listenWindow: vi.fn((event: string, handler: () => void) => {
+    if (event === "server-inventory-changed") nativeListeners.add(handler);
+    return () => {
+      nativeListeners.delete(handler);
+    };
+  }),
+}));
 const host = {
   id: "host-stable",
   name: "Host",
@@ -33,6 +42,7 @@ let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
   vi.clearAllMocks();
+  nativeListeners.clear();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   root = createRoot(container);
@@ -68,4 +78,41 @@ it("keeps the last canonical rows when refresh fails rather than reporting an em
   await act(async () => refreshServerInventory());
   expect(container.textContent).toContain("true:2:Error: read failed");
   expect(adoptRemoteMachineInventory).toHaveBeenCalledOnce();
+});
+it("refreshes a second subscriber on native server-inventory-changed without local DOM dispatch", async () => {
+  const updated: ServerRecord[] = [
+    ...records,
+    {
+      id: "ssh-added",
+      name: "Added SSH",
+      kind: "ssh",
+      sshEndpoint: { host: "added.invalid", port: 22 },
+      metadata: { tags: [], favorite: false },
+    },
+  ];
+  vi.mocked(invoke)
+    .mockResolvedValueOnce(records)
+    .mockResolvedValueOnce(records)
+    .mockResolvedValueOnce(updated)
+    .mockResolvedValueOnce(updated);
+  const secondContainer = document.createElement("div");
+  const secondRoot = createRoot(secondContainer);
+  function View() {
+    const inventory = useServerInventory();
+    return createElement("p", null, inventory.servers.map((server) => server.id).join(","));
+  }
+  await act(async () => {
+    root.render(createElement(View));
+    secondRoot.render(createElement(View));
+  });
+  expect(container.textContent).toBe("host-stable,ssh-only");
+  expect(secondContainer.textContent).toBe("host-stable,ssh-only");
+  expect(nativeListeners.size).toBe(2);
+
+  await act(async () => {
+    for (const notify of nativeListeners) notify();
+  });
+  expect(container.textContent).toBe("host-stable,ssh-only,ssh-added");
+  expect(secondContainer.textContent).toBe("host-stable,ssh-only,ssh-added");
+  act(() => secondRoot.unmount());
 });

@@ -86,7 +86,7 @@ export async function streamElevenLabs(
 
 function elevenLabsFailure(status: number): string {
   if (status === 401 || status === 403)
-    return "ElevenLabs rejected the API key. Update it in Chat settings.";
+    return "ElevenLabs rejected the API key. Update it in Voice settings.";
   if (status === 402) return "ElevenLabs has no credits left for this account.";
   if (status === 404) return "The ElevenLabs voice was not found. Choose another voice ID.";
   if (status === 429) return "ElevenLabs is busy or over its limit. Try again shortly.";

@@ -6,8 +6,8 @@ import { Alert } from "../../../shared/ui/Alert";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
 import { Button } from "../../../shared/ui/Button";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
-import { InlineError } from "../../../shared/ui/InlineError";
-import { describeRemoteError } from "../../connections/public/remoteFailure";
+import { RemoteActionError } from "../../connections/public/RemoteActionError";
+import { describeRemoteError, type RemoteErrorView } from "../../connections/public/remoteFailure";
 import type { SessionRewindPlan } from "../model/contracts";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { shortSha } from "../../../shared/lib/shortSha";
@@ -116,7 +116,7 @@ export function WorkspaceRewindPreview({
 }) {
   const t = useT();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<RemoteErrorView | null>(null);
   const [expired, setExpired] = useState(() => Date.now() >= plan.expiresAt);
   useEffect(() => {
     // One bounded timer flips `expired` at plan.expiresAt; no per-second re-render of the preview.
@@ -146,8 +146,7 @@ export function WorkspaceRewindPreview({
       await onApply();
       onClose();
     } catch (cause) {
-      const { details, message } = describeRemoteError(cause);
-      setError(details || message);
+      setError(describeRemoteError(cause));
     } finally {
       setPending(false);
     }
@@ -227,9 +226,7 @@ export function WorkspaceRewindPreview({
             {t("This rewind preview has expired. Cancel and open a new preview.")}
           </Alert>
         ) : null}
-        {error ? (
-          <ErrorNotice variant="banner" title={t("Couldn’t rewind")} detail={error} />
-        ) : null}
+        {error ? <RemoteActionError title={t("Couldn’t rewind")} error={error} /> : null}
       </Text>
     </Modal>
   );
@@ -244,7 +241,7 @@ export function WorkspaceRewindPreviewHost({ sessionId }: { sessionId: string })
   );
   const t = useT();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<RemoteErrorView | null>(null);
   const current = preview?.displaySessionId === sessionId ? preview : null;
   const saved = savedUndo(sessionId);
   const handler = undoHandlers.get(sessionId) ?? undoHandlers.get("*");
@@ -277,8 +274,7 @@ export function WorkspaceRewindPreviewHost({ sessionId }: { sessionId: string })
               try {
                 await currentUndo.run();
               } catch (cause) {
-                const { details, message } = describeRemoteError(cause);
-                setError(details || message);
+                setError(describeRemoteError(cause));
               } finally {
                 setPending(false);
               }
@@ -286,7 +282,19 @@ export function WorkspaceRewindPreviewHost({ sessionId }: { sessionId: string })
           >
             {t("Undo rewind")}
           </Button>
-          {error ? <InlineError details={error}>{t("Couldn’t undo rewind")}</InlineError> : null}
+          {error
+            ? (() => {
+                const { message: sentence, details } = error;
+                return (
+                  <ErrorNotice
+                    variant="inline"
+                    title={t("Couldn’t undo rewind")}
+                    message={!details || details !== sentence ? sentence : undefined}
+                    detail={details || sentence}
+                  />
+                );
+              })()
+            : null}
         </Text>
       ) : null}
       {current ? (

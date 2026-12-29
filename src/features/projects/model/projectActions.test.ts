@@ -52,3 +52,21 @@ it("persists the optional managed development server setting and rejects malform
   ]);
   expect(loadProjectActions("/repo")).toEqual([action, { ...action, id: "dev", devServer: true }]);
 });
+
+it("normalizes legacy extended Windows drive keys on read and prefers already-normalized entries", () => {
+  const legacyAction: ProjectAction = { ...action, id: "legacy", name: "Legacy" };
+  const freshAction: ProjectAction = { ...action, id: "fresh", name: "Fresh" };
+  localStorage.setItem(
+    "bycoda.projectActions.v1",
+    JSON.stringify({
+      "//?/g:/only-legacy": [legacyAction],
+      "//?/g:/both": [legacyAction],
+      "g:/both": [freshAction],
+      "g:/both-reversed": [freshAction],
+      "//?/g:/both-reversed": [legacyAction],
+    }),
+  );
+  expect(loadProjectActions("G:/only-legacy")).toEqual([legacyAction]);
+  expect(loadProjectActions("G:/both")).toEqual([freshAction]);
+  expect(loadProjectActions("G:/both-reversed")).toEqual([freshAction]);
+});

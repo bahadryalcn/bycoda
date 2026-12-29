@@ -77,6 +77,87 @@ test("stash actions fit a narrow rail and commit files remain navigable", async 
   ).toBeVisible();
 });
 
+test("keeps commit file selection on failed rename/create and fetch, with one error owner and working fetch retry", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(
+    "/tests/browser/source-control/git-workspace.html?fail-branch-naming&fail-fetch",
+    {
+      waitUntil: "domcontentloaded",
+    },
+  );
+  await page.getByRole("button", { name: "Graph", exact: true }).click();
+  await page.getByRole("button", { name: "Open full graph", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Commit graph", exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Switch to feature/graph", exact: true }),
+  ).toBeVisible({ timeout: 30000 });
+
+  // Select a commit and a specific file in the commit inspector.
+  await dialog.getByRole("button").filter({ hasText: "Workspace change 39" }).click();
+  const changed = dialog.getByRole("region", { name: "Changed files", exact: true });
+  await changed.getByRole("button", { name: /^src\/theme\.css/ }).click();
+  await expect(changed.getByRole("button", { name: /^src\/theme\.css/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  // Trigger Rename branch on main and fail inline: only the modal owns the error, and selection stays intact.
+  await dialog.getByRole("button", { name: "Actions for main", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Rename branch…", exact: true }).click();
+  const renameDialog = page.getByRole("dialog", { name: "Rename branch", exact: true });
+  await renameDialog.getByRole("textbox", { name: "Branch name", exact: true }).fill("taken-name");
+  await renameDialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(renameDialog).toContainText("Branch name already exists");
+  // No duplicate workspace banner error while or after cancelling the naming dialog.
+  await renameDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(renameDialog).toBeHidden();
+  await expect(dialog).not.toContainText("Updating branches failed");
+  await expect(changed.getByRole("button", { name: /^src\/theme\.css/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  // Trigger New branch from here and fail inline, then cancel: no stale naming retry remains.
+  await dialog.getByRole("button", { name: "Actions for main", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Create branch from here…", exact: true }).click();
+  const createDialog = page.getByRole("dialog", { name: "New branch", exact: true });
+  await createDialog
+    .getByRole("textbox", { name: "Branch name", exact: true })
+    .fill("taken-branch");
+  await createDialog.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(createDialog).toContainText("Branch name already exists");
+  await createDialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dialog).not.toContainText("Updating branches failed");
+  await expect(changed.getByRole("button", { name: /^src\/theme\.css/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  // Trigger a failed Fetch: selected commit/file stays intact and banner exposes working Retry.
+  const actions = dialog.getByRole("button", { name: "Working tree actions", exact: true });
+  const fetchLead = dialog.getByRole("button", { name: /^Fetch(?:\s*\d+)?$/ });
+  if (await fetchLead.isVisible()) await fetchLead.click();
+  else {
+    await actions.click();
+    await page.getByRole("menuitem", { name: "Fetch", exact: true }).click();
+  }
+  await expect(dialog).toContainText("Fetching failed");
+  await expect(changed.getByRole("button", { name: /^src\/theme\.css/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await dialog.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(dialog).not.toContainText("Fetching failed");
+  await expect(changed.getByRole("button", { name: /^src\/theme\.css/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
 test("graph scope, file filtering and keyboard resizing preserve Git context", async ({ page }) => {
   // The branch rail grows only while the workspace has room (at most its width minus 720 px).
   await page.setViewportSize({ width: 1280, height: 800 });

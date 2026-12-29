@@ -114,3 +114,31 @@ fn sends_cc_and_bcc_in_smtp_envelope_and_keeps_bcc_out_of_headers() {
     smtp.send(&from.address, &mail.addresses(), &data).unwrap();
     server.join().unwrap();
 }
+
+#[test]
+fn xoauth2_missing_mechanism_reports_provider_neutral_oauth_error() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let timeout = Duration::from_secs(5);
+    let server = std::thread::spawn(move || {
+        let (_stream, _) = listener.accept().unwrap();
+    });
+    let mut smtp = Smtp {
+        conn: Conn::connect("127.0.0.1", port, false, Instant::now() + timeout).unwrap(),
+        host: "smtp.gmail.com".into(),
+        extensions: vec!["AUTH PLAIN LOGIN".into()],
+    };
+    let credential = Credential::OAuth {
+        user: "ada@gmail.com".into(),
+        token: "secret-token".into(),
+    };
+    let error = smtp.login(&credential, " Sign in again.").unwrap_err();
+    assert!(
+        error.contains("smtp.gmail.com does not support OAuth sign-in (XOAUTH2)"),
+        "{error}"
+    );
+    assert!(!error.contains("Microsoft"), "{error}");
+    assert!(!error.contains("secret-token"), "{error}");
+    drop(smtp);
+    server.join().unwrap();
+}

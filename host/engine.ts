@@ -1665,13 +1665,18 @@ export class HostEngine {
   ): ConversationRewindAdapter {
     let schema: Promise<void> | undefined;
     const initialize = () =>
-      (schema ??= this.store.db.scope(() =>
-        this.store.db.exec(`
+      (schema ??= this.store.db
+        .scope(() =>
+          this.store.db.exec(`
       CREATE TABLE IF NOT EXISTS managed_rewind_receipts (
         operation_id TEXT PRIMARY KEY, session_id TEXT NOT NULL,
         signature TEXT NOT NULL, revision INTEGER NOT NULL
       )`),
-      ));
+        )
+        .catch((error) => {
+          schema = undefined;
+          throw error;
+        }));
     const path = (operationId: string) => join(rescueRoot, `${refComponent(operationId)}.json`);
     const receipt = async (operationId: string) => {
       await initialize();
@@ -5876,7 +5881,7 @@ export class HostEngine {
                 undefined,
                 undefined,
                 undefined,
-                (identity) => ownership!.observe(identity),
+                (identity, isAlive) => ownership!.observe(identity, isAlive),
               )
             : await this.shell(originalCwd, command);
         if (result.terminationFailed) {

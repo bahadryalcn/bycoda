@@ -223,10 +223,13 @@ export async function handleDesktopRecordsRpc(
       request.result = await dependencies.editorDrafts.clear(documentId, revision, payloadDigest);
       break;
     }
-    case EDITOR_DRAFTS_INVENTORY_METHOD:
-      EditorDraftsInventoryParamsSchema.parse(params);
-      request.result = await dependencies.editorDrafts.inventory();
+    case EDITOR_DRAFTS_INVENTORY_METHOD: {
+      const { hidden } = EditorDraftsInventoryParamsSchema.parse(params);
+      request.result = await dependencies.editorDrafts.inventory(
+        hidden ? { hidden: true } : undefined,
+      );
       break;
+    }
     case EDITOR_DRAFTS_HIDE_METHOD: {
       const { documentId, revision, payloadDigest } = EditorDraftsHideParamsSchema.parse(params);
       request.result = await dependencies.editorDrafts.hide(documentId, revision, payloadDigest);

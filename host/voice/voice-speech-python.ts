@@ -65,7 +65,7 @@ try:
                 pass
     emit({'ready': True, 'device': device, 'engine': engine})
 except Exception as error:
-    emit({'error': 'GPU voice is unavailable. Install GPU support or choose CPU in Chat settings.' if str(error) == 'gpu-unavailable' else 'The natural voice could not start. Check the voice installation and available memory in Chat settings.'})
+    emit({'error': 'GPU voice is unavailable. Install GPU support or choose CPU in Voice settings.' if str(error) == 'gpu-unavailable' else 'The natural voice could not start. Check the voice installation and available memory in Voice settings.'})
     sys.exit(1)
 pending = queue.Queue(maxsize=1)
 current = None
@@ -95,5 +95,5 @@ while True:
                 emit({'id': id, 'audio': pcm_chunk(samples), 'sampleRate': sample_rate})
         emit({'id': id, 'done': True})
     except Exception:
-        emit({'id': id, 'error': 'Local voice playback failed. Check the voice installation in Chat settings.'})
+        emit({'id': id, 'error': 'Local voice playback failed. Check the voice installation in Voice settings.'})
 `;

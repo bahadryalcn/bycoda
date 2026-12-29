@@ -96,20 +96,27 @@ export function Toggle({
   on,
   onChange,
   disabled = false,
+  busy = false,
+  describedBy,
 }: {
   label: string;
   on: boolean;
   onChange: (on: boolean) => void;
   disabled?: boolean;
+  busy?: boolean;
+  describedBy?: string;
 }) {
   return (
     <Switch
       type="button"
       aria-label={label}
+      aria-describedby={describedBy}
       checked={on}
       compact
       disabled={disabled}
+      busy={busy}
       onCheckedChange={(next) => {
+        if (busy) return;
         onChange(next);
         toggleCue?.();
       }}

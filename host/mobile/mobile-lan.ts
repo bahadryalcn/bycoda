@@ -715,6 +715,7 @@ export class MobileLanAccess {
         this.tlsOptions?.ingressSecret,
       );
       let wss: ReturnType<typeof createMobileWssGateway> | undefined;
+      let attemptedSavedPort: number | undefined;
       try {
         let portChanged = false;
         const listenSaved = async (
@@ -723,13 +724,18 @@ export class MobileLanAccess {
           slot: number,
         ) => {
           if (savedPort) {
+            attemptedSavedPort = savedPort;
             try {
-              return await listen(savedPort);
+              const result = await listen(savedPort);
+              attemptedSavedPort = undefined;
+              return result;
             } catch (error) {
               if ((error as NodeJS.ErrnoException).code !== "EACCES") throw error;
+              attemptedSavedPort = undefined;
               portChanged = true;
             }
           }
+          attemptedSavedPort = undefined;
           await listenStablePort(listen, this.environmentId, slot);
         };
         const listenGateway = (port: number) =>
@@ -814,12 +820,15 @@ export class MobileLanAccess {
         });
         return await this.status();
       } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
         this.notice =
-          (error as NodeJS.ErrnoException).code === "EADDRINUSE"
-            ? "The saved mobile port is in use. Free it and retry."
-            : (error as NodeJS.ErrnoException).code === "EACCES"
-              ? "The mobile port is blocked by Windows or system policy. Choose another port or check network permissions."
-              : (error as NodeJS.ErrnoException).code === "EADDRNOTAVAIL"
+          code === "EADDRINUSE"
+            ? attemptedSavedPort
+              ? `The saved mobile port (${attemptedSavedPort}) is in use. Free port ${attemptedSavedPort} and retry.`
+              : "No free mobile port is available on this computer. Free a local port and retry."
+            : code === "EACCES"
+              ? "The mobile port is blocked by Windows or system policy. Check firewall or network permissions and retry."
+              : code === "EADDRNOTAVAIL"
                 ? "The selected mobile address is no longer available. Choose an active network and retry."
                 : "Mobile access could not start. Check the selected network and retry.";
         // Retried every poll: log each distinct failure once.

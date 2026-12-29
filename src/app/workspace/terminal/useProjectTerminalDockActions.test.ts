@@ -104,7 +104,12 @@ it("closes every terminal and the panel, keeping one opened during confirmation"
   try {
     await act(async () => root.render(createElement(Consumer)));
     act(() => actions.onCloseProjectTerminals());
-    expect(confirmCloseTerminals).toHaveBeenLastCalledWith([one, two], undefined, undefined);
+    expect(confirmCloseTerminals).toHaveBeenLastCalledWith(
+      [one, two],
+      undefined,
+      undefined,
+      undefined,
+    );
     const dock = ref.current[0];
     ref.current = [{ ...dock, pane: { ...dock.pane, files: [one, two, late] } }];
     await act(async () => finish(true));
@@ -113,6 +118,67 @@ it("closes every terminal and the panel, keeping one opened during confirmation"
     act(() => actions.onCloseProjectTerminals());
     await act(async () => finish(true));
     expect(ref.current).toEqual([]);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("passes Host shell IDs through single non-last and bulk closes and keeps shells when declined", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const first = newTerminalFile("remote://host/a", "remote-1");
+  const second = newTerminalFile("remote://host/a", "remote-2");
+  const hostShells = {
+    [first.id]: { projectCwd: "remote://host/a" },
+    [second.id]: { projectCwd: "remote://host/a" },
+  };
+  const pane = { ...newEditorPane(first), files: [first, second] };
+  const ref = {
+    current: [
+      {
+        projectPath: "remote://host/a",
+        pane,
+        side: "bottom",
+        size: 200,
+        open: true,
+        hostShells,
+      },
+    ] as ProjectTerminalDock[],
+  };
+  vi.mocked(confirmCloseTerminal).mockResolvedValueOnce(false);
+  vi.mocked(confirmCloseTerminals).mockResolvedValueOnce(false);
+  let actions!: ReturnType<typeof useProjectTerminalDockActions>;
+  function Consumer() {
+    actions = useProjectTerminalDockActions({
+      projectCwdRef: { current: "remote://host/a" },
+      dock: {
+        projectTerminalsRef: ref,
+        setProjectTerminals: (update: (value: ProjectTerminalDock[]) => ProjectTerminalDock[]) => {
+          ref.current = update(ref.current);
+        },
+      },
+    } as unknown as ProjectTerminalDockActionDeps);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Consumer)));
+    await act(async () => actions.onCloseProjectTerminal(first.id));
+    expect(confirmCloseTerminal).toHaveBeenLastCalledWith(first, {
+      last: false,
+      remoteRuns: undefined,
+      hostShells,
+    });
+    expect(ref.current[0].pane.files.map((file) => file.id)).toEqual([first.id, second.id]);
+
+    await act(async () => actions.onCloseProjectTerminals());
+    expect(confirmCloseTerminals).toHaveBeenLastCalledWith(
+      [first, second],
+      undefined,
+      undefined,
+      hostShells,
+    );
+    expect(ref.current[0].pane.files.map((file) => file.id)).toEqual([first.id, second.id]);
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

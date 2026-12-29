@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import type { z } from "zod";
 import type {
   DecisionAssistParams,
@@ -136,6 +136,12 @@ function assertEndpoint(endpoint: string | undefined): void {
   if (endpoint !== undefined) assertEndpointAllowed(endpoint);
 }
 
+function sameFilePath(a: string, b: string): boolean {
+  const left = resolve(a);
+  const right = resolve(b);
+  return process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
 function withoutSourceRouting(routing: DecisionRouting, sourceId: string): DecisionRouting {
   return Object.fromEntries(
     Object.entries(routing).flatMap(([task, route]) =>
@@ -191,8 +197,40 @@ export class DecisionModelsService implements DecisionService {
     return runDecisionAssist(this.gateway, params);
   }
 
-  async listSources(): Promise<DecisionSource[]> {
-    return (await this.load()).sources;
+  async listSources(options?: { includeManaged?: boolean }): Promise<DecisionSource[]> {
+    const sources = (await this.load()).sources;
+    const includeManaged = options?.includeManaged === true;
+    return Promise.all(sources.map((source) => this.projectLocalSource(source, includeManaged)));
+  }
+
+  /**
+   * Projects live installer liveness (and, when opted in, verified installer ownership) onto copies
+   * of local sources without writing runtime state to config.json. External services and stored
+   * error/missing states keep their persisted semantics.
+   */
+  private async projectLocalSource(
+    source: DecisionSource,
+    includeManaged: boolean,
+  ): Promise<DecisionSource> {
+    if (source.kind !== "local") return source;
+    let next = source;
+    if (source.local?.runtimePath && typeof this.installer.status === "function") {
+      const live = await this.installer.status(source);
+      if (live.state === "running") next = { ...next, status: "ready" };
+      else if (live.state === "stopped") {
+        if (source.status !== "error") next = { ...next, status: "stopped" };
+      } else if (live.state === "error") next = { ...next, status: "error" };
+      else if (source.status === "ready") next = { ...next, status: "stopped" };
+    }
+    if (
+      includeManaged &&
+      source.local?.modelPath &&
+      typeof this.installer.isManagedInstall === "function" &&
+      (await this.installer.isManagedInstall(source))
+    ) {
+      next = { ...next, managedInstall: true };
+    }
+    return next;
   }
 
   async addSource(input: DecisionSourceInput, apiKey?: string): Promise<DecisionSource> {
@@ -287,12 +325,26 @@ export class DecisionModelsService implements DecisionService {
           config,
           AbortSignal.any([controller.signal, AbortSignal.timeout(SCAN_TIMEOUT_MS)]),
         );
-        const keptEarlier = result.incomplete && result.found.length === 0;
-        this.lastScan = {
-          result: keptEarlier ? { ...result, found: this.lastScan?.result.found ?? [] } : result,
-          scannedAt: this.now(),
-          scope: scanScope(config.discovery),
-        };
+        const scope = scanScope(config.discovery);
+        const sameScope = this.lastScan?.scope === scope;
+        const keptEarlier =
+          result.incomplete &&
+          result.found.length === 0 &&
+          sameScope &&
+          (this.lastScan?.result.found.length ?? 0) > 0;
+        if (keptEarlier && this.lastScan) {
+          this.lastScan = {
+            result: { ...result, found: this.lastScan.result.found },
+            scannedAt: this.lastScan.scannedAt,
+            scope: this.lastScan.scope,
+          };
+        } else {
+          this.lastScan = {
+            result,
+            scannedAt: this.now(),
+            scope,
+          };
+        }
         return { ...this.lastScan.result, scannedAt: this.lastScan.scannedAt };
       })
       .finally(() => {
@@ -428,7 +480,55 @@ export class DecisionModelsService implements DecisionService {
   }
 
   async uninstallLocal(sourceId: string): Promise<LocalStatus> {
-    return this.installer.uninstall(await this.requireSource(sourceId));
+    const config = await this.load();
+    const source = config.sources.find((entry) => entry.id === sourceId);
+    if (!source) throw new Error("Decision source not found.");
+    const owned =
+      typeof this.installer.isManagedInstall === "function" &&
+      (await this.installer.isManagedInstall(source));
+    if (!owned)
+      throw new Error(
+        "Only models installed by Bycoda can be uninstalled. Remove the source instead.",
+      );
+    const modelPath = source.local?.modelPath;
+    const affected = modelPath
+      ? config.sources.filter(
+          (entry) =>
+            entry.id === source.id ||
+            (entry.local?.modelPath !== undefined &&
+              sameFilePath(entry.local.modelPath, modelPath)),
+        )
+      : [source];
+    for (const other of affected) {
+      if (other.id !== source.id) await this.installer.stop(other.id);
+    }
+    const status = await this.installer.uninstall(source);
+    // Reconcile every saved source and task route referencing the deleted managed file.
+    const affectedIds = new Set(affected.map((entry) => entry.id));
+    const secretRefs = await this.mutate((current) => {
+      const removed = current.sources.filter(
+        (entry) =>
+          affectedIds.has(entry.id) ||
+          (modelPath !== undefined &&
+            entry.local?.modelPath !== undefined &&
+            sameFilePath(entry.local.modelPath, modelPath)),
+      );
+      const removedIds = new Set(removed.map((entry) => entry.id));
+      let routing = current.routing;
+      for (const id of removedIds) routing = withoutSourceRouting(routing, id);
+      return {
+        config: {
+          ...current,
+          sources: current.sources.filter((entry) => !removedIds.has(entry.id)),
+          routing,
+        },
+        result: removed
+          .map((entry) => entry.secretRef)
+          .filter((ref): ref is string => ref !== undefined),
+      };
+    });
+    for (const ref of secretRefs) await this.secrets.delete(ref).catch(() => undefined);
+    return status;
   }
 
   /** Host shutdown: stops the model servers this Host started. Servers the owner runs are untouched. */

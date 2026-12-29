@@ -1,4 +1,6 @@
 import { expect, it } from "vitest";
+import { setLanguagePreference } from "../../../shared/i18n";
+import { syncOwnerFailureText } from "../../sync/model/nativeSyncCompletion";
 import { summarizeSync } from "./syncSummary";
 
 const now = 1_000_000_000_000;
@@ -94,4 +96,34 @@ it("keeps a transient wait muted and treats TLS failures as permanent", () => {
       now,
     ).tone,
   ).toBe("danger");
+});
+
+it("localizes storage, deadline and wrapped sync causes in non-English locales while keeping muted and unsupported states", async () => {
+  try {
+    await setLanguagePreference("de");
+    const storageCause = "Library sync progress could not be saved in this app. Retry sync.";
+    const storage = summarizeSync({ state: "error", lastError: storageCause, pendingOps: 0 }, now);
+    expect(storage.tone).toBe("danger");
+    expect(storage.text).not.toContain("Library sync progress could not be saved");
+    expect(storage.text).not.toContain("Sync failed:");
+
+    const deadlineCause = "Library sync timed out. It will retry later.";
+    const deadline = summarizeSync(
+      { state: "error", lastError: deadlineCause, pendingOps: 0 },
+      now,
+    );
+    expect(deadline.tone).toBe("danger");
+    expect(deadline.text).not.toContain("Library sync timed out");
+
+    const wrapped = syncOwnerFailureText(new Error(storageCause));
+    expect(wrapped).not.toContain("Library sync progress could not be saved");
+    expect(wrapped).not.toContain("Sync could not start");
+
+    expect(summarizeSync({ state: "unsupported", pendingOps: 0 }, now).tone).toBe("warning");
+    expect(
+      summarizeSync({ state: "error", lastError: storageCause, pendingOps: 0 }, now, true).tone,
+    ).toBe("muted");
+  } finally {
+    await setLanguagePreference("en");
+  }
 });

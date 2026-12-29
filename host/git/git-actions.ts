@@ -14,6 +14,7 @@ import {
   hostConflictStages,
   hostConflictStageSet,
   hostOperationState,
+  hostOperationStateChecked,
   hostUnmerged,
   unmergedMessage,
 } from "./git-conflicts";
@@ -148,6 +149,18 @@ const gitOrNull = (root: string, args: string[]) =>
     (out) => out.trim() || null,
     () => null,
   );
+
+const isNotGitRepositoryError = (error: unknown) =>
+  error instanceof Error && /not a git repository \(or any/i.test(error.message);
+
+async function gitReadInRepo(root: string, args: string[]): Promise<string | null> {
+  try {
+    return await git(root, args);
+  } catch (error) {
+    if (isNotGitRepositoryError(error)) return null;
+    throw error;
+  }
+}
 
 async function ensureWorkTree(root: string): Promise<void> {
   if ((await gitOrNull(root, ["rev-parse", "--is-inside-work-tree"])) !== "true")
@@ -797,7 +810,7 @@ async function runGitActionUncached(
     case "git_management_snapshot":
       return gitManagementSnapshot(root);
     case "git_operation_state":
-      return operationState(root);
+      return hostOperationStateChecked(root);
     case "git_conflicts":
       return conflicts(root);
     case "git_operation_status": {
@@ -807,7 +820,7 @@ async function runGitActionUncached(
     case "git_tags":
       return (
         (
-          await gitOrNull(root, [
+          await gitReadInRepo(root, [
             "for-each-ref",
             "--sort=-creatordate",
             "--format=%(refname:lstrip=2)",
@@ -819,7 +832,7 @@ async function runGitActionUncached(
           .filter(Boolean) ?? []
       );
     case "git_remotes":
-      return ((await gitOrNull(root, ["remote", "-v"])) ?? "").split("\n").flatMap((line) => {
+      return ((await gitReadInRepo(root, ["remote", "-v"])) ?? "").split("\n").flatMap((line) => {
         const [name, rest] = line.split("\t");
         const url = rest
           ?.trim()
@@ -828,7 +841,7 @@ async function runGitActionUncached(
         return name && url !== undefined ? [{ name: name.trim(), url }] : [];
       });
     case "git_stash_list": {
-      const output = await gitOrNull(root, [
+      const output = await gitReadInRepo(root, [
         "stash",
         "list",
         "--format=%gd%x00%H%x00%gs%x00%ct%x1e",

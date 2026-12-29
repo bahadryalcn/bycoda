@@ -208,3 +208,230 @@ it("saves a custom port and returns to the default", async () => {
   expect(mock.remote).toHaveBeenLastCalledWith("local", "ollama.port.set", { port: null });
   expect(button("Use default")).toBeUndefined();
 });
+
+it("keeps an unsaved model draft across refetch and unrelated actions, retries the exact set, and discards without writing", async () => {
+  mock.remote.mockImplementation(async (_machine: string, method: string, params: unknown) => {
+    if (method === "ollama.opencode.save") throw new Error("config write failed");
+    if (method === "ollama.port.set") return running({ port: 12000, portCustom: true });
+    if (method === "ollama.status") return running();
+    return running({
+      opencode: { config: "ready", models: (params as { models: string[] }).models },
+    });
+  });
+  await render();
+  await act(async () => checkbox("gemma:2b")?.click());
+  expect(checkbox("gemma:2b")?.checked).toBe(true);
+  expect(container.textContent).toContain("Could not save the OpenCode models.");
+  expect(button("Retry")).toBeDefined();
+  expect(button("Discard")).toBeDefined();
+
+  // Passive refetch ("Check again") preserves the unsaved draft and recovery controls.
+  const checkAgain = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Check again"]',
+  )!;
+  await act(async () => checkAgain.click());
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(checkbox("gemma:2b")?.checked).toBe(true);
+  expect(button("Retry")).toBeDefined();
+  expect(button("Discard")).toBeDefined();
+
+  // Unrelated action (port change) does not hide or clear the unsaved draft recovery.
+  const portInput = container.querySelector<HTMLInputElement>(
+    "input[inputmode], input[type=number]",
+  )!;
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => {
+    setValue.call(portInput, "12000");
+    portInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("Save")?.click());
+  expect(checkbox("gemma:2b")?.checked).toBe(true);
+  expect(button("Retry")).toBeDefined();
+
+  // Retrying unchanged posts the exact unsaved set and clears recovery on success.
+  mock.remote.mockImplementation(async (_machine: string, method: string, params: unknown) =>
+    method === "ollama.opencode.save"
+      ? running({ opencode: { config: "ready", models: (params as { models: string[] }).models } })
+      : running(),
+  );
+  await act(async () => button("Retry")!.click());
+  expect(mock.remote).toHaveBeenLastCalledWith("local", "ollama.opencode.save", {
+    models: ["qwen3:8b", "gemma:2b"],
+  });
+  expect(button("Retry")).toBeUndefined();
+  expect(button("Discard")).toBeUndefined();
+});
+
+it("discards a failed model draft back to the authoritative status without writing", async () => {
+  mock.remote.mockImplementation(async (_machine: string, method: string) => {
+    if (method === "ollama.opencode.save") throw new Error("disk full");
+    return running();
+  });
+  await render();
+  await act(async () => checkbox("gemma:2b")?.click());
+  expect(checkbox("gemma:2b")?.checked).toBe(true);
+  const saveCallsBeforeDiscard = mock.remote.mock.calls.filter(
+    ([, method]) => method === "ollama.opencode.save",
+  ).length;
+  expect(saveCallsBeforeDiscard).toBe(1);
+
+  await act(async () => button("Discard")!.click());
+  expect(checkbox("gemma:2b")?.checked).toBe(false);
+  expect(button("Retry")).toBeUndefined();
+  expect(button("Discard")).toBeUndefined();
+  const saveCallsAfterDiscard = mock.remote.mock.calls.filter(
+    ([, method]) => method === "ollama.opencode.save",
+  ).length;
+  expect(saveCallsAfterDiscard).toBe(1);
+});
+
+it("keeps upstream pull error text out of the headline and exposes redacted detail on expansion", async () => {
+  mock.remote.mockResolvedValue(
+    running({
+      pull: {
+        model: "qwen3:8b",
+        state: "failed",
+        completed: 0,
+        total: 0,
+        error: "pull model manifest: Bearer secret-token-12345 file not found",
+      },
+    }),
+  );
+  await render();
+  expect(container.textContent).toContain("Could not download qwen3:8b.");
+  expect(container.textContent).not.toContain("pull model manifest");
+  expect(container.textContent).not.toContain("secret-token-12345");
+  const detailsButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find((item) =>
+    item.textContent?.includes("Details"),
+  );
+  expect(detailsButton).toBeDefined();
+  await act(async () => detailsButton!.click());
+  expect(document.body.textContent).toContain("pull model manifest");
+  expect(document.body.textContent).toContain("Bearer <redacted>");
+  expect(document.body.textContent).not.toContain("secret-token-12345");
+});
+
+it("applies only the user's draft additions and removals to a refreshed model list on Retry", async () => {
+  const withThree = (opencodeModels: string[]) =>
+    running({
+      models: [
+        { name: "qwen3:8b", size: 5_000_000_000, parameterSize: "8.2B", chat: true, tools: true },
+        { name: "gemma:2b", size: 1_000_000_000, chat: true, tools: false },
+        { name: "llama3:8b", size: 4_000_000_000, chat: true, tools: true },
+      ],
+      opencode: { config: "ready", models: opencodeModels },
+    });
+
+  let serverModels = ["qwen3:8b"];
+  let failSave = true;
+  mock.remote.mockImplementation(async (_machine: string, method: string, params: unknown) => {
+    if (method === "ollama.opencode.save") {
+      if (failSave) throw new Error("write busy");
+      serverModels = (params as { models: string[] }).models;
+      return withThree(serverModels);
+    }
+    return withThree(serverModels);
+  });
+
+  await render();
+  // User adds gemma:2b while saved is [qwen3:8b]; save fails.
+  await act(async () => checkbox("gemma:2b")?.click());
+  expect(button("Retry")).toBeDefined();
+
+  // Another client updates saved list to [qwen3:8b, llama3:8b] before refresh.
+  serverModels = ["qwen3:8b", "llama3:8b"];
+  const checkAgain = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Check again"]',
+  )!;
+  await act(async () => checkAgain.click());
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(checkbox("qwen3:8b")?.checked).toBe(true);
+  expect(checkbox("gemma:2b")?.checked).toBe(true);
+  expect(checkbox("llama3:8b")?.checked).toBe(true);
+
+  failSave = false;
+  await act(async () => button("Retry")!.click());
+  expect(mock.remote).toHaveBeenLastCalledWith("local", "ollama.opencode.save", {
+    models: ["qwen3:8b", "llama3:8b", "gemma:2b"],
+  });
+
+  // Removal delta: user unchecks gemma:2b (fails), external refresh adds another model, Retry keeps the external model.
+  failSave = true;
+  await act(async () => checkbox("gemma:2b")?.click());
+  expect(button("Retry")).toBeDefined();
+  serverModels = ["qwen3:8b", "llama3:8b", "gemma:2b", "mistral:7b"];
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Check again"]')!.click(),
+  );
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+  failSave = false;
+  await act(async () => button("Retry")!.click());
+  expect(mock.remote).toHaveBeenLastCalledWith("local", "ollama.opencode.save", {
+    models: ["qwen3:8b", "llama3:8b", "mistral:7b"],
+  });
+});
+
+it("keeps Retry and Discard controls visible when Ollama becomes stopped or missing", async () => {
+  // Stopped state
+  let nextStatus: OllamaStatus = running();
+  let failSave = true;
+  mock.remote.mockImplementation(async (_machine: string, method: string, params: unknown) => {
+    if (method === "ollama.opencode.save") {
+      if (failSave) throw new Error("config locked");
+      return running({
+        runtime: "stopped",
+        models: [],
+        opencode: { config: "ready", models: (params as { models: string[] }).models },
+      });
+    }
+    return nextStatus;
+  });
+
+  await render();
+  await act(async () => checkbox("gemma:2b")?.click());
+  expect(button("Retry")).toBeDefined();
+  expect(button("Discard")).toBeDefined();
+
+  nextStatus = running({ runtime: "stopped", models: [] });
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Check again"]')!.click(),
+  );
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(container.textContent).toContain("Ollama is installed but not running.");
+  expect(button("Retry")).toBeDefined();
+  expect(button("Discard")).toBeDefined();
+
+  failSave = false;
+  await act(async () => button("Retry")!.click());
+  expect(mock.remote).toHaveBeenLastCalledWith("local", "ollama.opencode.save", {
+    models: ["qwen3:8b", "gemma:2b"],
+  });
+  expect(button("Retry")).toBeUndefined();
+  expect(button("Discard")).toBeUndefined();
+
+  // Missing state
+  act(() => root.unmount());
+  root = createRoot(container);
+  nextStatus = running();
+  failSave = true;
+  await render();
+  await act(async () => checkbox("gemma:2b")?.click());
+  nextStatus = running({ runtime: "missing", models: [] });
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label="Check again"]')!.click(),
+  );
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(container.textContent).toContain("Ollama is not installed on this computer.");
+  expect(button("Retry")).toBeDefined();
+  expect(button("Discard")).toBeDefined();
+
+  const savesBeforeDiscard = mock.remote.mock.calls.filter(
+    ([, method]) => method === "ollama.opencode.save",
+  ).length;
+  await act(async () => button("Discard")!.click());
+  expect(button("Retry")).toBeUndefined();
+  expect(button("Discard")).toBeUndefined();
+  expect(
+    mock.remote.mock.calls.filter(([, method]) => method === "ollama.opencode.save").length,
+  ).toBe(savesBeforeDiscard);
+});

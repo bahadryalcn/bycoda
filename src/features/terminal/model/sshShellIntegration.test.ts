@@ -18,10 +18,13 @@ vi.mock("@tauri-apps/api/event", () => ({
     return native.unlisten;
   }),
 }));
+import { getLanguagePreference, setLanguagePreference } from "../../../shared/i18n";
+import { RemoteShellSuggestions } from "../ui/RemoteShellSuggestions";
 import {
   useSshShellIntegration,
   validSshShellState,
   type SshShellController,
+  type SshShellState,
 } from "./sshShellIntegration";
 afterEach(() => {
   vi.clearAllMocks();
@@ -91,6 +94,71 @@ it("never mixes host/user sessions and accepts through native validation without
   } finally {
     await act(async () => root.unmount());
     host.remove();
+  }
+});
+
+it("localizes stale suggestion and unavailable shell failure details without Error: prefixes", async () => {
+  const previous = getLanguagePreference();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  await act(async () => setLanguagePreference("tr"));
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  let controller!: SshShellController;
+  function Harness() {
+    controller = useSshShellIntegration("ssh-tr", true);
+    return createElement(RemoteShellSuggestions, {
+      shell: controller,
+      terminal: null,
+      onClose: vi.fn(),
+      preview: { prefix: "git ", suggestions: ["git status"] },
+      selectionMode: true,
+    });
+  }
+  try {
+    await act(async () => root.render(createElement(Harness)));
+    await expect(controller.accept("git status")).rejects.toThrow(
+      "Öneri güncel değil; shell isteminde yeni bir anlık görüntü isteyin",
+    );
+
+    // Invalid request id produces localized details without a String(reason) "Error:" prefix.
+    native.invoke.mockResolvedValueOnce("" as never);
+    await act(async () => controller.request());
+    expect(controller.notice).toBe("Uzak kabuk entegrasyonu kullanılamıyor");
+    expect(controller.noticeDetails).toBe("Uzak kabuk entegrasyonu kullanılamıyor");
+    expect(controller.noticeDetails).not.toContain("Error:");
+
+    // Rendered suggestion acceptance failure displays clean localized details without "Error:".
+    await act(async () => controller.dismiss());
+    await act(async () =>
+      root.render(
+        createElement(RemoteShellSuggestions, {
+          shell: {
+            ...controller,
+            state: snapshot as SshShellState,
+            accept: async () => controller.accept("git status"),
+          },
+          terminal: null,
+          onClose: vi.fn(),
+          selectionMode: true,
+        }),
+      ),
+    );
+    const option = host.querySelector<HTMLElement>('[role="option"]')!;
+    await act(async () => option.click());
+    const details = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "Ayrıntılar",
+    );
+    expect(details).toBeDefined();
+    await act(async () => details!.click());
+    expect(document.body.textContent).toContain(
+      "Öneri güncel değil; shell isteminde yeni bir anlık görüntü isteyin",
+    );
+    expect(document.body.textContent).not.toContain("Error:");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    await act(async () => setLanguagePreference(previous));
   }
 });
 

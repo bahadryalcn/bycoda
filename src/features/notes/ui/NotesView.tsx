@@ -16,6 +16,7 @@ import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { InlineAction } from "../../../shared/ui/ActionHost";
 import { ContextMenu } from "../../../shared/ui/ContextMenu";
 import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
+import { Alert } from "../../../shared/ui/Alert";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { LiveText } from "../../../shared/ui/LiveText";
@@ -687,6 +688,22 @@ export function NotesView({
       );
       return next;
     });
+  };
+
+  const onRecovered = (recovered: Note, options: { select: boolean }) => {
+    setNotes((current) => {
+      const next = [
+        summarizeNote(recovered),
+        ...current.filter((item) => item.id !== recovered.id),
+      ];
+      next.sort(
+        (a, b) =>
+          (b.contentUpdatedAt ?? b.updatedAt) - (a.contentUpdatedAt ?? a.updatedAt) ||
+          a.id.localeCompare(b.id),
+      );
+      return next;
+    });
+    if (options.select) setSelectedId(recovered.id);
   };
 
   const onAddToChat = (note: Note, targetCwd?: string) => {
@@ -1412,6 +1429,8 @@ export function NotesView({
               recents={recents}
               activeCwd={cwd}
               onSaved={onSaved}
+              onRecovered={onRecovered}
+              onSelectNote={setSelectedId}
               onAddToChat={onAddToChat}
               onDelete={() => selectedSummary && setDeleteTargets([selectedSummary])}
             />
@@ -1657,6 +1676,8 @@ function NoteDetail({
   recents,
   activeCwd,
   onSaved,
+  onRecovered,
+  onSelectNote,
   onAddToChat,
   onDelete,
   findRequest,
@@ -1667,6 +1688,8 @@ function NoteDetail({
   recents: RecentProject[];
   activeCwd?: string;
   onSaved: (note: Note) => void;
+  onRecovered: (note: Note, options: { select: boolean }) => void;
+  onSelectNote: (id: string) => void;
   onAddToChat: (note: Note, targetCwd?: string) => void;
   onDelete: () => void;
   findRequest?: NoteFindRequest;
@@ -1692,6 +1715,8 @@ function NoteDetail({
       recents={recents}
       activeCwd={activeCwd}
       onSaved={onSaved}
+      onRecovered={onRecovered}
+      onSelectNote={onSelectNote}
       onAddToChat={onAddToChat}
       onDelete={onDelete}
       findRequest={findRequest}
@@ -1706,6 +1731,8 @@ function NoteEditor({
   recents,
   activeCwd,
   onSaved,
+  onRecovered,
+  onSelectNote,
   onAddToChat,
   onDelete,
   findRequest,
@@ -1716,6 +1743,8 @@ function NoteEditor({
   recents: RecentProject[];
   activeCwd?: string;
   onSaved: (note: Note) => void;
+  onRecovered: (note: Note, options: { select: boolean }) => void;
+  onSelectNote: (id: string) => void;
   onAddToChat: (note: Note, targetCwd?: string) => void;
   onDelete: () => void;
   findRequest?: NoteFindRequest;
@@ -1781,6 +1810,17 @@ function NoteEditor({
   );
   const sourceCwd = projectChange?.path ?? note.sourceCwd;
   const [saveError, setSaveErrorState] = useState<string | null>(draftState.error);
+  const [imageNotice, setImageNotice] = useState<string | null>(null);
+  const [recoveryNotice, setRecoveryNotice] = useState<Note | null>(null);
+  const mountedRef = useRef(true);
+  const recoveredAwayRef = useRef(false);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- tracks mount state so a delayed recovery copy does not displace navigation
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const setSaveError = (error: string | null) => {
     setSaveErrorState(error);
     setDraftError(draftState, error);
@@ -1802,6 +1842,7 @@ function NoteEditor({
   const saveTimer = useRef<number | null>(null);
   const saveTimerWork = useRef<NoteInputWork | null>(null);
   const onSavedRef = useRef(onSaved);
+  const onRecoveredRef = useRef(onRecovered);
   bodyRef.current = body;
   // A refreshed row must not silently rebase an existing draft onto another
   // writer's mutation token. Only a clean editor may adopt it automatically.
@@ -1813,6 +1854,7 @@ function NoteEditor({
     noteRef.current = draftState.saved ?? draftState.base;
   }
   onSavedRef.current = onSaved;
+  onRecoveredRef.current = onRecovered;
   // Picker, preview paste, DOM and native drops; the draft owner applies the body.
   const { imageBusy, dropZoneRef, dropZoneHandlers, insertImage, pasteImages, onPreviewPaste } =
     useNoteImageInsertion({
@@ -1827,9 +1869,11 @@ function NoteEditor({
       onInserted: (value) => {
         editNote({ body: value });
         setSaveError(null);
+        setImageNotice(null);
         scheduleSave();
       },
       onError: setSaveError,
+      onPartialFailure: setImageNotice,
     });
   // A body that starts with a heading replaces the title field, so its port ends there too.
   useNoteTextInput(inputOwner, "title", titleFieldRef, !(noteHeading(body) && !titleError));
@@ -1988,7 +2032,14 @@ function NoteEditor({
   );
 
   const saveFromAction = async (action: "save" | "retry") => {
-    if (saving || recovering || saveActionRef.current) return;
+    if (
+      saving ||
+      recovering ||
+      saveActionRef.current ||
+      draftState.unadmittedInputs?.length ||
+      titleError
+    )
+      return;
     const work = inputOwner.operation(action);
     if (!work) {
       if (!inputOwner.closed()) setSaveError(noteInputWorkError(inputOwner).message);
@@ -2036,6 +2087,16 @@ function NoteEditor({
     return () => {
       draftState.mounts = Math.max(0, (draftState.mounts ?? 1) - 1);
       inputOwner.external(() => {});
+      if (recoveredAwayRef.current) {
+        editsRef.current = {};
+        bodyRef.current = noteRef.current.body;
+        projectChangeRef.current = null;
+        draftState.unadmittedInputs = undefined;
+        skipSave.current = false;
+        setDraftError(draftState, null);
+        pruneDraft(note.id, draftState);
+        return;
+      }
       if (inputOwner.closed() && !saveTimerWork.current) {
         pruneDraft(note.id, draftState);
         return;
@@ -2242,8 +2303,18 @@ function NoteEditor({
               action={{
                 label: t("Retry"),
                 pending: saveAction === "retry",
-                disabled: recovering || (saving && saveAction !== "retry"),
-                disabledReason: recovering ? t("Saving recovery copy…") : t("Saving…"),
+                disabled:
+                  recovering ||
+                  (saving && saveAction !== "retry") ||
+                  Boolean(draftState.unadmittedInputs?.length) ||
+                  Boolean(titleError),
+                disabledReason: recovering
+                  ? t("Saving recovery copy…")
+                  : draftState.unadmittedInputs?.length
+                    ? t("Edit the unadmitted text before retrying.")
+                    : titleError
+                      ? titleError
+                      : t("Saving…"),
                 onClick: () => void saveFromAction("retry"),
               }}
               secondaryAction={{
@@ -2262,19 +2333,47 @@ function NoteEditor({
                   try {
                     const submittedEdits = { ...editsRef.current };
                     const submittedProject = projectChangeRef.current;
-                    await createRecoveredNote({ title, body, tags, sourceCwd }, work);
+                    const recovered = await createRecoveredNote(
+                      { title, body, tags, sourceCwd },
+                      work,
+                    );
                     const remaining = { ...editsRef.current };
                     if (remaining.title === submittedEdits.title) delete remaining.title;
                     if (remaining.body === submittedEdits.body) delete remaining.body;
                     if (remaining.tags === submittedEdits.tags) delete remaining.tags;
-                    editsRef.current = remaining;
-                    bodyRef.current = remaining.body ?? noteRef.current.body;
-                    setEdits(remaining);
-                    if (projectChangeRef.current === submittedProject) {
-                      projectChangeRef.current = null;
-                      setProjectChange(null);
+                    const remainingProject =
+                      projectChangeRef.current === submittedProject
+                        ? null
+                        : projectChangeRef.current;
+                    const hasNewerEdits =
+                      Object.keys(remaining).length > 0 || remainingProject !== null;
+                    if (mountedRef.current && !hasNewerEdits) {
+                      // Keep submitted edits as canonical until NoteEditor unmounts so retiring
+                      // input ports do not record already-recovered text as unapplied private input.
+                      recoveredAwayRef.current = true;
+                      skipSave.current = true;
+                      onRecoveredRef.current(recovered, { select: true });
+                    } else {
+                      editsRef.current = remaining;
+                      bodyRef.current = remaining.body ?? noteRef.current.body;
+                      if (submittedEdits.title !== undefined && remaining.title === undefined) {
+                        draftState.unadmittedInputs = draftState.unadmittedInputs?.filter(
+                          (key) => key !== "title",
+                        );
+                      }
+                      setEdits(remaining);
+                      if (projectChangeRef.current === submittedProject) {
+                        projectChangeRef.current = null;
+                        setProjectChange(null);
+                      }
+                      if (!hasNewerEdits) {
+                        setSaveError(null);
+                        pruneDraft(note.id, draftState);
+                      } else if (mountedRef.current) {
+                        setRecoveryNotice(recovered);
+                      }
+                      onRecoveredRef.current(recovered, { select: false });
                     }
-                    setSaveError(null);
                     window.dispatchEvent(new Event(NOTES_CHANGED_EVENT));
                   } catch (error) {
                     setSaveError(errorText(error));
@@ -2286,6 +2385,34 @@ function NoteEditor({
                 },
               }}
             />
+          ) : null}
+          {recoveryNotice ? (
+            <Alert
+              tone="success"
+              className="note-detail-error"
+              title={t("Saved as new note")}
+              action={{
+                label: t("Open"),
+                onClick: () => {
+                  const targetId = recoveryNotice.id;
+                  setRecoveryNotice(null);
+                  onSelectNote(targetId);
+                },
+              }}
+              onDismiss={() => setRecoveryNotice(null)}
+            >
+              {recoveryNotice.title || t("Untitled")}
+            </Alert>
+          ) : null}
+          {imageNotice ? (
+            <Alert
+              tone="warning"
+              className="note-detail-error"
+              title={t("Some images could not be added")}
+              onDismiss={() => setImageNotice(null)}
+            >
+              {imageNotice}
+            </Alert>
           ) : null}
         </header>
         <Tabs

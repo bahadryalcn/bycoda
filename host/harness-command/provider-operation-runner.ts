@@ -7,7 +7,10 @@ import type {
 } from "../../src/shared/model/host-contracts/provider-operation";
 import { HarnessLoginError } from "../../src/integrations/harness/core/authErrors";
 import { errorText } from "../../src/shared/lib/errors";
-import { createProviderAccountProfile } from "../providers/provider-accounts";
+import {
+  createProviderAccountProfile,
+  invalidateAntigravityEvidence,
+} from "../providers/provider-accounts";
 import type { ProviderOperationRunner } from "./provider-operations";
 
 /**
@@ -83,6 +86,7 @@ export const hostProviderOperationRunner: ProviderOperationRunner = async (
         throw error;
       } finally {
         unsubscribe();
+        if (operation.harness === "antigravity") invalidateAntigravityEvidence();
       }
       return null;
     }

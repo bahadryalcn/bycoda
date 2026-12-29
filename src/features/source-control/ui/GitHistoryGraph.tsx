@@ -16,9 +16,11 @@ import { GitBranch, Maximize2, Search } from "../../../shared/ui/icons";
 import {
   gitCheckoutCommit,
   gitCherryPick,
+  gitConflicts,
   gitCreateBranchAt,
   gitCreateTag,
   gitCommitMessage,
+  gitOperationState,
   gitRemotes,
   gitReset,
   gitRevert,
@@ -141,12 +143,18 @@ export function GitHistoryGraph({
     setNaming(null);
   }
 
-  const run = async (action: () => Promise<unknown>) => {
+  const run = async (action: () => Promise<unknown>, options?: { revealConflicts?: boolean }) => {
     if (!actions || busy || !(await discardResolution())) return;
     try {
       await withGitOperation(cwd, t("Updating repository…"), action);
     } catch (error) {
-      if (fullOpen) setFullCommit(null);
+      if (fullOpen && options?.revealConflicts) {
+        const [op, activeConflicts] = await Promise.all([
+          gitOperationState(cwd).catch(() => null),
+          gitConflicts(cwd).catch(() => []),
+        ]);
+        if (op || activeConflicts.length > 0) setFullCommit(null);
+      }
       setGitFeedback(cwd, {
         kind: "error",
         get title() {
@@ -184,9 +192,9 @@ export function GitHistoryGraph({
         setNaming({ kind: id, commit });
         return;
       case "cherry-pick":
-        return run(() => gitCherryPick(cwd, sha));
+        return run(() => gitCherryPick(cwd, sha), { revealConflicts: true });
       case "revert":
-        return run(() => gitRevert(cwd, sha));
+        return run(() => gitRevert(cwd, sha), { revealConflicts: true });
       case "reset-soft":
         return run(() => gitReset(cwd, sha, "soft"));
       case "reset-mixed":

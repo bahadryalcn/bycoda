@@ -203,4 +203,29 @@ describe("project kinds", () => {
       expect(effectiveProjectKinds()).toEqual({ "g:/shop": "personal" });
     }
   });
+
+  it("normalizes legacy extended Windows drive keys on read and prefers already-normalized entries", () => {
+    localStorage.setItem(
+      "bycoda.projectKinds",
+      JSON.stringify({
+        "//?/g:/only-legacy": "work",
+        "//?/g:/both": "work",
+        "g:/both": "personal",
+        "g:/both-reversed": "personal",
+        "//?/g:/both-reversed": "work",
+        "remote://PC//?/g:/remote": "work",
+      }),
+    );
+    expect(projectKind("G:/only-legacy")).toBe("work");
+    expect(projectKind("\\\\?\\G:\\only-legacy")).toBe("work");
+    expect(projectKind("G:/both")).toBe("personal");
+    expect(projectKind("G:/both-reversed")).toBe("personal");
+    expect(projectKind("remote://PC/g:/remote")).toBe("work");
+    expect(readProjectKinds()).toEqual({
+      "g:/only-legacy": "work",
+      "g:/both": "personal",
+      "g:/both-reversed": "personal",
+      "remote://PC/g:/remote": "work",
+    });
+  });
 });

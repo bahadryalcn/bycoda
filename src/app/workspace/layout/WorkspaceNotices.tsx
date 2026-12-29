@@ -1,5 +1,4 @@
 import { AnnouncementNotices, FeedbackDialog, StatsConsentNotice } from "../../../features/account";
-import { CrashReportNotice } from "../../../features/diagnostics";
 import { DataSharingNotices } from "../../../features/data-sharing";
 import { PhoneAccountConnect } from "../../../features/connections/ui/PhoneAccountConnect";
 import { NearbyConnectRequests } from "../../../features/connections/ui/NearbyConnectRequests";
@@ -35,7 +34,6 @@ export function WorkspaceNotices({ sessionReminders }: WorkspaceNoticesProps) {
       <McpSignInRequests />
       <McpConsentNotice />
       <StatsConsentNotice />
-      <CrashReportNotice />
       <DataSharingNotices />
       <AnnouncementNotices />
       <PolicyUpdateNotice />

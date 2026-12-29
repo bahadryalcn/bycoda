@@ -255,6 +255,19 @@ describe("source copy", () => {
     ).toBe("dev@mac.test");
     expect(sshServerAddress(server())).toBe("mac.test");
   });
+
+  it("refuses a saved server whose inherited group failed resolution instead of falling back to raw sshEndpoint", async () => {
+    const broken = server({
+      effectiveSshEndpoint: undefined,
+      configurationError: "Selected SSH group no longer exists",
+    });
+    expect(mapSshDeviceEndpoint(broken)).toEqual({ ok: false, refusal: "configurationError" });
+    expect(await resolveSshDeviceEndpoint(broken)).toEqual({
+      ok: false,
+      refusal: "configurationError",
+    });
+    expect(sshRouteRefusalText("configurationError")).toBe("Invalid configuration");
+  });
 });
 
 describe("supplySshDeviceSources", () => {

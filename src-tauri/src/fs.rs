@@ -2050,7 +2050,7 @@ pub struct GitBranchEntry {
 /// Local branches, plus remote-only branches that can be checked out.
 #[tauri::command]
 pub async fn git_branches(cwd: String) -> Result<GitBranches, String> {
-    tauri::async_runtime::spawn_blocking(move || Ok(git_branches_for(&expand_home(&cwd))))
+    tauri::async_runtime::spawn_blocking(move || git_branches_checked(&expand_home(&cwd)))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -2100,10 +2100,15 @@ pub async fn git_stash(
 
 /// Delete every stash entry. This cannot be undone.
 #[tauri::command]
-pub async fn git_stash_clear(cwd: String) -> Result<(), String> {
-    spawn_git_mutation(cwd, git_stash_clear_for)
-        .await
-        .map_err(|e| e.to_string())?
+pub async fn git_stash_clear(
+    cwd: String,
+    expected_shas: Option<Vec<String>>,
+) -> Result<(), String> {
+    spawn_git_mutation(cwd, move |root| {
+        git_stash_clear_for(root, expected_shas.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Check out a commit without moving any branch (detached HEAD).
@@ -2163,7 +2168,7 @@ pub async fn git_reset(cwd: String, sha: String, mode: String) -> Result<(), Str
 #[tauri::command]
 pub async fn git_operation_state(cwd: String) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        Ok(git_operation_state_for(&expand_home(&cwd)).map(str::to_string))
+        git_operation_state_checked(&expand_home(&cwd)).map(|op| op.map(str::to_string))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -2365,7 +2370,7 @@ pub struct GitRemote {
 
 #[tauri::command]
 pub async fn git_remotes(cwd: String) -> Result<Vec<GitRemote>, String> {
-    tauri::async_runtime::spawn_blocking(move || Ok(git_remotes_for(&expand_home(&cwd))))
+    tauri::async_runtime::spawn_blocking(move || git_remotes_checked(&expand_home(&cwd)))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -2387,7 +2392,7 @@ pub async fn git_remote_remove(cwd: String, name: String) -> Result<(), String> 
 /// Tag names, newest first.
 #[tauri::command]
 pub async fn git_tags(cwd: String) -> Result<Vec<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || Ok(git_tags_for(&expand_home(&cwd))))
+    tauri::async_runtime::spawn_blocking(move || git_tags_checked(&expand_home(&cwd)))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -6883,6 +6888,10 @@ fn is_index_lock_error(error: &str) -> bool {
 }
 
 fn git_checked_once(root: &Path, args: &[&str]) -> Result<(), String> {
+    git_checked_stdout(root, args).map(|_| ())
+}
+
+fn git_checked_stdout(root: &Path, args: &[&str]) -> Result<String, String> {
     let mut cmd = git_cmd_for_args(args);
     cmd.arg("--no-pager")
         .arg("-C")
@@ -6894,7 +6903,7 @@ fn git_checked_once(root: &Path, args: &[&str]) -> Result<(), String> {
     let output =
         output_with_timeout(&mut cmd, git_command_timeout(args)).map_err(|e| e.to_string())?;
     if output.status.success() {
-        return Ok(());
+        return Ok(String::from_utf8_lossy(&output.stdout).into_owned());
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -6907,6 +6916,20 @@ fn git_checked_once(root: &Path, args: &[&str]) -> Result<(), String> {
         return Err(msg.to_string());
     }
     Err(format!("git {} failed", args.join(" ")))
+}
+
+fn is_not_git_repository_error(error: &str) -> bool {
+    error
+        .to_ascii_lowercase()
+        .contains("not a git repository (or any")
+}
+
+fn git_read_in_repo(root: &Path, args: &[&str]) -> Result<Option<String>, String> {
+    match git_checked_stdout(root, args) {
+        Ok(stdout) => Ok(Some(stdout)),
+        Err(error) if is_not_git_repository_error(&error) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 pub(crate) fn git_run(root: &Path, args: &[&str]) -> Option<String> {
@@ -7444,10 +7467,15 @@ fn git_is_work_tree(root: &Path) -> bool {
     git_stdout(root, &["rev-parse", "--is-inside-work-tree"]).as_deref() == Some("true")
 }
 
+#[cfg(test)]
 fn git_branches_for(root: &Path) -> GitBranches {
+    git_branches_checked(root).unwrap_or_default()
+}
+
+fn git_branches_checked(root: &Path) -> Result<GitBranches, String> {
     // One listing names both kinds of ref and marks the checked-out branch:
     // the branch pickers reload this after every commit or checkout.
-    let Some(listing) = git_run(
+    let Some(listing) = git_read_in_repo(
         root,
         &[
             "for-each-ref",
@@ -7455,8 +7483,9 @@ fn git_branches_for(root: &Path) -> GitBranches {
             "refs/heads",
             "refs/remotes",
         ],
-    ) else {
-        return GitBranches::default();
+    )?
+    else {
+        return Ok(GitBranches::default());
     };
     // No marked branch: HEAD is detached, or on a branch with no commit yet.
     let current_branch = listing
@@ -7538,11 +7567,11 @@ fn git_branches_for(root: &Path) -> GitBranches {
             .then_with(|| a.remote.cmp(&b.remote))
     });
 
-    GitBranches {
+    Ok(GitBranches {
         current,
         detached,
         branches,
-    }
+    })
 }
 
 fn git_checkout_for(root: &Path, name: &str, remote: Option<&str>) -> Result<String, String> {
@@ -7609,8 +7638,38 @@ fn git_stash_for(root: &Path, message: Option<&str>, mode: GitStashMode) -> Resu
     git_checked(root, &args)
 }
 
-fn git_stash_clear_for(root: &Path) -> Result<(), String> {
+fn git_stash_clear_for(root: &Path, expected_shas: Option<&[String]>) -> Result<(), String> {
     git_work_tree_checked(root)?;
+    if let Some(expected) = expected_shas {
+        if expected.len() > 1000
+            || !expected.iter().all(|sha| {
+                matches!(sha.len(), 40 | 64) && sha.bytes().all(|c| c.is_ascii_hexdigit())
+            })
+        {
+            return Err("Invalid expected stash snapshot".into());
+        }
+        let listed = git_run(root, &["stash", "list", "--format=%H"]).ok_or_else(|| {
+            "Could not read Git stashes. Check repository access and retry.".to_string()
+        })?;
+        let current: Vec<&str> = listed
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        if current.len() != expected.len()
+            || current
+                .iter()
+                .zip(expected.iter())
+                .any(|(actual, want)| !actual.eq_ignore_ascii_case(want))
+        {
+            return Err("Stash list changed; refresh and review the list again".into());
+        }
+        if let Some(tip) = current.first() {
+            // Compare-and-swap also protects against Git clients outside our mutation queue.
+            git_checked(root, &["update-ref", "-d", "refs/stash", tip])?;
+        }
+        return Ok(());
+    }
     git_checked(root, &["stash", "clear"])
 }
 
@@ -7671,8 +7730,13 @@ fn git_create_tag_for(root: &Path, name: &str, sha: &str) -> Result<(), String> 
     git_checked(root, &["tag", &name, sha])
 }
 
+#[cfg(test)]
 fn git_tags_for(root: &Path) -> Vec<String> {
-    git_run(
+    git_tags_checked(root).unwrap_or_default()
+}
+
+fn git_tags_checked(root: &Path) -> Result<Vec<String>, String> {
+    let Some(text) = git_read_in_repo(
         root,
         &[
             "for-each-ref",
@@ -7680,13 +7744,16 @@ fn git_tags_for(root: &Path) -> Vec<String> {
             "--format=%(refname:lstrip=2)",
             "refs/tags",
         ],
-    )
-    .unwrap_or_default()
-    .lines()
-    .map(str::trim)
-    .filter(|line| !line.is_empty())
-    .map(str::to_string)
-    .collect()
+    )?
+    else {
+        return Ok(Vec::new());
+    };
+    Ok(text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect())
 }
 
 fn git_delete_tag_for(root: &Path, name: &str) -> Result<(), String> {
@@ -7723,9 +7790,16 @@ fn git_known_remote(root: &Path, name: &str) -> Result<String, String> {
     Ok(name.to_string())
 }
 
+#[cfg(test)]
 fn git_remotes_for(root: &Path) -> Vec<GitRemote> {
-    git_run(root, &["remote", "-v"])
-        .unwrap_or_default()
+    git_remotes_checked(root).unwrap_or_default()
+}
+
+fn git_remotes_checked(root: &Path) -> Result<Vec<GitRemote>, String> {
+    let Some(text) = git_read_in_repo(root, &["remote", "-v"])? else {
+        return Ok(Vec::new());
+    };
+    Ok(text
         .lines()
         .filter_map(|line| {
             let (name, rest) = line.split_once('\t')?;
@@ -7735,7 +7809,7 @@ fn git_remotes_for(root: &Path) -> Vec<GitRemote> {
                 url: url.to_string(),
             })
         })
-        .collect()
+        .collect())
 }
 
 fn git_remote_add_for(root: &Path, name: &str, url: &str) -> Result<(), String> {
@@ -7788,6 +7862,44 @@ fn git_dir_has(root: &Path, name: &str) -> bool {
     git_stdout(root, &["rev-parse", "--git-path", name])
         .map(|path| root.join(path).exists())
         .unwrap_or(false)
+}
+
+pub(crate) fn git_operation_state_checked(root: &Path) -> Result<Option<&'static str>, String> {
+    const MARKERS: [(&str, &str); 5] = [
+        ("rebase-merge", "rebase"),
+        ("rebase-apply", "rebase"),
+        ("CHERRY_PICK_HEAD", "cherry-pick"),
+        ("REVERT_HEAD", "revert"),
+        ("MERGE_HEAD", "merge"),
+    ];
+    let Some(output) = git_read_in_repo(
+        root,
+        &[
+            "rev-parse",
+            "--git-path",
+            "rebase-merge",
+            "--git-path",
+            "rebase-apply",
+            "--git-path",
+            "CHERRY_PICK_HEAD",
+            "--git-path",
+            "REVERT_HEAD",
+            "--git-path",
+            "MERGE_HEAD",
+        ],
+    )?
+    else {
+        return Ok(None);
+    };
+    let lines: Vec<&str> = output.lines().map(str::trim).collect();
+    for (index, (_, op)) in MARKERS.iter().enumerate() {
+        if let Some(path) = lines.get(index).filter(|path| !path.is_empty()) {
+            if root.join(path).exists() {
+                return Ok(Some(*op));
+            }
+        }
+    }
+    Ok(None)
 }
 
 pub(crate) fn git_operation_state_for(root: &Path) -> Option<&'static str> {
@@ -7927,7 +8039,7 @@ fn git_stash_list_checked(root: &Path) -> Result<Vec<GitStashEntry>, String> {
         &["stash", "list", "--format=%gd%x00%H%x00%gs%x00%ct%x1e"],
     ) else {
         return match git_checked(root, &["rev-parse", "--is-inside-work-tree"]) {
-            Err(error) if error.to_lowercase().contains("not a git repository") => Ok(Vec::new()),
+            Err(error) if is_not_git_repository_error(&error) => Ok(Vec::new()),
             Err(error) => Err(error),
             Ok(()) => Err("Could not read Git stashes. Check repository access and retry.".into()),
         };
@@ -9511,14 +9623,16 @@ pub async fn write_text_file(
     .await
 }
 
-/// Atomically replace a binary file (such as an edited .xlsx or .docx document)
-/// from a temporary file in the same directory.
+/// Atomically replace a binary file (such as an edited .xlsx or .udf document)
+/// from a temporary file in the same directory. With `expected_sha256` the save fails
+/// with `FILE_CHANGED` when the file on disk no longer matches what was opened.
 #[tauri::command]
 pub async fn write_binary_file(
     app: AppHandle,
     window: tauri::Window,
     path: String,
     data: String,
+    expected_sha256: Option<String>,
 ) -> Result<(), String> {
     use base64::Engine as _;
     let admission = admit_window_buffers(&window)?;
@@ -9527,9 +9641,27 @@ pub async fn write_binary_file(
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(data.as_bytes())
             .map_err(|e| format!("Invalid binary payload: {e}"))?;
-        write_bytes_atomic_checked(&path, &bytes, MAX_PREVIEW_BYTES, || Ok(()))
+        write_binary_bytes(&path, &bytes, expected_sha256.as_deref())
     })
     .await
+}
+
+fn write_binary_bytes(
+    path: &str,
+    bytes: &[u8],
+    expected_sha256: Option<&str>,
+) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    write_bytes_atomic_checked(path, bytes, MAX_PREVIEW_BYTES, || {
+        if let Some(expected) = expected_sha256 {
+            let current = std::fs::read(expand_home(path))
+                .map_err(|_| "FILE_CHANGED: file changed on disk.".to_string())?;
+            if format!("{:x}", Sha256::digest(&current)) != expected {
+                return Err("FILE_CHANGED: file changed on disk.".into());
+            }
+        }
+        Ok(())
+    })
 }
 
 pub(crate) fn write_text_file_sync(path: &str, content: &str) -> Result<(), String> {
@@ -14500,7 +14632,17 @@ mod tests {
     fn git_branches_empty_outside_a_repo() {
         let dir = tmp("git-branches-none");
         std::fs::write(dir.0.join("notes.txt"), "hello\n").unwrap();
-        assert_eq!(git_branches_for(&dir.0), GitBranches::default());
+        assert_eq!(
+            git_branches_checked(&dir.0).unwrap(),
+            GitBranches::default()
+        );
+    }
+
+    #[test]
+    fn git_branches_propagates_listing_failures() {
+        let broken = tmp("git-branches-broken");
+        std::fs::write(broken.0.join(".git"), "gitdir: ./missing-git-dir\n").unwrap();
+        assert!(git_branches_checked(&broken.0).is_err());
     }
 
     #[test]
@@ -15032,8 +15174,27 @@ mod tests {
             "unstaged\n"
         );
 
-        assert_eq!(git_stash_list_for(&dir.0).len(), 3);
-        git_stash_clear_for(&dir.0).unwrap();
+        let reviewed: Vec<String> = git_stash_list_for(&dir.0)
+            .into_iter()
+            .map(|entry| entry.sha)
+            .collect();
+        assert_eq!(reviewed.len(), 3);
+        // A concurrent stash pushed while confirming must block clearing and leave all stashes intact.
+        write("b.txt", "fourth\n");
+        git_stash_for(&dir.0, Some("concurrent"), GitStashMode::Tracked).unwrap();
+        let updated: Vec<String> = git_stash_list_for(&dir.0)
+            .into_iter()
+            .map(|entry| entry.sha)
+            .collect();
+        assert_eq!(updated.len(), 4);
+        assert!(git_stash_clear_for(&dir.0, Some(&reviewed))
+            .unwrap_err()
+            .contains("Stash list changed"));
+        assert_eq!(git_stash_list_for(&dir.0).len(), 4);
+        assert!(git_stash_clear_for(&dir.0, Some(&["HEAD".to_string()]))
+            .unwrap_err()
+            .contains("Invalid expected"));
+        git_stash_clear_for(&dir.0, Some(&updated)).unwrap();
         assert_eq!(git_stash_list_for(&dir.0), Vec::new());
     }
 
@@ -15181,6 +15342,41 @@ mod tests {
         assert!(git_delete_tag_for(&dir.0, "").is_err());
         git_delete_tag_for(&dir.0, "v1").unwrap();
         assert_eq!(git_tags_for(&dir.0), vec!["release/v2".to_string()]);
+    }
+
+    #[test]
+    fn git_checked_reads_distinguish_empty_non_repo_and_failures() {
+        let empty_repo = tmp("git-checked-empty");
+        if !init_git_commit(&empty_repo.0, &[("a.txt", "alpha\n")]) {
+            return;
+        }
+        assert_eq!(
+            git_tags_checked(&empty_repo.0).unwrap(),
+            Vec::<String>::new()
+        );
+        assert_eq!(git_remotes_checked(&empty_repo.0).unwrap(), Vec::new());
+        assert_eq!(git_operation_state_checked(&empty_repo.0).unwrap(), None);
+        assert!(git_stash_list_checked(&empty_repo.0).unwrap().is_empty());
+
+        let non_repo = tmp("git-checked-non-repo");
+        assert_eq!(git_tags_checked(&non_repo.0).unwrap(), Vec::<String>::new());
+        assert_eq!(git_remotes_checked(&non_repo.0).unwrap(), Vec::new());
+        assert_eq!(git_operation_state_checked(&non_repo.0).unwrap(), None);
+        assert!(git_stash_list_checked(&non_repo.0).unwrap().is_empty());
+
+        let broken = tmp("git-checked-broken");
+        std::fs::create_dir_all(broken.0.join("not-a-repo")).unwrap();
+        std::fs::write(broken.0.join(".git"), "gitdir: ./not-a-repo\n").unwrap();
+        assert!(git_tags_checked(&broken.0).is_err());
+        assert!(git_remotes_checked(&broken.0).is_err());
+        assert!(git_operation_state_checked(&broken.0).is_err());
+        assert!(git_stash_list_checked(&broken.0).is_err());
+        assert!(is_not_git_repository_error(
+            "fatal: not a git repository (or any of the parent directories): .git"
+        ));
+        assert!(!is_not_git_repository_error(
+            "fatal: not a git repository: /repo/.git/worktrees/missing"
+        ));
     }
 
     #[test]
@@ -15418,5 +15614,33 @@ mod spawn_gate_tests {
         let started = Instant::now();
         let _next = gate.wait_turn();
         assert!(started.elapsed() >= GIT_STARTUP_WINDOW - Duration::from_millis(20));
+    }
+}
+
+#[cfg(test)]
+mod write_binary_tests {
+    use super::*;
+    use sha2::{Digest, Sha256};
+
+    #[test]
+    fn a_file_changed_after_opening_is_not_overwritten() {
+        let dir =
+            std::env::temp_dir().join(format!("bycoda-write-binary-sha-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("report.xlsx");
+        let path_str = path.to_string_lossy().to_string();
+        std::fs::write(&path, b"original").unwrap();
+        let opened = format!("{:x}", Sha256::digest(b"original"));
+
+        std::fs::write(&path, b"external-edit").unwrap();
+        let err = write_binary_bytes(&path_str, b"our-edit", Some(&opened)).unwrap_err();
+        assert!(err.starts_with("FILE_CHANGED:"), "unexpected error: {err}");
+        assert_eq!(std::fs::read(&path).unwrap(), b"external-edit");
+
+        let current = format!("{:x}", Sha256::digest(b"external-edit"));
+        write_binary_bytes(&path_str, b"our-edit", Some(&current)).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"our-edit");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

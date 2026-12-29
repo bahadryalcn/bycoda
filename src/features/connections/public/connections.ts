@@ -19,6 +19,7 @@ export {
   remoteTabCwd,
   requestMachineEdit,
   sessionAccessForMachine,
+  subscribeRemoteCapabilities,
   useRemoteMachines,
 } from "../model/connections";
 export { machineLabel } from "../model/machineIdentity";

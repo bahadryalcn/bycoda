@@ -897,11 +897,11 @@ test("populated source control for a remote project keeps restrictions visible",
   await page.getByRole("tab", { name: "Worktrees", exact: true }).press("Enter");
   const repo = page.locator('[data-setting-id="project-worktrees"]');
   await expect(
-    repo.getByText("Deleting worktrees runs on this computer", {
+    repo.getByText("to use this on projects on another computer", {
       exact: false,
     }),
   ).toBeVisible();
-  // Creation routes through the connected machine's Host; only deletion stays restricted.
+  // This Host is too old to delete worktrees; creation still routes through it.
   await expect(repo.getByRole("button", { name: "Create worktree", exact: true })).toBeEnabled();
   const remoteTrees = repo.getByRole("list", {
     name: "Worktrees",

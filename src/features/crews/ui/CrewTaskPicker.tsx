@@ -3,9 +3,10 @@ import { useEffect } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Alert } from "../../../shared/ui/Alert";
-import { ErrorNotice } from "../../../shared/ui/ErrorNotice";
+import { InlineError } from "../../../shared/ui/InlineError";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
 import { useProjectCrews } from "../model/crewClient";
+import { resolveCrewSelection } from "../model/crewResolution";
 
 /**
  * Choose the crew a task runs with. Shown only once the owner picked Crew as the executor;
@@ -29,40 +30,38 @@ export function CrewTaskPicker({
   useLocale();
   const crews = useProjectCrews(cwd, !!cwd && !!machineId);
   const centrally = useConnectionErrorShownCentrally(crews.error);
-  const available = crews.data?.machine.id === machineId && crews.data?.taskExecutionSupported;
-  const definitions = available ? crews.data!.definitions : [];
-  const valid = !value || definitions.some((definition) => definition.id === value);
-  // A saved crew cannot be judged missing while the host is still answering or failed to.
-  const loading = !!value && !crews.data && !crews.error && crews.isFetching;
+  const resolution = resolveCrewSelection(crews, machineId, value);
   // Reports validity to the form that owns Save; the picker has no other way to block it.
-  useEffect(() => onValidityChange(valid), [valid, onValidityChange]);
+  useEffect(() => onValidityChange(resolution.valid), [resolution.valid, onValidityChange]);
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <SearchableSelect
         label={t("Crew")}
         value={value ?? ""}
         disabled={disabled}
-        options={definitions.map((definition) => ({
+        options={resolution.crews.map((definition) => ({
           value: definition.id,
           label: definition.name,
           description: definition.projectId ? t("This project") : t("All projects on this host"),
         }))}
         onChange={onChange}
       />
-      {loading && <LoadingText>{t("Loading crews…")}</LoadingText>}
-      {crews.error && !centrally && (
-        <ErrorNotice
-          tone="warning"
-          title={t("Could not load the crews for this project.")}
-          detail={crews.error.message}
-          action={{
+      {resolution.loading && <LoadingText>{t("Loading crews…")}</LoadingText>}
+      {resolution.hasFailure && !centrally && (
+        <InlineError
+          details={resolution.errorDetails}
+          retry={{
+            onRetry: () => {
+              void crews.refetch().catch(() => {});
+            },
             label: t("Retry"),
             pending: crews.isFetching,
-            onClick: () => void crews.refetch(),
           }}
-        />
+        >
+          {t("Could not load the crews for this project.")}
+        </InlineError>
       )}
-      {value && !valid && !loading && !crews.error && (
+      {resolution.status === "missing" && (
         <Alert tone="warning">{t("Connect an updated host and choose an available crew.")}</Alert>
       )}
     </div>

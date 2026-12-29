@@ -10,6 +10,13 @@ import {
 } from "./session-commands";
 import { HostTaskSchema } from "./tasks";
 
+/**
+ * Added after phones shipped whose strict parser rejects unknown `CrewMessage` keys.
+ * A phone says in `connection.hello` that it reads them (`crewMessageTruncation`); the others
+ * receive messages without `truncated` and `previewTruncated`.
+ */
+export const CREW_MESSAGE_TRUNCATION_CAPABILITY = "crews.message-truncation.v1";
+
 // Structural inventory only. Existing manual parsers retain text/number limits,
 // role requirements, scope/dependency checks, fingerprints and authority.
 const text = z.string();
@@ -123,6 +130,8 @@ export const CrewMessageSchema = z.strictObject({
   taskId: text.optional(),
   createdAt: SafeCounterSchema,
   resolvedAt: SafeCounterSchema.optional(),
+  truncated: z.boolean().optional(),
+  previewTruncated: z.boolean().optional(),
   routingWait: z
     .strictObject({
       memberId: text,

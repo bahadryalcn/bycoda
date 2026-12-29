@@ -277,6 +277,54 @@ it("stages several approvals one by one and sends every decision together", asyn
   }
 });
 
+it("denies every request in a chat batch, including staged approvals, when Deny all is chosen", async () => {
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  const ask = (id: string) =>
+    requestOwnerApproval({
+      id,
+      sessionId: "batch-deny-all",
+      input: {
+        title: `Request ${id}`,
+        message: `Exact ${id}`,
+        confirmLabel: "Approve",
+        cancelLabel: "Cancel",
+        deadline: Date.now() + 60_000,
+      },
+    });
+  const button = (name: string) =>
+    [...element.querySelectorAll<HTMLButtonElement>("button")].find(
+      (item) => item.textContent?.trim() === name || item.getAttribute("aria-label") === name,
+    );
+  try {
+    await act(async () =>
+      root.render(
+        createElement(OwnerApprovalChat, {
+          sessionId: "batch-deny-all",
+          children: "Conversation",
+        }),
+      ),
+    );
+    let answers!: Promise<boolean>[];
+    await act(async () => {
+      answers = ["deny-one", "deny-two", "deny-three"].map(ask);
+    });
+    expect(button("Cancel")).toBeUndefined();
+    expect(button("Deny all")).toBeDefined();
+    await act(async () => button("Approve")!.click());
+    await act(async () => button("Approve")!.click());
+    expect(element.textContent).toContain("2 approved, 0 denied");
+    await act(async () => button("Deny all")!.click());
+    expect(await Promise.all(answers)).toEqual([false, false, false]);
+    expect(ownerApprovalsSnapshot()).toHaveLength(0);
+  } finally {
+    for (const request of ownerApprovalsSnapshot()) settleOwnerApproval(request.id, false);
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});
+
 it("defers an off-page batch without answering it and reopens it from the pending list", async () => {
   const element = document.createElement("div");
   document.body.append(element);
@@ -409,6 +457,92 @@ it("opens a presented request in the dialog over its visible chat and names who 
     expect(await answer).toBe(false);
   } finally {
     act(() => root.unmount());
+    element.remove();
+  }
+});
+
+it("disposes any typed secret draft on terminal removal and never carries it to a later request", async () => {
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  let active = true;
+  let notifyRevoked: (() => void) | undefined;
+  try {
+    await act(async () =>
+      root.render(
+        createElement(OwnerApprovalChat, {
+          sessionId: "secret-chat",
+          visible: true,
+          children: createElement("p", {}, "Conversation"),
+        }),
+      ),
+    );
+    let first!: Promise<string | null>;
+    await act(async () => {
+      first = requestOwnerSecretInput(
+        {
+          id: "secret-revoked-1",
+          sessionId: "secret-chat",
+          input: {
+            title: "Secret request",
+            message: "Project: /repo\nName: API_KEY\nPurpose: Call API",
+            fieldLabel: "API_KEY",
+            confirmLabel: "Save secret",
+            cancelLabel: "Cancel",
+            deadline: Date.now() + 60_000,
+          },
+        },
+        () => active,
+        (listener) => {
+          notifyRevoked = listener;
+          return () => undefined;
+        },
+      );
+    });
+    const input = element.querySelector<HTMLInputElement>("input")!;
+    expect(input).not.toBeNull();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        "synthetic-unsaved-draft",
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(input.value).toBe("synthetic-unsaved-draft");
+
+    // Revoking the source terminally removes the form and disposes its typed draft.
+    await act(async () => {
+      active = false;
+      notifyRevoked?.();
+    });
+    expect(await first).toBeNull();
+    expect(element.querySelector("input")).toBeNull();
+    expect(element.textContent).not.toContain("synthetic-unsaved-draft");
+
+    // A later request mounts a clean, empty input.
+    let second!: Promise<string | null>;
+    await act(async () => {
+      second = requestOwnerSecretInput({
+        id: "secret-revoked-2",
+        sessionId: "secret-chat",
+        input: {
+          title: "Secret request",
+          message: "Project: /repo\nName: API_KEY\nPurpose: Call API",
+          fieldLabel: "API_KEY",
+          confirmLabel: "Save secret",
+          cancelLabel: "Cancel",
+          deadline: Date.now() + 60_000,
+        },
+      });
+    });
+    const nextInput = element.querySelector<HTMLInputElement>("input")!;
+    expect(nextInput).not.toBeNull();
+    expect(nextInput.value).toBe("");
+    await act(async () => cancelOwnerSecretInput("secret-revoked-2"));
+    expect(await second).toBeNull();
+  } finally {
+    for (const request of ownerSecretInputsSnapshot()) cancelOwnerSecretInput(request.id);
+    await act(async () => root.unmount());
     element.remove();
   }
 });

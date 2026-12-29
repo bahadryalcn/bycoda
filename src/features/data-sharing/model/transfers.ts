@@ -3,12 +3,15 @@ import { createSharingHistory } from "./sharingHistory";
 
 export type SharingMode = "off" | "ask" | "auto";
 export type SharingKind = "diagnostics" | "activity" | "statistics" | "tokens";
+export type CrashOrigin = "app" | "host";
 export type SharingFile = { name: string; text: string };
 export type SharingDetails = {
   kind: SharingKind;
   destination: string;
   files: readonly SharingFile[];
   linkedToAccount: boolean;
+  /** Non-sensitive crash context for crash-triggered diagnostic reviews; never raw crash text. */
+  crashOrigin?: CrashOrigin;
 };
 /** A category's stored mode. `save` returns whether the choice was persisted. */
 export type SharingPermission = {
@@ -46,13 +49,29 @@ const activityPreference = createStoredSetting<string>({
   serialize: (value) => value,
 });
 
-const activityGrant = (accountId: string) => JSON.stringify([new Date().toDateString(), accountId]);
-const activityReviewDeferred = (accountId: string) => `deferred:${activityGrant(accountId)}`;
+export type ActivityDailyStatus = "none" | "allowed-today" | "paused-today";
+
+const activityGrant = (accountId: string, now = new Date()) =>
+  JSON.stringify([now.toDateString(), accountId]);
+const activityReviewDeferred = (accountId: string, now = new Date()) =>
+  `deferred:${activityGrant(accountId, now)}`;
 
 export const activitySharing = {
   load(): SharingMode {
     const value = activityPreference.load();
     return value === "auto" || value === "off" ? value : "ask";
+  },
+  loadRaw: activityPreference.load,
+  dailyStatus(
+    accountId: string | null = dataTransfers.accountId(),
+    now = new Date(),
+  ): ActivityDailyStatus {
+    if (!accountId) return "none";
+    const value = activityPreference.load();
+    if (value === "auto" || value === "off" || value === "ask") return "none";
+    if (value === activityGrant(accountId, now)) return "allowed-today";
+    if (value === activityReviewDeferred(accountId, now)) return "paused-today";
+    return "none";
   },
   save: (mode: SharingMode) => activityPreference.save(mode),
   subscribe: activityPreference.subscribe,
@@ -62,11 +81,21 @@ export const activitySharing = {
 export function createTransferQueue(history = createSharingHistory()) {
   let pending: Transfer[] = [];
   let accountGeneration = 0;
+  let currentAccountId: string | null = null;
   let sequence = 0;
   const listeners = new Set<() => void>();
+  const accountListeners = new Set<() => void>();
   const notify = () => listeners.forEach((listener) => listener());
+  const notifyAccount = () => accountListeners.forEach((listener) => listener());
   return {
     pending: () => pending[0] ?? null,
+    accountId: () => currentAccountId,
+    subscribeAccount(listener: () => void) {
+      accountListeners.add(listener);
+      return () => {
+        accountListeners.delete(listener);
+      };
+    },
     history: history.read,
     subscribeHistory: history.subscribe,
     subscribe(listener: () => void) {
@@ -77,8 +106,10 @@ export function createTransferQueue(history = createSharingHistory()) {
     },
     accountChanged(accountId: string | null) {
       accountGeneration++;
+      currentAccountId = accountId;
       for (const item of pending.filter((item) => item.linkedToAccount)) item.decide(false);
       history.setAccount(accountId);
+      notifyAccount();
     },
     async run(
       details: SharingDetails,

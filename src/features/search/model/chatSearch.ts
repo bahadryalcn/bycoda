@@ -12,7 +12,7 @@ import {
 import type { RecentProject } from "../../projects/model/recents";
 import { sessionDisplayTitle, type HarnessId } from "../../sessions/model/session";
 import type { SessionContentSession } from "../../sessions/data/sessionStore";
-import { asHarness, recencyBonus, type AppSearchHit } from "./appSearch";
+import { asHarness, positionsFromRanges, recencyBonus, type AppSearchHit } from "./appSearch";
 
 export type ChatScope = "everywhere" | "group" | "project";
 export type ChatDateRange = "any" | "week" | "month" | "year";
@@ -210,7 +210,7 @@ export function hitsFromContentSessions(sessions: SessionContentSession[]): AppS
         title,
         updatedAt: session.updatedAt,
         score: 10 + recencyBonus(session.updatedAt),
-        positions: [],
+        positions: title === session.title ? positionsFromRanges(title, session.titleRanges) : [],
       });
     }
     for (const hit of session.hits.slice(0, 2)) {
@@ -225,6 +225,7 @@ export function hitsFromContentSessions(sessions: SessionContentSession[]): AppS
         blockId: hit.blockId,
         role: hit.role,
         preview: hit.snippet,
+        positions: positionsFromRanges(hit.snippet, hit.ranges),
         score: 16 + recencyBonus(session.updatedAt),
       });
     }

@@ -20,6 +20,37 @@ pub struct SshJumpPolicy {
     pub known_hosts_file: Option<String>,
 }
 
+/// Quotes an already-expanded path for an OpenSSH configuration option (`argv_split`).
+/// Normalizes Windows separators to `/` so UNC prefixes and `\'` never collapse, escapes
+/// literal Unix backslashes, and rejects control characters, quotes, `%` tokens, and
+/// OpenSSH `${VAR}` environment expansion (or any `$` when `reject_all_dollars` is set).
+pub(crate) fn quote_config_path_for(
+    expanded: &str,
+    windows: bool,
+    reject_all_dollars: bool,
+) -> Result<String, String> {
+    if expanded.is_empty()
+        || expanded.len() > 4096
+        || expanded
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '"' | '%') || (reject_all_dollars && c == '$'))
+        || expanded.contains("${")
+    {
+        return Err("Invalid expanded SSH file reference".into());
+    }
+    // OpenSSH's quoted configuration lexer treats backslashes as escapes.
+    let value = if windows {
+        expanded.replace('\\', "/")
+    } else {
+        expanded.replace('\\', "\\\\")
+    };
+    Ok(format!("\"{value}\""))
+}
+
+pub(crate) fn quote_config_path(expanded: &str) -> Result<String, String> {
+    quote_config_path_for(expanded, cfg!(windows), false)
+}
+
 fn literal_path(value: &str) -> Result<String, String> {
     if value.is_empty()
         || value.len() > 4096
@@ -46,18 +77,33 @@ fn literal_path(value: &str) -> Result<String, String> {
         }
         value.into()
     };
-    // OpenSSH's quoted configuration lexer treats backslashes as escapes.
-    #[cfg(windows)]
-    let value = value.replace('\\', "/");
-    #[cfg(not(windows))]
-    let value = value.replace('\\', "\\\\");
-    if value
-        .chars()
-        .any(|c| c.is_control() || matches!(c, '"' | '%' | '$'))
-    {
-        return Err("Invalid expanded jump file reference".into());
+    quote_config_path_for(&value, cfg!(windows), true)
+        .map_err(|_| "Invalid expanded jump file reference".into())
+}
+
+/// Validates and returns the unbracketed `HostName` literal for a jump hop.
+/// Bracketed URI IP forms such as `[::1]` and legacy `[127.0.0.1]` are accepted
+/// and normalized without brackets so OpenSSH passes a resolver-valid literal
+/// alongside the separate `Port` directive.
+fn validated_hostname(host: &str) -> Result<&str, String> {
+    if host.contains([':', '[', ']']) {
+        let address = if host.starts_with('[') || host.ends_with(']') {
+            host.strip_prefix('[')
+                .and_then(|s| s.strip_suffix(']'))
+                .ok_or("Invalid jump IP address")?
+        } else {
+            host
+        };
+        if address.contains(['[', ']']) {
+            return Err("Invalid jump IP address".into());
+        }
+        address
+            .parse::<std::net::IpAddr>()
+            .map_err(|_| "Invalid jump IP address")?;
+        Ok(address)
+    } else {
+        Ok(host)
     }
-    Ok(format!("\"{value}\""))
 }
 
 pub(crate) fn validate(hops: &[SshJumpPolicy]) -> Result<(), String> {
@@ -77,16 +123,7 @@ pub(crate) fn validate(hops: &[SshJumpPolicy]) -> Result<(), String> {
             ..Default::default()
         })?;
         // HostName is a concrete DNS/IP literal, never an SSH URI or port.
-        if hop.host.contains([':', '[', ']']) {
-            let address = hop
-                .host
-                .strip_prefix('[')
-                .and_then(|s| s.strip_suffix(']'))
-                .unwrap_or(&hop.host);
-            address
-                .parse::<std::net::IpAddr>()
-                .map_err(|_| "Invalid jump IP address")?;
-        }
+        validated_hostname(&hop.host)?;
         for path in [
             &hop.identity_file,
             &hop.certificate_file,
@@ -105,9 +142,10 @@ fn render(hops: &[SshJumpPolicy]) -> Result<String, String> {
     validate(hops)?;
     let mut config = String::new();
     for (index, hop) in hops.iter().enumerate() {
+        let hostname = validated_hostname(&hop.host)?;
         config.push_str(&format!(
-            "Host bycoda-hop-{index}\n  HostName {}\n  Port {}\n  StrictHostKeyChecking yes\n",
-            hop.host, hop.port
+            "Host bycoda-hop-{index}\n  HostName {hostname}\n  Port {}\n  StrictHostKeyChecking yes\n",
+            hop.port
         ));
         if let Some(user) = &hop.user {
             config.push_str(&format!("  User {user}\n"));
@@ -352,13 +390,48 @@ mod tests {
             value.known_hosts_file = Some(bad.into());
             assert!(render(&[value]).is_err(), "{bad:?}");
         }
-        for bad in ["-oProxyCommand=evil", "x\nHost *", "alice@host"] {
+        for bad in [
+            "-oProxyCommand=evil",
+            "x\nHost *",
+            "alice@host",
+            "[::1",
+            "::1]",
+            "[[::1]]",
+            "[example.com]",
+            "[]",
+        ] {
             let mut value = hop();
             value.host = bad.into();
-            assert!(render(&[value]).is_err());
+            assert!(render(&[value]).is_err(), "{bad:?}");
         }
         assert!(render(&[]).is_err());
         assert!(render(&vec![hop(); 9]).is_err());
+    }
+
+    #[test]
+    fn bracketed_and_bare_ip_jump_hops_render_identical_unbracketed_hostname_and_port() {
+        for (bracketed_host, bare_host) in [("[::1]", "::1"), ("[127.0.0.1]", "127.0.0.1")] {
+            let mut bracketed = hop();
+            bracketed.host = bracketed_host.into();
+            bracketed.port = 2222;
+            let mut bare = bracketed.clone();
+            bare.host = bare_host.into();
+
+            let rendered_bracketed = render(std::slice::from_ref(&bracketed)).unwrap();
+            let rendered_bare = render(std::slice::from_ref(&bare)).unwrap();
+            assert_eq!(rendered_bracketed, rendered_bare, "{bracketed_host}");
+            assert!(
+                rendered_bracketed.contains(&format!("HostName {bare_host}\n  Port 2222\n")),
+                "{rendered_bracketed}"
+            );
+            assert!(
+                !rendered_bracketed.contains(&format!("HostName {bracketed_host}")),
+                "{rendered_bracketed}"
+            );
+
+            let guard = PreparedJumpConfig::create(std::slice::from_ref(&bracketed)).unwrap();
+            assert!(guard.matches(std::slice::from_ref(&bare)).unwrap());
+        }
     }
 
     #[test]

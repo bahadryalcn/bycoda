@@ -67,7 +67,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("names the server, the project and the session, and answers with Sign in or Dismiss", async () => {
+it("names the server, the project and the session, and answers with Sign in or Decline on all devices", async () => {
   await render({});
   const card = section();
   expect(card?.textContent).toContain("Sign in to linear");
@@ -76,7 +76,7 @@ it("names the server, the project and the session, and answers with Sign in or D
   ).toEqual(["Web", "Fix the sign-in", expect.stringContaining("Expires")]);
   await act(async () => button("Sign in")!.click());
   expect(mock.state.signIn).toHaveBeenCalledWith(ENTRY);
-  await act(async () => button("Dismiss")!.click());
+  await act(async () => button("Decline on all devices")!.click());
   expect(mock.state.dismiss).toHaveBeenCalledWith(ENTRY);
 });
 
@@ -102,7 +102,7 @@ it("offers only Cancel while the provider's page is open", async () => {
   await render({ active: { id: ENTRY.id, waiting: true } });
   expect(section()?.textContent).toContain("Finish signing in in your browser…");
   expect(button("Sign in")).toBeUndefined();
-  expect(button("Dismiss")).toBeUndefined();
+  expect(button("Decline on all devices")).toBeUndefined();
   await act(async () => button("Cancel")!.click());
   expect(mock.state.cancel).toHaveBeenCalled();
 });

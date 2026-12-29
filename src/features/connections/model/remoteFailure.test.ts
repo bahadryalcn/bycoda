@@ -8,6 +8,7 @@ import {
   isConnectionOrConnectingError,
   isHostAuthorizationRefusal,
   isLocalRefusal,
+  isPresentedConnectionOutage,
   isTimeoutFailure,
   isTransientTransportError,
   isUnsupportedRemoteRoute,
@@ -288,19 +289,119 @@ describe("presentRemoteError", () => {
     expect(presentRemoteError("Permission denied", { explicit: true })).toBe("Permission denied");
   });
 
-  it.each([
-    "Not a Git repository",
-    "RPC_WS_BLOCKED: Owner sign-in is required",
-    "RPC_WS_TLS: refused",
-    "RPC_WS_IDENTITY: changed",
-    "Unsupported host method",
-  ])("keeps real failure %s visible", (text) => {
-    expect(isTransientTransportError(text)).toBe(false);
-    expect(presentRemoteError(text)).toBe(text);
+  it.each(["Not a Git repository", "Unsupported host method"])(
+    "keeps real failure %s visible",
+    (text) => {
+      expect(isTransientTransportError(text)).toBe(false);
+      expect(presentRemoteError(text)).toBe(text);
+    },
+  );
+
+  it("maps all eight native WS failure codes to friendly messages with sanitized details for both typed errors and stored prefixes", () => {
+    const hardCases: Array<[string, string, RegExp]> = [
+      ["RPC_WS_BLOCKED", "Owner sign-in is required Bearer secret-token", /blocked/i],
+      ["RPC_WS_SCHEMA", "Protocol mismatch token=secret", /protocol/i],
+      ["RPC_WS_TLS", "Certificate refused password=secret", /TLS/i],
+      ["RPC_WS_IDENTITY", "Saved Host identity changed Bearer abc", /identity changed/i],
+    ];
+    for (const [code, detail, expected] of hardCases) {
+      const stored = `${code}: ${detail}`;
+      const typed = Object.assign(new Error(stored), { code, uncertain: false });
+      for (const sample of [stored, typed]) {
+        expect(isTransientTransportError(sample)).toBe(false);
+        const presented = presentRemoteError(sample);
+        expect(presented).toMatch(expected);
+        expect(presented).not.toContain(code);
+        const view = describeRemoteError(sample);
+        expect(view.message).toBe(presented);
+        expect(view.details).not.toContain("secret");
+      }
+    }
+
+    const transientCases: Array<[string, string, RegExp]> = [
+      ["RPC_WS_DISCOVERY", "Authenticated Host discovery failed Bearer secret", /verify/i],
+      ["RPC_WS_STORE", "Native connection store is unavailable", /connection settings/i],
+      ["RPC_WS_ROUTE_CHANGED", "Native connection changed before admission", /changed/i],
+      ["RPC_WS_TASK", "host_connection_attach task failed: join error", /task ended/i],
+    ];
+    for (const [code, detail, expected] of transientCases) {
+      const stored = `${code}: ${detail}`;
+      const typed = Object.assign(new Error(stored), { code, uncertain: false });
+      for (const sample of [stored, typed]) {
+        expect(isTransientTransportError(sample)).toBe(true);
+        expect(presentRemoteError(sample)).toBeUndefined();
+        const presented = presentRemoteError(sample, { explicit: true });
+        expect(presented).toMatch(expected);
+        expect(presented).not.toContain(code);
+        const view = describeRemoteError(sample);
+        expect(view.message).toBe(presented);
+        expect(view.details).not.toContain("secret");
+      }
+    }
+  });
+
+  it("reports unknown outcome instead of telling the user to retry when an RPC_WS_* failure is uncertain", () => {
+    const uncertainRouteChanged = Object.assign(
+      new Error("RPC_WS_ROUTE_CHANGED: Native connection changed during the request"),
+      { code: "RPC_WS_ROUTE_CHANGED", uncertain: true },
+    );
+    const serializedRouteChanged =
+      "RPC_WS_ROUTE_CHANGED: Native connection changed during the request. The operation outcome is unknown; refresh state before retrying.";
+    for (const sample of [uncertainRouteChanged, serializedRouteChanged]) {
+      const presented = presentRemoteError(sample, { explicit: true });
+      expect(presented).toBe(
+        "The connection changed while the request was running. Its outcome is unknown; refresh before retrying an action.",
+      );
+      expect(presented).not.toContain("before the request started");
+    }
+
+    for (const code of [
+      "RPC_WS_STORE",
+      "RPC_WS_TASK",
+      "RPC_WS_DISCOVERY",
+      "RPC_WS_DETACHED",
+      "RPC_WS_CANCELLED",
+      "RPC_WS_DEADLINE",
+      "RPC_WS_OVERLOAD",
+      "RPC_WS_RESULT",
+    ] as const) {
+      const typed = Object.assign(new Error(`${code}: Native request did not confirm`), {
+        code,
+        uncertain: true,
+      });
+      const presented = presentRemoteError(typed, { explicit: true });
+      expect(presented).toContain("outcome is unknown");
+      expect(presented).not.toMatch(/\bTry again\b/i);
+    }
+  });
+
+  it("keeps a connection lost during a request recognizable as an outage", () => {
+    for (const code of ["RPC_WS_INTERRUPTED", "RPC_WS_UNAVAILABLE"]) {
+      const presented = presentRemoteError(
+        `${code}: Host connection ended before the result was known. The operation outcome is unknown; refresh state before retrying.`,
+        { explicit: true },
+      );
+      expect(isPresentedConnectionOutage(presented)).toBe(true);
+    }
   });
 
   it("strips the host prefix", () => {
     expect(presentRemoteError("Host rejected request: bad path")).toBe("bad path");
+  });
+
+  it("leaves a refused machine link to its one connection notice", () => {
+    for (const error of [
+      "RPC_WS_BLOCKED: Native Host connection requires updated authentication, identity or protocol",
+      "RPC_WS_SCHEMA: Native Host connection could not agree on a schema",
+      "RPC_WS_TLS: Native Host connection failed TLS",
+      "RPC_WS_IDENTITY: Host identity changed",
+      "RPC_WS_DISCOVERY: Host discovery failed",
+    ])
+      expect(isPresentedConnectionOutage(presentRemoteError(error, { explicit: true }))).toBe(true);
+    for (const error of ["RPC_WS_STORE: Could not read routes", "Host rejected request: bad path"])
+      expect(isPresentedConnectionOutage(presentRemoteError(error, { explicit: true }))).toBe(
+        false,
+      );
   });
 });
 

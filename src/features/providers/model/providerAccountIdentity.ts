@@ -1,9 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 import { runProviderOperation } from "../../../integrations/harness/core/hostOperation";
-import { useEffect, useState } from "react";
+import { coalesceRead } from "../../../shared/lib/readPolicy";
+import { useEffect, useRef, useState } from "react";
 import {
   editProviderAccount,
   providerAccounts,
+  providerAccountsChangeVersion,
+  providerAccountsStorageRevision,
+  subscribeProviderAccounts,
   type ProviderAccount,
   type ProviderAccountProvider,
 } from "./providerAccounts";
@@ -22,14 +26,18 @@ export async function readProviderAccountIdentity(
 ): Promise<ProviderAccountIdentity | null> {
   try {
     if (provider === "antigravity")
-      return await runProviderOperation<ProviderAccountIdentity | null>({
-        name: "antigravity.identity",
+      return (
+        (await runProviderOperation<ProviderAccountIdentity | null>({
+          name: "antigravity.identity",
+          accountId,
+        })) ?? null
+      );
+    return (
+      (await invoke<ProviderAccountIdentity | null>("provider_account_identity", {
+        provider,
         accountId,
-      });
-    return await invoke<ProviderAccountIdentity | null>("provider_account_identity", {
-      provider,
-      accountId,
-    });
+      })) ?? null
+    );
   } catch {
     return null;
   }
@@ -63,26 +71,110 @@ export function identityKey(account: ProviderAccount): string {
   return `${account.provider}:${account.id}`;
 }
 
+const cachedIdentities = new Map<string, ProviderAccountIdentity | null>();
+const pendingIdentities = new Map<string, Promise<ProviderAccountIdentity | null>>();
+let identityRevision = 0;
+let cachedAccountsStorage: Storage | undefined;
+let cachedAccountsChangeVersion: number | undefined;
+let cachedAccountsStorageRevision: string | undefined;
+
+/** Clears cached and in-flight account identity probes so the next read queries live state. */
+export function invalidateProviderAccountIdentities(): void {
+  identityRevision += 1;
+  cachedIdentities.clear();
+  pendingIdentities.clear();
+}
+
+function syncAccountsState(): void {
+  const storage = typeof localStorage === "object" ? localStorage : undefined;
+  const changeVersion =
+    typeof providerAccountsChangeVersion === "function"
+      ? providerAccountsChangeVersion()
+      : undefined;
+  const storageRevision =
+    storage && typeof providerAccountsStorageRevision === "function"
+      ? providerAccountsStorageRevision()
+      : undefined;
+  if (
+    (cachedAccountsStorage !== undefined && cachedAccountsStorage !== storage) ||
+    (cachedAccountsChangeVersion !== undefined && cachedAccountsChangeVersion !== changeVersion) ||
+    (cachedAccountsStorageRevision !== undefined &&
+      cachedAccountsStorageRevision !== storageRevision)
+  ) {
+    invalidateProviderAccountIdentities();
+  }
+  cachedAccountsStorage = storage;
+  cachedAccountsChangeVersion = changeVersion;
+  cachedAccountsStorageRevision = storageRevision;
+}
+
+function cachedIdentitySnapshot(
+  accounts: readonly ProviderAccount[],
+): Record<string, ProviderAccountIdentity | null> {
+  syncAccountsState();
+  const entries: [string, ProviderAccountIdentity | null][] = [];
+  for (const account of accounts) {
+    const k = identityKey(account);
+    if (cachedIdentities.has(k)) entries.push([k, cachedIdentities.get(k) ?? null]);
+  }
+  return Object.fromEntries(entries);
+}
+
+function loadCoalescedIdentity(
+  account: ProviderAccount,
+  force: boolean,
+): Promise<ProviderAccountIdentity | null> {
+  syncAccountsState();
+  const k = identityKey(account);
+  if (!force && cachedIdentities.has(k)) return Promise.resolve(cachedIdentities.get(k) ?? null);
+  const revision = identityRevision;
+  const inflightKey = `${revision}:${k}`;
+  return coalesceRead(pendingIdentities, inflightKey, async () => {
+    const value = await refreshProviderAccountIdentity(account.provider, account.id);
+    syncAccountsState();
+    if (identityRevision === revision) cachedIdentities.set(k, value);
+    return value;
+  });
+}
+
 /**
- * Load identities for `accounts`, keyed by `identityKey`. Re-reads whenever
- * `refreshKey` changes.
+ * Load identities for `accounts`, keyed by `identityKey`. Reuses cached reads across remounts
+ * and invalidates any cached or in-flight probe when `refreshKey` or saved accounts change.
  */
 export function useProviderAccountIdentities(
   accounts: ProviderAccount[],
   refreshKey?: unknown,
 ): Record<string, ProviderAccountIdentity | null> {
-  const [identities, setIdentities] = useState<Record<string, ProviderAccountIdentity | null>>({});
+  const [identities, setIdentities] = useState<Record<string, ProviderAccountIdentity | null>>(() =>
+    cachedIdentitySnapshot(accounts),
+  );
+  const [accountVersion, setAccountVersion] = useState(0);
+  const lastRefreshKey = useRef(refreshKey);
   const key = accounts.map(identityKey).join("|");
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- re-read identities when saved provider accounts change
+  useEffect(
+    () =>
+      subscribeProviderAccounts(() => {
+        invalidateProviderAccountIdentities();
+        setAccountVersion((v) => v + 1);
+      }),
+    [],
+  );
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- load provider account identities with remount reuse and refresh invalidation
   useEffect(() => {
     let cancelled = false;
+    syncAccountsState();
+    const force = lastRefreshKey.current !== refreshKey;
+    if (force) {
+      lastRefreshKey.current = refreshKey;
+      invalidateProviderAccountIdentities();
+    }
     void Promise.all(
       accounts.map(
         async (account) =>
-          [
-            identityKey(account),
-            await refreshProviderAccountIdentity(account.provider, account.id),
-          ] as const,
+          [identityKey(account), await loadCoalescedIdentity(account, force)] as const,
       ),
     ).then((entries) => {
       if (!cancelled) setIdentities(Object.fromEntries(entries));
@@ -91,7 +183,7 @@ export function useProviderAccountIdentities(
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, refreshKey]);
+  }, [key, refreshKey, accountVersion]);
 
   return identities;
 }

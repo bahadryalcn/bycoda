@@ -1,5 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
-import { downloadRemoteChunks, type RemoteChunk } from "./remoteFileCopy";
+import {
+  downloadRemoteChunks,
+  isTransientFinishError,
+  retryTransient,
+  type RemoteChunk,
+} from "./remoteFileCopy";
 import { openPathWithDefaultApp } from "../fs";
 
 export type AttachmentInfo = { size: number; mime: string; version: string; name: string };
@@ -41,7 +46,10 @@ export async function openAttachmentCopy(
       append: (offset, data) => invoke<void>("append_remote_file_copy", { id, offset, data }),
     });
     signal.throwIfAborted();
-    const path = await invoke<string>("finish_remote_file_copy", { id });
+    const path = await retryTransient(() => invoke<string>("finish_remote_file_copy", { id }), {
+      signal,
+      isTransient: isTransientFinishError,
+    });
     signal.throwIfAborted();
     await openPathWithDefaultApp(path);
   } catch (error) {

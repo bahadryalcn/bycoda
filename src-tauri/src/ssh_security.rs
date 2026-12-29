@@ -130,9 +130,11 @@ pub(crate) fn validate_endpoint(endpoint: &SshEndpoint) -> Result<(), String> {
     if endpoint
         .certificate_file
         .as_ref()
-        .is_some_and(|path| path.contains('"'))
+        .is_some_and(|path| path.contains('"') || path.contains("${"))
     {
-        return Err("Certificate file paths cannot contain double quotes".into());
+        return Err(
+            "Certificate file paths cannot contain double quotes or variable expansion".into(),
+        );
     }
     if endpoint.jump_host.is_some() && !endpoint.jump_hosts.is_empty() {
         return Err("Use either a legacy jump host or an ordered jump chain".into());
@@ -254,7 +256,8 @@ pub(crate) fn connection_args(endpoint: &SshEndpoint) -> Result<Vec<String>, Str
         } else {
             certificate.clone()
         };
-        args.extend(["-o".into(), format!("CertificateFile=\"{expanded}\"")]);
+        let quoted = crate::ssh_jump_config::quote_config_path(&expanded)?;
+        args.extend(["-o".into(), format!("CertificateFile={quoted}")]);
     }
     let jumps: Vec<&str> = endpoint
         .jump_host
@@ -854,6 +857,13 @@ mod tests {
         target.jump_hosts.clear();
         target.certificate_file = Some("%d/cert".into());
         assert!(connection_args(&target).is_err());
+        target.certificate_file = Some("${HOME}/cert.pub".into());
+        assert!(connection_args(&target).is_err());
+        target.certificate_file = Some("certs/relative$1/server-cert.pub".into());
+        let relative_args = connection_args(&target).unwrap();
+        assert!(relative_args
+            .iter()
+            .any(|arg| arg == "CertificateFile=\"certs/relative$1/server-cert.pub\""));
         let legacy: SshEndpoint =
             serde_json::from_str(r#"{"host":"server.test","port":22,"jumpHost":"hop.test"}"#)
                 .unwrap();
@@ -862,6 +872,127 @@ mod tests {
         assert!(connection_args(&legacy)
             .unwrap()
             .contains(&"hop.test".into()));
+    }
+
+    #[test]
+    fn certificate_file_quoting_preserves_unc_apostrophes_unix_backslashes_spaces_and_rejects_expansion(
+    ) {
+        // Mirrors OpenSSH argv_split double-quoted unescaping (misc.c).
+        fn parse_openssh_quoted(quoted: &str) -> String {
+            let inner = quoted
+                .strip_prefix('"')
+                .and_then(|value| value.strip_suffix('"'))
+                .expect("double-quoted option");
+            let mut out = String::new();
+            let mut chars = inner.chars().peekable();
+            while let Some(c) = chars.next() {
+                if c == '\\' {
+                    if let Some(&next) = chars.peek() {
+                        if matches!(next, '\\' | '"' | '\'') {
+                            out.push(chars.next().unwrap());
+                            continue;
+                        }
+                    }
+                }
+                out.push(c);
+            }
+            out
+        }
+
+        // Windows paths: UNC prefix, apostrophe component, spaces, lone dollar, and normal Windows home.
+        assert_eq!(
+            parse_openssh_quoted(
+                &crate::ssh_jump_config::quote_config_path_for(
+                    r"\\fileserver\certs\server-cert.pub",
+                    true,
+                    false
+                )
+                .unwrap()
+            ),
+            "//fileserver/certs/server-cert.pub"
+        );
+        assert_eq!(
+            parse_openssh_quoted(
+                &crate::ssh_jump_config::quote_config_path_for(
+                    r"C:\Users\'alice\Public certificates\a$1-cert.pub",
+                    true,
+                    false
+                )
+                .unwrap()
+            ),
+            "C:/Users/'alice/Public certificates/a$1-cert.pub"
+        );
+        assert_eq!(
+            parse_openssh_quoted(
+                &crate::ssh_jump_config::quote_config_path_for(
+                    r"C:\Users\alice\.ssh\id_ed25519-cert.pub",
+                    true,
+                    false
+                )
+                .unwrap()
+            ),
+            "C:/Users/alice/.ssh/id_ed25519-cert.pub"
+        );
+
+        // Unix paths: doubled backslashes and backslash before apostrophe survive argv_split literally.
+        assert_eq!(
+            parse_openssh_quoted(
+                &crate::ssh_jump_config::quote_config_path_for(
+                    r"/certs/a\\b/\'alice/my cert$1.pub",
+                    false,
+                    false
+                )
+                .unwrap()
+            ),
+            r"/certs/a\\b/\'alice/my cert$1.pub"
+        );
+
+        // Braced environment expansion is rejected on both platforms (including after home expansion).
+        for bad in [
+            "${HOME}/cert.pub",
+            r"C:\Users\${USER}\cert.pub",
+            "/tmp/a\"b/cert.pub",
+            "/tmp/%h/cert.pub",
+        ] {
+            assert!(
+                crate::ssh_jump_config::quote_config_path_for(bad, true, false).is_err(),
+                "{bad}"
+            );
+            assert!(
+                crate::ssh_jump_config::quote_config_path_for(bad, false, false).is_err(),
+                "{bad}"
+            );
+        }
+
+        // End-to-end connection_args keeps plain -i argv untouched while quoting CertificateFile.
+        let mut target = endpoint();
+        target.identity_file = Some(r"C:\Users\alice\'keys\id_ed25519".into());
+        target.certificate_file = Some(r"\\server\share\'alice\my cert.pub".into());
+        let args = connection_args(&target).unwrap();
+        let identity_pos = args.iter().position(|arg| arg == "-i").unwrap();
+        assert_eq!(args[identity_pos + 1], r"C:\Users\alice\'keys\id_ed25519");
+        let cert_arg = args
+            .iter()
+            .find_map(|arg| arg.strip_prefix("CertificateFile="))
+            .unwrap();
+        let parsed = parse_openssh_quoted(cert_arg);
+        if cfg!(windows) {
+            assert_eq!(parsed, "//server/share/'alice/my cert.pub");
+        } else {
+            assert_eq!(parsed, r"\\server\share\'alice\my cert.pub");
+        }
+
+        // Home-expanded certificate path normalizes Windows separators cleanly.
+        target.certificate_file = Some("~/.ssh/server-cert.pub".into());
+        let home_args = connection_args(&target).unwrap();
+        let home_cert = home_args
+            .iter()
+            .find_map(|arg| arg.strip_prefix("CertificateFile="))
+            .unwrap();
+        if cfg!(windows) {
+            assert!(!home_cert.contains('\\'), "{home_cert}");
+        }
+        assert!(parse_openssh_quoted(home_cert).ends_with("server-cert.pub"));
     }
     #[test]
     fn import_preserves_ordered_chain_and_certificate_without_reading_files() {

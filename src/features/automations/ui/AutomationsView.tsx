@@ -46,6 +46,14 @@ import { AutomationOverview } from "./AutomationOverview";
 import { AutomationCommandDialog } from "./AutomationCommandDialog";
 import { AutomationInspector } from "./AutomationInspector";
 
+export type AutomationEpicRevealTarget = {
+  machineId: string;
+  environmentId?: string;
+  projectId?: string;
+  cwd: string;
+  epicId: string;
+};
+
 type Props = {
   revealAutomation?: import("../../assistant/model/assistantAutomationReveal").AssistantAutomationReveal;
   cwd?: string;
@@ -54,6 +62,7 @@ type Props = {
   onOpenTask?: (
     target: import("../../tasks/model/taskReveal").TaskRevealTarget,
   ) => void | Promise<void>;
+  onOpenEpic?: (target: AutomationEpicRevealTarget) => void | Promise<void>;
   onOpenSession: (sessionId: string) => void | Promise<void>;
   /** Opens a session a machine's host ran for a background automation. */
   onOpenBackgroundSession: (target: BackgroundSessionTarget) => void | Promise<void>;
@@ -68,6 +77,7 @@ export function AutomationsView({
   onOpenSession,
   onOpenBackgroundSession,
   onOpenTask,
+  onOpenEpic,
 }: Props) {
   useLocale();
   return (
@@ -87,6 +97,7 @@ export function AutomationsView({
         onOpenSession={onOpenSession}
         onOpenBackgroundSession={onOpenBackgroundSession}
         onOpenTask={onOpenTask}
+        onOpenEpic={onOpenEpic}
         onLaunchAssistant={onLaunchAssistant}
       />
     </Text>
@@ -100,6 +111,7 @@ function AutomationsContent({
   onOpenSession,
   onOpenBackgroundSession,
   onOpenTask,
+  onOpenEpic,
   onLaunchAssistant,
 }: Pick<
   Props,
@@ -109,6 +121,7 @@ function AutomationsContent({
   | "onOpenSession"
   | "onOpenBackgroundSession"
   | "onOpenTask"
+  | "onOpenEpic"
   | "onLaunchAssistant"
 >) {
   useLocale();
@@ -252,6 +265,25 @@ function AutomationsContent({
           }
         }
       : undefined;
+  const epicOpener = (target: Automation | null) =>
+    target?.host && onOpenEpic
+      ? async (epicId: string) => {
+          try {
+            await onOpenEpic({
+              machineId: target.host!.machineId,
+              environmentId: target.host!.environmentId,
+              projectId: target.host!.projectId,
+              cwd: target.cwd,
+              epicId,
+            });
+          } catch (reason) {
+            setActionError(
+              presentRemoteError(reason, { explicit: true }),
+              t("Could not open the epic."),
+            );
+          }
+        }
+      : undefined;
   const openSessionFor = async (target: Automation | null, sessionId: string) => {
     try {
       if (target?.host)
@@ -270,6 +302,7 @@ function AutomationsContent({
     }
   };
   const openRunTask = taskOpener(selected);
+  const openRunEpic = epicOpener(selected);
   const openRunSession = (sessionId: string) =>
     openSessionFor(editorDraft?.id ? selected : null, sessionId);
   const [inspectedId, setInspectedId] = useState<string | null>(null);
@@ -434,6 +467,7 @@ function AutomationsContent({
           }}
           onOpenSession={openSessionFor}
           onOpenTask={onOpenTask && inspected.host ? (row, id) => taskOpener(row)?.(id) : undefined}
+          onOpenEpic={onOpenEpic && inspected.host ? (row, id) => epicOpener(row)?.(id) : undefined}
         />
       )}
       {revealStatus && revealAutomation && (
@@ -655,6 +689,7 @@ function AutomationsContent({
               onRun={selected ? () => void onRun(selected) : undefined}
               onDelete={selected ? () => void onDelete(selected) : undefined}
               onOpenTask={openRunTask}
+              onOpenEpic={openRunEpic}
               onOpenSession={openRunSession}
             />
           ) : editorDraft ? (
@@ -690,6 +725,7 @@ function AutomationsContent({
                 onRun={selected && editorDraft.id ? () => void onRun(selected) : undefined}
                 onDelete={selected && editorDraft.id ? () => void onDelete(selected) : undefined}
                 onOpenTask={openRunTask}
+                onOpenEpic={openRunEpic}
                 onOpenSession={openRunSession}
               />
             </HostModelSource>

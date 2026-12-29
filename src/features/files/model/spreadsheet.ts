@@ -7,6 +7,26 @@ import {
   MAX_SHEET_COLUMNS,
   MAX_SHEET_ROWS,
 } from "./documentViewer";
+import { hasZipSignature, parseZipEntries } from "./zipArchive";
+
+const ODS_MIMETYPE = "application/vnd.oasis.opendocument.spreadsheet";
+
+function isOdsArchive(bytes: Uint8Array): boolean {
+  if (!hasZipSignature(bytes)) return false;
+  try {
+    const entries = parseZipEntries(bytes);
+    const mime = entries.find((entry) => entry.name === "mimetype");
+    if (mime && mime.method === 0) {
+      return new TextDecoder().decode(mime.compressedData).trim() === ODS_MIMETYPE;
+    }
+    return (
+      entries.some((entry) => entry.name === "content.xml") &&
+      !entries.some((entry) => entry.name === "xl/workbook.xml")
+    );
+  } catch {
+    return false;
+  }
+}
 
 export const MAX_SHEET_CELLS = 200_000;
 export const MAX_SHEET_TEXT = 4_000_000;
@@ -25,7 +45,11 @@ export type SparseSheet = {
 export type Spreadsheet = { sheets: SparseSheet[]; omittedSheets: number };
 
 /** Only stored cells inside the preview bounds are formatted. Empty slots never allocate. */
-export function workbookPreview(book: WorkBook): Spreadsheet {
+export function workbookPreview(
+  book: WorkBook,
+  options?: { emptyStringFormulaIsUncached?: boolean },
+): Spreadsheet {
+  const emptyStringFormulaIsUncached = options?.emptyStringFormulaIsUncached === true;
   let remainingCells = MAX_SHEET_CELLS;
   let remainingText = MAX_SHEET_TEXT;
   const sheets = book.SheetNames.slice(0, MAX_WORKBOOK_SHEETS).map((name) => {
@@ -46,12 +70,21 @@ export function workbookPreview(book: WorkBook): Spreadsheet {
       const { r, c } = utils.decode_cell(address);
       if (r >= rowCount || c >= columnCount || r < 0 || c < 0) continue;
       const cell = sheet[address];
-      if (!cell || cell.v == null) continue;
+      if (!cell) continue;
+      const hasFormula = typeof cell.f === "string" && cell.f.length > 0;
+      // SheetJS parses uncached XLSX formulas as stub cells (t: "z", v: 0) when sheetStubs is
+      // enabled, while uncached ODS string formulas parse as (t: "s", v: ""). Only treat empty
+      // string formula values as uncached for ODS so valid XLSX "" results stay empty.
+      const hasCachedValue =
+        cell.t !== "z" &&
+        cell.v != null &&
+        !(emptyStringFormulaIsUncached && hasFormula && cell.t === "s" && cell.v === "");
+      const formatted = hasCachedValue ? utils.format_cell(cell) : hasFormula ? `=${cell.f}` : null;
+      if (formatted === null) continue;
       if (remainingCells <= 0 || remainingText <= 0) {
         budgetLimited = true;
         break;
       }
-      const formatted = utils.format_cell(cell);
       const text = formatted.slice(0, Math.min(MAX_CELL_TEXT, remainingText));
       if (text.length < formatted.length) budgetLimited = true;
       cells[`${r}:${c}`] = text;
@@ -91,9 +124,11 @@ export function parseSpreadsheet(bytes: Uint8Array): Spreadsheet {
       sheets: selected,
       dense: false,
       sheetRows: MAX_SHEET_ROWS + 1,
-      cellFormula: false,
+      cellFormula: true,
+      sheetStubs: true,
       cellHTML: false,
       cellStyles: false,
     }),
+    { emptyStringFormulaIsUncached: isOdsArchive(bytes) },
   );
 }

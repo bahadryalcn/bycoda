@@ -205,7 +205,9 @@ export function ServersView({
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Release the pointer inspection timer when the catalog unmounts so it cannot update an unmounted view.
   useLayoutEffect(() => () => clearTimeout(detailOpenTimer.current), []);
   const canConnect = (server: ServerRecord) =>
-    Boolean(openTerminal && (server.kind === "ssh" || server.machine?.ssh));
+    Boolean(
+      openTerminal && !server.configurationError && (server.kind === "ssh" || server.machine?.ssh),
+    );
   const connect = (server: ServerRecord, inspect = true) => {
     if (!openTerminal || !canConnect(server) || connectingIds.current.has(server.id)) return;
     connectingIds.current.add(server.id);

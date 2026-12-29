@@ -103,11 +103,15 @@ export function DoneView({ summary, runError }: { summary: ImportSummary; runErr
       {runError ? (
         <Surface variant="card" frame="danger" tone="danger" padding="sm">
           <Text as="p" size="inherit" tone="danger">
-            {summary.imported > 0
+            {summary.projectsSaved || summary.projects > 0
               ? t(
-                  "Imported conversations were stored, but their folders could not be added to the sidebar.",
+                  "Imported conversations and folders were saved, but sidebar updates could not be completed.",
                 )
-              : t("The import could not be completed.")}{" "}
+              : summary.imported > 0
+                ? t(
+                    "Imported conversations were stored, but their folders could not be added to the sidebar.",
+                  )
+                : t("The import could not be completed.")}{" "}
             <ErrorDetails title={t("Import error")} detail={runError} />
           </Text>
         </Surface>

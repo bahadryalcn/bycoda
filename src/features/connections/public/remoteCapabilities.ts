@@ -2,6 +2,7 @@
 export {
   GIT_ACTIONS,
   GIT_CONFLICTS,
+  GIT_STASH_CLEAR_SNAPSHOT,
   HOST_UPDATE_NOTICE,
   requireRemoteSupport,
   useAdoptedSteerSupport,

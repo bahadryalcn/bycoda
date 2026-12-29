@@ -52,3 +52,13 @@ it("asks for the translated confirmation phrase, not the English one", async () 
   await type(phrase);
   expect(confirm().disabled).toBe(false);
 });
+
+it("matches Turkish uppercase dotted/dotless I with locale-aware folding and rejects wrong variants", async () => {
+  await act(async () => root.render(createElement(ForgotLockPasswordDialog, { onClose: vi.fn() })));
+  await type("RESET LOCK");
+  expect(confirm().disabled).toBe(true);
+  await type("KILIDI SİFİRLA");
+  expect(confirm().disabled).toBe(true);
+  await type("KİLİDİ SIFIRLA");
+  expect(confirm().disabled).toBe(false);
+});

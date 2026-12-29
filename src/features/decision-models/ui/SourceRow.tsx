@@ -71,7 +71,8 @@ export function SourceRow({
   const localBusy = isPending(`local:${source.id}`);
   const busy =
     testing || measuring || localBusy || Boolean(removing) || isPending(`remove:${source.id}`);
-  const isLocal = source.kind === "local";
+  const hasRuntime = source.kind === "local" && Boolean(source.local?.runtimePath);
+  const isManagedInstall = source.kind === "local" && source.managedInstall === true;
   const running = source.status === "ready";
   const attempt = (action: Promise<Note>) => {
     setFailure(null);
@@ -92,7 +93,7 @@ export function SourceRow({
       label: t("Measure accuracy"),
       disabled: busy,
     },
-    ...(isLocal
+    ...(hasRuntime
       ? [
           {
             kind: "item" as const,
@@ -100,6 +101,10 @@ export function SourceRow({
             label: running ? t("Stop") : t("Start"),
             disabled: busy,
           },
+        ]
+      : []),
+    ...(isManagedInstall
+      ? [
           {
             kind: "item" as const,
             id: "uninstall",

@@ -285,6 +285,7 @@ describe("runSyncCycle", () => {
         expect.objectContaining({ sinceRev: 8 }),
       );
     } finally {
+      (database as { onclose?: () => void }).onclose?.();
       vi.unstubAllGlobals();
       storage.mockRestore();
       log.mockRestore();
@@ -748,6 +749,167 @@ describe("sync status", () => {
     finish({ rev: 0, records: [] });
     await expect(stopped).resolves.toBe(true);
     expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases ownership after a rejected first pull followed by success, but holds it after an uncertain push", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let pullLoop: ReturnType<typeof startSyncLoop> | undefined;
+    let pushLoop: ReturnType<typeof startSyncLoop> | undefined;
+    try {
+      // 1. Settled first-pull rejection (read-only) must not poison drain ownership.
+      let pullCalls = 0;
+      pullLoop = startSyncLoop(
+        () => ["pull-reject-then-ok"],
+        () => async (method) => {
+          if (method === "sync.pull") {
+            pullCalls += 1;
+            if (pullCalls === 1) throw new Error("[RPC_TIMEOUT] timed out");
+            return { rev: 1, records: [] };
+          }
+          return { accepted: [], rejected: [], rev: 1 };
+        },
+      );
+      await vi.waitFor(() => expect(getSyncStatus("pull-reject-then-ok").state).toBe("error"));
+      await syncNow("pull-reject-then-ok");
+      expect(getSyncStatus("pull-reject-then-ok").state).toBe("ok");
+      await expect(pullLoop.stop()).resolves.toBe(true);
+      pullLoop = undefined;
+
+      // 2. An uncertain sync.push rejection retains ownership even after a later cycle succeeds.
+      saveProjectGroups([{ id: "g-push", name: "Push Group", collapsed: false }]);
+      let pushAttempts = 0;
+      pushLoop = startSyncLoop(
+        () => ["push-uncertain"],
+        () => async (method) => {
+          if (method === "sync.pull") return { rev: 1, records: [] };
+          if (method === "sync.push") {
+            pushAttempts += 1;
+            if (pushAttempts === 1) throw new Error("[RPC_TIMEOUT] push timed out");
+            return { accepted: ["g-push"], rejected: [], rev: 2 };
+          }
+          return { rev: 1, records: [] };
+        },
+      );
+      await vi.waitFor(() => expect(getSyncStatus("push-uncertain").state).toBe("error"));
+      expect(pushAttempts).toBe(1);
+      await syncNow("push-uncertain");
+      expect(getSyncStatus("push-uncertain").state).toBe("ok");
+      await expect(pushLoop.stop()).resolves.toBe(false);
+      pushLoop = undefined;
+    } finally {
+      await pullLoop?.stop();
+      await pushLoop?.stop();
+      warn.mockRestore();
+    }
+  });
+
+  it("releases ownership when local commitPeerState fails after a confirmed push, but holds it on an unparseable push reply", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    let checkpointLoop: ReturnType<typeof startSyncLoop> | undefined;
+    let unparseableLoop: ReturnType<typeof startSyncLoop> | undefined;
+    try {
+      // 1. Confirmed push followed by a local checkpoint save failure is not an uncertain remote effect.
+      saveProjectGroups([{ id: "g-ckpt", name: "Checkpoint Group", collapsed: false }]);
+      let storedCheckpoint: unknown;
+      let failNextPeerPut = false;
+      const database = {
+        transaction: () => {
+          const transaction = {
+            oncomplete: () => {},
+            onabort: () => {},
+            error: new DOMException("Write failed", "QuotaExceededError"),
+            objectStore: () => ({
+              get: () => {
+                const request = { result: structuredClone(storedCheckpoint), onsuccess: () => {} };
+                queueMicrotask(() => {
+                  request.onsuccess();
+                  transaction.oncomplete();
+                });
+                return request;
+              },
+              put: (value: unknown, key: string) => {
+                queueMicrotask(() => {
+                  if (failNextPeerPut) {
+                    failNextPeerPut = false;
+                    transaction.onabort();
+                  } else {
+                    storedCheckpoint = structuredClone(value);
+                    transaction.oncomplete();
+                  }
+                });
+                return { result: key };
+              },
+            }),
+          };
+          return transaction;
+        },
+      };
+      vi.stubGlobal("indexedDB", {
+        open: () => {
+          const request = { result: database, onsuccess: () => {} };
+          queueMicrotask(() => request.onsuccess());
+          return request;
+        },
+      });
+      try {
+        let pushed = 0;
+        checkpointLoop = startSyncLoop(
+          () => ["push-local-ckpt-fail"],
+          () => async (method) => {
+            if (method === "sync.pull") return { rev: 1, records: [] };
+            if (method === "sync.push") {
+              pushed += 1;
+              if (pushed === 1) failNextPeerPut = true;
+              return {
+                applied: [{ table: "group", id: "g-ckpt", rev: 2 }],
+                rejected: [],
+                rev: 2,
+              };
+            }
+            return { rev: 1, records: [] };
+          },
+        );
+        await vi.waitFor(() => expect(getSyncStatus("push-local-ckpt-fail").state).toBe("error"));
+        expect(pushed).toBe(1);
+        await syncNow("push-local-ckpt-fail");
+        expect(getSyncStatus("push-local-ckpt-fail").state).toBe("ok");
+        await expect(checkpointLoop.stop()).resolves.toBe(true);
+        checkpointLoop = undefined;
+      } finally {
+        (database as { onclose?: () => void }).onclose?.();
+        vi.unstubAllGlobals();
+      }
+
+      // 2. An unparseable push reply remains an uncertain remote effect and retains ownership.
+      saveProjectGroups([{ id: "g-bad-reply", name: "Bad Reply Group", collapsed: false }]);
+      let badCalls = 0;
+      unparseableLoop = startSyncLoop(
+        () => ["push-unparseable"],
+        () => async (method) => {
+          if (method === "sync.pull") return { rev: 1, records: [] };
+          if (method === "sync.push") {
+            badCalls += 1;
+            if (badCalls === 1) return "not-a-push-result";
+            return {
+              applied: [{ table: "group", id: "g-bad-reply", rev: 2 }],
+              rejected: [],
+              rev: 2,
+            };
+          }
+          return { rev: 1, records: [] };
+        },
+      );
+      await vi.waitFor(() => expect(getSyncStatus("push-unparseable").state).toBe("error"));
+      expect(badCalls).toBe(1);
+      await syncNow("push-unparseable");
+      expect(getSyncStatus("push-unparseable").state).toBe("ok");
+      await expect(unparseableLoop.stop()).resolves.toBe(false);
+      unparseableLoop = undefined;
+    } finally {
+      await checkpointLoop?.stop();
+      await unparseableLoop?.stop();
+      warn.mockRestore();
+    }
   });
 
   it("goes syncing -> ok and notifies subscribers", async () => {

@@ -18,6 +18,7 @@ import { Copy, Download, ExternalLink } from "../../../shared/ui/icons";
 import { watchPairingView } from "../../account";
 import { isLocalSyncMachine } from "../model/localSync";
 import { canPairPhone, readyPhoneRoutes } from "../model/phoneAccess";
+import { localizeMobileAccessText, phonePairingErrorCopy } from "../model/phonePairingContract";
 import type {
   PhoneAccess,
   PhonePairingError,
@@ -163,13 +164,14 @@ function Footer({ start, children }: { start?: ReactNode; children: ReactNode })
 }
 
 /** Where the shown code works, and the one thing that would make it work in more places. */
-function CodeReach({ access }: { access: PhoneAccess }) {
+function CodeReach({ access, machineName }: { access: PhoneAccess; machineName: string }) {
   const routes = readyPhoneRoutes(access);
   const { lan, tailscale } = access;
   const hint = !routes.includes("tailscale")
     ? // A reason means Tailscale is there but failed; without one it is not signed in here.
-      (tailscale?.reason ??
-      t("To use it away from home, sign in to Tailscale on the computer and on your phone."))
+      tailscale?.reason
+      ? localizeMobileAccessText(tailscale.reason, machineName)
+      : t("To use it away from home, sign in to Tailscale on the computer and on your phone.")
     : routes.includes("lan")
       ? t("Away from home, turn on Tailscale on your phone.")
       : t("Turn on Tailscale on your phone first.");
@@ -182,8 +184,11 @@ function CodeReach({ access }: { access: PhoneAccess }) {
         {hint}
       </Text>
       {!routes.includes("tailscale") && !tailscale?.addresses?.length ? <GetTailscale /> : null}
+      {!routes.includes("lan") && lan?.reason ? (
+        <Alert tone="warning">{localizeMobileAccessText(lan.reason, machineName)}</Alert>
+      ) : null}
       {lan?.networkHint && routes.includes("lan") ? (
-        <Alert tone="warning">{lan.networkHint}</Alert>
+        <Alert tone="warning">{localizeMobileAccessText(lan.networkHint, machineName)}</Alert>
       ) : null}
     </div>
   );
@@ -191,10 +196,12 @@ function CodeReach({ access }: { access: PhoneAccess }) {
 
 function AccessStep({
   access,
+  machineName,
   onRefresh,
   onShowCode,
 }: {
   access: PhoneAccess;
+  machineName: string;
   onRefresh: () => void;
   onShowCode: (lanAddress?: string) => void;
 }) {
@@ -220,12 +227,15 @@ function AccessStep({
   return (
     <>
       <Alert tone="warning">
-        {lan?.reason ||
-          lan?.networkHint ||
-          tailscale?.reason ||
-          t(
-            "This computer is not on a network your phone can reach. Connect it to Wi-Fi, then check again.",
-          )}
+        {lan?.reason
+          ? localizeMobileAccessText(lan.reason, machineName)
+          : lan?.networkHint
+            ? localizeMobileAccessText(lan.networkHint, machineName)
+            : tailscale?.reason
+              ? localizeMobileAccessText(tailscale.reason, machineName)
+              : t(
+                  "This computer is not on a network your phone can reach. Connect it to Wi-Fi, then check again.",
+                )}
       </Alert>
       {addresses.length > 1 ? (
         <SearchableSelect
@@ -278,7 +288,7 @@ function CodeStep({ state }: { state: Extract<PhonePairingState, { stage: "qr" }
       <Badge size="sm" minWidth="8ch">
         {t("{p0}s left", { p0: state.remainingSeconds })}
       </Badge>
-      <CodeReach access={state.access} />
+      <CodeReach access={state.access} machineName={state.machine.name} />
       {state.statusError ? (
         <Alert tone="danger">
           {t(
@@ -295,16 +305,7 @@ function CodeStep({ state }: { state: Extract<PhonePairingState, { stage: "qr" }
 }
 
 function errorCopy(error: PhonePairingError, name: string) {
-  switch (error) {
-    case "host-update":
-      return t("Update the host on this machine to connect your phone.");
-    case "invalid-response":
-      return t("This machine returned an invalid pairing response. Check its host and try again.");
-    case "management-required":
-      return t("This desktop cannot manage devices on {p0}.", { p0: name });
-    case "connection":
-      return t("This machine could not be reached. Reconnect it and try again.");
-  }
+  return phonePairingErrorCopy(error, name);
 }
 
 /**
@@ -345,7 +346,12 @@ export function PhonePairingFlow({
       ) : null}
       {state.stage === "creating" ? <LoadingText>{t("Creating your QR code…")}</LoadingText> : null}
       {state.stage === "access" ? (
-        <AccessStep access={state.access} onRefresh={onRefresh} onShowCode={onShowCode} />
+        <AccessStep
+          access={state.access}
+          machineName={state.machine.name}
+          onRefresh={onRefresh}
+          onShowCode={onShowCode}
+        />
       ) : null}
       {state.stage === "qr" ? <CodeStep state={state} /> : null}
 

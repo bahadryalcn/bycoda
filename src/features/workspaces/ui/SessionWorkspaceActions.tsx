@@ -256,6 +256,13 @@ export function SessionWorkspaceActions({
             <Button
               loading={pending === "resume"}
               disabled={!!pending || !!session?.busy}
+              disabledReason={
+                session?.busy
+                  ? t("Wait for this conversation to finish before changing worktrees.")
+                  : pending && pending !== "resume"
+                    ? t("Wait for the current operation to finish")
+                    : undefined
+              }
               onClick={() => void lifecycle("resume")}
             >
               {t("Resume")}
@@ -269,7 +276,11 @@ export function SessionWorkspaceActions({
               disabledReason={
                 !capabilities.includes("workspaces.delivery.v1")
                   ? t("Update bycoda Host to review and deliver workspace changes.")
-                  : undefined
+                  : session?.busy
+                    ? t("Wait for this conversation to finish before changing worktrees.")
+                    : pending
+                      ? t("Wait for the current operation to finish")
+                      : undefined
               }
               onClick={() => setReview(true)}
             >
@@ -283,6 +294,13 @@ export function SessionWorkspaceActions({
             label={t("Workspace actions")}
             loading={pending === "finish" || pending === "close"}
             disabled={!!pending || !!session?.busy}
+            disabledReason={
+              session?.busy
+                ? t("Wait for this conversation to finish before changing worktrees.")
+                : pending && pending !== "finish" && pending !== "close"
+                  ? t("Wait for the current operation to finish")
+                  : undefined
+            }
             onClick={() => setMenu((value) => !value)}
           >
             <MoreHorizontal />
@@ -337,6 +355,12 @@ export function SessionWorkspaceActions({
               label: t("Delete worktree directory"),
               danger: true,
               disabled: removed || !capabilities.includes("workspaces.lifecycle.v1"),
+              disabledReason:
+                !removed && !capabilities.includes("workspaces.lifecycle.v1")
+                  ? t(
+                      "Update the execution Host to inspect storage and safely remove managed directories.",
+                    )
+                  : undefined,
             },
           ]}
         />

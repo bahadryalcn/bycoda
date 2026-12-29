@@ -22,7 +22,9 @@ import { externalTunnelApi, readTunnelOverview } from "./externalTunnelControlle
 import {
   closeInternetAddresses,
   openInternetAddresses,
+  stopInternetAddresses,
   type InternetProvider,
+  type TunnelLease,
 } from "./hostInternetAddress";
 import { PairingProblem } from "./pairingProblem";
 import { readPhonePairingCreated } from "./phonePairingContract";
@@ -147,6 +149,15 @@ const linkIsUnused = (machine: RemoteMachine, pairingId: string) =>
     () => false,
   );
 
+export class ShareCleanupError extends Error {
+  constructor(
+    override readonly cause: unknown,
+    readonly remaining: number,
+  ) {
+    super(t("The link ended, but the internet address is still open. Stop it in Access."));
+  }
+}
+
 export type ShareLink = { url: string; endsAt: number; cancel: () => Promise<void> };
 
 /**
@@ -159,18 +170,48 @@ export async function createShareLink(
   internet: readonly InternetProvider[] = [],
 ): Promise<ShareLink> {
   const opened = await openInternetAddresses(machine, internet);
-  const { payload, pairingId } = await createDesktopPairing(machine, {
-    readAllFiles: false,
-    share: true,
-  });
+  let payload: ConnectSchemePayload;
+  let pairingId: string | undefined;
+  let url: string;
+  try {
+    ({ payload, pairingId } = await createDesktopPairing(machine, {
+      readAllFiles: false,
+      share: true,
+    }));
+    url = encodeConnectScheme(payload);
+  } catch (reason) {
+    if (pairingId) await releasePairing(machine, pairingId);
+    if (opened.length) await closeInternetAddresses(machine, opened).catch(() => undefined);
+    throw reason;
+  }
+  const activePairingId = pairingId;
+  let linkCancelled = false;
+  let remainingStops: TunnelLease[] = [];
   return {
-    url: encodeConnectScheme(payload),
+    url,
     endsAt: Date.parse(payload.expiresAt ?? "") || Date.now() + MOBILE_PAIRING_TTL_MS,
     cancel: async () => {
-      // An address opened only for this link closes with it, unless a computer now uses it.
-      const unused = opened.length > 0 && (await linkIsUnused(machine, pairingId));
-      await releasePairing(machine, pairingId);
-      if (unused) await closeInternetAddresses(machine, opened);
+      if (!linkCancelled) {
+        // Older Hosts return `{}` from cancel, so check pending state first; newer Hosts return
+        // the settled state (`cancelled` or `paired`) directly so a redemption race never closes
+        // an address a paired device now uses.
+        const wasPending = opened.length > 0 && (await linkIsUnused(machine, activePairingId));
+        const cancelled = await remoteRequest<{ state?: unknown } | undefined>(
+          machine.id,
+          "mobile.pairing.cancel",
+          { pairingId: activePairingId },
+        );
+        linkCancelled = true;
+        const state = cancelled?.state;
+        const shouldClose =
+          opened.length > 0 && (state === "cancelled" || (state === undefined && wasPending));
+        remainingStops = shouldClose ? [...opened] : [];
+      }
+      if (remainingStops.length > 0) {
+        const { failed, error } = await stopInternetAddresses(machine, remainingStops);
+        remainingStops = failed;
+        if (error !== undefined) throw new ShareCleanupError(error, remainingStops.length);
+      }
     },
   };
 }

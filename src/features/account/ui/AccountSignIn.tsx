@@ -48,16 +48,20 @@ function noticeText(notice: Exclude<AccountNotice, "sign-in-failed">): string {
   }
 }
 
-function NoticeMessage({
+export function AccountSignInNotice({
   notice,
   message,
   failedTitle,
+  showDetails = true,
 }: {
   notice: AccountNotice;
   message: string | null;
   /** Names the failed step when it was not the sign-in itself. */
   failedTitle?: string;
+  /** Omits raw technical details on secondary surfaces such as Appearance. */
+  showDetails?: boolean;
 }) {
+  useLocale();
   if (notice !== "sign-in-failed") {
     return (
       <InlineMessage tone={notice === "declined" ? "neutral" : "warning"}>
@@ -72,7 +76,9 @@ function NoticeMessage({
     <InlineMessage
       tone="warning"
       extra={
-        failure.detail ? <ErrorDetails title={failure.title} detail={failure.detail} /> : undefined
+        showDetails && failure.detail ? (
+          <ErrorDetails title={failure.title} detail={failure.detail} />
+        ) : undefined
       }
     >
       {failure.title}
@@ -102,6 +108,11 @@ const SUPABASE_BROWSER_PROVIDERS: readonly { id: SupabaseOAuthProvider; label: s
 
 function SupabaseSignIn({
   state,
+  title,
+  description,
+  showOptionalInfo = true,
+  showDetails = true,
+  embedded = false,
   onCancel,
   onSignInWithProvider,
   onRequestEmailCode,
@@ -109,6 +120,11 @@ function SupabaseSignIn({
   onSignInWithPassword,
 }: {
   state: Extract<AccountState, { phase: "signed-out" | "signing-in" }>;
+  title?: string;
+  description?: string;
+  showOptionalInfo?: boolean;
+  showDetails?: boolean;
+  embedded?: boolean;
   onCancel: () => void;
   onSignInWithProvider?: (provider: SupabaseOAuthProvider) => Promise<void>;
   onRequestEmailCode?: (email: string) => Promise<void>;
@@ -124,22 +140,27 @@ function SupabaseSignIn({
   const [browserPending, setBrowserPending] = useState(false);
   const [localError, setLocalError] = useState<{ detail: string; title?: string } | null>(null);
 
+  const groupTitle = title ?? t("bycoda account");
+
   if (state.phase === "signing-in") {
-    return (
-      <Group title={t("bycoda account")}>
-        <Row label={browserPending ? t("Complete sign-in in your browser") : t("Signing in…")}>
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              setBrowserPending(false);
-              onCancel();
-            }}
-          >
-            {t("Stop")}
-          </Button>
-        </Row>
-      </Group>
+    const waitingRow = (
+      <Row label={browserPending ? t("Complete sign-in in your browser") : t("Signing in…")}>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => {
+            setBrowserPending(false);
+            onCancel();
+          }}
+        >
+          {t("Stop")}
+        </Button>
+      </Row>
+    );
+    return embedded ? (
+      <div className="flex min-w-0 flex-col gap-3">{waitingRow}</div>
+    ) : (
+      <Group title={groupTitle}>{waitingRow}</Group>
     );
   }
 
@@ -213,23 +234,27 @@ function SupabaseSignIn({
   };
 
   const feedback = localError ? (
-    <NoticeMessage
+    <AccountSignInNotice
       notice="sign-in-failed"
       message={localError.detail}
       failedTitle={localError.title}
+      showDetails={showDetails}
     />
   ) : state.notice ? (
-    <NoticeMessage notice={state.notice} message={state.message} />
+    <AccountSignInNotice notice={state.notice} message={state.message} showDetails={showDetails} />
   ) : sentTo ? (
     <InlineMessage tone="neutral">{t("Sent to {p0}", { p0: sentTo })}</InlineMessage>
   ) : undefined;
 
-  return (
-    <Group title={t("bycoda account")} feedback={feedback}>
-      <Row
-        label={t("An account is optional. Without one, bycoda works fully on this computer.")}
-        info={<OptionalAccountInfo />}
-      >
+  const modeLabel =
+    description ??
+    (embedded
+      ? t("Sign in")
+      : t("An account is optional. Without one, bycoda works fully on this computer."));
+
+  const body = (
+    <>
+      <Row label={modeLabel} info={showOptionalInfo ? <OptionalAccountInfo /> : undefined}>
         <SegmentedControl
           compact
           label={t("Sign in")}
@@ -386,6 +411,21 @@ function SupabaseSignIn({
           </Row>
         </form>
       )}
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="flex min-w-0 flex-col gap-3">
+        {feedback}
+        {body}
+      </div>
+    );
+  }
+
+  return (
+    <Group title={groupTitle} feedback={feedback}>
+      {body}
     </Group>
   );
 }
@@ -394,6 +434,11 @@ function SupabaseSignIn({
 export function AccountSignIn({
   state,
   authProvider = "clerk",
+  title,
+  description,
+  showOptionalInfo = true,
+  showDetails = true,
+  embedded = false,
   onSignIn,
   onSignInWithProvider,
   onCancel,
@@ -403,6 +448,11 @@ export function AccountSignIn({
 }: {
   state: Extract<AccountState, { phase: "signed-out" | "signing-in" }>;
   authProvider?: NativeAuthProvider;
+  title?: string;
+  description?: string;
+  showOptionalInfo?: boolean;
+  showDetails?: boolean;
+  embedded?: boolean;
   onSignIn: () => void;
   onSignInWithProvider?: (provider: SupabaseOAuthProvider) => Promise<void>;
   onCancel: () => void;
@@ -411,10 +461,18 @@ export function AccountSignIn({
   onSignInWithPassword?: (email: string, password: string) => Promise<void>;
 }) {
   useLocale();
+  const groupTitle = title ?? t("bycoda account");
+  const rowLabel =
+    description ?? t("An account is optional. Without one, bycoda works fully on this computer.");
   if (authProvider === "supabase") {
     return (
       <SupabaseSignIn
         state={state}
+        title={title}
+        description={description}
+        showOptionalInfo={showOptionalInfo}
+        showDetails={showDetails}
+        embedded={embedded}
         onCancel={onCancel}
         onSignInWithProvider={onSignInWithProvider}
         onRequestEmailCode={onRequestEmailCode}
@@ -424,31 +482,40 @@ export function AccountSignIn({
     );
   }
   if (state.phase === "signing-in") {
+    const waitingRow = (
+      <Row label={t("Complete sign-in in your browser")}>
+        <Button variant="secondary" size="sm" onClick={onCancel}>
+          {t("Stop")}
+        </Button>
+      </Row>
+    );
+    return embedded ? (
+      <div className="flex min-w-0 flex-col gap-3">{waitingRow}</div>
+    ) : (
+      <Group title={groupTitle}>{waitingRow}</Group>
+    );
+  }
+  const feedback = state.notice ? (
+    <AccountSignInNotice notice={state.notice} message={state.message} showDetails={showDetails} />
+  ) : undefined;
+  const row = (
+    <Row label={rowLabel} info={showOptionalInfo ? <OptionalAccountInfo /> : undefined}>
+      <Button variant="primary" size="sm" onClick={onSignIn}>
+        {t("Sign in with browser")}
+      </Button>
+    </Row>
+  );
+  if (embedded) {
     return (
-      <Group title={t("bycoda account")}>
-        <Row label={t("Complete sign-in in your browser")}>
-          <Button variant="secondary" size="sm" onClick={onCancel}>
-            {t("Stop")}
-          </Button>
-        </Row>
-      </Group>
+      <div className="flex min-w-0 flex-col gap-3">
+        {feedback}
+        {row}
+      </div>
     );
   }
   return (
-    <Group
-      title={t("bycoda account")}
-      feedback={
-        state.notice ? <NoticeMessage notice={state.notice} message={state.message} /> : undefined
-      }
-    >
-      <Row
-        label={t("An account is optional. Without one, bycoda works fully on this computer.")}
-        info={<OptionalAccountInfo />}
-      >
-        <Button variant="primary" size="sm" onClick={onSignIn}>
-          {t("Sign in with browser")}
-        </Button>
-      </Row>
+    <Group title={groupTitle} feedback={feedback}>
+      {row}
     </Group>
   );
 }

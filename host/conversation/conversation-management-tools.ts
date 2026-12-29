@@ -554,7 +554,6 @@ export class ConversationManagementTools<
     });
     const operation = (async () => {
       await pendingSaved;
-      let admitted = false;
       let approvedBy: ManagementApprovedBy | undefined;
       let scopeEntered = false;
       try {
@@ -567,7 +566,6 @@ export class ConversationManagementTools<
         await check();
         if (!approved.approved || approved.operationHash !== signature)
           throw new Error("Native owner approval required.");
-        admitted = true;
         approvedBy = approvedByValue(approved.approvedBy);
         const result = await qualify(() => {
           scopeEntered = true;
@@ -586,7 +584,7 @@ export class ConversationManagementTools<
       } catch (error) {
         const receipt: ManagementReceipt = {
           ...receiptIdentity,
-          state: admitted ? "uncertain" : "failed",
+          state: scopeEntered ? "uncertain" : "failed",
           ...(approvedBy ? { approvedBy } : {}),
           error: error instanceof Error ? error.message : "Management operation failed.",
         };
