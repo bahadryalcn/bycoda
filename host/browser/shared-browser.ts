@@ -315,6 +315,8 @@ export function sharedBrowserUrl(input: unknown) {
 
 /** How long a recorder's fast request keeps every screencast picture acknowledged. */
 const FAST_ACK_MS = 1000;
+/** How long detached runaway-script recovery waits for an in-flight operation before preempting it. */
+const RUNAWAY_DRAIN_WAIT_MS = 1_000;
 
 /** The native page of the desktop's Browser panel. Playwright connects to it only when needed. */
 type EmbeddedPage = {
@@ -351,8 +353,23 @@ export class SharedBrowser {
     /** Page dialogs wait for this holder's answer instead of being dismissed at once. */
     dialogs?: boolean;
   };
-  private busy = false;
+  private busyToken?: object;
+  private activeRun?: {
+    page?: Page;
+    generation: number;
+    preempting: boolean;
+    preempt: (error: Error) => void;
+    aborted: Promise<never>;
+    done: Promise<void>;
+    finish: () => void;
+    assertActive: () => void;
+  };
   private pendingRunaway?: { page: Page; generation: number };
+  private runawayDrain?: Promise<void>;
+  private wakeRunawayWait?: () => void;
+  private get busy() {
+    return this.busyToken !== undefined;
+  }
   private dialog?: HeldDialog;
   private readonly dialogWaiters = new Set<() => void>();
   private colorScheme: "light" | "dark" | "system" = "system";
@@ -619,8 +636,31 @@ export class SharedBrowser {
         true,
         "Shared browser is busy; retry after the current request",
       );
-    this.busy = true;
-    try {
+    const token = {};
+    this.busyToken = token;
+    let preempt!: (error: Error) => void;
+    let finish!: () => void;
+    const aborted = new Promise<never>((_, reject) => {
+      preempt = reject;
+    });
+    aborted.catch(() => {});
+    const done = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const activeRun = {
+      page: this.page,
+      generation: this.pageGeneration,
+      preempting: false,
+      preempt,
+      aborted,
+      done,
+      finish,
+      assertActive() {
+        if (this.preempting) throw new Error("Browser operation preempted by runaway recovery.");
+      },
+    };
+    this.activeRun = activeRun;
+    const execute = async () => {
       const at = this.now();
       this.lastUse = at;
       if (this.lease && this.lease.expiresAt <= at) {
@@ -727,9 +767,11 @@ export class SharedBrowser {
               await this.openEmbedded(this.embedded, profile);
             if (!this.page) await this.connectEmbedded();
           } else await this.ensurePage(profile?.storage);
+          activeRun.assertActive();
           this.profileId = profile?.id;
           this.profileOverride = profileOverride;
         } catch (error) {
+          if (activeRun.preempting) throw error;
           this.options.runtimeLogs?.setSource({
             ...source,
             available: false,
@@ -745,6 +787,7 @@ export class SharedBrowser {
             ...(params.preview === true ? { waitUntil: "commit" as const } : {}),
           }),
         );
+        activeRun.assertActive();
         return this.status(owner);
       }
       if (method === "browser.frame") {
@@ -767,6 +810,7 @@ export class SharedBrowser {
           const shot = await this.raceDialog(
             page.screenshot({ type: "jpeg", quality, timeout: 5_000, ...this.cssScale() }),
           );
+          activeRun.assertActive();
           if (!("value" in shot)) return this.dialogFrame(owner);
           frame = shot.value;
         } catch (cause) {
@@ -835,8 +879,9 @@ export class SharedBrowser {
         const page = this.page;
         if (!page.setViewportSize)
           throw new Error("Viewport resizing is unavailable on this host browser.");
-        if (!("value" in (await this.raceDialog(page.setViewportSize(viewport)))))
-          return this.status(owner);
+        const resized = await this.raceDialog(page.setViewportSize(viewport));
+        activeRun.assertActive();
+        if (!("value" in resized)) return this.status(owner);
         if (this.page !== page) throw new Error("Browser changed during viewport resize.");
         this.viewport = viewport;
         this.viewportEmulated = !!this.embedded;
@@ -933,6 +978,7 @@ export class SharedBrowser {
             ? this.refs.act(this.page, this.pageKey, params, files)
             : applyBrowserInput(this.page, params, this.viewport),
         );
+        activeRun.assertActive();
         if ("value" in outcome) {
           if (params.ref !== undefined)
             selected = (outcome.value as Awaited<ReturnType<BrowserRefs["act"]>>)?.selected;
@@ -960,6 +1006,7 @@ export class SharedBrowser {
         if (!page.emulateMedia)
           throw new Error("Appearance emulation is unavailable on this host browser.");
         await page.emulateMedia({ colorScheme: colorScheme === "system" ? null : colorScheme });
+        activeRun.assertActive();
         this.colorScheme = colorScheme;
         return this.status(owner);
       }
@@ -971,13 +1018,26 @@ export class SharedBrowser {
         this.assertNoDialog();
         // Annotation evaluates in the page; a dialog would leave those calls (and the gate) hanging.
         const outcome = await this.raceDialog(this.annotate(method, params, owner));
+        activeRun.assertActive();
         return "value" in outcome ? outcome.value : this.status(owner);
       }
       throw new Error("Unsupported browser method");
+    };
+    const settled = execute().then(
+      (value) => (activeRun.preempting ? activeRun.aborted : value),
+      (error) => (activeRun.preempting ? activeRun.aborted : Promise.reject(error)),
+    );
+    settled.catch(() => {});
+    try {
+      return await Promise.race([settled, activeRun.aborted]);
     } finally {
-      this.busy = false;
-      this.syncControl();
-      this.triggerRunawayRecovery();
+      activeRun.finish();
+      if (this.activeRun === activeRun) this.activeRun = undefined;
+      if (this.busyToken === token) {
+        this.busyToken = undefined;
+        this.syncControl();
+        this.triggerRunawayRecovery();
+      }
     }
   }
 
@@ -1227,10 +1287,16 @@ export class SharedBrowser {
   }
 
   private triggerRunawayRecovery() {
-    if (!this.pendingRunaway) return;
-    void this.drainRunawayRecovery().catch((error: unknown) => {
-      console.error("Could not recreate the browser page after a runaway script:", error);
-    });
+    if (!this.pendingRunaway || this.runawayDrain) return;
+    const drain = this.drainRunawayRecovery()
+      .catch((error: unknown) => {
+        console.error("Could not recreate the browser page after a runaway script:", error);
+      })
+      .finally(() => {
+        if (this.runawayDrain === drain) this.runawayDrain = undefined;
+        if (this.hasActiveRunaway()) this.triggerRunawayRecovery();
+      });
+    this.runawayDrain = drain;
   }
 
   private async drainRunawayRecovery() {
@@ -1240,18 +1306,70 @@ export class SharedBrowser {
         await lifecycle.catch(() => undefined);
         continue;
       }
-      if (this.busy) return;
       const pending = this.pendingRunaway!;
+      if (this.busy) {
+        const active = this.activeRun;
+        if (!active || active.page !== pending.page || active.generation !== pending.generation)
+          return;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let wake!: () => void;
+        const waited = await Promise.race([
+          active.done.then(() => "settled" as const),
+          new Promise<"cancelled">((resolve) => {
+            wake = () => resolve("cancelled");
+            this.wakeRunawayWait = wake;
+          }),
+          new Promise<"timed_out">((resolve) => {
+            timer = setTimeout(() => resolve("timed_out"), RUNAWAY_DRAIN_WAIT_MS);
+            timer.unref?.();
+          }),
+        ]);
+        if (timer) clearTimeout(timer);
+        if (this.wakeRunawayWait === wake) this.wakeRunawayWait = undefined;
+        if (waited !== "timed_out") continue;
+        if (
+          !this.hasActiveRunaway() ||
+          this.activeRun !== active ||
+          this.page !== pending.page ||
+          this.pageGeneration !== pending.generation
+        )
+          continue;
+        this.pendingRunaway = undefined;
+        active.preempting = true;
+        this.activeRun = undefined;
+        const token = {};
+        this.busyToken = token;
+        let recreated = false;
+        try {
+          if (this.page === pending.page && this.pageGeneration === pending.generation)
+            recreated = await this.recreatePageAfterRunawayScript();
+        } catch (error) {
+          console.error("Could not recreate the browser page after a runaway script:", error);
+        } finally {
+          if (this.busyToken === token) this.busyToken = undefined;
+          this.syncControl();
+          active.preempt(
+            refuse(
+              "BROWSER_SCRIPT_TIMEOUT",
+              `A previous page script ran longer than ${BROWSER_SCRIPT_TIMEOUT_MS / 1000} s. The page was disposed${
+                recreated ? " and a blank page was recreated" : ""
+              }; open the address again.`,
+            ),
+          );
+        }
+        continue;
+      }
       this.pendingRunaway = undefined;
       if (this.page !== pending.page || this.pageGeneration !== pending.generation) continue;
-      this.busy = true;
+      const token = {};
+      this.busyToken = token;
       try {
         if (this.page === pending.page && this.pageGeneration === pending.generation)
           await this.recreatePageAfterRunawayScript();
       } catch (error) {
         console.error("Could not recreate the browser page after a runaway script:", error);
       } finally {
-        this.busy = false;
+        if (this.busyToken === token) this.busyToken = undefined;
         this.syncControl();
       }
     }
@@ -1986,12 +2104,13 @@ export class SharedBrowser {
         (!this.lease || this.lease.expiresAt <= this.now()) &&
         this.now() - this.lastUse > 5 * 60_000
       ) {
-        this.busy = true;
+        const token = {};
+        this.busyToken = token;
         void this.close("idle")
           .then(() => this.options.onIdleClosed?.())
           .catch(() => {})
           .finally(() => {
-            this.busy = false;
+            if (this.busyToken === token) this.busyToken = undefined;
           });
       }
     }, 30_000);
@@ -2014,7 +2133,8 @@ export class SharedBrowser {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     if (link.closed) return;
-    this.busy = true;
+    const token = {};
+    this.busyToken = token;
     try {
       this.lastUse = this.now();
       const previous = this.embedded;
@@ -2073,7 +2193,7 @@ export class SharedBrowser {
       };
       this.watchIdle();
     } finally {
-      this.busy = false;
+      if (this.busyToken === token) this.busyToken = undefined;
       this.syncControl();
       this.triggerRunawayRecovery();
     }
@@ -2453,6 +2573,7 @@ export class SharedBrowser {
   /** `forget` also ends the conversation's claim on the page, which its next calls check. */
   private async releasePage(reason: string, forget = false) {
     this.pageGeneration++;
+    this.wakeRunawayWait?.();
     if (this.dialog && this.shownNatively()) {
       clearTimeout(this.dialog.timer);
       this.dialog = undefined;

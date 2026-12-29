@@ -1716,6 +1716,113 @@ it("serializes detached runaway recovery behind an active same-page operation an
   }
 });
 
+it("preempts a stuck operation when detached runaway recovery cannot drain and isolates its late settlement", async () => {
+  vi.useFakeTimers();
+  let releaseClick!: () => void;
+  let releaseResize!: () => void;
+  const f = interactivePage({
+    evaluate: vi.fn(() => new Promise(() => {})),
+  });
+  f.page.mouse.click = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        releaseClick = resolve;
+      }),
+  );
+  f.page.setViewportSize = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        releaseResize = resolve;
+      }),
+  );
+  const browser = scripted(f, scriptProfiles(true));
+  try {
+    const params = await agentSession(browser);
+    const firstEval = agentCall(browser, "browser.evaluate", {
+      ...params,
+      expression: "alert(1); for(;;);",
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    f.raise("alert", "loops after dialog");
+    const { dialog: firstDialog } = await firstEval;
+    await agentCall(browser, "browser.dialog", {
+      ...params,
+      dialogId: firstDialog.id,
+      accept: true,
+    });
+
+    const stuckClick = agentCall(browser, "browser.input", {
+      ...params,
+      kind: "click",
+      x: 10,
+      y: 10,
+      requestId: "stuck-click-1",
+    });
+    const stuckClickOutcome = expect(stuckClick).rejects.toThrow("BROWSER_SCRIPT_TIMEOUT:");
+    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await stuckClickOutcome;
+    expect(f.close).toHaveBeenCalledTimes(1);
+    expect(f.newPage).toHaveBeenCalledTimes(2);
+    const afterClickRecovery = await agentCall(browser, "browser.status", scope);
+    expect(afterClickRecovery.open).toBe(true);
+
+    // Late settlement of the stuck click must not record a receipt or wedge the new page.
+    releaseClick();
+    await Promise.resolve();
+    await Promise.resolve();
+    f.page.mouse.click = vi.fn(async () => {});
+    const retryClick = await agentCall(browser, "browser.input", {
+      ...params,
+      kind: "click",
+      x: 10,
+      y: 10,
+      requestId: "stuck-click-1",
+    });
+    expect(f.page.mouse.click).toHaveBeenCalledTimes(1);
+    expect(retryClick.documentId).toBe(afterClickRecovery.documentId);
+
+    // Repeat with a stuck setViewportSize whose late settlement must not overwrite the new page's viewport or documentId.
+    const secondEval = agentCall(browser, "browser.evaluate", {
+      ...params,
+      expression: "alert(2); for(;;);",
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    f.raise("alert", "loops before resize");
+    const { dialog: secondDialog } = await secondEval;
+    await agentCall(browser, "browser.dialog", {
+      ...params,
+      dialogId: secondDialog.id,
+      accept: true,
+    });
+
+    const stuckResize = agentCall(browser, "browser.resize", {
+      ...params,
+      width: 390,
+      height: 844,
+    });
+    const stuckResizeOutcome = expect(stuckResize).rejects.toThrow("BROWSER_SCRIPT_TIMEOUT:");
+    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await stuckResizeOutcome;
+    expect(f.close).toHaveBeenCalledTimes(2);
+    expect(f.newPage).toHaveBeenCalledTimes(3);
+    const afterResizeRecovery = await agentCall(browser, "browser.status", scope);
+    expect(afterResizeRecovery.open).toBe(true);
+    expect(afterResizeRecovery.viewport).toEqual({ width: 1280, height: 720 });
+
+    releaseResize();
+    await Promise.resolve();
+    await Promise.resolve();
+    const afterLateResize = await agentCall(browser, "browser.status", scope);
+    expect(afterLateResize.viewport).toEqual({ width: 1280, height: 720 });
+    expect(afterLateResize.documentId).toBe(afterResizeRecovery.documentId);
+  } finally {
+    await browser.close();
+    vi.useRealTimers();
+  }
+});
+
 it("reports a dialog raised during a read or a resize instead of holding the gate", async () => {
   const f = interactivePage();
   const browser = new SharedBrowser(f.loader);
