@@ -4967,6 +4967,7 @@
   "Unlock this worktree in Git first": "Спочатку розблокуйте цей worktree у Git",
   "Create a branch before deleting this detached worktree": "Створіть гілку перед видаленням цього відокремленого worktree",
   "Deletion is unavailable until Refresh succeeds.": "Видалення недоступне, доки не завершиться оновлення.",
+  "Worktree creation is unavailable until Refresh succeeds.": "Створення робочого дерева недоступне, доки не завершиться оновлення.",
   "Advanced: worktree location and deletion": "Додатково: розташування та видалення worktree",
   "Application shortcuts and the global quick composer shortcut.": "Комбінації клавіш застосунку та глобальна клавіша швидкого композера.",
   "Default shells for this computer, synced sessions and remote hosts.": "Оболонки за замовчуванням для цього комп’ютера, синхронізованих сеансів і віддалених комп’ютерів.",

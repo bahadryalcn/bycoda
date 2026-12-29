@@ -4480,6 +4480,7 @@
   "Unlock this worktree in Git first": "先にGitでこのワークツリーのロックを解除してください",
   "Create a branch before deleting this detached worktree": "切り離されたワークツリーを削除する前にブランチを作成してください",
   "Deletion is unavailable until Refresh succeeds.": "更新が成功するまで削除できません。",
+  "Worktree creation is unavailable until Refresh succeeds.": "更新が成功するまでワークツリーを作成できません。",
   "Advanced: worktree location and deletion": "詳細設定: ワークツリーの場所と削除",
   "Application shortcuts and the global quick composer shortcut.": "アプリのショートカットとクイック入力のグローバルショートカット。",
   "Default shells for this computer, synced sessions and remote hosts.": "このコンピュータ、同期されたセッション、およびリモート コンピュータのデフォルトのシェル。",

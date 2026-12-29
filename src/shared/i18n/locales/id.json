@@ -6481,6 +6481,7 @@
   "Unlock this worktree in Git first": "Buka kunci worktree ini di Git terlebih dahulu",
   "Create a branch before deleting this detached worktree": "Buat cabang sebelum menghapus worktree terlepas ini",
   "Deletion is unavailable until Refresh succeeds.": "Penghapusan tidak tersedia sampai Muat ulang berhasil.",
+  "Worktree creation is unavailable until Refresh succeeds.": "Pembuatan worktree tidak tersedia sampai Muat ulang berhasil.",
   "Advanced: worktree location and deletion": "Lanjutan: lokasi dan penghapusan worktree",
   "Application shortcuts and the global quick composer shortcut.": "Pintasan aplikasi dan pintasan global komposer cepat.",
   "Default shells for this computer, synced sessions and remote hosts.": "Shell default untuk komputer ini, sesi yang disinkronkan, dan komputer jarak jauh.",

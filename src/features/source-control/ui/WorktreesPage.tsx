@@ -111,12 +111,14 @@ export function WorktreesPage({
   const removals = useBackgroundRemovals();
   const [revealFailure, setRevealFailure] = useState<{
     path: string;
-    message: string;
+    cause: string;
   }>();
   const remoteProject = project.startsWith(REMOTE_PATH_PREFIX);
-  const remoteRemovalAvailable = useRemoteSupports(project, REMOTE_WORKTREE_REMOVAL) === true;
-  const remoteLifecycleNotice = t(
-    "Deleting worktrees runs on this computer, so it is unavailable for a project on a connected machine.",
+  const remoteRemovalSupport = useRemoteSupports(project, REMOTE_WORKTREE_REMOVAL);
+  const remoteRemovalPending = remoteProject && remoteRemovalSupport === undefined;
+  const remoteRemovalUnsupported = remoteProject && remoteRemovalSupport === false;
+  const remoteUpdateNotice = t(
+    "Update bycoda Host in Settings → Devices & sharing to use this on projects on another machine.",
   );
   const [managedWorkspaces, setManagedWorkspaces] = useState<ManagedWorkspace[] | null>(null);
   const [managedStatus, setManagedStatus] = useState<"loading" | "failed" | "ready">("loading");
@@ -124,7 +126,9 @@ export function WorktreesPage({
   const worktrees = rawWorktrees.filter((tree) => !managedPaths.has(pathKey(tree.path)));
   const revealWorktree = (path: string) => {
     setRevealFailure(undefined);
-    void revealPath(path).catch((failure) => setRevealFailure({ path, message: String(failure) }));
+    void revealPath(path).catch((failure) =>
+      setRevealFailure({ path, cause: presentRemoteError(failure, { explicit: true }) }),
+    );
   };
   const renderHeader = (
     refreshManaged: () => Promise<void>,
@@ -166,7 +170,9 @@ export function WorktreesPage({
                       ? t("Open a project first.")
                       : !data && !loadError
                         ? t("Loading worktrees…")
-                        : undefined
+                        : !data && loadError
+                          ? t("Worktree creation is unavailable until Refresh succeeds.")
+                          : undefined
                   }
                   onClick={() => setCreating(true)}
                   startIcon={<Plus className="icon-sm" strokeWidth={1.5} />}
@@ -225,9 +231,9 @@ export function WorktreesPage({
             {t("New worktrees are created in {p0}", { p0: readablePath(data.defaultRoot) })}
           </Text>
         )}
-        {remoteProject && !remoteRemovalAvailable && !machineHidden && (
+        {remoteRemovalUnsupported && !machineHidden && (
           <Text as="p" size="caption" tone="muted" leading="inherit">
-            {remoteLifecycleNotice}
+            {remoteUpdateNotice}
           </Text>
         )}
       </header>
@@ -329,11 +335,13 @@ export function WorktreesPage({
                   const deleteDisabledReason =
                     warning ??
                     (remoteProject
-                      ? !remoteRemovalAvailable
-                        ? remoteLifecycleNotice
-                        : reviewingPath === tree.path
-                          ? t("Checking worktree removal…")
-                          : undefined
+                      ? remoteRemovalPending
+                        ? t("Checking worktree removal…")
+                        : remoteRemovalUnsupported
+                          ? remoteUpdateNotice
+                          : reviewingPath === tree.path
+                            ? t("Checking worktree removal…")
+                            : undefined
                       : managedStatus === "loading"
                         ? t("Wait for managed workspaces to load.")
                         : managedStatus === "failed"
@@ -349,7 +357,7 @@ export function WorktreesPage({
                       warning={warning}
                       revealError={
                         revealFailure?.path === tree.path
-                          ? t("Couldn't reveal this folder: {p0}", { p0: revealFailure.message })
+                          ? t("Couldn't reveal this folder: {p0}", { p0: revealFailure.cause })
                           : undefined
                       }
                       deleteDisabledReason={deleteDisabledReason}

@@ -7468,6 +7468,7 @@
   "Loading managed workspaces…": "प्रबंधित वर्कस्पेस लोड हो रहे हैं…",
   "Create a worktree to work on another branch in a separate folder.": "अलग फ़ोल्डर में किसी अन्य ब्रांच पर काम करने के लिए वर्कट्री बनाएं।",
   "Deletion is unavailable until Refresh succeeds.": "ताज़ा सफल होने तक हटाना उपलब्ध नहीं है।",
+  "Worktree creation is unavailable until Refresh succeeds.": "ताज़ा सफल होने तक वर्कट्री बनाना उपलब्ध नहीं है।",
   "Checking worktree removal…": "वर्कट्री हटाना जाँचा जा रहा है…",
   "Couldn't reveal this folder: {p0}": "यह फ़ोल्डर नहीं दिखाया जा सका: {p0}",
   "This worktree can’t be removed yet. {p0}": "यह वर्कट्री अभी नहीं हटाया जा सकता। {p0}",

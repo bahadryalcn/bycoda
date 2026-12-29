@@ -5688,6 +5688,7 @@
   "Unlock this worktree in Git first": "Mở khóa worktree này trong Git trước",
   "Create a branch before deleting this detached worktree": "Tạo nhánh trước khi xóa worktree detached này",
   "Deletion is unavailable until Refresh succeeds.": "Chưa xóa được đến khi Làm mới thành công.",
+  "Worktree creation is unavailable until Refresh succeeds.": "Chưa tạo được worktree đến khi Làm mới thành công.",
   "Advanced: worktree location and deletion": "Nâng cao: vị trí và việc xóa worktree",
   "Application shortcuts and the global quick composer shortcut.": "Phím tắt ứng dụng và phím toàn cục cho khung soạn nhanh.",
   "Default shells for this computer, synced sessions and remote hosts.": "Shell mặc định cho máy tính này, phiên được đồng bộ hóa và máy tính từ xa.",

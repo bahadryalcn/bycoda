@@ -4480,6 +4480,7 @@
   "Unlock this worktree in Git first": "请先在 Git 中解锁此工作树",
   "Create a branch before deleting this detached worktree": "删除此分离的工作树前请创建分支",
   "Deletion is unavailable until Refresh succeeds.": "刷新成功前无法删除。",
+  "Worktree creation is unavailable until Refresh succeeds.": "刷新成功前无法创建工作树。",
   "Advanced: worktree location and deletion": "高级：工作树位置与删除",
   "Application shortcuts and the global quick composer shortcut.": "应用快捷键和快速输入的全局快捷键。",
   "Default shells for this computer, synced sessions and remote hosts.": "此计算机、同步会话和远程计算机的默认 shell。",

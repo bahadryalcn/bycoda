@@ -4760,6 +4760,7 @@
   "Unlock this worktree in Git first": "Önce Git’te bu worktree’nin kilidini açın",
   "Create a branch before deleting this detached worktree": "Bu bağımsız worktree’yi silmeden önce dal oluşturun",
   "Deletion is unavailable until Refresh succeeds.": "Yenileme başarılı olana kadar silme kullanılamaz.",
+  "Worktree creation is unavailable until Refresh succeeds.": "Yenileme başarılı olana kadar çalışma ağacı oluşturma kullanılamaz.",
   "Advanced: worktree location and deletion": "Gelişmiş: worktree konumu ve silme",
   "Application shortcuts and the global quick composer shortcut.": "Uygulama kısayolları ve genel hızlı mesaj penceresi kısayolu.",
   "Default shells for this computer, synced sessions and remote hosts.": "Bu bilgisayar, senkronize edilmiş oturumlar ve uzak bilgisayarlar için varsayılan kabuklar.",

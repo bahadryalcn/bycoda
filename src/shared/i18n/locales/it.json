@@ -5699,6 +5699,7 @@
   "Unlock this worktree in Git first": "Sblocca prima questo worktree in Git",
   "Create a branch before deleting this detached worktree": "Crea un branch prima di eliminare questo worktree detached",
   "Deletion is unavailable until Refresh succeeds.": "L'eliminazione non è disponibile finché Aggiorna non riesce.",
+  "Worktree creation is unavailable until Refresh succeeds.": "La creazione di worktree non è disponibile finché Aggiorna non riesce.",
   "Advanced: worktree location and deletion": "Avanzate: posizione ed eliminazione dei worktree",
   "Application shortcuts and the global quick composer shortcut.": "Scorciatoie dell'applicazione e scorciatoia globale del compositore rapido.",
   "Default shells for this computer, synced sessions and remote hosts.": "Shell predefinite per questo computer, sessioni sincronizzate e computer remoti.",

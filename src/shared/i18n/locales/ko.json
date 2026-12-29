@@ -5292,6 +5292,7 @@
   "Unlock this worktree in Git first": "먼저 Git에서 이 워크트리의 잠금을 해제하세요",
   "Create a branch before deleting this detached worktree": "이 분리된 워크트리를 삭제하기 전에 브랜치를 만드세요",
   "Deletion is unavailable until Refresh succeeds.": "새로고침이 성공하기 전에는 삭제할 수 없습니다.",
+  "Worktree creation is unavailable until Refresh succeeds.": "새로고침이 성공하기 전에는 워크트리를 만들 수 없습니다.",
   "Could not refresh worktrees. Showing the last available list.": "워크트리를 새로고침하지 못해 마지막으로 불러온 목록을 표시하고 있습니다.",
   "Find in this pane": "이 패널에서 찾기",
   "Conflict {p0} of {p1}": "충돌 {p1}개 중 {p0}번째",

@@ -4140,6 +4140,7 @@
   "Loading managed workspaces…": "جارٍ تحميل مساحات العمل المُدارة…",
   "Create a worktree to work on another branch in a separate folder.": "أنشئ worktree للعمل على فرع آخر في مجلد منفصل.",
   "Deletion is unavailable until Refresh succeeds.": "الحذف غير متاح حتى ينجح التحديث.",
+  "Worktree creation is unavailable until Refresh succeeds.": "إنشاء شجرة العمل غير متاح حتى ينجح التحديث.",
   "Checking worktree removal…": "جارٍ فحص إزالة الـ worktree…",
   "Couldn't reveal this folder: {p0}": "تعذّر إظهار هذا المجلد: {p0}",
   "This worktree can’t be removed yet. {p0}": "لا يمكن إزالة هذا الـ worktree بعد. {p0}",

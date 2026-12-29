@@ -4967,6 +4967,7 @@
   "Unlock this worktree in Git first": "Unlock this worktree in Git first",
   "Create a branch before deleting this detached worktree": "Create a branch before deleting this detached worktree",
   "Deletion is unavailable until Refresh succeeds.": "Deletion is unavailable until Refresh succeeds.",
+  "Worktree creation is unavailable until Refresh succeeds.": "Worktree creation is unavailable until Refresh succeeds.",
   "Advanced: worktree location and deletion": "Advanced: worktree location and deletion",
   "Application shortcuts and the global quick composer shortcut.": "Application shortcuts and the global quick composer shortcut.",
   "Default shells for this computer, synced sessions and remote hosts.": "Default shells for this computer, synced sessions and remote computers.",

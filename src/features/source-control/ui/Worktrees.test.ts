@@ -1357,6 +1357,7 @@ it("keeps a Reveal failure on its worktree row with a local retry", async () => 
   );
   const failure = row.querySelector('[role="alert"]')!;
   expect(failure.textContent).toContain("no file manager");
+  expect(failure.textContent).not.toContain("Error: no file manager");
   // The failure is not hoisted into a page-level error above the collection.
   expect([...container.querySelectorAll('[role="alert"]')]).toHaveLength(1);
   await act(async () =>
@@ -1368,23 +1369,95 @@ it("keeps a Reveal failure on its worktree row with a local retry", async () => 
   expect(row.querySelector('[role="alert"]')).toBeNull();
 });
 
-it("creates on the owning Host but keeps delete off for a project on a connected machine", async () => {
+it("distinguishes unknown, unsupported, and supported remote Host worktree removal", async () => {
+  const actual = vi.mocked(useRemoteSupports).getMockImplementation()!;
+  try {
+    // Pending / unknown capability answer must not claim the Host is outdated.
+    vi.mocked(useRemoteSupports).mockReturnValue(undefined);
+    await act(async () =>
+      root.render(
+        createElement(WorktreesPage, {
+          cwd: "remote://machine/repo",
+          onRemove: vi.fn(),
+        }),
+      ),
+    );
+    expect(container.textContent).not.toContain("Settings → Devices & sharing");
+    expect(container.textContent).not.toContain("unavailable for a project on a connected");
+    expect(button("Create worktree").disabled).toBe(false);
+    const pendingDelete = worktreeDelete(container, '[aria-label="Delete feature"]')!;
+    expect(unavailable(pendingDelete)).toBe(true);
+    expect(await tooltipText(pendingDelete)).toBe("Checking worktree removal…");
+
+    // Explicitly unsupported Host shows localized Host update guidance.
+    vi.mocked(useRemoteSupports).mockReturnValue(false);
+    await act(async () =>
+      root.render(
+        createElement(WorktreesPage, {
+          cwd: "remote://machine/repo",
+          onRemove: vi.fn(),
+        }),
+      ),
+    );
+    expect(container.textContent).toContain("Settings → Devices & sharing");
+    expect(container.textContent).not.toContain("unavailable for a project on a connected");
+    const unsupportedDelete = worktreeDelete(container, '[aria-label="Delete feature"]')!;
+    expect(unavailable(unsupportedDelete)).toBe(true);
+    expect(await tooltipText(unsupportedDelete)).toContain("Settings → Devices & sharing");
+    // Listing and Reveal still follow the machine that owns the path.
+    expect(
+      container.querySelector<HTMLButtonElement>('[aria-label="Reveal feature"]')!.disabled,
+    ).toBe(false);
+
+    // Supported Host enables removal and hides the update notice.
+    vi.mocked(useRemoteSupports).mockReturnValue(true);
+    await act(async () =>
+      root.render(
+        createElement(WorktreesPage, {
+          cwd: "remote://machine/repo",
+          onRemove: vi.fn(),
+        }),
+      ),
+    );
+    expect(container.textContent).not.toContain("Settings → Devices & sharing");
+    expect(unavailable(worktreeDelete(container, '[aria-label="Delete feature"]'))).toBe(false);
+  } finally {
+    vi.mocked(useRemoteSupports).mockImplementation(actual);
+  }
+});
+
+it("explains why Create worktree is disabled after an initial read failure and enables it after Refresh", async () => {
+  vi.mocked(listWorktrees)
+    .mockRejectedValueOnce(new Error("git worktree list failed"))
+    .mockResolvedValueOnce({
+      worktrees: [{ ...tree, path: "/init-fail", branch: "main", isMain: true }, tree],
+      defaultRoot: "/init-fail-worktrees",
+    });
   await act(async () =>
     root.render(
       createElement(WorktreesPage, {
-        cwd: "remote://machine/repo",
+        cwd: "/init-fail",
         onRemove: vi.fn(),
       }),
     ),
   );
-  expect(container.textContent).toContain("unavailable for a project on a connected computer");
-  expect(container.textContent).not.toContain("Creating and deleting");
-  expect(button("Create worktree").disabled).toBe(false);
-  expect(unavailable(worktreeDelete(container, '[aria-label="Delete feature"]'))).toBe(true);
-  // Listing and Reveal still follow the machine that owns the path.
-  expect(
-    container.querySelector<HTMLButtonElement>('[aria-label="Reveal feature"]')!.disabled,
-  ).toBe(false);
+  const create = button("Create worktree");
+  expect(unavailable(create)).toBe(true);
+  expect(await tooltipText(create)).toBe(
+    "Worktree creation is unavailable until Refresh succeeds.",
+  );
+  // Keyboard focus also surfaces the disabled explanation even if the roster is filtered.
+  const activeTab = [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) =>
+    tab.textContent?.includes("Active"),
+  );
+  if (activeTab) await act(async () => activeTab.click());
+  expect(await tooltipText(create)).toBe(
+    "Worktree creation is unavailable until Refresh succeeds.",
+  );
+
+  const refresh = container.querySelector<HTMLButtonElement>('[aria-label="Refresh worktrees"]')!;
+  await act(async () => refresh.click());
+  expect(unavailable(button("Create worktree"))).toBe(false);
 });
 
 it("says what blocks a connected machine's worktree removal instead of opening the dialog", async () => {
