@@ -616,6 +616,7 @@ function ProjectBrowserPanel({
       ) {
         result.controlling = false;
         result.leaseId = undefined;
+        result.heldBy = undefined;
         result.annotationId = undefined;
       }
       if (
