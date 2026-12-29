@@ -4999,6 +4999,7 @@
   "Rewind and edit message?": "Откатить и изменить сообщение?",
   "This conversation can no longer be rewound.": "Этот диалог больше нельзя откатить.",
   "The conversation could not be rewound. Try again.": "Не удалось откатить диалог. Попробуйте ещё раз.",
+  "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.": "Файлы откатаны, но этот диалог изменился. Отмените и проверьте диалог, прежде чем пробовать снова.",
   "Rewind and edit": "Откатить и изменить",
   "Rewinding…": "Откат…",
   "Rewound history ({p0})": "История откачена ({p0})",

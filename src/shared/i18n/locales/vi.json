@@ -5746,6 +5746,7 @@
   "Rewind and edit message?": "Tua lại và sửa tin?",
   "This conversation can no longer be rewound.": "Không còn tua lại được cuộc trò chuyện này.",
   "The conversation could not be rewound. Try again.": "Không tua lại được cuộc trò chuyện. Thử lại.",
+  "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.": "Đã hoàn nguyên tệp, nhưng cuộc trò chuyện này đã thay đổi. Hãy hủy và xem lại cuộc trò chuyện trước khi thử lại.",
   "Rewind and edit": "Tua lại và sửa",
   "Rewinding…": "Đang tua lại…",
   "Rewound history ({p0})": "Lịch sử đã tua lại ({p0})",

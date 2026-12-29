@@ -5757,6 +5757,7 @@
   "Rewind and edit message?": "Riavvolgere e modificare il messaggio?",
   "This conversation can no longer be rewound.": "Questa conversazione non si può più riavvolgere.",
   "The conversation could not be rewound. Try again.": "Impossibile riavvolgere la conversazione. Riprova.",
+  "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.": "I file sono stati ripristinati, ma questa conversazione è cambiata. Annulla e rivedi la conversazione prima di riprovare.",
   "Rewind and edit": "Riavvolgi e modifica",
   "Rewinding…": "Riavvolgimento…",
   "Rewound history ({p0})": "Cronologia riavvolta ({p0})",

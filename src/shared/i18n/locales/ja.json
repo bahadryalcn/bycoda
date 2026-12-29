@@ -4580,6 +4580,7 @@
   "Rewind and edit message?": "メッセージを巻き戻して編集しますか？",
   "This conversation can no longer be rewound.": "この会話はこれ以上巻き戻せません。",
   "The conversation could not be rewound. Try again.": "会話を巻き戻せませんでした。もう一度お試しください。",
+  "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.": "ファイルは元に戻しましたが、この会話が変更されました。キャンセルして会話を確認してからもう一度お試しください。",
   "Rewind and edit": "巻き戻して編集",
   "Rewinding…": "巻き戻しています…",
   "Rewound history ({p0})": "巻き戻した履歴 ({p0})",

@@ -4257,6 +4257,7 @@
   "This provider does not support translation requests yet. You can choose another translation model.": "이 제공업체는 아직 번역 요청을 지원하지 않습니다. 다른 번역 모델을 선택할 수 있습니다.",
   "This conversation can no longer be rewound.": "이 대화는 더 이상 되돌릴 수 없습니다.",
   "The conversation could not be rewound. Try again.": "대화를 되돌리지 못했습니다. 다시 시도해 주세요.",
+  "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.": "파일은 되돌렸지만 이 대화가 변경되었습니다. 취소하고 대화를 확인한 후 다시 시도해 주세요.",
   "Rewind and edit": "되돌리고 편집",
   "Rewinding…": "되돌리는 중…",
   "Rewound history ({p0})": "되돌린 기록({p0})",

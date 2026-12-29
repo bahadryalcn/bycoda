@@ -4828,6 +4828,7 @@
   "Rewind and edit message?": "Mesaj geri alınıp düzenlensin mi?",
   "This conversation can no longer be rewound.": "Bu konuşma artık geri alınamıyor.",
   "The conversation could not be rewound. Try again.": "Konuşma geri alınamadı. Yeniden deneyin.",
+  "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.": "Dosyalar geri alındı ancak bu konuşma değişti. Yeniden denemeden önce iptal edip konuşmayı gözden geçirin.",
   "Rewind and edit": "Geri al ve düzenle",
   "Rewinding…": "Geri alınıyor…",
   "Rewound history ({p0})": "Geri alınan geçmiş ({p0})",

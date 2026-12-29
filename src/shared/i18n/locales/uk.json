@@ -5036,6 +5036,7 @@
   "Rewind and edit message?": "Відкотити й редагувати повідомлення?",
   "This conversation can no longer be rewound.": "Цю розмову більше не можна відкотити.",
   "The conversation could not be rewound. Try again.": "Не вдалося відкотити розмову. Спробуйте ще раз.",
+  "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.": "Файли відкочено, але ця розмова змінилася. Скасуйте та перегляньте розмову перед повторною спробою.",
   "Rewind and edit": "Відкотити й редагувати",
   "Rewinding…": "Відкочування…",
   "Rewound history ({p0})": "Відкочена історія ({p0})",

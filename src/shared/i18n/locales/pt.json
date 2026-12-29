@@ -4580,6 +4580,7 @@
   "Rewind and edit message?": "Rebobinar e editar a mensagem?",
   "This conversation can no longer be rewound.": "Não é mais possível rebobinar esta conversa.",
   "The conversation could not be rewound. Try again.": "Não foi possível rebobinar a conversa. Tente novamente.",
+  "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.": "Os ficheiros foram revertidos, mas esta conversa mudou. Cancele e reveja a conversa antes de tentar novamente.",
   "Rewind and edit": "Rebobinar e editar",
   "Rewinding…": "Rebobinando…",
   "Rewound history ({p0})": "Histórico rebobinado ({p0})",

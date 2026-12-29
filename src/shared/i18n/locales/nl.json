@@ -5036,6 +5036,7 @@
   "Rewind and edit message?": "Terugspoelen en bericht bewerken?",
   "This conversation can no longer be rewound.": "Dit gesprek kan niet meer worden teruggespoeld.",
   "The conversation could not be rewound. Try again.": "Het gesprek kon niet worden teruggespoeld. Probeer het opnieuw.",
+  "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.": "Bestanden zijn teruggezet, maar dit gesprek is gewijzigd. Annuleer en bekijk het gesprek voordat je het opnieuw probeert.",
   "Rewind and edit": "Terugspoelen en bewerken",
   "Rewinding…": "Terugspoelen…",
   "Rewound history ({p0})": "Teruggespoelde geschiedenis ({p0})",

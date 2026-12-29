@@ -4856,6 +4856,7 @@
   "Could not load MCP computers and projects.": "تعذّر تحميل حواسيب ومشاريع MCP.",
   "Files were reverted, but the conversation could not be rewound. Retry to finish editing this message.": "تم استرجاع الملفات، لكن تعذّر إرجاع المحادثة. أعد المحاولة لإكمال تعديل هذه الرسالة.",
   "The conversation could not be rewound. Try again.": "تعذّر إرجاع المحادثة. حاول مجددًا.",
+  "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.": "تم استرجاع الملفات، لكن هذه المحادثة تغيّرت. قم بالإلغاء ومراجعة المحادثة قبل المحاولة مجددًا.",
   "A message carries up to {p0} attachments.": "تتحمل الرسالة الواحدة حتى {p0} مرفقات.",
   "Question attachment session identity is unavailable": "هوية جلسة مرفق السؤال غير متاحة",
   "Question attachment ownership cannot be verified. The original draft remains available for recovery.": "تعذّر التحقق من ملكية مرفق السؤال. تظل المسودة الأصلية متاحة للاسترداد.",

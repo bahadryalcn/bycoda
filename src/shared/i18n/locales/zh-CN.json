@@ -4580,6 +4580,7 @@
   "Rewind and edit message?": "要回退并编辑此消息吗？",
   "This conversation can no longer be rewound.": "无法再回退此对话。",
   "The conversation could not be rewound. Try again.": "无法回退对话，请重试。",
+  "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.": "文件已还原，但此对话已发生变化。请取消并检查对话后再重试。",
   "Rewind and edit": "回退并编辑",
   "Rewinding…": "正在回退…",
   "Rewound history ({p0})": "已回退的历史记录（{p0}）",

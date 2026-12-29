@@ -5036,6 +5036,7 @@
   "Rewind and edit message?": "Rewind and edit message?",
   "This conversation can no longer be rewound.": "This conversation can no longer be rewound.",
   "The conversation could not be rewound. Try again.": "The conversation could not be rewound. Try again.",
+  "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.": "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.",
   "Rewind and edit": "Rewind and edit",
   "Rewinding…": "Rewinding…",
   "Rewound history ({p0})": "Rewound history ({p0})",

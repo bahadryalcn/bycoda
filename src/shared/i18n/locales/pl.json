@@ -5036,6 +5036,7 @@
   "Rewind and edit message?": "Cofnąć i edytować wiadomość?",
   "This conversation can no longer be rewound.": "Tej rozmowy nie można już cofnąć.",
   "The conversation could not be rewound. Try again.": "Nie udało się cofnąć rozmowy. Spróbuj ponownie.",
+  "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.": "Pliki zostały cofnięte, ale ta rozmowa się zmieniła. Anuluj i przejrzyj rozmowę przed ponowną próbą.",
   "Rewind and edit": "Cofnij i edytuj",
   "Rewinding…": "Cofanie…",
   "Rewound history ({p0})": "Cofnięta historia ({p0})",

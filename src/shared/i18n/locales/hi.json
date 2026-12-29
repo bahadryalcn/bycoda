@@ -5370,6 +5370,7 @@
   "This drag did not provide a file. Save the image, then drag the saved file here.": "इस ड्रैग से कोई फ़ाइल नहीं मिली। छवि सहेजें, फिर सहेजी गई फ़ाइल यहाँ खींचें।",
   "Files were reverted, but the conversation could not be rewound. Retry to finish editing this message.": "फ़ाइलें वापस लौटा दी गईं, पर बातचीत रिवाइंड नहीं हो सकी। इस संदेश का संपादन पूरा करने के लिए फिर कोशिश करें।",
   "The conversation could not be rewound. Try again.": "बातचीत रिवाइंड नहीं हो सकी। फिर कोशिश करें।",
+  "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.": "फ़ाइलें वापस लौटा दी गईं, लेकिन यह बातचीत बदल गई है। दोबारा प्रयास करने से पहले रद्द करें और बातचीत की समीक्षा करें।",
   "A message carries up to {p0} attachments.": "एक संदेश में अधिकतम {p0} अटैचमेंट जा सकते हैं।",
   "Question attachment session identity is unavailable": "प्रश्न अटैचमेंट सत्र पहचान उपलब्ध नहीं है",
   "Question attachment ownership cannot be verified. The original draft remains available for recovery.": "प्रश्न अटैचमेंट स्वामित्व सत्यापित नहीं हो सका। मूल ड्राफ़्ट पुनर्प्राप्ति के लिए उपलब्ध है।",

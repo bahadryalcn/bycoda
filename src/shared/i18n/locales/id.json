@@ -6514,6 +6514,7 @@
   "Rewind and edit message?": "Kembalikan dan edit pesan?",
   "This conversation can no longer be rewound.": "Percakapan ini tidak dapat dikembalikan lagi.",
   "The conversation could not be rewound. Try again.": "Percakapan tidak dapat dikembalikan. Coba lagi.",
+  "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.": "File telah dikembalikan, tetapi percakapan ini berubah. Batalkan dan tinjau percakapan sebelum mencoba lagi.",
   "Rewind and edit": "Kembalikan dan edit",
   "Rewinding…": "Mengembalikan…",
   "Rewound history ({p0})": "Riwayat yang dikembalikan ({p0})",
