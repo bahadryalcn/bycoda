@@ -8,6 +8,7 @@ import { WebSocket } from "ws";
 import { HostStore } from "../store";
 import { HostEngine } from "../engine";
 import { HostCrews } from "./crews";
+import { HostTasks } from "../tasks/service";
 import { initializeCrewSchedulerProjection, writeCrewState } from "./crew-scheduler-projection";
 import { DesktopSessions } from "../desktop/desktopSessions";
 import { ModelCatalogCache } from "../providers/model-catalog-cache";
@@ -622,16 +623,19 @@ it("fences a captured Crew detail before Task deletion so a late read cannot pub
   const aRun = run("run-a", f.projectA.id, definition("small-a", f.projectA.id, false));
   await f.seed({ runs: [aRun] });
   const [task] = await f.tasks(f.projectA.id, aRun.id, "task-a");
-  const original = HostCrews.prototype.list;
+  const original = HostTasks.prototype.listCrewRun;
   const captured = Promise.withResolvers<void>(),
     release = Promise.withResolvers<void>();
   let held = false;
-  vi.spyOn(HostCrews.prototype, "list").mockImplementation(async function (
-    this: HostCrews,
+  // One run's detail reads only that run's Tasks, never the project's Crew list.
+  vi.spyOn(HostTasks.prototype, "listCrewRun").mockImplementation(async function (
+    this: HostTasks,
+    runId,
     projectId,
+    repairNotes,
   ) {
-    const result = await original.call(this, projectId);
-    if (projectId === f.projectA.id && !held) {
+    const result = await original.call(this, runId, projectId, repairNotes);
+    if (runId === aRun.id && !held) {
       held = true;
       captured.resolve();
       await release.promise;

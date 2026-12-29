@@ -18023,11 +18023,13 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "automationNoEligibleModelReason": { "const": true, "type": "boolean" },
           "clientId": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
             "type": "string"
           },
           "clientKind": { "enum": ["desktop", "mobile", "web"], "type": "string" },
+          "crewMessageTruncation": { "const": true, "type": "boolean" },
           "environmentId": {
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
             "type": "string"
@@ -116495,11 +116497,13 @@
             "params": {
               "additionalProperties": false,
               "properties": {
+                "automationNoEligibleModelReason": { "const": true, "type": "boolean" },
                 "clientId": {
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
                   "type": "string"
                 },
                 "clientKind": { "enum": ["desktop", "mobile", "web"], "type": "string" },
+                "crewMessageTruncation": { "const": true, "type": "boolean" },
                 "environmentId": {
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
                   "type": "string"
@@ -137138,5 +137142,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "7120b6a8744b0d5b749bdf99086d232088f36c386d39ae4b2933fb90f626e469"
+  "schemaHash": "d83870dc87cd7283ab9f02be3d1e40f47d62325a96f23a6b0a956a45f6777b5b"
 }
