@@ -14,7 +14,9 @@ vi.mock("../../group-lock/model/roomPrivacyProjection", async (original) => {
   const actual = await original<typeof import("../../group-lock/model/roomPrivacyProjection")>();
   return {
     ...actual,
-    withRoomPrivacyMutation: async <T>(mutate: (token: never) => T | Promise<T>) => {
+    withRoomPrivacyMutation: async <T>(
+      mutate: Parameters<typeof actual.withRoomPrivacyMutation<T>>[0],
+    ) => {
       if (privacy.fail === "before") throw new Error("Room privacy projection unavailable");
       const result = await actual.withRoomPrivacyMutation(mutate);
       if (privacy.fail === "after") throw new Error("Room privacy reconciliation failed");
