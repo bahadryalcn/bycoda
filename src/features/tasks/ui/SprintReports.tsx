@@ -259,7 +259,7 @@ export function SprintReports({
     return () => {
       cancelled = true;
     };
-    // The controller is refreshed by scope/sprint/source revisions; callback identity is intentionally excluded.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- historyKey carries the scope, sprint and source revisions this reads; callback identity must not reload.
   }, [velocityOpen, historyKey]);
   const current = answer?.selection === selectionKey ? answer : null;
   const report = current?.report ?? null;
