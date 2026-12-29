@@ -5,7 +5,7 @@ import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionE
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
-import { useProjectCrews } from "../../crews/public/CrewTaskPicker";
+import { resolveCrewSelection, useProjectCrews } from "../../crews/public/CrewTaskPicker";
 import { TaskFormRow } from "./TaskFormFields";
 
 /** The Run with choice value for the Host-picked executor; crew choices use their id. */
@@ -23,23 +23,21 @@ function executorFor(value: string): WorkExecutor | undefined {
 export function useRunWith(cwd: string, machineId: string, executor: WorkExecutor | undefined) {
   const query = useProjectCrews(cwd, Boolean(machineId && cwd));
   const centralError = useConnectionErrorShownCentrally(query.error);
-  const crews =
-    query.data?.machine.id === machineId && query.data.taskExecutionSupported
-      ? query.data.definitions
-      : [];
   const crewId = executor?.kind === "crew" ? executor.crewDefinitionId : undefined;
-  const crew = crews.find((entry) => entry.id === crewId);
-  const loading = Boolean(crewId) && !query.data && !query.error && query.isFetching;
+  const resolution = resolveCrewSelection(query, machineId, crewId);
   return {
     query,
     centralError,
-    crews,
-    crew,
+    crews: resolution.crews,
+    crew: resolution.crew,
     crewId,
-    valid: !crewId || Boolean(crew),
-    loading,
+    status: resolution.status,
+    valid: resolution.valid,
+    loading: resolution.loading,
+    hasFailure: resolution.hasFailure,
+    errorDetails: resolution.errorDetails,
     /** Offer the row only where a crew can run or one is already chosen. */
-    offered: Boolean(executor) || crews.length > 0,
+    offered: Boolean(executor) || resolution.crews.length > 0,
   };
 }
 
@@ -96,19 +94,21 @@ export function TaskRunWithRow({
       )}
       {choiceHidden ? null : children}
       {runWith.loading ? <LoadingText>{t("Loading crews…")}</LoadingText> : null}
-      {query.error && !runWith.centralError ? (
+      {runWith.hasFailure && !runWith.centralError ? (
         <InlineError
-          details={query.error.message}
+          details={runWith.errorDetails}
           retry={{
             onRetry: () => {
               void query.refetch().catch(() => {});
             },
+            label: t("Retry"),
             pending: query.isFetching,
           }}
         >
           {t("Could not load the crews for this project.")}
         </InlineError>
-      ) : !runWith.valid && !runWith.loading ? (
+      ) : null}
+      {runWith.status === "missing" ? (
         <InlineMessage tone="warning">
           {t("Connect an updated host and choose an available crew.")}
         </InlineMessage>

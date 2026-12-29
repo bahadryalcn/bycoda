@@ -8,7 +8,7 @@ import { Disclosure } from "../../../shared/ui/Disclosure";
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { Heading } from "../../../shared/ui/Heading";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
-import { InlineMessage } from "../../../shared/ui/InlineError";
+import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { ModalActions, ModalFooter } from "../../../shared/ui/Modal";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Surface } from "../../../shared/ui/Surface";
@@ -176,9 +176,9 @@ export function WorkComposer({
   const dropped = composerDroppedFields(draft);
   const hasCrew = draft.executor?.kind === "crew";
   const runWith = useRunWith(draft.cwd, targetId, draft.executor);
-  const { crew, valid: crewValid, loading: crewLoading } = runWith;
-  // A preselected crew that fails to resolve brings the picker back so the draft can recover.
-  const showCrewRows = !crewPreselected || (!crewValid && !crewLoading);
+  const { crew, valid: crewValid, loading: crewLoading, status: crewStatus } = runWith;
+  // A preselected crew that is confirmed missing brings the picker back so the draft can recover.
+  const showCrewRows = !crewPreselected || crewStatus === "missing";
   // The Host refuses these combinations and says which option to change; show it before sending.
   const executorIssue = hasCrew ? crewIncompatibility(draft)?.reason : undefined;
   const { preparation, requirementsError } = useTaskPreparation(machines, draft, target, saving);
@@ -232,7 +232,8 @@ export function WorkComposer({
     } else if (!optionsOpen && taskOnly && requirementsError) {
       reason = requirementsError;
     } else if (!optionsOpen && !crewValid) {
-      reason = crewLoading ? t("Loading crews…") : t("Choose an available crew in More options.");
+      if (crewLoading) reason = t("Loading crews…");
+      else if (crewStatus === "missing") reason = t("Choose an available crew in More options.");
     } else if (!isEdit && laterTask && projectValid && machine) {
       reason = todoUnsupported;
     }
@@ -723,6 +724,20 @@ export function WorkComposer({
                 ) : null}
               </div>
             </Disclosure>
+            {!optionsOpen && crewStatus === "failed" && !runWith.centralError ? (
+              <InlineError
+                details={runWith.errorDetails}
+                retry={{
+                  onRetry: () => {
+                    void runWith.query.refetch().catch(() => {});
+                  },
+                  label: t("Retry"),
+                  pending: runWith.query.isFetching,
+                }}
+              >
+                {t("Could not load the crews for this project.")}
+              </InlineError>
+            ) : null}
             {dropped.length ? (
               <Alert tone="warning">
                 {t(
