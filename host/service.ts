@@ -427,8 +427,8 @@ export function commandSucceeds(
 }
 
 /** 180 s at the 100 ms poll below. */
-const START_WAIT_ATTEMPTS = 1800;
-const START_WAIT_POLL_MS = 100;
+export const HOST_START_WAIT_ATTEMPTS = 1800;
+export const HOST_START_WAIT_POLL_MS = 100;
 
 /** `service install --replace` ends with this when the old Host could not be stopped. */
 export const HOST_NOT_STOPPED_EXIT = 3;
@@ -459,7 +459,7 @@ export async function installService({
     }
     // A booting Host owns the lease before it can answer connection-info.
     if ((await probeHostOwner(options.directory)) === "active")
-      return waitForServiceConnection(options);
+      return waitForServiceConnection(options, { installed: false });
     await verifyHostStopped(options.directory);
   }
   const serviceSwitchStarted = monotonicNow();
@@ -546,7 +546,7 @@ export async function installService({
   }
   const serviceSwitchMs = Math.round(elapsedSince(serviceSwitchStarted));
   const listenStarted = monotonicNow();
-  const connection = await waitForServiceConnection(options);
+  const connection = await waitForServiceConnection(options, { installed: true });
   const listenMs = Math.round(elapsedSince(listenStarted));
   if (process.env.BYCODA_HOST_REPORT_TIMING === "1") {
     process.stderr.write(
@@ -569,21 +569,56 @@ export function posixHostPath(): string {
   ].join(":");
 }
 
-async function waitForServiceConnection(options: ServiceOptions) {
+export function serviceStartTimeoutMessage(
+  directory: string,
+  options: { platform?: NodeJS.Platform; installed?: boolean } = {},
+): string {
+  const platform = options.platform ?? process.platform;
+  const installed = options.installed ?? true;
+  if (platform === "win32") {
+    return installed
+      ? `The host task did not start. Sign in to the Windows desktop as the SSH user and keep that account signed in (locking is fine), then reconnect. Check Task Scheduler and ${join(directory, "host.log")}.`
+      : `The host did not become ready in time. Check Task Scheduler and ${join(directory, "host.log")}.`;
+  }
+  if (platform === "linux") {
+    const structuredLog = join(directory, "logs", "host.log");
+    return installed
+      ? `The host service was installed but did not start. Check journalctl --user -u bycoda-host.service and ${structuredLog} if present.`
+      : `The host did not become ready in time. Check journalctl --user -u bycoda-host.service and ${structuredLog} if present.`;
+  }
+  return installed
+    ? `The host service was installed but did not start. Check ${join(directory, "host.log")}.`
+    : `The host did not become ready in time. Check ${join(directory, "host.log")}.`;
+}
+
+export async function waitForServiceConnection(
+  options: ServiceOptions,
+  waitOptions: {
+    installed?: boolean;
+    platform?: NodeJS.Platform;
+    attempts?: number;
+    pollMs?: number;
+    probe?: (directory: string) => Promise<{ port: number; pid: number }>;
+  } = {},
+) {
+  const attempts = waitOptions.attempts ?? HOST_START_WAIT_ATTEMPTS;
+  const pollMs = waitOptions.pollMs ?? HOST_START_WAIT_POLL_MS;
+  const probe = waitOptions.probe ?? ((directory) => connectionInfo(directory));
   // A large Host database and the native buffer git store make a cold start slow: the
   // owner's host took about 90 s to listen (2026-11-09), and a 45 s wait made the local
   // installer roll back a host that was about to listen, leaving its launcher half switched.
-  for (let attempt = 0; attempt < START_WAIT_ATTEMPTS; attempt++) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     try {
-      return await connectionInfo(options.directory);
+      return await probe(options.directory);
     } catch {
       /* starting */
     }
-    await new Promise((resolve) => setTimeout(resolve, START_WAIT_POLL_MS));
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
   }
   throw new Error(
-    process.platform === "win32"
-      ? `The host task did not start. Sign in to the Windows desktop as the SSH user and keep that account signed in (locking is fine), then reconnect. Check Task Scheduler and ${join(options.directory, "host.log")}.`
-      : `The host service was installed but did not start. Check ${join(options.directory, "host.log")}.`,
+    serviceStartTimeoutMessage(options.directory, {
+      platform: waitOptions.platform,
+      installed: waitOptions.installed,
+    }),
   );
 }

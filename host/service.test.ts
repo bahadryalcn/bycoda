@@ -6,11 +6,13 @@ import { dirname, join, resolve } from "node:path";
 import {
   commandSucceeds,
   launchAgent,
+  serviceStartTimeoutMessage,
   systemdUnit,
   uninstallService,
   stopHostWithServicePolicy,
   stopPosixHostForUninstall,
   stopWindowsHostForUninstall,
+  waitForServiceConnection,
 } from "./service";
 
 it("allows an unconditional POSIX uninstall to wait out an already-stopping unreachable host", async () => {
@@ -96,6 +98,49 @@ it("keeps paths and environment content from injecting service configuration", (
   expect(unit).toContain("%%folder");
   expect(unit).toContain("$$name");
   expect(unit).toContain("KillMode=control-group");
+});
+
+it("formats platform-specific service startup timeout guidance without directing Linux to a raw host.log", async () => {
+  const dir = "/srv/bycoda-host";
+  const rawLog = join(dir, "host.log");
+  const structuredLog = join(dir, "logs", "host.log");
+
+  const linuxInstalled = serviceStartTimeoutMessage(dir, { platform: "linux", installed: true });
+  expect(linuxInstalled).toContain("The host service was installed but did not start.");
+  expect(linuxInstalled).toContain("journalctl --user -u bycoda-host.service");
+  expect(linuxInstalled).toContain(structuredLog);
+  expect(linuxInstalled).not.toContain(rawLog);
+
+  const linuxActive = serviceStartTimeoutMessage(dir, { platform: "linux", installed: false });
+  expect(linuxActive).not.toContain("was installed");
+  expect(linuxActive).toContain("journalctl --user -u bycoda-host.service");
+  expect(linuxActive).toContain(structuredLog);
+  expect(linuxActive).not.toContain(rawLog);
+
+  const macosInstalled = serviceStartTimeoutMessage(dir, { platform: "darwin", installed: true });
+  expect(macosInstalled).toBe(`The host service was installed but did not start. Check ${rawLog}.`);
+  const macosActive = serviceStartTimeoutMessage(dir, { platform: "darwin", installed: false });
+  expect(macosActive).not.toContain("was installed");
+  expect(macosActive).toContain(rawLog);
+
+  const windowsInstalled = serviceStartTimeoutMessage(dir, { platform: "win32", installed: true });
+  expect(windowsInstalled).toContain("Task Scheduler");
+  expect(windowsInstalled).toContain(rawLog);
+
+  await expect(
+    waitForServiceConnection(
+      { directory: dir, port: 3776, executable: "/bin/node", entry: "/opt/host.mjs" },
+      {
+        platform: "linux",
+        installed: false,
+        attempts: 1,
+        pollMs: 0,
+        probe: async () => {
+          throw new Error("not ready");
+        },
+      },
+    ),
+  ).rejects.toThrow(/journalctl --user -u bycoda-host\.service/);
 });
 
 it.each(["darwin", "linux"] as const)(
