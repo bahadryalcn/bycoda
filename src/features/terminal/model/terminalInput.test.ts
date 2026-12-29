@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { getLanguagePreference, setLanguagePreference } from "../../../shared/i18n";
 import { terminalInput } from "./terminalInput";
 
 it.each(["terminal input is backed up", "disconnected", "response lost"])(
@@ -54,4 +55,22 @@ it("bounds pending input, cancels queued chunks and preserves accepted write ord
   input.dispose();
   await expect(input.enqueue("late")).resolves.toBe(false);
   expect(write.mock.calls.map(([data]) => data)).toEqual(["ab", "new"]);
+});
+
+it("localizes the backpressure error in non-English locales", async () => {
+  const previousLanguage = getLanguagePreference();
+  await setLanguagePreference("tr");
+  try {
+    const write = vi.fn(() => new Promise<void>(() => {}));
+    const failure = vi.fn();
+    const input = terminalInput(write, failure, 4);
+    void input.enqueue("ab");
+    await expect(input.enqueue("c")).resolves.toBe(false);
+    expect(failure).toHaveBeenCalledOnce();
+    expect(failure.mock.calls[0]?.[0]).toBeInstanceOf(Error);
+    expect((failure.mock.calls[0]?.[0] as Error).message).toBe("Terminal girişi birikti.");
+    input.dispose();
+  } finally {
+    await setLanguagePreference(previousLanguage);
+  }
 });

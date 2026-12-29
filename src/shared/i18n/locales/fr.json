@@ -5333,6 +5333,8 @@
   "Reviewed terminal source changed or became private": "La source du terminal vérifiée a changé ou est devenue privée",
   "Reviewed terminal authority expired or was revoked": "L’autorisation du terminal vérifiée a expiré ou a été révoquée",
   "Terminal closed before command completion was confirmed.": "Le terminal s’est fermé avant la confirmation de fin de commande.",
+  "Terminal detached before command completion was confirmed.": "Le terminal s’est détaché avant la confirmation de fin de commande.",
+  "Terminal input is backed up.": "La saisie du terminal est saturée.",
   "Automatic startup reviews require trusted shell integration. Use Review startup scripts for other terminals.": "Les vérifications automatiques au démarrage nécessitent une intégration shell fiable. Utilisez Vérifier les scripts de démarrage pour les autres terminaux.",
   "Choose SSH key": "Choisir une clé SSH",
   "SSH agent and default keys": "Agent SSH et clés par défaut",

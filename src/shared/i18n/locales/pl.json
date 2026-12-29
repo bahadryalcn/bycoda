@@ -5853,6 +5853,8 @@
   "Reviewed terminal source changed or became private": "Sprawdzone źródło terminala zmieniło się lub stało się prywatne",
   "Reviewed terminal authority expired or was revoked": "Sprawdzone uprawnienie terminala wygasło lub zostało cofnięte",
   "Terminal closed before command completion was confirmed.": "Terminal został zamknięty przed potwierdzeniem zakończenia polecenia.",
+  "Terminal detached before command completion was confirmed.": "Terminal został odłączony przed potwierdzeniem zakończenia polecenia.",
+  "Terminal input is backed up.": "Dane wejściowe terminala są zakolejkowane.",
   "Automatic startup reviews require trusted shell integration. Use Review startup scripts for other terminals.": "Automatyczne przeglądy startu wymagają zaufanej integracji powłoki. Dla innych terminali użyj Przejrzyj skrypty startowe.",
   "Connect via SSH": "Połącz przez SSH",
   "Server tools": "Narzędzia serwera",

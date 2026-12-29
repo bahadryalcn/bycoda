@@ -5853,6 +5853,8 @@
   "Reviewed terminal source changed or became private": "De gecontroleerde terminalbron is gewijzigd of privé geworden",
   "Reviewed terminal authority expired or was revoked": "De gecontroleerde terminalmachtiging is verlopen of ingetrokken",
   "Terminal closed before command completion was confirmed.": "De terminal is gesloten voordat de voltooiing van de opdracht werd bevestigd.",
+  "Terminal detached before command completion was confirmed.": "De terminal is losgekoppeld voordat de voltooiing van de opdracht werd bevestigd.",
+  "Terminal input is backed up.": "De terminalinvoer loopt achter.",
   "Automatic startup reviews require trusted shell integration. Use Review startup scripts for other terminals.": "Automatische opstartbeoordelingen vereisen vertrouwde shell-integratie. Gebruik Opstartscripts beoordelen voor andere terminals.",
   "Connect via SSH": "Verbinden via SSH",
   "Server tools": "Servertools",

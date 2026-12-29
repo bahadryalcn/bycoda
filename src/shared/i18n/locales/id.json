@@ -2602,6 +2602,8 @@
   "Reviewed terminal source changed or became private": "Sumber terminal yang ditinjau berubah atau menjadi privat",
   "Reviewed terminal authority expired or was revoked": "Otorisasi terminal yang ditinjau telah kedaluwarsa atau dicabut",
   "Terminal closed before command completion was confirmed.": "Terminal ditutup sebelum penyelesaian perintah dikonfirmasi.",
+  "Terminal detached before command completion was confirmed.": "Terminal terlepas sebelum penyelesaian perintah dikonfirmasi.",
+  "Terminal input is backed up.": "Input terminal menumpuk.",
   "Reviewed head": "Head yang ditinjau",
   "Reviewed history": "Riwayat yang ditinjau",
   "Room delegation": "Delegasi Ruang",

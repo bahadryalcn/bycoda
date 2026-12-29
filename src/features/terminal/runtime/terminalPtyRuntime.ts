@@ -459,7 +459,8 @@ export function createTerminalPtyRuntime(options: TerminalPtyRuntimeOptions) {
      * settles a command that already started. */
     detach() {
       closed = true;
-      if (!run || !didStart) failRun("Terminal detached before command completion was confirmed.");
+      if (!run || !didStart)
+        failRun(t("Terminal detached before command completion was confirmed."));
       input.dispose();
       output.dispose();
     },

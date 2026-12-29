@@ -7681,6 +7681,8 @@
   "Reviewed terminal source changed or became private": "تغيّر مصدر الطرفية الذي تمت مراجعته أو أصبح خاصًا",
   "Reviewed terminal authority expired or was revoked": "انتهت صلاحية تفويض الطرفية الذي تمت مراجعته أو تم إلغاؤه",
   "Terminal closed before command completion was confirmed.": "أُغلقت الطرفية قبل تأكيد اكتمال الأمر.",
+  "Terminal detached before command completion was confirmed.": "انفصلت الطرفية قبل تأكيد اكتمال الأمر.",
+  "Terminal input is backed up.": "إدخال الطرفية متراكم.",
   "Scroll to bottom": "التمرير إلى الأسفل",
   "Clear terminal": "مسح الطرفية",
   "Decrease terminal text size": "تصغير حجم نص الطرفية",

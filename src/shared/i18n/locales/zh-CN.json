@@ -5333,6 +5333,8 @@
   "Reviewed terminal source changed or became private": "已审核的终端来源已更改或变为私密",
   "Reviewed terminal authority expired or was revoked": "已审核的终端授权已过期或被撤销",
   "Terminal closed before command completion was confirmed.": "在确认命令完成前终端已关闭。",
+  "Terminal detached before command completion was confirmed.": "在确认命令完成前终端已分离。",
+  "Terminal input is backed up.": "终端输入已积压。",
   "Automatic startup reviews require trusted shell integration. Use Review startup scripts for other terminals.": "自动启动审核需要可信的shell集成。其他终端请使用审核启动脚本。",
   "Choose SSH key": "选择 SSH 密钥",
   "SSH agent and default keys": "SSH 代理和默认密钥",

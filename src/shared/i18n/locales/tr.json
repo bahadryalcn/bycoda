@@ -5648,6 +5648,8 @@
   "Reviewed terminal source changed or became private": "İncelenen terminal kaynağı değişti veya özel hâle geldi",
   "Reviewed terminal authority expired or was revoked": "İncelenen terminal yetkisinin süresi doldu veya geri alındı",
   "Terminal closed before command completion was confirmed.": "Komutun tamamlandığı doğrulanmadan terminal kapandı.",
+  "Terminal detached before command completion was confirmed.": "Komutun tamamlandığı doğrulanmadan terminal bağlantısı kesildi.",
+  "Terminal input is backed up.": "Terminal girişi birikti.",
   "Automatic startup reviews require trusted shell integration. Use Review startup scripts for other terminals.": "Otomatik başlangıç denetimi güvenilir shell ister; diğer terminallerde Başlangıç betiklerini incele’yi seçin.",
   "Connect via SSH": "SSH ile bağlan",
   "Server tools": "Sunucu araçları",

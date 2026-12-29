@@ -6692,6 +6692,8 @@
   "Reviewed terminal source changed or became private": "समीक्षित टर्मिनल स्रोत बदल गया या निजी हो गया",
   "Reviewed terminal authority expired or was revoked": "समीक्षित टर्मिनल अनुमति समाप्त हो गई या वापस ले ली गई",
   "Terminal closed before command completion was confirmed.": "कमांड पूरा होने की पुष्टि से पहले टर्मिनल बंद हो गया।",
+  "Terminal detached before command completion was confirmed.": "कमांड पूरा होने की पुष्टि से पहले टर्मिनल अलग हो गया।",
+  "Terminal input is backed up.": "टर्मिनल इनपुट कतार में जमा हो गया है।",
   "Scroll to bottom": "नीचे स्क्रॉल करें",
   "Clear terminal": "टर्मिनल साफ़ करें",
   "Decrease terminal text size": "टर्मिनल टेक्स्ट आकार घटाएं",

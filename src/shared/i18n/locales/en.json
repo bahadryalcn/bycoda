@@ -5853,6 +5853,8 @@
   "Reviewed terminal source changed or became private": "Reviewed terminal source changed or became private",
   "Reviewed terminal authority expired or was revoked": "Reviewed terminal authority expired or was revoked",
   "Terminal closed before command completion was confirmed.": "Terminal closed before command completion was confirmed.",
+  "Terminal detached before command completion was confirmed.": "Terminal detached before command completion was confirmed.",
+  "Terminal input is backed up.": "Terminal input is backed up.",
   "Automatic startup reviews require trusted shell integration. Use Review startup scripts for other terminals.": "Automatic startup reviews require trusted shell integration. Use Review startup scripts for other terminals.",
   "Connect via SSH": "Connect via SSH",
   "Server tools": "Server tools",

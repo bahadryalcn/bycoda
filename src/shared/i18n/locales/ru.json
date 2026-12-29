@@ -5812,6 +5812,8 @@
   "Reviewed terminal source changed or became private": "Проверенный источник терминала изменился или стал приватным",
   "Reviewed terminal authority expired or was revoked": "Проверенное разрешение терминала истекло или было отозвано",
   "Terminal closed before command completion was confirmed.": "Терминал закрылся до подтверждения завершения команды.",
+  "Terminal detached before command completion was confirmed.": "Терминал отключился до подтверждения завершения команды.",
+  "Terminal input is backed up.": "Ввод в терминал переполнен.",
   "Automatic startup reviews require trusted shell integration. Use Review startup scripts for other terminals.": "Автоматическая проверка запуска требует доверенной интеграции shell. Для других терминалов используйте «Проверить стартовые скрипты».",
   "Connect via SSH": "Подключиться по SSH",
   "Server tools": "Инструменты сервера",

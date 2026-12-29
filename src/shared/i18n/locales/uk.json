@@ -5853,6 +5853,8 @@
   "Reviewed terminal source changed or became private": "Перевірене джерело термінала змінилося або стало приватним",
   "Reviewed terminal authority expired or was revoked": "Перевірений дозвіл термінала закінчився або був відкликаний",
   "Terminal closed before command completion was confirmed.": "Термінал закрився до підтвердження завершення команди.",
+  "Terminal detached before command completion was confirmed.": "Термінал від’єднався до підтвердження завершення команди.",
+  "Terminal input is backed up.": "Введення в термінал накопичилося.",
   "Automatic startup reviews require trusted shell integration. Use Review startup scripts for other terminals.": "Автоматичні перевірки запуску потребують довіреної інтеграції оболонки. Для інших терміналів використовуйте «Перевірити скрипти запуску».",
   "Connect via SSH": "Підключитися через SSH",
   "Server tools": "Інструменти сервера",

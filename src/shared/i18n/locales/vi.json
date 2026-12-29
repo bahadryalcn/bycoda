@@ -6518,6 +6518,8 @@
   "Reviewed terminal source changed or became private": "Nguồn terminal đã xem xét đã thay đổi hoặc chuyển sang riêng tư",
   "Reviewed terminal authority expired or was revoked": "Quyền hạn terminal đã xem xét đã hết hạn hoặc bị thu hồi",
   "Terminal closed before command completion was confirmed.": "Terminal đã đóng trước khi xác nhận lệnh hoàn tất.",
+  "Terminal detached before command completion was confirmed.": "Terminal đã ngắt kết nối trước khi xác nhận lệnh hoàn tất.",
+  "Terminal input is backed up.": "Dữ liệu nhập của terminal đang bị tồn đọng.",
   "Automatic startup reviews require trusted shell integration. Use Review startup scripts for other terminals.": "Tự xem lại khi khởi động cần tích hợp shell đáng tin. Với terminal khác, dùng Xem lại script khởi động.",
   "Connect via SSH": "Kết nối qua SSH",
   "Server tools": "Công cụ máy chủ",

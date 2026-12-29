@@ -564,3 +564,28 @@ it("does not hold back a runtime with a different id", async () => {
   await retired;
   await other.instance.retire();
 });
+
+it("localizes the early-detach run error in non-English locales", async () => {
+  const previousLanguage = getLanguagePreference();
+  await setLanguagePreference("tr");
+  try {
+    const run = {
+      command: "echo never",
+      shellKind: "posix" as const,
+      onOutput: vi.fn(),
+      onExit: vi.fn(),
+      onError: vi.fn(),
+    };
+    queueTerminalRun("one-shot-detach-tr", run);
+    const { instance } = runtime("one-shot-detach-tr", false);
+    instance.start();
+    instance.detach();
+    await flush();
+    expect(run.onError).toHaveBeenCalledExactlyOnceWith(
+      "Komutun tamamlandığı doğrulanmadan terminal bağlantısı kesildi.",
+    );
+    await instance.retire();
+  } finally {
+    await setLanguagePreference(previousLanguage);
+  }
+});

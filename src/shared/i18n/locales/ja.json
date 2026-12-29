@@ -5333,6 +5333,8 @@
   "Reviewed terminal source changed or became private": "確認済みのターミナルソースが変更されたか非公開になりました",
   "Reviewed terminal authority expired or was revoked": "確認済みのターミナル権限が期限切れになったか取り消されました",
   "Terminal closed before command completion was confirmed.": "コマンドの完了が確認される前にターミナルが閉じられました。",
+  "Terminal detached before command completion was confirmed.": "コマンドの完了が確認される前にターミナルが切り離されました。",
+  "Terminal input is backed up.": "ターミナル入力が滞留しています。",
   "Automatic startup reviews require trusted shell integration. Use Review startup scripts for other terminals.": "自動起動確認には信頼できるシェル統合が必要です。他のターミナルでは起動スクリプトを確認を使用してください。",
   "Choose SSH key": "SSH キーを選択",
   "SSH agent and default keys": "SSH エージェントと既定のキー",

@@ -5333,6 +5333,8 @@
   "Reviewed terminal source changed or became private": "已稽核的終端機來源已變更或轉為私密",
   "Reviewed terminal authority expired or was revoked": "已稽核的終端機授權已過期或遭撤銷",
   "Terminal closed before command completion was confirmed.": "在確認命令完成前終端機已關閉。",
+  "Terminal detached before command completion was confirmed.": "在確認命令完成前終端機已分離。",
+  "Terminal input is backed up.": "終端機輸入已積壓。",
   "Automatic startup reviews require trusted shell integration. Use Review startup scripts for other terminals.": "自動啟動稽核需要可信的shell整合。其他終端請使用稽核啟動指令碼。",
   "Choose SSH key": "選擇 SSH 金鑰",
   "SSH agent and default keys": "SSH 代理和預設金鑰",

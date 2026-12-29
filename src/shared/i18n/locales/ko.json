@@ -11730,6 +11730,8 @@
   "Reviewed terminal source changed or became private": "검토한 터미널 원본이 변경되었거나 비공개로 전환되었습니다",
   "Reviewed terminal authority expired or was revoked": "검토한 터미널 권한이 만료되었거나 철회되었습니다",
   "Terminal closed before command completion was confirmed.": "명령 완료가 확인되기 전에 터미널이 닫혔습니다.",
+  "Terminal detached before command completion was confirmed.": "명령 완료가 확인되기 전에 터미널이 분리되었습니다.",
+  "Terminal input is backed up.": "터미널 입력이 밀려 있습니다.",
   "Exit code": "종료 코드",
   "Back to servers": "서버 목록으로 돌아가기",
   "Input paused": "입력 일시 중지됨",
