@@ -116,7 +116,6 @@ type SubagentStackProps = {
 
 function SubagentCardStack({ blocks, live = false, embedded = false }: SubagentStackProps) {
   useLocale();
-  const parentId = useContext(DelegatedRunOwner);
   // Asks that never started have no run to show: their reason is one line, not a card.
   const unstarted = blocks.filter((block) => block.agentRun?.unstarted);
   if (unstarted.length === blocks.length)
@@ -126,74 +125,96 @@ function SubagentCardStack({ blocks, live = false, embedded = false }: SubagentS
   const startFailures = unstarted.length ? (
     <SubagentStartFailures blocks={blocks} embedded />
   ) : null;
-  const layout = subagentGroupLayout(runs.length);
   return (
     <div className={wrapper}>
       {startFailures}
       <SubagentGroup runs={runs} live={live}>
-        {(visible, stops) =>
-          layout.kind === "cards" ? (
-            <div
-              className={styles.cards}
-              data-subagent-cards={runs.length}
-              data-subagent-columns={layout.columns}
-            >
-              {visible.map((block) => (
-                <SubagentRow
-                  key={block.id}
-                  block={block}
-                  live={live}
-                  variant="card"
-                  stops={stops}
-                />
-              ))}
-            </div>
-          ) : (
-            (() => {
-              // When any row in a list has a trailing Stop control, reserve its slot on sibling
-              // rows too so the status and metric columns stay vertically aligned.
-              const reserveStop =
-                visible.length > 1 &&
-                Boolean(parentId) &&
-                visible.some(
-                  (block) =>
-                    Boolean(delegatedChildIdOf(block.id)) && toolCallState(block) === "pending",
-                );
-              return (
-                <div
-                  // A lone run is one step row; only a group of runs is framed as a list.
-                  {...(runs.length > 1
-                    ? surfaceAttributes({ frame: "card", edge: "all", radius: "card" }, styles.list)
-                    : { className: styles.list })}
-                  data-subagent-list={runs.length}
-                >
-                  <TranscriptVirtualRows
-                    listId={`agents:${runs[0]?.id}`}
-                    rows={visible.map((block) => ({
-                      id: block.id,
-                      blockIds: [block.id],
-                      pinned:
-                        needsApproval(block) ||
-                        !!block.streaming ||
-                        ((live || !!delegatedChildIdOf(block.id)) &&
-                          toolCallState(block) === "pending"),
-                      render: () => (
-                        <SubagentRow
-                          block={block}
-                          live={live}
-                          variant="list"
-                          stops={stops}
-                          reserveStop={reserveStop}
-                        />
-                      ),
-                    }))}
-                  />
-                </div>
-              );
-            })()
-          )
-        }
+        {(visible, stops) => (
+          <SubagentRuns
+            runs={runs}
+            visible={visible}
+            live={live}
+            stops={stops}
+            listId={`agents:${runs[0]?.id}`}
+          />
+        )}
       </SubagentGroup>
+    </div>
+  );
+}
+
+/** Runs as cards or as full-width rows, by how many there are (`subagentGroupLayout`). */
+export function SubagentRuns({
+  runs,
+  visible = runs,
+  live = false,
+  stops,
+  listId,
+}: {
+  runs: readonly Block[];
+  /** The runs drawn now; the layout still follows all of `runs`. */
+  visible?: readonly Block[];
+  live?: boolean;
+  stops?: ReturnType<typeof useStopRequests>;
+  /** The transcript's own place for these runs: find, jumps and scroll anchors land on its rows. */
+  listId?: string;
+}) {
+  const parentId = useContext(DelegatedRunOwner);
+  const layout = subagentGroupLayout(runs.length);
+  if (layout.kind === "cards")
+    return (
+      <div
+        className={styles.cards}
+        data-subagent-cards={runs.length}
+        data-subagent-columns={layout.columns}
+      >
+        {visible.map((block) => (
+          <SubagentRow key={block.id} block={block} live={live} variant="card" stops={stops} />
+        ))}
+      </div>
+    );
+  // When any row in a list has a trailing Stop control, reserve its slot on sibling
+  // rows too so the status and metric columns stay vertically aligned.
+  const reserveStop =
+    visible.length > 1 &&
+    Boolean(parentId) &&
+    visible.some(
+      (block) => Boolean(delegatedChildIdOf(block.id)) && toolCallState(block) === "pending",
+    );
+  const row = (block: Block) => (
+    <SubagentRow
+      key={block.id}
+      block={block}
+      live={live}
+      variant="list"
+      stops={stops}
+      reserveStop={reserveStop}
+    />
+  );
+  return (
+    <div
+      // A lone run is one step row; only a group of runs is framed as a list.
+      {...(runs.length > 1
+        ? surfaceAttributes({ frame: "card", edge: "all", radius: "card" }, styles.list)
+        : { className: styles.list })}
+      data-subagent-list={runs.length}
+    >
+      {listId ? (
+        <TranscriptVirtualRows
+          listId={listId}
+          rows={visible.map((block) => ({
+            id: block.id,
+            blockIds: [block.id],
+            pinned:
+              needsApproval(block) ||
+              !!block.streaming ||
+              ((live || !!delegatedChildIdOf(block.id)) && toolCallState(block) === "pending"),
+            render: () => row(block),
+          }))}
+        />
+      ) : (
+        visible.map(row)
+      )}
     </div>
   );
 }

@@ -8,6 +8,7 @@ import {
   subscribePathEnvironment,
 } from "../../../shared/lib/paths";
 import {
+  blockLifecycle,
   deriveActivityDock,
   dockOutcomeCounts,
   dockOutcomeFigures,
@@ -40,15 +41,18 @@ import {
   type Session,
   type ToolPreview,
 } from "./session";
-import { sessionWaitsEqual } from "./sessionWait";
-import { delegatedWait, type SessionWait } from "./sessionWaitRules";
 import {
   selectSessionById,
   useSession,
   useSessionsSelector,
   useShellSessionsSelector,
 } from "./sessionsStore";
-import { resolveToolCallDisplay, subagentModelName } from "./transcriptActivity";
+import {
+  isAdvisorBlock,
+  isSubagentBlock,
+  resolveToolCallDisplay,
+  subagentModelName,
+} from "./transcriptActivity";
 
 /*
  * Model lookups, file-reference resolution and the module `t` read state React
@@ -327,25 +331,40 @@ export function useDelegatedChildrenRunning(parentId: string): boolean {
   );
 }
 
-/** The delegated subagents that work now. One that needs the user, or an advisor, is not counted. */
-export function useRunningDelegatedSubagents(parentId: string | undefined): SessionWait | null {
+/** The delegated subagents that work now, oldest first. One that needs the user, or an advisor, is left out. */
+export function useRunningDelegatedSubagents(parentId: string | undefined): Session[] {
   const members = useDelegationStructure(parentId, delegatedChildren, noSessions, sameSessionList);
   return useSessionsSelector(
     (sessions) =>
-      delegatedWait(
-        members.flatMap((member) => {
-          const child = selectSessionById(sessions, member.id);
-          const link = child && delegationParentOf(child);
-          if (!child || link?.kind === "advisor") return [];
-          return {
-            running: delegatedStatus(child) === "running" && !sessionNeedsInput(child),
-            startedAt: link?.startedAt,
-          };
-        }),
-      ),
-    sessionWaitsEqual,
+      members.flatMap((member) => {
+        const child = selectSessionById(sessions, member.id);
+        if (!child || delegationParentOf(child)?.kind === "advisor") return [];
+        return delegatedStatus(child) === "running" && !sessionNeedsInput(child) ? child : [];
+      }),
+    sameSessionList,
   );
 }
+
+/** The provider's own subagents still at work in the session's current execution. */
+export function useRunningNativeSubagents(sessionId: string | undefined, enabled: boolean) {
+  return useSessionsSelector(
+    (sessions) => {
+      const session = enabled ? selectSessionById(sessions, sessionId) : undefined;
+      if (!session) return noBlocks;
+      return session.blocks
+        .slice(Math.max(0, executionUserIndex(session.blocks)))
+        .filter(
+          (block) =>
+            isSubagentBlock(block) &&
+            !isAdvisorBlock(block) &&
+            blockLifecycle(block, true) === "running",
+        );
+    },
+    (a, b) => a.length === b.length && a.every((block, index) => block === b[index]),
+  );
+}
+
+const noBlocks: Block[] = [];
 
 /** Cross-provider children of one session, as dock rows for its current turn. */
 export function useDelegatedDockAgents(parentId: string, blocks: Block[]): DockAgent[] {

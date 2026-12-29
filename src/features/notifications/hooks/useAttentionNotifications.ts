@@ -4,6 +4,7 @@ import { remoteSessionFor } from "../../connections/public/connections";
 import { sessionTurnStatus } from "../../sessions/model/sessionIssue";
 import { sessionNeedsInput } from "../../sessions/public/session";
 import type { Session } from "../../sessions";
+import type { SessionWait } from "../../sessions/public/sessionWait";
 import { delegationParentOf, isDelegatedChildOf } from "../../sessions/public/liveSubagents";
 import {
   subscribeUnseenFinished,
@@ -37,18 +38,19 @@ export type ListedSessionRun = {
     id: string;
     status: string;
     runId?: string;
+    /** What the row waits for; the Host lists no delegated children, only this. */
+    waiting?: SessionWait;
     widgetContext?: { startedAt?: number; completedAt?: number };
   };
   /** False while only the cached list is known. */
   fresh?: boolean;
-  /** A delegated child of the conversation runs. */
-  delegatedRunning?: true;
 };
 
 /**
  * Whether subagents of a conversation still run. The copies of the children held here are
  * refreshed only while their parent is on screen, and may be missing for another computer's
- * conversation, so a list that already knows the parent's turn ended decides alone.
+ * conversation, so a list that already knows the parent's turn ended decides alone. A row says
+ * whether children run only once it is idle: a transcript that ends before its row waits for it.
  */
 function delegatedChildrenRun(
   heldChildRuns: boolean,
@@ -57,8 +59,9 @@ function delegatedChildrenRun(
 ): boolean {
   // The machine stopped answering: what the conversation waited for is still unknown.
   if (listed && !listed.fresh) return heldChildRuns || before === "waiting";
-  if (listed && listed.session.status !== "running") return !!listed.delegatedRunning;
-  return heldChildRuns || !!listed?.delegatedRunning;
+  if (listed && listed.session.status !== "running")
+    return listed.session.waiting?.kind === "delegated";
+  return heldChildRuns || (!!listed && before !== undefined && before !== "idle");
 }
 
 /** The Host's run of a tab's latest turn. `before` is the run of the turn before it. */

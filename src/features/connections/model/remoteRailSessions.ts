@@ -19,7 +19,6 @@ import { TIMEOUTS_BEFORE_UNREACHABLE } from "./remoteHealth";
 import {
   isListedConversation,
   isUserConversation,
-  sessionDelegationParent,
 } from "../../../shared/model/host-contracts/delegation";
 
 /** A host session of a remote project on the rail, as its machine last listed it.
@@ -28,8 +27,6 @@ export type RemoteRailSession = {
   project: string;
   session: HostSessionSummary;
   fresh?: boolean;
-  /** A delegated child of this session runs, also while the session itself still does. */
-  delegatedRunning?: true;
 };
 
 /** One project's list on the rail: `fresh` once its machine answered, `failures` in a row since. */
@@ -67,21 +64,11 @@ export function railEntryAfterFailure(entry: RailListEntry, reason: unknown): Ra
 export function railSessions(
   lists: ReadonlyMap<string, { list: readonly HostSessionSummary[]; fresh: boolean }>,
 ): RemoteRailSession[] {
-  return [...lists].flatMap(([project, { list, fresh }]) => {
-    const runningParents = new Set(
-      list
-        .filter((session) => session.status === "running")
-        .map((session) => sessionDelegationParent(session)?.parentSessionId),
-    );
-    return list
+  return [...lists].flatMap(([project, { list, fresh }]) =>
+    list
       .filter((session) => isUserConversation(session) && !isHiddenDiscussionRow(session))
-      .map((session) => ({
-        project,
-        session,
-        fresh,
-        ...(runningParents.has(session.id) ? { delegatedRunning: true as const } : {}),
-      }));
-  });
+      .map((session) => ({ project, session, fresh })),
+  );
 }
 
 /** `railSessions` for lists that change one project at a time: a project whose list and

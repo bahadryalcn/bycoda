@@ -156,6 +156,32 @@ for (const width of [710, 390]) {
 
 for (const theme of ["light", "dark"])
   for (const width of [800, 1280])
+    for (const runs of [2, 5])
+      test(`waiting line opens ${runs} runs of an earlier turn ${theme} ${width}`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width, height: 700 });
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.goto(
+          `/tests/browser/chat/subagent-relay.html?retention&later&runs=${runs}&theme=${theme}`,
+        );
+        const waiting = page.locator("[data-running-subagents]");
+        await expect(waiting.locator("summary")).toContainText(`Waiting for subagents: ${runs}`);
+        await expect(waiting.locator("[data-subagent-card]")).toHaveCount(runs === 2 ? 2 : 0);
+        const open = waiting.getByRole("button", { name: /^Open Physics table/ });
+        await expect(open).toHaveCount(runs);
+        await page.screenshot({
+          path: `temp/verification/waiting-subagents/runs-${runs}-${theme}-${width}.png`,
+        });
+        await waiting.locator("summary").click();
+        await expect(open).toHaveCount(0);
+        await waiting.locator("summary").click();
+        await open.first().click();
+        await expect(page.getByRole("dialog")).toContainText("Low initial entropy");
+      });
+
+for (const theme of ["light", "dark"])
+  for (const width of [800, 1280])
     test(`delegated retention after completion ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });

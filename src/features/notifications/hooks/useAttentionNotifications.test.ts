@@ -203,10 +203,14 @@ it("does not announce finished while delegated child sessions are still running"
 });
 
 it("stays quiet between the subagent reports of another computer's conversation", async () => {
-  const row = (status: string, delegatedRunning?: true, fresh = true): ListedSessionRun => ({
-    session: { id: "host-parent", status },
+  // The Host leaves the children out of its list, and says that an idle row waits for them.
+  const row = (status: string, children = 0, fresh = true): ListedSessionRun => ({
+    session: {
+      id: "host-parent",
+      status,
+      ...(children ? { waiting: { kind: "delegated" as const, count: children } } : {}),
+    },
     fresh,
-    ...(delegatedRunning ? { delegatedRunning } : {}),
   });
   const turn = (id: string, busy: boolean) =>
     session({
@@ -218,17 +222,19 @@ it("stays quiet between the subagent reports of another computer's conversation"
       ],
     });
   // No child is known here: only the Host's list says that one still runs.
-  await render([turn("report-1", true)], "other", [row("running", true)]);
+  await render([turn("report-1", true)], "other", [row("running")]);
   // The transcript ends first, then the list follows.
-  await render([turn("report-1", false)], "other", [row("running", true)]);
-  await render([turn("report-1", false)], "other", [row("idle", true)]);
+  await render([turn("report-1", false)], "other", [row("running")]);
+  await render([turn("report-1", false)], "other", [row("idle", 2)]);
   // A lost connection does not turn the wait into a finish.
-  await render([turn("report-1", false)], "other", [row("idle", undefined, false)]);
-  await render([turn("report-2", true)], "other", [row("running", true)]);
-  await render([turn("report-2", false)], "other", [row("idle", true)]);
+  await render([turn("report-1", false)], "other", [row("idle", 0, false)]);
+  await render([turn("report-2", true)], "other", [row("running")]);
+  await render([turn("report-2", false)], "other", [row("idle", 1)]);
   expect(calls("show_notification")).toEqual([]);
 
   await render([turn("report-3", true)], "other", [row("running")]);
+  await render([turn("report-3", false)], "other", [row("running")]);
+  expect(calls("show_notification")).toEqual([]);
   await render([turn("report-3", false)], "other", [row("idle")]);
   expect(calls("show_notification")).toHaveLength(1);
 });

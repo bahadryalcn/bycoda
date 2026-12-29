@@ -48,3 +48,36 @@ it("ignores an old scope response after the panel is rebound or closed", async (
     vi.unstubAllGlobals();
   }
 });
+
+it.each([false, true])("shows the owner's notice in the panel (narrow: %s)", async (matches) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("matchMedia", () => ({
+    matches,
+    addEventListener() {},
+    removeEventListener() {},
+  }));
+  const element = document.createElement("div");
+  document.body.append(element);
+  const root = createRoot(element);
+  try {
+    await act(async () =>
+      root.render(
+        createElement(SessionDiscussionPanel, {
+          scopeKey: "one",
+          title: "Discussion",
+          label: "Discussion",
+          notice: "Your message was kept",
+          onOpen: async () => "one",
+          onMount: () => {},
+          onClose: () => {},
+        }),
+      ),
+    );
+    const panel = document.body.querySelector(matches ? '[role="dialog"]' : "aside");
+    expect(panel?.textContent).toContain("Your message was kept");
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+    vi.unstubAllGlobals();
+  }
+});

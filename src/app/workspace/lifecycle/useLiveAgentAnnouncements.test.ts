@@ -119,7 +119,6 @@ it("waits with the result while the turn is not really over, and skips stopped o
   const waiting = { kind: "delegated" as const, count: 1, since: 1 };
   const results = (one: RemoteRailSession) => ids(newListedResults([one], followed, 100));
   expect(results({ ...ended("s", 150), fresh: false })).toEqual([]);
-  expect(results({ ...ended("s", 150), delegatedRunning: true })).toEqual([]);
   expect(results(ended("s", 150, { status: "running" }))).toEqual([]);
   expect(results(ended("s", 150, { waiting }))).toEqual([]);
   expect(results(ended("s", 150))).toEqual(["s"]);

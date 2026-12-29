@@ -178,6 +178,8 @@ it("announces a result without an end time once when a transcript shows it first
   const untimed = tab({ busy: false, blocks: [{ ...prompt, durationMs: undefined }, reply] });
   await holder.show({ listed: [running()], tabs: [untimed] });
   await list.show({ listed: [endedUntimed()] });
+  // Its own row follows within the other window's delay, and says that no subagent runs.
+  await holder.show({ listed: [endedUntimed()], tabs: [untimed] });
   expect(await banners()).toEqual(["All green"]);
 });
 

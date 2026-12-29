@@ -1634,7 +1634,7 @@ const Turn = memo(function Turn({
       {changedFiles.length > 0 ? (
         <TurnChangedFiles files={changedFiles} onOpen={onOpenDiff ?? onOpenFile} />
       ) : null}
-      {showRunningSubagents ? <RunningSubagentsLine native={backgroundAgents} /> : null}
+      {showRunningSubagents ? <RunningSubagentsLine native={backgroundAgents} turn={turn} /> : null}
     </>
   );
   return (

@@ -37,6 +37,8 @@ export type SessionDiscussionPanelProps = {
   /** Override shared persistence when the owning feature keeps its own width lifecycle. */
   widthPreference?: { initial: number; onCommit(width: number): void };
   actions?: ReactNode;
+  /** A message about this conversation. Shown above it, also where the panel covers its owner. */
+  notice?: ReactNode;
   className?: string;
   /** The parent layout can show the base ground for a contained overlay. */
   adaptiveBase?: boolean;
@@ -55,6 +57,7 @@ export function SessionDiscussionPanel({
   maxWidth,
   widthPreference,
   actions,
+  notice,
   className,
   adaptiveBase,
 }: SessionDiscussionPanelProps) {
@@ -165,6 +168,7 @@ export function SessionDiscussionPanel({
           {restartAction}
         </div>
       ) : null}
+      {notice ? <div className="shrink-0 px-3 py-2">{notice}</div> : null}
       {problem ? (
         <InlineError
           details={problem.detail}

@@ -581,6 +581,12 @@ to stop all work appears in the bar as a square beside the arrow. **Stop all** s
 background work only or interrupts the whole turn. Missing child-model metadata
 stays unspecified.
 
+When a reply ends while its subagents still work, the line **Waiting for subagents**
+closes it. If they started in an earlier turn, the line opens to show them: two, three,
+four or six as cards, any other number as a list. If the same reply already shows them,
+the line starts closed. Select the line to open or close it, and a card or row to
+inspect that run.
+
 The **Session subagents** button above the right edge of the composer also opens
 past runs. It shows one avatar and the number of other agents, alongside **Jump
 to latest** when reading history. Running agents appear first. Each row

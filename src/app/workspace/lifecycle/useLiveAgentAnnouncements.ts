@@ -121,13 +121,7 @@ export function newListedResults(
     const { session } = row;
     if (!row.fresh) return false;
     const retrying = listedSessionTurnStatus(session) === "retrying";
-    if (
-      !retrying &&
-      (row.delegatedRunning ||
-        session.status === "running" ||
-        session.needsInput ||
-        session.waiting)
-    )
+    if (!retrying && (session.status === "running" || session.needsInput || session.waiting))
       return false;
     const event = retrying
       ? `retry:${session.issueTurnId ?? session.runId}`

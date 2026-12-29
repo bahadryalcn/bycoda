@@ -19,6 +19,10 @@ import { ActivityDock } from "../../../src/features/sessions/ui/ActivityDock";
 import { RunningSubagentsLine } from "../../../src/features/sessions/ui/RunningSubagentsLine";
 
 const parentId = "retention-parent";
+const params = new URLSearchParams(location.search);
+/** `?later`: the runs started in an earlier turn; `?runs=N` sets how many there are. */
+const later = params.has("later");
+const runCount = Number(params.get("runs") ?? 10);
 const noop = () => {};
 
 export function seedDelegatedRetention() {
@@ -31,7 +35,7 @@ export function seedDelegatedRetention() {
   };
   setSessions([
     parent,
-    ...Array.from({ length: 10 }, (_, index) => ({
+    ...Array.from({ length: runCount }, (_, index) => ({
       ...newSession("claude", "/fixture"),
       id: `retention-child-${index + 1}`,
       title: `Physics table ${index + 1}`,
@@ -168,8 +172,8 @@ export function DelegatedRetentionFixture() {
       </Button>
       <div data-testid="retained-cards">
         <DelegatedRunOwner.Provider value={parentId}>
-          <SubagentStack blocks={cards} live={!!parent.busy} />
-          <RunningSubagentsLine />
+          {later ? null : <SubagentStack blocks={cards} live={!!parent.busy} />}
+          <RunningSubagentsLine turn={later ? parent.blocks : cards} />
         </DelegatedRunOwner.Provider>
       </div>
       <div data-session-composer data-composer>

@@ -109,7 +109,8 @@ function TurnActivityRow({
   return (
     <Text
       data-turn-activity={phase}
-      as="div"
+      // A span, so the line can also be the label of a disclosure row.
+      as="span"
       size="body"
       tone="inherit"
       // No inline padding: the line only renders inside the reply, which owns the gutter, so it
