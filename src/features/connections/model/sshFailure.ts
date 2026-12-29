@@ -1,3 +1,5 @@
+import { t } from "../../../shared/i18n/core";
+
 /** What a failed SSH connection attempt means for the user, decided from ssh's
  * exit status, its (untranslated, `LC_ALL=C`) stderr and, when the desktop
  * could tell, whether the SSH server's port accepted a TCP connection. */
@@ -82,6 +84,42 @@ export function classifySshFailure({ exitCode, stderr, reachable }: SshFailureIn
       hint: "The machine is reachable but SSH could not sign in. Sign in and reconnect.",
     };
   return { kind: "unreachable", hint: "SSH could not connect." };
+}
+
+/** Translates the canonical English hints returned by `classifySshFailure` at presentation. */
+export function localizeSshFailureHint(hint: string): string {
+  switch (hint) {
+    case "The machine's SSH host key changed. If you did not expect that, do not connect. Otherwise remove its old entry from known_hosts, then sign in and reconnect.":
+      return t(
+        "The machine's SSH host key changed. If you did not expect that, do not connect. Otherwise remove its old entry from known_hosts, then sign in and reconnect.",
+      );
+    case "SSH and the machine share no host key type. Update the machine's SSH server or your SSH config (HostKeyAlgorithms).":
+      return t(
+        "SSH and the machine share no host key type. Update the machine's SSH server or your SSH config (HostKeyAlgorithms).",
+      );
+    case "SSH does not trust this machine's host key yet. Sign in and reconnect to review it.":
+      return t(
+        "SSH does not trust this machine's host key yet. Sign in and reconnect to review it.",
+      );
+    case "The machine does not accept your SSH key's signature type. Use another key or update the machine's SSH server.":
+      return t(
+        "The machine does not accept your SSH key's signature type. Use another key or update the machine's SSH server.",
+      );
+    case "Your SSH key is protected by a passphrase that no agent holds. Sign in and reconnect.":
+      return t(
+        "Your SSH key is protected by a passphrase that no agent holds. Sign in and reconnect.",
+      );
+    case "SSH needs your password or key. Sign in and reconnect.":
+      return t("SSH needs your password or key. Sign in and reconnect.");
+    case "The machine did not answer. It may be off, asleep or offline.":
+      return t("The machine did not answer. It may be off, asleep or offline.");
+    case "The machine is reachable but SSH could not sign in. Sign in and reconnect.":
+      return t("The machine is reachable but SSH could not sign in. Sign in and reconnect.");
+    case "SSH could not connect.":
+      return t("SSH could not connect.");
+    default:
+      return hint;
+  }
 }
 
 /** The pieces `remote_ssh.rs` puts in a failed start's message:

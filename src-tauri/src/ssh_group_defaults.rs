@@ -356,6 +356,12 @@ pub(crate) fn save_cas(
     saved
         .environment
         .sort_by(|left, right| left.name.cmp(&right.name));
+    // Enforce the rendered PowerShell command budget on write without tightening
+    // `load`, so existing oversized rows stay readable and repairable.
+    crate::ssh_environment::validate_group_environment_budget(
+        &saved.environment,
+        saved.shell_kind,
+    )?;
     let _guard = lock();
     let mut groups = load(path)?;
     let existing = groups.iter().position(|group| group.id == saved.id);

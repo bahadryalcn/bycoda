@@ -1,3 +1,5 @@
+import { dirname } from "node:path";
+import { sweepOrphanInlineVisuals } from "../conversation/inline-visual-retention";
 import { perfMetrics } from "../diagnostics/perf-metrics";
 import type { HostStore } from "../store";
 import { capEventsGlobally, EVENT_BYTES_TOTAL, type EventRetentionResult } from "./event-retention";
@@ -22,6 +24,8 @@ export type HostDbMaintenanceResult = {
   retiredRowsDeleted?: number;
   /** File sizes around the VACUUM this pass ran (host-db-compaction.ts). */
   vacuum?: { before: number; after: number };
+  /** Aged orphan inline-visual files removed by this pass. */
+  inlineVisualsRemoved?: number;
 };
 
 async function reclaim(store: HostStore) {
@@ -67,9 +71,19 @@ export function runHostDbMaintenance(
     const vacuum = retired.done
       ? await compactHostDatabase(store, { ...testing, stopped })
       : undefined;
+    const visualSweep = stopped()
+      ? undefined
+      : await sweepOrphanInlineVisuals(store, dirname(store.attachmentDir), {
+          stopped,
+          now: testing.now,
+        }).catch((error: unknown) => {
+          if (!stopped()) console.warn("Inline visual maintenance sweep failed:", error);
+          return undefined;
+        });
     const extra = {
       ...(retired.deletedRows ? { retiredRowsDeleted: retired.deletedRows } : {}),
       ...(vacuum ? { vacuum } : {}),
+      ...(visualSweep?.removed.length ? { inlineVisualsRemoved: visualSweep.removed.length } : {}),
     };
     if ((!events.deletedRows && !retired.deletedRows) || stopped())
       return { events, incrementalVacuum: false, ...extra };

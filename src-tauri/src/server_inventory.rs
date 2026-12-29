@@ -33,6 +33,11 @@ pub struct ServerMetadata {
 /// Number of entries in TAB_GROUP_COLORS; keep in sync with tabGroups.ts.
 const SERVER_COLOR_COUNT: u64 = 9;
 
+/// Every window lists the shared server inventory, so each of them has to refresh.
+fn emit_inventory_changed(app: &AppHandle) {
+    let _ = app.emit("server-inventory-changed", ());
+}
+
 /// Applies one color key of a metadata patch. Returns Ok(false) for keys this helper does
 /// not own. A JSON null removes the key so the stored record carries no color at all.
 fn apply_color_patch(current: &mut Value, key: &str, value: &Value) -> Result<bool, String> {
@@ -132,7 +137,7 @@ pub fn server_activity_bookmark(
     record["metadata"]["activity"] =
         serde_json::to_value(metadata.activity).map_err(|_| "Invalid metadata")?;
     remote::write_store_values(&path, &records)?;
-    let _ = app.emit("server-inventory-changed", ());
+    emit_inventory_changed(&app);
     Ok(())
 }
 
@@ -171,13 +176,18 @@ pub struct ServerRecord {
     pub ssh_endpoint: Option<SshEndpoint>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effective_ssh_endpoint: Option<SshEndpoint>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub configuration_error: Option<String>,
     pub metadata: ServerMetadata,
+}
+
+fn parse_ssh_record(record: &Value) -> Result<SshRecord, String> {
+    serde_json::from_value(record.clone()).map_err(|_| "Invalid saved SSH record".into())
 }
 
 pub(crate) fn project(record: &Value) -> Result<ServerRecord, String> {
     if record.get("kind").and_then(Value::as_str) == Some("ssh") {
-        let record: SshRecord =
-            serde_json::from_value(record.clone()).map_err(|_| "Invalid saved SSH record")?;
+        let record = parse_ssh_record(record)?;
         ssh_security::validate_endpoint(&record.ssh_endpoint)?;
         Ok(ServerRecord {
             id: record.id,
@@ -186,6 +196,7 @@ pub(crate) fn project(record: &Value) -> Result<ServerRecord, String> {
             machine: None,
             ssh_endpoint: Some(record.ssh_endpoint),
             effective_ssh_endpoint: None,
+            configuration_error: None,
             metadata: record.metadata,
         })
     } else {
@@ -203,9 +214,82 @@ pub(crate) fn project(record: &Value) -> Result<ServerRecord, String> {
             machine: Some(machine),
             ssh_endpoint: None,
             effective_ssh_endpoint: None,
+            configuration_error: None,
             metadata,
         })
     }
+}
+
+fn sanitize_configuration_error(error: &str) -> String {
+    let cleaned: String = error
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(240)
+        .collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        "Saved SSH group configuration could not be resolved; review inheritance before connecting"
+            .into()
+    } else {
+        trimmed.into()
+    }
+}
+
+fn project_for_inventory(app: &AppHandle, value: &Value) -> Result<ServerRecord, String> {
+    project_for_inventory_with(value, |record| {
+        crate::ssh_configuration::resolve_record(app, record)
+    })
+}
+
+fn project_for_inventory_with(
+    value: &Value,
+    resolve: impl FnOnce(&Value) -> Result<SshEndpoint, String>,
+) -> Result<ServerRecord, String> {
+    if value.get("kind").and_then(Value::as_str) == Some("ssh") {
+        let ssh = parse_ssh_record(value)?;
+        let mut record = ServerRecord {
+            id: ssh.id,
+            name: ssh.name,
+            kind: "ssh".into(),
+            machine: None,
+            ssh_endpoint: Some(ssh.ssh_endpoint),
+            effective_ssh_endpoint: None,
+            configuration_error: None,
+            metadata: ssh.metadata,
+        };
+        if let Err(error) = ssh_security::validate_endpoint(record.ssh_endpoint.as_ref().unwrap()) {
+            record.configuration_error = Some(sanitize_configuration_error(&error));
+            return Ok(record);
+        }
+        match resolve(value) {
+            Ok(effective) => record.effective_ssh_endpoint = Some(effective),
+            Err(error) => {
+                record.effective_ssh_endpoint = None;
+                record.configuration_error = Some(sanitize_configuration_error(&error));
+            }
+        }
+        return Ok(record);
+    }
+    project(value)
+}
+
+fn inventory_list_with(
+    records: &[Value],
+    resolve: impl Fn(&Value) -> Result<SshEndpoint, String>,
+) -> Result<Vec<ServerRecord>, String> {
+    records
+        .iter()
+        .map(|record| project_for_inventory_with(record, &resolve))
+        .collect()
+}
+
+fn reviewed_inventory_with(
+    records: &[Value],
+    resolve: impl Fn(&Value) -> Result<SshEndpoint, String>,
+) -> Result<(Vec<ServerRecord>, String), String> {
+    let revision = inventory_revision(records)?;
+    let values = inventory_list_with(records, resolve)?;
+    Ok((values, revision))
 }
 
 #[tauri::command(async)]
@@ -217,9 +301,10 @@ pub fn server_inventory_list(
         .store
         .lock()
         .map_err(|_| "Connection store is locked")?;
-    remote::read_store_values(&remote::store_path(&app)?)?
+    let records = remote::read_store_values(&remote::store_path(&app)?)?;
+    records
         .iter()
-        .map(|record| project_with_effective(&app, record))
+        .map(|record| project_for_inventory(&app, record))
         .collect()
 }
 
@@ -243,12 +328,9 @@ pub(crate) fn reviewed_inventory(
         .lock()
         .map_err(|_| "Connection store is locked")?;
     let records = remote::read_store_values(&remote::store_path(app)?)?;
-    let revision = inventory_revision(&records)?;
-    let values = records
-        .iter()
-        .map(|record| project_with_effective(app, record))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok((values, revision))
+    reviewed_inventory_with(&records, |record| {
+        crate::ssh_configuration::resolve_record(app, record)
+    })
 }
 
 #[tauri::command(async)]
@@ -271,16 +353,42 @@ pub(crate) fn server_ssh_save_reviewed(
     import_only: Option<bool>,
     expected: Option<&str>,
 ) -> Result<ServerRecord, String> {
+    let path = remote::store_path(&app)?;
+    save_ssh_reviewed_with(
+        state.store.as_ref(),
+        &path,
+        id,
+        name,
+        endpoint,
+        import_only,
+        expected,
+        |record| crate::ssh_configuration::resolve_record(&app, record),
+        remote::write_store_values,
+        || {
+            emit_inventory_changed(&app);
+        },
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn save_ssh_reviewed_with(
+    store: &std::sync::Mutex<()>,
+    path: &std::path::Path,
+    id: Option<String>,
+    name: String,
+    endpoint: SshEndpoint,
+    import_only: Option<bool>,
+    expected: Option<&str>,
+    resolve: impl Fn(&Value) -> Result<SshEndpoint, String>,
+    write: impl FnOnce(&std::path::Path, &[Value]) -> Result<(), String>,
+    notify: impl FnOnce(),
+) -> Result<ServerRecord, String> {
     ssh_security::validate_endpoint(&endpoint)?;
     if name.trim().is_empty() || name.len() > 200 || name.chars().any(char::is_control) {
         return Err("Enter a valid server name".into());
     }
-    let _guard = state
-        .store
-        .lock()
-        .map_err(|_| "Connection store is locked")?;
-    let path = remote::store_path(&app)?;
-    let mut records = remote::read_store_values(&path)?;
+    let guard = store.lock().map_err(|_| "Connection store is locked")?;
+    let mut records = remote::read_store_values(path)?;
     if let Some(expected) = expected {
         if inventory_revision(&records)? != expected {
             return Err("Server inventory changed; review again".into());
@@ -291,7 +399,13 @@ pub(crate) fn server_ssh_save_reviewed(
             .iter()
             .filter(|record| record.get("kind").and_then(Value::as_str) == Some("ssh"))
         {
-            let saved = crate::ssh_configuration::resolve_record(&app, record)?;
+            let saved = match resolve(record) {
+                Ok(saved) => saved,
+                Err(_) => match parse_ssh_record(record) {
+                    Ok(base) => base.ssh_endpoint,
+                    Err(_) => continue,
+                },
+            };
             if same_endpoint(&saved, &endpoint) {
                 return Err(
                     "This SSH endpoint is already saved; edit the existing server instead".into(),
@@ -316,7 +430,7 @@ pub(crate) fn server_ssh_save_reviewed(
         if old.get("kind").and_then(Value::as_str) != Some("ssh") {
             return Err("Host-backed machines must use their existing editor".into());
         }
-        project(old)?.metadata
+        parse_ssh_record(old)?.metadata
     } else {
         ServerMetadata::default()
     };
@@ -343,9 +457,14 @@ pub(crate) fn server_ssh_save_reviewed(
     if identity_changed {
         detach_identity_inheritance(&mut value);
     }
-    let projected = project_with_effective(&app, &value)?;
-    records.push(value.clone());
-    remote::write_store_values(&path, &records)?;
+    let mut projected = project(&value)?;
+    if projected.ssh_endpoint.is_some() {
+        projected.effective_ssh_endpoint = Some(resolve(&value)?);
+    }
+    records.push(value);
+    write(path, &records)?;
+    drop(guard);
+    notify();
     Ok(projected)
 }
 
@@ -372,7 +491,7 @@ pub fn server_ssh_identity_set(
     let projected = project_with_effective(&app, &updated)?;
     *record = updated;
     remote::write_store_values(&path, &records)?;
-    let _ = app.emit("server-inventory-changed", ());
+    emit_inventory_changed(&app);
     Ok(projected)
 }
 
@@ -519,7 +638,7 @@ pub fn server_metadata_update(
     record["metadata"] = current;
     remote::write_store_values(&path, &records)?;
     drop(_guard);
-    let _ = app.emit("server-inventory-changed", ());
+    emit_inventory_changed(&app);
     Ok(())
 }
 
@@ -537,12 +656,29 @@ pub(crate) fn server_ssh_remove_reviewed(
     id: String,
     expected: Option<&str>,
 ) -> Result<(), String> {
-    let _guard = state
-        .store
-        .lock()
-        .map_err(|_| "Connection store is locked")?;
     let path = remote::store_path(&app)?;
-    let mut records = remote::read_store_values(&path)?;
+    remove_ssh_reviewed_with(
+        state.store.as_ref(),
+        &path,
+        id,
+        expected,
+        remote::write_store_values,
+        || {
+            emit_inventory_changed(&app);
+        },
+    )
+}
+
+fn remove_ssh_reviewed_with(
+    store: &std::sync::Mutex<()>,
+    path: &std::path::Path,
+    id: String,
+    expected: Option<&str>,
+    write: impl FnOnce(&std::path::Path, &[Value]) -> Result<(), String>,
+    notify: impl FnOnce(),
+) -> Result<(), String> {
+    let guard = store.lock().map_err(|_| "Connection store is locked")?;
+    let mut records = remote::read_store_values(path)?;
     if let Some(expected) = expected {
         if inventory_revision(&records)? != expected {
             return Err("Server inventory changed; review again".into());
@@ -556,7 +692,10 @@ pub(crate) fn server_ssh_remove_reviewed(
         return Err("Use the host connection editor for this machine".into());
     }
     records.retain(|r| r.get("id").and_then(Value::as_str) != Some(&id));
-    remote::write_store_values(&path, &records)
+    write(path, &records)?;
+    drop(guard);
+    notify();
+    Ok(())
 }
 
 pub(crate) fn resolve_ssh_endpoint(app: &AppHandle, id: &str) -> Result<SshEndpoint, String> {
@@ -746,7 +885,7 @@ pub(crate) fn mark_used(app: &AppHandle, id: &str) -> Result<(), String> {
     record["metadata"]["activity"] =
         serde_json::to_value(metadata.activity).map_err(|_| "Invalid metadata")?;
     remote::write_store_values(&path, &records)?;
-    let _ = app.emit("server-inventory-changed", ());
+    emit_inventory_changed(app);
     Ok(())
 }
 
@@ -1095,5 +1234,425 @@ mod tests {
         let value = serde_json::to_string(&project(&record).unwrap()).unwrap();
         assert!(!value.contains("must-not-leave-native"));
         assert!(value.contains("host-id"));
+    }
+
+    #[test]
+    fn inventory_lists_isolate_broken_groups_keep_writes_strict_and_allow_unbinding() {
+        use crate::ssh_configuration::{
+            effective_with, inheritance_set_with, resolve_record_with, ReviewedInheritanceChange,
+        };
+        use crate::ssh_group_defaults::{
+            self as groups, ConnectionDefaults, GroupDefaults, Inheritance, InheritedField,
+            LiteralEnvironment, RemoteShellKind,
+        };
+        let root = std::env::temp_dir().join(format!(
+            "bycoda-inventory-broken-group-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let groups_path = root.join("ssh-group-defaults.json");
+        let store_path = root.join("remote_machines.json");
+
+        // Save an over-budget PowerShell group (two valid 3 KiB values exceed 8000 bytes after double encoding).
+        let over_budget_group = GroupDefaults {
+            id: "over-budget".into(),
+            revision: 0,
+            name: "Over Budget".into(),
+            defaults: ConnectionDefaults {
+                user: Some("ops".into()),
+                port: Some(2222),
+                ..Default::default()
+            },
+            environment: vec![
+                LiteralEnvironment {
+                    name: "APP_A".into(),
+                    value: "a".repeat(3072),
+                },
+                LiteralEnvironment {
+                    name: "APP_B".into(),
+                    value: "b".repeat(3072),
+                },
+            ],
+            shell_kind: Some(RemoteShellKind::Powershell),
+        };
+        let over_budget_file = json!({
+            "groups": [{
+                "id": over_budget_group.id,
+                "revision": 1,
+                "name": over_budget_group.name,
+                "defaults": over_budget_group.defaults,
+                "environment": over_budget_group.environment,
+                "shellKind": "powershell",
+            }]
+        });
+        std::fs::write(&groups_path, serde_json::to_vec(&over_budget_file).unwrap()).unwrap();
+
+        let missing_binding = Inheritance {
+            group_id: "missing-group".into(),
+            fields: vec![InheritedField::User],
+            environment: false,
+        };
+        let over_budget_binding = Inheritance {
+            group_id: "over-budget".into(),
+            fields: vec![InheritedField::User],
+            environment: true,
+        };
+        let records = vec![
+            json!({
+                "id": "paired-host",
+                "name": "Paired Host",
+                "endpoint": "https://host.invalid",
+                "environmentId": "env-1",
+                "token": "secret-token"
+            }),
+            json!({
+                "id": "healthy-ssh",
+                "name": "Healthy SSH",
+                "kind": "ssh",
+                "sshEndpoint": {"host": "healthy.invalid", "port": 22, "user": "alice"},
+                "metadata": {"tags": [], "favorite": false}
+            }),
+            json!({
+                "id": "broken-missing",
+                "name": "Broken Missing",
+                "kind": "ssh",
+                "sshEndpoint": {"host": "missing.invalid", "port": 22},
+                "metadata": {"tags": [], "favorite": false, "sshInheritance": missing_binding}
+            }),
+            json!({
+                "id": "broken-budget",
+                "name": "Broken Budget",
+                "kind": "ssh",
+                "sshEndpoint": {"host": "budget.invalid", "port": 22},
+                "metadata": {"tags": [], "favorite": false, "sshInheritance": over_budget_binding}
+            }),
+        ];
+        remote::write_store_values(&store_path, &records).unwrap();
+
+        // Both list projections isolate broken group resolution while keeping healthy rows and revision.
+        let list =
+            inventory_list_with(&records, |record| resolve_record_with(&groups_path, record))
+                .unwrap();
+        let (reviewed, revision) =
+            reviewed_inventory_with(&records, |record| resolve_record_with(&groups_path, record))
+                .unwrap();
+        assert_eq!(list.len(), 4);
+        assert_eq!(reviewed.len(), 4);
+        assert_eq!(revision.len(), 64);
+
+        for rows in [&list, &reviewed] {
+            let host = rows.iter().find(|r| r.id == "paired-host").unwrap();
+            assert!(host.machine.is_some());
+            assert!(host.configuration_error.is_none());
+
+            let healthy = rows.iter().find(|r| r.id == "healthy-ssh").unwrap();
+            assert_eq!(
+                healthy
+                    .effective_ssh_endpoint
+                    .as_ref()
+                    .map(|e| e.host.as_str()),
+                Some("healthy.invalid")
+            );
+            assert!(healthy.configuration_error.is_none());
+
+            let missing = rows.iter().find(|r| r.id == "broken-missing").unwrap();
+            assert_eq!(
+                missing.ssh_endpoint.as_ref().map(|e| e.host.as_str()),
+                Some("missing.invalid")
+            );
+            assert!(missing.effective_ssh_endpoint.is_none());
+            assert!(missing
+                .configuration_error
+                .as_deref()
+                .is_some_and(|e| e.contains("no longer exists")));
+
+            let budget = rows.iter().find(|r| r.id == "broken-budget").unwrap();
+            assert_eq!(
+                budget.ssh_endpoint.as_ref().map(|e| e.host.as_str()),
+                Some("budget.invalid")
+            );
+            assert!(budget.effective_ssh_endpoint.is_none());
+            assert!(budget
+                .configuration_error
+                .as_deref()
+                .is_some_and(|e| e.contains("PowerShell command budget")));
+        }
+
+        // Strict resolution still fails for broken records.
+        assert!(resolve_record_with(&groups_path, &records[2]).is_err());
+        assert!(resolve_record_with(&groups_path, &records[3]).is_err());
+
+        // Explicit unbinding succeeds for both missing and over-budget groups.
+        let lock = std::sync::Mutex::new(());
+        for (id, binding, record) in [
+            ("broken-missing", missing_binding, &records[2]),
+            ("broken-budget", over_budget_binding, &records[3]),
+        ] {
+            let clean_preview = effective_with(&groups_path, record, None).unwrap();
+            let mut notified = false;
+            inheritance_set_with(
+                &lock,
+                &groups_path,
+                || Ok(store_path.clone()),
+                ReviewedInheritanceChange {
+                    connection_id: id.into(),
+                    inheritance: None,
+                    expected_inheritance: Some(binding),
+                    expected_configuration_digest: clean_preview.digest,
+                },
+                || notified = true,
+            )
+            .unwrap();
+            assert!(notified);
+        }
+
+        let repaired = remote::read_store_values(&store_path).unwrap();
+        let after = inventory_list_with(&repaired, |record| {
+            resolve_record_with(&groups_path, record)
+        })
+        .unwrap();
+        assert!(after.iter().all(|row| row.configuration_error.is_none()));
+        assert!(groups::list(&groups_path).is_ok());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ssh_save_and_remove_broadcast_after_unlocking_and_never_notify_on_rejection() {
+        let root = std::env::temp_dir().join(format!(
+            "bycoda-inventory-broadcast-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("remote_machines.json");
+        remote::write_store_values(&path, &[]).unwrap();
+        let store = std::sync::Mutex::new(());
+        let plain_resolve = |record: &Value| {
+            project(record)?
+                .ssh_endpoint
+                .ok_or_else(|| "Not a personal SSH connection".into())
+        };
+        let endpoint = SshEndpoint {
+            host: "broadcast.invalid".into(),
+            user: Some("alice".into()),
+            port: 22,
+            ..Default::default()
+        };
+
+        // Create notifies once after releasing store lock.
+        let mut notifications = 0usize;
+        let created = save_ssh_reviewed_with(
+            &store,
+            &path,
+            None,
+            "Primary".into(),
+            endpoint.clone(),
+            None,
+            None,
+            plain_resolve,
+            remote::write_store_values,
+            || {
+                assert!(
+                    store.try_lock().is_ok(),
+                    "store lock must be released before notifying"
+                );
+                notifications += 1;
+            },
+        )
+        .unwrap();
+        assert_eq!(notifications, 1);
+
+        // Edit notifies once after releasing store lock.
+        let revision = inventory_revision(&remote::read_store_values(&path).unwrap()).unwrap();
+        let edited = save_ssh_reviewed_with(
+            &store,
+            &path,
+            Some(created.id.clone()),
+            "Primary Renamed".into(),
+            endpoint.clone(),
+            None,
+            Some(&revision),
+            plain_resolve,
+            remote::write_store_values,
+            || {
+                assert!(store.try_lock().is_ok());
+                notifications += 1;
+            },
+        )
+        .unwrap();
+        assert_eq!(edited.name, "Primary Renamed");
+        assert_eq!(notifications, 2);
+
+        // Stale revision and write errors never notify.
+        assert!(save_ssh_reviewed_with(
+            &store,
+            &path,
+            Some(created.id.clone()),
+            "Stale".into(),
+            endpoint.clone(),
+            None,
+            Some(&revision),
+            plain_resolve,
+            remote::write_store_values,
+            || notifications += 1,
+        )
+        .is_err());
+        assert!(save_ssh_reviewed_with(
+            &store,
+            &path,
+            Some(created.id.clone()),
+            "Write Error".into(),
+            endpoint,
+            None,
+            None,
+            plain_resolve,
+            |_, _| Err("disk full".into()),
+            || notifications += 1,
+        )
+        .is_err());
+        assert!(remove_ssh_reviewed_with(
+            &store,
+            &path,
+            created.id.clone(),
+            Some(&revision),
+            remote::write_store_values,
+            || notifications += 1,
+        )
+        .is_err());
+        assert!(remove_ssh_reviewed_with(
+            &store,
+            &path,
+            created.id.clone(),
+            None,
+            |_, _| Err("disk full".into()),
+            || notifications += 1,
+        )
+        .is_err());
+        assert_eq!(notifications, 2);
+
+        // Removal notifies once after releasing store lock.
+        let current_revision =
+            inventory_revision(&remote::read_store_values(&path).unwrap()).unwrap();
+        remove_ssh_reviewed_with(
+            &store,
+            &path,
+            created.id,
+            Some(&current_revision),
+            remote::write_store_values,
+            || {
+                assert!(store.try_lock().is_ok());
+                notifications += 1;
+            },
+        )
+        .unwrap();
+        assert_eq!(notifications, 3);
+        assert!(remote::read_store_values(&path).unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn legacy_braced_certificate_path_loads_as_editable_error_row_beside_healthy_servers() {
+        let root = std::env::temp_dir().join(format!(
+            "bycoda-legacy-cert-inventory-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let store_path = root.join("connections.json");
+        let groups_path = root.join("ssh-groups.json");
+
+        let legacy_cert = serde_json::json!({
+            "id": "legacy-cert-row",
+            "name": "Legacy Cert Server",
+            "kind": "ssh",
+            "sshEndpoint": {
+                "host": "legacy.invalid",
+                "port": 22,
+                "certificateFile": "${HOME}/cert.pub"
+            },
+            "metadata": { "tags": ["legacy"], "favorite": true }
+        });
+        let healthy = serde_json::json!({
+            "id": "healthy-row",
+            "name": "Healthy Server",
+            "kind": "ssh",
+            "sshEndpoint": {
+                "host": "healthy.invalid",
+                "port": 22,
+                "user": "alice"
+            },
+            "metadata": { "tags": [], "favorite": false }
+        });
+        let raw = vec![legacy_cert.clone(), healthy.clone()];
+        remote::write_store_values(&store_path, &raw).unwrap();
+
+        // Inventory list keeps both rows: healthy resolves, legacy loads editable with an error.
+        let listed = inventory_list_with(&raw, |record| {
+            crate::ssh_configuration::resolve_record_with(&groups_path, record)
+        })
+        .unwrap();
+        assert_eq!(listed.len(), 2);
+        let legacy_row = listed.iter().find(|r| r.id == "legacy-cert-row").unwrap();
+        assert_eq!(
+            legacy_row
+                .ssh_endpoint
+                .as_ref()
+                .and_then(|e| e.certificate_file.as_deref()),
+            Some("${HOME}/cert.pub")
+        );
+        assert!(legacy_row.effective_ssh_endpoint.is_none());
+        assert!(
+            legacy_row
+                .configuration_error
+                .as_deref()
+                .is_some_and(|e| e.contains("variable expansion")),
+            "{:?}",
+            legacy_row.configuration_error
+        );
+        let healthy_row = listed.iter().find(|r| r.id == "healthy-row").unwrap();
+        assert!(healthy_row.configuration_error.is_none());
+        assert_eq!(
+            healthy_row
+                .effective_ssh_endpoint
+                .as_ref()
+                .map(|e| e.host.as_str()),
+            Some("healthy.invalid")
+        );
+
+        // Strict use/resolution and new saves still reject the braced variable path.
+        assert!(project(&legacy_cert).is_err());
+        assert!(crate::ssh_configuration::resolve_record_with(&groups_path, &legacy_cert).is_err());
+
+        // Editing the legacy row to replace the certificate path succeeds and preserves metadata.
+        let store = std::sync::Mutex::new(());
+        let fixed = save_ssh_reviewed_with(
+            &store,
+            &store_path,
+            Some("legacy-cert-row".into()),
+            "Legacy Cert Server".into(),
+            SshEndpoint {
+                host: "legacy.invalid".into(),
+                port: 22,
+                certificate_file: Some("~/cert.pub".into()),
+                ..Default::default()
+            },
+            None,
+            None,
+            |record| crate::ssh_configuration::resolve_record_with(&groups_path, record),
+            remote::write_store_values,
+            || {},
+        )
+        .unwrap();
+        assert!(fixed.configuration_error.is_none());
+        assert_eq!(
+            fixed
+                .effective_ssh_endpoint
+                .as_ref()
+                .and_then(|e| e.certificate_file.as_deref()),
+            Some("~/cert.pub")
+        );
+        assert!(fixed.metadata.favorite);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

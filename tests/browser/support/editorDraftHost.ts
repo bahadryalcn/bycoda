@@ -82,10 +82,10 @@ export function createEditorDraftHost(
       return { hidden: true };
     }
     if (method === "editorDrafts.inventory") {
-      EditorDraftsInventoryParamsSchema.parse(params);
+      const { hidden: wantHidden } = EditorDraftsInventoryParamsSchema.parse(params);
       const result: EditorDraftsInventoryResult = { drafts: [] };
       for (const { payload, hidden, updatedAt } of rows.values()) {
-        if (hidden) continue;
+        if (Boolean(hidden) !== Boolean(wantHidden)) continue;
         const { payloadDigest, serializedTextDigest, baselineDigest } = await receipt(payload);
         result.drafts.push({
           documentId: payload.documentId,

@@ -99,6 +99,7 @@ export type ByPilotLinuxOptions = {
 
 const READ_TIMEOUT_MS = 15_000;
 const EFFECT_TIMEOUT_MS = 20_000;
+const CLIPBOARD_RESTORE_TIMEOUT_MS = 3_000;
 const OPEN_TIMEOUT_MS = 15_000;
 const TYPE_TIMEOUT_PER_CHAR_MS = 40;
 const PASTE_SETTLE_MS = 500;
@@ -395,8 +396,13 @@ export class ByPilotLinuxWorker {
     this.homeDir = options.homeDir ?? homedir();
   }
 
+  private readSignal(signal?: AbortSignal) {
+    const signals = [signal, voiceDesktopSignal()].filter((value) => value !== undefined);
+    return signals.length ? AbortSignal.any(signals) : undefined;
+  }
+
   private async read(args: string[], { signal }: Signalled = {}, maxBuffer = LIST_BUFFER_BYTES) {
-    const lifetime = signal ?? voiceDesktopSignal();
+    const lifetime = this.readSignal(signal);
     lifetime?.throwIfAborted();
     const envelope = await this.helper(args, {
       signal: lifetime,
@@ -488,15 +494,15 @@ export class ByPilotLinuxWorker {
     return { monitors, windows: await this.windows(monitors, options) };
   }
 
-  async listWindows(app?: string): Promise<ByPilotWindow[]> {
+  async listWindows(app?: string, signal?: AbortSignal): Promise<ByPilotWindow[]> {
     if (app !== undefined && (typeof app !== "string" || app.length > 200))
       throw new Error("app filter must be a string up to 200 characters.");
-    const { windows } = await this.scene();
+    const { windows } = await this.scene({ signal });
     return app?.trim() ? windows.filter((window) => sameApp(window.app, app)) : windows;
   }
 
-  async listMonitors(): Promise<ByPilotMonitor[]> {
-    return this.monitors();
+  async listMonitors(signal?: AbortSignal): Promise<ByPilotMonitor[]> {
+    return this.monitors({ signal });
   }
 
   async windowAction(
@@ -903,9 +909,11 @@ export class ByPilotLinuxWorker {
           throw error;
         } finally {
           if (replaced) {
-            const restored = await this.helper(restore, { timeoutMs: EFFECT_TIMEOUT_MS }).catch(
-              () => undefined,
-            );
+            // Give restoration its own short-lived signal so an aborted Stop/voice signal cannot drop the owner's previous clipboard.
+            const restored = await this.helper(restore, {
+              signal: AbortSignal.timeout(CLIPBOARD_RESTORE_TIMEOUT_MS),
+              timeoutMs: CLIPBOARD_RESTORE_TIMEOUT_MS,
+            }).catch(() => undefined);
             if (!restored?.ok)
               console.warn("ByPilot could not put the clipboard back after pasting.");
           }
@@ -948,10 +956,12 @@ export class ByPilotLinuxWorker {
 
   /** Password manager windows the helper's list cannot show must still be painted over. */
   private async unlistedManagers(windows: ByPilotWindow[], signal?: AbortSignal) {
+    signal?.throwIfAborted();
     const running = await passwordManagerProcesses({
       readDir: this.readDir,
       readFile: this.readFile,
     });
+    signal?.throwIfAborted();
     if (running.every((pid) => windows.some((window) => window.pid === pid && window.bounds.width)))
       return [];
     // Only X11 lets another client see every window.
@@ -968,12 +978,14 @@ export class ByPilotLinuxWorker {
   }
 
   /** A screenshot with what the privacy frame says about it. The raw image never leaves here. */
-  private async readFrame(input: ByPilotCaptureInput) {
+  private async readFrame(input: ByPilotCaptureInput, callerSignal?: AbortSignal) {
     assertTarget(input);
     const { windowId } = input;
     if (windowId) requireObservable(input.app ?? "");
-    const signal = voiceDesktopSignal();
+    const signal = this.readSignal(callerSignal);
+    signal?.throwIfAborted();
     const before = await this.scene({ signal });
+    signal?.throwIfAborted();
     let windowArea: ByPilotBounds | undefined;
     let monitor = before.monitors[input.monitor ?? 0];
     if (windowId) {
@@ -992,8 +1004,10 @@ export class ByPilotLinuxWorker {
         SCREENSHOT_BUFFER_BYTES,
       ),
     );
+    signal?.throwIfAborted();
     // Windows that moved while the picture was taken are covered in both places.
     const after = await this.scene({ signal });
+    signal?.throwIfAborted();
     const seen = [...before.windows, ...after.windows].filter((window) => !window.minimized);
     if (seen.some((window) => protectedWindow(window.app, window.title) && !window.bounds.width))
       throw maskingFailed();
@@ -1005,16 +1019,21 @@ export class ByPilotLinuxWorker {
       bounds,
       windowId,
     );
+    signal?.throwIfAborted();
     const boxes = await recognizeText(this.exec, Buffer.from(shot.data, "base64"), shot, signal);
+    signal?.throwIfAborted();
     return { shot, bounds, monitor: monitor.index, frame: shieldFrame(boxes, regions) };
   }
 
-  async captureScreen(input: ByPilotCaptureInput = {}): Promise<ByPilotCaptureResult> {
+  async captureScreen(
+    input: ByPilotCaptureInput = {},
+    signal?: AbortSignal,
+  ): Promise<ByPilotCaptureResult> {
     const maxDimension =
       input.maxDimension === undefined
         ? 1280
         : assertIntRange(input.maxDimension, "maxDimension", 64, 4096);
-    const { shot, bounds, monitor, frame } = await this.readFrame(input);
+    const { shot, bounds, monitor, frame } = await this.readFrame(input, signal);
     let data = await paintMasks(shot, frame);
     let { width, height } = shot;
     if (Math.max(width, height) > maxDimension) {
@@ -1029,17 +1048,20 @@ export class ByPilotLinuxWorker {
     return { data, width, height, bounds, monitor, masked: true };
   }
 
-  async maskWindowImage(image: ImageFrame): Promise<string> {
+  async maskWindowImage(image: ImageFrame, signal?: AbortSignal): Promise<string> {
+    const lifetime = this.readSignal(signal);
+    lifetime?.throwIfAborted();
     const boxes = await recognizeText(
       this.exec,
       Buffer.from(image.data, "base64"),
       image,
-      voiceDesktopSignal(),
+      lifetime,
     );
+    lifetime?.throwIfAborted();
     return paintMasks(image, shieldFrame(boxes));
   }
 
-  async ocrScreen(input: ByPilotOcrInput = {}): Promise<ByPilotOcrResult> {
+  async ocrScreen(input: ByPilotOcrInput = {}, signal?: AbortSignal): Promise<ByPilotOcrResult> {
     if (input.scope !== undefined && input.scope !== "window" && input.scope !== "screen")
       throw new Error("scope must be 'window' or 'screen'.");
     if (
@@ -1054,6 +1076,7 @@ export class ByPilotLinuxWorker {
       scope === "window"
         ? { windowId: input.windowId, pid: input.pid, app: input.app }
         : { monitor: input.monitor },
+      signal,
     );
     return {
       engine: "native",

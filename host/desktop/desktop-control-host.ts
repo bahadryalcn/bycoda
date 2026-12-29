@@ -88,18 +88,29 @@ import { isoTimestamp } from "../../src/shared/lib/time/timestamps";
 export type DesktopControlPrincipal = { kind: "owner" | "assistant" | "chief"; id: string };
 type ByPilotBackend = Pick<
   ByPilotWindowsWorker,
-  "listWindows" | "windowAction" | "captureScreen" | "pointerAction" | "openTarget" | "close"
-> &
-  Partial<
+  "windowAction" | "pointerAction" | "openTarget" | "close"
+> & {
+  listWindows(app?: string, signal?: AbortSignal): ReturnType<ByPilotWindowsWorker["listWindows"]>;
+  captureScreen(
+    input?: Parameters<ByPilotWindowsWorker["captureScreen"]>[0],
+    signal?: AbortSignal,
+  ): ReturnType<ByPilotWindowsWorker["captureScreen"]>;
+  ocrScreen?(
+    input?: ByPilotOcrInput,
+    signal?: AbortSignal,
+  ): ReturnType<ByPilotWindowsWorker["ocrScreen"]>;
+  maskWindowImage?(
+    image: Parameters<ByPilotWindowsWorker["maskWindowImage"]>[0],
+    signal?: AbortSignal,
+  ): ReturnType<ByPilotWindowsWorker["maskWindowImage"]>;
+  listMonitors?(signal?: AbortSignal): ReturnType<ByPilotWindowsWorker["listMonitors"]>;
+} & Partial<
     Pick<
       ByPilotWindowsWorker,
-      | "ocrScreen"
-      | "maskWindowImage"
       | "listApps"
       | "installedApps"
       | "findFiles"
       | "searchFiles"
-      | "listMonitors"
       | "monitorInventory"
       | "systemAction"
     >
@@ -790,14 +801,18 @@ export class HostDesktopControl {
   /** ByPilot on Linux works through the same verified helper. Each caller has already passed
    * `available`, and an effect is confirmed again by its own authority. */
   private readonly linuxHelper: LinuxHelper = async (args, options = {}) => {
+    const signal = options.signal ?? this.active?.signal ?? voiceDesktopSignal();
+    signal?.throwIfAborted();
     const configuration = await this.currentHelper(await this.configuration());
     await this.binary(configuration);
+    signal?.throwIfAborted();
     const env = this.helperEnv(await this.helperStateRoot());
+    signal?.throwIfAborted();
     const result = await (this.ports.run ?? nativeRun)(
       configuration.binaryPath,
       ["--session", this.namespace, ...args],
       {
-        signal: options.signal ?? new AbortController().signal,
+        signal: signal ?? new AbortController().signal,
         timeoutMs: options.timeoutMs ?? 15000,
         maxBuffer: options.maxBuffer ?? 1024 * 1024,
         env,
@@ -806,6 +821,55 @@ export class HostDesktopControl {
     const { ok, data, error } = envelopeSchema.parse(JSON.parse(result.stdout));
     return { ok, data, error };
   };
+  /** Links a cancellable ByPilot read to Stop/disable without displacing an active effect. */
+  private async withReadLifetime<T>(
+    generation: number | undefined,
+    work: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    if (
+      this.closing ||
+      this.halted ||
+      (generation !== undefined && generation !== this.stopGeneration)
+    )
+      throw stoppedBefore();
+    if (this.cancelled()) throw ownerCancelled(true);
+    const controller = desktopCommandController();
+    const outer = this.active;
+    const ownsActive = !outer;
+    const forward = () => controller.abort();
+    if (ownsActive) {
+      this.active = controller;
+      this.statusChanged();
+    } else if (outer.signal.aborted) {
+      controller.abort();
+    } else {
+      outer.signal.addEventListener("abort", forward, { once: true });
+    }
+    try {
+      if (
+        this.closing ||
+        this.halted ||
+        (generation !== undefined && generation !== this.stopGeneration)
+      )
+        throw stoppedBefore();
+      controller.signal.throwIfAborted();
+      return await work(controller.signal);
+    } catch (error) {
+      if (this.halted || (generation !== undefined && generation !== this.stopGeneration))
+        throw new VoiceToolError(
+          "DESKTOP_STOPPED",
+          "A newer Stop cancelled this desktop request.",
+          false,
+        );
+      throw error;
+    } finally {
+      outer?.signal.removeEventListener("abort", forward);
+      if (ownsActive && this.active === controller) {
+        this.active = undefined;
+        this.statusChanged();
+      }
+    }
+  }
   private async invoke(
     configuration: DesktopControlConfiguration,
     args: string[],
@@ -929,10 +993,16 @@ export class HostDesktopControl {
       throw (await this.permissionDenied(configuration, "screenRecording")) ?? error;
     }
   }
-  private async readOcr(configuration: DesktopControlConfiguration, input: ByPilotOcrInput) {
+  private async readOcr(
+    configuration: DesktopControlConfiguration,
+    input: ByPilotOcrInput,
+    generation?: number,
+  ) {
     if (!this.byPilot.ocrScreen) throw maskingFailed();
     const target = { ...input, ...(input.app ? { app: engineApp(input.app) } : {}) };
-    const ocr = await this.screenRead(configuration, () => this.byPilot.ocrScreen!(target));
+    const ocr = await this.screenRead(configuration, () =>
+      this.withReadLifetime(generation, (signal) => this.byPilot.ocrScreen!(target, signal)),
+    );
     // A backend may have already filtered words. Never trust a raw hit as evidence
     // of a match, including a fragment of a credential visible only in fullText.
     // The backend already checked whole lines. Its words repeat them, so joining the boxes
@@ -1090,7 +1160,9 @@ export class HostDesktopControl {
     );
     // The app inventory can stay unstable while apps start; the window list still answers.
     if (envelope.error?.code === "TIMEOUT" && this.supportsByPilot) {
-      const windows = await this.byPilot.listWindows();
+      const windows = await this.withReadLifetime(undefined, (signal) =>
+        this.byPilot.listWindows(undefined, signal),
+      );
       const pids = windows
         .filter((window) => sameDesktopApp(window.app, app, this.platform))
         .map((window) => window.pid);
@@ -1957,7 +2029,9 @@ export class HostDesktopControl {
               "Listing all open windows without an app name requires Windows, macOS or Linux.",
             );
           await this.available(configuration, principal);
-          const all = await this.byPilot.listWindows();
+          const all = await this.withReadLifetime(generation, (signal) =>
+            this.byPilot.listWindows(undefined, signal),
+          );
           return {
             windows: all
               .filter(
@@ -2003,13 +2077,17 @@ export class HostDesktopControl {
             throw this.appNotApproved(configuration);
         }
         if (scope === "screen") await this.approvedScreenRead();
-        const ocr = await this.readOcr(configuration, {
-          scope,
-          app: input.app,
-          windowId: input.windowId,
-          monitor: input.monitor,
-          query: input.query,
-        });
+        const ocr = await this.readOcr(
+          configuration,
+          {
+            scope,
+            app: input.app,
+            windowId: input.windowId,
+            monitor: input.monitor,
+            query: input.query,
+          },
+          generation,
+        );
         return { ocr };
       }
       case "apps.list": {
@@ -2042,7 +2120,11 @@ export class HostDesktopControl {
         await this.available(configuration, principal);
         const response = this.byPilot.monitorInventory
           ? await this.byPilot.monitorInventory()
-          : { monitors: await this.byPilot.listMonitors!() };
+          : {
+              monitors: await this.withReadLifetime(generation, (signal) =>
+                this.byPilot.listMonitors!(signal),
+              ),
+            };
         await this.available(configuration, principal);
         return response;
       }
@@ -2082,7 +2164,9 @@ export class HostDesktopControl {
             throw stoppedBefore();
           await this.available(configuration, principal);
           if (input.kind === "window") {
-            const all = await this.byPilot.listWindows();
+            const all = await this.withReadLifetime(generation, (signal) =>
+              this.byPilot.listWindows(undefined, signal),
+            );
             const found = all
               .filter((window) => !protectedWindow(window.app, window.title))
               .map((window) => ({ ...window, title: maskText(window.title) }))
@@ -2109,13 +2193,17 @@ export class HostDesktopControl {
           } else {
             const scope = input.scope ?? "screen";
             if (scope === "screen") await this.approvedScreenRead();
-            const ocr = await this.readOcr(configuration, {
-              scope,
-              app: input.app,
-              windowId: input.windowId,
-              monitor: input.monitor,
-              query: input.query,
-            });
+            const ocr = await this.readOcr(
+              configuration,
+              {
+                scope,
+                app: input.app,
+                windowId: input.windowId,
+                monitor: input.monitor,
+                query: input.query,
+              },
+              generation,
+            );
             if (ocr.matches.length > 0) {
               return {
                 waitResult: {
@@ -2149,7 +2237,9 @@ export class HostDesktopControl {
             throw new Error("Full-screen capture requires Windows, macOS or Linux.");
           await this.available(configuration, principal);
           const capture = await this.screenRead(configuration, () =>
-            this.byPilot.captureScreen({ monitor: input.monitor }),
+            this.withReadLifetime(generation, (signal) =>
+              this.byPilot.captureScreen({ monitor: input.monitor }, signal),
+            ),
           );
           if (capture.masked !== true) throw maskingFailed();
           return {
@@ -2188,11 +2278,19 @@ export class HostDesktopControl {
           const mask = this.byPilot.maskWindowImage;
           if (!mask) throw maskingFailed();
           image.data = await this.screenRead(configuration, () =>
-            mask
-              .call(this.byPilot, { data: image.data, width: image.width, height: image.height })
-              .catch((error) => {
-                throw error instanceof TextRecognitionMissing ? error : maskingFailed();
-              }),
+            this.withReadLifetime(generation, (signal) =>
+              mask
+                .call(
+                  this.byPilot,
+                  { data: image.data, width: image.width, height: image.height },
+                  signal,
+                )
+                .catch((error) => {
+                  if (signal.aborted || this.halted || generation !== this.stopGeneration)
+                    throw error;
+                  throw error instanceof TextRecognitionMissing ? error : maskingFailed();
+                }),
+            ),
           );
         }
         await this.window(configuration, input.app, input.windowId, principal, pid);

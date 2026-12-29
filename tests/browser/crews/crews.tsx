@@ -133,6 +133,7 @@ let modelPools = [
   },
 ];
 let definitions = [definition];
+let crewListFailure: string | null = params.get("listError");
 let agents: SavedCrewAgent[] =
   params.get("library") === "empty"
     ? []
@@ -718,6 +719,7 @@ mockIPC(async (command, args) => {
       case "crews.pools.list":
         return { pools: modelPools };
       case "crews.list":
+        if (crewListFailure) throw new Error(crewListFailure);
         return { definitions, runs, agents };
       case "crews.schema":
         return {
@@ -886,6 +888,9 @@ Object.assign(window, {
   },
   simulateCrewDelete: () => {
     definitions = [];
+  },
+  simulateCrewListFailure: (message: string | null) => {
+    crewListFailure = message;
   },
   crewFixtureSnapshot: () => ({
     definitions: definitions.map((crew) => crew.id),

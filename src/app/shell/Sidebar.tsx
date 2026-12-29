@@ -447,7 +447,7 @@ import {
   formatReminderTimeWith,
   reminderSessionIdWith,
   reminderTime,
-  supportsReminders,
+  useRemindersSupport,
   type SessionReminder,
 } from "../../features/sessions/model/sessionReminders";
 import { SessionsNoMatch } from "../../features/sessions/ui/SessionsNoMatch";
@@ -2631,7 +2631,9 @@ function SidebarComponent({
     (session.cwd === "~" || !isProjectlessCwd(session.cwd)) &&
     (isRemoteProjectPath(session.cwd) || !!onPinLocalSession);
   const canLinkGlobal = remoteMenuSession || !!onSetLocalSessionLinkedWorkItem;
-  const canRemind = reminderRows.length > 0 && reminderRows.every(supportsReminders);
+  const reminderMenuOpen = !!sessionMenu || !!globalMenuSession;
+  const reminderSupportState = useRemindersSupport(reminderRows, reminderMenuOpen);
+  const canRemind = reminderSupportState === "supported";
   const menuSessionFolder =
     menuSessionIds.length === 1 ? folderContaining(sessionFolders, menuSessionIds[0]) : undefined;
   const canRemoveMenuSessionsFromFolders = multipleMenuSessions
@@ -2692,13 +2694,22 @@ function SidebarComponent({
           icon: <Ungroup className="icon-sm" strokeWidth={1.5} />,
         },
       ];
-  const reminderPresets = useSidebarReminderPresets(!!sessionMenu || !!globalMenuSession);
+  const reminderPresets = useSidebarReminderPresets(reminderMenuOpen);
+  const reminderUnavailableDescription =
+    reminderSupportState === "pending"
+      ? t("Checking…")
+      : reminderSupportState === "unsupported"
+        ? t("Host update required")
+        : reminderSupportState === "disconnected"
+          ? t("Offline")
+          : undefined;
   const reminderItem: ExplorerMenuItem = {
     kind: "item",
     id: "reminder",
     label: t("Remind me"),
     icon: <Clock className="icon-sm" strokeWidth={1.5} />,
     disabled: !onSetReminders || !canRemind,
+    description: !canRemind ? reminderUnavailableDescription : undefined,
     submenu: reminderPresets,
   };
   const cancelReminderItems: ExplorerMenuItem[] =
@@ -3091,11 +3102,12 @@ function SidebarComponent({
             setReferenceCopy({ id, pending: false, copied: true });
         })
         .catch((error) => {
+          console.warn("Session reference copy failed", error);
           if (request === referenceCopyRequest.current)
             setReferenceCopy({
               id,
               pending: false,
-              error: String(error instanceof Error ? error.message : error),
+              error: t("Could not copy. Try again."),
             });
         });
       return;

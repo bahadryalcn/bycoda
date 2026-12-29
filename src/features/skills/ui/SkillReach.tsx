@@ -3,6 +3,7 @@ import type { SkillPolicy } from "../../../integrations/harness/core/skillPolicy
 import { t, useT } from "../../../shared/i18n";
 import { HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIdentity";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
+import { Text } from "../../../shared/ui/Text";
 import { loadHiddenPickerProviders } from "../../sessions/public/models";
 import {
   loadSkillReach,
@@ -34,9 +35,13 @@ const titles = (agents: readonly HarnessId[]) =>
 export function SkillReachDetails({
   reach,
   name,
+  scope,
+  source,
 }: {
   reach: SkillReach | undefined;
   name: string;
+  scope?: string;
+  source?: string;
 }) {
   const t = useT();
   const hidden = loadHiddenPickerProviders();
@@ -44,6 +49,12 @@ export function SkillReachDetails({
     .map((group) => ({ ...group, agents: group.agents.filter((id) => !hidden.includes(id)) }))
     .filter((group) => group.agents.length > 0);
   if (!groups.length) return null;
+  const listedAgents = groups.find((group) => group.state === "listed")?.agents ?? [];
+  // Grok personal `.grok` skills and Antigravity personal skills are only listed natively for the default login.
+  const defaultAccountOnly =
+    scope !== "project" &&
+    (listedAgents.includes("antigravity") ||
+      (listedAgents.includes("grok") && (!source || source === "grok")));
   const terms = {
     listed: t("Listed at start"),
     search: t("Found by name through Bycoda"),
@@ -52,7 +63,7 @@ export function SkillReachDetails({
     unsupported: t("Made for another agent"),
     off: t("Off in Settings"),
   };
-  return (
+  const list = (
     <DescriptionList
       size="sm"
       className="w-full min-w-0"
@@ -64,6 +75,15 @@ export function SkillReachDetails({
         </DescriptionItem>
       ))}
     </DescriptionList>
+  );
+  if (!defaultAccountOnly) return list;
+  return (
+    <div className="flex w-full min-w-0 flex-col gap-1">
+      {list}
+      <Text size="caption" tone="muted">
+        {t("Personal-folder visibility assumes the default account.")}
+      </Text>
+    </div>
   );
 }
 

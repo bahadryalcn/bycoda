@@ -262,6 +262,7 @@ export function AddServerModal({
               type: "stdio",
               command: trimmedCommand,
               ...(parsedArgs.length ? { args: parsedArgs } : {}),
+              ...(editingStdio?.cwd ? { cwd: editingStdio.cwd } : {}),
             };
           } else {
             const parsed: unknown = JSON.parse(config);

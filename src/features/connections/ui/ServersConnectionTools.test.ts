@@ -500,3 +500,26 @@ it("deduplicates an import against the effective inherited endpoint while editin
   expect(edit).toHaveBeenCalledWith(inherited);
   expect(edit.mock.calls[0][0].sshEndpoint.user).toBe("alice");
 });
+
+it("disables SSH launch and tools when an inherited group is broken while keeping group settings reachable", async () => {
+  terminalHooks.open = vi.fn();
+  const broken = {
+    ...existing,
+    effectiveSshEndpoint: undefined,
+    configurationError: "Selected SSH group no longer exists; review inheritance before connecting",
+    metadata: {
+      ...existing.metadata,
+      sshInheritance: { groupId: "missing-group", fields: ["user" as const], environment: false },
+    },
+  };
+  await act(async () => root.render(createElement(ServersConnectionTools, { server: broken })));
+  const find = (text: string) =>
+    [...container.querySelectorAll("button")].find((item) => item.textContent?.includes(text))!;
+  expect(container.textContent).toContain("Invalid configuration");
+  expect(find("Connect via SSH").getAttribute("aria-disabled")).toBe("true");
+  expect(find("Files").getAttribute("aria-disabled")).toBe("true");
+  await act(async () => find("Connect via SSH").click());
+  expect(terminalHooks.open).not.toHaveBeenCalled();
+  expect(find("SSH group settings").disabled).toBe(false);
+  expect(find("SSH group settings").getAttribute("aria-disabled")).not.toBe("true");
+});

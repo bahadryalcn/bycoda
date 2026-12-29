@@ -1291,7 +1291,14 @@ function ChangedFiles({
             title: pushed
               ? t("Commit pushed; pull request creation failed")
               : t("Commit created; push failed"),
-            detail: presentRemoteError(error, { explicit: true }),
+            ...publicationFailure(error, (summary) =>
+              retryPublication(
+                !pushed && (push || createPr),
+                createPr,
+                index?.branch ?? null,
+                summary,
+              ),
+            ),
             retry: () =>
               retryPublication(!pushed && (push || createPr), createPr, index?.branch ?? null),
           });

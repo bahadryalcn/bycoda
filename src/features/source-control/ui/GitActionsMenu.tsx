@@ -1,6 +1,8 @@
 import { errorText } from "../../../shared/lib/errors";
-import { t, useLocale } from "../../../shared/i18n/git";
-import { useEffect, useMemo, useState, type RefObject } from "react";
+import { presentRemoteError } from "../../connections/public/remoteFailure";
+import { useT } from "../../../shared/i18n/git";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import {
   MoreHorizontal,
   ArrowDownCircle,
@@ -44,6 +46,7 @@ import {
 } from "../../../platform/tauri/fs";
 import {
   GIT_ACTIONS,
+  GIT_STASH_CLEAR_SNAPSHOT,
   HOST_UPDATE_NOTICE,
   useRemoteSupports,
 } from "../../connections/public/remoteCapabilities";
@@ -70,6 +73,9 @@ import { confirmGitAction } from "../model/gitConfirmation";
 
 /** The `busy` key the menu's own actions hold while they run. */
 export const GIT_MENU_BUSY = "git-menu";
+
+/** Tracks feedback notices published by menu lookups so a clean reload clears only its own notice. */
+const lookupFeedbackNotices = new WeakSet<GitOperationFeedback>();
 
 /** What the changed-files list exposes so the menu can drive its commit box. */
 export type ChangesActions = {
@@ -101,20 +107,35 @@ type Props = {
   onOpenCommit: (commit: GitHistoryCommit, pin?: boolean) => void;
 };
 
+type Lookup<T> =
+  | { status: "pending" }
+  | { status: "loaded"; value: T }
+  | { status: "failed"; error: string };
+
 /** What the open menu needs beyond the diff index. */
 type MenuData = {
-  operation: GitOperation | null;
-  stashCount: number;
-  tagCount: number;
-  remoteCount: number;
+  operation: Lookup<GitOperation | null>;
+  stashes: Lookup<number>;
+  tags: Lookup<number>;
+  remotes: Lookup<number>;
 };
 
-const NO_DATA: MenuData = {
-  operation: null,
-  stashCount: 0,
-  tagCount: 0,
-  remoteCount: 0,
+const PENDING_DATA: MenuData = {
+  operation: { status: "pending" },
+  stashes: { status: "pending" },
+  tags: { status: "pending" },
+  remotes: { status: "pending" },
 };
+
+function lookupErrors(data: MenuData): string[] {
+  const errors: string[] = [];
+  for (const entry of [data.operation, data.stashes, data.tags, data.remotes]) {
+    if (entry.status === "failed" && entry.error && !errors.includes(entry.error)) {
+      errors.push(entry.error);
+    }
+  }
+  return errors;
+}
 
 type Dialog =
   | { kind: "branches" }
@@ -139,15 +160,6 @@ type Dialog =
       onSubmit: (name: string, extra: string) => void;
     };
 
-/** A failed lookup counts as "nothing there" rather than breaking the menu. */
-async function orElse<T>(work: () => Promise<T>, fallback: T): Promise<T> {
-  try {
-    return await work();
-  } catch {
-    return fallback;
-  }
-}
-
 /** The header "…" button and the source-control menu it opens. */
 export function GitActionsMenu({
   onRefresh,
@@ -168,76 +180,168 @@ export function GitActionsMenu({
   onMutated,
   onOpenCommit,
 }: Props) {
-  useLocale();
+  const t = useT();
   // Everything beyond Pull needs this computer or a host with `git.actions`.
   const [generating] = useGitPanelState(cwd, "generating");
   const supported = useRemoteSupports(cwd, GIT_ACTIONS);
+  const clearSnapshotSupported = useRemoteSupports(cwd, GIT_STASH_CLEAR_SNAPSHOT);
   const actions = supported === true;
   const { branches } = useProjectBranchesState(cwd, actions);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const [data, setData] = useState<MenuData>(NO_DATA);
+  const [data, setDataState] = useState<MenuData>(PENDING_DATA);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const dataRef = useRef<MenuData>(PENDING_DATA);
+  const loadGen = useRef(0);
+  const activeCwdRef = useRef(cwd);
   const open = anchor !== null;
 
+  const applyData = (next: MenuData) => {
+    dataRef.current = next;
+    setDataState(next);
+  };
+
+  const runLookups = async (targetCwd: string, mode: "all" | "failed") => {
+    const gen = ++loadGen.current;
+    const base = mode === "all" ? PENDING_DATA : dataRef.current;
+    const needOperation = mode === "all" || base.operation.status !== "loaded";
+    const needStashes = mode === "all" || base.stashes.status !== "loaded";
+    const needTags = mode === "all" || base.tags.status !== "loaded";
+    const needRemotes = mode === "all" || base.remotes.status !== "loaded";
+    applyData({
+      operation: needOperation ? { status: "pending" } : base.operation,
+      stashes: needStashes ? { status: "pending" } : base.stashes,
+      tags: needTags ? { status: "pending" } : base.tags,
+      remotes: needRemotes ? { status: "pending" } : base.remotes,
+    });
+    const settled = await Promise.allSettled([
+      needOperation
+        ? gitOperationState(targetCwd)
+        : Promise.resolve(base.operation.status === "loaded" ? base.operation.value : null),
+      needStashes
+        ? gitStashList(targetCwd).then((entries) => entries.length)
+        : Promise.resolve(base.stashes.status === "loaded" ? base.stashes.value : 0),
+      needTags
+        ? gitTags(targetCwd).then((entries) => entries.length)
+        : Promise.resolve(base.tags.status === "loaded" ? base.tags.value : 0),
+      needRemotes
+        ? gitRemotes(targetCwd).then((entries) => entries.length)
+        : Promise.resolve(base.remotes.status === "loaded" ? base.remotes.value : 0),
+    ]);
+    if (loadGen.current !== gen) return;
+    const toLookup = <T,>(
+      result: PromiseSettledResult<T>,
+      previous: Lookup<T>,
+      ran: boolean,
+    ): Lookup<T> => {
+      if (!ran) return previous;
+      return result.status === "fulfilled"
+        ? { status: "loaded", value: result.value }
+        : { status: "failed", error: presentRemoteError(result.reason, { explicit: true }) };
+    };
+    const next: MenuData = {
+      operation: toLookup(settled[0], base.operation, needOperation),
+      stashes: toLookup(settled[1], base.stashes, needStashes),
+      tags: toLookup(settled[2], base.tags, needTags),
+      remotes: toLookup(settled[3], base.remotes, needRemotes),
+    };
+    applyData(next);
+    const errors = lookupErrors(next);
+    if (errors.length > 0) {
+      const feedback: GitOperationFeedback = {
+        kind: "error",
+        title: t("Couldn’t load Git options"),
+        detail: errors.join("\n"),
+        retry: async () => {
+          if (activeCwdRef.current !== targetCwd) return;
+          await runLookups(targetCwd, "failed");
+        },
+      };
+      lookupFeedbackNotices.add(feedback);
+      setGitFeedback(targetCwd, feedback);
+    } else {
+      const currentFeedback = gitPanelRuntime(targetCwd).state.feedback;
+      if (currentFeedback && lookupFeedbackNotices.has(currentFeedback)) {
+        setGitFeedback(targetCwd, null);
+      }
+    }
+  };
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- resets menu lookup cache and cancels pending retries when checkout changes.
+  useEffect(() => {
+    activeCwdRef.current = cwd;
+    loadGen.current += 1;
+    applyData(PENDING_DATA);
+    return () => {
+      activeCwdRef.current = "";
+      loadGen.current += 1;
+    };
+  }, [cwd]);
+
+  const loadOptions = useStableCallback(runLookups);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- syncs open menu availability with Git operation and ref state for the current checkout.
   useEffect(() => {
     if (!open || !actions) return;
-    let cancelled = false;
-    void (async () => {
-      const [operation, stashes, tags, remotes] = await Promise.all([
-        orElse(() => gitOperationState(cwd), null),
-        orElse(() => gitStashList(cwd), []),
-        orElse(() => gitTags(cwd), []),
-        orElse(() => gitRemotes(cwd), []),
-      ]);
-      if (cancelled) return;
-      setData({
-        operation,
-        stashCount: stashes.length,
-        tagCount: tags.length,
-        remoteCount: remotes.length,
-      });
-    })();
+    void loadOptions(cwd, "all");
     return () => {
-      cancelled = true;
+      loadGen.current += 1;
     };
-  }, [open, actions, cwd]);
+  }, [open, actions, cwd, loadOptions]);
 
   const branch = index?.branch ?? null;
   const onlyRepository = repositoryScope?.only;
+  const operation = data.operation.status === "loaded" ? data.operation.value : null;
+  const stashCount = data.stashes.status === "loaded" ? data.stashes.value : 0;
+  const tagCount = data.tags.status === "loaded" ? data.tags.value : 0;
+  const remoteCount = data.remotes.status === "loaded" ? data.remotes.value : 0;
+  const lookupFailed = lookupErrors(data).length > 0;
   const items = useMemo(() => {
     const files = index?.files ?? [];
     const others = (branches?.branches ?? []).filter((item) => !item.current);
-    return gitActionsMenuItems({
-      actions,
-      updateNotice: supported === false ? HOST_UPDATE_NOTICE : null,
-      busy: busy !== null,
-      generating: !!generating,
-      branch,
-      hasCommits: Boolean(index?.head),
-      hasRemote: Boolean(index?.remote),
-      hasUpstream: Boolean(index?.upstream),
-      ahead: index?.ahead ?? 0,
-      stagedCount: files.filter((file) => file.staged).length,
-      unstagedCount: files.filter((file) => file.unstaged).length,
-      changedCount: files.length,
-      otherBranchCount: others.length,
-      otherLocalBranchCount: others.filter((item) => !item.remote).length,
-      autoFetch,
-      repositoryScope: onlyRepository === undefined ? undefined : { only: onlyRepository },
-      ...data,
-    });
+    return gitActionsMenuItems(
+      {
+        actions,
+        updateNotice: supported === false ? HOST_UPDATE_NOTICE : null,
+        busy: busy !== null,
+        generating: !!generating,
+        branch,
+        hasCommits: Boolean(index?.head),
+        hasRemote: Boolean(index?.remote),
+        hasUpstream: Boolean(index?.upstream),
+        ahead: index?.ahead ?? 0,
+        stagedCount: files.filter((file) => file.staged).length,
+        unstagedCount: files.filter((file) => file.unstaged).length,
+        changedCount: files.length,
+        otherBranchCount: others.length,
+        otherLocalBranchCount: others.filter((item) => !item.remote).length,
+        autoFetch,
+        repositoryScope: onlyRepository === undefined ? undefined : { only: onlyRepository },
+        operation,
+        stashCount,
+        canClearStashes: clearSnapshotSupported === true,
+        clearStashesUnsupported: clearSnapshotSupported === false,
+        tagCount,
+        remoteCount,
+        lookupFailed,
+      },
+      t,
+    );
   }, [
     actions,
     autoFetch,
     branch,
     branches,
     busy,
-    data,
+    clearSnapshotSupported,
     generating,
     index,
+    lookupFailed,
     onlyRepository,
+    operation,
+    remoteCount,
+    stashCount,
     supported,
+    t,
+    tagCount,
   ]);
 
   const run = async (
@@ -324,7 +428,7 @@ export function GitActionsMenu({
         return {
           id: ref,
           label: ref,
-          detail: item.remote ? "remote" : undefined,
+          detail: item.remote ? t("remote") : undefined,
         };
       });
   };
@@ -389,13 +493,13 @@ export function GitActionsMenu({
   };
 
   const abortOperation = async () => {
-    if (!data.operation) return;
+    if (!operation) return;
     if (
       !(await confirmGitAction({
-        title: operationSentence(data.operation, "abort-question"),
+        title: operationSentence(operation, "abort-question"),
         message: t("Changes made while resolving it are discarded."),
         // The same label as the menu item: the translated name is never lower-cased.
-        confirmLabel: t("Abort {p0}", { p0: operationLabel(data.operation) }),
+        confirmLabel: t("Abort {p0}", { p0: operationLabel(operation) }),
       }))
     ) {
       return;
@@ -641,17 +745,17 @@ export function GitActionsMenu({
         });
       case "stash-apply":
         return pickStash(
-          "Apply Stash",
+          t("Apply Stash"),
           (entry) => void run(() => gitStashAction(cwd, "apply", entry.index, entry.sha)),
         );
       case "stash-pop":
         return pickStash(
-          "Pop Stash",
+          t("Pop Stash"),
           (entry) => void run(() => gitStashAction(cwd, "pop", entry.index, entry.sha)),
         );
       case "stash-drop":
         return pickStash(
-          "Drop Stash",
+          t("Drop Stash"),
           (entry) =>
             void (async () => {
               const confirmed = await confirmGitAction({
@@ -665,17 +769,41 @@ export function GitActionsMenu({
             })(),
         );
       case "stash-drop-all": {
-        const count = data.stashCount;
+        if (clearSnapshotSupported !== true) return;
+        let entries: GitStashEntry[];
+        try {
+          entries = await withGitOperation(cwd, t("Loading Git options…"), () => gitStashList(cwd));
+        } catch (error) {
+          setGitFeedback(cwd, {
+            kind: "error",
+            get title() {
+              return t("Couldn’t load Git options");
+            },
+            detail: errorText(error),
+            retry: async () => {
+              await handle("stash-drop-all");
+            },
+          });
+          return;
+        }
+        applyData({ ...dataRef.current, stashes: { status: "loaded", value: entries.length } });
+        if (entries.length === 0) {
+          onStatus(t("No stashes"));
+          onMutated();
+          return;
+        }
+        const count = entries.length;
+        const expectedShas = entries.map((entry) => entry.sha);
         const confirmed = await confirmGitAction({
           title: count === 1 ? t("Drop stash?") : t("Drop all {p0} stashes?", { p0: count }),
           message: t("The stashed changes are lost."),
           confirmLabel: count === 1 ? t("Drop stash") : t("Drop all stashes"),
         });
-        if (confirmed) await run(() => gitStashClear(cwd));
+        if (confirmed) await run(() => gitStashClear(cwd, expectedShas));
         return;
       }
       case "stash-view":
-        return pickStash("View Stash", (entry) => onOpenCommit(stashCommit(entry)));
+        return pickStash(t("View Stash"), (entry) => onOpenCommit(stashCommit(entry)));
       case "tag-create": {
         const head = index?.head;
         if (!head) return;
@@ -814,6 +942,10 @@ export function GitActionsMenu({
           ariaLabel={t("Branch actions")}
           width={232}
           onPick={(id) => {
+            if (id === "retry-lookups") {
+              void runLookups(cwd, "failed");
+              return;
+            }
             setAnchor(null);
             if (id === "refresh-panel") return onRefresh?.();
             if (id === "manage-worktrees") return onManageWorktrees?.();

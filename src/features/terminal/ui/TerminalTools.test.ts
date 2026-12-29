@@ -115,11 +115,16 @@ it("requests a startup review explicitly without writing terminal input and bloc
     await act(async () => startupItem().click());
     expect(review).toHaveBeenCalledTimes(1);
     await openTools(host);
-    expect(startupItem().disabled).toBe(true);
+    expect(startupItem().getAttribute("aria-disabled")).toBe("true");
+    expect(startupItem().getAttribute("aria-description")).toBe(
+      "Startup script review is already running.",
+    );
     await act(async () => startupItem().click());
     expect(review).toHaveBeenCalledTimes(1);
     await act(async () => finish());
     expect(startupItem().disabled).toBe(false);
+    expect(startupItem().getAttribute("aria-disabled")).toBeNull();
+    expect(startupItem().getAttribute("aria-description")).toBeNull();
     expect(paste).not.toHaveBeenCalled();
     expect(input).not.toHaveBeenCalled();
   } finally {
@@ -267,6 +272,167 @@ it("opens search directly and offers local view actions without writing shell in
   } finally {
     await act(async () => root.unmount());
     host.remove();
+  }
+});
+
+it("explains every gated terminal menu action, updates reasons across gates, and clears them when enabled", async () => {
+  const host = document.createElement("div");
+  const toolbarTarget = document.createElement("div");
+  document.body.append(host, toolbarTarget);
+  const root = createRoot(host);
+  let bufferType: "normal" | "alternate" = "normal";
+  let bufferListener: ((buffer: { type: "normal" | "alternate" }) => void) | undefined;
+  let selection = "";
+  const clear = vi.fn();
+  const onModeChange = vi.fn();
+  const onSendSelectedText = vi.fn(async () => {});
+  const onEnableShellIntegration = vi.fn();
+  const onStartupReview = vi.fn(async () => {});
+  const terminal = {
+    clear,
+    clearSelection: vi.fn(),
+    scrollToBottom: vi.fn(),
+    focus: vi.fn(),
+    input: vi.fn(),
+    loadAddon: vi.fn(),
+    onWriteParsed: () => ({ dispose() {} }),
+    onResize: () => ({ dispose() {} }),
+    onData: () => ({ dispose() {} }),
+    hasSelection: () => selection.length > 0,
+    getSelection: () => selection,
+    buffer: {
+      active: {
+        get type() {
+          return bufferType;
+        },
+      },
+      onBufferChange: (listener: (buffer: { type: "normal" | "alternate" }) => void) => {
+        bufferListener = listener;
+        return { dispose() {} };
+      },
+    },
+  } as unknown as Terminal;
+  const renderTools = (props: { ready: boolean; closed?: boolean; mode: "search" | null }) =>
+    act(async () =>
+      root.render(
+        createElement(TerminalTools, {
+          terminal,
+          ready: props.ready,
+          closed: props.closed,
+          mode: props.mode,
+          onModeChange,
+          suggestionsAllowed: true,
+          dockToolbarTarget: toolbarTarget,
+          onSendSelectedText,
+          onEnableShellIntegration,
+          onStartupReview,
+        }),
+      ),
+    );
+  const menuItem = (label: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]')].find(
+      (node) => node.getAttribute("aria-label") === label,
+    )!;
+  try {
+    // 1) Not ready, normal screen, no selection.
+    await renderTools({ ready: false, mode: null });
+    await openTools(toolbarTarget);
+    for (const label of [
+      "Command suggestions",
+      "Bash suggestions",
+      "Zsh suggestions",
+      "PowerShell suggestions",
+      "Review startup scripts",
+    ]) {
+      const row = menuItem(label);
+      expect(row.getAttribute("aria-disabled")).toBe("true");
+      expect(row.getAttribute("aria-description")).toBe(
+        "Wait for the terminal to finish starting.",
+      );
+      await act(async () => row.click());
+    }
+    // Bash disabledReason takes precedence over its general title on focus.
+    const bash = menuItem("Bash suggestions");
+    await act(async () => bash.focus());
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe(
+      "Wait for the terminal to finish starting.",
+    );
+    const send = menuItem("Send to agent");
+    expect(send.getAttribute("aria-disabled")).toBe("true");
+    expect(send.getAttribute("aria-description")).toBe("Select text in the terminal first.");
+    await act(async () => send.click());
+    expect(menuItem("Clear terminal").getAttribute("aria-disabled")).toBeNull();
+    expect(onModeChange).not.toHaveBeenCalled();
+    expect(onSendSelectedText).not.toHaveBeenCalled();
+    expect(onEnableShellIntegration).not.toHaveBeenCalled();
+    expect(onStartupReview).not.toHaveBeenCalled();
+
+    // 2) Ready + alternate screen + search mode (even with selection).
+    selection = "selected output";
+    bufferType = "alternate";
+    await renderTools({ ready: true, mode: "search" });
+    await act(async () => bufferListener?.({ type: "alternate" }));
+    expect(menuItem("Command suggestions").getAttribute("aria-description")).toBe(
+      "Unavailable while a full-screen terminal program is open.",
+    );
+    expect(menuItem("Clear terminal").getAttribute("aria-disabled")).toBe("true");
+    expect(menuItem("Clear terminal").getAttribute("aria-description")).toBe(
+      "Unavailable while a full-screen terminal program is open.",
+    );
+    expect(menuItem("Send to agent").getAttribute("aria-description")).toBe(
+      "Close terminal search before sending selected text.",
+    );
+    await act(async () => menuItem("Clear terminal").click());
+    await act(async () => menuItem("Command suggestions").click());
+    await act(async () => menuItem("Send to agent").click());
+    expect(clear).not.toHaveBeenCalled();
+    expect(onModeChange).not.toHaveBeenCalled();
+    expect(onSendSelectedText).not.toHaveBeenCalled();
+
+    // 3) Ready + normal screen + selection + mode null: every gate clears.
+    bufferType = "normal";
+    await renderTools({ ready: true, mode: null });
+    await act(async () => bufferListener?.({ type: "normal" }));
+    for (const label of [
+      "Clear terminal",
+      "Command suggestions",
+      "Send to agent",
+      "Bash suggestions",
+      "Zsh suggestions",
+      "PowerShell suggestions",
+      "Review startup scripts",
+    ]) {
+      const row = menuItem(label);
+      expect(row.getAttribute("aria-disabled")).toBeNull();
+      expect(row.disabled).toBe(false);
+    }
+    expect(menuItem("Clear terminal").getAttribute("aria-description")).toBeNull();
+    expect(menuItem("Command suggestions").getAttribute("aria-description")).toBeNull();
+    expect(menuItem("Send to agent").getAttribute("aria-description")).toBeNull();
+    expect(menuItem("Bash suggestions").getAttribute("aria-description")).toBe(
+      "Bash 4.4+, ls/cd/pwd/git",
+    );
+
+    // 4) Exited / closed terminal separates closed from startup wait.
+    await renderTools({ ready: false, closed: true, mode: null });
+    for (const label of [
+      "Command suggestions",
+      "Bash suggestions",
+      "Zsh suggestions",
+      "PowerShell suggestions",
+      "Review startup scripts",
+    ]) {
+      const row = menuItem(label);
+      expect(row.getAttribute("aria-disabled")).toBe("true");
+      expect(row.getAttribute("aria-description")).toBe("Terminal is closed.");
+      expect(row.getAttribute("aria-description")).not.toBe(
+        "Wait for the terminal to finish starting.",
+      );
+    }
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    toolbarTarget.remove();
   }
 });
 

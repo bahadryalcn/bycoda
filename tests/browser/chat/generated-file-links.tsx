@@ -2,7 +2,7 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AgentMarkdown } from "../../../src/features/sessions/ui/AgentMarkdown";
 import { documentKind } from "../../../src/features/files/model/documentViewer";
-import { replaceZipEntry } from "../../../src/features/files/model/docxEdit";
+import { replaceZipEntry } from "../../../src/features/files/model/zipArchive";
 import { createUdfArchiveFromXml } from "../../../src/features/files/model/udfDocument";
 import { DocumentView } from "../../../src/features/files/ui/DocumentView";
 import { rememberRemoteSession } from "../../../src/features/connections/model/connections";

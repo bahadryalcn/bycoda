@@ -78,8 +78,30 @@ export function pathKey(path: string): string {
   return key;
 }
 
+const LOCAL_EXTENDED_DRIVE_PREFIX = /^\/\/\?\/(?=[A-Za-z]:(?:\/|$))/;
+const REMOTE_EXTENDED_DRIVE_PREFIX = /^\/\/?\?\/(?=[A-Za-z]:(?:\/|$))/;
+const DRIVE_ROOT = /^(?:\/\/\?\/)?[A-Za-z]:$/;
+const LEGACY_EXTENDED_PATH_KEY =
+  /^(?:(?:\/\/\?\/|\\\\\?\\)|remote:\/\/[^/]+\/(?:\/\/?\?\/|\\\\\?\\))(?=[A-Za-z]:(?:[\\/]|$))/;
+
+function stripExtendedDrivePrefix(normalized: string): string {
+  const remote = /^(remote:\/\/[^/]+\/)(.*)$/.exec(normalized);
+  if (remote) {
+    const hostPath = remote[2];
+    return REMOTE_EXTENDED_DRIVE_PREFIX.test(hostPath)
+      ? remote[1] + hostPath.replace(REMOTE_EXTENDED_DRIVE_PREFIX, "")
+      : normalized;
+  }
+  return LOCAL_EXTENDED_DRIVE_PREFIX.test(normalized) ? normalized.slice(4) : normalized;
+}
+
+/** Maps a previously stored extended-drive key (`//?/g:/repo`, `remote://PC//?/g:/repo`) to its canonical `pathKey`. */
+export function normalizeLegacyExtendedPathKey(key: string): string {
+  return LEGACY_EXTENDED_PATH_KEY.test(key) ? pathKey(key) : key;
+}
+
 function computePathKey(path: string): string {
-  const normalized = trimSlash(path);
+  const normalized = stripExtendedDrivePrefix(trimSlash(path));
   const remote = /^(remote:\/\/[^/]+\/)(.*)$/.exec(normalized);
   if (remote) {
     const hostPath = remote[2];
@@ -118,43 +140,49 @@ export function parentPath(path: string): string {
     return remote[1] + parentPath(hostPath).replace(/^\//, "");
   }
   const trimmed = trimSlash(path);
+  if (DRIVE_ROOT.test(trimmed)) return `${trimmed}/`;
   if (/^\/\/[^/]+\/[^/]+$/.test(trimmed)) return trimmed;
-  if (/^[A-Za-z]:$/.test(trimmed)) return `${trimmed}/`;
   const i = trimmed.lastIndexOf("/");
   if (i <= 0) return "/";
   const parent = trimmed.slice(0, i);
-  if (/^[A-Za-z]:$/.test(parent)) return `${parent}/`;
+  if (DRIVE_ROOT.test(parent)) return `${parent}/`;
   return parent;
+}
+
+function relativeAfterBase(normalized: string, base: string): string | undefined {
+  const key = pathKey(normalized);
+  const baseKey = pathKey(base);
+  const prefix = baseKey === "/" ? "/" : `${baseKey}/`;
+  if (!key.startsWith(prefix)) return undefined;
+  // Map the lowercased key length back to `comparable` per UTF-16 unit because `İ` (U+0130)
+  // expands to 2 units under `toLowerCase()`.
+  const comparable = stripExtendedDrivePrefix(normalized);
+  let keyOffset = 0;
+  let origOffset = 0;
+  const remote = /^(remote:\/\/[^/]+\/)/.exec(comparable);
+  if (remote) {
+    keyOffset = remote[1].length;
+    origOffset = remote[1].length;
+  }
+  if (key === comparable) {
+    origOffset = prefix.length;
+  } else {
+    while (origOffset < comparable.length && keyOffset < prefix.length) {
+      keyOffset += comparable[origOffset].toLowerCase().length;
+      origOffset++;
+    }
+  }
+  return comparable.slice(origOffset);
 }
 
 export function rebasePath(path: string, from: string, to: string): string {
   const normalized = trimSlash(path);
   const source = trimSlash(from);
   const dest = trimSlash(to);
-  const key = pathKey(normalized);
-  const sourceKey = pathKey(source);
-  if (key === sourceKey) return /^[A-Za-z]:$/.test(dest) ? `${dest}/` : dest;
-  const prefix = sourceKey === "/" ? "/" : `${sourceKey}/`;
-  if (key.startsWith(prefix)) {
-    // Map the lowercased key length back to `normalized` per UTF-16 unit because `İ` (U+0130)
-    // expands to 2 units under `toLowerCase()`.
-    let keyOffset = 0;
-    let origOffset = 0;
-    const remote = /^(remote:\/\/[^/]+\/)/.exec(normalized);
-    if (remote) {
-      keyOffset = remote[1].length;
-      origOffset = remote[1].length;
-    }
-    if (key === normalized) {
-      origOffset = prefix.length;
-    } else {
-      while (origOffset < normalized.length && keyOffset < prefix.length) {
-        keyOffset += normalized[origOffset].toLowerCase().length;
-        origOffset++;
-      }
-    }
-    return joinPath(dest, normalized.slice(origOffset));
-  }
+  if (pathKey(normalized) === pathKey(source))
+    return /^[A-Za-z]:$/.test(stripExtendedDrivePrefix(dest)) ? `${dest}/` : dest;
+  const relative = relativeAfterBase(normalized, source);
+  if (relative !== undefined) return joinPath(dest, relative);
   return slash(path);
 }
 
@@ -223,9 +251,10 @@ export function resolveDocumentImage(
   const path = value.startsWith("/")
     ? joinPath(base, value)
     : joinPath(parentPath(documentPath), value);
-  if (!isEqualOrInside(path, base) || pathKey(path) === pathKey(base)) return undefined;
+  if (pathKey(path) === pathKey(base)) return undefined;
+  const relative = relativeAfterBase(trimSlash(path), base);
+  if (relative === undefined) return undefined;
   if (!DOCUMENT_IMAGE_EXTENSION.test(path)) return undefined;
-  const relative = path.slice(base.length).replace(/^\/+/, "");
   return relative ? { path, relative } : undefined;
 }
 
@@ -480,15 +509,11 @@ export function displayPath(path: string, cwd?: string): string {
   const normalized = trimSlash(stripLeadingDriveSlash(path));
   const base = cwd ? trimSlash(stripLeadingDriveSlash(cwd)) : undefined;
   if (base && base !== "~") {
-    const key = pathKey(normalized);
-    const baseKey = pathKey(base);
-    if (key === baseKey) {
+    if (pathKey(normalized) === pathKey(base)) {
       return normalized.split("/").filter(Boolean).pop() || normalized;
     }
-    const prefix = `${base}/`;
-    if (key.startsWith(`${baseKey}/`)) {
-      return normalized.slice(prefix.length);
-    }
+    const relative = relativeAfterBase(normalized, base);
+    if (relative !== undefined) return relative;
   }
   return normalized;
 }

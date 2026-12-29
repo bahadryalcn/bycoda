@@ -10,6 +10,7 @@ import { IS_MAC, IS_WIN } from "../../../platform/tauri/platform";
 const actions = vi.hoisted(() => ({
   copyText: vi.fn(async () => {}),
   openPathWithDefaultApp: vi.fn(async () => {}),
+  prepareLocalFileCopy: vi.fn(async () => "/tmp/copy"),
   revealPath: vi.fn(async () => {}),
 }));
 
@@ -20,6 +21,7 @@ vi.mock("../../../platform/tauri/clipboard", () => ({
 vi.mock("../../../platform/tauri/fs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../platform/tauri/fs")>()),
   openPathWithDefaultApp: actions.openPathWithDefaultApp,
+  prepareLocalFileCopy: actions.prepareLocalFileCopy,
   revealPath: actions.revealPath,
 }));
 
@@ -227,5 +229,45 @@ describe("Open in new window menu item", () => {
       (entry) => entry.kind === "item" && entry.id === "new-window",
     );
     expect(item).toMatchObject({ disabled: true });
+  });
+});
+
+describe("file tab action failures", () => {
+  it("shows specific localized titles for copy and remote open-copy failures without raw Error prefix", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      actions.copyText.mockRejectedValueOnce(new Error("Clipboard busy"));
+      render();
+      await pick("Copy path");
+      expect(document.body.textContent).toContain("Could not copy the path to the clipboard.");
+      expect(document.body.textContent).not.toContain("Error: Clipboard busy");
+
+      actions.copyText.mockRejectedValueOnce(new Error("Clipboard denied"));
+      await pick("Copy file name");
+      expect(document.body.textContent).toContain("Could not copy to clipboard.");
+      expect(document.body.textContent).not.toContain("Error: Clipboard denied");
+
+      props = {
+        ...props,
+        files: [
+          files[0],
+          {
+            id: "second",
+            path: "remote://host/work/app/src/app.ts",
+            cwd: "remote://host/work/app",
+          },
+        ],
+      };
+      render();
+      actions.prepareLocalFileCopy.mockRejectedValueOnce(
+        new Error("Host rejected request: [RPC_TIMEOUT] Host did not answer within 15 s"),
+      );
+      await pick("Open local copy");
+      expect(document.body.textContent).toContain("Could not open the file.");
+      expect(document.body.textContent).toContain("This computer didn’t answer in time.");
+      expect(document.body.textContent).not.toContain("Could not complete this action.");
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });

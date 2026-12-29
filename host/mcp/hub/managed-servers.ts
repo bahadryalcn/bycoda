@@ -1,9 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { mkdir, unlink } from "node:fs/promises";
+import { dirname, isAbsolute, join } from "node:path";
 import { z } from "zod";
 import type { SecretValueStore } from "../../secrets/secret-store";
-import { readStateFile, writeFileAtomic } from "../../storage/atomic-write";
+import {
+  AtomicWritePublishedError,
+  readStateFile,
+  writeFileAtomic,
+} from "../../storage/atomic-write";
 import { projectMcpAccount } from "./project-credentials";
 import { mcpServerIdentity } from "./inventory";
 import { safeUrl } from "./oauth/net";
@@ -47,6 +51,13 @@ const config = z.union([
   z.strictObject({
     command: z.string().trim().min(1).max(4096),
     args: z.array(z.string().max(8192)).max(128).optional(),
+    cwd: z
+      .string()
+      .trim()
+      .min(1)
+      .max(4096)
+      .refine((value) => isAbsolute(value) && !["\0", "\r", "\n"].some((ch) => value.includes(ch)))
+      .optional(),
     type: z.literal("stdio").optional(),
   }),
 ]);
@@ -155,12 +166,235 @@ function normalizeOAuth(
   };
 }
 
+type PendingSecretCleanup = {
+  version: 1;
+  deletes: string[];
+  restoreFailed?: string[];
+};
+
+function parsePendingCleanup(text: string): PendingSecretCleanup {
+  const value = JSON.parse(text) as Partial<PendingSecretCleanup>;
+  if (value?.version !== 1 || !Array.isArray(value.deletes))
+    throw new Error("Invalid pending secret cleanup record.");
+  return {
+    version: 1,
+    deletes: value.deletes.filter((item): item is string => typeof item === "string" && !!item),
+    ...(Array.isArray(value.restoreFailed)
+      ? {
+          restoreFailed: value.restoreFailed.filter(
+            (item): item is string => typeof item === "string" && !!item,
+          ),
+        }
+      : {}),
+  };
+}
+
 export class ManagedMcpServers {
   private writes = Promise.resolve();
+  private readonly cleanupFile: string;
+  private pendingLoaded = false;
+  private cleanupUnreadable = false;
+  private cleanupCorrupt = false;
+  private readonly pendingDeletes = new Set<string>();
+  private readonly restoreFailed = new Set<string>();
+  private readonly diskPendingDeletes = new Set<string>();
   constructor(
     private readonly directory: string,
     private readonly secrets?: SecretValueStore,
-  ) {}
+  ) {
+    this.cleanupFile = join(this.directory, "pending-secret-cleanup.json");
+  }
+
+  private async loadPendingCleanup(forceReload = false): Promise<void> {
+    if (this.pendingLoaded && !forceReload && !this.cleanupUnreadable) return;
+    this.pendingLoaded = true;
+    try {
+      const result = await readStateFile(this.cleanupFile, parsePendingCleanup, {
+        quarantine: false,
+      });
+      if (result.status === "ok") {
+        this.cleanupUnreadable = false;
+        this.cleanupCorrupt = false;
+        this.diskPendingDeletes.clear();
+        for (const ref of result.value.deletes) {
+          this.pendingDeletes.add(ref);
+          this.diskPendingDeletes.add(ref);
+        }
+        for (const ref of result.value.restoreFailed ?? []) this.restoreFailed.add(ref);
+      } else if (result.status === "missing") {
+        this.cleanupUnreadable = false;
+        this.cleanupCorrupt = false;
+        this.diskPendingDeletes.clear();
+      } else {
+        this.cleanupUnreadable = false;
+        this.diskPendingDeletes.clear();
+        if (!this.cleanupCorrupt) {
+          this.cleanupCorrupt = true;
+          console.warn(
+            "Pending MCP OAuth client secret cleanup record on disk is corrupt; ignoring it and replacing or removing on next save.",
+          );
+        }
+      }
+    } catch (error) {
+      this.cleanupUnreadable = true;
+      console.warn(
+        "Failed to read pending MCP OAuth client secret cleanup record:",
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  private async savePendingCleanup(options?: { throwOnError?: boolean }): Promise<void> {
+    if (!this.pendingDeletes.size && !this.restoreFailed.size) {
+      try {
+        await unlink(this.cleanupFile);
+        this.diskPendingDeletes.clear();
+        this.cleanupUnreadable = false;
+        this.cleanupCorrupt = false;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") {
+          this.diskPendingDeletes.clear();
+          this.cleanupUnreadable = false;
+          this.cleanupCorrupt = false;
+          return;
+        }
+        console.warn(
+          "Failed to remove pending MCP OAuth client secret cleanup record:",
+          error instanceof Error ? error.message : String(error),
+        );
+        if (options?.throwOnError) throw error;
+      }
+      return;
+    }
+    const payload: PendingSecretCleanup = {
+      version: 1,
+      deletes: [...this.pendingDeletes],
+      ...(this.restoreFailed.size ? { restoreFailed: [...this.restoreFailed] } : {}),
+    };
+    try {
+      await mkdir(dirname(this.cleanupFile), { recursive: true, mode: 0o700 });
+      await writeFileAtomic(this.cleanupFile, JSON.stringify(payload), { mode: 0o600 });
+      this.diskPendingDeletes.clear();
+      for (const ref of this.pendingDeletes) this.diskPendingDeletes.add(ref);
+      this.cleanupUnreadable = false;
+      this.cleanupCorrupt = false;
+    } catch (error) {
+      if (error instanceof AtomicWritePublishedError) {
+        this.diskPendingDeletes.clear();
+        for (const ref of this.pendingDeletes) this.diskPendingDeletes.add(ref);
+        this.cleanupUnreadable = false;
+        this.cleanupCorrupt = false;
+        console.warn(
+          "Pending MCP OAuth client secret cleanup record published with post-rename warning:",
+          error.message,
+        );
+        return;
+      }
+      console.warn(
+        "Failed to persist pending MCP OAuth client secret cleanup record:",
+        error instanceof Error ? error.message : String(error),
+      );
+      if (options?.throwOnError) throw error;
+    }
+  }
+
+  private async clearPendingRef(ref: string): Promise<void> {
+    await this.loadPendingCleanup();
+    if (this.cleanupUnreadable) {
+      await this.loadPendingCleanup(true);
+      if (this.cleanupUnreadable)
+        throw new Error(
+          "Cannot save MCP OAuth client secret while pending secret cleanup record on disk is unreadable; retry shortly.",
+        );
+    }
+    const hadDelete = this.pendingDeletes.has(ref);
+    const hadRestore = this.restoreFailed.has(ref);
+    if (!hadDelete && !hadRestore && !this.diskPendingDeletes.has(ref)) return;
+    this.pendingDeletes.delete(ref);
+    this.restoreFailed.delete(ref);
+    try {
+      await this.savePendingCleanup({ throwOnError: true });
+    } catch (error) {
+      if (hadDelete) this.pendingDeletes.add(ref);
+      if (hadRestore) this.restoreFailed.add(ref);
+      throw new Error(
+        "Cannot save MCP OAuth client secret until pending secret cleanup is cancelled on disk; retry shortly.",
+        { cause: error },
+      );
+    }
+  }
+
+  private async deleteSecretRecoverable(ref: string, id: string): Promise<void> {
+    if (!this.secrets) return;
+    await this.loadPendingCleanup();
+    try {
+      await this.secrets.delete(ref);
+      const changed = this.pendingDeletes.delete(ref) || this.restoreFailed.delete(ref);
+      if (changed) await this.savePendingCleanup();
+    } catch (error) {
+      this.pendingDeletes.add(ref);
+      await this.savePendingCleanup();
+      console.warn(
+        `Deferred MCP OAuth client secret cleanup failed for ${id}; will retry on next change:`,
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  private async restoreSecretRecoverable(
+    ref: string,
+    id: string,
+    priorSecret: string,
+  ): Promise<void> {
+    if (!this.secrets) return;
+    await this.loadPendingCleanup();
+    try {
+      await this.secrets.set(ref, priorSecret);
+      if (this.restoreFailed.delete(ref)) await this.savePendingCleanup();
+    } catch (error) {
+      const restored =
+        error instanceof AtomicWritePublishedError ||
+        (await this.secrets.get(ref).catch(() => undefined)) === priorSecret;
+      if (restored) {
+        if (this.restoreFailed.delete(ref)) await this.savePendingCleanup();
+        return;
+      }
+      this.restoreFailed.add(ref);
+      await this.savePendingCleanup();
+      console.warn(
+        `Failed to restore prior MCP OAuth client secret for ${id} after unpublished change:`,
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+
+  private async drainPendingDeletes(): Promise<void> {
+    if (!this.secrets) return;
+    await this.loadPendingCleanup();
+    if (!this.pendingDeletes.size) {
+      if (!this.restoreFailed.size && (this.diskPendingDeletes.size || this.cleanupCorrupt))
+        await this.savePendingCleanup();
+      return;
+    }
+    let changed = false;
+    for (const ref of this.pendingDeletes) {
+      try {
+        await this.secrets.delete(ref);
+        this.pendingDeletes.delete(ref);
+        this.restoreFailed.delete(ref);
+        changed = true;
+      } catch {
+        // Keep queued on disk for the next operation or restart.
+      }
+    }
+    if (
+      changed ||
+      (!this.pendingDeletes.size &&
+        !this.restoreFailed.size &&
+        (this.diskPendingDeletes.size || this.cleanupCorrupt))
+    )
+      await this.savePendingCleanup();
+  }
 
   async clientSecret(id: string): Promise<string | undefined> {
     return await this.secrets?.get(secretRef(id));
@@ -173,7 +407,7 @@ export class ManagedMcpServers {
     );
   }
 
-  async list(cwd?: string) {
+  private async readScope(cwd?: string) {
     const result = await readStateFile(this.path(cwd), (text) => entries.parse(JSON.parse(text)), {
       quarantine: false,
     });
@@ -182,12 +416,31 @@ export class ManagedMcpServers {
     throw new Error("The Hub server registry is unreadable.");
   }
 
+  async list(cwd?: string) {
+    if (
+      this.secrets &&
+      (!this.pendingLoaded ||
+        this.pendingDeletes.size > 0 ||
+        this.diskPendingDeletes.size > 0 ||
+        this.cleanupCorrupt)
+    ) {
+      const drain = this.writes.then(() => this.drainPendingDeletes());
+      this.writes = drain.then(
+        () => undefined,
+        () => undefined,
+      );
+      await drain;
+    }
+    return await this.readScope(cwd);
+  }
+
   async call(input: unknown, cwd: string | undefined, authorize: () => Promise<void>) {
     const parsed = operation.safeParse(input);
     if (!parsed.success) throw new Error("Invalid Hub server configuration.");
     const change = parsed.data;
     const execute = async () => {
-      const current = await this.list(cwd);
+      await this.drainPendingDeletes();
+      const current = await this.readScope(cwd);
       const item = current.find((server) => server.name === change.name);
       if (change.action === "get") {
         if (!item) throw new Error("Hub server not found.");
@@ -229,13 +482,68 @@ export class ManagedMcpServers {
       const path = this.path(cwd);
       await mkdir(dirname(path), { recursive: true });
       await authorize();
+      const ref = secretRef(id);
+      let priorSecret: string | undefined;
       if (typeof secretAction === "object") {
         if (!this.secrets) throw new Error("OAuth client secret storage is unavailable.");
-        await this.secrets.set(secretRef(id), secretAction.set);
-      } else if (secretAction === "clear") {
-        await this.secrets?.delete(secretRef(id));
+        priorSecret = await this.secrets.get(ref);
+        await this.clearPendingRef(ref);
+        try {
+          await this.secrets.set(ref, secretAction.set);
+        } catch (setError) {
+          // The vault writes atomically too: set() may throw after publishing the new value.
+          const vaultPublished =
+            setError instanceof AtomicWritePublishedError ||
+            (await this.secrets.get(ref).catch(() => undefined)) === secretAction.set;
+          if (vaultPublished) {
+            if (priorSecret === undefined) await this.deleteSecretRecoverable(ref, id);
+            else await this.restoreSecretRecoverable(ref, id, priorSecret);
+          }
+          throw setError;
+        }
       }
-      await writeFileAtomic(path, JSON.stringify(data.data, null, 2), { mode: 0o600 });
+      try {
+        await writeFileAtomic(path, JSON.stringify(data.data, null, 2), { mode: 0o600 });
+      } catch (error) {
+        const readback = await readStateFile(path, (text) => entries.parse(JSON.parse(text)), {
+          quarantine: false,
+        }).catch(() => undefined);
+        const published =
+          error instanceof AtomicWritePublishedError ||
+          (readback?.status === "ok" &&
+            (saved
+              ? readback.value.some(
+                  (server) =>
+                    server.name === saved.name &&
+                    server.id === saved.id &&
+                    server.revision === saved.revision,
+                )
+              : !readback.value.some(
+                  (server) => server.name === item!.name && server.revision === item!.revision,
+                )));
+        if (published) {
+          if (secretAction === "clear") await this.deleteSecretRecoverable(ref, id);
+        } else if (typeof secretAction === "object") {
+          const provenNonPublished = !item
+            ? (readback?.status === "missing" && current.length === 0) ||
+              (readback?.status === "ok" &&
+                !readback.value.some((server) => server.name === saved!.name))
+            : readback?.status === "ok" &&
+              readback.value.some(
+                (server) =>
+                  server.name === item.name &&
+                  server.id === item.id &&
+                  server.revision === item.revision,
+              );
+          if (provenNonPublished) {
+            if (priorSecret === undefined) await this.deleteSecretRecoverable(ref, id);
+            else await this.restoreSecretRecoverable(ref, id, priorSecret);
+          }
+        }
+        throw error;
+      }
+      if (secretAction === "clear") await this.deleteSecretRecoverable(ref, id);
+      await this.drainPendingDeletes();
       return saved ?? { removed: true };
     };
     const request = this.writes.then(execute);

@@ -94,6 +94,18 @@ describe("markdownWysiwyg", () => {
     expect(html).not.toContain("javascript:");
   });
 
+  it("preserves generic types, literal tag text, comparisons and inline code inside link labels", () => {
+    const md = [
+      "See [List<String>](https://example.com/list), [Result<T, E>](https://example.com/result), [<script>alert(1)</script>](https://example.com/tag), [a < b && c > d](https://example.com/cmp), and [**`Map<K, V>`**](https://example.com/map).",
+      "",
+      "Second paragraph.",
+    ].join("\n");
+
+    const html = markdownToEditableHtml(md);
+    expect(html).not.toContain("<script>");
+    expect(roundTrip(md, false)).toBe(md);
+  });
+
   it("computes minimal surgical range changes", () => {
     const change = computeMinimalTextChange("Hello world!\n", "Hello Bycoda!\n");
     expect(change).toEqual({ from: 6, to: 11, insert: "Bycoda" });

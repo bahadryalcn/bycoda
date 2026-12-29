@@ -406,9 +406,10 @@ export async function resumeReviewer(
 ): Promise<void> {
   if (context.closing) return;
   if (await context.limits.reached()) return;
+  const expected = await context.taskValue(task.id);
   const budgetReason = await context.budgetReason(task, true);
   if (budgetReason) {
-    await context.budgetBlock(task, budgetReason, now);
+    await context.budgetBlock(task, budgetReason, now, expected);
     return;
   }
   try {

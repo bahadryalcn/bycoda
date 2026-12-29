@@ -7,9 +7,10 @@ import { assertLoopback } from "./contract-probe";
 import { defaultDecisionConfig } from "./decision-config";
 import { extractGgufPath, scan } from "./discovery";
 import { sha256File } from "./gguf";
+import { runCommand } from "./local-command";
 
-// Discovery must not spawn real processes in tests: process listing is replaced by an empty result.
-vi.mock("./local-command", () => ({ runCommand: vi.fn(async () => undefined) }));
+// Discovery must not spawn real processes in tests: process listing defaults to a successful empty result.
+vi.mock("./local-command", () => ({ runCommand: vi.fn(async () => ({ code: 0, stdout: "" })) }));
 
 const GGUF_HEADER = Buffer.concat([
   Buffer.from("GGUF", "latin1"),
@@ -109,6 +110,26 @@ describe("automatic discovery", () => {
     expect(() => assertLoopback("http://192.168.1.20:8080/health")).toThrow();
     expect(() => assertLoopback("https://127.0.0.1:8080/health")).toThrow();
     expect(() => assertLoopback("http://127.0.0.1:8080/health")).not.toThrow();
+  });
+
+  it("marks discovery incomplete when process listing fails, but not on successful empty output", async () => {
+    vi.mocked(runCommand).mockResolvedValueOnce({ code: 0, stdout: "" });
+    const clean = await scan(defaultDecisionConfig(), new AbortController().signal, {
+      catalog: catalogWith(undefined, 1),
+      env: {},
+      homeDirectory: home,
+      fetchImpl: refusedFetch as unknown as typeof fetch,
+    });
+    expect(clean.incomplete).toBeUndefined();
+
+    vi.mocked(runCommand).mockResolvedValueOnce(undefined);
+    const failed = await scan(defaultDecisionConfig(), new AbortController().signal, {
+      catalog: catalogWith(undefined, 1),
+      env: {},
+      homeDirectory: home,
+      fetchImpl: refusedFetch as unknown as typeof fetch,
+    });
+    expect(failed.incomplete).toBe(true);
   });
 
   it("checks API key variables only for presence and never reads a value", async () => {

@@ -157,6 +157,52 @@ describe("SecretStore", () => {
     await expect(store.materialize("p1", secretRef)).rejects.toThrow("not available");
   });
 
+  it("denies expired records in readValues and materialize even while cleanup is pending, then retries cleanup", async () => {
+    const clock = { now: 1_000_000 };
+    const directory = mkdtempSync(join(tmpdir(), "secret-store-expiry-"));
+    dirs.push(directory);
+    const map = new Map<string, string>();
+    let cleanupBlocked = true;
+    let getCalls = 0;
+    const values: SecretValueStore = {
+      async get(ref) {
+        getCalls += 1;
+        return map.get(ref);
+      },
+      async set(ref, value) {
+        map.set(ref, value);
+      },
+      async delete(ref) {
+        if (cleanupBlocked) throw new Error("synthetic vault unavailable");
+        map.delete(ref);
+      },
+    };
+    const store = new SecretStore({
+      directory,
+      values,
+      now: () => clock.now,
+      restrict: async () => {},
+      restrictDirectory: async () => {},
+    });
+    stores.push(store);
+    const { secretRef } = (await createSecret(store, { ttlMinutes: 1 })) as { secretRef: string };
+    clock.now += 60_000;
+
+    // Both value-consuming operations must reject without retrieving the value or creating a file.
+    await expect(store.readValues("p1", [secretRef])).rejects.toThrow("not available");
+    await expect(store.materialize("p1", secretRef)).rejects.toThrow("not available");
+    expect(getCalls).toBe(0);
+    expect(existsSync(join(directory, "files", secretRef))).toBe(false);
+    // Failed cleanup remains queued for retry, and revoke still sees the retained record.
+    expect(map.has(secretRef)).toBe(true);
+    await expect(store.revoke("p1", secretRef)).rejects.toThrow("could not be revoked");
+
+    // Once the backing store recovers, the next operation retries cleanup and purges the record.
+    cleanupBlocked = false;
+    expect(await store.list("p1")).toEqual([]);
+    expect(map.has(secretRef)).toBe(false);
+  });
+
   it("cleans expired entries and orphan files on startup", async () => {
     const clock = { now: 1_000_000 };
     const first = fixture(clock);

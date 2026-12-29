@@ -39,7 +39,7 @@ it("runs one background owner and transfers ownership after its window closes", 
     expect(second.isOwner()).toBe(false);
     expect(firstReady).toHaveBeenCalledTimes(1);
     expect(secondReady).not.toHaveBeenCalled();
-    first.stop();
+    first.stop(Promise.resolve(true));
     await vi.advanceTimersByTimeAsync(5_000);
     expect(second.isOwner()).toBe(true);
     expect(secondReady).toHaveBeenCalledTimes(1);
@@ -50,6 +50,40 @@ it("runs one background owner and transfers ownership after its window closes", 
   await vi.advanceTimersByTimeAsync(10_000);
   expect(held).toBe(false);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it("keeps the lock held from a second window when shutdown drain reports an uncertain outcome", async () => {
+  vi.useFakeTimers();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  let held = false;
+  const locks = {
+    request: vi.fn(
+      async (_name: string, _options: LockOptions, work: (lock: Lock | null) => unknown) => {
+        if (held) return work(null);
+        held = true;
+        try {
+          return await work({ name: "bycoda-library-sync", mode: "exclusive" });
+        } finally {
+          held = false;
+        }
+      },
+    ),
+  } as unknown as LockManager;
+  const first = createSyncWindowOwner(vi.fn(), locks);
+  const secondReady = vi.fn();
+  const second = createSyncWindowOwner(secondReady, locks);
+  try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(first.isOwner()).toBe(true);
+    first.stop(Promise.resolve(false));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(held).toBe(true);
+    expect(second.isOwner()).toBe(false);
+    expect(secondReady).not.toHaveBeenCalled();
+  } finally {
+    second.stop();
+    warn.mockRestore();
+  }
 });
 
 it("preserves background functionality when Web Locks are unavailable or denied", async () => {

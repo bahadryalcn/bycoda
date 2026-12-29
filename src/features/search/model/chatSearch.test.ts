@@ -186,4 +186,33 @@ describe("hitsFromContentSessions", () => {
     const hits = hitsFromContentSessions([session("s1", "/work/a", { titleRanges: [[0, 4]] })]);
     expect(hits.map((hit) => hit.id)).toEqual(["conversation:s1", "message:s1:s1-b1"]);
   });
+
+  it("carries separated Host snippet ranges as positions on message hits", () => {
+    const hits = hitsFromContentSessions([
+      session("s1", "/work/a", {
+        title: "Alpha title",
+        titleRanges: [[0, 5]],
+        hits: [
+          {
+            blockId: "b1",
+            role: "assistant",
+            snippet: "alpha middle beta",
+            ranges: [
+              [0, 5],
+              [13, 17],
+            ],
+          },
+        ],
+      }),
+    ]);
+    expect(hits[0]).toMatchObject({
+      kind: "conversation",
+      positions: [0, 1, 2, 3, 4],
+    });
+    expect(hits[1]).toMatchObject({
+      kind: "message",
+      preview: "alpha middle beta",
+      positions: [0, 1, 2, 3, 4, 13, 14, 15, 16],
+    });
+  });
 });

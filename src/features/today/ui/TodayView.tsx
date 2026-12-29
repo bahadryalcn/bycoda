@@ -5,6 +5,7 @@ import { useId, useMemo, useState, type ReactNode } from "react";
 import {
   ActivitySources,
   activityBars,
+  activityStatusNote,
   formatActiveMinutes,
   localDay,
   useActivityOverview,
@@ -110,6 +111,9 @@ export function TodayView() {
       ? activity.today
       : activity.week
     : null;
+  const empty =
+    !!data && data.totals.sessions === 0 && data.totals.cost === 0 && data.totals.runMs === 0;
+  const activeStatus = activityStatusNote(overview);
   const activeStat = (
     <Stat
       label={t("Active time")}
@@ -124,11 +128,15 @@ export function TodayView() {
           />
         ) : null
       }
-      hint={!activity && activityFailed ? t("Active time is unavailable right now.") : null}
+      hint={
+        !activity && activityFailed
+          ? t("Active time is unavailable right now.")
+          : empty
+            ? activeStatus
+            : null
+      }
     />
   );
-  const empty =
-    !!data && data.totals.sessions === 0 && data.totals.cost === 0 && data.totals.runMs === 0;
   return (
     <section aria-labelledby={titleId} className={styles.root}>
       <div className={styles.header}>

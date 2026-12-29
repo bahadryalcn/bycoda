@@ -46,14 +46,23 @@ export function DesktopHelperSetup({
   const [state, setState] = useState<DesktopHelperResponse>();
   // Older Hosts know only agent-desktop and reject an unknown field.
   const driverField = driver === "agent-desktop" ? {} : { driver };
-  // A failed status read and a failed preparation name different operations and retry differently.
-  const [error, setError] = useState<{ read: boolean; detail: string }>();
+  // A failed status read and a failed preparation/cancel name different operations and retry differently.
+  const [readError, setReadError] = useState<string>();
+  const [actionError, setActionError] = useState<{ op: "prepare" | "cancel"; detail: string }>();
   const [reload, setReload] = useState(0);
   const [pending, setPending] = useState(false);
   const preparing = pending || state?.phase === "preparing";
   const helper = state?.phase === "ready" ? state.helper : undefined;
   const attempted = useRef(false);
   const applied = useRef(false);
+  const driverRef = useRef(driver);
+  const driverEpochRef = useRef(0);
+  const pollSeqRef = useRef(0);
+  const latestPollAppliedRef = useRef(0);
+  const stalePollBeforeRef = useRef(0);
+  const actionErrorPollFloorRef = useRef(0);
+  const actionSeqRef = useRef(0);
+  const latestActionAppliedRef = useRef(0);
   useEffect(() => {
     onPendingChange?.(preparing);
     return () => onPendingChange?.(false);
@@ -62,6 +71,19 @@ export function DesktopHelperSetup({
     onReadyChange?.(!!helper);
   }, [onReadyChange, helper]);
   useEffect(() => {
+    if (driverRef.current !== driver) {
+      driverRef.current = driver;
+      driverEpochRef.current += 1;
+      stalePollBeforeRef.current = pollSeqRef.current;
+      actionErrorPollFloorRef.current = pollSeqRef.current;
+      attempted.current = false;
+      applied.current = false;
+      setState(undefined);
+      setReadError(undefined);
+      setActionError(undefined);
+      setPending(false);
+    }
+    const epoch = driverEpochRef.current;
     // Status reads chain on a timer that stops while the window is hidden; returning to the window reads at once.
     let cancelled = false,
       reading = false,
@@ -74,20 +96,41 @@ export function DesktopHelperSetup({
     async function read() {
       if (reading) return;
       reading = true;
+      const pollSeq = ++pollSeqRef.current;
       try {
         const next = await desktopHelperRequest({
           op: "status",
           ...(driver === "agent-desktop" ? {} : { driver }),
         });
-        if (!cancelled) {
+        if (
+          !cancelled &&
+          driverEpochRef.current === epoch &&
+          pollSeq > stalePollBeforeRef.current &&
+          pollSeq >= latestPollAppliedRef.current
+        ) {
+          latestPollAppliedRef.current = pollSeq;
           failures = 0;
           setState(next);
-          setError(undefined);
+          setReadError(undefined);
+          if (pollSeq > actionErrorPollFloorRef.current) {
+            setActionError((prev) => {
+              if (!prev) return undefined;
+              if (next.phase === "ready") return undefined;
+              if (prev.op === "cancel" && next.phase !== "preparing") return undefined;
+              return prev;
+            });
+          }
         }
       } catch (cause) {
-        if (!cancelled) {
+        if (
+          !cancelled &&
+          driverEpochRef.current === epoch &&
+          pollSeq > stalePollBeforeRef.current &&
+          pollSeq >= latestPollAppliedRef.current
+        ) {
+          latestPollAppliedRef.current = pollSeq;
           failures += 1;
-          setError({ read: true, detail: errorText(cause) });
+          setReadError(errorText(cause));
         }
       } finally {
         reading = false;
@@ -111,14 +154,25 @@ export function DesktopHelperSetup({
   }, [driver, reload]);
   async function act(op: "prepare" | "cancel") {
     if (pending) return;
+    const epoch = driverEpochRef.current;
+    const actionSeq = ++actionSeqRef.current;
+    stalePollBeforeRef.current = Math.max(stalePollBeforeRef.current, pollSeqRef.current);
     setPending(true);
-    setError(undefined);
+    setActionError(undefined);
     try {
-      setState(await desktopHelperRequest({ op, ...driverField }));
+      const next = await desktopHelperRequest({ op, ...driverField });
+      if (driverEpochRef.current !== epoch || actionSeq < latestActionAppliedRef.current) return;
+      latestActionAppliedRef.current = actionSeq;
+      stalePollBeforeRef.current = Math.max(stalePollBeforeRef.current, pollSeqRef.current);
+      setState(next);
+      setReadError(undefined);
     } catch (cause) {
-      setError({ read: false, detail: errorText(cause) });
+      if (driverEpochRef.current !== epoch || actionSeq < latestActionAppliedRef.current) return;
+      latestActionAppliedRef.current = actionSeq;
+      actionErrorPollFloorRef.current = pollSeqRef.current;
+      setActionError({ op, detail: errorText(cause) });
     } finally {
-      setPending(false);
+      if (driverEpochRef.current === epoch) setPending(false);
     }
   }
   useEffect(() => {
@@ -140,7 +194,8 @@ export function DesktopHelperSetup({
     applied.current = true;
     onUse(helper);
   }, [autoPrepare, helper, onUse, selectedPath]);
-  const message = error?.detail || state?.error;
+  const showingReadError = !actionError && !state?.error && !!readError;
+  const message = actionError?.detail || state?.error || readError;
   if (compact && helper && selectedPath === helper.binaryPath && !message && !preparing)
     return null;
   const failed = !helper && !preparing && (!!message || state?.phase === "interrupted");
@@ -160,7 +215,9 @@ export function DesktopHelperSetup({
       feedback={
         message ? (
           <InlineError details={message}>
-            {error?.read ? t("Could not check the helper.") : t("Could not prepare the helper.")}
+            {showingReadError
+              ? t("Could not check the helper.")
+              : t("Could not prepare the helper.")}
           </InlineError>
         ) : undefined
       }
@@ -199,8 +256,10 @@ export function DesktopHelperSetup({
             disabled={disabled}
             disabledReason={t("Wait for the current operation to finish")}
             onClick={() => {
-              if (error?.read) setReload((value) => value + 1);
-              else void act("prepare");
+              if (showingReadError) {
+                setReadError(undefined);
+                setReload((value) => value + 1);
+              } else void act("prepare");
             }}
           >
             {failed ? t("Retry") : t("Install")}

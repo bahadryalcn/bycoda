@@ -1681,6 +1681,28 @@ describe("explicit task workspaces and owner controls", () => {
       tick.mockRestore();
     }
   });
+  it("preserves reordered queue priority when Start promotes a queued task", async () => {
+    const { tasks, input, clock, addProject } = await setup();
+    const otherProject = await addProject("second");
+    const tick = vi.spyOn(tasks, "tick").mockResolvedValue(undefined);
+    try {
+      for (const id of ["A", "B", "C", "D"]) {
+        clock.now += 1000;
+        await tasks.save(input({ id }));
+      }
+      clock.now += 1000;
+      await tasks.save(input({ id: "other", projectId: otherProject.id }));
+      await tasks.reorder(["D", "C", "B", "A"]);
+      await tasks.startTask("A");
+      expect((await tasks.get("A"))?.position).toBe(0);
+      expect((await tasks.get("D"))?.position).toBe(1);
+      expect((await tasks.get("C"))?.position).toBe(2);
+      expect((await tasks.get("B"))?.position).toBe(3);
+      expect((await tasks.get("other"))?.position).toBe(4);
+    } finally {
+      tick.mockRestore();
+    }
+  });
   it("refuses Start when its selected task changes before transaction admission", async () => {
     const { tasks, input } = await setup();
     await tasks.save(input());
@@ -4456,6 +4478,7 @@ describe("host work limits", () => {
     await advance();
     const used = await tasks.limits.usedMinutes();
     const restarted = new HostTasks(store, engine, () => clock.now);
+    await restarted.ready;
     expect(await restarted.limits.settings()).toMatchObject({
       maxRunningTasks: 3,
       dailyAgentMinutes: 120,

@@ -334,9 +334,9 @@ export async function resolveNoteImagePath(asset: string, parent?: NoteInputWork
       },
       (path) => {
         if (generation !== pendingImagePaths)
-          throw new Error("Image path source changed before display preparation.");
+          throw new Error(t("Image path source changed before display preparation."));
         if (typeof path !== "string" || !path)
-          throw new Error("Image path resolution was not observed.");
+          throw new Error(t("Image path resolution was not observed."));
         dropNoteImagePath(asset);
         noteImagePathCache.set(asset, path);
         noteImageChars += path.length;

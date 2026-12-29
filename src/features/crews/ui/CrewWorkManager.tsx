@@ -244,10 +244,18 @@ export function CrewWorkManager({
           </div>
         ) : noWork ? (
           <div className="flex flex-1 flex-col px-4 pb-4">
-            {data.catalogError || (state.visibleError && !refreshShownCentrally) ? (
+            {data.catalogError ? (
               <div className="pb-3">
                 <InlineError
-                  details={data.catalogError ?? state.visibleError}
+                  details={data.catalogError}
+                  retry={{ onRetry: () => state.refreshCatalog(), label: t("Retry") }}
+                />
+              </div>
+            ) : null}
+            {state.visibleError && !refreshShownCentrally ? (
+              <div className="pb-3">
+                <InlineError
+                  details={state.visibleError}
                   retry={{ onRetry: () => void state.refetch(), label: t("Retry") }}
                 />
               </div>
@@ -324,7 +332,7 @@ export function CrewWorkManager({
                 {data.catalogError ? (
                   <InlineError
                     details={data.catalogError}
-                    retry={{ onRetry: () => void state.refetch(), label: t("Retry") }}
+                    retry={{ onRetry: () => state.refreshCatalog(), label: t("Retry") }}
                   />
                 ) : null}
                 {state.visibleError && !refreshShownCentrally ? (

@@ -97,6 +97,49 @@ it("does nothing on mount/direct routes and requires an explicit anonymous choic
   expect(await pending.result).toBeUndefined();
   expect(native.approve).not.toHaveBeenCalled();
 });
+it("shows runbook and target display names when provided and falls back to IDs without altering the native operation", async () => {
+  await mount();
+  const named: SshHttpProxyRequest = {
+    ...target,
+    operation: {
+      kind: "runbook",
+      runId: "run-1",
+      automationId: "auto-uuid-1",
+      revision: 4,
+      reviewDigest: "digest-1",
+      serverId: "srv-uuid-1",
+    },
+    display: { runbookName: "Deploy API", targetName: "Prod EU" },
+  };
+  let first!: Promise<string | undefined | null>;
+  await act(async () => {
+    first = api.request(named);
+  });
+  expect(document.body.textContent).toContain("Deploy API (r4)");
+  expect(document.body.textContent).toContain("Prod EU");
+  expect(document.body.textContent).not.toContain("auto-uuid-1");
+  expect(document.body.textContent).not.toContain("srv-uuid-1");
+  await credentials();
+  await act(async () =>
+    document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(),
+  );
+  await act(async () => button("Approve this operation").click());
+  expect(await first).toBe("one-ticket");
+  expect(native.approve).toHaveBeenCalledExactlyOnceWith(
+    named,
+    "synthetic-user",
+    "synthetic-secret",
+    true,
+  );
+  let fallback!: Promise<string | undefined | null>;
+  await act(async () => {
+    fallback = api.request({ ...named, display: undefined });
+  });
+  expect(document.body.textContent).toContain("auto-uuid-1 (r4)");
+  expect(document.body.textContent).toContain("srv-uuid-1");
+  await act(async () => button("Cancel").click());
+  expect(await fallback).toBeNull();
+});
 it("requires Basic plaintext consent, dispatches once and clears the owned DOM inputs", async () => {
   await mount();
   const pending = await begin();

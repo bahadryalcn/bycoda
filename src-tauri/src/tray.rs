@@ -73,7 +73,7 @@ fn windows_tray_icon() -> Option<tauri::image::Image<'static>> {
 }
 
 #[derive(Clone, Deserialize, Debug)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct PresenceLabels {
     availability: String,
     here: String,
@@ -85,6 +85,8 @@ pub struct PresenceLabels {
     failed: String,
     retry: String,
     refresh: String,
+    setup_incomplete: String,
+    read_failed: String,
 }
 impl Default for PresenceLabels {
     fn default() -> Self {
@@ -99,8 +101,48 @@ impl Default for PresenceLabels {
             failed: "Not confirmed".into(),
             retry: "Retry".into(),
             refresh: "Refresh".into(),
+            setup_incomplete: "Finish Assistant setup".into(),
+            read_failed: "Could not refresh availability".into(),
         }
     }
+}
+
+fn presence_hint<'a>(
+    presence: &crate::assistant_presence::View,
+    labels: &'a PresenceLabels,
+) -> Option<&'a str> {
+    if presence.pending || presence.write_error {
+        return None;
+    }
+    if presence.status_error {
+        return Some(&labels.read_failed);
+    }
+    if presence
+        .status
+        .as_ref()
+        .is_some_and(|status| !status.setup_complete)
+    {
+        return Some(&labels.setup_incomplete);
+    }
+    None
+}
+
+#[cfg(test)]
+fn presence_notice_labels<'a>(
+    presence: &crate::assistant_presence::View,
+    labels: &'a PresenceLabels,
+) -> Vec<&'a str> {
+    let mut notes = Vec::new();
+    if presence.pending {
+        notes.push(labels.pending.as_str());
+    }
+    if presence.write_error {
+        notes.push(labels.failed.as_str());
+    }
+    if let Some(hint) = presence_hint(presence, labels) {
+        notes.push(hint);
+    }
+    notes
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -512,6 +554,9 @@ fn build_menu(app: &AppHandle, name: &str, plan: &Plan) -> tauri::Result<Built> 
             presence_targets.insert(id, (token.clone(), choice));
         }
     }
+    if let Some(hint) = presence_hint(&plan.presence, labels) {
+        presence = presence.item(&MenuItemBuilder::new(hint).enabled(false).build(app)?);
+    }
     presence = presence.separator().item(
         &MenuItemBuilder::with_id(PRESENCE_REFRESH, &labels.refresh)
             .enabled(!plan.presence.pending && !plan.presence.write_error)
@@ -823,6 +868,66 @@ mod tests {
             .status
             .as_ref()
             .is_some_and(|status| status.setup_complete));
+    }
+
+    #[test]
+    fn presence_hints_explain_incomplete_setup_and_stale_read_with_write_retry_precedence() {
+        let labels = PresenceLabels::default();
+
+        // Incomplete setup explains why availability choices are disabled.
+        let setup = crate::assistant_presence::View {
+            source_token: Some("tok".into()),
+            status: Some(crate::assistant_presence::Status {
+                state: crate::assistant_presence::Presence::Present,
+                setup_complete: false,
+                assistant_name: None,
+                choice: None,
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            presence_notice_labels(&setup, &labels),
+            vec!["Finish Assistant setup"]
+        );
+
+        // Stale read (failed refresh with prior status) explains the disabled choices.
+        let stale = crate::assistant_presence::View {
+            source_token: Some("tok".into()),
+            status: Some(crate::assistant_presence::Status {
+                state: crate::assistant_presence::Presence::Present,
+                setup_complete: true,
+                assistant_name: None,
+                choice: None,
+            }),
+            status_error: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            presence_notice_labels(&stale, &labels),
+            vec!["Could not refresh availability"]
+        );
+
+        // Write failure (which also sets status_error) keeps Not confirmed without read_failed.
+        let mut write_failed = stale.clone();
+        write_failed.write_error = true;
+        write_failed.retry = Some(crate::assistant_presence::Choice::Away);
+        assert_eq!(
+            presence_notice_labels(&write_failed, &labels),
+            vec!["Not confirmed"]
+        );
+
+        // Pending write retry keeps Updating… + Not confirmed without read_failed.
+        let mut retrying = write_failed.clone();
+        retrying.pending = true;
+        assert_eq!(
+            presence_notice_labels(&retrying, &labels),
+            vec!["Updating…", "Not confirmed"]
+        );
+
+        // Ready status needs no hint.
+        let mut ready = stale;
+        ready.status_error = false;
+        assert!(presence_notice_labels(&ready, &labels).is_empty());
     }
 
     #[test]

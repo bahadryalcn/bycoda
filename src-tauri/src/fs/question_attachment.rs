@@ -46,8 +46,8 @@ impl Drop for QuestionAttachmentLock {
 #[cfg(test)]
 mod lock_tests {
     use super::{
-        add_claim, directory_identity, release_confirmed, release_in_dir, verify_claim,
-        QuestionAttachmentLock,
+        add_claim, directory_identity, release_confirmed, release_in_dir, reserve_in_dir,
+        reserve_in_dir_with, verify_claim, QuestionAttachmentLock,
     };
 
     #[test]
@@ -122,6 +122,64 @@ mod lock_tests {
         assert_eq!(std::fs::read_dir(base.join("claims")).unwrap().count(), 2);
         std::fs::write(base.join("claims").join(&first), b"corrupt").unwrap();
         assert!(add_claim(&base, &first, "page-a", "session-a").is_err());
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn reserve_recovers_after_marker_write_and_claim_creation_failures() {
+        let base = std::env::temp_dir().join(format!("question-reserve-{}", uuid::Uuid::new_v4()));
+        let op_dir = base.join(uuid::Uuid::new_v4().to_string());
+        let claim = uuid::Uuid::new_v4().to_string();
+        let record = br#"{"sessionId":"session-a","operationId":"op-1"}"#;
+
+        // First attempt fails while writing/syncing `reserved` in staging.
+        let marker_err = reserve_in_dir_with(
+            &op_dir,
+            record,
+            &claim,
+            "page-a",
+            "session-a",
+            |staging| {
+                // Leave a partial marker inside staging to verify owned staging cleanup.
+                std::fs::write(staging.join("reserved"), b"partial").map_err(|e| e.to_string())?;
+                Err("injected marker sync failure".into())
+            },
+            |staging| add_claim(staging, &claim, "page-a", "session-a"),
+        );
+        assert!(marker_err.is_err());
+        assert!(!op_dir.exists());
+        assert_eq!(std::fs::read_dir(&base).unwrap().count(), 0);
+
+        // Second attempt writes `reserved` cleanly, then fails during initial claim creation.
+        let claim_err = reserve_in_dir_with(
+            &op_dir,
+            record,
+            &claim,
+            "page-a",
+            "session-a",
+            |staging| std::fs::write(staging.join("reserved"), record).map_err(|e| e.to_string()),
+            |_staging| Err("injected claim creation failure".into()),
+        );
+        assert!(claim_err.is_err());
+        assert!(!op_dir.exists());
+        assert_eq!(std::fs::read_dir(&base).unwrap().count(), 0);
+
+        // Retrying with identical IDs now succeeds cleanly.
+        reserve_in_dir(&op_dir, record, &claim, "page-a", "session-a").unwrap();
+        assert_eq!(std::fs::read(op_dir.join("reserved")).unwrap(), record);
+        assert!(verify_claim(&op_dir, &claim, "page-a", "session-a").is_ok());
+
+        // Idempotent retry with identical IDs succeeds; conflicting identities fail without altering files.
+        reserve_in_dir(&op_dir, record, &claim, "page-a", "session-a").unwrap();
+        let conflicting_record = br#"{"sessionId":"session-a","operationId":"op-other"}"#;
+        assert!(
+            reserve_in_dir(&op_dir, conflicting_record, &claim, "page-a", "session-a").is_err()
+        );
+        assert!(reserve_in_dir(&op_dir, record, &claim, "page-b", "session-a").is_err());
+        assert!(reserve_in_dir(&op_dir, record, &claim, "page-a", "session-b").is_err());
+        assert_eq!(std::fs::read(op_dir.join("reserved")).unwrap(), record);
+        assert!(verify_claim(&op_dir, &claim, "page-a", "session-a").is_ok());
+
         std::fs::remove_dir_all(base).unwrap();
     }
 
@@ -339,6 +397,98 @@ fn validate_claimable(dir: &Path, record: &serde_json::Value) -> Result<(), Stri
     Ok(())
 }
 
+struct OwnedStagingDir(Option<PathBuf>);
+impl OwnedStagingDir {
+    fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
+impl Drop for OwnedStagingDir {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = std::fs::remove_dir_all(path);
+        }
+    }
+}
+
+fn verify_existing_reservation(
+    dir: &Path,
+    record: &[u8],
+    claim_id: &str,
+    issuer: &str,
+    session_id: &str,
+) -> Result<(), String> {
+    if std::fs::read(dir.join("reserved")).map_err(|e| e.to_string())? != record {
+        return Err("Question attachment draft identity changed".into());
+    }
+    verify_claim(dir, claim_id, issuer, session_id)
+}
+
+fn reserve_in_dir_with(
+    dir: &Path,
+    record: &[u8],
+    claim_id: &str,
+    issuer: &str,
+    session_id: &str,
+    write_marker: impl FnOnce(&Path) -> Result<(), String>,
+    write_claim: impl FnOnce(&Path) -> Result<(), String>,
+) -> Result<(), String> {
+    let _lock = QuestionAttachmentLock::acquire(dir)?;
+    if !definitely_absent(dir)? {
+        return verify_existing_reservation(dir, record, claim_id, issuer, session_id);
+    }
+    let parent = dir
+        .parent()
+        .ok_or("Invalid question attachment directory")?;
+    let staging = parent.join(format!(".staging-{}", Uuid::new_v4()));
+    std::fs::create_dir(&staging).map_err(|e| e.to_string())?;
+    let mut owned_staging = OwnedStagingDir(Some(staging.clone()));
+    write_marker(&staging)?;
+    write_claim(&staging)?;
+    match bycoda_physical_store_admission::rename_no_replace(&staging, dir) {
+        Ok(()) => {
+            owned_staging.disarm();
+            #[cfg(unix)]
+            if let Ok(parent_dir) = std::fs::File::open(parent) {
+                let _ = parent_dir.sync_all();
+            }
+            Ok(())
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            verify_existing_reservation(dir, record, claim_id, issuer, session_id)
+        }
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn reserve_in_dir(
+    dir: &Path,
+    record: &[u8],
+    claim_id: &str,
+    issuer: &str,
+    session_id: &str,
+) -> Result<(), String> {
+    reserve_in_dir_with(
+        dir,
+        record,
+        claim_id,
+        issuer,
+        session_id,
+        |staging| {
+            let mut marker = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(staging.join("reserved"))
+                .map_err(|e| e.to_string())?;
+            marker
+                .write_all(record)
+                .and_then(|_| marker.sync_all())
+                .map_err(|e| e.to_string())
+        },
+        |staging| add_claim(staging, claim_id, issuer, session_id),
+    )
+}
+
 /// Persist the exact draft operation before accepting its file bytes.
 #[tauri::command]
 #[allow(clippy::too_many_arguments)] // Tauri command arguments are the frontend IPC contract.
@@ -367,23 +517,8 @@ pub async fn reserve_question_attachment(
                 return Err("Invalid question attachment draft".into());
             }
             let dir = question_attachment_dir(&app, &session_id, &question_id, &operation_id)?;
-            let _lock = QuestionAttachmentLock::acquire(&dir)?;
             let record = serde_json::to_vec(&serde_json::json!({"sessionId":session_id,"questionId":question_id,"operationId":operation_id,"claimId":claim_id,"fileId":file_id,"name":name,"mimeType":mime_type,"kind":kind,"size":size,"issuer":issuer.identity()})).map_err(|e| e.to_string())?;
-            match std::fs::create_dir(&dir) {
-                Ok(()) => {
-                    let mut marker = std::fs::OpenOptions::new().write(true).create_new(true).open(dir.join("reserved")).map_err(|e| e.to_string())?;
-                    marker.write_all(&record).and_then(|_| marker.sync_all()).map_err(|e| e.to_string())?;
-                    add_claim(&dir, &claim_id, issuer.identity(), &session_id)?;
-                    Ok(())
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                    if std::fs::read(dir.join("reserved")).map_err(|e| e.to_string())? != record {
-                        return Err("Question attachment draft identity changed".into());
-                    }
-                    verify_claim(&dir, &claim_id, issuer.identity(), &session_id)
-                }
-                Err(error) => Err(error.to_string()),
-            }
+            reserve_in_dir(&dir, &record, &claim_id, issuer.identity(), &session_id)
         })
     }).await
 }

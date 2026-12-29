@@ -42,7 +42,9 @@ fn list_claude_commands_from(project: &Path, home: Option<&Path>) -> Vec<ClaudeC
     let mut add = |root: PathBuf, prefix: &str, scope: &str| {
         scan_dir(&root, prefix, scope, 0, &mut out, &mut seen);
     };
-    add(project.join(".claude/commands"), "", "project");
+    if !project.as_os_str().is_empty() {
+        add(project.join(".claude/commands"), "", "project");
+    }
     if let Some(home) = home {
         add(home.join(".claude/commands"), "", "user");
         for (skills_root, _, namespace) in claude_plugin_skill_roots(home, project) {
@@ -260,6 +262,72 @@ mod tests {
             (found[0].name.as_str(), found[0].scope.as_str()),
             ("demo:hello", "plugin")
         );
+    }
+
+    #[test]
+    fn plugin_commands_stop_settings_lookup_at_git_and_home() {
+        let home = tmp("plugin-boundary-home");
+        let parent = home.0.join("workspace");
+        let repo = parent.join("repo");
+        let nested = repo.join("sub");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+
+        let install = home.0.join("plugins/demo");
+        write(&install, "commands/hello.md", "Say hello");
+        write(
+            &home.0,
+            ".claude/plugins/installed_plugins.json",
+            &format!(
+                "{{\"plugins\":{{\"demo@market\":[{{\"scope\":\"user\",\"installPath\":{:?}}}]}}}}",
+                install.to_string_lossy()
+            ),
+        );
+        write(
+            &home.0,
+            ".claude/settings.json",
+            "{\"enabledPlugins\":{\"demo@market\":true}}",
+        );
+        write(
+            &home.0,
+            ".claude/settings.local.json",
+            "{\"enabledPlugins\":{\"demo@market\":false}}",
+        );
+        write(
+            &parent,
+            ".claude/settings.json",
+            "{\"enabledPlugins\":{\"demo@market\":false}}",
+        );
+
+        // Parent settings above `.git` must not disable the profile plugin.
+        let found = list_claude_commands_from(&nested, Some(&home.0));
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].name, "demo:hello");
+
+        // `.git` file boundary works identically.
+        let wt = parent.join("wt");
+        let wt_nested = wt.join("sub");
+        std::fs::create_dir_all(&wt_nested).unwrap();
+        std::fs::write(wt.join(".git"), "gitdir: ../repo/.git/worktrees/wt\n").unwrap();
+        assert_eq!(
+            list_claude_commands_from(&wt_nested, Some(&home.0)).len(),
+            1
+        );
+
+        // Home itself and empty cwd ignore home-local and keep profile settings.
+        assert_eq!(list_claude_commands_from(&home.0, Some(&home.0)).len(), 1);
+        assert_eq!(
+            list_claude_commands_from(Path::new(""), Some(&home.0)).len(),
+            1
+        );
+
+        // In-repo settings still override the profile.
+        write(
+            &repo,
+            ".claude/settings.json",
+            "{\"enabledPlugins\":{\"demo@market\":false}}",
+        );
+        assert!(list_claude_commands_from(&nested, Some(&home.0)).is_empty());
     }
 
     #[test]

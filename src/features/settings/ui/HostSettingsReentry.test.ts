@@ -9,6 +9,7 @@ const mock = vi.hoisted(() => ({
   request: vi.fn(),
   machines: vi.fn(),
   devices: vi.fn(),
+  saveDevices: vi.fn(),
   supports: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
@@ -23,7 +24,7 @@ vi.mock("../../connections/public/hostFeatureClient", () => ({
 }));
 vi.mock("../model/hostAgentDevices", () => ({
   loadHostAgentDevices: mock.devices,
-  saveHostAgentDevices: vi.fn(),
+  saveHostAgentDevices: mock.saveDevices,
 }));
 
 let container: HTMLDivElement;
@@ -148,6 +149,81 @@ it("shows known device sources and access while the Host confirms them", async (
   expect(toggle?.disabled).toBe(true);
 });
 
+it("explains initial verification and retries the failed desired toggle value on save failure", async () => {
+  let resolveInitial!: (value: boolean) => void;
+  mock.devices.mockReturnValue(
+    new Promise<boolean>((resolve) => {
+      resolveInitial = resolve;
+    }),
+  );
+  await act(async () => root.render(createElement(AgentDevicesRow, { description: "" })));
+  const toggle = () =>
+    container.querySelector<HTMLButtonElement>('[aria-label="Agents can use devices"]')!;
+  expect(toggle().disabled).toBe(true);
+  await vi.waitFor(() =>
+    expect(container.textContent).toContain("Checking agent access to devices…"),
+  );
+
+  await act(async () => resolveInitial(false));
+  expect(toggle().disabled).toBe(false);
+  expect(container.textContent).not.toContain("Checking agent access to devices…");
+
+  mock.saveDevices.mockRejectedValueOnce(new Error("RPC_WS_REMOTE: write denied"));
+  await act(async () => toggle().click());
+  expect(mock.saveDevices).toHaveBeenCalledExactlyOnceWith(true);
+  expect(container.textContent).toContain("Could not save changes");
+  expect(toggle().getAttribute("aria-checked")).toBe("false");
+
+  mock.saveDevices.mockResolvedValueOnce(true);
+  const retry = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (node) => node.textContent === "Retry",
+  )!;
+  expect(retry).toBeTruthy();
+  await act(async () => retry.click());
+  expect(mock.saveDevices).toHaveBeenNthCalledWith(2, true);
+  expect(container.textContent).not.toContain("Could not save changes");
+  expect(toggle().getAttribute("aria-checked")).toBe("true");
+});
+
+it("keeps technical list and probe errors behind Details instead of interpolating them into row descriptions", async () => {
+  const listReason = "RPC_WS_UNAVAILABLE: ECONNREFUSED 127.0.0.1:9999";
+  mock.machines.mockRejectedValueOnce(new Error(listReason));
+  mock.request.mockResolvedValue({ platforms: [] });
+  await act(async () => root.render(createElement(DeviceSourcesGroup)));
+  expect(container.textContent).toContain("Could not load saved computers.");
+  expect(container.textContent).not.toContain(listReason);
+  const listDetails = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (node) => node.textContent === "Details",
+  )!;
+  expect(listDetails).toBeTruthy();
+  await act(async () => listDetails.click());
+  expect(document.body.textContent).toContain(listReason);
+
+  const probeReason = "RPC_WS_TIMEOUT: simctl probe exited 137";
+  mock.machines.mockResolvedValueOnce([
+    { id: "mac-1", name: "Studio Mac", endpoint: "https://studio.local:3778" },
+  ]);
+  mock.request.mockImplementation((_cwd, _cap, _method, _params, target) =>
+    target.kind === "machine"
+      ? Promise.reject(new Error(probeReason))
+      : Promise.resolve({ platforms: [] }),
+  );
+  const retryList = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (node) => node.textContent === "Retry",
+  )!;
+  await act(async () => retryList.click());
+  expect(container.textContent).toContain("Studio Mac");
+  expect(container.textContent).toContain("https://studio.local:3778");
+  expect(container.textContent).toContain("Could not reach this device source.");
+  expect(container.textContent).not.toContain(probeReason);
+  const probeDetails = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (node) => node.textContent === "Details",
+  )!;
+  expect(probeDetails).toBeTruthy();
+  await act(async () => probeDetails.click());
+  expect(document.body.textContent).toContain(probeReason);
+});
+
 it("reports a load failure with Retry on AgentDevicesRow instead of a save error", async () => {
   mock.devices.mockRejectedValue(new Error("Host offline"));
   await act(async () => root.render(createElement(AgentDevicesRow, { description: "" })));
@@ -191,4 +267,83 @@ it("keeps Remove enabled on imported browser profiles even when agent access is 
   );
   expect(toggle?.disabled).toBe(true);
   expect(remove?.disabled).toBe(false);
+});
+
+it("enters loading on source Retry and ignores a stale failure finishing after a newer success", async () => {
+  mock.machines.mockResolvedValue([
+    { id: "mac-race", name: "Race Mac", endpoint: "https://race.local:3778" },
+  ]);
+  let resolveRetry!: (value: { platforms: unknown[] }) => void;
+  let rejectStale!: (reason: unknown) => void;
+  let resolveFresh!: (value: { platforms: unknown[] }) => void;
+  let macAttempt = 0;
+  mock.request.mockImplementation((_cwd, _cap, _method, _params, target) => {
+    if (target.kind !== "machine") return Promise.resolve({ platforms: [] });
+    macAttempt += 1;
+    if (macAttempt === 1) return Promise.reject(new Error("initial probe failed"));
+    if (macAttempt === 2) {
+      return new Promise((resolve) => {
+        resolveRetry = resolve;
+      });
+    }
+    if (macAttempt === 3) {
+      return new Promise((_resolve, reject) => {
+        rejectStale = reject;
+      });
+    }
+    return new Promise((resolve) => {
+      resolveFresh = resolve;
+    });
+  });
+
+  await act(async () => root.render(createElement(DeviceSourcesGroup)));
+  expect(container.textContent).toContain("Could not reach this device source.");
+
+  // Clicking Retry on a cached error enters loading immediately.
+  const retry = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (node) => node.textContent === "Retry",
+  )!;
+  expect(retry).toBeTruthy();
+  await act(async () => retry.click());
+  expect(macAttempt).toBe(2);
+  expect(container.textContent).not.toContain("Could not reach this device source.");
+  expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+
+  await act(async () =>
+    resolveRetry({
+      platforms: [{ platform: "ios", available: false }],
+    }),
+  );
+  expect(container.querySelector('[aria-label="iOS Simulator unavailable"]')).not.toBeNull();
+
+  // Re-entering starts a silent background refresh (attempt 3) while the row stays interactive.
+  await act(async () => root.render(null));
+  await act(async () => root.render(createElement(DeviceSourcesGroup)));
+  expect(macAttempt).toBe(3);
+
+  // User triggers Test connection (attempt 4) before attempt 3 finishes.
+  const actionsButton = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Actions for Race Mac"]',
+  )!;
+  expect(actionsButton).toBeTruthy();
+  await act(async () => actionsButton.click());
+  const testItem = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+    (node) => node.textContent?.includes("Test connection"),
+  )!;
+  expect(testItem).toBeTruthy();
+  await act(async () => testItem.click());
+  expect(macAttempt).toBe(4);
+
+  // Newer request (attempt 4) succeeds first; older failure (attempt 3) arriving late is ignored.
+  await act(async () =>
+    resolveFresh({
+      platforms: [{ platform: "ios", available: true }],
+    }),
+  );
+  expect(container.textContent).not.toContain("Could not reach this device source.");
+  expect(container.querySelector('[aria-label="iOS Simulator available"]')).not.toBeNull();
+
+  await act(async () => rejectStale(new Error("stale failure")));
+  expect(container.textContent).not.toContain("Could not reach this device source.");
+  expect(container.querySelector('[aria-label="iOS Simulator available"]')).not.toBeNull();
 });

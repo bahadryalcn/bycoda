@@ -1,6 +1,6 @@
 import { t } from "../../../shared/i18n";
 import { confirmInApp } from "../../../shared/model/appConfirm";
-import type { ServerRecord } from "./serverInventory";
+import { usableSshEndpoint, type ServerRecord } from "./serverInventory";
 import { previewSshConfiguration } from "./sshGroupDefaults";
 
 export type SshWorkspaceContext = {
@@ -66,7 +66,7 @@ export function registerSshWorkspaceUi(value: SshWorkspaceUiOwner) {
   };
 }
 export function projectSshWorkspaceConnection(server: ServerRecord): SshWorkspaceConnection {
-  const endpoint = server.effectiveSshEndpoint ?? server.sshEndpoint;
+  const endpoint = usableSshEndpoint(server);
   if (
     server.kind !== "ssh" ||
     !endpoint ||
@@ -216,7 +216,9 @@ export function createSshMobileWorkspaceControl(overrides: Partial<Deps> = {}) {
     if (action === "ssh.workspace.catalog.read") {
       exact(input, []);
       return {
-        connections: visible().map(projectSshWorkspaceConnection),
+        connections: visible()
+          .filter((row) => Boolean(usableSshEndpoint(row)))
+          .map(projectSshWorkspaceConnection),
         phoneTerminal: false,
         sftp: false,
         forwards: false,

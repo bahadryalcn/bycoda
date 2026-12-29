@@ -129,27 +129,59 @@ const OPERATION_MARKERS = [
   ["MERGE_HEAD", "merge"],
 ] as const;
 
+function isNotGitRepositoryError(error: unknown): boolean {
+  const failure = error as { stderr?: unknown; stdout?: unknown; message?: unknown } | null;
+  const text = [failure?.stderr, failure?.stdout, failure?.message]
+    .filter((part): part is string => typeof part === "string")
+    .join("\n");
+  return /not a git repository \(or any/i.test(text);
+}
+
 /** The operation git stopped in the middle of, in one git call. Rebase is
- * first: a rebase that stops on a conflict also leaves CHERRY_PICK_HEAD. */
-export async function hostOperationState(
+ * first: a rebase that stops on a conflict also leaves CHERRY_PICK_HEAD.
+ * Returns null in a plain non-repository folder, and throws on real Git errors. */
+export async function hostOperationStateChecked(
   root: string,
   signal?: AbortSignal,
 ): Promise<GitOperation | null> {
-  const paths = (
-    await run<string>(
-      root,
-      ["rev-parse", ...OPERATION_MARKERS.flatMap(([name]) => ["--git-path", name])],
-      "utf8",
-      undefined,
-      signal,
-    ).catch(() => "")
-  ).trim();
+  let paths = "";
+  try {
+    paths = (
+      await run<string>(
+        root,
+        ["rev-parse", ...OPERATION_MARKERS.flatMap(([name]) => ["--git-path", name])],
+        "utf8",
+        undefined,
+        signal,
+      )
+    ).trim();
+  } catch (error) {
+    if (isNotGitRepositoryError(error)) return null;
+    const failure = error as {
+      stderr?: string;
+      stdout?: string;
+      killed?: boolean;
+      message?: string;
+    };
+    if (failure.killed) throw new Error("git rev-parse timed out");
+    throw new Error(
+      failure.stderr?.trim() || failure.stdout?.trim() || failure.message || "git rev-parse failed",
+    );
+  }
   if (!paths) return null;
   const lines = paths.split("\n");
   const found = OPERATION_MARKERS.find(
     (_, index) => lines[index] && existsSync(resolve(root, lines[index])),
   );
   return found?.[1] ?? null;
+}
+
+/** Polling-safe variant of `hostOperationStateChecked` that maps errors to null. */
+export async function hostOperationState(
+  root: string,
+  signal?: AbortSignal,
+): Promise<GitOperation | null> {
+  return hostOperationStateChecked(root, signal).catch(() => null);
 }
 
 export type HostConflictStages = GitConflictStages & { workingExists: boolean };

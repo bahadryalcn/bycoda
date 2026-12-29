@@ -481,3 +481,46 @@ it("restores and saves the exact mixed separators from a persisted draft", async
   await act(async () => action(mount, "Save").click());
   expect(disk).toBe("first\r\nsecond\nthird\r");
 });
+
+it("shows a quiet informational notice when crash recovery copy is skipped and clears it on recapture or save", async () => {
+  const mount = await mountEditor();
+  expect(mount.container.textContent).not.toContain("No automatic recovery copy is kept");
+
+  // Unsaved edit whose draft copy was skipped shows an info status, never a red error or retry.
+  await act(async () => {
+    lane = { ...lane, error: undefined, copySkipped: true };
+    notify();
+  });
+  const info = mount.container.querySelector('[role="status"][data-tone="info"]');
+  expect(info?.textContent).toContain(
+    "No automatic recovery copy is kept for these edits. Save the file to keep your changes.",
+  );
+  expect(mount.container.querySelector('[role="alert"][data-tone="danger"]')).toBeNull();
+  expect(
+    [...mount.container.querySelectorAll("button")].some((button) =>
+      button.textContent?.includes("Retry draft copy"),
+    ),
+  ).toBe(false);
+
+  // A smaller recapture clears the notice.
+  await act(async () => {
+    lane = { ...lane, copySkipped: undefined };
+    notify();
+  });
+  expect(mount.container.textContent).not.toContain("No automatic recovery copy is kept");
+
+  // Saving the file while copySkipped is true also clears the notice without any error.
+  await act(async () => {
+    lane = { ...lane, copySkipped: true };
+    notify();
+  });
+  expect(mount.container.textContent).toContain("No automatic recovery copy is kept");
+  await act(async () => action(mount, "Save").click());
+  expect(mount.container.textContent).not.toContain("No automatic recovery copy is kept");
+  expect(mount.container.querySelector('[role="alert"][data-tone="danger"]')).toBeNull();
+  expect(
+    [...mount.container.querySelectorAll("button")].some((button) =>
+      button.textContent?.includes("Retry draft copy"),
+    ),
+  ).toBe(false);
+});

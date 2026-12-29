@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { EventEmitter } from "node:events";
 import { processIsAlive } from "./execution/process.test-support";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
@@ -17,6 +18,12 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { acquireHostOwner } from "./owner";
+import {
+  HOST_START_WAIT_ATTEMPTS,
+  HOST_START_WAIT_POLL_MS,
+  waitForDetachedHostStart,
+  type RunningHost,
+} from "./lifecycle-state";
 
 const exec = promisify(execFile);
 
@@ -290,3 +297,76 @@ it(
   },
   process.platform === "win32" ? 40_000 : 20_000,
 );
+
+it("waits up to the shared 180 s budget for exact PID readiness, fails promptly on early exit or spawn error, and leaves live boots alone at timeout", async () => {
+  vi.useFakeTimers();
+  try {
+    const fakeChild = (pid: number) =>
+      Object.assign(new EventEmitter(), {
+        pid,
+        exitCode: null as number | null,
+        signalCode: null as NodeJS.Signals | null,
+        kill: vi.fn(),
+      });
+
+    // 1. Slow cold boot succeeds at 90 s and ignores records for other PIDs.
+    let elapsed = 0;
+    const slowChild = fakeChild(4242);
+    const slowRead = vi.fn((): RunningHost | undefined => {
+      if (elapsed < 90_000) return { pid: 9999, port: 3776, secret: "other" };
+      return { pid: 4242, port: 3776, secret: "ready" };
+    });
+    const slowWait = waitForDetachedHostStart({
+      directory: "/tmp/bycoda-start",
+      child: slowChild,
+      readRunning: slowRead,
+    });
+    elapsed = 89_900;
+    await vi.advanceTimersByTimeAsync(89_900);
+    elapsed = 90_000;
+    await vi.advanceTimersByTimeAsync(HOST_START_WAIT_POLL_MS);
+    await expect(slowWait).resolves.toEqual({ pid: 4242, port: 3776, secret: "ready" });
+    expect(slowChild.kill).not.toHaveBeenCalled();
+
+    // 2. Early child exit fails promptly without waiting out the 180 s budget.
+    const crashingChild = fakeChild(5151);
+    const crashingWait = waitForDetachedHostStart({
+      directory: "/tmp/bycoda-start",
+      child: crashingChild,
+      readRunning: () => undefined,
+    });
+    const crashingAssertion = expect(crashingWait).rejects.toThrow(
+      /Host failed to start \(exited with code 1\)/,
+    );
+    crashingChild.exitCode = 1;
+    crashingChild.emit("exit", 1, null);
+    await crashingAssertion;
+
+    // 3. Spawn error fails promptly as a proven launch failure.
+    const badSpawnChild = fakeChild(0);
+    const spawnWait = waitForDetachedHostStart({
+      directory: "/tmp/bycoda-start",
+      child: badSpawnChild,
+      readRunning: () => undefined,
+    });
+    const spawnAssertion = expect(spawnWait).rejects.toThrow(/Host failed to launch: ENOENT/);
+    badSpawnChild.emit("error", new Error("ENOENT"));
+    await spawnAssertion;
+
+    // 4. Final timeout after 180 s distinguishes an unconfirmed live boot and never kills the child.
+    const liveChild = fakeChild(6262);
+    const liveWait = waitForDetachedHostStart({
+      directory: "/tmp/bycoda-start",
+      child: liveChild,
+      readRunning: () => ({ pid: 8888, port: 3776, secret: "mismatched" }),
+    });
+    const liveAssertion = expect(liveWait).rejects.toThrow(
+      /Host start was not confirmed within 180 s; process 6262 may still be starting/,
+    );
+    await vi.advanceTimersByTimeAsync(HOST_START_WAIT_ATTEMPTS * HOST_START_WAIT_POLL_MS);
+    await liveAssertion;
+    expect(liveChild.kill).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});

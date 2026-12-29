@@ -270,6 +270,20 @@ it("offers the previous worktree with its branch and binds it through the existi
   expect(change).not.toHaveBeenCalled();
 });
 
+it("formats a rejected Previous worktree selection without raw Error prefix", async () => {
+  previousFor.mockReturnValue(previousTree);
+  const onSelect = await renderComposerPicker(true);
+  onSelect.mockRejectedValueOnce(
+    new Error("Host rejected request: [RPC_TIMEOUT] Host did not answer within 15 s"),
+  );
+  const row = rowByTitle("Previous worktree")!;
+  await act(async () => row.click());
+  await act(async () => {});
+  expect(document.body.textContent).toContain("Could not use the previous worktree.");
+  expect(document.body.textContent).toContain("This computer didn’t answer in time.");
+  expect(document.body.textContent).not.toContain("Error: Host rejected request:");
+});
+
 it("hides the previous worktree when there is none or no source", async () => {
   await renderComposerPicker(true);
   expect(rowByTitle("New worktree")).toBeDefined();

@@ -17,6 +17,9 @@ fn secret_input_fields(input: &Value) -> Result<(String, String), String> {
 
 /// Structured preview of an operation `inbox_approval_message` already validated; the text stays the record.
 fn inbox_approval_details(operation: &Value, cwd: &str, thread: &str) -> Result<Value, String> {
+    if cwd.chars().any(char::is_control) {
+        return Err("Invalid project directory".into());
+    }
     let item = &operation["item"];
     let key = item["identifier"]
         .as_str()
@@ -52,7 +55,7 @@ fn inbox_approval_details(operation: &Value, cwd: &str, thread: &str) -> Result<
             details["headSha"] = operation["expectedHeadOid"].clone();
         }
     }
-    Ok(details)
+    Ok(escape_approval_value(&details))
 }
 
 /// A Global assistant thread has no project folder; every other source must name one.
@@ -160,16 +163,59 @@ fn session_full_access_reply(reply: &Value) -> bool {
     })
 }
 
+fn approval_project_cwd(request: &Value) -> Result<String, String> {
+    let cwd = request["cwd"]
+        .as_str()
+        .filter(|value| !value.trim().is_empty() && !value.chars().any(char::is_control))
+        .ok_or("Project directory required")?;
+    Ok(escape_approval_direction(cwd))
+}
+
+fn secret_approval_message(request: &Value) -> Result<(String, String), String> {
+    let (name, purpose) = secret_input_fields(&request["input"])?;
+    let message = format!(
+        "Project: {}\nName: {}\nPurpose: {}",
+        approval_project_cwd(request)?,
+        escape_approval_direction(&name),
+        escape_approval_direction(&purpose),
+    );
+    Ok((name, message))
+}
+
 fn mail_request_message(action: &str, input: &Value) -> Result<String, String> {
     let fields = input.as_object().ok_or("Invalid mail request")?;
     match action {
         "sessionMail.search" if fields.is_empty() => Ok("Share recent email subjects, participants and mailbox addresses with this session's AI provider?".into()),
-        "sessionMail.search" if fields.len() == 1 && input["query"].as_str().is_some_and(|q| q.chars().count() <= 512) =>
-            Ok(format!("Share matching email subjects, participants and mailbox addresses with this session's AI provider?\nSearch: {}", input["query"])),
-        "sessionMail.read" if fields.len() == 1 && input["ref"].as_str().is_some_and(|r| !r.is_empty() && r.len() <= 2048) =>
-            Ok(format!("Share recent plain-text messages from this mail thread with this session's AI provider?\nReference: {}", input["ref"])),
+        "sessionMail.search" if fields.len() == 1 => {
+            let query = input["query"]
+                .as_str()
+                .filter(|q| q.chars().count() <= 512 && !q.chars().any(char::is_control))
+                .ok_or("Invalid mail request")?;
+            Ok(format!(
+                "Share matching email subjects, participants and mailbox addresses with this session's AI provider?\nSearch: {}",
+                escape_approval_direction(query)
+            ))
+        }
+        "sessionMail.read" if fields.len() == 1 => {
+            let reference = input["ref"]
+                .as_str()
+                .filter(|r| !r.is_empty() && r.len() <= 2048 && !r.chars().any(char::is_control))
+                .ok_or("Invalid mail request")?;
+            Ok(format!(
+                "Share recent plain-text messages from this mail thread with this session's AI provider?\nReference: {}",
+                escape_approval_direction(reference)
+            ))
+        }
         _ => Err("Invalid mail request".into()),
     }
+}
+
+fn mail_approval_message(action: &str, request: &Value) -> Result<String, String> {
+    let cwd = approval_project_cwd(request)?;
+    Ok(format!(
+        "{}\nProject: {cwd}",
+        mail_request_message(action, &request["input"])?
+    ))
 }
 
 pub(super) fn read_mail(
@@ -179,14 +225,7 @@ pub(super) fn read_mail(
     taken: &crate::remote::NativeServiceReply,
     action: &str,
 ) -> Result<Value, String> {
-    let cwd = request["cwd"]
-        .as_str()
-        .filter(|s| !s.trim().is_empty())
-        .ok_or("Project directory required")?;
-    let message = format!(
-        "{}\nProject: {cwd:?}",
-        mail_request_message(action, &request["input"])?
-    );
+    let message = mail_approval_message(action, request)?;
     let check = || {
         taken.check()?;
         let now = std::time::SystemTime::now()
@@ -238,6 +277,274 @@ pub(super) fn read_mail(
     Ok(result)
 }
 
+struct ApprovalErrors {
+    issuer_changed: &'static str,
+    expired: &'static str,
+    revoked: &'static str,
+}
+
+const APPROVAL_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+
+fn verify_approval_liveness(
+    deadline: Option<u64>,
+    now_ms: u64,
+    errors: &ApprovalErrors,
+    check_taken: impl Fn() -> Result<(), String>,
+    issuer_current: impl Fn() -> bool,
+    authorize: impl Fn() -> Result<bool, String>,
+) -> Result<(), String> {
+    check_taken()?;
+    if !issuer_current() {
+        return Err(errors.issuer_changed.into());
+    }
+    if deadline.is_none_or(|deadline| deadline <= now_ms) {
+        return Err(errors.expired.into());
+    }
+    if !authorize()? {
+        return Err(errors.revoked.into());
+    }
+    check_taken()
+}
+
+fn check_relay_approval(
+    request: &Value,
+    issuer: &Arc<crate::remote::NativeServiceChannel>,
+    taken: &crate::remote::NativeServiceReply,
+    action: &str,
+    errors: &ApprovalErrors,
+) -> Result<(), String> {
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| "Clock unavailable")?
+        .as_millis() as u64;
+    verify_approval_liveness(
+        request["deadline"].as_u64(),
+        at,
+        errors,
+        || taken.check(),
+        || issuer.is_current(),
+        || {
+            issuer.project(
+                "conversation.desktop.authorize",
+                json!({"id": request["id"], "action": action}),
+                |result| Ok(result["authorized"] == true),
+            )
+        },
+    )
+}
+
+fn dialog_liveness_check(
+    last_check: &std::cell::Cell<std::time::Instant>,
+    interval: std::time::Duration,
+    check_taken: impl Fn() -> Result<(), String>,
+    check_live: impl Fn() -> Result<(), String>,
+) -> Result<(), String> {
+    check_taken()?;
+    if last_check.get().elapsed() >= interval {
+        check_live()?;
+        last_check.set(std::time::Instant::now());
+    }
+    Ok(())
+}
+
+fn run_checked_approval(
+    check_live: impl Fn() -> Result<(), String>,
+    full_access: impl Fn() -> Result<bool, String>,
+    ask: impl FnOnce(&dyn Fn() -> Result<(), String>) -> Result<bool, String>,
+    check_taken: impl Fn() -> Result<(), String>,
+) -> Result<bool, String> {
+    check_live()?;
+    let full = full_access()?;
+    let approved = if full {
+        true
+    } else {
+        let last_check = std::cell::Cell::new(std::time::Instant::now());
+        let keep_alive = || {
+            dialog_liveness_check(
+                &last_check,
+                APPROVAL_POLL_INTERVAL,
+                &check_taken,
+                &check_live,
+            )
+        };
+        ask(&keep_alive)?
+    };
+    check_live()?;
+    if full && !full_access()? {
+        return Err("Approval authority revoked".into());
+    }
+    Ok(approved)
+}
+
+struct TargetQueue {
+    active: Option<u64>,
+    waiting: std::collections::VecDeque<u64>,
+}
+
+struct TargetGateState {
+    next_ticket: u64,
+    queues: std::collections::HashMap<String, TargetQueue>,
+}
+
+/// Bounded per-target FIFO admission for native prompts so independent conversations do not block
+/// each other while same-target prompts stay ordered and respect cancellation while queued.
+struct TargetApprovalGate {
+    state: Mutex<TargetGateState>,
+    changed: std::sync::Condvar,
+    max_targets: usize,
+    max_waiters_per_target: usize,
+}
+
+struct TargetApprovalGuard<'a> {
+    gate: &'a TargetApprovalGate,
+    key: String,
+    ticket: u64,
+}
+
+impl TargetApprovalGate {
+    fn new(max_targets: usize, max_waiters_per_target: usize) -> Self {
+        Self {
+            state: Mutex::new(TargetGateState {
+                next_ticket: 1,
+                queues: std::collections::HashMap::new(),
+            }),
+            changed: std::sync::Condvar::new(),
+            max_targets,
+            max_waiters_per_target,
+        }
+    }
+
+    fn acquire(
+        &self,
+        key: String,
+        check: impl Fn() -> Result<(), String>,
+    ) -> Result<TargetApprovalGuard<'_>, String> {
+        check()?;
+        let ticket = {
+            let mut state = self
+                .state
+                .lock()
+                .map_err(|_| "Approval queue is unavailable")?;
+            if !state.queues.contains_key(&key) && state.queues.len() >= self.max_targets {
+                return Err("Too many concurrent approvals".into());
+            }
+            let ticket = state.next_ticket;
+            state.next_ticket = state.next_ticket.wrapping_add(1).max(1);
+            let queue = state
+                .queues
+                .entry(key.clone())
+                .or_insert_with(|| TargetQueue {
+                    active: None,
+                    waiting: std::collections::VecDeque::new(),
+                });
+            if queue.active.is_none() && queue.waiting.is_empty() {
+                queue.active = Some(ticket);
+                return Ok(TargetApprovalGuard {
+                    gate: self,
+                    key,
+                    ticket,
+                });
+            }
+            if queue.waiting.len() >= self.max_waiters_per_target {
+                return Err("Too many pending approvals for this target".into());
+            }
+            queue.waiting.push_back(ticket);
+            ticket
+        };
+
+        loop {
+            let ready = {
+                let mut state = self
+                    .state
+                    .lock()
+                    .map_err(|_| "Approval queue is unavailable")?;
+                let is_turn = state.queues.get(&key).is_some_and(|queue| {
+                    queue.active.is_none() && queue.waiting.front() == Some(&ticket)
+                });
+                if is_turn {
+                    if let Some(queue) = state.queues.get_mut(&key) {
+                        queue.waiting.pop_front();
+                        queue.active = Some(ticket);
+                    }
+                    true
+                } else {
+                    let _ = self
+                        .changed
+                        .wait_timeout(state, std::time::Duration::from_millis(50));
+                    false
+                }
+            };
+            if ready {
+                let guard = TargetApprovalGuard {
+                    gate: self,
+                    key,
+                    ticket,
+                };
+                check()?;
+                return Ok(guard);
+            }
+            if let Err(error) = check() {
+                if let Ok(mut state) = self.state.lock() {
+                    if let Some(queue) = state.queues.get_mut(&key) {
+                        queue.waiting.retain(|entry| *entry != ticket);
+                        if queue.active.is_none() && queue.waiting.is_empty() {
+                            state.queues.remove(&key);
+                        }
+                    }
+                    self.changed.notify_all();
+                }
+                return Err(error);
+            }
+        }
+    }
+}
+
+impl Drop for TargetApprovalGuard<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.gate.state.lock() {
+            if let Some(queue) = state.queues.get_mut(&self.key) {
+                if queue.active == Some(self.ticket) {
+                    queue.active = None;
+                }
+                if queue.active.is_none() && queue.waiting.is_empty() {
+                    state.queues.remove(&self.key);
+                }
+            }
+            self.gate.changed.notify_all();
+        }
+    }
+}
+
+fn approval_target_key(family: &str, request: &Value) -> String {
+    let environment = request["environmentId"].as_str().unwrap_or("");
+    if let Some(session) = request["sessionId"].as_str().filter(|id| !id.is_empty()) {
+        format!("{family}\0{environment}\0session:{session}")
+    } else if let Some(thread) = request["threadId"].as_str().filter(|id| !id.is_empty()) {
+        format!("{family}\0{environment}\0thread:{thread}")
+    } else {
+        format!(
+            "{family}\0{environment}\0request:{}",
+            request["id"].as_str().unwrap_or("")
+        )
+    }
+}
+
+/// Returns the serialization key for relay-delivered approvals that must remain ordered per target.
+pub(super) fn relay_target_key(request: &Value) -> Option<String> {
+    match request["action"].as_str()? {
+        "desktop.act.authorize" => Some(approval_target_key("desktop", request)),
+        "inbox.write.authorize"
+            if !matches!(
+                request["input"]["operation"]["action"].as_str(),
+                Some("jira-board-transition" | "jira-board-move")
+            ) =>
+        {
+            Some(approval_target_key("inbox", request))
+        }
+        _ => None,
+    }
+}
+
 pub(super) fn call(
     app: &AppHandle,
     request: &Value,
@@ -251,10 +558,7 @@ pub(super) fn call(
     let input = &request["input"];
     if action == "desktop.act.authorize" {
         let approval = desktop_action_approval(request, now)?;
-        static DESKTOP_APPROVAL_GATE: Mutex<()> = Mutex::new(());
-        let _gate = DESKTOP_APPROVAL_GATE
-            .lock()
-            .map_err(|_| "Desktop approval is unavailable")?;
+        static DESKTOP_APPROVAL_GATE: OnceLock<TargetApprovalGate> = OnceLock::new();
         let check = || -> Result<(), String> {
             taken.check()?;
             if !issuer.is_current() {
@@ -282,7 +586,14 @@ pub(super) fn call(
             taken.check()?;
             Ok(())
         };
+        let last_check = std::cell::Cell::new(std::time::Instant::now());
+        let wait_check =
+            || dialog_liveness_check(&last_check, APPROVAL_POLL_INTERVAL, || taken.check(), check);
+        let _gate = DESKTOP_APPROVAL_GATE
+            .get_or_init(|| TargetApprovalGate::new(24, 8))
+            .acquire(approval_target_key("desktop", request), wait_check)?;
         return desktop_approval_decision(&approval, check, || {
+            let dialog_last_check = std::cell::Cell::new(std::time::Instant::now());
             crate::control::owner_approval::ask_conversation_detailed(
                 app,
                 request,
@@ -293,39 +604,26 @@ pub(super) fn call(
                     cancel: "Cancel",
                 },
                 approval.details.clone(),
-                || taken.check(),
+                || {
+                    dialog_liveness_check(
+                        &dialog_last_check,
+                        APPROVAL_POLL_INTERVAL,
+                        || taken.check(),
+                        check,
+                    )
+                },
             )
-            .unwrap_or(false)
         });
     }
     if action == "management.write.authorize" {
+        const MANAGEMENT_ERRORS: ApprovalErrors = ApprovalErrors {
+            issuer_changed: "Management approval issuer changed",
+            expired: "Management approval expired",
+            revoked: "Management authority revoked",
+        };
         let (message, operation_hash) = management_approval_message(request)?;
         let details = management_approval_details(request)?;
-        let check = || -> Result<(), String> {
-            taken.check()?;
-            if !issuer.is_current() {
-                return Err("Management approval issuer changed".into());
-            }
-            let at = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_err(|_| "Clock unavailable")?
-                .as_millis() as u64;
-            if request["deadline"]
-                .as_u64()
-                .is_none_or(|deadline| deadline <= at)
-            {
-                return Err("Management approval expired".into());
-            }
-            let allowed = issuer.project(
-                "conversation.desktop.authorize",
-                json!({"id": request["id"], "action": action}),
-                |result| Ok(result["authorized"] == true),
-            )?;
-            if !allowed {
-                return Err("Management authority revoked".into());
-            }
-            taken.check()
-        };
+        let check = || check_relay_approval(request, issuer, taken, action, &MANAGEMENT_ERRORS);
         check()?;
         let standing = crate::assistant_standing_consent::decision(app, request, issuer)?;
         check()?;
@@ -346,11 +644,12 @@ pub(super) fn call(
                     },
                     details,
                     || {
-                        if last_check.get().elapsed() >= std::time::Duration::from_secs(1) {
-                            check()?;
-                            last_check.set(std::time::Instant::now());
-                        }
-                        taken.check()
+                        dialog_liveness_check(
+                            &last_check,
+                            APPROVAL_POLL_INTERVAL,
+                            || taken.check(),
+                            check,
+                        )
                     },
                 )?
             }
@@ -433,17 +732,7 @@ pub(super) fn call(
     }
     if action == "secrets.input.authorize" {
         // The owner-typed value returns only as this relay reply; native neither stores nor logs it.
-        let (name, purpose) = secret_input_fields(input)?;
-        let message = format!(
-            "Project: {}\nName: {}\nPurpose: {}",
-            escape_approval_direction(
-                request["cwd"]
-                    .as_str()
-                    .ok_or("Project directory required")?
-            ),
-            escape_approval_direction(&name),
-            escape_approval_direction(&purpose),
-        );
+        let (name, message) = secret_approval_message(request)?;
         let check = || -> Result<(), String> {
             taken.check()?;
             if !issuer.is_current() {
@@ -499,32 +788,39 @@ pub(super) fn call(
         });
     }
     if action == "tasks.write.authorize" {
+        const TASK_ERRORS: ApprovalErrors = ApprovalErrors {
+            issuer_changed: "Task approval issuer changed",
+            expired: "Task approval expired",
+            revoked: "Task approval authority revoked",
+        };
         let operation = &input["operation"];
         let message = task_approval_message(operation)?;
-        let approved = session_full_access(request, issuer, action)?
-            || crate::control::owner_approval::ask_conversation(
-                app,
-                request,
-                crate::control::owner_approval::Prompt {
-                    title: "bycoda — Task operation approval",
-                    message: &(message),
-                    confirm: "Approve this operation",
-                    cancel: "Cancel",
-                },
-                || taken.check(),
-            )?;
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|_| "Clock unavailable")?
-            .as_millis() as u64;
-        if request["deadline"]
-            .as_u64()
-            .is_none_or(|deadline| deadline <= now)
-        {
-            return Err("Task approval expired".into());
-        }
+        let check = || check_relay_approval(request, issuer, taken, action, &TASK_ERRORS);
+        let approved = run_checked_approval(
+            check,
+            || session_full_access(request, issuer, action),
+            |keep_alive| {
+                crate::control::owner_approval::ask_conversation(
+                    app,
+                    request,
+                    crate::control::owner_approval::Prompt {
+                        title: "bycoda — Task operation approval",
+                        message: &(message),
+                        confirm: "Approve this operation",
+                        cancel: "Cancel",
+                    },
+                    keep_alive,
+                )
+            },
+            || taken.check(),
+        )?;
         return Ok(json!({ "approved": approved }));
     }
+    const INBOX_ERRORS: ApprovalErrors = ApprovalErrors {
+        issuer_changed: "Inbox approval issuer changed",
+        expired: "Inbox approval expired; no operation was submitted",
+        revoked: "Inbox approval authority revoked",
+    };
     if action == "inbox.write.authorize"
         && matches!(
             input["operation"]["action"].as_str(),
@@ -533,68 +829,69 @@ pub(super) fn call(
     {
         // The desktop board step reviews these changes itself. A Full access coding session
         // gets a one-use permit for this exact change instead; nothing else is approved here.
+        let check = || check_relay_approval(request, issuer, taken, action, &INBOX_ERRORS);
+        check()?;
         if input["operation"]["cwd"].as_str() != request["cwd"].as_str()
             || !session_full_access(request, issuer, action)?
         {
+            check()?;
             return Ok(json!({"approved": false}));
+        }
+        check()?;
+        if !session_full_access(request, issuer, action)? {
+            return Err(INBOX_ERRORS.revoked.into());
         }
         let permit = crate::jira::board::mobile_board::issue_session_permit(&input["operation"])?;
         return Ok(json!({"approved": true, "permit": permit}));
     }
     if action == "inbox.write.authorize" {
         // Native-only acknowledgement: the agent cannot supply an approval boolean.
-        let message = inbox_approval_message(
-            &input["operation"],
-            request["cwd"]
-                .as_str()
-                .ok_or("Project directory required")?,
-        )?;
-        let thread_context = inbox_reply_approval_context(&input["operation"])?;
-        let details = inbox_approval_details(
-            &input["operation"],
-            request["cwd"].as_str().unwrap_or_default(),
-            thread_context.trim(),
-        )?;
-        static APPROVAL_GATE: Mutex<()> = Mutex::new(());
+        let cwd = request["cwd"]
+            .as_str()
+            .ok_or("Project directory required")?;
+        let message = inbox_approval_message(&input["operation"], cwd)?;
+        static APPROVAL_GATE: OnceLock<TargetApprovalGate> = OnceLock::new();
+        let check = || check_relay_approval(request, issuer, taken, action, &INBOX_ERRORS);
+        let wait_last_check = std::cell::Cell::new(std::time::Instant::now());
         let _guard = APPROVAL_GATE
-            .lock()
-            .map_err(|_| "Inbox approval is unavailable")?;
-        let before = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|_| "Clock unavailable")?
-            .as_millis() as u64;
-        if request["deadline"]
-            .as_u64()
-            .is_none_or(|deadline| deadline <= before)
-        {
-            return Err("Inbox approval expired; no operation was submitted".into());
-        }
+            .get_or_init(|| TargetApprovalGate::new(24, 8))
+            .acquire(approval_target_key("inbox", request), || {
+                dialog_liveness_check(
+                    &wait_last_check,
+                    APPROVAL_POLL_INTERVAL,
+                    || taken.check(),
+                    check,
+                )
+            })?;
+        check()?;
+        let thread_context = inbox_reply_approval_context(&input["operation"])?;
+        let details = inbox_approval_details(&input["operation"], cwd, thread_context.trim())?;
         let issue_permit = (input["operation"]["action"] == "jira-comment-images")
             .then(|| crate::jira::agent_comment::authorize(app, &input["operation"]))
             .transpose()?;
-        let approved = session_full_access(request, issuer, action)?
-            || crate::control::owner_approval::ask_conversation_detailed(
-                app,
-                request,
-                crate::control::owner_approval::Prompt {
-                    title: "bycoda — Inbox operation approval",
-                    message: &(format!("{message}{thread_context}")),
-                    confirm: "Approve this operation",
-                    cancel: "Cancel",
-                },
-                details,
-                || taken.check(),
-            )?;
+        let approved = run_checked_approval(
+            check,
+            || session_full_access(request, issuer, action),
+            |keep_alive| {
+                crate::control::owner_approval::ask_conversation_detailed(
+                    app,
+                    request,
+                    crate::control::owner_approval::Prompt {
+                        title: "bycoda — Inbox operation approval",
+                        message: &(format!("{message}{thread_context}")),
+                        confirm: "Approve this operation",
+                        cancel: "Cancel",
+                    },
+                    details,
+                    keep_alive,
+                )
+            },
+            || taken.check(),
+        )?;
         let at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|_| "Clock unavailable")?
             .as_millis() as u64;
-        if request["deadline"]
-            .as_u64()
-            .is_none_or(|deadline| deadline <= at)
-        {
-            return Err("Inbox approval expired; no operation was submitted".into());
-        }
         if approved {
             if let Some(issue_permit) = issue_permit {
                 return Ok(json!({ "approved": true, "permit": issue_permit()? }));
@@ -616,20 +913,40 @@ mod secret_tests {
         use super::mail_request_message;
         use serde_json::json;
         assert!(mail_request_message("sessionMail.search", &json!({})).is_ok());
-        assert!(
-            mail_request_message("sessionMail.search", &json!({"query":"invoice"}))
-                .unwrap()
-                .contains("invoice")
-        );
-        assert!(
-            mail_request_message("sessionMail.read", &json!({"ref":"id"}))
-                .unwrap()
-                .contains("plain-text")
-        );
+        let search =
+            mail_request_message("sessionMail.search", &json!({"query":"invoice"})).unwrap();
+        assert!(search.ends_with("Search: invoice"), "{search}");
+        let read = mail_request_message("sessionMail.read", &json!({"ref":"id"})).unwrap();
+        assert!(read.contains("plain-text"));
+        assert!(read.ends_with("Reference: id"), "{read}");
         assert!(
             mail_request_message("sessionMail.read", &json!({"ref":"id","approved":true})).is_err()
         );
         assert!(mail_request_message("mail.send", &json!({})).is_err());
+        for bad in ["a\nb", "a\rb", "a\x1bb", "a\0b"] {
+            assert!(mail_request_message("sessionMail.search", &json!({"query": bad})).is_err());
+            assert!(mail_request_message("sessionMail.read", &json!({"ref": bad})).is_err());
+        }
+        let bidi_search =
+            mail_request_message("sessionMail.search", &json!({"query": "a\u{202e}b"})).unwrap();
+        assert!(!bidi_search.contains('\u{202e}'));
+        assert!(bidi_search.contains("\\u202e"));
+        let bidi_read =
+            mail_request_message("sessionMail.read", &json!({"ref": "a\u{202e}b"})).unwrap();
+        assert!(!bidi_read.contains('\u{202e}'));
+        assert!(bidi_read.contains("\\u202e"));
+
+        let full = mail_approval_message(
+            "sessionMail.search",
+            &json!({"cwd": "/repo/a\u{202e}b", "input": {"query": "invoice"}}),
+        )
+        .unwrap();
+        assert!(full.ends_with("Project: /repo/a\\u202eb"), "{full}");
+        assert!(mail_approval_message(
+            "sessionMail.search",
+            &json!({"cwd": "/repo\nFake: 1", "input": {}})
+        )
+        .is_err());
     }
     use super::*;
 
@@ -680,6 +997,16 @@ mod secret_tests {
         assert!(secret_input_fields(&json!({"name":"x".repeat(106),"purpose":"publish"})).is_err());
         assert!(secret_input_fields(&json!({"name":"A","purpose":"p".repeat(301)})).is_err());
         assert!(secret_input_fields(&json!({"purpose":"publish"})).is_err());
+        assert!(secret_approval_message(
+            &json!({"cwd":"/repo\nName: fake","input":{"name":"NPM_TOKEN","purpose":"publish"}})
+        )
+        .is_err());
+        let (_, secret_msg) = secret_approval_message(
+            &json!({"cwd":"/repo/\u{202e}a","input":{"name":"NPM_TOKEN","purpose":"publish"}}),
+        )
+        .unwrap();
+        assert!(!secret_msg.contains('\u{202e}'));
+        assert!(secret_msg.contains("\\u202e"));
     }
 }
 
@@ -703,6 +1030,15 @@ mod inbox_preview_tests {
         let mut invalid = operation.clone();
         invalid["comments"][0]["line"] = json!(0);
         assert!(inbox_approval_details(&invalid, "/repo", "").is_err());
+        assert!(inbox_approval_details(&operation, "/repo\nFake: 1", "").is_err());
+        let mut bidi = operation;
+        bidi["body"] = json!("Summary \u{202e}hidden");
+        let bidi_details = inbox_approval_details(&bidi, "/repo/\u{202e}a", "").unwrap();
+        assert_eq!(bidi_details["project"], "/repo/\\u202ea");
+        assert!(!bidi_details["review"]["body"]
+            .as_str()
+            .unwrap_or_default()
+            .contains('\u{202e}'));
     }
 }
 
@@ -830,5 +1166,321 @@ mod mcp_approval_tests {
         missing.as_object_mut().unwrap().remove("arguments");
         assert!(mcp_call_approval_message(&request(missing)).is_err());
         assert!(mcp_call_approval_message(&json!({"input": {}})).is_err());
+    }
+}
+
+#[cfg(test)]
+mod approval_liveness_tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+
+    const ERRORS: ApprovalErrors = ApprovalErrors {
+        issuer_changed: "issuer changed",
+        expired: "expired",
+        revoked: "revoked",
+    };
+
+    #[test]
+    fn verify_approval_liveness_enforces_taken_issuer_deadline_and_authority() {
+        assert!(
+            verify_approval_liveness(Some(200), 100, &ERRORS, || Ok(()), || true, || Ok(true),)
+                .is_ok()
+        );
+        assert_eq!(
+            verify_approval_liveness(
+                Some(200),
+                100,
+                &ERRORS,
+                || Err("taken".into()),
+                || true,
+                || Ok(true),
+            )
+            .unwrap_err(),
+            "taken"
+        );
+        assert_eq!(
+            verify_approval_liveness(Some(200), 100, &ERRORS, || Ok(()), || false, || Ok(true),)
+                .unwrap_err(),
+            "issuer changed"
+        );
+        assert_eq!(
+            verify_approval_liveness(Some(100), 100, &ERRORS, || Ok(()), || true, || Ok(true),)
+                .unwrap_err(),
+            "expired"
+        );
+        assert_eq!(
+            verify_approval_liveness(None, 100, &ERRORS, || Ok(()), || true, || Ok(true),)
+                .unwrap_err(),
+            "expired"
+        );
+        assert_eq!(
+            verify_approval_liveness(Some(200), 100, &ERRORS, || Ok(()), || true, || Ok(false),)
+                .unwrap_err(),
+            "revoked"
+        );
+    }
+
+    #[test]
+    fn dialog_liveness_check_polls_authority_after_interval_and_always_checks_taken() {
+        let live_calls = Cell::new(0usize);
+        let last = Cell::new(Instant::now());
+        assert!(dialog_liveness_check(
+            &last,
+            Duration::from_secs(60),
+            || Ok(()),
+            || {
+                live_calls.set(live_calls.get() + 1);
+                Ok(())
+            },
+        )
+        .is_ok());
+        assert_eq!(live_calls.get(), 0);
+        last.set(Instant::now() - Duration::from_secs(2));
+        let err = dialog_liveness_check(
+            &last,
+            Duration::from_secs(1),
+            || Ok(()),
+            || {
+                live_calls.set(live_calls.get() + 1);
+                Err("revoked".into())
+            },
+        )
+        .unwrap_err();
+        assert_eq!(err, "revoked");
+        assert_eq!(live_calls.get(), 1);
+    }
+
+    #[test]
+    fn run_checked_approval_gates_before_during_and_after_dialog() {
+        let asked = Cell::new(false);
+        let pre = run_checked_approval(
+            || Err("revoked".into()),
+            || Ok(false),
+            |_| {
+                asked.set(true);
+                Ok(true)
+            },
+            || Ok(()),
+        );
+        assert!(pre.is_err());
+        assert!(!asked.get());
+
+        let checks = Cell::new(0usize);
+        let post = run_checked_approval(
+            || {
+                checks.set(checks.get() + 1);
+                if checks.get() >= 2 {
+                    Err("revoked".into())
+                } else {
+                    Ok(())
+                }
+            },
+            || Ok(false),
+            |keep_alive| {
+                keep_alive()?;
+                Ok(true)
+            },
+            || Ok(()),
+        );
+        assert_eq!(post.unwrap_err(), "revoked");
+        assert_eq!(checks.get(), 2);
+
+        let full_calls = Cell::new(0usize);
+        let full_revoked = run_checked_approval(
+            || Ok(()),
+            || {
+                full_calls.set(full_calls.get() + 1);
+                Ok(full_calls.get() == 1)
+            },
+            |_| panic!("dialog must not open for full access"),
+            || Ok(()),
+        );
+        assert!(full_revoked.is_err());
+    }
+
+    #[test]
+    fn target_approval_gate_allows_independent_targets_concurrently() {
+        let gate = Arc::new(TargetApprovalGate::new(4, 2));
+        let first = gate
+            .acquire(
+                approval_target_key(
+                    "desktop",
+                    &json!({"environmentId": "h", "sessionId": "session-a"}),
+                ),
+                || Ok(()),
+            )
+            .unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let other_gate = gate.clone();
+        let handle = std::thread::spawn(move || {
+            let _second = other_gate
+                .acquire(
+                    approval_target_key(
+                        "desktop",
+                        &json!({"environmentId": "h", "sessionId": "session-b"}),
+                    ),
+                    || Ok(()),
+                )
+                .unwrap();
+            tx.send(()).unwrap();
+        });
+        rx.recv_timeout(Duration::from_secs(1))
+            .expect("independent target blocked behind another session");
+        drop(first);
+        handle.join().unwrap();
+    }
+
+    #[test]
+    fn target_approval_gate_orders_same_target_fifo_and_drops_cancelled_waiters() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let gate = Arc::new(TargetApprovalGate::new(4, 4));
+        let key = approval_target_key(
+            "inbox",
+            &json!({"environmentId": "h", "sessionId": "same-session"}),
+        );
+        let first = gate.acquire(key.clone(), || Ok(())).unwrap();
+
+        // Waiter 1 cancels while queued behind `first`.
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let (w1_done_tx, w1_done_rx) = std::sync::mpsc::channel();
+        let g1 = gate.clone();
+        let k1 = key.clone();
+        let c1 = cancelled.clone();
+        let t1 = std::thread::spawn(move || {
+            let res = g1.acquire(k1, || {
+                if c1.load(Ordering::Acquire) {
+                    Err("cancelled".into())
+                } else {
+                    Ok(())
+                }
+            });
+            w1_done_tx.send(res.err()).unwrap();
+        });
+
+        // Wait until waiter 1 is queued.
+        while gate
+            .state
+            .lock()
+            .unwrap()
+            .queues
+            .get(&key)
+            .map_or(0, |q| q.waiting.len())
+            < 1
+        {
+            std::thread::yield_now();
+        }
+
+        // Waiter 2 and waiter 3 queue in order after waiter 1.
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let (w2_entered_tx, w2_entered_rx) = std::sync::mpsc::channel();
+        let (w2_release_tx, w2_release_rx) = std::sync::mpsc::channel();
+        let g2 = gate.clone();
+        let k2 = key.clone();
+        let o2 = order.clone();
+        let t2 = std::thread::spawn(move || {
+            let _guard = g2.acquire(k2, || Ok(())).unwrap();
+            o2.lock().unwrap().push(2);
+            w2_entered_tx.send(()).unwrap();
+            w2_release_rx.recv().unwrap();
+        });
+
+        while gate
+            .state
+            .lock()
+            .unwrap()
+            .queues
+            .get(&key)
+            .map_or(0, |q| q.waiting.len())
+            < 2
+        {
+            std::thread::yield_now();
+        }
+
+        let (w3_done_tx, w3_done_rx) = std::sync::mpsc::channel();
+        let g3 = gate.clone();
+        let k3 = key.clone();
+        let o3 = order.clone();
+        let t3 = std::thread::spawn(move || {
+            let _guard = g3.acquire(k3, || Ok(())).unwrap();
+            o3.lock().unwrap().push(3);
+            w3_done_tx.send(()).unwrap();
+        });
+
+        while gate
+            .state
+            .lock()
+            .unwrap()
+            .queues
+            .get(&key)
+            .map_or(0, |q| q.waiting.len())
+            < 3
+        {
+            std::thread::yield_now();
+        }
+
+        // Cancel waiter 1 while `first` is still held; it exits promptly without waiting.
+        cancelled.store(true, Ordering::Release);
+        assert_eq!(
+            w1_done_rx.recv_timeout(Duration::from_secs(1)).unwrap(),
+            Some("cancelled".to_string())
+        );
+        t1.join().unwrap();
+
+        // Neither waiter 2 nor waiter 3 may enter while `first` is still held.
+        assert!(w2_entered_rx.try_recv().is_err());
+
+        // Release `first`: waiter 2 enters first, waiter 3 still waits.
+        drop(first);
+        w2_entered_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert!(w3_done_rx.try_recv().is_err());
+
+        // Release waiter 2: waiter 3 enters next.
+        w2_release_tx.send(()).unwrap();
+        w3_done_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        t2.join().unwrap();
+        t3.join().unwrap();
+
+        assert_eq!(*order.lock().unwrap(), vec![2, 3]);
+        assert!(gate.state.lock().unwrap().queues.is_empty());
+    }
+
+    #[test]
+    fn target_approval_gate_enforces_target_and_waiter_bounds() {
+        let gate = TargetApprovalGate::new(1, 0);
+        let _held = gate.acquire("a".into(), || Ok(())).unwrap();
+        assert!(gate.acquire("b".into(), || Ok(())).is_err());
+        assert!(gate.acquire("a".into(), || Ok(())).is_err());
+    }
+
+    #[test]
+    fn relay_target_key_scopes_prompted_desktop_and_inbox_approvals_only() {
+        let desktop = json!({"id": "1", "action": "desktop.act.authorize", "environmentId": "e", "sessionId": "s"});
+        let inbox_comment = json!({
+            "id": "2",
+            "action": "inbox.write.authorize",
+            "environmentId": "e",
+            "sessionId": "s",
+            "input": {"operation": {"action": "comment"}}
+        });
+        let jira_move = json!({
+            "id": "3",
+            "action": "inbox.write.authorize",
+            "environmentId": "e",
+            "sessionId": "s",
+            "input": {"operation": {"action": "jira-board-move"}}
+        });
+        let other =
+            json!({"id": "4", "action": "browser.open", "environmentId": "e", "sessionId": "s"});
+        assert_eq!(
+            relay_target_key(&desktop),
+            Some(approval_target_key("desktop", &desktop))
+        );
+        assert_eq!(
+            relay_target_key(&inbox_comment),
+            Some(approval_target_key("inbox", &inbox_comment))
+        );
+        assert_eq!(relay_target_key(&jira_move), None);
+        assert_eq!(relay_target_key(&other), None);
     }
 }

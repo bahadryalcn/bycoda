@@ -180,56 +180,35 @@ export function startAppSync(): () => void {
   let refreshing: Promise<void> | undefined;
   let connecting: Promise<void> | undefined;
   // A machine refresh or local-host link only reads/links; a failure leaves the last known
-  // machines untouched and is not a transport outcome. It blocks releasing the sync lock only
-  // while its latest attempt failed during a native cycle start, and any later success of the
-  // same operation clears it.
-  const cycleStarts = 0;
-  const uncertainAuxiliary = new Set<"machines" | "local-host">();
-  // `attempt` resolves true when it completed, false when it was skipped after shutdown;
-  // only a completed attempt clears the flag, a skipped one proves nothing.
-  const trackAuxiliary = (
-    name: "machines" | "local-host",
-    startedCycles: number,
-    attempt: Promise<boolean>,
-  ): Promise<void> =>
-    attempt.then(
-      (completed) => {
-        if (completed) uncertainAuxiliary.delete(name);
-      },
-      () => {
-        if (cycleStarts !== startedCycles) uncertainAuxiliary.add(name);
-      },
-    );
+  // machines untouched and is not an uncertain sync mutation.
   const refreshMachines = (explicit = false): Promise<void> => {
     if (stopped) return Promise.resolve();
     if (refreshing) return refreshing;
-    refreshing = trackAuxiliary(
-      "machines",
-      cycleStarts,
-      invoke<RemoteMachine[]>("remote_machines")
-        .then(async (value) => {
-          if (stopped) return undefined;
-          const all = Array.isArray(value) ? value : [];
-          applyMachineRoles(all);
-          try {
-            const savedIds = all.map((machine) => machine.id);
-            forgetRemovedSyncMachines(savedIds);
-            await forgetRemovedPeerCheckpoints(savedIds);
-          } catch (error) {
-            // Cleanup only frees storage; sync goes on with the leftovers.
-            console.warn("Could not forget removed machines' sync state", error);
-          }
-          if (stopped) return undefined;
-          return syncCapableMachines(all, explicit);
-        })
-        .then((value) => {
-          if (stopped || !value) return false;
-          machines = value;
-          return true;
-        }),
-    ).finally(() => {
-      refreshing = undefined;
-    });
+    refreshing = invoke<RemoteMachine[]>("remote_machines")
+      .then(async (value) => {
+        if (stopped) return undefined;
+        const all = Array.isArray(value) ? value : [];
+        applyMachineRoles(all);
+        try {
+          const savedIds = all.map((machine) => machine.id);
+          forgetRemovedSyncMachines(savedIds);
+          await forgetRemovedPeerCheckpoints(savedIds);
+        } catch (error) {
+          // Cleanup only frees storage; sync goes on with the leftovers.
+          console.warn("Could not forget removed machines' sync state", error);
+        }
+        if (stopped) return undefined;
+        return syncCapableMachines(all, explicit);
+      })
+      .then(
+        (value) => {
+          if (!stopped && value) machines = value;
+        },
+        () => undefined,
+      )
+      .finally(() => {
+        refreshing = undefined;
+      });
     return refreshing;
   };
   const ownership = createSyncWindowOwner(() => onOnline());
@@ -251,16 +230,16 @@ export function startAppSync(): () => void {
   const connectLocalHost = (): Promise<void> => {
     if (stopped) return Promise.resolve();
     if (connecting) return connecting;
-    connecting = trackAuxiliary(
-      "local-host",
-      cycleStarts,
-      invoke<unknown>("local_host_connect").then((machine) => {
-        if (machine) localLinked = true;
-        return true;
-      }),
-    ).finally(() => {
-      connecting = undefined;
-    });
+    connecting = invoke<unknown>("local_host_connect")
+      .then(
+        (machine) => {
+          if (machine) localLinked = true;
+        },
+        () => undefined,
+      )
+      .finally(() => {
+        connecting = undefined;
+      });
     return connecting;
   };
   const nudger = createDebouncer(() => loop.nudge(), NUDGE_DEBOUNCE_MS);
@@ -335,7 +314,7 @@ export function startAppSync(): () => void {
         refreshing ?? Promise.resolve(),
         connecting ?? Promise.resolve(),
       ]).then(
-        ([settled]) => settled && uncertainAuxiliary.size === 0,
+        ([settled]) => settled,
         () => false,
       ),
     );

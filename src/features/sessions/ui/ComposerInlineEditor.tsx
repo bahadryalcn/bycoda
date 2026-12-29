@@ -36,6 +36,7 @@ type Props = {
   placeholder: string;
   readOnly: boolean;
   disabled: boolean;
+  disabledReason?: string;
   spellCheck: boolean;
   onInlineAttachments: (ids: ReadonlySet<string> | null) => void;
   onRemoveAttachment: (id: string) => void;
@@ -53,6 +54,7 @@ export function ComposerInlineEditor({
   placeholder,
   readOnly,
   disabled,
+  disabledReason,
   spellCheck,
   onInlineAttachments,
   onRemoveAttachment,
@@ -269,6 +271,7 @@ export function ComposerInlineEditor({
           key={reference.value}
           citations={references.citationSources}
           disabled={readOnly || disabled}
+          disabledReason={disabledReason}
           onChange={onChangeCitations}
           openFileComment={{ id: reference.value, anchor: active.anchor }}
           onCloseFileComment={close}

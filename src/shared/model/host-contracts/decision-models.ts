@@ -66,6 +66,14 @@ export const DecisionSourceSchema = DecisionSourceInputSchema.extend({
   costPerMTokens: z.number().min(0).optional(),
 });
 
+/**
+ * Listed sources add `managedInstall` only when the caller explicitly passes `includeManaged: true`
+ * (gated on `DECISION_OWNERSHIP_CAPABILITY`), so strict older clients keep receiving the frozen shape.
+ */
+export const DecisionListedSourceSchema = DecisionSourceSchema.extend({
+  managedInstall: z.boolean().optional(),
+});
+
 export const DecisionRouteSchema = z.strictObject({
   sourceIds: z.array(IdentifierSchema).max(16),
   threshold: z.number().min(0).max(1),
@@ -218,8 +226,11 @@ export const DecisionLocalStartParamsSchema = z.union([
   z.strictObject({ taskType: DecisionTaskTypeSchema }),
 ]);
 
+export const DecisionSourcesListParamsSchema = z.strictObject({
+  includeManaged: z.boolean().optional(),
+});
 export const DecisionSourcesListResultSchema = z.strictObject({
-  sources: z.array(DecisionSourceSchema).max(64),
+  sources: z.array(DecisionListedSourceSchema).max(64),
 });
 export const DecisionSourcesAddParamsSchema = z.strictObject({
   source: DecisionSourceInputSchema,
@@ -260,6 +271,11 @@ export const DecisionLocalPlanSchema = z.strictObject({
  * report its bytes, and cancel it. An older Host only has the awaited `decisionModels.local.install`.
  */
 export const DECISION_INSTALL_CAPABILITY = "decisionModels.install.v1";
+/**
+ * A Host that advertises this capability accepts `includeManaged: true` on `decisionModels.sources.list`
+ * and reports verified installer ownership via `managedInstall`.
+ */
+export const DECISION_OWNERSHIP_CAPABILITY = "decisionModels.ownership.v1";
 export const DecisionInstallProgressSchema = z.strictObject({
   modelId: IdentifierSchema,
   fileName: text(260),
@@ -339,7 +355,7 @@ export const DecisionRoutingSetParamsSchema = z.strictObject({
 /** Method inventory for `decisionModels.*`. Served through owner RPC; not advertised on WS. */
 export const DECISION_MODELS_RPC = {
   "decisionModels.sources.list": {
-    params: EmptyParamsSchema,
+    params: DecisionSourcesListParamsSchema,
     result: DecisionSourcesListResultSchema,
     query: true,
   },

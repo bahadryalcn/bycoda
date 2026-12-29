@@ -13,6 +13,7 @@ import {
 
 const state = vi.hoisted(() => ({
   rename: vi.fn(() => true),
+  apply: vi.fn(async () => "applied" as "applied" | "image-missing"),
   share: vi.fn(),
   confirm: vi.fn((_request: { onConfirm: () => void }) => Promise.resolve(true)),
   themes: [{ id: "night", name: "Siyah Ufuk", createdAt: 1, updatedAt: 1, look: {} }] as {
@@ -25,7 +26,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("./savedThemeActions", () => ({
   renameTheme: state.rename,
-  applySavedTheme: vi.fn(),
+  applySavedTheme: state.apply,
   deleteTheme: vi.fn(),
   overwriteWithCurrentLook: vi.fn(),
 }));
@@ -73,6 +74,8 @@ afterEach(() => {
   act(() => root.render(null));
   resetGeneratorSession();
   state.rename.mockClear();
+  state.apply.mockReset();
+  state.apply.mockResolvedValue("applied");
   state.share.mockClear();
   state.themes = [{ id: "night", name: "Siyah Ufuk", createdAt: 1, updatedAt: 1, look: {} }];
 });
@@ -228,4 +231,23 @@ it.each([
   });
   expect(state.rename).toHaveBeenCalledWith("night", "Gece");
   expect(readGeneratorValue("selectedLookName", "")).toBe(expected);
+});
+
+it("updates selectedLookName only when a saved theme is applied, not when its media is missing", async () => {
+  writeGeneratorValue("selectedLookName", "Previous Look", "");
+  state.apply.mockResolvedValueOnce("image-missing");
+  act(() => root.render(createElement(SavedThemes, { appearance })));
+  await act(async () => {
+    primary().click();
+  });
+  expect(container.textContent).toContain(
+    "Saved media is missing. Your current design is unchanged.",
+  );
+  expect(readGeneratorValue("selectedLookName", "")).toBe("Previous Look");
+
+  state.apply.mockResolvedValueOnce("applied");
+  await act(async () => {
+    primary().click();
+  });
+  expect(readGeneratorValue("selectedLookName", "")).toBe("Siyah Ufuk");
 });

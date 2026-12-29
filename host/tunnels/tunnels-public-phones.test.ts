@@ -104,17 +104,28 @@ describe("Tailscale Funnel tunnel", () => {
     await s.service.close();
   });
 
-  it("refuses dev servers and fails closed when no Funnel port is free", async () => {
+  it("refuses dev servers and distinguishes exhausted Funnel ports from config read failures", async () => {
     const s = await setup();
     await expect(
       s.service.start({ provider: "tailscale", target: "dev-server", localUrl: "3000" }),
     ).rejects.toThrow("invalid-target");
+
     const full = await setup(0);
     expect(await full.service.start({ provider: "tailscale", target: "host" })).toMatchObject({
       state: "error",
-      issue: "connection-failed",
+      issue: "funnel-ports-busy",
     });
     expect(full.launch).not.toHaveBeenCalled();
+
+    const unreadable = await setup(443);
+    unreadable.funnel.mockRejectedValueOnce(new Error("tailscale serve status failed"));
+    expect(await unreadable.service.start({ provider: "tailscale", target: "host" })).toMatchObject(
+      {
+        state: "error",
+        issue: "connection-failed",
+      },
+    );
+    expect(unreadable.launch).not.toHaveBeenCalled();
   });
 
   it("reopens a kept address after a Host restart, and stops coming back once stopped", async () => {

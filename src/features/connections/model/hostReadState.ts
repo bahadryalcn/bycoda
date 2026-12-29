@@ -16,11 +16,13 @@ function readStoredSince(): Record<string, number> {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem(SINCE_KEY) ?? "{}");
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return Object.fromEntries(
-      Object.entries(parsed).filter((entry): entry is [string, number] =>
-        Number.isFinite(entry[1]),
-      ),
-    );
+    const out: Record<string, number> = {};
+    for (const [rawKey, value] of Object.entries(parsed)) {
+      if (!Number.isFinite(value)) continue;
+      const key = pathKey(rawKey);
+      if (!(key in out) || rawKey === key) out[key] = value as number;
+    }
+    return out;
   } catch {
     return {};
   }

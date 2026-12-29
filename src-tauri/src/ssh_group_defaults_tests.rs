@@ -297,6 +297,66 @@ fn environment_limits_and_explicit_shell_type_are_enforced() {
 }
 
 #[test]
+fn save_cas_enforces_powershell_budget_preserves_revision_and_allows_legacy_repair() {
+    let path = temp_groups_path();
+    let initial = save_cas(&path, &group(), None).unwrap();
+    assert_eq!(initial.revision, 1);
+
+    // Two 3 KiB values exceed the rendered PowerShell budget; save is refused and revision stays intact.
+    let mut oversized = initial.clone();
+    oversized.shell_kind = Some(RemoteShellKind::Powershell);
+    oversized.environment = vec![
+        LiteralEnvironment {
+            name: "APP_A".into(),
+            value: "a".repeat(3072),
+        },
+        LiteralEnvironment {
+            name: "APP_B".into(),
+            value: "b".repeat(3072),
+        },
+    ];
+    let error = save_cas(&path, &oversized, Some(initial.revision)).unwrap_err();
+    assert!(error.contains("PowerShell command budget"), "{error}");
+    assert_eq!(get(&path, &initial.id).unwrap(), Some(initial.clone()));
+
+    // Quoted Unicode near the encoded boundary is also refused for PowerShell.
+    let mut unicode_over = initial.clone();
+    unicode_over.shell_kind = Some(RemoteShellKind::Powershell);
+    unicode_over.environment = vec![LiteralEnvironment {
+        name: "APP_UNI".into(),
+        value: "\"日本語\"".repeat(360),
+    }];
+    assert!(save_cas(&path, &unicode_over, Some(initial.revision)).is_err());
+    assert_eq!(get(&path, &initial.id).unwrap(), Some(initial.clone()));
+
+    // Matching POSIX save succeeds without hitting PowerShell's command ceiling.
+    let mut posix_same = oversized.clone();
+    posix_same.shell_kind = Some(RemoteShellKind::Posix);
+    let saved_posix = save_cas(&path, &posix_same, Some(initial.revision)).unwrap();
+    assert_eq!(saved_posix.revision, 2);
+
+    // Legacy oversized PowerShell rows already on disk remain loadable alongside other groups and repairable.
+    let mut legacy_row = oversized.clone();
+    legacy_row.id = "legacy-oversized".into();
+    legacy_row.revision = 1;
+    let stored = serde_json::json!({ "groups": [saved_posix, legacy_row] });
+    std::fs::write(&path, serde_json::to_vec(&stored).unwrap()).unwrap();
+    let loaded = list(&path).unwrap();
+    assert_eq!(loaded.len(), 2);
+
+    let mut repaired = loaded
+        .into_iter()
+        .find(|row| row.id == "legacy-oversized")
+        .unwrap();
+    repaired.environment = vec![LiteralEnvironment {
+        name: "APP_A".into(),
+        value: "trimmed".into(),
+    }];
+    let repaired = save_cas(&path, &repaired, Some(1)).unwrap();
+    assert_eq!(repaired.revision, 2);
+}
+
+#[test]
 fn strict_schema_and_corrupt_saved_rows_never_become_defaults() {
     let mut value = serde_json::to_value(group()).unwrap();
     value["password"] = serde_json::json!("not-accepted");

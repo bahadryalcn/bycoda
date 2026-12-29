@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider, notifyManager } from "@tanstack/react
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setConnectionErrorGate } from "../../../shared/ui/connectionErrorGate";
 import type { RemoteMachine } from "../../connections/public/protocol";
 import { newTaskDraft } from "../model/taskClient";
 import { newComposerDraft, type WorkComposerDraft } from "../model/workComposerDraft";
@@ -25,8 +26,11 @@ vi.mock("./TaskWorkspacePicker", () => ({
   taskWorkspaceScope: () => "host:/project",
   TaskWorkspacePicker: () => null,
 }));
+const crewsState = vi.hoisted(() => ({
+  current: { isFetching: false, error: null } as Record<string, unknown>,
+}));
 vi.mock("../../crews/model/crewClient", () => ({
-  useProjectCrews: () => ({ isFetching: false, error: null }),
+  useProjectCrews: () => crewsState.current,
 }));
 vi.mock("../../automations/public/RepeatTriggerField", () => ({
   AutomationTriggerField: () => createElement("div", { "data-trigger": "" }),
@@ -56,6 +60,8 @@ let root: Root;
 let client: QueryClient;
 let container: HTMLDivElement;
 beforeEach(() => {
+  crewsState.current = { isFetching: false, error: null, refetch: vi.fn() };
+  setConnectionErrorGate(null);
   notifyManager.setScheduler((callback) => callback());
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -64,6 +70,7 @@ beforeEach(() => {
   root = createRoot(container);
 });
 afterEach(() => {
+  setConnectionErrorGate(null);
   act(() => root.unmount());
   container.remove();
   client.clear();
@@ -214,4 +221,140 @@ it("keeps a repeat edit on its kind, with only the trigger editable", async () =
   expect(container.querySelector('[aria-label^="How:"]')).toBeNull();
   expect(container.querySelector('[role="radio"]')).toBeNull();
   expect(primary().textContent).toBe("Save");
+});
+
+it("distinguishes pending, failed, centrally suppressed, cached and deleted crews in the composer", async () => {
+  const crewDraft = seed({
+    continueUntilDone: false,
+    executor: { kind: "crew", crewDefinitionId: "crew-1" },
+  });
+  const submit = vi.fn();
+
+  // Initial loading with More options closed shows loading copy, not a replacement prompt.
+  crewsState.current = { data: undefined, error: null, isFetching: true, refetch: vi.fn() };
+  await render(crewDraft, submit);
+  expect(container.textContent).toContain("Loading crews…");
+  expect(container.textContent).not.toContain("Choose an available crew in More options.");
+  expect(primary().disabled).toBe(true);
+
+  // Failed first read with More options closed offers Retry and avoids raw text or replacement copy.
+  const refetch = vi.fn().mockResolvedValue(undefined);
+  const raw = "Host rejected: temporary read error";
+  crewsState.current = {
+    data: undefined,
+    error: new Error(raw),
+    visibleError: "Could not reach the host.",
+    errorDetails: raw,
+    pendingFailure: false,
+    isFetching: false,
+    refetch,
+  };
+  await render(crewDraft, submit);
+  expect(container.textContent).toContain("Could not load the crews for this project.");
+  expect(container.textContent).not.toContain(raw);
+  expect(container.textContent).not.toContain("Choose an available crew in More options.");
+  expect(primary().disabled).toBe(true);
+  const retry = [...container.querySelectorAll("button")].find(
+    (entry) => entry.textContent === "Retry",
+  )!;
+  expect(retry).toBeTruthy();
+  await act(async () => retry.click());
+  expect(refetch).toHaveBeenCalledOnce();
+
+  // Opening More options moves the error inside the crew row without duplicating it.
+  const summary = [...container.querySelectorAll("summary")].find((entry) =>
+    entry.textContent?.includes("More options"),
+  )!;
+  await act(async () => summary.click());
+  expect(
+    [...container.querySelectorAll("button")].filter((entry) => entry.textContent === "Retry"),
+  ).toHaveLength(1);
+  expect(container.textContent).not.toContain("choose an available crew");
+
+  // Central connection suppression hides the local error without falling through to missing-crew copy.
+  setConnectionErrorGate(() => true);
+  await render(crewDraft, submit);
+  expect(container.textContent).not.toContain("Could not load the crews for this project.");
+  expect(container.textContent).not.toContain("choose an available crew");
+  expect(primary().disabled).toBe(true);
+  setConnectionErrorGate(null);
+
+  // Retry recovery resolves the saved crew ID unchanged; cached match survives a failed refresh.
+  crewsState.current = {
+    data: {
+      machine: { id: "host" },
+      taskExecutionSupported: true,
+      definitions: [{ id: "crew-1", name: "Review crew" }],
+    },
+    error: new Error("refresh failed"),
+    visibleError: "Refresh failed",
+    errorDetails: "refresh failed",
+    pendingFailure: false,
+    isFetching: false,
+    refetch,
+  };
+  await render(crewDraft, submit);
+  expect(primary().disabled).toBe(false);
+  await act(async () => primary().click());
+  expect(submit).toHaveBeenCalledWith(
+    expect.objectContaining({ executor: { kind: "crew", crewDefinitionId: "crew-1" } }),
+  );
+
+  // Genuine deletion shows the replacement warning and blocks submission.
+  crewsState.current = {
+    data: { machine: { id: "host" }, taskExecutionSupported: true, definitions: [] },
+    error: null,
+    isFetching: false,
+    refetch,
+  };
+  await act(async () => summary.click());
+  await render(crewDraft, submit);
+  expect(container.textContent).toContain("Choose an available crew in More options.");
+  expect(primary().disabled).toBe(true);
+});
+
+it("does not prompt to replace the crew when a stale empty cache fails to refresh and recovers on retry", async () => {
+  const crewDraft = seed({
+    continueUntilDone: false,
+    executor: { kind: "crew", crewDefinitionId: "crew-1" },
+  });
+  const submit = vi.fn();
+  const refetch = vi.fn().mockResolvedValue(undefined);
+  crewsState.current = {
+    data: { machine: { id: "host" }, taskExecutionSupported: true, definitions: [] },
+    error: new Error("Host rejected: temporary error"),
+    visibleError: "Temporary error",
+    errorDetails: "Host rejected: temporary error",
+    pendingFailure: false,
+    isFetching: false,
+    refetch,
+  };
+  await render(crewDraft, submit);
+  expect(container.textContent).toContain("Could not load the crews for this project.");
+  expect(container.textContent).not.toContain("Choose an available crew in More options.");
+  expect(primary().disabled).toBe(true);
+
+  const retry = [...container.querySelectorAll("button")].find(
+    (entry) => entry.textContent === "Retry",
+  )!;
+  expect(retry).toBeTruthy();
+  await act(async () => retry.click());
+  expect(refetch).toHaveBeenCalledOnce();
+
+  crewsState.current = {
+    data: {
+      machine: { id: "host" },
+      taskExecutionSupported: true,
+      definitions: [{ id: "crew-1", name: "Review crew" }],
+    },
+    error: null,
+    isFetching: false,
+    refetch,
+  };
+  await render(crewDraft, submit);
+  expect(primary().disabled).toBe(false);
+  await act(async () => primary().click());
+  expect(submit).toHaveBeenCalledWith(
+    expect.objectContaining({ executor: { kind: "crew", crewDefinitionId: "crew-1" } }),
+  );
 });

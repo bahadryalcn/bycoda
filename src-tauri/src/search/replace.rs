@@ -69,7 +69,8 @@ fn replace_sync(
         return Err("Replacement is too large".into());
     }
     let pattern = pattern(&options.search)?;
-    let result = search_project_sync(root, &options.search, &AtomicBool::new(false))?;
+    let result =
+        search_project_sync_with_roots(root, root, &options.search, &AtomicBool::new(false))?;
     let mut lines: std::collections::BTreeMap<String, Vec<u32>> = std::collections::BTreeMap::new();
     for found in result.matches {
         lines.entry(found.relative).or_default().push(found.line);

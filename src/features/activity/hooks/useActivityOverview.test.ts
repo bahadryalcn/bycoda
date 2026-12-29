@@ -2,12 +2,15 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useActivityOverview } from "./useActivityOverview";
+import { ActivitySources } from "../ui/ActivitySources";
+import { useActivityOverview, type ActivityOverview } from "./useActivityOverview";
 
 const mocks = vi.hoisted(() => ({
   getActivitySummary: vi.fn(),
   listDevices: vi.fn(),
   reportAccountFailure: vi.fn(),
+  loadCombinedActivity: vi.fn(),
+  machineRefs: vi.fn(() => [] as { id: string; name: string; local: boolean }[]),
 }));
 vi.mock("../../account", () => ({
   accountApi: () => ({
@@ -21,8 +24,8 @@ vi.mock("../../connections/public/connections", () => ({
   useRemoteMachines: () => ({ machines: [] }),
 }));
 vi.mock("../model/machineActivity", () => ({
-  loadCombinedActivity: vi.fn(),
-  machineRefs: () => [],
+  loadCombinedActivity: mocks.loadCombinedActivity,
+  machineRefs: mocks.machineRefs,
 }));
 
 const summary = {
@@ -46,6 +49,8 @@ afterEach(() => {
   mocks.getActivitySummary.mockReset();
   mocks.listDevices.mockReset();
   mocks.reportAccountFailure.mockReset();
+  mocks.loadCombinedActivity.mockReset();
+  mocks.machineRefs.mockReset().mockReturnValue([]);
 });
 
 async function mount() {
@@ -107,4 +112,127 @@ it("reports the first failure after a success, not every failed tick", async () 
   expect(mocks.getActivitySummary).toHaveBeenCalledTimes(4);
   expect(mocks.reportAccountFailure).toHaveBeenCalledTimes(1);
   await act(async () => root.unmount());
+});
+
+it("exposes cloud fallback to machines, stale retained cloud totals, recovery, and scope clear", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  const localSummary = { today: 15, week: 40, month: 80, year: 120, last7Days: [] };
+  const cloudSummary = {
+    today: 30,
+    week: 90,
+    month: 200,
+    year: 400,
+    last7Days: [],
+    perDevice: [
+      { deviceId: "raw-id-alpha", today: 10, week: 30, month: 60, year: 100 },
+      { deviceId: "raw-id-beta", today: 20, week: 60, month: 140, year: 300 },
+    ],
+  };
+  mocks.machineRefs.mockReturnValue([{ id: "local", name: "This machine", local: true }]);
+  mocks.loadCombinedActivity.mockResolvedValue({
+    summary: localSummary,
+    machines: [
+      { id: "local", name: "This machine", local: true, status: "ok", totals: localSummary },
+    ],
+  });
+  mocks.getActivitySummary
+    .mockRejectedValueOnce(new Error("cloud down"))
+    .mockResolvedValueOnce(cloudSummary)
+    .mockRejectedValueOnce(new Error("cloud refresh failed"))
+    .mockResolvedValueOnce(cloudSummary);
+  mocks.listDevices.mockRejectedValue(new Error("devices unavailable"));
+
+  let latest!: ActivityOverview;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  function Probe() {
+    latest = useActivityOverview();
+    return createElement(ActivitySources, { overview: latest });
+  }
+
+  try {
+    // 1. Initial cloud failure falls back to machines and shows the actual scope note.
+    await act(async () => root.render(createElement(Probe)));
+    expect(latest.source).toBe("machines");
+    expect(latest.fallback).toBe(true);
+    expect(latest.stale).toBe(false);
+    expect(latest.failed).toBe(false);
+    expect(latest.summary?.today).toBe(15);
+    expect(host.textContent).toContain("Account unavailable: This computer only");
+
+    // 2. Cloud recovery clears fallback; missing device names localize without raw IDs.
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(latest.source).toBe("cloud");
+    expect(latest.fallback).toBe(false);
+    expect(latest.stale).toBe(false);
+    expect(latest.summary?.today).toBe(30);
+    expect(host.textContent).not.toContain("Account unavailable");
+    expect(host.textContent).toContain("Unknown device");
+    expect(host.textContent).not.toContain("raw-id-alpha");
+    expect(host.textContent).not.toContain("raw-id-beta");
+
+    // 3. Failed cloud refresh after success retains cloud totals and flags stale.
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(latest.source).toBe("cloud");
+    expect(latest.fallback).toBe(false);
+    expect(latest.stale).toBe(true);
+    expect(latest.summary?.today).toBe(30);
+    expect(host.textContent).toContain(
+      "Could not refresh active time. Showing last loaded totals.",
+    );
+
+    // 4. Switching scope to machines clears cloud stale immediately.
+    await act(async () => latest.setScope("machines"));
+    expect(latest.scope).toBe("machines");
+    expect(latest.source).toBe("machines");
+    expect(latest.stale).toBe(false);
+    expect(latest.fallback).toBe(false);
+    expect(host.textContent).not.toContain("Could not refresh active time");
+
+    // 5. Switching back to all recovers cleanly on success.
+    await act(async () => latest.setScope("all"));
+    expect(latest.source).toBe("cloud");
+    expect(latest.stale).toBe(false);
+    expect(latest.fallback).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+
+it("reports summary as unavailable instead of zero totals when cloud and every machine fail to answer", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  const emptySummary = { today: 0, week: 0, month: 0, year: 0, last7Days: [] };
+  mocks.machineRefs.mockReturnValue([{ id: "local", name: "This machine", local: true }]);
+  mocks.loadCombinedActivity.mockResolvedValue({
+    summary: emptySummary,
+    machines: [{ id: "local", name: "This machine", local: true, status: "unavailable" }],
+  });
+  mocks.getActivitySummary.mockRejectedValue(new Error("cloud down"));
+
+  let latest!: ActivityOverview;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  function Probe() {
+    latest = useActivityOverview();
+    return createElement(ActivitySources, { overview: latest });
+  }
+
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    expect(latest.summary).toBeNull();
+    expect(latest.failed).toBe(true);
+    expect(latest.fallback).toBe(false);
+    expect(latest.stale).toBe(false);
+    expect(host.textContent).not.toContain("This machine only");
+    expect(host.textContent).not.toContain("This computer only");
+    expect(host.textContent).not.toContain("Account unavailable");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
 });

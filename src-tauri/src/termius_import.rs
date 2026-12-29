@@ -214,6 +214,98 @@ pub fn termius_import_forget(window: tauri::Window, ticket: String) -> Result<()
         .forget(&ticket, window.label())
 }
 
+struct ApplyError {
+    message: String,
+    may_have_written: bool,
+}
+
+impl ApplyError {
+    fn pre_write(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            may_have_written: false,
+        }
+    }
+
+    fn may_have_written(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            may_have_written: true,
+        }
+    }
+
+    fn into_message(self) -> String {
+        if self.may_have_written {
+            format!(
+                "{} Import may be incomplete. Scan Termius again before trying again.",
+                self.message
+            )
+        } else {
+            self.message
+        }
+    }
+}
+
+fn apply_scan(
+    scan: &Scan,
+    expected_fingerprint: &str,
+    existing: &[serde_json::Value],
+    selected: &HashSet<String>,
+    import_keys: bool,
+    key_dir: &std::path::Path,
+    validate: impl Fn(&serde_json::Value) -> Result<(), String>,
+    save_key: impl FnMut(&std::path::Path, &str) -> Result<std::path::PathBuf, String>,
+    write_store: impl FnOnce(&[serde_json::Value]) -> Result<(), String>,
+) -> Result<Outcome, String> {
+    let run = (|| -> Result<Outcome, ApplyError> {
+        if fingerprint(scan) != expected_fingerprint {
+            return Err(ApplyError::pre_write(
+                "Termius data changed after preview. Scan Termius again.",
+            ));
+        }
+        // Validate every selected row before saving any keys or changing the inventory.
+        for host in scan
+            .hosts
+            .iter()
+            .filter(|h| selected.contains(&h.preview.source_id))
+        {
+            ssh_security::validate_endpoint(&endpoint(&host.preview))
+                .map_err(ApplyError::pre_write)?;
+            if host.preview.name.trim().is_empty()
+                || host.preview.name.len() > 200
+                || host.preview.name.chars().any(char::is_control)
+            {
+                return Err(ApplyError::pre_write(
+                    "Termius contains an invalid server name",
+                ));
+            }
+            if host.preview.requires_review {
+                return Err(ApplyError::pre_write(
+                    "Review proxy or host-chain settings before importing this record",
+                ));
+            }
+        }
+        let (records, result) = crate::termius_transfer::prepare_with_saver(
+            scan,
+            existing,
+            selected,
+            import_keys,
+            key_dir,
+            validate,
+            save_key,
+        )
+        .map_err(|failure| ApplyError {
+            message: failure.message,
+            may_have_written: failure.may_have_written,
+        })?;
+        if result.imported > 0 {
+            write_store(&records).map_err(ApplyError::may_have_written)?;
+        }
+        Ok(result)
+    })();
+    run.map_err(ApplyError::into_message)
+}
+
 #[tauri::command(async)]
 pub fn termius_import_apply(
     app: tauri::AppHandle,
@@ -233,58 +325,31 @@ pub fn termius_import_apply(
         owner: window.label().into(),
         claim,
     };
-    let result = (|| -> Result<Outcome, String> {
-        let scan = termius_reader::scan(&preview.profile)?;
-        if fingerprint(&scan) != preview.fingerprint {
-            return Err("Termius data changed after preview. Scan Termius again.".into());
-        }
-        // Validate every selected row before saving any keys or changing the inventory.
-        for host in scan
-            .hosts
-            .iter()
-            .filter(|h| selected.contains(&h.preview.source_id))
-        {
-            ssh_security::validate_endpoint(&endpoint(&host.preview))?;
-            if host.preview.name.trim().is_empty()
-                || host.preview.name.len() > 200
-                || host.preview.name.chars().any(char::is_control)
-            {
-                return Err("Termius contains an invalid server name".into());
-            }
-            if host.preview.requires_review {
-                return Err(
-                    "Review proxy or host-chain settings before importing this record".into(),
-                );
-            }
-        }
-        let _guard = state
-            .store
-            .lock()
-            .map_err(|_| "Connection store is locked")?;
-        let path = remote::store_path(&app)?;
-        let existing = remote::read_store_values(&path)?;
-        let key_dir = app
-            .path()
-            .app_data_dir()
-            .map_err(|_| "Could not find application data")?
-            .join("termius-keys");
-        let (records, result) = crate::termius_transfer::prepare(
-            &scan,
-            &existing,
-            &selected,
-            import_keys,
-            &key_dir,
-            |value| server_inventory::project(value).map(|_| ()),
-        )?;
-        if result.imported > 0 {
-            remote::write_store_values(&path, &records)?;
-        }
-        let _ = app.emit("server-inventory-changed", ());
-        Ok(result)
-    })();
-    result.map_err(|error| {
-        format!("{error} Import may be incomplete. Scan Termius again before trying again.")
-    })
+    let scan = termius_reader::scan(&preview.profile)?;
+    let _guard = state
+        .store
+        .lock()
+        .map_err(|_| "Connection store is locked")?;
+    let path = remote::store_path(&app)?;
+    let existing = remote::read_store_values(&path)?;
+    let key_dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|_| "Could not find application data")?
+        .join("termius-keys");
+    let result = apply_scan(
+        &scan,
+        &preview.fingerprint,
+        &existing,
+        &selected,
+        import_keys,
+        &key_dir,
+        |value| server_inventory::project(value).map(|_| ()),
+        crate::termius_keys::save,
+        |records| remote::write_store_values(&path, records),
+    )?;
+    let _ = app.emit("server-inventory-changed", ());
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -382,6 +447,82 @@ mod tests {
         assert!(registry
             .claim("expired", "owner", &selected, now + TTL)
             .is_err());
+    }
+
+    #[test]
+    fn changed_fingerprint_reports_exact_pre_write_error_while_post_key_failure_warns_incomplete() {
+        let make_scan = |host: &str| Scan {
+            warnings: vec![],
+            hosts: vec![termius_reader::Candidate {
+                key: Some(String::from("private-key").into()),
+                preview: HostPreview {
+                    source_id: "one".into(),
+                    name: host.into(),
+                    endpoint: termius_reader::Endpoint {
+                        host: host.into(),
+                        user: None,
+                        port: 22,
+                    },
+                    group: None,
+                    tags: vec![],
+                    has_key: true,
+                    needs_password: false,
+                    requires_review: false,
+                    warnings: vec![],
+                },
+            }],
+        };
+        let original = make_scan("alpha.test");
+        let changed = make_scan("beta.test");
+        let selected = HashSet::from(["one".into()]);
+        let mut wrote_key = false;
+        let mut wrote_store = false;
+        let mismatch = apply_scan(
+            &changed,
+            &fingerprint(&original),
+            &[],
+            &selected,
+            true,
+            std::path::Path::new("unused"),
+            |_| Ok(()),
+            |dir, _| {
+                wrote_key = true;
+                Ok(dir.join("k"))
+            },
+            |_| {
+                wrote_store = true;
+                Ok(())
+            },
+        )
+        .err()
+        .expect("changed fingerprint must fail");
+        assert_eq!(
+            mismatch,
+            "Termius data changed after preview. Scan Termius again."
+        );
+        assert!(!wrote_key && !wrote_store);
+
+        let after_key = apply_scan(
+            &original,
+            &fingerprint(&original),
+            &[],
+            &selected,
+            true,
+            std::path::Path::new("unused"),
+            |_| Ok(()),
+            |dir, _| {
+                wrote_key = true;
+                Ok(dir.join("k"))
+            },
+            |_| Err("Could not save connections".into()),
+        )
+        .err()
+        .expect("store write failure after key save must fail");
+        assert!(wrote_key);
+        assert_eq!(
+            after_key,
+            "Could not save connections Import may be incomplete. Scan Termius again before trying again."
+        );
     }
 
     #[test]

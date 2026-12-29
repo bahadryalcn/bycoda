@@ -66,8 +66,17 @@ export type ServerRecord = {
   sshEndpoint?: SshEndpoint;
   /** Current inherited destination; sshEndpoint retains the editable base overrides. */
   effectiveSshEndpoint?: SshEndpoint;
+  /** Safe per-row error when an inherited SSH group could not be resolved. */
+  configurationError?: string;
   metadata: ServerMetadata;
 };
+/** Returns the resolved SSH endpoint only when the record has no configuration error. */
+export function usableSshEndpoint(
+  server?: Pick<ServerRecord, "sshEndpoint" | "effectiveSshEndpoint" | "configurationError">,
+): SshEndpoint | undefined {
+  if (!server || server.configurationError) return undefined;
+  return server.effectiveSshEndpoint ?? server.sshEndpoint;
+}
 const CHANGE = "bycoda:server-inventory";
 const HOST_CHANGE = "bycoda:remote-machines";
 export const refreshServerInventory = () => window.dispatchEvent(new Event(CHANGE));

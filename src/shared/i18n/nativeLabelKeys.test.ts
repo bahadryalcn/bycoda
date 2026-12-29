@@ -60,6 +60,14 @@ it("covers every message the native shell translates", () => {
   const notifications = [...rust("desktop_shortcut.rs").matchAll(/translated\(\s*"([^"]+)"/g)];
   expect(notifications.length).toBeGreaterThan(0);
   for (const [, message] of notifications) need(message);
+  const quitDialog = [...rust("window/quit_finalization.rs").matchAll(/translate\(\s*"([^"]+)"/g)];
+  expect(quitDialog.length).toBeGreaterThan(0);
+  for (const [, message] of quitDialog) need(message);
+  const webviewRecovery = [
+    ...rust("webview_recovery/webview2.rs").matchAll(/translate\(\s*"([^"]+)"/g),
+  ];
+  expect(webviewRecovery.length).toBeGreaterThan(0);
+  for (const [, message] of webviewRecovery) need(message);
   expect(missing).toEqual([]);
 });
 

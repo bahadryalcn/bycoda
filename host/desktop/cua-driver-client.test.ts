@@ -80,3 +80,97 @@ it("stops the driver when an unfinished line exceeds the limit", async () => {
   await rejected;
   expect(proc.exitCode).toBe(1);
 });
+
+function createMultiGenDriver(
+  failMethodOnFirst: "initialize" | "notifications/initialized" | "tools/call",
+  asyncError: boolean,
+) {
+  type FakeProc = EventEmitter & {
+    stdout: PassThrough;
+    stdin: PassThrough;
+    exitCode: number | null;
+    kill: () => boolean;
+  };
+  const procs: FakeProc[] = [];
+  const client = new CuaDriverClient(() => {
+    const stdout = new PassThrough();
+    const stdin = new PassThrough();
+    const gen = procs.length;
+    const proc: FakeProc = Object.assign(new EventEmitter(), {
+      stdout,
+      stdin,
+      exitCode: null as number | null,
+      kill() {
+        proc.exitCode = 1;
+        return true;
+      },
+    });
+    const origWrite = stdin.write.bind(stdin);
+    let broken = false;
+    stdin.write = ((chunk: unknown, ...rest: unknown[]) => {
+      const text = Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk);
+      const parsed = JSON.parse(text.trim()) as { id?: number; method?: string };
+      if (broken) return false;
+      if (gen === 0 && parsed.method === failMethodOnFirst) {
+        broken = true;
+        const err = Object.assign(new Error("write EPIPE"), { code: "EPIPE" });
+        if (asyncError) process.nextTick(() => stdin.emit("error", err));
+        else stdin.emit("error", err);
+        return false;
+      }
+      if (parsed.method === "initialize") {
+        queueMicrotask(() => {
+          stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: parsed.id, result: {} })}\n`);
+        });
+      } else if (parsed.method === "tools/call") {
+        queueMicrotask(() => {
+          stdout.write(
+            `${JSON.stringify({ jsonrpc: "2.0", id: parsed.id, result: { structuredContent: { gen } } })}\n`,
+          );
+        });
+      }
+      return (origWrite as (...args: unknown[]) => boolean)(chunk, ...rest);
+    }) as typeof stdin.write;
+    procs.push(proc);
+    return proc as unknown as ChildProcess;
+  });
+  return { client, procs };
+}
+
+for (const failMethod of ["initialize", "notifications/initialized", "tools/call"] as const) {
+  for (const asyncError of [false, true]) {
+    it(`handles ${asyncError ? "async" : "sync"} stdin EPIPE during ${failMethod}, recovers on next generation, and ignores stale errors`, async () => {
+      const { client, procs } = createMultiGenDriver(failMethod, asyncError);
+      await expect(
+        client.call("driver", "screenshot", {}, { signal: new AbortController().signal }),
+      ).rejects.toThrow();
+      expect(procs).toHaveLength(1);
+      expect(procs[0].exitCode).toBe(1);
+
+      const next = await client.call(
+        "driver",
+        "screenshot",
+        {},
+        { signal: new AbortController().signal },
+      );
+      expect(next.structuredContent).toEqual({ gen: 1 });
+      expect(procs).toHaveLength(2);
+      expect(client.generation).toBe(2);
+
+      // Late error on the retired generation's stdin must not throw or close the active generation.
+      const staleErr = Object.assign(new Error("late EPIPE"), { code: "EPIPE" });
+      procs[0].stdin.emit("error", staleErr);
+      expect(procs[1].exitCode).toBeNull();
+
+      const followUp = await client.call(
+        "driver",
+        "screenshot",
+        {},
+        { signal: new AbortController().signal },
+      );
+      expect(followUp.structuredContent).toEqual({ gen: 1 });
+      expect(client.generation).toBe(2);
+      client.close();
+    });
+  }
+}

@@ -36,6 +36,8 @@ import {
 } from "../../../../../shared/ui/icons";
 import { Group, Row, SettingsFeedback } from "../../../../../shared/ui/settings";
 import {
+  AccountSignIn,
+  AccountSignInNotice,
   accountApi,
   accountAppearancesUrl,
   accountAppearanceUrl,
@@ -1188,12 +1190,49 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
             </Group>
           </>
         ) : !unavailable ? (
-          <Group title={t("Your account appearances")}>
-            <div className={styles.stateWrap}>
-              {account.state.phase === "starting" ? (
-                // The session is still being read; a sign-in offer would be a guess.
+          account.state.phase === "starting" ? (
+            <Group title={t("Your account appearances")}>
+              <div className={styles.stateWrap}>
+                {/* The session is still being read; a sign-in offer would be a guess. */}
                 <AppearanceCardsSkeleton label={t("Checking account…")} />
-              ) : (
+              </div>
+            </Group>
+          ) : account.authProvider === "supabase" &&
+            (account.state.phase === "signed-out" || account.state.phase === "signing-in") ? (
+            <AccountSignIn
+              title={t("Your account appearances")}
+              description={t(
+                "Sign in with your Bycoda account to publish looks and sync saved appearances from account.bycoda.codes.",
+              )}
+              showOptionalInfo={false}
+              showDetails={false}
+              state={account.state}
+              authProvider={account.authProvider}
+              onSignIn={() => {
+                account.signIn().catch((cause: unknown) => console.error(cause));
+              }}
+              onSignInWithProvider={account.signInWithProvider}
+              onCancel={() => {
+                account.cancelSignIn().catch((cause: unknown) => console.error(cause));
+              }}
+              onRequestEmailCode={account.requestEmailCode}
+              onVerifyEmailCode={account.verifyEmailCode}
+              onSignInWithPassword={account.signInWithPassword}
+            />
+          ) : (
+            <Group
+              title={t("Your account appearances")}
+              feedback={
+                account.state.phase === "signed-out" && account.state.notice ? (
+                  <AccountSignInNotice
+                    notice={account.state.notice}
+                    message={account.state.message}
+                    showDetails={false}
+                  />
+                ) : undefined
+              }
+            >
+              <div className={styles.stateWrap}>
                 <EmptyState
                   context="panel"
                   illustration={false}
@@ -1219,9 +1258,9 @@ export function CommunitySection({ appearance }: { appearance: AppearanceSetting
                       : undefined
                   }
                 />
-              )}
-            </div>
-          </Group>
+              </div>
+            </Group>
+          )
         ) : null}
       </div>
       {dialog}

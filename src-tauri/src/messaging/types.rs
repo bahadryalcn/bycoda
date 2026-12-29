@@ -87,6 +87,15 @@ pub struct Thread {
     pub url: Option<String>,
 }
 
+/// Thread listing result with an optional partial-refresh warning alongside healthy rows.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadList {
+    pub threads: Vec<Thread>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+}
+
 /// Owner changes an account's provider can make. Reads never perform any of them.
 #[derive(Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

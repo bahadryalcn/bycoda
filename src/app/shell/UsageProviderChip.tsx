@@ -390,7 +390,7 @@ export function UsageProviderDetails({
     try {
       setResetAction(await onConsumeReset(creditId));
     } catch (error) {
-      setResetError(usageErrorMessage(error, "Could not use this reset"));
+      setResetError(usageErrorMessage(error, t("Could not use this reset")));
       setResetAction("error");
     }
   };

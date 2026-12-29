@@ -87,32 +87,46 @@ export function connectionOutcome(error: unknown): {
 } {
   // This computer refused the request before sending it: the machine was not asked at all.
   if (isLocalRefusal(error)) return {};
+  const wsCode = nativeConnectionFailureCode(error);
+  const rawText = remoteErrorText(error);
+  const codedText =
+    wsCode && !new RegExp(`^(?:Error:\\s*)?${wsCode}:`, "i").test(rawText)
+      ? `${wsCode}: ${rawText}`
+      : rawText;
   if (
-    ["RPC_WS_BLOCKED", "RPC_WS_SCHEMA", "RPC_WS_TLS"].includes(
-      nativeConnectionFailureCode(error) ?? "",
-    ) ||
-    /\[RPC_ROUTE_REJECTED\]/.test(remoteErrorText(error))
+    ["RPC_WS_BLOCKED", "RPC_WS_SCHEMA", "RPC_WS_TLS"].includes(wsCode ?? "") ||
+    /\[RPC_ROUTE_REJECTED\]/.test(rawText)
   )
     return {
       status: "connection-blocked",
-      error: /\[RPC_ROUTE_REJECTED\]/.test(remoteErrorText(error))
+      error: /\[RPC_ROUTE_REJECTED\]/.test(rawText)
         ? ROUTE_REJECTED
-        : sanitizeConnectionError(remoteErrorText(error)),
+        : connectionReason("connection-blocked", codedText),
       specific: true,
     };
   const failure = classifyRemoteError(error);
   if (failure.kind === "identity")
     return {
       status: "identity-mismatch",
-      error: connectionReason("identity-mismatch", failure.message),
+      error: connectionReason("identity-mismatch", codedText),
       specific: true,
     };
   if (failure.kind === "outdated")
     return { status: "outdated-host", error: connectionReason("outdated-host", failure.message) };
-  // A refusal by this computer (its own switch, or a command this app does not offer for other
-  // machines) never reached the machine: no answer, no outage.
-  if (["temporary", "disabled", "unsupported"].includes(failure.kind)) return {};
+  // A refusal by this computer (its own switch, local native admission failure, or a command
+  // this app does not offer for other machines) never reached the machine: no answer, no outage.
+  if (
+    ["temporary", "disabled", "unsupported"].includes(failure.kind) ||
+    ["RPC_WS_ADMISSION", "RPC_WS_ROUTE"].includes(wsCode ?? "")
+  )
+    return {};
   if (failure.kind !== "unreachable") return { status: "connected" };
+  if (wsCode === "RPC_WS_DISCOVERY")
+    return {
+      status: "unreachable",
+      error: connectionReason("unreachable", codedText),
+      specific: true,
+    };
   const text = remoteErrorText(error);
   if (/Host is not running on the machine/i.test(text))
     return {

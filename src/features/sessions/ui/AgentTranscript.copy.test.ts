@@ -268,7 +268,7 @@ it("keeps a blocked branch visible in More with its reason", async () => {
   const toolbar = container.querySelector('[role="toolbar"][aria-label="Message actions"]')!;
   expect(await openMore(toolbar)).toEqual(["Branch from here"]);
   const row = menuRow("branch")!;
-  expect(row.disabled).toBe(true);
+  expect(row.getAttribute("aria-disabled")).toBe("true");
   expect(row.getAttribute("aria-description")).toBe(
     "Answer the open approval before branching from this reply.",
   );

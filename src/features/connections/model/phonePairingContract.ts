@@ -6,6 +6,9 @@ import {
   parseMobilePairingCode,
   type MobilePairingRoute,
 } from "../../../integrations/mobile-pairing";
+import { t } from "../../../shared/i18n";
+import { errorText } from "../../../shared/lib/errors";
+import { localizeConnectionReason, sanitizeConnectionError } from "./connectionReason";
 import type { RemoteMachine } from "./protocol";
 import type {
   PhonePairingCreated,
@@ -124,9 +127,114 @@ export function readPhonePairingStatus(value: unknown): PhonePairingStatus {
   };
 }
 
+const PHONE_PAIRING_ERROR_PREFIX = "phone-pairing-error:";
+const KNOWN_MOBILE_ACCESS_TEXTS = new Set([
+  "The saved mobile port is in use. Free it and retry.",
+  "No free mobile port is available on this computer. Free a local port and retry.",
+  "The mobile port is blocked by Windows or system policy. Check firewall or network permissions and retry.",
+  "The mobile port is blocked by Windows or system policy. Choose another port or check network permissions.",
+  "The selected mobile address is no longer available. Choose an active network and retry.",
+  "Mobile access could not start. Check the selected network and retry.",
+  "The selected mobile network interface is unavailable.",
+  "Mobile address changed. Reconnect paired devices using the new endpoint.",
+  "Windows treats this network as Public, which can block your phone. Set it to Private in Windows network settings.",
+]);
+
+export function isKnownMobileAccessText(text: string): boolean {
+  return (
+    KNOWN_MOBILE_ACCESS_TEXTS.has(text) ||
+    /^The saved mobile port \((\d+)\) is in use(?:\. Free port \1 and retry)?\.$/.test(text)
+  );
+}
+
+export function phonePairingErrorCopy(error: PhonePairingError, name?: string): string {
+  switch (error) {
+    case "host-update":
+      return t("Update the host on this machine to connect your phone.");
+    case "invalid-response":
+      return t("This machine returned an invalid pairing response. Check its host and try again.");
+    case "management-required":
+      return t("This desktop cannot manage devices on {p0}.", {
+        p0: name || t("This computer"),
+      });
+    case "connection":
+      return t("This machine could not be reached. Reconnect it and try again.");
+  }
+}
+
+/** Keeps known Host mobile reasons; classifies all other rejected errors through `phonePairingError`. */
+export function rejectedListenerReason(error: unknown): string {
+  const raw = sanitizeConnectionError(errorText(error));
+  if (raw && isKnownMobileAccessText(raw)) return raw;
+  return `${PHONE_PAIRING_ERROR_PREFIX}${phonePairingError(error)}`;
+}
+
+/**
+ * Translates Host-supplied mobile listener reasons and Windows network hints at presentation,
+ * retaining compatibility with older Host wording and falling back to connection-reason copy.
+ */
+export function localizeMobileAccessText(text: string, machineName?: string): string {
+  if (text.startsWith(PHONE_PAIRING_ERROR_PREFIX)) {
+    const code = text.slice(PHONE_PAIRING_ERROR_PREFIX.length);
+    if (
+      code === "host-update" ||
+      code === "invalid-response" ||
+      code === "management-required" ||
+      code === "connection"
+    ) {
+      return phonePairingErrorCopy(code, machineName);
+    }
+  }
+  if (text === "Invalid phone pairing response") {
+    return phonePairingErrorCopy("invalid-response", machineName);
+  }
+  const savedPortRetry =
+    /^The saved mobile port \((\d+)\) is in use\. Free port \1 and retry\.$/.exec(text);
+  if (savedPortRetry) {
+    return t("The saved mobile port ({p0}) is in use. Free port {p0} and retry.", {
+      p0: savedPortRetry[1]!,
+    });
+  }
+  const savedPortShort = /^The saved mobile port \((\d+)\) is in use\.$/.exec(text);
+  if (savedPortShort) {
+    return t("The saved mobile port ({p0}) is in use.", { p0: savedPortShort[1]! });
+  }
+  switch (text) {
+    case "The saved mobile port is in use. Free it and retry.":
+      return t("The saved mobile port is in use. Free it and retry.");
+    case "No free mobile port is available on this computer. Free a local port and retry.":
+      return t("No free mobile port is available on this computer. Free a local port and retry.");
+    case "The mobile port is blocked by Windows or system policy. Check firewall or network permissions and retry.":
+      return t(
+        "The mobile port is blocked by Windows or system policy. Check firewall or network permissions and retry.",
+      );
+    case "The mobile port is blocked by Windows or system policy. Choose another port or check network permissions.":
+      return t(
+        "The mobile port is blocked by Windows or system policy. Choose another port or check network permissions.",
+      );
+    case "The selected mobile address is no longer available. Choose an active network and retry.":
+      return t(
+        "The selected mobile address is no longer available. Choose an active network and retry.",
+      );
+    case "Mobile access could not start. Check the selected network and retry.":
+      return t("Mobile access could not start. Check the selected network and retry.");
+    case "The selected mobile network interface is unavailable.":
+      return t("The selected mobile network interface is unavailable.");
+    case "Mobile address changed. Reconnect paired devices using the new endpoint.":
+      return t("Mobile address changed. Reconnect paired devices using the new endpoint.");
+    case "Windows treats this network as Public, which can block your phone. Set it to Private in Windows network settings.":
+      return t(
+        "Windows treats this network as Public, which can block your phone. Set it to Private in Windows network settings.",
+      );
+    default:
+      return localizeConnectionReason(text);
+  }
+}
+
 export function phonePairingError(error: unknown): PhonePairingError {
   if (error instanceof InvalidPhonePairingResponse) return "invalid-response";
   const message = String(error);
+  if (message.includes("Invalid phone pairing response")) return "invalid-response";
   if (message.includes("Device management permission required")) return "management-required";
   if (/unknown method|not supported|unsupported method|method not found/i.test(message)) {
     return "host-update";

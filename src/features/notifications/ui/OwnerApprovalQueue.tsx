@@ -14,7 +14,7 @@ export type ApprovalQueue = ReturnType<typeof useApprovalQueue>;
 
 /**
  * Several pending approvals answered as one batch: the owner steps through them, stages Approve or
- * Deny for each and sends every decision together. Nothing settles before Send or Cancel.
+ * Deny for each and sends every decision together. Nothing settles before Send or Deny all.
  */
 export function useApprovalQueue(requests: readonly OwnerApproval[]) {
   const [currentId, setCurrentId] = useState<string>();
@@ -133,7 +133,7 @@ export function ApprovalQueueStep({ queue }: { queue: ApprovalQueue }) {
 
 /**
  * The tally, the caller's secondary actions and Send, which waits until every request has a choice.
- * `cancel` adds Cancel, which denies every request; dialogs offer Later instead.
+ * `cancel` adds Deny all, which denies every request; dialogs offer Later instead.
  */
 export function ApprovalQueueActions({
   queue,
@@ -153,12 +153,13 @@ export function ApprovalQueueActions({
       {cancel ? (
         <Button
           variant="ghost"
+          tone="danger"
           size="sm"
           type="button"
           motion="none"
           onClick={() => cancelApprovalQueue(queue.requests)}
         >
-          {t("Cancel")}
+          {t("Deny all")}
         </Button>
       ) : null}
       {children}

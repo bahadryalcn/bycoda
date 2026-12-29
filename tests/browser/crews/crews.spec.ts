@@ -578,6 +578,30 @@ test("an externally deleted crew cannot start new work", async ({ page }) => {
   await expect(page.getByLabel("Started work")).toHaveText("0");
 });
 
+test("a failed crew list read offers retry instead of a replacement warning and recovers the saved crew", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/crews/crews.html?taskStart");
+  const start = await openStart(page);
+  await start.getByRole("textbox", { name: "Task title", exact: true }).fill("Keep my crew");
+  await start.getByRole("combobox", { name: "Description", exact: true }).fill("Keep my crew");
+  await page.evaluate(() =>
+    (
+      window as unknown as { simulateCrewListFailure: (message: string | null) => void }
+    ).simulateCrewListFailure("Host rejected request: Crew storage busy"),
+  );
+  // Cached matching definition stays valid across a background refresh failure.
+  await expect(start.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+  await expect(start.getByText("Choose an available crew in More options.")).toHaveCount(0);
+  await page.evaluate(() =>
+    (
+      window as unknown as { simulateCrewListFailure: (message: string | null) => void }
+    ).simulateCrewListFailure(null),
+  );
+  await start.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page.getByLabel("Started work")).toHaveText("1");
+});
+
 test("deleted crew edits can be preserved under a new identity", async ({ page }) => {
   await page.goto("/tests/browser/crews/crews.html");
   await editCrew(page);

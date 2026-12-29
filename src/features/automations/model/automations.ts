@@ -9,6 +9,7 @@ import { dateTimeFormat } from "../../../shared/lib/intl";
 import { formatDate, getLocale, t } from "../../../shared/i18n/core";
 import type { HarnessId, RuntimeMode } from "../../sessions/model/session";
 import type { SshRunStatus } from "../../connections/model/sshRunbooks";
+import type { AutomationRunReason } from "../../../shared/model/host-contracts/automations";
 import type { HostAutomation } from "./hostAutomations";
 import { hostEventLabel } from "./hostEvents";
 import {
@@ -152,6 +153,8 @@ export type AutomationRunTrigger = "scheduled" | "manual" | "event";
 
 export type AutomationRun = {
   taskId?: string;
+  /** The epic a plan automation's occurrence created. */
+  epicId?: string;
   /** A recipe occurrence: its version, step results and why it stopped. */
   recipe?: RecipeInstance;
   execution?: ModelRoutingTarget;
@@ -171,6 +174,8 @@ export type AutomationRun = {
   status: AutomationRunStatus;
   sessionId?: string;
   error?: string;
+  /** Structured skip/failure reason reported by the Host. */
+  reason?: AutomationRunReason;
   /** A background run's session is waiting on an approval or a question. */
   needsInput?: boolean;
   eventKey?: string;
@@ -206,6 +211,37 @@ export function formatAutomationRunDuration(
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   return rest ? `${hours}h ${rest}m` : `${hours}h`;
+}
+
+/**
+ * Plain localized explanation of why an automation run was skipped or failed.
+ * Supports both structured Host `reason` codes and older Host responses that
+ * only recorded the diagnostic `error` string.
+ */
+export function automationRunReasonText(
+  run: Pick<AutomationRun, "reason" | "error">,
+): string | undefined {
+  switch (run.reason) {
+    case "no_eligible_model":
+      return t(
+        "No eligible model was available. Check your model limits and connected accounts in Settings.",
+      );
+    case "previous_run_active":
+      return t("The previous run was still active.");
+    case "previous_run_waiting":
+      return t("The previous run was waiting for your answer.");
+    case "open_proposal_limit":
+      return t("The open proposal limit was reached.");
+    case "scan_session_missing":
+      return t("The scan session was not found.");
+    default:
+      if (run.error?.startsWith("Skipped: no eligible automation model")) {
+        return t(
+          "No eligible model was available. Check your model limits and connected accounts in Settings.",
+        );
+      }
+      return undefined;
+  }
 }
 
 export type AutomationDraft = {

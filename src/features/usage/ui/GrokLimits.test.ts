@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   remaining: true,
   loadRateLimits: vi.fn(),
   loadPolledRateLimits: vi.fn(),
+  loginHarness: vi.fn(async () => undefined),
 }));
 vi.mock("../../providers/model/rateLimitsCache", () => ({
   useCachedRateLimits: () => state.limits,
@@ -17,6 +18,10 @@ vi.mock("../../providers/model/rateLimitsCache", () => ({
 }));
 vi.mock("../../settings/model/displayPrefs", () => ({
   useShowRemainingUsage: () => state.remaining,
+}));
+vi.mock("../../../integrations/harness/core/auth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../integrations/harness/core/auth")>()),
+  loginHarness: state.loginHarness,
 }));
 import { GrokLimits } from "./GrokLimits";
 
@@ -80,6 +85,56 @@ it("shares the Grok cache on mount and exposes the provider error in details", a
       true,
       expect.any(Function),
     );
+  } finally {
+    await act(() => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("offers explicit Grok sign-in on signedOut, runs the default dialog, and refreshes quota", async () => {
+  state.limits = {
+    ...idleRateLimits("grok"),
+    status: "unavailable",
+    reason: "signedOut",
+    error: "Grok CLI is not signed in.",
+  };
+  state.loadRateLimits.mockClear();
+  state.loginHarness.mockClear();
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  try {
+    await act(() => root.render(createElement(GrokLimits, { refresh: 0 })));
+    // Polling/mount never initiates login automatically.
+    expect(state.loginHarness).not.toHaveBeenCalled();
+    expect(host.textContent).not.toContain("Retry: Default account");
+    const signInButton = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Sign in to Grok Build",
+    )!;
+    expect(signInButton).toBeDefined();
+    await act(() => signInButton.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog).not.toBeNull();
+    expect(dialog.textContent).toContain("Grok Build sign-in required");
+    expect(state.loginHarness).not.toHaveBeenCalled();
+    state.loadRateLimits.mockClear();
+    const confirmSignIn = [...dialog.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Sign in to Grok Build",
+    )!;
+    await act(async () => {
+      confirmSignIn.click();
+      await Promise.resolve();
+    });
+    expect(state.loginHarness).toHaveBeenCalledWith("grok", "default");
+    expect(state.loadRateLimits).toHaveBeenCalledWith(
+      "grok",
+      "default",
+      true,
+      expect.any(Function),
+    );
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   } finally {
     await act(() => root.unmount());
     host.remove();

@@ -13,7 +13,15 @@ function SharingHistoryDialog({ close }: { close: () => void }) {
   const history = useSyncExternalStore(dataTransfers.subscribeHistory, dataTransfers.history);
   const format = useFormat();
   return (
-    <Modal title={t("Data sharing history")} onClose={close} size="md" fitViewport>
+    <Modal
+      title={t("Data sharing history")}
+      description={t(
+        "Keeps the latest 30 receipts on this computer. File previews stay available only for the 5 most recent entries in the sending window during this session.",
+      )}
+      onClose={close}
+      size="md"
+      fitViewport
+    >
       {history.length === 0 ? (
         <EmptyState size="inline" description={t("No data has been sent yet.")} />
       ) : (
@@ -32,7 +40,12 @@ function SharingHistoryDialog({ close }: { close: () => void }) {
                 </span>
               }
             >
-              <SharingDetailsView {...item} />
+              <SharingDetailsView
+                {...item}
+                unavailableFilesNote={t(
+                  "File preview is unavailable. Previews are not saved and stay available only for the 5 most recent entries in the sending window during this session.",
+                )}
+              />
             </Disclosure>
           ))}
         </div>

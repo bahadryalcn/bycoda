@@ -51,13 +51,34 @@ pub struct SearchResult {
 type SearchKey = (PathBuf, String);
 static ACTIVE_SEARCHES: Mutex<Option<HashMap<SearchKey, Arc<AtomicBool>>>> = Mutex::new(None);
 
+fn normalize_search_root(root: &Path) -> PathBuf {
+    let resolved = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let normalized = crate::fs::path_to_js(&resolved);
+    let trimmed = normalized.trim_end_matches('/');
+    let key = if trimmed.is_empty() && normalized.starts_with('/') {
+        "/"
+    } else {
+        trimmed
+    };
+    #[cfg(windows)]
+    {
+        PathBuf::from(key.to_lowercase())
+    }
+    #[cfg(not(windows))]
+    {
+        PathBuf::from(key)
+    }
+}
+
+fn search_key(root: &Path, search_id: &str) -> SearchKey {
+    (normalize_search_root(root), search_id.to_string())
+}
+
 fn begin_search(root: &Path, search_id: &str) -> Arc<AtomicBool> {
     let token = Arc::new(AtomicBool::new(false));
     if let Ok(mut active) = ACTIVE_SEARCHES.lock() {
         let searches = active.get_or_insert_with(HashMap::new);
-        if let Some(previous) =
-            searches.insert((root.to_path_buf(), search_id.to_string()), token.clone())
-        {
+        if let Some(previous) = searches.insert(search_key(root, search_id), token.clone()) {
             previous.store(true, Ordering::Release);
         }
     }
@@ -67,7 +88,7 @@ fn begin_search(root: &Path, search_id: &str) -> Arc<AtomicBool> {
 fn finish_search(root: &Path, search_id: &str, token: &Arc<AtomicBool>) {
     if let Ok(mut active) = ACTIVE_SEARCHES.lock() {
         if let Some(searches) = active.as_mut() {
-            let key = (root.to_path_buf(), search_id.to_string());
+            let key = search_key(root, search_id);
             if searches
                 .get(&key)
                 .is_some_and(|current| Arc::ptr_eq(current, token))
@@ -81,7 +102,7 @@ fn finish_search(root: &Path, search_id: &str, token: &Arc<AtomicBool>) {
 fn cancel_search(root: &Path, search_id: &str) {
     if let Ok(mut active) = ACTIVE_SEARCHES.lock() {
         if let Some(searches) = active.as_mut() {
-            if let Some(token) = searches.remove(&(root.to_path_buf(), search_id.to_string())) {
+            if let Some(token) = searches.remove(&search_key(root, search_id)) {
                 token.store(true, Ordering::Release);
             }
         }
@@ -94,38 +115,110 @@ pub fn cancel_project_search(cwd: String, search_id: String) {
 }
 
 #[tauri::command]
-pub async fn search_project(options: SearchOptions) -> Result<SearchResult, String> {
+pub async fn search_project(
+    app: tauri::AppHandle,
+    window: tauri::Window,
+    options: SearchOptions,
+) -> Result<SearchResult, String> {
+    let admission = crate::native_window_lifecycle::admit_window_buffers(&window)?;
+    if options.query.trim().is_empty() {
+        return admission.finish(Ok(SearchResult {
+            matches: Vec::new(),
+            truncated: false,
+        }));
+    }
+    crate::native_window_lifecycle::run_admitted_blocking(admission, move || {
+        search_project_authorized(&options, |requested, canonical| {
+            crate::file_access::require(&app, requested, false)?;
+            crate::file_access::require(&app, canonical, false)?;
+            Ok(())
+        })
+    })
+    .await
+}
+
+struct ActiveSearchGuard {
+    root: PathBuf,
+    search_id: String,
+    token: Arc<AtomicBool>,
+}
+
+impl ActiveSearchGuard {
+    fn register(root: PathBuf, search_id: String) -> Self {
+        let token = begin_search(&root, &search_id);
+        Self {
+            root,
+            search_id,
+            token,
+        }
+    }
+}
+
+impl Drop for ActiveSearchGuard {
+    fn drop(&mut self) {
+        finish_search(&self.root, &self.search_id, &self.token);
+    }
+}
+
+fn search_project_authorized(
+    options: &SearchOptions,
+    authorize: impl FnOnce(&Path, &Path) -> Result<(), String>,
+) -> Result<SearchResult, String> {
     if options.query.trim().is_empty() {
         return Ok(SearchResult {
             matches: Vec::new(),
             truncated: false,
         });
     }
-    let root = expand_home(&options.cwd);
-    if !root.is_dir() {
-        return Err(format!("{}: Not a directory", root.display()));
+    let requested = expand_home(&options.cwd);
+    let canonical = std::fs::canonicalize(&requested).map_err(|e| e.to_string())?;
+    if !canonical.is_dir() {
+        return Err(format!("{}: Not a directory", canonical.display()));
     }
-    let search_id = options.search_id.clone();
-    let token = begin_search(&root, &search_id);
-    let result = match tauri::async_runtime::spawn_blocking({
-        let root = root.clone();
-        let token = token.clone();
-        move || search_project_sync(&root, &options, &token)
-    })
-    .await
-    {
-        Ok(result) => result,
-        Err(error) => {
-            finish_search(&root, &search_id, &token);
-            return Err(error.to_string());
-        }
-    };
-    finish_search(&root, &search_id, &token);
-    result
+    let active = ActiveSearchGuard::register(canonical.clone(), options.search_id.clone());
+    authorize(&requested, &canonical)?;
+    if active.token.load(Ordering::Acquire) {
+        return Ok(SearchResult {
+            matches: Vec::new(),
+            truncated: false,
+        });
+    }
+    search_project_sync_with_roots(&requested, &canonical, options, &active.token)
 }
 
+fn confined_file(canonical_root: &Path, candidate: &Path) -> Option<PathBuf> {
+    let canonical = std::fs::canonicalize(candidate).ok()?;
+    if !canonical.starts_with(canonical_root) {
+        return None;
+    }
+    Some(canonical)
+}
+
+fn has_unsafe_pathspec(value: &Option<String>) -> bool {
+    glob_tokens(value).iter().any(|token| {
+        token.starts_with(':')
+            || Path::new(token).components().any(|part| {
+                !matches!(
+                    part,
+                    std::path::Component::Normal(_) | std::path::Component::CurDir
+                )
+            })
+    })
+}
+
+#[cfg(test)]
 fn search_project_sync(
     root: &Path,
+    options: &SearchOptions,
+    cancel: &AtomicBool,
+) -> Result<SearchResult, String> {
+    let canonical = std::fs::canonicalize(root).map_err(|e| e.to_string())?;
+    search_project_sync_with_roots(root, &canonical, options, cancel)
+}
+
+fn search_project_sync_with_roots(
+    display_root: &Path,
+    canonical_root: &Path,
     options: &SearchOptions,
     cancel: &AtomicBool,
 ) -> Result<SearchResult, String> {
@@ -138,13 +231,13 @@ fn search_project_sync(
     }
 
     if let Some(result) = (!options.regex)
-        .then(|| git_grep(root, options, query, cancel))
+        .then(|| git_grep_with_roots(display_root, canonical_root, options, query, cancel))
         .flatten()
     {
         return Ok(result);
     }
 
-    scan_files(root, options, query, cancel)
+    scan_files_with_roots(display_root, canonical_root, options, query, cancel)
 }
 
 /// UTF-8 locale for `git grep`. macOS always ships `en_US.UTF-8`; `C.UTF-8` is
@@ -154,15 +247,35 @@ const GREP_UTF8_LOCALE: &str = "en_US.UTF-8";
 #[cfg(not(target_os = "macos"))]
 const GREP_UTF8_LOCALE: &str = "C.UTF-8";
 
+#[cfg(test)]
 fn git_grep(
     root: &Path,
     options: &SearchOptions,
     query: &str,
     cancel: &AtomicBool,
 ) -> Option<SearchResult> {
-    git_grep_capped(root, options, query, MAX_GIT_GREP_BYTES, cancel)
+    let canonical = std::fs::canonicalize(root).ok()?;
+    git_grep_with_roots(root, &canonical, options, query, cancel)
 }
 
+fn git_grep_with_roots(
+    display_root: &Path,
+    canonical_root: &Path,
+    options: &SearchOptions,
+    query: &str,
+    cancel: &AtomicBool,
+) -> Option<SearchResult> {
+    git_grep_capped_with_roots(
+        display_root,
+        canonical_root,
+        options,
+        query,
+        MAX_GIT_GREP_BYTES,
+        cancel,
+    )
+}
+
+#[cfg(test)]
 fn git_grep_capped(
     root: &Path,
     options: &SearchOptions,
@@ -170,6 +283,22 @@ fn git_grep_capped(
     max_bytes: usize,
     cancel: &AtomicBool,
 ) -> Option<SearchResult> {
+    let canonical = std::fs::canonicalize(root).ok()?;
+    git_grep_capped_with_roots(root, &canonical, options, query, max_bytes, cancel)
+}
+
+fn git_grep_capped_with_roots(
+    display_root: &Path,
+    canonical_root: &Path,
+    options: &SearchOptions,
+    query: &str,
+    max_bytes: usize,
+    cancel: &AtomicBool,
+) -> Option<SearchResult> {
+    if has_unsafe_pathspec(&options.include) || has_unsafe_pathspec(&options.exclude) {
+        return None;
+    }
+    let work_root = PathBuf::from(crate::fs::path_to_js(canonical_root));
     let mut args = vec![
         "grep".to_string(),
         "--untracked".to_string(),
@@ -198,7 +327,7 @@ fn git_grep_capped(
     // launch on macOS inherits the C locale otherwise.
     let locale_env = [("LC_ALL", GREP_UTF8_LOCALE)];
     let (mut raw, mut truncated) = match crate::fs::git_output_capped_with_env(
-        root,
+        &work_root,
         &args,
         max_bytes,
         Some(cancel),
@@ -223,7 +352,7 @@ fn git_grep_capped(
         }
     }
 
-    let root = root.to_path_buf();
+    let mut checked_paths: HashMap<String, bool> = HashMap::new();
     let mut matches = Vec::new();
     let mut offset = 0;
     while offset < raw.len() {
@@ -249,12 +378,26 @@ fn git_grep_capped(
         offset = line_end + (usize::from(line_end < raw.len()));
 
         let relative = String::from_utf8_lossy(path_bytes).replace('\\', "/");
+        let relative_path = Path::new(&relative);
+        if relative_path
+            .components()
+            .any(|part| !matches!(part, std::path::Component::Normal(_)))
+        {
+            continue;
+        }
+        let candidate = work_root.join(relative_path);
+        let allowed = *checked_paths
+            .entry(relative.clone())
+            .or_insert_with(|| confined_file(canonical_root, &candidate).is_some());
+        if !allowed {
+            continue;
+        }
         let line = std::str::from_utf8(line_bytes)
             .ok()
             .and_then(|value| value.parse::<u32>().ok())
             .unwrap_or(1);
         let preview = String::from_utf8_lossy(preview_bytes);
-        let path = crate::fs::path_to_js(&root.join(&relative));
+        let path = crate::fs::path_to_js(&display_root.join(relative_path));
         let column = match_column(
             &preview,
             query,
@@ -283,8 +426,20 @@ fn read_until(bytes: &[u8], delimiter: u8) -> Option<(&[u8], usize)> {
     Some((&bytes[..end], end + 1))
 }
 
+#[cfg(test)]
 fn scan_files(
     root: &Path,
+    options: &SearchOptions,
+    query: &str,
+    cancel: &AtomicBool,
+) -> Result<SearchResult, String> {
+    let canonical = std::fs::canonicalize(root).map_err(|e| e.to_string())?;
+    scan_files_with_roots(root, &canonical, options, query, cancel)
+}
+
+fn scan_files_with_roots(
+    display_root: &Path,
+    canonical_root: &Path,
     options: &SearchOptions,
     query: &str,
     cancel: &AtomicBool,
@@ -296,11 +451,12 @@ fn scan_files(
         });
     }
     let pattern = replace::pattern(options)?;
+    let work_root = PathBuf::from(crate::fs::path_to_js(canonical_root));
 
     // A capped listing means files past the cap were never searched, so the
     // result must not read as complete even when it holds fewer than MAX_MATCHES.
     let (files, index_capped) =
-        list_project_files_with_completeness(&root.to_string_lossy(), Some(cancel))?;
+        list_project_files_with_completeness(&work_root.to_string_lossy(), Some(cancel))?;
     if cancel.load(Ordering::Acquire) {
         return Ok(SearchResult {
             matches: Vec::new(),
@@ -328,14 +484,24 @@ fn scan_files(
         if !matches_pathspec(&file.relative, &include, &exclude) {
             continue;
         }
+        let relative_path = Path::new(&file.relative);
+        if relative_path
+            .components()
+            .any(|part| !matches!(part, std::path::Component::Normal(_)))
+        {
+            continue;
+        }
         let path = PathBuf::from(&file.path);
-        let Ok(meta) = std::fs::metadata(&path) else {
+        let Some(canonical) = confined_file(canonical_root, &path) else {
+            continue;
+        };
+        let Ok(meta) = std::fs::metadata(&canonical) else {
             continue;
         };
         if !meta.is_file() || meta.len() > MAX_FILE_BYTES.min(MAX_TEXT_FILE_BYTES) {
             continue;
         }
-        let Ok(bytes) = std::fs::read(&path) else {
+        let Ok(bytes) = std::fs::read(&canonical) else {
             continue;
         };
         if bytes.contains(&0) {
@@ -344,6 +510,7 @@ fn scan_files(
         let Ok(content) = String::from_utf8(bytes) else {
             continue;
         };
+        let display_path = crate::fs::path_to_js(&display_root.join(relative_path));
 
         for (index, line) in content.lines().enumerate() {
             if let Some(column) = if options.regex {
@@ -355,7 +522,7 @@ fn scan_files(
                 find_on_line(line, &needle, options)
             } {
                 matches.push(SearchMatch {
-                    path: file.path.clone(),
+                    path: display_path.clone(),
                     relative: file.relative.clone(),
                     line: (index + 1) as u32,
                     column,
@@ -924,5 +1091,270 @@ mod tests {
         assert_eq!(result.matches.len(), 1);
         assert_eq!(result.matches[0].relative, "-l");
         assert_eq!(result.matches[0].preview, "find me");
+    }
+
+    #[test]
+    fn cancel_search_matches_alternate_path_spellings() {
+        let dir = tmp("search-cancel-spelling");
+        let canonical = std::fs::canonicalize(&dir.0).unwrap();
+        let token = begin_search(&canonical, "spell");
+
+        let alternate = PathBuf::from(format!("{}/", crate::fs::path_to_js(&dir.0)));
+        cancel_search(&alternate, "spell");
+
+        assert!(token.load(Ordering::Acquire));
+        finish_search(&canonical, "spell", &token);
+    }
+
+    #[test]
+    fn search_keeps_results_under_project_root() {
+        let outer = tmp("search-root-boundary");
+        if !git(&outer.0, &["init", "--quiet"]) {
+            return;
+        }
+        let sub = outer.0.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(outer.0.join("outer.txt"), "root_boundary_marker\n").unwrap();
+        std::fs::write(sub.join("inside.txt"), "root_boundary_marker\n").unwrap();
+        assert!(git(&outer.0, &["add", "outer.txt", "sub/inside.txt"]));
+
+        for include in ["../outer.txt", ":/outer.txt"] {
+            let mut opts = options(&sub, "root_boundary_marker");
+            opts.include = Some(include.to_string());
+            let result = search_project_sync(&sub, &opts, &AtomicBool::new(false)).unwrap();
+            assert!(
+                result.matches.is_empty(),
+                "unexpected match for include {include}: {:?}",
+                result.matches
+            );
+        }
+
+        let external = tmp("search-external-link");
+        std::fs::write(external.0.join("linked.txt"), "linked_boundary_marker\n").unwrap();
+        let linked_dir = sub.join("linked");
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&external.0, &linked_dir).is_ok();
+        #[cfg(windows)]
+        let linked = {
+            use std::os::windows::process::CommandExt;
+            std::process::Command::new("cmd.exe")
+                .args(["/d", "/c", "mklink", "/J"])
+                .arg(&linked_dir)
+                .arg(&external.0)
+                .creation_flags(0x08000000)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .map(|status| status.success())
+                .unwrap_or(false)
+        };
+        if linked {
+            for regex in [false, true] {
+                let mut opts = options(&sub, "linked_boundary_marker");
+                opts.regex = regex;
+                let result = search_project_sync(&sub, &opts, &AtomicBool::new(false)).unwrap();
+                assert!(
+                    result.matches.is_empty(),
+                    "unexpected linked match (regex={regex}): {:?}",
+                    result.matches
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn search_reads_an_opened_project() {
+        let dir = tmp("search-auth-gate");
+        std::fs::write(dir.0.join("notes.txt"), "authorized_needle\n").unwrap();
+        let opts = options(&dir.0, "authorized_needle");
+
+        let denied = search_project_authorized(&opts, |_req, _canon| {
+            Err("File path is outside the approved folder".into())
+        });
+        assert!(denied.is_err());
+
+        let mut checked_canonical = None;
+        let allowed = search_project_authorized(&opts, |_req, canon| {
+            checked_canonical = Some(canon.to_path_buf());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(
+            checked_canonical,
+            Some(std::fs::canonicalize(&dir.0).unwrap())
+        );
+        assert_eq!(allowed.matches.len(), 1);
+    }
+
+    #[test]
+    fn search_cancelled_during_authorization_skips_scan_and_cleans_up_on_refusal() {
+        let dir = tmp("search-cancel-during-auth");
+        std::fs::write(dir.0.join("notes.txt"), "wait_auth_needle\n").unwrap();
+        let mut opts = options(&dir.0, "wait_auth_needle");
+        opts.search_id = "wait-auth".to_string();
+
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            search_project_authorized(&opts, |_req, _canon| {
+                entered_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                Ok(())
+            })
+        });
+
+        entered_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        cancel_search(&dir.0, "wait-auth");
+        release_tx.send(()).unwrap();
+
+        let result = handle.join().unwrap().unwrap();
+        assert!(
+            result.matches.is_empty(),
+            "cancelled search should not scan after authorization: {:?}",
+            result.matches
+        );
+
+        // Refusal cleans up any registered active search entry.
+        let mut refused_opts = options(&dir.0, "wait_auth_needle");
+        refused_opts.search_id = "refused-auth".to_string();
+        assert!(search_project_authorized(&refused_opts, |_, _| Err("denied".into())).is_err());
+        let key = search_key(&dir.0, "refused-auth");
+        let lingering = ACTIVE_SEARCHES
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|searches| searches.contains_key(&key));
+        assert!(!lingering, "refused search left an active entry behind");
+    }
+
+    #[test]
+    fn search_preserves_opened_root_spelling_for_linked_project() {
+        let real = tmp("search-linked-root-real");
+        let alias_parent = tmp("search-linked-root-alias");
+        let alias_root = alias_parent.0.join("opened-link");
+        let nested = real.0.join("src");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(nested.join("alpha.txt"), "linked_root_needle\n").unwrap();
+        assert!(std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&real.0)
+            .status()
+            .unwrap()
+            .success());
+
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&real.0, &alias_root).unwrap();
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let status = std::process::Command::new("cmd.exe")
+                .args(["/d", "/c", "mklink", "/J"])
+                .arg(&alias_root)
+                .arg(&real.0)
+                .creation_flags(0x08000000)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            assert!(status.success(), "failed to create directory junction");
+        }
+
+        let expected_path = crate::fs::path_to_js(&alias_root.join("src/alpha.txt"));
+        for regex in [false, true] {
+            let mut opts = options(&alias_root, "linked_root_needle");
+            opts.regex = regex;
+            let result = search_project_authorized(&opts, |_req, canon| {
+                assert_eq!(canon, std::fs::canonicalize(&real.0).unwrap());
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(result.matches.len(), 1, "regex={regex}");
+            assert_eq!(result.matches[0].relative, "src/alpha.txt", "regex={regex}");
+            assert_eq!(result.matches[0].path, expected_path, "regex={regex}");
+        }
+    }
+
+    #[test]
+    fn search_stays_on_the_opened_project_folder() {
+        fn link_dir(link: &Path, target: &Path) {
+            #[cfg(unix)]
+            {
+                let _ = std::fs::remove_file(link);
+                std::os::unix::fs::symlink(target, link).unwrap();
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                if link.exists() || link.symlink_metadata().is_ok() {
+                    std::fs::remove_dir(link).unwrap();
+                }
+                let status = std::process::Command::new("cmd.exe")
+                    .args(["/d", "/c", "mklink", "/J"])
+                    .arg(link)
+                    .arg(target)
+                    .creation_flags(0x08000000)
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "failed to create directory junction");
+            }
+        }
+
+        let authorized = tmp("search-stable-auth");
+        let replacement = tmp("search-stable-other");
+        let link_parent = tmp("search-stable-link");
+        let link_root = link_parent.0.join("project-link");
+
+        for (dir, file, body) in [
+            (&authorized.0, "src/alpha.txt", "authorized_root_token\n"),
+            (&replacement.0, "src/beta.txt", "other_root_token\n"),
+        ] {
+            std::fs::create_dir_all(dir.join("src")).unwrap();
+            std::fs::write(dir.join(file), body).unwrap();
+            assert!(std::process::Command::new("git")
+                .args(["init", "-q"])
+                .current_dir(dir)
+                .status()
+                .unwrap()
+                .success());
+        }
+
+        let expected_path = crate::fs::path_to_js(&link_root.join("src/alpha.txt"));
+        for regex in [false, true] {
+            link_dir(&link_root, &authorized.0);
+            let mut other_opts = options(&link_root, "other_root_token");
+            other_opts.regex = regex;
+            let other_result = search_project_authorized(&other_opts, |_req, canon| {
+                assert_eq!(canon, std::fs::canonicalize(&authorized.0).unwrap());
+                link_dir(&link_root, &replacement.0);
+                Ok(())
+            })
+            .unwrap();
+            assert!(
+                other_result.matches.is_empty(),
+                "search scanned retargeted folder (regex={regex}): {:?}",
+                other_result.matches
+            );
+
+            // Searching for the authorized folder's token still succeeds and keeps the opened spelling.
+            link_dir(&link_root, &authorized.0);
+            let mut auth_opts = options(&link_root, "authorized_root_token");
+            auth_opts.regex = regex;
+            let auth_result = search_project_authorized(&auth_opts, |_req, canon| {
+                assert_eq!(canon, std::fs::canonicalize(&authorized.0).unwrap());
+                link_dir(&link_root, &replacement.0);
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(auth_result.matches.len(), 1, "regex={regex}");
+            assert_eq!(
+                auth_result.matches[0].relative, "src/alpha.txt",
+                "regex={regex}"
+            );
+            assert_eq!(auth_result.matches[0].path, expected_path, "regex={regex}");
+        }
     }
 }

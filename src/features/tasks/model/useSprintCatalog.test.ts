@@ -120,3 +120,79 @@ it("publishes servers independently, retains offline answers and discards change
     vi.unstubAllGlobals();
   }
 });
+
+it("exposes coalesced immediate refetch and isFetching per route without waiting for a poll", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.useFakeTimers();
+  const remote = {
+    id: "remote",
+    environmentId: "mac",
+    name: "Mac",
+    endpoint: "http://mac",
+  } as RemoteMachine;
+  mocks.capabilities.mockResolvedValue([HOST_SPRINTS]);
+  let attempt = 0;
+  let retryDeferred: ReturnType<typeof Promise.withResolvers<unknown>> | null = null;
+  mocks.request.mockImplementation(async () => {
+    attempt++;
+    if (attempt === 1) return { sprints: [{ id: "s1", name: "Sprint 1" }] };
+    if (attempt === 2) throw new Error("Host rejected request: Sprint store is locked");
+    retryDeferred = Promise.withResolvers();
+    return retryDeferred.promise;
+  });
+  let current!: ReturnType<typeof useSprintCatalog>;
+  function Probe() {
+    const catalog = useSprintCatalog([remote]);
+    useLayoutEffect(() => {
+      current = catalog;
+    });
+    return null;
+  }
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  try {
+    mocks.request.mockClear();
+    await act(async () =>
+      root.render(createElement(QueryClientProvider, { client }, createElement(Probe))),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(current.sources[0]).toMatchObject({ failed: false, isFetching: false });
+
+    // Trigger one poll failure so the row is retained with a visible rejection.
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(current.sources[0]).toMatchObject({
+      failed: true,
+      error: "Sprint store is locked",
+      isFetching: false,
+    });
+
+    // Two immediate refetch calls coalesce into one in-flight read without advancing the poll timer.
+    const callsBefore = mocks.request.mock.calls.length;
+    let first!: Promise<unknown>;
+    let second!: Promise<unknown>;
+    await act(async () => {
+      first = current.sources[0]!.refetch!();
+      second = current.sources[0]!.refetch!();
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(mocks.request.mock.calls.length - callsBefore).toBe(1);
+    expect(current.sources[0]!.isFetching).toBe(true);
+
+    await act(async () => {
+      retryDeferred!.resolve({ sprints: [{ id: "s1", name: "Sprint 1" }] });
+      await Promise.all([first, second]);
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(current.sources[0]).toMatchObject({
+      failed: false,
+      error: null,
+      isFetching: false,
+    });
+  } finally {
+    await act(async () => root.unmount());
+    client.clear();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

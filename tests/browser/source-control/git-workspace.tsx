@@ -244,6 +244,8 @@ let operation: string | null = conflicts.length ? "merge" : null;
 let disk =
   "<<<<<<< HEAD\nconst theme = 'dark';\n=======\nconst theme = 'light';\n>>>>>>> feature/theme\n";
 const calls: { command: string; args: Record<string, unknown> }[] = [];
+let failFetchOnce = new URLSearchParams(location.search).has("fail-fetch");
+const failBranchNaming = new URLSearchParams(location.search).has("fail-branch-naming");
 let committed = false;
 Object.assign(window, {
   gitFixtureCalls: calls,
@@ -436,7 +438,16 @@ Object.assign(window, {
         }));
         return args.name;
       }
+      if (command === "git_fetch" && failFetchOnce) {
+        failFetchOnce = false;
+        throw new Error("Could not resolve host: origin");
+      }
+      if (command === "git_rename_branch") {
+        if (failBranchNaming) throw new Error("Branch name already exists");
+        return args.newName;
+      }
       if (command === "git_create_branch_from" || command === "git_create_branch_at") {
+        if (failBranchNaming) throw new Error("Branch name already exists");
         branches = branches.map((b) => ({ ...b, current: false }));
         branches.push({ name: String(args.name), current: true, remote: null });
         return args.name;

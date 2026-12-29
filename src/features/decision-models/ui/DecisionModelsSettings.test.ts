@@ -459,6 +459,71 @@ describe("DecisionModelsSettings found on this computer", () => {
     expect(mocks.scan).toHaveBeenCalledTimes(1);
   });
 
+  it("shows Stop after starting a runtime-backed folder source across reload and remount", async () => {
+    let running = false;
+    const folderSource = (): DecisionSource =>
+      source({
+        id: "folder-1",
+        name: "Folder Clef",
+        endpoint: undefined,
+        status: running ? "ready" : "stopped",
+        local: {
+          modelPath: "C:\\Models\\clef.gguf",
+          runtimePath: "C:\\Models\\llama-server.exe",
+        },
+      });
+    const { client } = createClient({});
+    client.sources.list = vi.fn(async () => ({ sources: [folderSource()] }));
+    client.local.start = vi.fn(async () => {
+      running = true;
+      return { state: "running" as const, sourceId: "folder-1" };
+    });
+    client.local.stop = vi.fn(async () => {
+      running = false;
+      return { state: "stopped" as const, sourceId: "folder-1" };
+    });
+
+    const openMenu = async () => {
+      act(() =>
+        document.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!.click(),
+      );
+      await settleDecisionUi();
+    };
+    const menuItem = (label: string) =>
+      Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find(
+        (node) => node.textContent?.trim() === label,
+      );
+
+    mounted = mountDecisionUi(createElement(DecisionModelsSettings, { client }));
+    await settleDecisionUi();
+
+    await openMenu();
+    expect(menuItem("Start")).toBeDefined();
+    act(() => menuItem("Start")!.click());
+    await settleDecisionUi();
+    expect(client.local.start).toHaveBeenCalledWith({ id: "folder-1" });
+
+    // After reload, the menu offers Stop.
+    await openMenu();
+    expect(menuItem("Stop")).toBeDefined();
+    expect(menuItem("Start")).toBeUndefined();
+
+    // Remounting while still running still reflects Ready and offers Stop.
+    unmountDecisionUi(mounted);
+    mounted = mountDecisionUi(createElement(DecisionModelsSettings, { client }));
+    await settleDecisionUi();
+    await openMenu();
+    expect(menuItem("Stop")).toBeDefined();
+
+    // Stopping returns the menu to Start after reload.
+    act(() => menuItem("Stop")!.click());
+    await settleDecisionUi();
+    expect(client.local.stop).toHaveBeenCalledWith({ id: "folder-1" });
+    await openMenu();
+    expect(menuItem("Start")).toBeDefined();
+    expect(menuItem("Stop")).toBeUndefined();
+  });
+
   it("keeps earlier results visible until cancellation settles the original scan", async () => {
     let finish!: (result: { found: DiscoveryCandidate[]; incomplete: boolean }) => void;
 
@@ -503,6 +568,109 @@ describe("DecisionModelsSettings found on this computer", () => {
     expect(bodyText()).toContain("Existing model");
 
     expect(buttonByText("Scan again")).toBeDefined();
+  });
+
+  it("clears prior candidates after a scope change ends incomplete empty, stays consistent on remount, and uses neutral guidance", async () => {
+    let cachedResult: {
+      found: DiscoveryCandidate[];
+      incomplete?: boolean;
+      scannedAt?: number;
+    } = {
+      found: [
+        {
+          id: "scope-a-model",
+          label: "Old scope model",
+          kind: "model_file",
+          detail: "D:\\OldModels\\clef.gguf",
+        },
+      ],
+      scannedAt: 1_000_000,
+    };
+    const { client } = createClient({
+      results: async () => cachedResult,
+      scan: async () => {
+        cachedResult = { found: [], incomplete: true, scannedAt: 2_000_000 };
+        return cachedResult;
+      },
+    });
+    mounted = mountDecisionUi(createElement(DecisionModelsSettings, { client }));
+    await settleDecisionUi();
+    expect(bodyText()).toContain("Old scope model");
+
+    clickButton("Scan settings");
+    await settleDecisionUi();
+    const portsInput = document.querySelector<HTMLInputElement>('input[placeholder="8080, 9000"]')!;
+    setInputValue(portsInput, "9090");
+    await settleDecisionUi();
+    clickButton("Save and scan");
+    await settleDecisionUi();
+
+    expect(bodyText()).not.toContain("Old scope model");
+    expect(bodyText()).toContain("The scan is incomplete.");
+    expect(bodyText()).not.toContain("Choose a smaller model folder");
+
+    unmountDecisionUi(mounted);
+    mounted = mountDecisionUi(createElement(DecisionModelsSettings, { client }));
+    await settleDecisionUi();
+    expect(bodyText()).not.toContain("Old scope model");
+    expect(bodyText()).toContain("The scan is incomplete.");
+  });
+
+  it("keeps a scope change pending after a failed scan so Scan again clears stale candidates on an incomplete empty result and stays consistent on reopen", async () => {
+    let cachedResult: {
+      found: DiscoveryCandidate[];
+      incomplete?: boolean;
+      scannedAt?: number;
+    } = {
+      found: [
+        {
+          id: "scope-a-model",
+          label: "Old scope model",
+          kind: "model_file",
+          detail: "D:\\OldModels\\clef.gguf",
+        },
+      ],
+      scannedAt: 1_000_000,
+    };
+    let scanCalls = 0;
+    const { client } = createClient({
+      results: async () => cachedResult,
+      scan: async () => {
+        scanCalls++;
+        if (scanCalls === 1) throw new Error("temporary scan failure");
+        cachedResult = { found: [], incomplete: true, scannedAt: 2_000_000 };
+        return cachedResult;
+      },
+    });
+    mounted = mountDecisionUi(createElement(DecisionModelsSettings, { client }));
+    await settleDecisionUi();
+    expect(bodyText()).toContain("Old scope model");
+
+    // Scope change triggers a first scan that errors.
+    clickButton("Scan settings");
+    await settleDecisionUi();
+    const portsInput = document.querySelector<HTMLInputElement>('input[placeholder="8080, 9000"]')!;
+    setInputValue(portsInput, "9090");
+    await settleDecisionUi();
+    clickButton("Save and scan");
+    await settleDecisionUi();
+    expect(scanCalls).toBe(1);
+    expect(bodyText()).toContain("This did not work. Try again.");
+
+    // Retrying with "Scan again" receives an incomplete empty result for the new scope and clears old candidates.
+    clickButton("Scan again");
+    await settleDecisionUi();
+    expect(scanCalls).toBe(2);
+    expect(bodyText()).not.toContain("Old scope model");
+    expect(bodyText()).toContain("The scan is incomplete.");
+
+    // Reopening the page matches the Host's cleared incomplete empty result without auto-rescanning.
+    unmountDecisionUi(mounted);
+    mounted = mountDecisionUi(createElement(DecisionModelsSettings, { client }));
+    await settleDecisionUi();
+    expect(scanCalls).toBe(2);
+    expect(bodyText()).not.toContain("Old scope model");
+    expect(bodyText()).toContain("The scan is incomplete.");
   });
 
   it("shows cancellation failure while the original scan remains active", async () => {
@@ -711,7 +879,17 @@ function menuItemByText(text: string): HTMLElement | undefined {
 
 describe("DecisionModelsSettings source row actions", () => {
   it("keeps only the connection test on the row and moves the rest into the overflow menu", async () => {
-    await renderSettings({ sources: [source()] });
+    await renderSettings({
+      sources: [
+        source({
+          local: {
+            modelPath: "C:\\Models\\clef.gguf",
+            runtimePath: "C:\\Models\\llama-server.exe",
+          },
+          managedInstall: true,
+        }),
+      ],
+    });
 
     expect(buttonByText("Test")).toBeDefined();
 
@@ -935,8 +1113,86 @@ it("runs Test all two at a time and summarizes every failed source without a top
   expect(bodyText()).not.toContain("This did not work. Try again.");
 });
 
+it("maps unavailable Test all API results through sourceTestFailureText in Details while preserving thrown errors", async () => {
+  const { mocks } = await renderSettings({
+    sources: [
+      source({ id: "api-1", name: "Cloud API", kind: "api", status: "unknown" }),
+      source({ id: "local-1", name: "Local Model", kind: "local", status: "unknown" }),
+    ],
+  });
+
+  mocks.test.mockImplementation(async (params?: unknown) => {
+    const { id } = params as { id: string };
+    if (id === "api-1") {
+      return { sourceId: id, ok: false, error: "unavailable", durationMs: 8 };
+    }
+    throw new Error("transport exploded");
+  });
+
+  clickButton("Test all");
+
+  await vi.waitFor(async () => {
+    await settleDecisionUi();
+    expect(bodyText()).toContain("2 of 2 connection tests failed");
+  });
+
+  const detailsTrigger = document.querySelector<HTMLButtonElement>(
+    'button[aria-label^="Details"]',
+  )!;
+  await act(async () => detailsTrigger.click());
+  const dialogText = document.querySelector('[role="dialog"]')?.textContent ?? "";
+  expect(dialogText).toContain(
+    "Cloud API: Connection test failed. Check your credentials and retry.",
+  );
+  expect(dialogText).not.toContain("Cloud API: unavailable");
+  expect(dialogText).toContain("Local Model: transport exploded");
+});
+
+it("reloads Host routing after removing a routed source while another remains connected", async () => {
+  let currentSources = [source({ id: "s1", name: "Alpha" }), source({ id: "s2", name: "Beta" })];
+  let currentRouting: Record<string, { sourceIds: string[]; threshold: number }> = {
+    screen_state: { sourceIds: ["s1", "s2"], threshold: 0.85 },
+  };
+  const { client } = createClient({ sources: currentSources, routing: currentRouting });
+  vi.mocked(client.sources.list).mockImplementation(async () => ({ sources: currentSources }));
+  vi.mocked(client.routing.get).mockImplementation(async () => ({
+    routing: currentRouting,
+    localOnlyPersonalData: false,
+  }));
+  vi.mocked(client.sources.remove).mockImplementation(async ({ id }) => {
+    currentSources = currentSources.filter((item) => item.id !== id);
+    currentRouting = { screen_state: { sourceIds: ["s2"], threshold: 0.85 } };
+    return { removed: true };
+  });
+
+  mounted = mountDecisionUi(createElement(DecisionModelsSettings, { client }));
+  await settleDecisionUi();
+
+  clickIconButton("More actions");
+  await settleDecisionUi();
+  act(() => menuItemByText("Remove source")!.click());
+  await settleDecisionUi();
+  clickButton("Remove");
+  await vi.waitFor(async () => {
+    await settleDecisionUi();
+    expect(client.routing.get).toHaveBeenCalledTimes(2);
+  });
+
+  clickButton("Task routing");
+  await settleDecisionUi();
+  expect(bodyText()).toContain("1 Beta");
+  expect(bodyText()).not.toContain("Alpha");
+  expect(bodyText()).not.toContain("s1");
+});
+
 it("keeps local runtime Stop available after a failed connection test", async () => {
-  const { mocks } = await renderSettings({ sources: [source()] });
+  const { mocks } = await renderSettings({
+    sources: [
+      source({
+        local: { modelPath: "C:\\Models\\clef.gguf", runtimePath: "C:\\Models\\llama-server.exe" },
+      }),
+    ],
+  });
 
   mocks.test.mockResolvedValueOnce({ sourceId: "s1", ok: false, durationMs: 42 });
 
@@ -1019,7 +1275,10 @@ describe("decision source test freshness", () => {
   }
 
   it("retains a successful test on equivalent refresh and clears it after Stop", async () => {
-    const current = source({ status: "ready" });
+    const current = source({
+      status: "ready",
+      local: { modelPath: "C:\\Models\\clef.gguf", runtimePath: "C:\\Models\\llama-server.exe" },
+    });
 
     const { client, mocks } = createClient({ sources: [current] });
 
@@ -1191,7 +1450,14 @@ it("retries a failed catalog read from the API dialog and recovers", async () =>
 });
 
 it("shows pending measurement and prevents conflicting actions until failure", async () => {
-  const { client, mocks } = createClient({ sources: [source()] });
+  const { client, mocks } = createClient({
+    sources: [
+      source({
+        local: { modelPath: "C:\\Models\\clef.gguf", runtimePath: "C:\\Models\\llama-server.exe" },
+        managedInstall: true,
+      }),
+    ],
+  });
 
   let fail!: (error: Error) => void;
 
@@ -1236,7 +1502,14 @@ it("shows pending measurement and prevents conflicting actions until failure", a
 });
 
 it("names the selected remote Host in uninstall confirmation without uninstalling", async () => {
-  const { client } = createClient({ sources: [source()] });
+  const { client } = createClient({
+    sources: [
+      source({
+        local: { modelPath: "C:\\Models\\clef.gguf", runtimePath: "C:\\Models\\llama-server.exe" },
+        managedInstall: true,
+      }),
+    ],
+  });
 
   mounted = mountDecisionUi(
     createElement(DecisionModelsSettings, { client, hostName: "Remote A", remote: true }),
@@ -1264,7 +1537,13 @@ it.each([
   { status: "unknown" as const, action: "Start", label: "Starting…", method: "start" as const },
 ])("locks only the source during $action", async ({ status, action, label, method }) => {
   const { client } = createClient({
-    sources: [source({ status }), source({ id: "s2", name: "Second" })],
+    sources: [
+      source({
+        status,
+        local: { modelPath: "C:\\Models\\clef.gguf", runtimePath: "C:\\Models\\llama-server.exe" },
+      }),
+      source({ id: "s2", name: "Second" }),
+    ],
   });
 
   let settle!: (value: never) => void;
@@ -1326,7 +1605,18 @@ it.each([
 ])(
   "locks pending $action and restores after rejection",
   async ({ action, confirm, label, method }) => {
-    const { client } = createClient({ sources: [source(), source({ id: "s2", name: "Second" })] });
+    const { client } = createClient({
+      sources: [
+        source({
+          local: {
+            modelPath: "C:\\Models\\clef.gguf",
+            runtimePath: "C:\\Models\\llama-server.exe",
+          },
+          managedInstall: true,
+        }),
+        source({ id: "s2", name: "Second" }),
+      ],
+    });
 
     const operation = method === "remove" ? client.sources.remove : client.local.uninstall;
 

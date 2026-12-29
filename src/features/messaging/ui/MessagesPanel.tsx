@@ -49,7 +49,7 @@ import { MessagingProviderMark } from "./MessagingProviderMark";
 import {
   filterSlackThreads,
   formatSlackWorkspaceLabel,
-  isSlackSetupError,
+  isMessagingSetupError,
   orderSlackThreads,
   slackWorkspaceShortLabel,
   type SlackScopeFilter,
@@ -201,7 +201,8 @@ export function MessagesPanel({
       : null;
   const disconnected = shownAccounts.filter((account) => !account.connected);
   const connectedCount = shownAccounts.length - disconnected.length;
-  const allFailed = connectedCount > 0 && failures.length === connectedCount;
+  const allFailed =
+    connectedCount > 0 && failures.filter((failure) => !failure.partial).length === connectedCount;
   // One Retry reloads only the failed accounts; healthy accounts keep their threads.
   const retryFailed = () => refreshAccounts(failures.map(({ account }) => account.id));
   const failureHeadline =
@@ -215,7 +216,7 @@ export function MessagesPanel({
       failures.length === 1 ? error : `${account.label || account.identity}: ${error}`,
     )
     .join("\n");
-  const hasSlackSetupFailure = isSlack && failures.some(({ error }) => isSlackSetupError(error));
+  const hasSetupFailure = failures.some(({ error }) => isMessagingSetupError(provider, error));
   const showFilter =
     (provider !== "email" && !isSlack) || (!selectedAccountId && accounts.length > 1);
 
@@ -270,25 +271,21 @@ export function MessagesPanel({
         action={{ label: t("Open settings"), onClick: openSettings }}
       />
     ) : threads.length === 0 && allFailed ? (
-      isSlack ? (
-        <FailureState
-          context="panel"
-          illustration="unreachable"
-          title={t("Could not load Slack conversations.")}
-          error={failureDetail}
-          action={{ label: t("Open settings"), onClick: openSettings }}
-          onRetry={retryFailed}
-          retrying={loading}
-        />
-      ) : (
-        <FailureState
-          context="panel"
-          illustration="unreachable"
-          description={t("Could not load messages.")}
-          onRetry={retryFailed}
-          retrying={loading}
-        />
-      )
+      <FailureState
+        context="panel"
+        illustration="unreachable"
+        title={
+          isSlack
+            ? t("Could not load Slack conversations.")
+            : provider === "email"
+              ? t("Could not load mail.")
+              : t("Could not load {p0} conversations.", { p0: messagingSourceLabel(provider) })
+        }
+        error={failureDetail}
+        action={{ label: t("Open settings"), onClick: openSettings }}
+        onRetry={retryFailed}
+        retrying={loading}
+      />
     ) : threads.length === 0 && !loaded ? (
       <MessageThreadListSkeleton mail={provider === "email"} label={t("Loading conversations…")} />
     ) : visible.length === 0 ? (
@@ -545,9 +542,7 @@ export function MessagesPanel({
                 tone="warning"
                 retry={{ onRetry: retryFailed, pending: loading }}
                 action={
-                  hasSlackSetupFailure
-                    ? { label: t("Open settings"), onClick: openSettings }
-                    : undefined
+                  hasSetupFailure ? { label: t("Open settings"), onClick: openSettings } : undefined
                 }
                 extra={
                   <ErrorDetails

@@ -36,7 +36,7 @@ import { MessageReplyComposer } from "./MessageReplyComposer";
 import { MessagingProviderMark } from "./MessagingProviderMark";
 import {
   classifySlackConversation,
-  isSlackSetupError,
+  isMessagingSetupError,
   slackActiveParticipants,
   slackConversationKindLabel,
 } from "./slackPresentation";
@@ -200,7 +200,7 @@ export function MessageThreadView({
         countLine,
       ]
     : [participantLine, ...accountItems];
-  const openSlackSettings = () => openMessagingSettings("slack");
+  const openProviderSettings = () => openMessagingSettings(thread.provider);
   const slackDisconnected = isSlack && account !== undefined && !account.connected;
   const draftKey = replyDraftKey(thread.accountId, thread.id);
   const sent = (message: ThreadMessage) => {
@@ -334,7 +334,7 @@ export function MessageThreadView({
           tone="warning"
           live="off"
           className="mx-4 mt-2"
-          action={{ label: t("Open settings"), onClick: openSlackSettings }}
+          action={{ label: t("Open settings"), onClick: openProviderSettings }}
         >
           {t(
             "This Slack workspace is not connected. Reconnect it in Settings to refresh or reply.",
@@ -360,8 +360,8 @@ export function MessageThreadView({
                 title={t("Could not load this conversation.")}
                 error={error}
                 action={
-                  isSlack && isSlackSetupError(error)
-                    ? { label: t("Open settings"), onClick: openSlackSettings }
+                  isMessagingSetupError(thread.provider, error)
+                    ? { label: t("Open settings"), onClick: openProviderSettings }
                     : undefined
                 }
                 onRetry={reload}
@@ -378,8 +378,8 @@ export function MessageThreadView({
                 className="mx-4 mt-2"
                 retry={{ onRetry: reload, pending: loading }}
                 action={
-                  isSlack && isSlackSetupError(error)
-                    ? { label: t("Open settings"), onClick: openSlackSettings }
+                  isMessagingSetupError(thread.provider, error)
+                    ? { label: t("Open settings"), onClick: openProviderSettings }
                     : undefined
                 }
               >
@@ -468,6 +468,7 @@ export function MessageThreadView({
             key={draftKey}
             draftKey={draftKey}
             route={{ type: "reply", thread, account }}
+            onOpenSettings={openProviderSettings}
             onSent={sent}
           />
         ) : (
@@ -476,7 +477,7 @@ export function MessageThreadView({
             thread={thread}
             replyAddress={null}
             accountConnected={account ? account.connected : true}
-            onOpenSettings={isSlack ? openSlackSettings : undefined}
+            onOpenSettings={openProviderSettings}
             onSent={sent}
           />
         )

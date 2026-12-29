@@ -75,7 +75,11 @@ import { BrowserStartPage } from "./ui/BrowserStartPage";
 import { BrowserDialogBar } from "./ui/BrowserDialogBar";
 import { BrowserViewportMenu } from "./ui/BrowserViewportMenu";
 import { rememberBrowserUrl } from "./model/browserRecents";
-import { browserInputDisabledReason, browserStatusPresentation } from "./model/browserStatus";
+import {
+  browserControlUnavailableReason,
+  browserInputDisabledReason,
+  browserStatusPresentation,
+} from "./model/browserStatus";
 import {
   BROWSER_INPUT_QUEUE_LIMIT,
   BROWSER_INPUT_TEXT_LIMIT,
@@ -612,6 +616,7 @@ function ProjectBrowserPanel({
       ) {
         result.controlling = false;
         result.leaseId = undefined;
+        result.heldBy = undefined;
         result.annotationId = undefined;
       }
       if (
@@ -774,9 +779,7 @@ function ProjectBrowserPanel({
       return;
     const claimed = await request("browser.claim");
     if (!claimed?.controlling)
-      throw new Error(
-        t("Browser control is unavailable. Try again when the other device releases it."),
-      );
+      throw new Error(browserControlUnavailableReason(claimed ?? latest.current));
   };
   /** False when the desktop cannot show this page, so the Host stream does. */
   const openNative = async (address: string, intent?: "once" | "always") => {
@@ -1849,9 +1852,11 @@ function ProjectBrowserPanel({
                   key={pageDialog.id}
                   dialog={pageDialog}
                   canAnswer={!!state?.controlling && !!state.leaseId}
-                  disabledReason={t(
-                    "Browser control is unavailable. Try again when the other device releases it.",
-                  )}
+                  disabledReason={
+                    state?.controlling && state.leaseId
+                      ? undefined
+                      : browserControlUnavailableReason(state)
+                  }
                   onAnswer={async (accept, promptText) => {
                     await request("browser.dialog", {
                       dialogId: pageDialog.id,

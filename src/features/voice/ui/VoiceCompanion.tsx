@@ -201,6 +201,9 @@ import {
   type VoiceOverlayPlacement,
 } from "../model/voiceOverlay";
 import { useVoiceOverlayHost } from "./useVoiceOverlayHost";
+import { canOpenMicrophoneSettings } from "../model/microphoneAccess";
+import { PermissionSetupDialog } from "../../permissions";
+import { openSettingsSection } from "../../settings/public/settingsLink";
 import { voiceOwnerInstructions } from "../model/voiceOwner";
 import {
   forgetHostVoiceMemory,
@@ -1184,6 +1187,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   // The session stays here; `detached` only moves its controls to a native
   // always-on-top window that can float over other applications.
   const [detached, setDetached] = useState(false);
+  const [micRecoveryOpen, setMicRecoveryOpen] = useState(false);
   const [detaching, setDetachingState] = useState(false);
   const detachingRef = useRef(false);
   function setDetaching(value: boolean) {
@@ -5001,7 +5005,10 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     else if (command === "dismissError") setError("");
     else if (command === "dismissSpeechLossNotice") setSpeechLostInLiveCall(false);
     else if (command === "dismissSpeakerNotice") dismissDeviceNotices();
-    else if (command === "disconnect") close();
+    else if (command === "openVoiceSettings") openSettingsSection("voice");
+    else if (command === "openMicrophoneSettings") {
+      if (canOpenMicrophoneSettings()) setMicRecoveryOpen(true);
+    } else if (command === "disconnect") close();
     else if (command === "dock") dock();
     else if (command === "close") {
       dock();
@@ -5422,8 +5429,16 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const moveHint = canDetach
     ? t("Drag outside the app to float it. Use arrow keys to reposition.")
     : t("Use arrow keys to reposition.");
+  const micRecoveryDialog = micRecoveryOpen ? (
+    <PermissionSetupDialog id="microphone" onClose={() => setMicRecoveryOpen(false)} />
+  ) : null;
   if (open && detached && !props.wakeControls)
-    return <VoiceReturnButton ref={launcher} onReturn={dock} />;
+    return (
+      <>
+        <VoiceReturnButton ref={launcher} onReturn={dock} />
+        {micRecoveryDialog}
+      </>
+    );
   const launcherControl =
     !open || props.wakeControls ? (
       <VoiceLauncher
@@ -5459,7 +5474,13 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         }}
       />
     ) : null;
-  if (!open || detached) return <>{launcherControl}</>;
+  if (!open || detached)
+    return (
+      <>
+        {launcherControl}
+        {micRecoveryDialog}
+      </>
+    );
   const handle = (
     <Button
       touchTarget="control"
@@ -5768,6 +5789,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     <>
       {launcherControl}
       <OverlayParent.Provider value={workspaceOverlay}>{companionPanel}</OverlayParent.Provider>
+      {micRecoveryDialog}
     </>
   );
 }

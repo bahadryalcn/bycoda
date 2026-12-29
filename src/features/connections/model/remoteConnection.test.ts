@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { setLanguagePreference } from "../../../shared/i18n";
 import {
   autoRetryDelay,
   blocksSending,
@@ -6,6 +7,7 @@ import {
   connectionOutcome,
   INITIAL_CONNECTION,
   isPairingRefused,
+  localizeConnectionReason,
   reduceConnection,
   sanitizeConnectionError,
   sendAfterReconnect,
@@ -455,5 +457,94 @@ describe("a result the app refused (RPC_WS_RESULT)", () => {
     expect(connectionOutcome(local)).toEqual({});
     const down = { status: "unreachable", error: "down", lastSeen: 10 } as const;
     expect(reduceConnection(down, { type: "failure", error: local, at: 20 })).toBe(down);
+  });
+
+  it("strips native WS prefixes for blocked/identity errors and never marks local admission failures connected", () => {
+    for (const [code, expectedStatus] of [
+      ["RPC_WS_BLOCKED", "connection-blocked"],
+      ["RPC_WS_SCHEMA", "connection-blocked"],
+      ["RPC_WS_TLS", "connection-blocked"],
+      ["RPC_WS_IDENTITY", "identity-mismatch"],
+      ["RPC_WS_DISCOVERY", "unreachable"],
+    ] as const) {
+      const stored = `${code}: raw detail`;
+      const typed = Object.assign(new Error("raw detail"), { code });
+      for (const sample of [stored, typed]) {
+        const outcome = connectionOutcome(sample);
+        expect(outcome.status).toBe(expectedStatus);
+        expect(outcome.error).toBeTruthy();
+        expect(outcome.error).not.toContain(code);
+      }
+    }
+    for (const code of ["RPC_WS_STORE", "RPC_WS_ROUTE_CHANGED", "RPC_WS_TASK"] as const) {
+      const stored = `${code}: local admission issue`;
+      const typed = Object.assign(new Error("local admission issue"), { code });
+      expect(connectionOutcome(stored)).toEqual({});
+      expect(connectionOutcome(typed)).toEqual({});
+    }
+  });
+
+  it("localizes host-key hints and dropped SSH prefixes in non-English locales while keeping redaction", async () => {
+    try {
+      await setLanguagePreference("de");
+      const hostKey = connectionOutcome("SSH connection failed: Host key verification failed.");
+      expect(hostKey.status).toBe("host-key");
+      const localizedHostKey = localizeConnectionReason(hostKey.error!);
+      expect(localizedHostKey).not.toBe(hostKey.error);
+      expect(localizedHostKey).not.toContain("Sign in and reconnect");
+
+      const dropped = reduceConnection(
+        { status: "connected", lastSeen: 10 },
+        {
+          type: "tunnel-exit",
+          exitCode: 255,
+          stderr: "Connection reset by peer token=secret123",
+          at: 20,
+        },
+      );
+      expect(dropped.status).toBe("unreachable");
+      const localizedDropped = localizeConnectionReason(dropped.error!);
+      expect(localizedDropped).not.toBe(dropped.error);
+      expect(localizedDropped).not.toContain("The SSH connection dropped");
+      expect(localizedDropped).toContain("Connection reset by peer");
+      expect(localizedDropped).not.toContain("secret123");
+
+      const droppedBare = reduceConnection(
+        { status: "connected", lastSeen: 10 },
+        { type: "tunnel-exit", exitCode: 255, stderr: "", at: 20 },
+      );
+      expect(localizeConnectionReason(droppedBare.error!)).not.toBe(droppedBare.error);
+    } finally {
+      await setLanguagePreference("en");
+    }
+  });
+
+  it("localizes SSH timeout and OpenSSH start failures while preserving sanitized OS details", async () => {
+    try {
+      await setLanguagePreference("de");
+      const timeoutOutcome = connectionOutcome(timedOut);
+      expect(timeoutOutcome.status).toBe("unreachable");
+      const localizedTimeout = localizeConnectionReason(timeoutOutcome.error!);
+      expect(localizedTimeout).not.toBe(timeoutOutcome.error);
+      expect(localizedTimeout).not.toContain("SSH timed out");
+
+      const startOutcome = connectionOutcome(
+        "Could not start OpenSSH: No such file or directory token=secret123",
+      );
+      expect(startOutcome.status).toBe("unreachable");
+      const localizedStart = localizeConnectionReason(startOutcome.error!);
+      expect(localizedStart).not.toBe(startOutcome.error);
+      expect(localizedStart).not.toContain("Could not start OpenSSH");
+      expect(localizedStart).toContain("No such file or directory");
+      expect(localizedStart).not.toContain("secret123");
+
+      const startBare = connectionOutcome("Could not start OpenSSH:");
+      expect(startBare.status).toBe("unreachable");
+      const localizedBare = localizeConnectionReason(startBare.error!);
+      expect(localizedBare).not.toBe(startBare.error);
+      expect(localizedBare).not.toContain("Could not start OpenSSH");
+    } finally {
+      await setLanguagePreference("en");
+    }
   });
 });

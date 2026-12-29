@@ -11,6 +11,7 @@ import { taskSessionIds } from "../../tasks/model/backgroundSession";
 import type { CrewRole } from "../model/crew";
 import type { CrewRunView } from "../model/crewClient";
 import {
+  crewCoordinatorRoutingWait,
   crewReviewLabel,
   crewRunMember,
   crewRunRoleMember,
@@ -180,7 +181,9 @@ export function CrewWorkSessions({
               working={run.coordinatorStatus === "running"}
               status={
                 !run.coordinatorSessionId
-                  ? t("Session unavailable")
+                  ? crewCoordinatorRoutingWait(run)
+                    ? t("Waiting for model")
+                    : t("Session unavailable")
                   : run.coordinatorStatus === "running"
                     ? t("Working")
                     : run.coordinatorStatus === "interrupted"
@@ -190,7 +193,9 @@ export function CrewWorkSessions({
               disabled={!run.coordinatorSessionId || !canOpen || pending}
               disabledReason={
                 !run.coordinatorSessionId
-                  ? t("Session unavailable")
+                  ? crewCoordinatorRoutingWait(run)
+                    ? t("Waiting for an eligible model.")
+                    : t("Session unavailable")
                   : !canOpen
                     ? t("Opening sessions is not available here.")
                     : undefined

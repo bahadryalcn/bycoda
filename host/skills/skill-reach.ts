@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { HARNESSES, type HarnessId } from "../../src/shared/model/harnessIdentity";
 import type { SkillReach, SkillReachState } from "../../src/features/skills/model/skillReachState";
 import { skillDisabled } from "../../src/integrations/harness/core/skillPolicy";
-import { readTurnSkillPolicy } from "./skill-policy";
+import { onSkillPolicyChange, readTurnSkillPolicy } from "./skill-policy";
 import { isCodexBuiltinSkill, listHostSkillCandidatesAsync, skillMatchesProvider } from "./skills";
 
 /**
@@ -49,6 +49,21 @@ const observed = new Map<string, { cwd: string; provider: HarnessId; missing: st
 const place = (cwd: string) =>
   process.platform === "win32" ? resolve(cwd).toLowerCase() : resolve(cwd);
 
+function invalidateObservations(names?: readonly string[]): void {
+  if (!names) {
+    observed.clear();
+    return;
+  }
+  const affected = new Set(names);
+  for (const report of observed.values()) {
+    report.missing = report.missing.filter(
+      (entry) => !affected.has(entry) && !affected.has(entry.slice(entry.lastIndexOf(":") + 1)),
+    );
+  }
+}
+
+onSkillPolicyChange(invalidateObservations);
+
 export function recordSkillReach(report: {
   provider: HarnessId;
   accountId?: string;
@@ -59,7 +74,7 @@ export function recordSkillReach(report: {
   const key = JSON.stringify([report.provider, report.accountId ?? "default", cwd]);
   observed.delete(key);
   if (observed.size >= 256) observed.delete(observed.keys().next().value!);
-  observed.set(key, { cwd, provider: report.provider, missing: report.missing });
+  observed.set(key, { cwd, provider: report.provider, missing: [...report.missing] });
   if (report.missing.length)
     console.warn(
       `[host] ${report.provider} did not list ${report.missing.length} skills it was offered: ${report.missing.slice(0, 10).join(", ")}`,
@@ -76,13 +91,26 @@ export async function listSkillReach(
     readTurnSkillPolicy(home),
   ]);
   const agents = HARNESSES.filter((id) => id !== "acp");
-  const reports = [...observed.values()].filter(
-    (report) => !project || report.cwd === place(project),
-  );
+  // Select only the latest session report per provider in the requested project; global view
+  // (`project === null`) never attributes project-specific failures to unrelated personal copies.
+  const latestByProvider = new Map<HarnessId, { missing: string[] }>();
+  if (project) {
+    const targetCwd = place(project);
+    for (const report of observed.values()) {
+      if (report.cwd === targetCwd) latestByProvider.set(report.provider, report);
+    }
+  }
   const out: Record<string, SkillReachState[]> = {};
   for (const { name } of skills) {
     if (name in out) continue;
     const copies = skills.filter((skill) => skill.name === name && !skillDisabled(policy, skill));
+    if (!copies.length) {
+      // Prune misses for currently disabled skills so external policy edits cannot resurrect them.
+      for (const report of latestByProvider.values()) {
+        if (report.missing.includes(name))
+          report.missing = report.missing.filter((entry) => entry !== name);
+      }
+    }
     out[name] = agents.map((agent) => {
       if (!copies.length) return "off";
       const usable = copies.filter(
@@ -91,8 +119,7 @@ export async function listSkillReach(
       );
       if (!usable.length) return "unsupported";
       if (usable.every((skill) => skill.modelInvocable === false)) return "manual";
-      if (reports.some((report) => report.provider === agent && report.missing.includes(name)))
-        return "missing";
+      if (latestByProvider.get(agent)?.missing.includes(name)) return "missing";
       return usable.some((skill) => listedNatively(agent, skill)) ? "listed" : "search";
     });
   }

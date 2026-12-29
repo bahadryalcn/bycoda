@@ -1,6 +1,7 @@
 import { Text as UiText } from "../../../shared/ui/Text";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { LiveText } from "../../../shared/ui/LiveText";
+import { InlineError } from "../../../shared/ui/InlineError";
 import { Button } from "../../../shared/ui/Button";
 import { SearchInput, SearchInputGroup } from "../../../shared/ui/SearchInput";
 import { t, useLocale } from "../../../shared/i18n/technical";
@@ -8,6 +9,7 @@ import { findControlLabels } from "../../../shared/i18n/findLabels";
 import {
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -73,6 +75,7 @@ type SearchResult<T> = {
   capped: boolean;
   invalid: boolean;
   timedOut?: boolean;
+  failed?: boolean;
 };
 
 type TextMatch = { from: number; to: number };
@@ -156,6 +159,7 @@ export function FilePreviewSearch({
 }) {
   useLocale();
   const labels = findControlLabels(t);
+  const errorId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -291,7 +295,7 @@ export function FilePreviewSearch({
     setTotal(0);
     clearHighlights(ownerRef.current);
     void task.result.then((found) => {
-      if (cancelled) return;
+      if (cancelled || found.cancelled) return;
       const search = {
         ...found,
         matches: found.matches.flatMap((match) => {
@@ -310,7 +314,12 @@ export function FilePreviewSearch({
       currentRef.current = nextCurrent;
       setCurrent(nextCurrent);
       setTotal(search.matches.length);
-      setResult({ capped: search.capped, invalid: search.invalid, timedOut: search.timedOut });
+      setResult({
+        capped: search.capped,
+        invalid: search.invalid,
+        timedOut: search.timedOut,
+        failed: search.failed,
+      });
       paintHighlights(ownerRef.current, search.matches, nextCurrent);
       if (revealRef.current && nextCurrent >= 0) {
         revealRange(search.matches[nextCurrent], previewScrollOwner(contentRef.current));
@@ -364,15 +373,20 @@ export function FilePreviewSearch({
     }
   };
 
-  const count = result.invalid
+  const errorMessage = result.invalid
     ? t("Invalid regex")
     : result.timedOut
       ? t("Regex search timed out")
-      : query && total === 0
-        ? t("No results")
-        : total > 0
-          ? t("{p0} of {p1}{p2}", { p0: current + 1, p1: total, p2: result.capped ? "+" : "" })
-          : "";
+      : result.failed
+        ? t("Regex search failed")
+        : "";
+  const count = errorMessage
+    ? ""
+    : query && total === 0
+      ? t("No results")
+      : total > 0
+        ? t("{p0} of {p1}{p2}", { p0: current + 1, p1: total, p2: result.capped ? "+" : "" })
+        : "";
 
   return (
     <div
@@ -397,7 +411,8 @@ export function FilePreviewSearch({
             <SearchInput
               ref={inputRef}
               focusOwner="group"
-              aria-invalid={Boolean((query && total === 0) || result.invalid)}
+              aria-invalid={Boolean((query && total === 0) || errorMessage)}
+              aria-describedby={errorMessage ? errorId : undefined}
               type="text"
               value={query}
               aria-label={t("Find")}
@@ -409,13 +424,15 @@ export function FilePreviewSearch({
               onChange={(event) => updateQuery(event.currentTarget.value)}
               className="min-w-0 flex-1"
             />
-            <LiveText
-              text={count}
-              size="caption"
-              tone={(query && total === 0) || result.invalid ? "danger" : "muted"}
-              truncate
-              className="w-[13ch] shrink-0 overflow-hidden ps-2 text-end font-mono tabular-nums"
-            />
+            {!errorMessage ? (
+              <LiveText
+                text={count}
+                size="caption"
+                tone={query && total === 0 ? "danger" : "muted"}
+                truncate
+                className="w-[13ch] shrink-0 overflow-hidden ps-2 text-end font-mono tabular-nums"
+              />
+            ) : null}
           </SearchInputGroup>
           <FindToggle
             label={t("Aa")}
@@ -475,6 +492,11 @@ export function FilePreviewSearch({
           >
             <X className="icon-sm" strokeWidth={1.5} />
           </Button>
+          {errorMessage ? (
+            <InlineError id={errorId} className="basis-full">
+              {errorMessage}
+            </InlineError>
+          ) : null}
         </UiText>
       ) : null}
       <div ref={contentRef} tabIndex={-1} className="isolate min-h-0 min-w-0 flex-1">

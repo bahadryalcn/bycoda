@@ -104,7 +104,7 @@ function renderInlineMarkdown(text: string): string {
       const safeHref = sanitizeHref(href);
       return stash(
         // ui-drift-ignore: raw-anchor -- Markdown-to-HTML serializer emits document anchor markup inside contentEditable
-        `<a href="${escapeAttr(safeHref)}" data-md-href="${escapeAttr(safeHref)}">${renderInlineFormattingOnly(label)}</a>`,
+        `<a href="${escapeAttr(safeHref)}" data-md-href="${escapeAttr(safeHref)}">${renderInlineFormattingOnly(escapeHtml(label))}</a>`,
       );
     },
   );

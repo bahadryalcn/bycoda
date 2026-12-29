@@ -32,12 +32,14 @@ let failRevert = query.has("failRevert");
 let failConversation = query.has("failConversation");
 const conversationAttempts: string[] = [];
 let releaseRevert: (() => void) | undefined;
+let mutateTranscript: (() => void) | undefined;
 Object.assign(window, {
   editFixture: {
     calls,
     events,
     conversationAttempts,
     releaseRevert: () => releaseRevert?.(),
+    mutateTranscript: () => mutateTranscript?.(),
   },
   // `localHostRequest` refuses to run outside the native shell.
   isTauri: true,
@@ -62,6 +64,7 @@ Object.assign(window, {
       if (command === "plugin:event|listen") return 1;
       if (command === "sessions.files.revertPlan") {
         calls.push({ command, args });
+        if (query.has("rejectPlan")) throw new Error("File history service rejected the preview.");
         return query.has("unavailable")
           ? { files: [], unavailable: "File history for this older message is unavailable." }
           : {
@@ -207,6 +210,14 @@ const start: Session = query.has("saved-draft")
 const noop = () => {};
 function Fixture() {
   const [session, setSession] = useState(start);
+  mutateTranscript = () =>
+    setSession((current) => ({
+      ...current,
+      blocks: [
+        ...current.blocks,
+        { id: "concurrent-reply", role: "assistant", text: "A newer reply arrived during revert." },
+      ],
+    }));
   const props: SessionPaneProps = {
     session,
     visible: true,

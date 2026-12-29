@@ -119,6 +119,7 @@ export async function xPasswordManagerWindows(
   signal?: AbortSignal,
 ): Promise<z.infer<typeof visibleWindows>> {
   const run = async (args: string[]) => {
+    signal?.throwIfAborted();
     const { stdout } = await exec("xwininfo", args, {
       timeoutMs: XWININFO_TIMEOUT_MS,
       signal,
@@ -127,6 +128,7 @@ export async function xPasswordManagerWindows(
   };
   const windows: z.infer<typeof visibleWindows> = [];
   for (const line of (await run(["-root", "-tree"])).split("\n")) {
+    signal?.throwIfAborted();
     const match = X_WINDOW.exec(line);
     if (!match) continue;
     const [, id, title = "", instance = "", className = "", width, height, x, y] = match;

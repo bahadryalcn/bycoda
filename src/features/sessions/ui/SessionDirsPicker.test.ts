@@ -254,6 +254,36 @@ describe("repositories of a new worktree", () => {
     expect(loadSessionAdditionalDirs("s1")).toBeUndefined();
   });
 
+  it("explains the eight additional repository cap for nine candidates, keeps primary separate, and lets deselection enable the ninth", () => {
+    const nine = Array.from({ length: 9 }, (_, index) => `/work/repo-${index + 1}`);
+    saveAdditionalDirs("/work/web", nine);
+    render("/work/web", true);
+    open();
+
+    // Primary repository stays separate from the additional repository list.
+    expect(option("/work/web")).toBeUndefined();
+    expect(loadProjectRepositoryChoice("/work/web")).toEqual(nine.slice(0, 8));
+
+    // Ninth option is blocked and the visible accessible cap notice explains how to deselect one.
+    const ninth = option("/work/repo-9")!;
+    expect(ninth.getAttribute("aria-disabled")).toBe("true");
+    const status = document.body.querySelector<HTMLElement>('[role="status"]');
+    expect(status?.textContent).toContain("8");
+    expect(status?.textContent).toContain("primary repository");
+    expect(status?.textContent).toContain("Deselect one");
+
+    // Deselecting an already-selected repository clears the cap block and allows selecting the ninth.
+    act(() => option("/work/repo-8")!.click());
+    expect(loadProjectRepositoryChoice("/work/web")).toEqual(nine.slice(0, 7));
+    expect(option("/work/repo-9")!.getAttribute("aria-disabled")).toBeNull();
+    expect(document.body.querySelector('[role="status"]')).toBeNull();
+
+    act(() => option("/work/repo-9")!.click());
+    expect(loadProjectRepositoryChoice("/work/web")).toEqual([...nine.slice(0, 7), "/work/repo-9"]);
+    expect(option("/work/repo-8")!.getAttribute("aria-disabled")).toBe("true");
+    expect(document.body.querySelector('[role="status"]')?.textContent).toContain("Deselect one");
+  });
+
   it("adds picked folders to the project's folder list and the choice", async () => {
     saveAdditionalDirs("/work/web", ["/work/api"]);
     vi.mocked(pickFolders).mockResolvedValueOnce(["/custom/lib"]);

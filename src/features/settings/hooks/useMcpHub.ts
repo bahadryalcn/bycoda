@@ -80,6 +80,7 @@ export type McpHub = {
     operation: "status" | "set" | "clear",
     name: string,
     values?: Record<string, string>,
+    options?: { merge?: boolean },
   ) => Promise<{ configured: boolean; kind: "http" | "stdio" }>;
 };
 
@@ -542,7 +543,7 @@ export function useMcpHub(
     },
     projectCredentials:
       scope || loading?.managedServers
-        ? async (operation, name, values) => {
+        ? async (operation, name, values, options) => {
             const result = await request<{ configured: boolean; kind: "http" | "stdio" }>(
               await machineId(),
               `mcp.projectCredentials.${operation}`,
@@ -554,6 +555,7 @@ export function useMcpHub(
                     : { cwd: scope }),
                 name,
                 ...(values && { values }),
+                ...(operation === "set" && options?.merge ? { merge: true } : {}),
               },
               true,
             );

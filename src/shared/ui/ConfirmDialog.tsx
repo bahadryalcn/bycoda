@@ -298,11 +298,11 @@ export function ConfirmDialog({
       height={request.height}
       title={request.title}
       context={request.context}
+      closeDisabled={pending}
       // Type-to-confirm starts in its field; a destructive confirm starts on Cancel.
       initialFocus={
         phrase ? "[data-confirm-text] input" : danger ? "[data-confirm-cancel]" : undefined
       }
-      closeDisabled={pending}
       onClose={() => {
         if (!pending) dismiss();
       }}

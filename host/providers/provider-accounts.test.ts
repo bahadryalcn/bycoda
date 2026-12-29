@@ -11,8 +11,22 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+const agyMocks = vi.hoisted(() => ({
+  execFileAsync: vi.fn(),
+  providerLaunch: vi.fn(async (command: string, args: string[]) => ({ command, args })),
+  resolveProvider: vi.fn(async () => "agy"),
+}));
+vi.mock("../../src/shared/lib/processExecution.node", () => ({
+  execFileAsync: agyMocks.execFileAsync,
+}));
+vi.mock("../process", () => ({
+  providerLaunch: agyMocks.providerLaunch,
+  resolveProvider: agyMocks.resolveProvider,
+}));
 import {
+  antigravityIdentity,
   createProviderAccountProfile,
+  invalidateAntigravityEvidence,
   providerAccountDir,
   providerAccountEnvironment,
   hostProviderAccounts,
@@ -23,6 +37,11 @@ import { HostDomainRefusalError } from "../domains/context";
 
 const dirs: string[] = [];
 afterEach(() => {
+  invalidateAntigravityEvidence();
+  agyMocks.execFileAsync.mockReset();
+  agyMocks.providerLaunch.mockClear();
+  agyMocks.resolveProvider.mockClear();
+  vi.useRealTimers();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 function temp() {
@@ -290,6 +309,85 @@ it("bounds named Host account inventory and ignores malformed terminal metadata"
 });
 
 describe("hostProviderAccounts sign-in evidence", () => {
+  it("coalesces overlapping Antigravity probes, caches signed-in evidence within TTL, and recovers from transient errors", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "performance"] });
+    const root = temp();
+    const work = join(root, "provider-accounts", "antigravity", "work");
+    const team = join(root, "provider-accounts", "antigravity", "team");
+    mkdirSync(join(work, ".gemini", "antigravity-cli"), { recursive: true });
+    mkdirSync(join(team, ".gemini", "antigravity-cli"), { recursive: true });
+
+    let releaseWork!: () => void;
+    const workGate = new Promise<void>((resolve) => {
+      releaseWork = resolve;
+    });
+    agyMocks.execFileAsync.mockImplementation(
+      async (_cmd: string, _args: string[], options?: { env?: Record<string, string> }) => {
+        const home = options?.env?.HOME ?? "";
+        if (home === work) {
+          await workGate;
+          return { stdout: "Signed in as work@example.test\n", stderr: "" };
+        }
+        return { stdout: "Signed in as team@example.test\n", stderr: "" };
+      },
+    );
+
+    // Two overlapping catalogs must probe each eligible directory once.
+    const first = hostProviderAccounts([root]);
+    const second = hostProviderAccounts([root]);
+    await Promise.resolve();
+    releaseWork();
+    const [a, b] = await Promise.all([first, second]);
+    expect(a.antigravity?.map((account) => account.id)).toEqual(["default", "team", "work"]);
+    expect(b.antigravity?.map((account) => account.id)).toEqual(["default", "team", "work"]);
+    expect(agyMocks.execFileAsync).toHaveBeenCalledTimes(2);
+
+    // A follow-up catalog within TTL reuses the cached signed-in evidence without spawning.
+    const cached = await hostProviderAccounts([root]);
+    expect(cached.antigravity?.map((account) => account.id)).toEqual(["default", "team", "work"]);
+    expect(agyMocks.execFileAsync).toHaveBeenCalledTimes(2);
+
+    // After TTL expiry, probes run again and pick up sign-out or transient error recovery.
+    vi.advanceTimersByTime(61_000);
+    agyMocks.execFileAsync.mockRejectedValueOnce(new Error("ETIMEDOUT")).mockResolvedValue({
+      stdout: "Signed in as team@example.test\n",
+      stderr: "",
+    });
+    const duringOutage = await hostProviderAccounts([root]);
+    expect(agyMocks.execFileAsync).toHaveBeenCalledTimes(4);
+    expect(duringOutage.antigravity?.map((account) => account.id)).toHaveLength(2);
+
+    // The transient failure was not cached as a confirmed sign-out, so the next read recovers.
+    agyMocks.execFileAsync.mockResolvedValue({
+      stdout: "Signed in as work@example.test\n",
+      stderr: "",
+    });
+    const recovered = await hostProviderAccounts([root]);
+    expect(recovered.antigravity?.map((account) => account.id)).toEqual([
+      "default",
+      "team",
+      "work",
+    ]);
+    expect(agyMocks.execFileAsync).toHaveBeenCalledTimes(5);
+
+    // Direct antigravityIdentity stays fresh and bypasses the inventory cache.
+    const direct = await antigravityIdentity("default");
+    expect(direct).toEqual({ email: "work@example.test" });
+    expect(agyMocks.execFileAsync).toHaveBeenCalledTimes(6);
+
+    // Sign-in lifecycle invalidation forces a fresh probe even within TTL.
+    invalidateAntigravityEvidence();
+    agyMocks.execFileAsync.mockResolvedValue({ stdout: "Not signed in\n", stderr: "" });
+    const afterSignOut = await hostProviderAccounts([root]);
+    expect(afterSignOut.antigravity?.map((account) => account.id)).toEqual(["default"]);
+    expect(agyMocks.execFileAsync).toHaveBeenCalledTimes(8);
+
+    // Claude/Codex-only inventory reads skip Antigravity probes completely.
+    const claudeCodexOnly = await hostProviderAccounts([root], process.env, ["claude", "codex"]);
+    expect(claudeCodexOnly.antigravity).toBeUndefined();
+    expect(agyMocks.execFileAsync).toHaveBeenCalledTimes(8);
+  });
+
   it("excludes a leftover Claude folder with projects but no sign-in", async () => {
     const root = temp();
     const dir = join(root, "provider-accounts", "claude", "account-leftover");

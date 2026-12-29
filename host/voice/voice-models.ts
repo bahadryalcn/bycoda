@@ -93,11 +93,17 @@ const STALLED =
 const TOO_LONG =
   "The download took longer than the maximum allowed time and was stopped. Try again on a faster connection.";
 
-/** Maps a failed folder operation to a specific message, or undefined for an unknown code. */
+/** Maps a failed folder operation (including wrapped causes) to a specific message, or undefined for an unknown code. */
 function filesystemFailure(error: unknown): string | undefined {
-  const code = (error as NodeJS.ErrnoException | undefined)?.code;
-  if (code === "ENOSPC" || code === "EDQUOT") return DISK_FULL;
-  if (code === "EACCES" || code === "EPERM" || code === "EROFS") return NO_PERMISSION;
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const code = (current as NodeJS.ErrnoException).code;
+    if (code === "ENOSPC" || code === "EDQUOT") return DISK_FULL;
+    if (code === "EACCES" || code === "EPERM" || code === "EROFS") return NO_PERMISSION;
+    current = "cause" in current ? (current as { cause?: unknown }).cause : undefined;
+  }
   return undefined;
 }
 
@@ -280,8 +286,9 @@ export class VoiceModelsService {
     this.job = { state: "working", id, action };
     // Separate from the owner's cancel signal so a stall is never reported as a cancellation.
     const stall = new AbortController();
-    if (action === "download") this.trackProgress(model, stall);
-    void this.perform(action, model, config, controller.signal, stall.signal)
+    // GGUF installs its runtime into a different folder first; byte/stall tracking starts only on transfer.
+    if (action === "download" && !("filename" in model)) this.trackProgress(model, stall);
+    void this.perform(action, model, config, controller.signal, stall)
       .then(
         () => {
           this.job = { state: "ready", id, action };
@@ -348,8 +355,9 @@ export class VoiceModelsService {
     model: Model,
     config: unknown,
     signal: AbortSignal,
-    stalled: AbortSignal,
+    stall: AbortController,
   ) {
+    const stalled = stall.signal;
     await this.safeRoot();
     const path = join(this.root(), model.folder);
     const installed = await this.installed(path, model);
@@ -373,12 +381,11 @@ export class VoiceModelsService {
         await mkdir(path, { recursive: true });
         await this.installed(path, model);
         const deadline = AbortSignal.timeout(this.limits.maxMs);
-        await downloadGguf(
-          this.home,
-          path,
-          model,
-          AbortSignal.any([signal, stalled, deadline]),
-        ).catch((error: unknown) => {
+        await downloadGguf(this.home, path, model, AbortSignal.any([signal, stalled, deadline]), {
+          onTransferStart: () => {
+            if (!signal.aborted && !deadline.aborted) this.trackProgress(model, stall);
+          },
+        }).catch((error: unknown) => {
           if (signal.aborted) throw error;
           if (stalled.aborted) throw new Error(STALLED);
           if (deadline.aborted) throw new Error(TOO_LONG);

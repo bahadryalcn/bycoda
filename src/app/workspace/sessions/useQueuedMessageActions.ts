@@ -31,6 +31,7 @@ import { isPreparingHandoff } from "../../../features/sessions/model/handoff";
 import { wasTurnInterrupted } from "../../../features/sessions/model/inFlight";
 import { applyQueuedEdit } from "../../../features/sessions/model/queuedMessageEdit";
 import {
+  noteLocalQueuedEdit,
   settleSharedSend,
   sharedLocalDeliveryUnconfirmed,
   sharedLocalQueueLeaseHeld,
@@ -522,6 +523,7 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
 
   const onQueuedMessageEditingChange = useCallback(
     (sessionId: string, messageId?: string) => {
+      noteLocalQueuedEdit(sessionId, messageId);
       setSessions((prev) =>
         prev.map((session) =>
           session.id === sessionId ? { ...session, editingQueuedMessageId: messageId } : session,
@@ -547,6 +549,7 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
       const progress = readDeliveryProgress(sessionId, messageId);
       if (progress && !["accepted", "rejected", "unknown"].includes(progress.stage)) return false;
       if (progress) clearDeliveryProgress(sessionId, progress);
+      noteLocalQueuedEdit(sessionId, undefined);
       setSessions((prev) =>
         prev.map((session) =>
           session.id === sessionId

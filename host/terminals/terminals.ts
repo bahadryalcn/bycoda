@@ -9,6 +9,7 @@ import { TerminalsCreateParamsSchema } from "../../src/shared/model/host-contrac
 import { listShellProfiles, type ShellProfiles } from "../execution/shellProfiles";
 import { resolveHostWorktreeAsync } from "../git/git-worktrees";
 import {
+  isTerminalNotSpawnedError,
   startTerminalProcess,
   terminalCommandArgs,
   type OwnedTerminalProcess,
@@ -17,7 +18,7 @@ import { RetiredRequestFence } from "../storage/request-fence";
 import { TerminalWorkspaceIndex } from "./workspace-index";
 import { inside } from "../workspaces/workspace-cleanup-paths";
 import { workspacePathKey } from "../workspaces/workspace-paths";
-import { PTY_DEFAULT_SIZE, PtyUnavailableError, startPtyProcess } from "./terminal-pty";
+import { PTY_DEFAULT_SIZE, startPtyProcess } from "./terminal-pty";
 
 export const TERMINAL_OUTPUT_LIMIT = 256 * 1024;
 const MAX_TERMINALS = 32;
@@ -103,7 +104,7 @@ export class HostTerminals {
   runningInWorkspace(root: string): HostTerminal[] {
     return this.workspaceIndex.ids(root).flatMap((id) => {
       const entry = this.entries.get(id);
-      return entry?.value.state === "running" ? [{ ...entry.value }] : [];
+      return entry && entry.value.state !== "exited" ? [{ ...entry.value }] : [];
     });
   }
 
@@ -298,6 +299,7 @@ export class HostTerminals {
         entry.output.append(data);
       };
       const exit = (code: number | null) => {
+        if (entry.exitedAt !== undefined) return;
         entry.value.state = "exited";
         this.workspaceIndex.delete(entry.value.id, cwd);
         entry.value.exitCode = code;
@@ -324,9 +326,12 @@ export class HostTerminals {
             )
           : this.launch(profile, cwd, output, exit, command);
     } catch (error) {
-      if (!(error instanceof PtyUnavailableError))
-        throw new Error("Could not start terminal shell");
-      // No PTY binding means nothing was spawned: release the row and its admission.
+      if (!isTerminalNotSpawnedError(error)) {
+        // Ambiguous launch failure: keep admission and workspace fencing until original exit proof.
+        if (entry.exitedAt === undefined) entry.value.state = "unknown";
+        throw new Error("Could not start terminal shell; its state is unknown");
+      }
+      // Proven pre-spawn rejection: nothing was started, so release the row and its admission.
       entry.value.state = "exited";
       this.workspaceIndex.delete(entry.value.id, cwd);
       entry.exitedAt = this.now();
@@ -379,6 +384,8 @@ export class HostTerminals {
       Buffer.byteLength(params.data, "utf8") > 16384
     )
       throw new Error("Terminal input must contain 1 to 16384 UTF-8 bytes");
+    if (entry.value.state === "unknown" || (entry.value.state === "running" && !entry.process))
+      throw new Error("Terminal state is unknown");
     if (entry.value.state !== "running" || !entry.process) throw new Error("Terminal has exited");
     await entry.process.write(params.data);
     return { accepted: true as const };
@@ -398,6 +405,8 @@ export class HostTerminals {
       rows > 200
     )
       throw new Error("Invalid terminal size");
+    if (entry.value.state === "unknown" || (entry.value.state === "running" && !entry.process))
+      throw new Error("Terminal state is unknown");
     if (entry.value.state !== "running" || !entry.process) throw new Error("Terminal has exited");
     if (!entry.process.resize) throw new Error("Only interactive terminals can be resized");
     await entry.process.resize(cols, rows);
@@ -406,6 +415,8 @@ export class HostTerminals {
 
   async interrupt(projectId: string, id: unknown, owner?: string) {
     const entry = this.owned(projectId, id, owner);
+    if (entry.value.state === "unknown")
+      throw new Error("Terminal state is unknown; stop was not confirmed");
     if (entry.process?.interrupt) {
       if (entry.value.state !== "running") throw new Error("Terminal has exited");
       // A PTY delivers Ctrl-C to the foreground program; the shell keeps running.
@@ -421,6 +432,8 @@ export class HostTerminals {
 
   async remove(projectId: string, id: unknown, owner?: string) {
     const entry = this.owned(projectId, id, owner);
+    if (entry.value.state === "unknown")
+      throw new Error("Terminal state is unknown; stop was not confirmed");
     await entry.process?.stop();
     if (entry.exitedAt === undefined) throw new Error("Terminal stop was not confirmed");
     await this.releaseActivity(entry);
@@ -459,6 +472,8 @@ export class HostTerminals {
     this.closed = true;
     const results = await Promise.allSettled(
       [...this.entries.values()].map(async (entry) => {
+        if (entry.value.state === "unknown")
+          throw new Error("Terminal state is unknown; stop was not confirmed");
         await entry.process?.stop();
         if (entry.exitedAt === undefined) throw new Error("Terminal stop was not confirmed");
         await this.releaseActivity(entry);

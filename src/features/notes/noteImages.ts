@@ -7,6 +7,7 @@ import {
   MAX_ATTACHMENTS,
   MAX_TOTAL_EMBED_BYTES,
   revokeAttachment,
+  type SkippedAttachment,
 } from "../sessions/model/attachments";
 import type { Attachment } from "../sessions/model/session";
 import {
@@ -37,7 +38,7 @@ export class NoteImageApplicationError extends Error {
     readonly asset: Readonly<NoteImageAsset>,
     cause: unknown,
   ) {
-    super(`Image saved; display preparation failed: ${errorText(cause)}`);
+    super(t("Image saved; display preparation failed: {p0}", { p0: errorText(cause) }));
     this.name = "NoteImageApplicationError";
   }
 }
@@ -46,6 +47,39 @@ export function noteImageApplicationErrors(outcome: unknown): readonly NoteImage
   return outcome && typeof outcome === "object"
     ? (imageApplicationOutcomes.get(outcome) ?? [])
     : [];
+}
+
+/** A single image that could not be added, kept separate from saved-but-unapplied assets. */
+export type NoteImageFailure = {
+  name: string;
+  reason: string;
+};
+const imageFailureOutcomes = new WeakMap<object, readonly NoteImageFailure[]>();
+export function noteImageFailures(outcome: unknown): readonly NoteImageFailure[] {
+  return outcome && typeof outcome === "object" ? (imageFailureOutcomes.get(outcome) ?? []) : [];
+}
+
+export function formatNoteImageFailures(
+  failures: readonly NoteImageFailure[],
+  insertedCount = 0,
+): string {
+  const details = failures
+    .map((item) => t("{p0}: {p1}", { p0: item.name, p1: item.reason }))
+    .join("; ");
+  if (insertedCount === 1) {
+    return t("Added 1 image, but could not add {p0}: {p1}", {
+      p0: failures.length,
+      p1: details,
+    });
+  }
+  if (insertedCount > 1) {
+    return t("Added {p0} images, but could not add {p1}: {p2}", {
+      p0: insertedCount,
+      p1: failures.length,
+      p2: details,
+    });
+  }
+  return t("Could not add images: {p0}", { p0: details });
 }
 
 export type MarkdownInsertion = {
@@ -76,7 +110,7 @@ async function saveResolvedImage(
         try {
           const path = await resolveNoteImagePath(image.markdownPath, work);
           if (peekNoteImagePath(image.markdownPath) !== path)
-            throw new Error("Image path resolution was not observed.");
+            throw new Error(t("Image path resolution was not observed."));
           work.apply(() => {
             applied = true;
           });
@@ -91,7 +125,7 @@ async function saveResolvedImage(
     if (!applied)
       throw new NoteImageApplicationError(
         Object.freeze({ ...saved }),
-        applicationError ?? new Error("Image path resolution was not observed."),
+        applicationError ?? new Error(t("Image path resolution was not observed.")),
       );
     return saved;
   } finally {
@@ -175,7 +209,7 @@ export async function createRecoveredNote(
         );
       } catch (cleanupError) {
         throw new Error(
-          `${String(error)}\n\nCould not remove unused recovery images: ${String(cleanupError)}`,
+          `${errorText(error)}\n\n${t("Could not remove unused recovery images: {p0}", { p0: errorText(cleanupError) })}`,
         );
       }
     }
@@ -192,11 +226,12 @@ export async function saveNoteImagesFromFiles(
 ): Promise<NoteImageAsset[]> {
   const work = requireNoteWork("note-image-files", parent);
   try {
-    return await saveNoteImageAttachments(
-      noteId,
-      await attachmentsFromFiles(files, { persistBlobs: false }),
-      work,
-    );
+    const skipped: SkippedAttachment[] = [];
+    const attachments = await attachmentsFromFiles(files, {
+      persistBlobs: false,
+      onSkipped: (items) => skipped.push(...items),
+    });
+    return await saveNoteImageAttachments(noteId, attachments, work, skipped);
   } finally {
     work();
   }
@@ -215,18 +250,40 @@ export async function saveNoteImagesFromPaths(
   }
 }
 
+function skippedImageFailure(item: SkippedAttachment): NoteImageFailure {
+  return {
+    name: item.name,
+    reason:
+      item.reason === "too-large"
+        ? t("Image is too large to add.")
+        : t("Could not read image data."),
+  };
+}
+
 async function saveNoteImageAttachments(
   noteId: string,
   attachments: Attachment[],
   work: NoteInputWork,
+  skipped: readonly SkippedAttachment[] = [],
 ): Promise<NoteImageAsset[]> {
   const images = attachments.filter((file) => file.kind === "image");
+  const rejected = attachments.filter((file) => file.kind !== "image");
+  const preFailures: NoteImageFailure[] = [
+    ...skipped.map(skippedImageFailure),
+    ...rejected.map((file) => ({ name: file.name, reason: t("Unsupported image type.") })),
+  ];
   if (images.length === 0) {
+    if (skipped.length > 0) {
+      const error = new Error(formatNoteImageFailures(preFailures));
+      imageFailureOutcomes.set(error, Object.freeze(preFailures));
+      throw error;
+    }
     throw new Error(t("Drop a PNG, JPG, GIF, WebP, or SVG image."));
   }
 
   const saved: NoteImageAsset[] = [];
   const applicationErrors: NoteImageApplicationError[] = [];
+  const failures: NoteImageFailure[] = [...preFailures];
   let failure: unknown;
   try {
     for (const image of images) {
@@ -234,12 +291,18 @@ async function saveNoteImageAttachments(
         const dataBase64 =
           image.data ??
           (image.path ? await invoke<string>("read_file_base64", { path: image.path }) : undefined);
-        if (!dataBase64) continue;
+        if (!dataBase64) {
+          const missing = new Error(t("Could not read image data."));
+          failure ??= missing;
+          failures.push({ name: image.name, reason: errorText(missing) });
+          continue;
+        }
         const result = await saveResolvedImage(noteId, { fileName: image.name, dataBase64 }, work);
         work.apply(() => saved.push(result));
       } catch (err: unknown) {
         failure ??= err;
         if (err instanceof NoteImageApplicationError) applicationErrors.push(err);
+        failures.push({ name: image.name, reason: errorText(err) });
       }
     }
   } finally {
@@ -247,16 +310,18 @@ async function saveNoteImageAttachments(
   }
 
   if (saved.length === 0) {
-    if (failure instanceof Error) {
+    if (failure !== undefined) {
+      const error = failure instanceof Error ? failure : new Error(errorText(failure));
       if (applicationErrors.length)
-        imageApplicationOutcomes.set(failure, Object.freeze(applicationErrors));
-      throw failure;
+        imageApplicationOutcomes.set(error, Object.freeze(applicationErrors));
+      if (failures.length) imageFailureOutcomes.set(error, Object.freeze(failures));
+      throw error;
     }
-    if (failure) throw new Error(String(failure));
     throw new Error(t("None of the dropped images could be added to the note."));
   }
   if (applicationErrors.length)
     imageApplicationOutcomes.set(saved, Object.freeze(applicationErrors));
+  if (failures.length) imageFailureOutcomes.set(saved, Object.freeze(failures));
   return saved;
 }
 

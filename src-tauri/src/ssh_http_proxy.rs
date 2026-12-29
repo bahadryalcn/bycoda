@@ -96,6 +96,7 @@ const ADDRESS: &str = "BYCODA_SSH_HTTP_PROXY_ADDRESS";
 const CAPABILITY: &str = "BYCODA_SSH_HTTP_PROXY_CAPABILITY";
 const MAGIC: &[u8] = b"BYCODA_HTTP_PROXY_V1 ";
 const DEADLINE: Duration = Duration::from_secs(5);
+const MAX_ACK_BYTES: usize = 32;
 const MAX_HEADER: usize = 16 * 1024;
 static RESOLVERS: AtomicUsize = AtomicUsize::new(0);
 
@@ -137,17 +138,73 @@ pub(crate) struct HttpProxyTarget {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum HttpProxyFailure {
     Invalid,
+    Lookup,
+    Refused,
     Timeout,
+    TlsTrust,
+    TlsHandshake,
+    UnexpectedEof,
     Transport,
     Rejected(u16),
     Cancelled,
+}
+impl HttpProxyFailure {
+    fn wire_ack(&self) -> String {
+        match self {
+            Self::Rejected(code) => format!("ERR {code}\n"),
+            Self::Invalid => "ERR INVALID\n".into(),
+            Self::Lookup => "ERR LOOKUP\n".into(),
+            Self::Refused => "ERR REFUSED\n".into(),
+            Self::Timeout => "ERR TIMEOUT\n".into(),
+            Self::TlsTrust => "ERR TLS_TRUST\n".into(),
+            Self::TlsHandshake => "ERR TLS_HANDSHAKE\n".into(),
+            Self::UnexpectedEof => "ERR EOF\n".into(),
+            Self::Transport => "ERR TRANSPORT\n".into(),
+            Self::Cancelled => "ERR CANCELLED\n".into(),
+        }
+    }
+
+    fn from_wire_ack(ack: &[u8]) -> Self {
+        let Some(token) = std::str::from_utf8(ack)
+            .ok()
+            .and_then(|value| value.strip_prefix("ERR "))
+            .map(str::trim)
+        else {
+            return Self::Transport;
+        };
+        if let Ok(code) = token.parse::<u16>() {
+            return if code == 0 {
+                Self::Transport
+            } else {
+                Self::Rejected(code)
+            };
+        }
+        match token {
+            "INVALID" => Self::Invalid,
+            "LOOKUP" => Self::Lookup,
+            "REFUSED" => Self::Refused,
+            "TIMEOUT" => Self::Timeout,
+            "TLS_TRUST" => Self::TlsTrust,
+            "TLS_HANDSHAKE" => Self::TlsHandshake,
+            "EOF" => Self::UnexpectedEof,
+            "CANCELLED" => Self::Cancelled,
+            _ => Self::Transport,
+        }
+    }
 }
 impl std::fmt::Display for HttpProxyFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Rejected(code) => write!(f, "HTTP upstream proxy rejected CONNECT ({code})"),
             Self::Invalid => f.write_str("Invalid HTTP proxy configuration or response"),
+            Self::Lookup => f.write_str("Could not resolve HTTP proxy hostname"),
+            Self::Refused => f.write_str("HTTP proxy connection was refused"),
             Self::Timeout => f.write_str("HTTP proxy connection timed out"),
+            Self::TlsTrust => {
+                f.write_str("HTTPS proxy certificate was not trusted by bundled root certificates")
+            }
+            Self::TlsHandshake => f.write_str("HTTPS proxy TLS handshake failed"),
+            Self::UnexpectedEof => f.write_str("HTTP proxy closed the connection unexpectedly"),
             Self::Transport => f.write_str("HTTP proxy connection failed"),
             Self::Cancelled => f.write_str("HTTP proxy connection cancelled"),
         }
@@ -514,6 +571,36 @@ fn verify_capability(stream: &mut TcpStream, expected: &str) -> Result<(), HttpP
     }
     Ok(())
 }
+fn connect_addresses_with(
+    addresses: &[SocketAddr],
+    deadline: Instant,
+    state: &State,
+    mut connect: impl FnMut(&SocketAddr, Duration) -> std::io::Result<TcpStream>,
+) -> Result<TcpStream, HttpProxyFailure> {
+    if addresses.is_empty() {
+        return Err(HttpProxyFailure::Lookup);
+    }
+    let mut last_error = HttpProxyFailure::Transport;
+    for (index, address) in addresses.iter().enumerate() {
+        if state.stopped.load(Ordering::Acquire) {
+            return Err(HttpProxyFailure::Cancelled);
+        }
+        let left = remaining(deadline)?;
+        let remaining_attempts = (addresses.len() - index) as u32;
+        let share = left / remaining_attempts;
+        let attempt_budget = if share.is_zero() {
+            left.min(Duration::from_nanos(1))
+        } else {
+            share
+        };
+        match connect(address, attempt_budget) {
+            Ok(stream) => return Ok(stream),
+            Err(error) => last_error = io_failure(&error),
+        }
+    }
+    Err(last_error)
+}
+
 fn resolve_and_connect(
     proxy: &HttpProxyEndpoint,
     deadline: Instant,
@@ -522,11 +609,8 @@ fn resolve_and_connect(
     // DNS uses an isolated resolver worker with a bounded observation deadline.
     // A late result cannot initiate a connection after cancellation/expiry.
     if let Ok(ip) = proxy.host.parse::<IpAddr>() {
-        if state.stopped.load(Ordering::Acquire) {
-            return Err(HttpProxyFailure::Cancelled);
-        }
-        return TcpStream::connect_timeout(&SocketAddr::new(ip, proxy.port), remaining(deadline)?)
-            .map_err(|_| HttpProxyFailure::Transport);
+        let addresses = [SocketAddr::new(ip, proxy.port)];
+        return connect_addresses_with(&addresses, deadline, state, TcpStream::connect_timeout);
     }
     if RESOLVERS.fetch_add(1, Ordering::AcqRel) >= 16 {
         RESOLVERS.fetch_sub(1, Ordering::AcqRel);
@@ -553,20 +637,12 @@ fn resolve_and_connect(
             return Err(HttpProxyFailure::Cancelled);
         }
         match receive.recv_timeout(remaining(deadline)?.min(Duration::from_millis(50))) {
-            Ok(result) => break result.map_err(|_| HttpProxyFailure::Transport)?,
+            Ok(result) => break result.map_err(|_| HttpProxyFailure::Lookup)?,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(_) => return Err(HttpProxyFailure::Transport),
+            Err(_) => return Err(HttpProxyFailure::Lookup),
         }
     };
-    for address in addresses {
-        if state.stopped.load(Ordering::Acquire) {
-            return Err(HttpProxyFailure::Cancelled);
-        }
-        if let Ok(stream) = TcpStream::connect_timeout(&address, remaining(deadline)?) {
-            return Ok(stream);
-        }
-    }
-    Err(HttpProxyFailure::Transport)
+    connect_addresses_with(&addresses, deadline, state, TcpStream::connect_timeout)
 }
 
 /// TLS owns one connection state; it must never be cloned into two blocking readers.
@@ -604,6 +680,9 @@ impl Write for Upstream {
         }
     }
 }
+/// Production HTTPS proxy TLS uses bundled Mozilla/webpki root certificates only
+/// (OS-only enterprise roots are not loaded). Certificate and hostname verification
+/// remain mandatory for every HTTPS CONNECT upstream.
 fn verified_tls_config() -> Arc<ureq::rustls::ClientConfig> {
     let roots = ureq::rustls::RootCertStore {
         roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
@@ -613,6 +692,12 @@ fn verified_tls_config() -> Arc<ureq::rustls::ClientConfig> {
             .with_root_certificates(roots)
             .with_no_client_auth(),
     )
+}
+fn classify_tls_error(error: &ureq::rustls::Error) -> HttpProxyFailure {
+    match error {
+        ureq::rustls::Error::InvalidCertificate(_) => HttpProxyFailure::TlsTrust,
+        _ => HttpProxyFailure::TlsHandshake,
+    }
 }
 fn tls_upstream(
     socket: TcpStream,
@@ -624,7 +709,7 @@ fn tls_upstream(
     let name = ureq::rustls::pki_types::ServerName::try_from(host.to_owned())
         .map_err(|_| HttpProxyFailure::Invalid)?;
     let connection = ureq::rustls::ClientConnection::new(config, name)
-        .map_err(|_| HttpProxyFailure::Transport)?;
+        .map_err(|error| classify_tls_error(&error))?;
     let mut tls = ureq::rustls::StreamOwned::new(connection, socket);
     tls.sock
         .set_nonblocking(true)
@@ -641,16 +726,16 @@ fn tls_upstream(
                     return Err(if state.stopped.load(Ordering::Acquire) {
                         HttpProxyFailure::Cancelled
                     } else {
-                        HttpProxyFailure::Transport
+                        HttpProxyFailure::UnexpectedEof
                     })
                 }
                 Ok(_) => progressed = true,
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-                Err(_) => {
+                Err(e) => {
                     return Err(if state.stopped.load(Ordering::Acquire) {
                         HttpProxyFailure::Cancelled
                     } else {
-                        HttpProxyFailure::Transport
+                        io_failure(&e)
                     })
                 }
             }
@@ -660,21 +745,21 @@ fn tls_upstream(
                 return Err(if state.stopped.load(Ordering::Acquire) {
                     HttpProxyFailure::Cancelled
                 } else {
-                    HttpProxyFailure::Transport
+                    HttpProxyFailure::UnexpectedEof
                 })
             }
             Ok(_) => {
                 tls.conn
                     .process_new_packets()
-                    .map_err(|_| HttpProxyFailure::Transport)?;
+                    .map_err(|error| classify_tls_error(&error))?;
                 progressed = true;
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
-            Err(_) => {
+            Err(e) => {
                 return Err(if state.stopped.load(Ordering::Acquire) {
                     HttpProxyFailure::Cancelled
                 } else {
-                    HttpProxyFailure::Transport
+                    io_failure(&e)
                 })
             }
         }
@@ -704,13 +789,14 @@ fn tls_upstream(
     Ok(Upstream::Tls(Box::new(tls)))
 }
 fn io_failure(error: &std::io::Error) -> HttpProxyFailure {
-    if matches!(
-        error.kind(),
-        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
-    ) {
-        HttpProxyFailure::Timeout
-    } else {
-        HttpProxyFailure::Transport
+    match error.kind() {
+        std::io::ErrorKind::ConnectionRefused => HttpProxyFailure::Refused,
+        std::io::ErrorKind::UnexpectedEof
+        | std::io::ErrorKind::ConnectionReset
+        | std::io::ErrorKind::ConnectionAborted
+        | std::io::ErrorKind::BrokenPipe => HttpProxyFailure::UnexpectedEof,
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => HttpProxyFailure::Timeout,
+        _ => HttpProxyFailure::Transport,
     }
 }
 
@@ -754,9 +840,7 @@ fn connect_tunnel_with_config(
         header.0.extend_from_slice(b"\r\n");
     }
     header.0.extend_from_slice(b"\r\n");
-    upstream
-        .write_all(&header.0)
-        .map_err(|_| HttpProxyFailure::Transport)?;
+    upstream.write_all(&header.0).map_err(|e| io_failure(&e))?;
     upstream.flush().map_err(|e| io_failure(&e))?;
     drop(header);
     let mut response = Vec::new();
@@ -777,7 +861,7 @@ fn connect_tunnel_with_config(
                 return Err(if state.stopped.load(Ordering::Acquire) {
                     HttpProxyFailure::Cancelled
                 } else {
-                    HttpProxyFailure::Transport
+                    HttpProxyFailure::UnexpectedEof
                 });
             }
             Ok(_) => response.push(byte[0]),
@@ -997,16 +1081,7 @@ fn connect_and_relay(
     let upstream = match connect_tunnel_with_config(proxy, target, state, config) {
         Ok(stream) => stream,
         Err(error) => {
-            let _ = local.write_all(
-                format!(
-                    "ERR {}\n",
-                    match error {
-                        HttpProxyFailure::Rejected(code) => code,
-                        _ => 0,
-                    }
-                )
-                .as_bytes(),
-            );
+            let _ = local.write_all(error.wire_ack().as_bytes());
             return Err(error);
         }
     };
@@ -1079,18 +1154,11 @@ fn run_helper() -> Result<(), HttpProxyFailure> {
     let ack = read_bounded(
         &mut stream,
         b"\n",
-        16,
+        MAX_ACK_BYTES,
         Instant::now() + DEADLINE + Duration::from_secs(1),
     )?;
     if ack != b"OK\n" {
-        let code = std::str::from_utf8(&ack)
-            .ok()
-            .and_then(|value| value.strip_prefix("ERR "))
-            .and_then(|value| value.trim().parse::<u16>().ok())
-            .filter(|code| *code != 0);
-        return Err(code
-            .map(HttpProxyFailure::Rejected)
-            .unwrap_or(HttpProxyFailure::Transport));
+        return Err(HttpProxyFailure::from_wire_ack(&ack));
     }
     stream
         .set_read_timeout(None)

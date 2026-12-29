@@ -140,7 +140,15 @@ it("blocks double submit, ignores Escape and Cancel while pending, then settles"
   expect(onConfirm).toHaveBeenCalledTimes(1);
   expect(button("Delete").getAttribute("aria-busy")).toBe("true");
   expect(button("Cancel").disabled).toBe(true);
+  const headerClose = () =>
+    document.querySelector<HTMLButtonElement>('header button[aria-label="Close"]')!;
+  const backdrop = () => document.querySelector<HTMLElement>("[data-modal-layer]")!;
+  expect(headerClose().disabled).toBe(true);
   await click(button("Cancel"));
+  await click(headerClose());
+  await act(async () => {
+    backdrop().dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+  });
   await escape();
   expect(settle).not.toHaveBeenCalled();
   await act(async () => work.resolve());
@@ -157,12 +165,16 @@ it("keeps the dialog open on failure with the error visible and allows a retry",
     confirmLabel: "Delete",
     onConfirm,
   });
+  const headerClose = () =>
+    document.querySelector<HTMLButtonElement>('header button[aria-label="Close"]')!;
   await click(button("Delete"));
+  expect(headerClose().disabled).toBe(true);
   await act(async () => first.reject(new Error("Worktree is locked")));
   expect(settle).not.toHaveBeenCalled();
   expect(document.querySelector('[role="alert"]')?.textContent).toContain("Worktree is locked");
   expect(button("Delete").getAttribute("aria-busy")).toBeNull();
   expect(button("Cancel").disabled).toBe(false);
+  expect(headerClose().disabled).toBe(false);
   await click(button("Delete"));
   expect(onConfirm).toHaveBeenCalledTimes(2);
   // The previous failure clears while the retry is in flight.

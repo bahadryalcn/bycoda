@@ -443,6 +443,32 @@ it("revokes earlier target grants when a later proxy approval is cancelled befor
   await selectSaved();
   await act(async () => button("Review execution").click());
   await act(async () => button("Approve and run").click());
+  expect(native.proxyRequest).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({
+      connectionId: server.id,
+      operation: expect.objectContaining({
+        kind: "runbook",
+        automationId: multi.id,
+        revision: multi.revision,
+        serverId: server.id,
+      }),
+      display: { runbookName: multi.name, targetName: server.name },
+    }),
+  );
+  expect(native.proxyRequest).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({
+      connectionId: "server-2",
+      operation: expect.objectContaining({
+        kind: "runbook",
+        automationId: multi.id,
+        revision: multi.revision,
+        serverId: "server-2",
+      }),
+      display: { runbookName: multi.name },
+    }),
+  );
   expect(native.revoke).toHaveBeenCalledExactlyOnceWith("unused-first");
   expect(native.start).not.toHaveBeenCalled();
   expect(lastRun).toBeUndefined();

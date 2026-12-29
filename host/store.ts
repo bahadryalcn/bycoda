@@ -1838,6 +1838,7 @@ export class HostStore {
         "undoTranscriptRescueId",
         "conversationResult",
         "intendedTargetHead",
+        "detachedTrackedLinks",
         "receipt",
       ])
         if (

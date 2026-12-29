@@ -119,6 +119,19 @@ test("unavailable history disables file revert with its reason and permits keep 
   await restored(page);
 });
 
+test("rejected preview disables file revert without a premature rewind alert and permits keep changes", async ({
+  page,
+}) => {
+  await open(page, "rejectPlan");
+  await expect(
+    dialog(page).getByRole("switch", { name: "Also revert file changes" }),
+  ).toBeDisabled();
+  await expect(dialog(page)).toContainText("File history service rejected the preview.");
+  await expect(dialog(page).getByRole("alert")).toHaveCount(0);
+  await confirm(page);
+  await restored(page);
+});
+
 test("file error remains inline and retry restores the conversation once", async ({ page }) => {
   await open(page, "failRevert");
   await revertFiles(page);
@@ -181,6 +194,56 @@ test("conversation retry preserves successful file restoration and does not appl
           .conversationAttempts,
     ),
   ).toEqual(["edit-message", "edit-message"]);
+});
+
+test("changed transcript during file revert reports stale conversation instead of retry and allows Cancel", async ({
+  page,
+}) => {
+  await open(page, "slowRevert");
+  await revertFiles(page);
+  await confirm(page);
+  await expect(
+    dialog(page).getByRole("button", { name: "Reverting files…", exact: true }),
+  ).toHaveAttribute("aria-busy", "true");
+  await page.evaluate(() => {
+    (
+      window as unknown as {
+        editFixture: { mutateTranscript: () => void };
+      }
+    ).editFixture.mutateTranscript();
+  });
+  await expect(page.getByText("A newer reply arrived during revert.")).toBeVisible();
+  await page.evaluate(() => {
+    (
+      window as unknown as {
+        editFixture: { releaseRevert: () => void };
+      }
+    ).editFixture.releaseRevert();
+  });
+  await expect(dialog(page).getByRole("alert")).toContainText("Couldn’t rewind");
+  await dialog(page).getByRole("button", { name: "Details: Couldn’t rewind", exact: true }).click();
+  await expect(
+    page.getByText(
+      "Files were reverted, but this conversation changed. Cancel and review the conversation before trying again.",
+    ),
+  ).toBeVisible();
+  await expect(page.getByText("Retry to finish editing this message.")).toHaveCount(0);
+  expect(
+    (await fixture(page)).calls.filter((call) => call.command === "sessions.files.revert"),
+  ).toHaveLength(1);
+  expect((await fixture(page)).events.rewinds).toBe(0);
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { editFixture: { conversationAttempts: string[] } }).editFixture
+          .conversationAttempts,
+    ),
+  ).toEqual([]);
+  await page.keyboard.press("Escape");
+  await dialog(page).getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(message(page)).toBeVisible();
+  await expect(page.getByText("A newer reply arrived during revert.")).toBeVisible();
 });
 
 test("Cancel preserves conversation and composer", async ({ page }) => {

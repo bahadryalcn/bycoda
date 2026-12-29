@@ -206,4 +206,24 @@ describe("short lived validation cache", () => {
       now.mockRestore();
     }
   });
+
+  it("normalizes legacy extended Windows drive keys on read and prefers already-normalized entries", async () => {
+    localStorage.setItem(
+      "bycoda.projectLocations",
+      JSON.stringify({
+        "//?/g:/only-legacy": { path: "//?/G:/only-legacy", identity: "win:legacy" },
+        "//?/g:/both": { path: "//?/G:/both", identity: "win:old" },
+        "g:/both": { path: "G:/both", identity: "win:new" },
+        "g:/both-reversed": { path: "G:/both-reversed", identity: "win:new" },
+        "//?/g:/both-reversed": { path: "//?/G:/both-reversed", identity: "win:old" },
+      }),
+    );
+    vi.mocked(resolveProjectLocation).mockResolvedValue(null);
+    await synchronizeProjectLocation("G:/only-legacy");
+    expect(resolveProjectLocation).toHaveBeenLastCalledWith("G:/only-legacy", "win:legacy");
+    await synchronizeProjectLocation("G:/both");
+    expect(resolveProjectLocation).toHaveBeenLastCalledWith("G:/both", "win:new");
+    await synchronizeProjectLocation("G:/both-reversed");
+    expect(resolveProjectLocation).toHaveBeenLastCalledWith("G:/both-reversed", "win:new");
+  });
 });

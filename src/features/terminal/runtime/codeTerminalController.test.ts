@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { getLanguagePreference, setLanguagePreference } from "../../../shared/i18n";
 import { createCodeTerminal } from "./codeTerminalController";
 
 const mocks = vi.hoisted(() => ({
@@ -288,6 +289,41 @@ it("refuses stale conversation after asynchronous shell discovery", async () => 
   await controller.start();
   expect(mocks.queue).not.toHaveBeenCalled();
   expect(controller.snapshot().phase).toBe("unknown");
+});
+
+it("localizes oversized command, read-only Host, and missing profile reasons in non-English locales", async () => {
+  const previous = getLanguagePreference();
+  await setLanguagePreference("tr");
+  try {
+    const oversized = createCodeTerminal({
+      ...options,
+      command: "a".repeat(10_001),
+    });
+    await oversized.start();
+    expect(oversized.snapshot().error).toBe(
+      "Komut 1 ile 10000 karakter arasında olmalı ve NUL baytı içermemelidir.",
+    );
+
+    mocks.request.mockResolvedValueOnce({ writable: false, profiles: [] });
+    const readOnly = createCodeTerminal(options);
+    await readOnly.start();
+    expect(readOnly.snapshot().error).toBe("Bu terminal salt okunurdur.");
+
+    mocks.profiles.mockResolvedValueOnce({
+      profiles: [{ id: "bash", name: "Bash", kind: "bash" }],
+    });
+    const missingProfile = createCodeTerminal({
+      ...options,
+      native: true,
+      shellKind: "powershell",
+    });
+    await missingProfile.start();
+    expect(missingProfile.snapshot().error).toBe(
+      "powershell ile eşleşen yüklü bir kabuk bulunamadı.",
+    );
+  } finally {
+    await setLanguagePreference(previous);
+  }
 });
 
 it("uses matching native shell and captures bounded output plus real exit", async () => {

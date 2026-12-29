@@ -97,6 +97,7 @@ export function AutomationEditor({
   onRun,
   onDelete,
   onOpenTask,
+  onOpenEpic,
   onOpenSession,
 }: {
   assistantAction?: ReactNode;
@@ -121,6 +122,7 @@ export function AutomationEditor({
   onRun?: () => void;
   onDelete?: () => void;
   onOpenTask?: (taskId: string) => void | Promise<void>;
+  onOpenEpic?: (epicId: string) => void | Promise<void>;
   onOpenSession: (sessionId: string) => void | Promise<void>;
 }) {
   useLocale();
@@ -466,6 +468,7 @@ export function AutomationEditor({
                   : undefined
               }
               onOpenTask={onOpenTask}
+              onOpenEpic={onOpenEpic}
               onOpenSession={onOpenSession}
             />
           ) : null}

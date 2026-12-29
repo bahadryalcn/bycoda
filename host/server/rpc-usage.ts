@@ -97,7 +97,7 @@ export async function providerAccountLogRoots(
   givenRoots?: string[],
 ): Promise<ProviderAccountLogRoot[]> {
   const [rawCatalog, styles] = await Promise.all([
-    hostProviderAccounts(givenRoots),
+    hostProviderAccounts(givenRoots, process.env, ["claude", "codex"]),
     readProviderAccountStyles(store),
   ]);
   const catalog = applyProviderAccountStyles(rawCatalog, styles);
@@ -391,7 +391,7 @@ export async function handleUsageRpc(
         {
           environmentId,
           roots: async () => {
-            const catalog = await hostProviderAccounts();
+            const catalog = await hostProviderAccounts(undefined, process.env, ["claude", "codex"]);
             const dirs = async (provider: "claude" | "codex") =>
               (
                 await Promise.all(

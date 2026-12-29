@@ -10,7 +10,8 @@ import { OPEN_MESSAGING_SETTINGS_EVENT } from "../model/messagingSettings";
 const capture = vi.hoisted(() => ({
   select: (_thread: MessageThread) => {},
   selectedKey: null as string | null,
-  failures: [] as { account: MessagingAccount; error: string }[],
+  threads: null as MessageThread[] | null,
+  failures: [] as { account: MessagingAccount; error: string; partial?: boolean }[],
   refreshAccounts: vi.fn(async (_ids: string[]) => {}),
   messages: [] as ThreadMessage[],
 }));
@@ -28,7 +29,7 @@ const threads: MessageThread[] = [
 ];
 vi.mock("../hooks/useMessageThreads", () => ({
   useMessageThreads: () => ({
-    threads,
+    threads: capture.threads ?? threads,
     failures: capture.failures,
     loading: false,
     loaded: true,
@@ -143,6 +144,216 @@ it("groups failed accounts under one retry and sends only those account IDs", as
     expect(capture.refreshAccounts).toHaveBeenCalledExactlyOnceWith(["first", "second"]);
   } finally {
     await act(async () => root.unmount());
+    capture.failures = [];
+    vi.unstubAllGlobals();
+  }
+});
+
+it("shows a Discord partial-refresh warning alongside healthy rows, retries only that account, and clears on full success", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const accounts: MessagingAccount[] = [
+    {
+      id: "discord-1",
+      provider: "discord",
+      label: "Guild bot",
+      identity: "bot",
+      config: {},
+      connected: true,
+      updatedAt: 1,
+      createdAt: 1,
+    },
+    {
+      id: "discord-2",
+      provider: "discord",
+      label: "Ops bot",
+      identity: "ops",
+      config: {},
+      connected: true,
+      updatedAt: 1,
+      createdAt: 1,
+    },
+  ];
+  capture.failures = [
+    {
+      account: accounts[0],
+      error: "1 channel could not be loaded. Discord is rate limiting requests.",
+      partial: true,
+    },
+  ];
+  capture.refreshAccounts.mockClear();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(createElement(MessagesPanel, { accounts, provider: "discord", sourceRow: null })),
+    );
+    expect(container.textContent).toContain("Could not refresh Guild bot.");
+    const details = container.querySelector<HTMLButtonElement>('button[aria-label^="Details"]')!;
+    await act(async () => details.click());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "1 channel could not be loaded. Discord is rate limiting requests.",
+    );
+    const retry = [...container.querySelectorAll("button")].find(
+      (control) => control.textContent?.trim() === "Try again",
+    )!;
+    await act(async () => retry.click());
+    expect(capture.refreshAccounts).toHaveBeenCalledExactlyOnceWith(["discord-1"]);
+
+    capture.failures = [];
+    await act(async () =>
+      root.render(createElement(MessagesPanel, { accounts, provider: "discord", sourceRow: null })),
+    );
+    expect(container.textContent).not.toContain("Could not refresh Guild bot.");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    capture.failures = [];
+    vi.unstubAllGlobals();
+  }
+});
+
+it.each([
+  {
+    provider: "email" as const,
+    title: "Could not load mail.",
+    error: "Incoming mail (IMAP): The mail server rejected the sign-in (535).",
+  },
+  {
+    provider: "discord" as const,
+    title: "Could not load Discord conversations.",
+    error: "Discord rejected the bot token. Reset the token under Bot in the Developer Portal.",
+  },
+  {
+    provider: "teams" as const,
+    title: "Could not load Microsoft Teams conversations.",
+    error: "Microsoft sign-in expired. Reconnect this account.",
+  },
+])(
+  "surfaces details, targeted retry and provider-specific Settings on full failure for $provider",
+  async ({ provider, title, error }) => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const account: MessagingAccount = {
+      id: `${provider}-auth`,
+      provider,
+      label: `${provider} account`,
+      identity: `${provider}@example.com`,
+      config: {},
+      connected: true,
+      updatedAt: 1,
+      createdAt: 1,
+    };
+    capture.threads = [];
+    capture.failures = [{ account, error }];
+    capture.refreshAccounts.mockClear();
+    const opened: unknown[] = [];
+    const onOpen = (event: Event) => opened.push((event as CustomEvent<unknown>).detail);
+    window.addEventListener(OPEN_MESSAGING_SETTINGS_EVENT, onOpen);
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () =>
+        root.render(
+          createElement(MessagesPanel, { accounts: [account], provider, sourceRow: null }),
+        ),
+      );
+      expect(container.textContent).toContain(title);
+      const details = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (control) => control.textContent?.trim() === "Show details",
+      );
+      if (details) await act(async () => details.click());
+      expect(container.textContent).toContain(error);
+      const settings = [...container.querySelectorAll("button")].find(
+        (control) => control.textContent?.trim() === "Open settings",
+      )!;
+      await act(async () => settings.click());
+      expect(opened).toEqual([provider]);
+      const retry = [...container.querySelectorAll("button")].find(
+        (control) => control.textContent?.trim() === "Try again",
+      )!;
+      await act(async () => retry.click());
+      expect(capture.refreshAccounts).toHaveBeenCalledExactlyOnceWith([account.id]);
+    } finally {
+      window.removeEventListener(OPEN_MESSAGING_SETTINGS_EVENT, onOpen);
+      await act(async () => root.unmount());
+      container.remove();
+      capture.threads = null;
+      capture.failures = [];
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it("offers provider Settings on partial non-Slack auth failures alongside healthy accounts", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const accounts: MessagingAccount[] = [
+    {
+      id: "mail-ok",
+      provider: "email",
+      label: "Personal",
+      identity: "personal@example.com",
+      config: {},
+      connected: true,
+      updatedAt: 1,
+      createdAt: 1,
+    },
+    {
+      id: "mail-bad",
+      provider: "email",
+      label: "Work",
+      identity: "work@example.com",
+      config: {},
+      connected: true,
+      updatedAt: 1,
+      createdAt: 1,
+    },
+  ];
+  capture.threads = [
+    {
+      id: "e:1",
+      accountId: "mail-ok",
+      provider: "email",
+      title: "Hello",
+      participants: ["Ada"],
+      preview: "Hi",
+      updatedAt: 10,
+      unread: false,
+    },
+  ];
+  capture.failures = [
+    {
+      account: accounts[1],
+      error: "Google sign-in expired. Reconnect this account.",
+    },
+  ];
+  capture.refreshAccounts.mockClear();
+  const opened: unknown[] = [];
+  const onOpen = (event: Event) => opened.push((event as CustomEvent<unknown>).detail);
+  window.addEventListener(OPEN_MESSAGING_SETTINGS_EVENT, onOpen);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(createElement(MessagesPanel, { accounts, provider: "email", sourceRow: null })),
+    );
+    expect(container.textContent).toContain("Could not refresh Work.");
+    const settings = [...container.querySelectorAll("button")].find(
+      (control) => control.textContent?.trim() === "Open settings",
+    )!;
+    await act(async () => settings.click());
+    expect(opened).toEqual(["email"]);
+    const retry = [...container.querySelectorAll("button")].find(
+      (control) => control.textContent?.trim() === "Try again",
+    )!;
+    await act(async () => retry.click());
+    expect(capture.refreshAccounts).toHaveBeenCalledExactlyOnceWith(["mail-bad"]);
+  } finally {
+    window.removeEventListener(OPEN_MESSAGING_SETTINGS_EVENT, onOpen);
+    await act(async () => root.unmount());
+    container.remove();
+    capture.threads = null;
     capture.failures = [];
     vi.unstubAllGlobals();
   }

@@ -4,6 +4,8 @@ import { NATIVE_FORMAT_MAX_RESULT_BYTES } from "../../src/shared/model/host-cont
 
 export type EditorFormatResult = { formatted: string; cursorOffset: number };
 
+const FORMAT_OUTPUT_CAPACITY_ERROR = "Project formatter output exceeds its reserved capacity";
+
 /** Run project code/config in a bounded, isolated process, without writing the file. */
 export function formatWorkspaceText(
   root: string,
@@ -39,20 +41,30 @@ export function formatWorkspaceText(
         },
       ));
     } catch (caught) {
-      const stderr =
-        typeof (caught as { stderr?: unknown })?.stderr === "string"
-          ? (caught as { stderr: string }).stderr
-          : "";
+      const error = caught as { code?: unknown; message?: unknown; stderr?: unknown };
+      if (
+        error?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" &&
+        typeof error.message === "string" &&
+        /\bstdout\b/i.test(error.message)
+      ) {
+        throw new Error(FORMAT_OUTPUT_CAPACITY_ERROR);
+      }
+      const stderr = typeof error?.stderr === "string" ? error.stderr : "";
       throw new Error(stderr.trim().slice(0, 2000) || "Project formatter failed or timed out.");
     }
+    let result: EditorFormatResult | null;
     try {
-      const result = JSON.parse(stdout);
-      if (Buffer.byteLength(JSON.stringify(result)) > NATIVE_FORMAT_MAX_RESULT_BYTES)
-        throw new Error("Project formatter output exceeds its reserved capacity");
-      return result;
+      result = JSON.parse(stdout) as EditorFormatResult | null;
     } catch {
       throw new Error("Invalid project formatter response");
     }
+    if (
+      result !== null &&
+      Buffer.byteLength(JSON.stringify(result)) > NATIVE_FORMAT_MAX_RESULT_BYTES
+    ) {
+      throw new Error(FORMAT_OUTPUT_CAPACITY_ERROR);
+    }
+    return result;
   })();
 }
 

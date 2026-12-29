@@ -56,6 +56,8 @@ pub(super) enum Attempt {
     Retry(String),
     /// Must not be retried without the user.
     Terminal(String),
+    /// Reap after a failed attempt could not confirm exit; entry stays `unknown` with its child.
+    Unknown(uuid::Uuid),
 }
 
 pub(super) struct Prepared {
@@ -158,6 +160,18 @@ pub(super) fn restart(
     prepared: Prepared,
     spawn: impl FnOnce(Vec<String>) -> Result<(Child, Arc<Mutex<String>>), String>,
 ) -> Result<uuid::Uuid, Attempt> {
+    restart_with(state, owner, id, generation, prepared, spawn, reap_child)
+}
+
+fn restart_with(
+    state: &SshForwards,
+    owner: &ForwardOwner,
+    id: &str,
+    generation: uuid::Uuid,
+    prepared: Prepared,
+    spawn: impl FnOnce(Vec<String>) -> Result<(Child, Arc<Mutex<String>>), String>,
+    reap: impl FnOnce(Option<Child>) -> Result<(), Option<Child>>,
+) -> Result<uuid::Uuid, Attempt> {
     let next = uuid::Uuid::new_v4();
     let address = owner
         .with_live(|| {
@@ -199,39 +213,125 @@ pub(super) fn restart(
                 _ => "SSH forwarding timed out before opening the loopback listener".into(),
             };
             let message = format!("SSH forwarding process exited{detail}");
-            // Back to the failed generation, so the ladder keeps following this entry.
+            // Fence this generation as stopping while reaping outside the lock so a competing
+            // stop cannot remove the entry or discard its resources before exit is confirmed.
             let child = {
                 let mut sessions = state.sessions.lock().unwrap_or_else(|e| e.into_inner());
                 let Some(live) = sessions
                     .get_mut(id)
-                    .filter(|live| live.generation == next && !live.stopping)
+                    .filter(|live| matches_generation(live, owner, next) && !live.stopping)
                 else {
                     return Err(Attempt::Gone);
                 };
-                live.generation = generation;
-                live.status.state = "reconnecting".into();
-                live.status.error = Some(message.clone());
+                live.stopping = true;
+                live.status.state = "stopping".into();
                 live.child.take()
             };
-            if reap_child(child).is_err() {
-                let mut sessions = state.sessions.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(live) = sessions
-                    .get_mut(id)
-                    .filter(|live| live.generation == generation)
-                {
+            match reap(child) {
+                Ok(()) => {
+                    let mut sessions = state.sessions.lock().unwrap_or_else(|e| e.into_inner());
+                    let Some(live) = sessions.get_mut(id).filter(|live| {
+                        live.generation == next
+                            && live.owner_lease.same_generation(owner)
+                            && live.stopping
+                    }) else {
+                        return Err(Attempt::Gone);
+                    };
+                    let resources = (live._http_proxy.take(), live._jump_config.take());
+                    if !owner.is_alive() {
+                        let removed = sessions.remove(id);
+                        drop(sessions);
+                        drop(resources);
+                        drop(removed);
+                        return Err(Attempt::Gone);
+                    }
+                    // Back to the failed generation, so the ladder keeps following this entry.
+                    live.generation = generation;
+                    live.stopping = false;
+                    live.status.state = "reconnecting".into();
+                    live.status.error = Some(message.clone());
+                    drop(sessions);
+                    drop(resources);
+                    Err(if is_terminal(&detail) {
+                        Attempt::Terminal(message)
+                    } else {
+                        Attempt::Retry(message)
+                    })
+                }
+                Err(unconfirmed_child) => {
+                    let mut sessions = state.sessions.lock().unwrap_or_else(|e| e.into_inner());
+                    let Some(live) = sessions.get_mut(id).filter(|live| {
+                        live.generation == next
+                            && live.owner_lease.same_generation(owner)
+                            && live.stopping
+                    }) else {
+                        drop(sessions);
+                        drop(unconfirmed_child);
+                        return Err(Attempt::Gone);
+                    };
+                    live.child = unconfirmed_child;
+                    live.stopping = false;
                     live.status.state = "unknown".into();
                     live.status.error = Some(
                         "Forward stop could not be confirmed. Retry stop before starting again."
                             .into(),
                     );
+                    let alive = owner.is_alive();
+                    drop(sessions);
+                    Err(if alive {
+                        Attempt::Unknown(next)
+                    } else {
+                        Attempt::Gone
+                    })
                 }
-                return Err(Attempt::Gone);
             }
-            Err(if is_terminal(&detail) {
-                Attempt::Terminal(message)
-            } else {
-                Attempt::Retry(message)
-            })
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum RecoveryStep {
+    Running(uuid::Uuid),
+    Continue,
+    Stop,
+}
+
+fn finish_attempt(
+    state: &SshForwards,
+    id: &str,
+    owner: &ForwardOwner,
+    generation: uuid::Uuid,
+    outcome: Result<uuid::Uuid, Attempt>,
+    notify: impl FnOnce(uuid::Uuid),
+) -> RecoveryStep {
+    match outcome {
+        Ok(next) => {
+            notify(next);
+            RecoveryStep::Running(next)
+        }
+        Err(Attempt::Gone) => RecoveryStep::Stop,
+        Err(Attempt::Unknown(failed_generation)) => {
+            notify(failed_generation);
+            RecoveryStep::Stop
+        }
+        Err(Attempt::Terminal(error)) => {
+            if fail(state, id, owner, generation, error) {
+                notify(generation);
+            }
+            RecoveryStep::Stop
+        }
+        Err(Attempt::Retry(error)) => {
+            if let Some(live) = state
+                .sessions
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get_mut(id)
+                .filter(|live| matches_generation(live, owner, generation) && !live.stopping)
+            {
+                live.status.error = Some(error);
+            }
+            notify(generation);
+            RecoveryStep::Continue
         }
     }
 }
@@ -290,30 +390,10 @@ pub(super) fn recover(
             }),
             Err(error) => Err(Attempt::Terminal(error)),
         };
-        match outcome {
-            Ok(next) => {
-                changed(next);
-                return Some(next);
-            }
-            Err(Attempt::Gone) => return None,
-            Err(Attempt::Terminal(error)) => {
-                if fail(&state, id, owner, generation, error) {
-                    changed(generation);
-                }
-                return None;
-            }
-            Err(Attempt::Retry(error)) => {
-                if let Some(live) = state
-                    .sessions
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .get_mut(id)
-                    .filter(|live| matches_generation(live, owner, generation))
-                {
-                    live.status.error = Some(error);
-                }
-                changed(generation);
-            }
+        match finish_attempt(&state, id, owner, generation, outcome, changed) {
+            RecoveryStep::Running(next) => return Some(next),
+            RecoveryStep::Continue => {}
+            RecoveryStep::Stop => return None,
         }
     }
 }
@@ -569,5 +649,105 @@ mod tests {
             assert_eq!(live.generation, generation);
             assert!(live.child.is_none() && !live.stopping);
         }
+    }
+
+    #[test]
+    fn failed_reap_fences_stop_retains_child_publishes_once_and_allows_retry_stop() {
+        let state = SshForwards::default();
+        let window = "reconnect-failed-reap";
+        let (owner, generation) = waiting_forward(&state, window, "rule", free_port());
+        let competing_stop = std::cell::RefCell::new(None);
+        let outcome = restart_with(
+            &state,
+            &owner,
+            "rule",
+            generation,
+            prepared(),
+            |_| Ok((short_child(), Default::default())),
+            |child| {
+                // Entry is fenced as stopping while reap is running; competing stop must be rejected.
+                let sessions = state.sessions.lock().unwrap();
+                let live = sessions.get("rule").unwrap();
+                assert!(live.stopping);
+                assert_eq!(live.status.state, "stopping");
+                assert!(live.child.is_none());
+                drop(sessions);
+                *competing_stop.borrow_mut() = Some(stop_owned(&state, window, "rule"));
+                Err(child)
+            },
+        );
+        assert_eq!(
+            competing_stop.into_inner(),
+            Some(Err("Forward stop is already in progress".into()))
+        );
+        let failed_generation = match outcome {
+            Err(Attempt::Unknown(failed_generation)) => failed_generation,
+            other => panic!("expected Unknown outcome, got {:?}", other.is_ok()),
+        };
+        assert_ne!(failed_generation, generation);
+
+        {
+            let sessions = state.sessions.lock().unwrap();
+            let live = sessions.get("rule").unwrap();
+            assert_eq!(live.status.state, "unknown");
+            assert!(live
+                .status
+                .error
+                .as_deref()
+                .is_some_and(|e| e.contains("Retry stop")));
+            assert!(live.child.is_some());
+            assert!(!live.stopping);
+            assert_eq!(live.owner, window);
+            assert!(matches_generation(live, &owner, failed_generation));
+        }
+
+        let mut published = Vec::new();
+        let step = finish_attempt(
+            &state,
+            "rule",
+            &owner,
+            generation,
+            Err(Attempt::Unknown(failed_generation)),
+            |published_gen| {
+                // Publish must run outside the sessions lock.
+                assert!(state.sessions.try_lock().is_ok());
+                published.push(published_gen);
+            },
+        );
+        assert_eq!(step, RecoveryStep::Stop);
+        assert_eq!(published, vec![failed_generation]);
+
+        // Retry stop now succeeds because the unconfirmed child was retained.
+        stop_owned(&state, window, "rule").unwrap();
+        assert!(state.sessions.lock().unwrap().get("rule").is_none());
+    }
+
+    #[test]
+    fn failed_reap_for_removed_entry_returns_gone_without_invalidation() {
+        let state = SshForwards::default();
+        let window = "reconnect-failed-reap-removed";
+        let (owner, generation) = waiting_forward(&state, window, "rule", free_port());
+        let outcome = restart_with(
+            &state,
+            &owner,
+            "rule",
+            generation,
+            prepared(),
+            |_| Ok((short_child(), Default::default())),
+            |mut child| {
+                state.sessions.lock().unwrap().remove("rule");
+                if let Some(mut proc) = child.take() {
+                    let _ = proc.wait();
+                }
+                Err(child)
+            },
+        );
+        assert!(matches!(outcome, Err(Attempt::Gone)));
+        let mut published = Vec::new();
+        let step = finish_attempt(&state, "rule", &owner, generation, outcome, |g| {
+            published.push(g);
+        });
+        assert_eq!(step, RecoveryStep::Stop);
+        assert!(published.is_empty());
     }
 }

@@ -1,6 +1,8 @@
 //! Discord provider: a bot token over the REST API (no gateway). A thread is one configured
 //! channel; direct messages are not listed because REST cannot enumerate them.
-use super::types::{Account, Attachment, Message, MessagePage, Provider, Secret, Thread};
+use super::types::{
+    Account, Attachment, Message, MessagePage, Provider, Secret, Thread, ThreadList,
+};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::time::Duration;
@@ -71,7 +73,7 @@ pub(crate) fn list_threads(
     account: &Account,
     secret: &mut Secret,
     limit: usize,
-) -> Result<Vec<Thread>, String> {
+) -> Result<ThreadList, String> {
     let token = bot_token(secret)?;
     let mut ids = channel_ids(&account.config);
     ids.truncate(limit);
@@ -349,36 +351,75 @@ pub(super) fn verify_with(http: &mut dyn Http, channel_ids: &[String]) -> Result
     Ok(bot.name)
 }
 
+fn partial_warning(
+    skipped_channels: usize,
+    missing_previews: usize,
+    detail: Option<String>,
+) -> Option<String> {
+    if skipped_channels == 0 && missing_previews == 0 {
+        return None;
+    }
+    let summary = match (skipped_channels, missing_previews) {
+        (1, 0) => "1 channel could not be loaded.".to_string(),
+        (n, 0) => format!("{n} channels could not be loaded."),
+        (0, 1) => "1 channel preview could not be loaded.".to_string(),
+        (0, m) => format!("{m} channel previews could not be loaded."),
+        (1, 1) => "1 channel and 1 preview could not be loaded.".to_string(),
+        (1, m) => format!("1 channel and {m} previews could not be loaded."),
+        (n, 1) => format!("{n} channels and 1 preview could not be loaded."),
+        (n, m) => format!("{n} channels and {m} previews could not be loaded."),
+    };
+    Some(match detail {
+        Some(detail) => format!("{summary} {detail}"),
+        None => summary,
+    })
+}
+
 pub(super) fn list_threads_with(
     http: &mut dyn Http,
     account_id: &str,
     channel_ids: &[String],
-) -> Result<Vec<Thread>, String> {
+) -> Result<ThreadList, String> {
+    let valid_ids: Vec<&str> = channel_ids
+        .iter()
+        .map(String::as_str)
+        .filter(|id| is_snowflake(id))
+        .collect();
     let mut threads = Vec::new();
     let mut first_error: Option<String> = None;
-    for id in channel_ids {
-        if !is_snowflake(id) {
-            continue;
-        }
+    let mut rate_limited: Option<String> = None;
+    let mut skipped_channels: usize = 0;
+    let mut missing_previews: usize = 0;
+    for (index, id) in valid_ids.iter().enumerate() {
         let channel = match call(http, &format!("/channels/{id}"), None) {
             Ok(channel) => channel,
             Err(error @ ApiError::RateLimited(_)) => {
-                first_error.get_or_insert(error_text(error, Some(id), false));
+                let message = error_text(error, Some(id), false);
+                first_error.get_or_insert_with(|| message.clone());
+                rate_limited = Some(message);
+                skipped_channels += valid_ids.len() - index;
                 break;
             }
             Err(error) => {
-                first_error.get_or_insert(error_text(error, Some(id), false));
+                first_error.get_or_insert_with(|| error_text(error, Some(id), false));
+                skipped_channels += 1;
                 continue;
             }
         };
         let latest = match call(http, &format!("/channels/{id}/messages?limit=1"), None) {
             Ok(value) => value.as_array().and_then(|items| items.first()).cloned(),
-            Err(ApiError::RateLimited(_)) => {
+            Err(error @ ApiError::RateLimited(_)) => {
+                let message = error_text(error, Some(id), false);
+                first_error.get_or_insert_with(|| message.clone());
+                rate_limited = Some(message);
+                missing_previews += 1;
+                skipped_channels += valid_ids.len() - index - 1;
                 threads.push(channel_thread(account_id, id, &channel, None));
                 break;
             }
             Err(error) => {
-                first_error.get_or_insert(error_text(error, Some(id), false));
+                first_error.get_or_insert_with(|| error_text(error, Some(id), false));
+                missing_previews += 1;
                 None
             }
         };
@@ -390,7 +431,12 @@ pub(super) fn list_threads_with(
         }
     }
     threads.sort_by_key(|thread| std::cmp::Reverse(thread.updated_at));
-    Ok(threads)
+    let warning = partial_warning(
+        skipped_channels,
+        missing_previews,
+        rate_limited.or(first_error),
+    );
+    Ok(ThreadList { threads, warning })
 }
 
 pub(super) fn channel_thread(

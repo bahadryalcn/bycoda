@@ -17,9 +17,19 @@ type RunningTerminal = {
 /** Longest list of terminals spelled out in the dialog; the rest are counted. */
 const LISTED_TERMINALS = 6;
 
+type HostShellLookup = Readonly<Record<string, unknown>> | ReadonlySet<string>;
+
+function isHostShell(id: string, hostShells?: HostShellLookup): boolean {
+  if (!hostShells) return false;
+  return hostShells instanceof Set
+    ? hostShells.has(id)
+    : Object.prototype.hasOwnProperty.call(hostShells, id);
+}
+
 async function runningTerminals(
   files: FilePaneTab[],
   remoteRuns?: Record<string, RemoteCodeRun>,
+  hostShells?: HostShellLookup,
 ): Promise<RunningTerminal[]> {
   const running: RunningTerminal[] = [];
   for (const file of files) {
@@ -27,6 +37,11 @@ async function runningTerminals(
     const remote = remoteRuns?.[file.id];
     if (remote) {
       if (!remote.controller.canDismiss()) running.push({ file, process: null });
+      continue;
+    }
+    if (isHostShell(file.id, hostShells)) {
+      // Host shells run on another machine with no local PTY; absent local status cannot prove idle.
+      running.push({ file, process: null });
       continue;
     }
     try {
@@ -50,10 +65,14 @@ async function runningTerminals(
  */
 export async function confirmCloseTerminal(
   file: FilePaneTab,
-  options: { last?: boolean; remoteRuns?: Record<string, RemoteCodeRun> } = {},
+  options: {
+    last?: boolean;
+    remoteRuns?: Record<string, RemoteCodeRun>;
+    hostShells?: HostShellLookup;
+  } = {},
   confirm: Confirm = confirmInApp,
 ): Promise<boolean> {
-  const running = await runningTerminals([file], options.remoteRuns);
+  const running = await runningTerminals([file], options.remoteRuns, options.hostShells);
   if (running.length > 0) return confirmSingle(running[0], confirm);
   if (!options.last) return true;
   return confirm({
@@ -73,8 +92,9 @@ export async function confirmCloseTerminals(
   files: FilePaneTab[],
   confirm: Confirm = confirmInApp,
   remoteRuns?: Record<string, RemoteCodeRun>,
+  hostShells?: HostShellLookup,
 ): Promise<boolean> {
-  const running = await runningTerminals(files, remoteRuns);
+  const running = await runningTerminals(files, remoteRuns, hostShells);
   if (running.length === 0) return true;
   if (running.length === 1) return confirmSingle(running[0], confirm);
   const unknown = running.some(({ process }) => !process);

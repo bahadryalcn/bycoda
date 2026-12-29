@@ -16,17 +16,18 @@ export function threadPreview(thread: MessageThread): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-/** Last-good threads of one account plus the error of its newest load, if it failed. */
+/** Last-good threads of one account plus the error or partial warning of its newest load. */
 export type AccountThreads = {
   threads: MessageThread[];
   error: string | null;
+  warning?: string | null;
   loaded: boolean;
   successAt?: number;
   retryAt?: number;
 };
 
 export type AccountThreadsResult =
-  | { ok: true; threads: MessageThread[] }
+  | { ok: true; threads: MessageThread[]; warning?: string | null }
   | { ok: false; error: string };
 
 /** A failed refresh keeps the previously loaded threads and records the error beside them. */
@@ -34,7 +35,14 @@ export function applyAccountResult(
   previous: AccountThreads | undefined,
   result: AccountThreadsResult,
 ): AccountThreads {
-  if (result.ok) return { threads: result.threads, error: null, loaded: true };
+  if (result.ok) {
+    return {
+      threads: result.threads,
+      error: null,
+      ...(result.warning ? { warning: result.warning } : {}),
+      loaded: true,
+    };
+  }
   return {
     threads: previous?.threads ?? [],
     error: result.error,
@@ -67,7 +75,7 @@ export function mergeThreads(
   });
 }
 
-export type AccountFailure = { account: MessagingAccount; error: string };
+export type AccountFailure = { account: MessagingAccount; error: string; partial?: boolean };
 
 export function accountFailures(
   accounts: readonly MessagingAccount[],
@@ -75,8 +83,9 @@ export function accountFailures(
 ): AccountFailure[] {
   const failures: AccountFailure[] = [];
   for (const account of accounts) {
-    const error = byAccount[account.id]?.error;
-    if (error) failures.push({ account, error });
+    const entry = byAccount[account.id];
+    if (entry?.error) failures.push({ account, error: entry.error });
+    else if (entry?.warning) failures.push({ account, error: entry.warning, partial: true });
   }
   return failures;
 }

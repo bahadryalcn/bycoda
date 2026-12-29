@@ -33,7 +33,10 @@ import { pasteQuestionImages } from "./questionImagePaste";
 import { useAttachmentSink } from "./useComposerAttachments";
 import { useComposerFileDrop } from "./useComposerFileDrop";
 import { useQuestionAttachmentReader } from "./useQuestionAttachmentReader";
-import { useQuestionAttachmentRecovery } from "./useQuestionAttachmentRecovery";
+import {
+  reconcileQuestionDraftAttachments,
+  useQuestionAttachmentRecovery,
+} from "./useQuestionAttachmentRecovery";
 import { useQuestionFormDraft } from "./useQuestionFormDraft";
 
 // One shared empty list keeps `files` stable while a question has no attachments.
@@ -124,7 +127,10 @@ export function useQuestionFormController({
   const setAttachmentNotice = (next: string | null | ((current: string | null) => string | null)) =>
     setAttachmentNoticeState((current) => {
       const base = current.key === draftKey ? current.value : null;
-      return { key: draftKey, value: typeof next === "function" ? next(base) : next };
+      const value = typeof next === "function" ? next(base) : next;
+      return current.key === draftKey && current.value === value
+        ? current
+        : { key: draftKey, value };
     });
 
   const [readingState, setReadingState] = useState<{ key: string | null; value: boolean }>({
@@ -173,6 +179,14 @@ export function useQuestionFormController({
   const active = Boolean(prompt && question && (onReply || onDraftReply));
   const canAttach =
     attachmentsSupported && !!question?.allowCustom && !question.preserveCustomWhitespace;
+  const attachUnavailableReason =
+    !question || !attachmentsSupported
+      ? undefined
+      : !question.allowCustom
+        ? t("This question accepts only the listed choices, not file attachments.")
+        : question.preserveCustomWhitespace
+          ? t("This question expects typed text only and does not accept file attachments.")
+          : undefined;
   const files = draft.attachments?.[question?.id ?? ""] ?? NO_FILES;
   const internalFilesRef = useRef(files);
   const filesRef = externalFilesRef ?? internalFilesRef;
@@ -223,19 +237,40 @@ export function useQuestionFormController({
         buildQuestionReply(questions, answers, custom, draft.attachments, draft.notes),
       ) - MAX_QUESTION_REPLY_CHARS
     : 0;
-  const hasMissingAttachment = Object.values(draft.attachments ?? {})
-    .flat()
-    .some((file) => file.missing);
+  const missingAttachmentStepIndex = questions.findIndex((item) =>
+    (draft.attachments?.[item.id] ?? NO_FILES).some((file) => file.missing),
+  );
+  const hasMissingAttachment =
+    missingAttachmentStepIndex >= 0 ||
+    Object.values(draft.attachments ?? {})
+      .flat()
+      .some((file) => file.missing);
+  const currentHasMissingAttachment = files.some((file) => file.missing);
+  // Final submission requires every step's attachments to be present; earlier steps stay blocked
+  // only by their own missing attachments so Back -> Next still lets the user reach and repair a
+  // later step.
+  const missingBlocksContinue = last ? hasMissingAttachment : currentHasMissingAttachment;
+  // Unreconciled custody attachments block only final submission; Back, Next, Remove and Skip stay
+  // available so the user can release a permanently pending file and still send their answer.
+  const reconcileBlocksContinue = last && recovery.reconcileFailed;
+  const missingAttachmentNotice = hasMissingAttachment
+    ? missingAttachmentStepIndex >= 0 && missingAttachmentStepIndex !== index
+      ? t("An attachment on step {p0} is missing. Remove or re-attach it before sending.", {
+          p0: missingAttachmentStepIndex + 1,
+        })
+      : t("An attachment is missing. Remove or re-attach it before sending.")
+    : undefined;
   const ready = question
     ? overBy <= 0 &&
-      !hasMissingAttachment &&
+      !missingBlocksContinue &&
+      !reconcileBlocksContinue &&
       (questionIsComplete(question, answers, custom) || (canAttach && files.length > 0))
     : false;
 
   const selected = question ? (answers[question.id] ?? []) : [];
   const customSelected = question ? selected.some((id) => isCustomId(question, id)) : false;
   const incompleteReason =
-    question && !ready && !held && overBy <= 0 && !hasMissingAttachment
+    question && !ready && !held && overBy <= 0 && !missingBlocksContinue && !reconcileBlocksContinue
       ? question.options.length === 0 || customSelected
         ? t("Type an answer to continue")
         : question.multiSelect
@@ -320,9 +355,21 @@ export function useQuestionFormController({
       }
     });
   };
-  const send = (reply: UserQuestionReply, action: QuestionDraft["pendingAction"] = "answer") => {
+  const send = (
+    reply: UserQuestionReply,
+    action: QuestionDraft["pendingAction"] = "answer",
+    options?: { reconcileVerified?: boolean },
+  ) => {
     const all = Object.values(draftRef.current.attachments ?? {}).flat();
-    if (held || (reply.kind === "answered" && all.some((file) => file.missing))) return;
+    if (
+      held ||
+      (reply.kind === "answered" &&
+        ((!options?.reconcileVerified &&
+          recovery.reconcileFailed &&
+          all.some((file) => file.questionCustody)) ||
+          all.some((file) => file.missing)))
+    )
+      return;
     if (questionReplyChars(reply) > MAX_QUESTION_REPLY_CHARS) return;
     runQuestionAttachmentEffect(
       all,
@@ -382,6 +429,44 @@ export function useQuestionFormController({
         }))
       )
         return;
+      const remaining = Object.values(nextAttachments).flat();
+      if (
+        draftKey &&
+        remaining.some((file) => file.questionCustody) &&
+        (recovery.reconcileFailed || remaining.some((file) => file.questionCustody && file.missing))
+      ) {
+        if (attachmentFlight.current) return;
+        attachmentFlight.current = true;
+        setReadingAttachments(true);
+        void reconcileQuestionDraftAttachments(prompt, sessionId, draftKey, nextAttachments)
+          .then((resolved) => {
+            attachmentFlight.current = false;
+            setReadingAttachments(false);
+            if (!mounted.current || submitted.current) return;
+            const updated = updateDraft((current) => ({
+              ...current,
+              attachments: resolved,
+            }));
+            if (!updated) return;
+            recovery.clearReconcileFailure();
+            send(
+              buildQuestionReply(questions, nextAnswers, nextCustom, resolved, nextNotes),
+              "dismiss",
+              { reconcileVerified: true },
+            );
+          })
+          .catch(() => {
+            attachmentFlight.current = false;
+            setReadingAttachments(false);
+            if (!mounted.current) return;
+            setAttachmentNotice(
+              t(
+                "Could not verify saved attachments for this question. Your draft is kept. Try again.",
+              ),
+            );
+          });
+        return;
+      }
       finish(nextAnswers, nextCustom, "dismiss");
       return;
     }
@@ -583,6 +668,32 @@ export function useQuestionFormController({
       })
     : undefined;
   const leadingIcon = last || Boolean(presentation?.stateful);
+  const submitDisabledReason = sending
+    ? undefined
+    : held
+      ? readingAttachments
+        ? t("Wait for the current attachments to finish loading")
+        : recovery.blocked
+          ? (attachmentNotice ?? t("Wait for the current attachments to finish loading"))
+          : parentClosed
+            ? t("Preparing session checkpoint. Your draft is kept.")
+            : transportHeld
+              ? (presentation?.status ?? t("Wait for the current action to finish."))
+              : (presentation?.capacityMessage ?? t("Wait for the current action to finish."))
+      : !ready
+        ? overBy > 0
+          ? t("Your answer is too long. Remove {p0} characters to send it. Your text is kept.", {
+              p0: formatNumber(overBy),
+            })
+          : reconcileBlocksContinue
+            ? (attachmentNotice ??
+              t(
+                "Could not verify saved attachments for this question. Your draft is kept. Try again.",
+              ))
+            : missingBlocksContinue && missingAttachmentNotice
+              ? missingAttachmentNotice
+              : incompleteReason
+        : undefined;
 
   return {
     active,
@@ -608,8 +719,10 @@ export function useQuestionFormController({
     externalTextKind,
     externalTextValue,
     canAttach,
+    attachUnavailableReason,
     files,
     attachmentNotice,
+    missingAttachmentNotice,
     setAttachmentNotice,
     readingAttachments,
     setReadingAttachments,
@@ -620,6 +733,7 @@ export function useQuestionFormController({
     overBy,
     ready,
     incompleteReason,
+    submitDisabledReason,
     now,
     statusId,
     presentation,

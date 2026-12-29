@@ -25,7 +25,7 @@ function failureMessage(code?: string) {
       );
     case "exists":
       return t(
-        "The destination folder already exists. Choose another folder or use Locate folder.",
+        "The destination folder already exists. Dismiss this row and add the project again to choose another folder or use Locate folder.",
       );
     case "git-missing":
       return t("Git is missing on the selected computer. Install Git there and retry.");

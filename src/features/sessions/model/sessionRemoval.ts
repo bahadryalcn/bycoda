@@ -43,6 +43,11 @@ type WorkspaceChange =
 
 type SessionRemovalMode = "archive" | "delete";
 
+export type SessionRemovalWarning = {
+  kind: "provider-cleanup";
+  detail: string;
+};
+
 type SessionRemovalOptions = {
   mode: SessionRemovalMode;
   scope?: WorkspaceTabCloseScope;
@@ -62,7 +67,7 @@ type SessionRemovalOptions = {
   stop(sessionId: string, review: { stopRunId?: string }): Promise<unknown>;
   onProgress?: (stage: SessionDeletionStage) => void;
   /** Cleanup trouble that did not stop the removal (e.g. a provider process that may still run). */
-  onWarning?: (detail: string) => void;
+  onWarning?: (warning: SessionRemovalWarning) => void;
 };
 
 /**
@@ -149,8 +154,7 @@ async function removeSession(
     );
     for (const result of released) {
       // Still delete: a lingering child must not make the conversation undeletable.
-      if (result.status === "rejected")
-        warn(options, "A provider process could not be confirmed stopped", result.reason);
+      if (result.status === "rejected") warn(options, "provider-cleanup", result.reason);
     }
   };
   // Release desktop owners before deleting, but leave a Host-owned turn alone until the
@@ -221,7 +225,11 @@ async function removeSession(
   return true;
 }
 
-function warn(options: SessionRemovalOptions, summary: string, error: unknown): void {
-  console.warn(summary, error);
-  options.onWarning?.(`${summary}: ${errorText(error)}`);
+function warn(
+  options: SessionRemovalOptions,
+  kind: SessionRemovalWarning["kind"],
+  error: unknown,
+): void {
+  console.warn("A provider process could not be confirmed stopped", error);
+  options.onWarning?.({ kind, detail: errorText(error) });
 }

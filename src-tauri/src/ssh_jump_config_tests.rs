@@ -80,19 +80,24 @@ pub(crate) fn config_path(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-pub(crate) fn server(
+fn server_on(
     root: &Path,
     index: usize,
+    listen: &str,
     client: &Path,
     host_key: &Path,
     user: &str,
 ) -> (Server, u16, PathBuf) {
-    let port = port();
+    let port = TcpListener::bind((listen, 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     let config = root.join(format!("server-{index}.conf"));
     let known = root.join(format!("known-{index}"));
-    fs::write(&config, format!("Port {port}\nListenAddress 127.0.0.1\nPidFile {}\nHostKey {}\nAuthorizedKeysFile {}.pub\nStrictModes no\nPubkeyAuthentication yes\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitEmptyPasswords no\nAllowUsers {user}\nAllowTcpForwarding yes\nAcceptEnv BYCODA_PS_FIXTURE\nSubsystem sftp internal-sftp\nLogLevel ERROR\n", config_path(&root.join(format!("server-{index}.pid"))), config_path(host_key), config_path(client))).unwrap();
+    fs::write(&config, format!("Port {port}\nListenAddress {listen}\nPidFile {}\nHostKey {}\nAuthorizedKeysFile {}.pub\nStrictModes no\nPubkeyAuthentication yes\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitEmptyPasswords no\nAllowUsers {user}\nAllowTcpForwarding yes\nAcceptEnv BYCODA_PS_FIXTURE\nSubsystem sftp internal-sftp\nLogLevel ERROR\n", config_path(&root.join(format!("server-{index}.pid"))), config_path(host_key), config_path(client))).unwrap();
     let public = fs::read_to_string(host_key.with_extension("pub")).unwrap();
-    fs::write(&known, format!("[127.0.0.1]:{port} {public}")).unwrap();
+    fs::write(&known, format!("[{listen}]:{port} {public}")).unwrap();
     let log = fs::File::create(root.join(format!("server-{index}.log"))).unwrap();
     #[cfg(windows)]
     let daemon =
@@ -113,13 +118,23 @@ pub(crate) fn server(
             server.0.try_wait().unwrap().is_none(),
             "Disposable sshd exited; inspect own fixture server log"
         );
-        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+        if TcpStream::connect((listen, port)).is_ok() {
             break;
         }
         assert!(Instant::now() < deadline, "Disposable sshd was not ready");
         std::thread::sleep(Duration::from_millis(30));
     }
     (server, port, known)
+}
+
+pub(crate) fn server(
+    root: &Path,
+    index: usize,
+    client: &Path,
+    host_key: &Path,
+    user: &str,
+) -> (Server, u16, PathBuf) {
+    server_on(root, index, "127.0.0.1", client, host_key, user)
 }
 
 #[test]
@@ -145,15 +160,25 @@ fn real_two_hop_independent_identity_and_changed_host_rejection() {
     let mut servers = Vec::new();
     let mut ports = Vec::new();
     let mut known = Vec::new();
+    let ipv6_available = TcpListener::bind(("::1", 0)).is_ok();
     for i in 0..3 {
-        let (server, port, trust) = server(&root, i, &clients[i], &hosts[i], &user);
+        let listen = if i == 0 && ipv6_available {
+            "::1"
+        } else {
+            "127.0.0.1"
+        };
+        let (server, port, trust) = server_on(&root, i, listen, &clients[i], &hosts[i], &user);
         servers.push(server);
         ports.push(port);
         known.push(trust);
     }
     let hops: Vec<_> = (0..2)
         .map(|i| SshJumpPolicy {
-            host: "127.0.0.1".into(),
+            host: if i == 0 && ipv6_available {
+                "[::1]".into()
+            } else {
+                "127.0.0.1".into()
+            },
             user: Some(user.clone()),
             port: ports[i],
             identity_file: Some(config_path(&clients[i])),
@@ -201,10 +226,11 @@ fn real_two_hop_independent_identity_and_changed_host_rejection() {
     assert!(!denied.status.success());
     assert!(!String::from_utf8_lossy(&denied.stdout).contains("BYCODA_TWO_HOP_ACCEPTED"));
     let wrong_trust = root.join("changed-hop-known");
+    let first_hop_host = if ipv6_available { "::1" } else { "127.0.0.1" };
     fs::write(
         &wrong_trust,
         format!(
-            "[127.0.0.1]:{} {}",
+            "[{first_hop_host}]:{} {}",
             ports[0],
             fs::read_to_string(hosts[2].with_extension("pub")).unwrap()
         ),

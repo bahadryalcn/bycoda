@@ -9,6 +9,7 @@ import {
   crewExecutionLabel,
   crewExecutionState,
   crewHasRunningWork,
+  crewIsWaitingForModel,
   crewOpenAttention,
   crewProgressLabel,
   type CrewAttention,
@@ -16,7 +17,13 @@ import {
 } from "../model/crewPresentation";
 
 export function executionTone(state: CrewExecutionState): BadgeTone {
-  return state === "finished" ? "success" : state === "working" ? "accent" : "neutral";
+  return state === "finished"
+    ? "success"
+    : state === "working"
+      ? "accent"
+      : state === "waiting"
+        ? "warning"
+        : "neutral";
 }
 
 export function attentionTone(attention: CrewAttention): BadgeTone {
@@ -25,7 +32,7 @@ export function attentionTone(attention: CrewAttention): BadgeTone {
 
 /** Idle and finished states are implied by the controls and the list tab; only live ones are named. */
 function namedState(state: CrewExecutionState, forList: boolean) {
-  return state === "working" || (forList && state === "paused");
+  return state === "working" || state === "waiting" || (forList && state === "paused");
 }
 
 /**
@@ -73,9 +80,11 @@ export function CrewWorkStatusText({ run }: { run: CrewRunView }) {
   );
 }
 
-/** Progress for lists: tasks done, or planning; "no assignments yet" is left out as filler. */
+/** Progress for lists: tasks done, planning or model wait; "no assignments yet" is left out as filler. */
 export function crewQuietProgress(run: CrewRunView) {
-  return run.tasks.length || (run.status === "active" && run.coordinatorStatus === "running")
+  return run.tasks.length ||
+    (run.status === "active" && run.coordinatorStatus === "running") ||
+    crewIsWaitingForModel(run)
     ? crewProgressLabel(run)
     : "";
 }

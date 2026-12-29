@@ -1,4 +1,4 @@
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { Modal } from "../../../shared/ui/Modal";
 import { useT } from "../../../shared/i18n";
 import { SessionRecoveryPanel } from "../../shell/SessionRecoveryPanel";
@@ -26,12 +26,25 @@ export function WorkspaceRecoveryDialog({
   const [mode, setMode] = useState(() =>
     recovery?.workspace.sessions.length ? "sessions" : "files",
   );
+  const hasSessions = !!recovery?.workspace.sessions.length;
+  const hasVisibleDrafts = editorDraftRecords.length > 0;
+  const refreshHidden = editorDraftRecovery?.available
+    ? editorDraftRecovery.refreshHidden
+    : undefined;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- checks hidden file recovery copies when recovery opens with sessions so the File drafts tab stays reachable if every draft is hidden
+  useEffect(() => {
+    if (!hasSessions || hasVisibleDrafts || !refreshHidden) return;
+    void refreshHidden().catch(console.error);
+  }, [hasSessions, hasVisibleDrafts, refreshHidden]);
   if (!editorDraftRecovery?.available)
     return recovery ? <SessionRecoveryPanel {...props} recovery={recovery} /> : null;
   const draftPending = editorDraftRecovery.pendingKeys.size > 0;
+  const hasStoredDrafts =
+    hasVisibleDrafts ||
+    (editorDraftRecovery.hiddenRecords?.length ?? 0) > 0 ||
+    Boolean(editorDraftRecovery.error || editorDraftRecovery.hiddenError);
   // Keep an open file pane mounted through confirmation and its empty state.
-  const hasSessions = !!recovery?.workspace.sessions.length;
-  const fileSide = editorDraftRecords.length > 0 || !hasSessions || mode === "files";
+  const fileSide = hasStoredDrafts || !hasSessions || mode === "files";
   const renderContainer = (sessions: ReactNode, chatPending: boolean) => {
     const busy = chatPending || draftPending;
     const tabs: RecoveryTab[] = [

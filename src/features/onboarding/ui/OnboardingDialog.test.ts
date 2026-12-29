@@ -291,7 +291,85 @@ describe("onboarding workflow", () => {
     await click("Choose project folders");
     expect(mock.remember).toHaveBeenCalledWith("G:/new-project");
     expect(onImported).toHaveBeenCalledOnce();
-    expect(container.textContent).toContain("1 project folders added");
+    expect(container.textContent).toContain("1 project folder added.");
+    // Scan failure stays visible after adding a folder, and Finish setup replaces Skip import.
+    expect(container.textContent).toContain("Could not read this computer’s conversation history.");
+    expect(button("Finish setup").disabled).toBe(false);
+    expect(() => button("Skip import")).toThrow();
+  });
+
+  it("keeps a scan failure visible alongside an add-folder failure and across recovery", async () => {
+    mock.discover.mockRejectedValue(new Error("Access denied"));
+    await projects();
+    expect(container.textContent).toContain("Could not read this computer’s conversation history.");
+    expect(container.textContent).toContain("Access denied");
+
+    // Failing to add a folder must show the add error without replacing the load error.
+    mock.remember.mockRejectedValueOnce(new Error("Disk full"));
+    await click("Choose project folders");
+    expect(container.textContent).toContain("Could not read this computer’s conversation history.");
+    expect(container.textContent).toContain("Access denied");
+    expect(container.textContent).toContain("Could not add the project folders.");
+    expect(container.textContent).toContain("Disk full");
+    expect(container.textContent).not.toContain("No new conversation history found.");
+
+    // Retrying and succeeding clears only the add error; the failed scan still does not look empty.
+    mock.remember.mockResolvedValueOnce(undefined);
+    await click("Choose project folders");
+    expect(container.textContent).not.toContain("Disk full");
+    expect(container.textContent).not.toContain("Could not add the project folders.");
+    expect(container.textContent).toContain("Could not read this computer’s conversation history.");
+    expect(container.textContent).toContain("Access denied");
+    expect(container.textContent).not.toContain("No new conversation history found.");
+    expect(container.textContent).toContain("1 project folder added.");
+  });
+
+  it("finishes directly on empty discovery and after adding a folder without selected imports", async () => {
+    mock.discover.mockResolvedValue({ candidates: [] });
+    await projects();
+    expect(() => button("Skip import")).toThrow();
+    expect(button("Finish setup").disabled).toBe(false);
+
+    await click("Choose project folders");
+    expect(mock.remember).toHaveBeenCalledWith("G:/new-project");
+    expect(onImported).toHaveBeenCalledOnce();
+    expect(container.textContent).toContain("1 project folder added.");
+    expect(() => button("Skip import")).toThrow();
+    expect(button("Finish setup").disabled).toBe(false);
+
+    await click("Finish setup");
+    expect(onFinish).toHaveBeenCalledOnce();
+  });
+
+  it("clears stale add errors on retry and retains remembered folders with one refresh on partial failure", async () => {
+    mock.discover.mockResolvedValue({ candidates: [] });
+    await projects();
+
+    // First attempt fails on the only folder -> error shown, no refresh.
+    mock.remember.mockRejectedValueOnce(new Error("Permission denied"));
+    await click("Choose project folders");
+    expect(container.textContent).toContain("Permission denied");
+    expect(onImported).not.toHaveBeenCalled();
+
+    // Retrying with two folders where the second fails clears the stale error, keeps the first folder,
+    // reports the second error, and refreshes once.
+    mock.pick.mockResolvedValueOnce(["G:/first-project", "G:/second-project"]);
+    mock.remember.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("Disk full"));
+    await click("Choose project folders");
+    expect(container.textContent).not.toContain("Permission denied");
+    expect(container.textContent).toContain("Disk full");
+    expect(container.textContent).toContain("1 project folder added.");
+    expect(container.textContent).toContain("first-project");
+    expect(container.textContent).not.toContain("second-project");
+    expect(onImported).toHaveBeenCalledTimes(1);
+
+    // Succeeding on retry clears the add error and shows plural copy for two added folders.
+    mock.pick.mockResolvedValueOnce(["G:/second-project"]);
+    mock.remember.mockResolvedValueOnce(undefined);
+    await click("Choose project folders");
+    expect(container.textContent).not.toContain("Disk full");
+    expect(container.textContent).toContain("2 project folders added.");
+    expect(onImported).toHaveBeenCalledTimes(2);
   });
   it("keeps import failures visible for review before finishing", async () => {
     mock.run.mockResolvedValue({
@@ -500,7 +578,7 @@ describe("onboarding workflow", () => {
     expect(container.querySelector<HTMLInputElement>(".onboarding-project input")?.checked).toBe(
       false,
     );
-    expect(container.textContent).toContain("1 project folders added");
+    expect(container.textContent).toContain("1 project folder added.");
   });
   it("shows a language failure only until the next step and ignores a stale reply", async () => {
     let rejectFirst!: (reason: unknown) => void;

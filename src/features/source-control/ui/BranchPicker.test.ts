@@ -3,25 +3,40 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-vi.mock("../../../platform/tauri/fs", () => ({
-  saveGeneratedImage: vi.fn(),
-  deleteGeneratedImages: vi.fn(async () => {}),
-  gitBranches: vi.fn(async () => ({
-    current: "main",
-    detached: false,
-    branches: [{ name: "main", current: true, remote: null }],
-  })),
-  subscribeGitChanged: () => () => {},
-  gitCheckout: vi.fn(),
-  gitFetch: vi.fn(async () => {}),
-  gitCommit: vi.fn(),
-  gitCreateBranch: vi.fn(),
-  gitCreateBranchFrom: vi.fn(),
-  gitStageAll: vi.fn(),
-  gitStash: vi.fn(),
-  isCheckoutBlockedByChanges: () => false,
-  notifyGitChanged: vi.fn(),
-}));
+vi.mock("../../../platform/tauri/fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../platform/tauri/fs")>();
+  return {
+    saveGeneratedImage: vi.fn(),
+    deleteGeneratedImages: vi.fn(async () => {}),
+    gitBranches: vi.fn(async () => ({
+      current: "main",
+      detached: false,
+      branches: [{ name: "main", current: true, remote: null }],
+    })),
+    subscribeGitChanged: () => () => {},
+    gitCheckout: vi.fn(),
+    gitDiffIndex: vi.fn(async () => ({
+      branch: "main",
+      detached: false,
+      head: "abc1234",
+      upstream: null,
+      remote: null,
+      ahead: 0,
+      behind: 0,
+      operation: null,
+      files: [],
+      conflicts: [],
+    })),
+    gitFetch: vi.fn(async () => {}),
+    gitCommit: vi.fn(),
+    gitCreateBranch: vi.fn(),
+    gitCreateBranchFrom: vi.fn(),
+    gitStageAll: vi.fn(),
+    gitStash: vi.fn(),
+    isCheckoutBlockedByChanges: actual.isCheckoutBlockedByChanges,
+    notifyGitChanged: vi.fn(),
+  };
+});
 
 const worktreeState = vi.hoisted(() => ({ data: undefined as unknown }));
 vi.mock("../hooks/useProjectWorktrees", () => ({
@@ -33,7 +48,11 @@ import { setWorktreeFocus, worktreeFocus } from "../model/worktreeFocus";
 import {
   gitBranches,
   gitCheckout,
+  gitCommit,
+  gitDiffIndex,
   gitFetch,
+  gitStageAll,
+  gitStash,
   notifyGitChanged,
   gitCreateBranch,
   gitCreateBranchFrom,
@@ -478,4 +497,301 @@ it("keeps the project folder as the focus when its branch is chosen from another
   expect(gitCheckout).not.toHaveBeenCalled();
   setWorktreeFocus("/repo-wt", undefined);
   worktreeState.data = undefined;
+});
+
+it("opens SwitchBranchDialog for native overwrite and Host clean-tree blockers, and prevents repeat stash on failed checkout", async () => {
+  vi.mocked(gitBranches).mockResolvedValue({
+    current: "main",
+    detached: false,
+    branches: [
+      { name: "main", current: true, remote: null },
+      { name: "feature", current: false, remote: null },
+    ],
+  });
+  vi.mocked(gitCheckout)
+    .mockReset()
+    .mockRejectedValueOnce(
+      new Error(
+        "error: Your local changes to the following files would be overwritten by checkout:\n\tsrc/app.ts\nPlease commit your changes or stash them before you switch branches.",
+      ),
+    )
+    .mockRejectedValueOnce(new Error("fatal: cannot lock ref"))
+    .mockResolvedValueOnce(undefined as never);
+  vi.mocked(gitStash).mockReset().mockResolvedValue(undefined);
+  vi.mocked(notifyGitChanged).mockClear();
+
+  await act(async () =>
+    root.render(
+      createElement(BranchPicker, { cwd: "/repo-blocked", branch: "main", enabled: true }),
+    ),
+  );
+  await act(async () => container.querySelector("button")!.click());
+  await act(async () => {});
+  const featureRow = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) =>
+    option.textContent?.includes("feature"),
+  )!;
+  await act(async () => featureRow.click());
+  await act(async () => {});
+
+  expect(document.body.textContent).toContain("Uncommitted changes");
+  expect(document.body.textContent).toContain("src/app.ts");
+  expect(document.body.textContent).toContain("would overwrite your local changes");
+
+  // Stash succeeds, checkout fails: refresh Git, hide Stash/Commit, and offer switch-only retry.
+  const stashBtn = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Stash & switch",
+  )!;
+  await act(async () => stashBtn.click());
+  await act(async () => {});
+
+  expect(gitStash).toHaveBeenCalledTimes(1);
+  expect(notifyGitChanged).toHaveBeenCalledWith("/repo-blocked", "refs");
+  expect(document.body.textContent).toContain("Your changes were stashed");
+  expect(document.body.textContent).toContain("fatal: cannot lock ref");
+  expect(
+    [...document.querySelectorAll<HTMLButtonElement>("button")].some(
+      (button) =>
+        button.textContent?.trim() === "Stash & switch" ||
+        button.textContent?.trim() === "Commit & switch",
+    ),
+  ).toBe(false);
+
+  // Even if parent temporarily flips enabled=false during refresh, the dialog stays intact.
+  await act(async () =>
+    root.render(
+      createElement(BranchPicker, { cwd: "/repo-blocked", branch: "main", enabled: false }),
+    ),
+  );
+  expect(document.body.textContent).toContain("Your changes were stashed");
+  await act(async () =>
+    root.render(
+      createElement(BranchPicker, { cwd: "/repo-blocked", branch: "main", enabled: true }),
+    ),
+  );
+
+  const retryBtn = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Try again",
+  )!;
+  await act(async () => retryBtn.click());
+  await act(async () => {});
+  expect(gitStash).toHaveBeenCalledTimes(1);
+  expect(gitCheckout).toHaveBeenCalledTimes(3);
+  expect(document.body.textContent).not.toContain("Uncommitted changes");
+});
+
+it("recognizes the Host clean-tree requirement without presenting overwrite copy", async () => {
+  vi.mocked(gitBranches).mockResolvedValue({
+    current: "main",
+    detached: false,
+    branches: [
+      { name: "main", current: true, remote: null },
+      { name: "host-branch", current: false, remote: null },
+    ],
+  });
+  vi.mocked(gitCheckout)
+    .mockReset()
+    .mockRejectedValueOnce(
+      new Error("Commit or stash changes on the host before switching branches"),
+    );
+
+  await act(async () =>
+    root.render(
+      createElement(BranchPicker, { cwd: "/repo-host-clean", branch: "main", enabled: true }),
+    ),
+  );
+  await act(async () => container.querySelector("button")!.click());
+  await act(async () => {});
+  const row = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) =>
+    option.textContent?.includes("host-branch"),
+  )!;
+  await act(async () => row.click());
+  await act(async () => {});
+
+  expect(document.body.textContent).toContain(
+    "Commit or stash your local changes before switching to “host-branch”.",
+  );
+  expect(document.body.textContent).not.toContain("would overwrite your local changes");
+});
+
+it("awaits worktree selection and reports rejections instead of dismissing silently", async () => {
+  const onSelectWorktree = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Worktree folder no longer exists"));
+  const row = await openWithWorktreeBranch({ onSelectWorktree });
+  await act(async () => row.click());
+  await act(async () => {});
+
+  expect(onSelectWorktree).toHaveBeenCalledTimes(1);
+  expect(document.querySelector("[data-branch-picker]")).not.toBeNull();
+  expect(document.body.textContent).toContain("Couldn’t select worktree");
+  worktreeState.data = undefined;
+});
+
+it("holds uncertain preparation failures until Git status is read again without offering repeat mutations", async () => {
+  vi.mocked(gitBranches).mockResolvedValue({
+    current: "main",
+    detached: false,
+    branches: [
+      { name: "main", current: true, remote: null },
+      { name: "feature", current: false, remote: null },
+    ],
+  });
+  vi.mocked(gitCheckout)
+    .mockReset()
+    .mockRejectedValueOnce(
+      new Error(
+        "error: Your local changes to the following files would be overwritten by checkout:\n\tsrc/app.ts\nPlease commit your changes or stash them before you switch branches.",
+      ),
+    )
+    .mockResolvedValueOnce(undefined as never);
+  vi.mocked(gitStash)
+    .mockReset()
+    .mockRejectedValueOnce(
+      Object.assign(new Error("RPC_WS_INTERRUPTED: Connection lost"), {
+        code: "RPC_WS_INTERRUPTED",
+        uncertain: true,
+      }),
+    );
+  vi.mocked(gitDiffIndex)
+    .mockReset()
+    .mockRejectedValueOnce(new Error("Host unreachable"))
+    .mockResolvedValueOnce({
+      branch: "main",
+      detached: false,
+      head: "abc1234",
+      upstream: null,
+      remote: null,
+      ahead: 0,
+      behind: 0,
+      operation: null,
+      files: [],
+      conflicts: [],
+    } as never);
+
+  await act(async () =>
+    root.render(
+      createElement(BranchPicker, { cwd: "/repo-uncertain", branch: "main", enabled: true }),
+    ),
+  );
+  await act(async () => container.querySelector("button")!.click());
+  await act(async () => {});
+  const row = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) =>
+    option.textContent?.includes("feature"),
+  )!;
+  await act(async () => row.click());
+  await act(async () => {});
+
+  const stashBtn = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Stash & switch",
+  )!;
+  await act(async () => stashBtn.click());
+  await act(async () => {});
+
+  expect(gitStash).toHaveBeenCalledTimes(1);
+  expect(gitCheckout).toHaveBeenCalledTimes(1);
+  expect(document.body.textContent).toContain("couldn’t confirm whether your changes were saved");
+  expect(
+    [...document.querySelectorAll<HTMLButtonElement>("button")].some(
+      (button) =>
+        button.textContent?.trim() === "Stash & switch" ||
+        button.textContent?.trim() === "Commit & switch",
+    ),
+  ).toBe(false);
+
+  // First Refresh fails: stays uncertain and still blocks Stash/Commit.
+  const refreshBtn = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Refresh",
+  )!;
+  expect(refreshBtn).toBeDefined();
+  await act(async () => refreshBtn.click());
+  await act(async () => {});
+  expect(gitDiffIndex).toHaveBeenCalledTimes(1);
+  expect(
+    [...document.querySelectorAll<HTMLButtonElement>("button")].some(
+      (button) =>
+        button.textContent?.trim() === "Stash & switch" ||
+        button.textContent?.trim() === "Commit & switch",
+    ),
+  ).toBe(false);
+
+  // Second Refresh reads a clean tree: offers switch-only Try again without repeating stash.
+  const refreshAgain = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Refresh",
+  )!;
+  await act(async () => refreshAgain.click());
+  await act(async () => {});
+  expect(gitDiffIndex).toHaveBeenCalledTimes(2);
+  expect(
+    [...document.querySelectorAll<HTMLButtonElement>("button")].some(
+      (button) =>
+        button.textContent?.trim() === "Stash & switch" ||
+        button.textContent?.trim() === "Commit & switch",
+    ),
+  ).toBe(false);
+
+  const retryBtn = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Try again",
+  )!;
+  await act(async () => retryBtn.click());
+  await act(async () => {});
+  expect(gitStash).toHaveBeenCalledTimes(1);
+  expect(gitCheckout).toHaveBeenCalledTimes(2);
+});
+
+it("blocks mutations when the picker becomes disabled while SwitchBranchDialog is open", async () => {
+  vi.mocked(gitBranches).mockResolvedValue({
+    current: "main",
+    detached: false,
+    branches: [
+      { name: "main", current: true, remote: null },
+      { name: "feature", current: false, remote: null },
+    ],
+  });
+  vi.mocked(gitCheckout)
+    .mockReset()
+    .mockRejectedValueOnce(
+      new Error(
+        "error: Your local changes to the following files would be overwritten by checkout:\n\tsrc/app.ts\nPlease commit your changes or stash them before you switch branches.",
+      ),
+    );
+  vi.mocked(gitStash).mockReset();
+  vi.mocked(gitStageAll).mockReset();
+  vi.mocked(gitCommit).mockReset();
+
+  await act(async () =>
+    root.render(
+      createElement(BranchPicker, { cwd: "/repo-disabled-dialog", branch: "main", enabled: true }),
+    ),
+  );
+  await act(async () => container.querySelector("button")!.click());
+  await act(async () => {});
+  const row = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) =>
+    option.textContent?.includes("feature"),
+  )!;
+  await act(async () => row.click());
+  await act(async () => {});
+
+  // Disable the picker while the dialog is open.
+  await act(async () =>
+    root.render(
+      createElement(BranchPicker, { cwd: "/repo-disabled-dialog", branch: "main", enabled: false }),
+    ),
+  );
+  const stashBtn = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Stash & switch",
+  )!;
+  const commitBtn = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Commit & switch",
+  )!;
+  expect(stashBtn.getAttribute("aria-disabled")).toBe("true");
+  expect(commitBtn.getAttribute("aria-disabled") === "true" || commitBtn.disabled).toBe(true);
+
+  await act(async () => stashBtn.click());
+  await act(async () => commitBtn.click());
+  await act(async () => {});
+
+  expect(gitStash).not.toHaveBeenCalled();
+  expect(gitStageAll).not.toHaveBeenCalled();
+  expect(gitCommit).not.toHaveBeenCalled();
+  expect(gitCheckout).toHaveBeenCalledTimes(1);
 });

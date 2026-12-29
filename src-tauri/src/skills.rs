@@ -446,63 +446,132 @@ pub(crate) fn claude_plugin_skill_roots(
     home: &Path,
     project: &Path,
 ) -> Vec<(PathBuf, &'static str, String)> {
-    let registry = home.join(".claude/plugins/installed_plugins.json");
-    let Ok(raw) = std::fs::read_to_string(registry) else {
-        return Vec::new();
-    };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
-        return Vec::new();
-    };
-    let Some(plugins) = value.get("plugins").and_then(|value| value.as_object()) else {
-        return Vec::new();
-    };
-
     let mut roots = Vec::new();
-    for (plugin_id, installed) in plugins {
-        if !claude_plugin_enabled(home, project, plugin_id) {
-            continue;
+    let registry = home.join(".claude/plugins/installed_plugins.json");
+    if let Some(plugins) = std::fs::read_to_string(registry)
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|value| value.get("plugins").and_then(|v| v.as_object()).cloned())
+    {
+        for (plugin_id, installed) in plugins {
+            if !claude_plugin_enabled(home, project, &plugin_id) {
+                continue;
+            }
+            let namespace = plugin_id
+                .rsplit_once('@')
+                .map(|(name, _)| name)
+                .unwrap_or(&plugin_id);
+            if !is_valid_skill_name(namespace) {
+                continue;
+            }
+            let entries: Vec<&serde_json::Value> = match installed.as_array() {
+                Some(entries) => entries.iter().collect(),
+                None if installed.is_object() => vec![&installed],
+                None => continue,
+            };
+            for entry in entries {
+                let Some(install_path) = entry.get("installPath").and_then(|value| value.as_str())
+                else {
+                    continue;
+                };
+                let scope = match entry.get("scope").and_then(|value| value.as_str()) {
+                    Some("project" | "local") => {
+                        let Some(project_path) =
+                            entry.get("projectPath").and_then(|value| value.as_str())
+                        else {
+                            continue;
+                        };
+                        if !path_is_within(project, &resolve_home_path(project_path, home)) {
+                            continue;
+                        }
+                        "project"
+                    }
+                    Some("user") | None => "user",
+                    Some(_) => continue,
+                };
+                roots.push((
+                    resolve_home_path(install_path, home).join("skills"),
+                    scope,
+                    namespace.to_string(),
+                ));
+            }
         }
-        let namespace = plugin_id
-            .rsplit_once('@')
-            .map(|(name, _)| name)
-            .unwrap_or(plugin_id);
-        if !is_valid_skill_name(namespace) {
-            continue;
-        }
-        let entries: Vec<&serde_json::Value> = match installed.as_array() {
-            Some(entries) => entries.iter().collect(),
-            None if installed.is_object() => vec![installed],
-            None => continue,
-        };
-        for entry in entries {
-            let Some(install_path) = entry.get("installPath").and_then(|value| value.as_str())
+    }
+
+    let synced = home.join(".claude/plugins/synced");
+    if let Ok(reader) = std::fs::read_dir(&synced) {
+        let mut buckets: Vec<PathBuf> = reader
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| !name.starts_with('.'))
+            })
+            .collect();
+        buckets.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
+        for bucket in buckets {
+            let Some(entries) = std::fs::read_to_string(bucket.join("manifest.json"))
+                .ok()
+                .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                .and_then(|value| value.get("plugins").and_then(|v| v.as_array()).cloned())
             else {
                 continue;
             };
-            let scope = match entry.get("scope").and_then(|value| value.as_str()) {
-                Some("project" | "local") => {
-                    let Some(project_path) =
-                        entry.get("projectPath").and_then(|value| value.as_str())
-                    else {
-                        continue;
-                    };
-                    if !path_is_within(project, &resolve_home_path(project_path, home)) {
-                        continue;
-                    }
-                    "project"
+            for entry in entries {
+                let Some(name) = entry.get("name").and_then(|value| value.as_str()) else {
+                    continue;
+                };
+                if name.is_empty()
+                    || name.contains('/')
+                    || name.contains('\\')
+                    || name.chars().all(|ch| ch == '.')
+                {
+                    continue;
                 }
-                Some("user") | None => "user",
-                Some(_) => continue,
-            };
-            roots.push((
-                resolve_home_path(install_path, home).join("skills"),
-                scope,
-                namespace.to_string(),
-            ));
+                let dir = synced_generation_dir(&bucket, name, entry.get("generation"));
+                let declared = std::fs::read_to_string(dir.join(".claude-plugin/plugin.json"))
+                    .ok()
+                    .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                    .and_then(|value| {
+                        value
+                            .get("name")
+                            .and_then(|v| v.as_str())
+                            .map(str::to_string)
+                    });
+                let namespace = declared.as_deref().unwrap_or(name);
+                if !is_valid_skill_name(namespace) {
+                    continue;
+                }
+                let plugin_id = format!("{namespace}@synced");
+                if !claude_synced_plugin_enabled(home, project, &plugin_id) {
+                    continue;
+                }
+                roots.push((dir.join("skills"), "user", namespace.to_string()));
+            }
         }
     }
+
     roots.sort_by_key(|(_, scope, _)| if *scope == "project" { 0 } else { 1 });
     roots
+}
+
+fn synced_generation_dir(
+    bucket: &Path,
+    name: &str,
+    generation: Option<&serde_json::Value>,
+) -> PathBuf {
+    let gen_num = generation.and_then(|v| {
+        v.as_f64()
+            .or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+    });
+    if let Some(n) = gen_num.filter(|n| n.is_finite() && *n > 1.0) {
+        if n.fract() == 0.0 && n <= u64::MAX as f64 {
+            return bucket.join(format!("{name}~g{}", n as u64));
+        }
+        return bucket.join(format!("{name}~g{n}"));
+    }
+    bucket.join(name)
 }
 
 fn resolve_home_path(raw: &str, home: &Path) -> PathBuf {
@@ -520,32 +589,62 @@ fn resolve_home_path(raw: &str, home: &Path) -> PathBuf {
     }
 }
 
-fn claude_plugin_enabled(home: &Path, project: &Path, plugin_id: &str) -> bool {
+fn claude_plugin_setting(home: &Path, project: &Path, plugin_id: &str) -> Option<bool> {
     if let Some(enabled) = managed_plugin_setting(plugin_id) {
-        return enabled;
+        return Some(enabled);
     }
-    let project_root = claude_settings_project_root(project);
-    for settings in [
-        project_root.join(".claude/settings.local.json"),
-        project_root.join(".claude/settings.json"),
-        home.join(".claude/settings.json"),
-    ] {
-        if let Some(enabled) = plugin_setting(&settings, plugin_id) {
-            return enabled;
+    if let Some(project_root) = claude_settings_project_root(project, home) {
+        for settings in [
+            project_root.join(".claude/settings.local.json"),
+            project_root.join(".claude/settings.json"),
+        ] {
+            if let Some(enabled) = plugin_setting(&settings, plugin_id) {
+                return Some(enabled);
+            }
         }
     }
-    // Claude loads an installed plugin only once a settings file enables it.
-    false
+    plugin_setting(&home.join(".claude/settings.json"), plugin_id)
 }
 
-fn claude_settings_project_root(project: &Path) -> PathBuf {
-    for candidate in project.ancestors() {
+fn claude_plugin_enabled(home: &Path, project: &Path, plugin_id: &str) -> bool {
+    // Claude loads an installed plugin only once a settings file enables it.
+    claude_plugin_setting(home, project, plugin_id).unwrap_or(false)
+}
+
+fn claude_synced_plugin_enabled(home: &Path, project: &Path, plugin_id: &str) -> bool {
+    // claude.ai synced plugins stay on until a settings file turns them off.
+    claude_plugin_setting(home, project, plugin_id).unwrap_or(true)
+}
+
+fn same_dir(candidate: &Path, home: &Path, canonical_home: Option<&Path>) -> bool {
+    if candidate == home {
+        return true;
+    }
+    match (canonical_home, std::fs::canonicalize(candidate).ok()) {
+        (Some(home_canon), Some(candidate_canon)) => candidate_canon == home_canon,
+        _ => false,
+    }
+}
+
+fn claude_settings_project_root(project: &Path, home: &Path) -> Option<PathBuf> {
+    if project.as_os_str().is_empty() {
+        return None;
+    }
+    let canonical_home = std::fs::canonicalize(home).ok();
+    let start = std::fs::canonicalize(project).unwrap_or_else(|_| project.to_path_buf());
+    for candidate in start.ancestors() {
+        if same_dir(candidate, home, canonical_home.as_deref()) {
+            return None;
+        }
         let claude = candidate.join(".claude");
         if claude.join("settings.local.json").is_file() || claude.join("settings.json").is_file() {
-            return candidate.to_path_buf();
+            return Some(candidate.to_path_buf());
+        }
+        if candidate.join(".git").exists() {
+            return None;
         }
     }
-    project.to_path_buf()
+    None
 }
 
 fn plugin_setting(path: &Path, plugin_id: &str) -> Option<bool> {
@@ -1883,6 +1982,58 @@ mod tests {
     }
 
     #[test]
+    fn discovers_synced_only_claude_plugin_skills_with_settings_precedence() {
+        let home = tmp("home-claude-synced");
+        let project = home.0.join("repo");
+        std::fs::create_dir_all(project.join(".git")).unwrap();
+
+        let bucket = home.0.join(".claude/plugins/synced/org_bucket");
+        let gen2 = bucket.join("design~g2");
+        write_skill(
+            &gen2.join("skills"),
+            "layout",
+            "---\nname: layout\ndescription: Synced layout\n---\n",
+        );
+        std::fs::create_dir_all(gen2.join(".claude-plugin")).unwrap();
+        std::fs::write(
+            gen2.join(".claude-plugin/plugin.json"),
+            r#"{"name":"studio-kit"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            bucket.join("manifest.json"),
+            r#"{"plugins":[{"name":"design","generation":2}]}"#,
+        )
+        .unwrap();
+
+        // Absent installed_plugins.json and absent settings: synced plugins default to on.
+        let skills = list_skills_from(Some(&project), Some(&home.0), None);
+        let skill = skills
+            .iter()
+            .find(|skill| skill.name == "studio-kit:layout")
+            .unwrap();
+        assert_eq!(skill.source, "claude");
+        assert_eq!(skill.scope, "user");
+
+        // User false is overridden by project-local true (first boolean wins).
+        write_plugin_setting(&home.0, "settings.json", "studio-kit@synced", false);
+        assert!(!list_skills_from(Some(&project), Some(&home.0), None)
+            .iter()
+            .any(|skill| skill.name == "studio-kit:layout"));
+        write_plugin_setting(&project, "settings.local.json", "studio-kit@synced", true);
+        assert!(list_skills_from(Some(&project), Some(&home.0), None)
+            .iter()
+            .any(|skill| skill.name == "studio-kit:layout"));
+
+        // Project-local false overrides user true.
+        write_plugin_setting(&home.0, "settings.json", "studio-kit@synced", true);
+        write_plugin_setting(&project, "settings.local.json", "studio-kit@synced", false);
+        assert!(!list_skills_from(Some(&project), Some(&home.0), None)
+            .iter()
+            .any(|skill| skill.name == "studio-kit:layout"));
+    }
+
+    #[test]
     fn claude_project_plugins_only_apply_to_their_project() {
         let project = tmp("proj-claude-scoped");
         let other = tmp("other-claude-scoped");
@@ -1979,6 +2130,46 @@ mod tests {
             &nested,
             "workflow-kit@community"
         ));
+    }
+
+    #[test]
+    fn claude_plugin_settings_stop_at_git_and_home_boundaries() {
+        let home = tmp("home-claude-boundary");
+        let parent = home.0.join("workspace");
+        let repo = parent.join("repo");
+        let nested = repo.join("packages/app");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+
+        let id = "workflow-kit@community";
+        write_plugin_setting(&home.0, "settings.json", id, true);
+        write_plugin_setting(&home.0, "settings.local.json", id, false);
+        write_plugin_setting(&parent, "settings.json", id, false);
+
+        // Nested repo must not inherit parent settings above `.git` or home-local settings.
+        assert!(claude_plugin_enabled(&home.0, &nested, id));
+
+        // In-repo settings at the `.git` root still override profile settings.
+        write_plugin_setting(&repo, "settings.json", id, false);
+        assert!(!claude_plugin_enabled(&home.0, &nested, id));
+
+        // A `.git` file (worktree/submodule) also stops parent lookup.
+        let worktree = parent.join("wt");
+        let wt_nested = worktree.join("src");
+        std::fs::create_dir_all(&wt_nested).unwrap();
+        std::fs::write(worktree.join(".git"), "gitdir: ../repo/.git/worktrees/wt\n").unwrap();
+        assert!(claude_plugin_enabled(&home.0, &wt_nested, id));
+        write_plugin_setting(&worktree, "settings.local.json", id, false);
+        assert!(!claude_plugin_enabled(&home.0, &wt_nested, id));
+
+        // Unversioned folder under home stops before home so home-local never overrides profile.
+        let loose = home.0.join("scratch/notes");
+        std::fs::create_dir_all(&loose).unwrap();
+        assert!(claude_plugin_enabled(&home.0, &loose, id));
+
+        // Home itself and empty cwd (no project) skip project files and use profile settings.
+        assert!(claude_plugin_enabled(&home.0, &home.0, id));
+        assert!(claude_plugin_enabled(&home.0, Path::new(""), id));
     }
 
     #[test]

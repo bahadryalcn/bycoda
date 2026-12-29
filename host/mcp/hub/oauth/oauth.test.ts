@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,11 +15,38 @@ import { McpOAuth } from "./manager";
 import { oauthFetch } from "./net";
 import { oauthRpc, signInRequestRpc } from "./rpc";
 import { McpSignInRequests } from "./sign-in-requests";
+import { credentialId, OAuthStore, type OAuthIndexEntry, type StoredCredential } from "./store";
+import { AtomicWritePublishedError, writeFileAtomic } from "../../../storage/atomic-write";
+
+const atomicMock = vi.hoisted(() => ({
+  realWrite: undefined as typeof writeFileAtomic | undefined,
+}));
+const fsHooks = vi.hoisted(() => ({
+  unlinkErrorFor: undefined as undefined | ((target: string) => Error | undefined),
+}));
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    unlink: async (...args: Parameters<typeof actual.unlink>) => {
+      const error = fsHooks.unlinkErrorFor?.(String(args[0]));
+      if (error) throw error;
+      return actual.unlink(...args);
+    },
+  };
+});
+vi.mock("../../../storage/atomic-write", async (original) => {
+  const actual = await original<typeof import("../../../storage/atomic-write")>();
+  atomicMock.realWrite = actual.writeFileAtomic;
+  return { ...actual, writeFileAtomic: vi.fn(actual.writeFileAtomic) };
+});
 
 const dirs: string[] = [];
 const servers: Server[] = [];
 const closers: (() => void)[] = [];
 afterEach(async () => {
+  fsHooks.unlinkErrorFor = undefined;
+  if (atomicMock.realWrite) vi.mocked(writeFileAtomic).mockImplementation(atomicMock.realWrite);
   closers.splice(0).forEach((close) => close());
   await Promise.all(servers.splice(0).map((s) => new Promise((r) => s.close(r))));
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -1026,5 +1053,321 @@ describe("owner RPC and publication", () => {
     ]);
     expect(indexText(dir)).toContain("owner@acme.test (Acme Corp)");
     expect(indexText(dir)).not.toContain(SECRET_ACCESS);
+  });
+});
+
+describe("OAuthStore publication consistency and capacity", () => {
+  const sampleCred = (accessToken: string, refreshToken: string): StoredCredential => ({
+    version: 1,
+    resource: "https://mcp.example/mcp",
+    server: {
+      issuer: "https://auth.example",
+      authorizationEndpoint: "https://auth.example/authorize",
+      tokenEndpoint: "https://auth.example/token",
+    },
+    client: { clientId: "client-1" },
+    tokens: { accessToken, refreshToken, expiresAt: 2_000_000 },
+  });
+
+  const sampleEntry = (id: string, overrides: Partial<OAuthIndexEntry> = {}): OAuthIndexEntry => ({
+    id,
+    name: `server-${id}`,
+    account: "owner",
+    state: "signed-in",
+    expiresAt: 2_000_000,
+    refreshable: true,
+    ...overrides,
+  });
+
+  it("compensates vault only on proven nonpublication, reconciles post-rename errors, and preserves rotated refresh tokens", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bycoda-oauth-consistency-"));
+    dirs.push(dir);
+    const vault = new Map<string, string>();
+    const values = {
+      get: async (ref: string) => vault.get(ref),
+      set: async (ref: string, value: string) => void vault.set(ref, value),
+      delete: async (ref: string) => void vault.delete(ref),
+    };
+    const store = new OAuthStore(dir, values);
+    const id = credentialId("linear", "https://mcp.example/mcp");
+    const vaultKey = `mcp-oauth:${id}`;
+
+    // 1. Pre-rename failure on add: newly inserted vault credential is removed.
+    vi.mocked(writeFileAtomic).mockRejectedValueOnce(new Error("ENOSPC"));
+    await expect(store.put(sampleEntry(id), sampleCred("acc-1", "ref-1"))).rejects.toThrow(
+      "ENOSPC",
+    );
+    expect(vault.has(vaultKey)).toBe(false);
+    expect(await store.entries()).toEqual([]);
+
+    // Commit initial credential.
+    const firstCred = sampleCred("acc-1", "ref-1");
+    await store.put(sampleEntry(id, { expiresAt: 2_000_000 }), firstCred);
+    expect(JSON.parse(vault.get(vaultKey)!).tokens.accessToken).toBe("acc-1");
+
+    // 2. Pre-rename failure on replacement put: prior vault credential is restored.
+    vi.mocked(writeFileAtomic).mockRejectedValueOnce(new Error("EBUSY"));
+    await expect(
+      store.put(sampleEntry(id, { expiresAt: 3_000_000 }), sampleCred("acc-2", "ref-2")),
+    ).rejects.toThrow("EBUSY");
+    expect(JSON.parse(vault.get(vaultKey)!).tokens.accessToken).toBe("acc-1");
+    expect((await store.entry(id))?.expiresAt).toBe(2_000_000);
+
+    // 3. Pre-rename failure on remove: vault credential stays intact.
+    vi.mocked(writeFileAtomic).mockRejectedValueOnce(new Error("EBUSY"));
+    await expect(store.remove(id)).rejects.toThrow("EBUSY");
+    expect(JSON.parse(vault.get(vaultKey)!).tokens.accessToken).toBe("acc-1");
+    expect(await store.entry(id)).toBeDefined();
+
+    // 4. Pre-rename failure on project signOut: vault credential stays intact.
+    vi.mocked(writeFileAtomic).mockRejectedValueOnce(new Error("EBUSY"));
+    await expect(store.signOutProject(sampleEntry(id, { state: "none" }))).rejects.toThrow("EBUSY");
+    expect(JSON.parse(vault.get(vaultKey)!).tokens.accessToken).toBe("acc-1");
+    expect((await store.entry(id))?.state).toBe("signed-in");
+
+    // 5. Post-rename failure (AtomicWritePublishedError) on put: keeps new vault credential and refreshes cache.
+    vi.mocked(writeFileAtomic).mockImplementationOnce(async (...args) => {
+      await atomicMock.realWrite!(...args);
+      throw new AtomicWritePublishedError(new Error("dir sync failed"));
+    });
+    const secondCred = sampleCred("acc-2", "ref-2");
+    await expect(
+      store.put(sampleEntry(id, { expiresAt: 3_000_000 }), secondCred),
+    ).rejects.toBeInstanceOf(AtomicWritePublishedError);
+    expect(JSON.parse(vault.get(vaultKey)!).tokens.accessToken).toBe("acc-2");
+    expect((await store.entry(id))?.expiresAt).toBe(3_000_000);
+    const reloaded = new OAuthStore(dir, values);
+    expect((await reloaded.entry(id))?.expiresAt).toBe(3_000_000);
+
+    // 6. Pre-rename failure on refresh (putIfCurrent): rotated refresh credential is NOT lost.
+    vi.mocked(writeFileAtomic).mockRejectedValueOnce(new Error("ENOSPC"));
+    await expect(
+      store.putIfCurrent(
+        sampleEntry(id, { expiresAt: 4_000_000 }),
+        sampleCred("acc-3", "ref-rotated-3"),
+        secondCred,
+      ),
+    ).rejects.toThrow("ENOSPC");
+    expect(JSON.parse(vault.get(vaultKey)!).tokens.refreshToken).toBe("ref-rotated-3");
+
+    // 7. Post-rename failure on remove: deferred vault delete runs and cache refreshes.
+    vi.mocked(writeFileAtomic).mockImplementationOnce(async (...args) => {
+      await atomicMock.realWrite!(...args);
+      throw new AtomicWritePublishedError(new Error("dir sync failed"));
+    });
+    await expect(store.remove(id)).rejects.toBeInstanceOf(AtomicWritePublishedError);
+    expect(vault.has(vaultKey)).toBe(false);
+    expect(await store.entry(id)).toBeUndefined();
+    expect(await new OAuthStore(dir, values).entries()).toEqual([]);
+  });
+
+  it("enforces the 256-entry limit before vault writes and on error rows while allowing replacement", async () => {
+    const fake = await fakeServer();
+    const dir = mkdtempSync(join(tmpdir(), "bycoda-oauth-capacity-"));
+    dirs.push(dir);
+    const vault = new Map<string, string>();
+    const setSpy = vi.fn(async (ref: string, value: string) => void vault.set(ref, value));
+    const values = {
+      get: async (ref: string) => vault.get(ref),
+      set: setSpy,
+      delete: async (ref: string) => void vault.delete(ref),
+    };
+    const store = new OAuthStore(dir, values);
+    const existingServer = { name: "slot-0", url: fake.url };
+    const existingId = credentialId(existingServer.name, existingServer.url);
+    const seeded: OAuthIndexEntry[] = [sampleEntry(existingId, { name: existingServer.name })];
+    for (let i = 1; i < 256; i++) {
+      seeded.push(sampleEntry(`seed-${i}`, { name: `slot-${i}` }));
+    }
+    await atomicMock.realWrite!(
+      join(dir, "mcp-hub", "oauth", "index.json"),
+      JSON.stringify({ version: 1, entries: seeded }),
+      { mode: 0o600 },
+    );
+
+    const oauth = new McpOAuth({ dataDir: dir, values, fetch });
+    closers.push(() => oauth.close());
+
+    // 257th new server sign-in fails with zero vault writes and no extra error row.
+    const extraServer = { name: "slot-257", url: fake.url };
+    const startedExtra = await oauth.start(extraServer, 45999);
+    const extraUrl = new URL(startedExtra.authorizationUrl);
+    fake.setChallenge(extraUrl.searchParams.get("code_challenge")!);
+    expect(
+      await oauth.completeRelay(extraServer, {
+        state: extraUrl.searchParams.get("state")!,
+        code: "code-257",
+      }),
+    ).toBe("failure");
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(JSON.parse(indexText(dir)).entries).toHaveLength(256);
+    expect(await store.entries()).toHaveLength(256);
+
+    // Replacing an existing entry among the 256 entries remains allowed.
+    const startedExisting = await oauth.start(existingServer, 45999);
+    const existingUrl = new URL(startedExisting.authorizationUrl);
+    fake.setChallenge(existingUrl.searchParams.get("code_challenge")!);
+    expect(
+      await oauth.completeRelay(existingServer, {
+        state: existingUrl.searchParams.get("state")!,
+        code: "code-replace",
+      }),
+    ).toBe("success");
+    expect(setSpy).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(indexText(dir)).entries).toHaveLength(256);
+  });
+
+  it("reconciles vault set() throwing AtomicWritePublishedError and persists failed deletes across restarts", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bycoda-oauth-vault-reconcile-"));
+    dirs.push(dir);
+    const vault = new Map<string, string>();
+    let throwAfterSet = false;
+    let failDeletes = false;
+    const values = {
+      get: async (ref: string) => vault.get(ref),
+      set: async (ref: string, value: string) => {
+        vault.set(ref, value);
+        if (throwAfterSet) {
+          throwAfterSet = false;
+          throw new AtomicWritePublishedError(new Error("vault dir sync failed"));
+        }
+      },
+      delete: async (ref: string) => {
+        if (failDeletes) throw new Error("persistent vault delete failure");
+        vault.delete(ref);
+      },
+    };
+    const store = new OAuthStore(dir, values);
+    const id = credentialId("linear", "https://mcp.example/mcp");
+    const vaultKey = `mcp-oauth:${id}`;
+
+    // 1. Add where vault set() publishes then throws AtomicWritePublishedError: vault entry is deleted.
+    throwAfterSet = true;
+    await expect(
+      store.put(sampleEntry(id), sampleCred("acc-new", "ref-new")),
+    ).rejects.toBeInstanceOf(AtomicWritePublishedError);
+    expect(vault.has(vaultKey)).toBe(false);
+    expect(await store.entries()).toEqual([]);
+
+    // Commit initial credential.
+    await store.put(sampleEntry(id, { expiresAt: 2_000_000 }), sampleCred("acc-1", "ref-1"));
+
+    // 2. Replacement where vault set() publishes then throws AtomicWritePublishedError: prior credential restored.
+    throwAfterSet = true;
+    await expect(
+      store.put(sampleEntry(id, { expiresAt: 3_000_000 }), sampleCred("acc-2", "ref-2")),
+    ).rejects.toBeInstanceOf(AtomicWritePublishedError);
+    expect(JSON.parse(vault.get(vaultKey)!).tokens.accessToken).toBe("acc-1");
+
+    // 3. Delete keeps failing; persistent non-secret cleanup file survives restart and retries on a new OAuthStore.
+    failDeletes = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await store.remove(id);
+    } finally {
+      warn.mockRestore();
+    }
+    expect(vault.has(vaultKey)).toBe(true);
+    const cleanupFile = join(dir, "mcp-hub", "oauth", "pending-cleanup.json");
+    const cleanupJson = readFileSync(cleanupFile, "utf8");
+    expect(cleanupJson).toContain(vaultKey);
+    expect(cleanupJson).not.toContain("acc-1");
+    expect(cleanupJson).not.toContain("ref-1");
+
+    failDeletes = false;
+    const restarted = new OAuthStore(dir, values);
+    expect(await restarted.entries()).toEqual([]);
+    expect(vault.has(vaultKey)).toBe(false);
+  });
+
+  it("refuses to reuse a key while its pending-delete record cannot be unlinked, and preserves the new sign-in across restart once cancelled", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bycoda-oauth-unlink-fail-"));
+    dirs.push(dir);
+    const vault = new Map<string, string>();
+    let failDeletes = false;
+    const values = {
+      get: async (ref: string) => vault.get(ref),
+      set: async (ref: string, value: string) => {
+        vault.set(ref, value);
+      },
+      delete: async (ref: string) => {
+        if (failDeletes) throw new Error("vault delete failed");
+        vault.delete(ref);
+      },
+    };
+    const store = new OAuthStore(dir, values);
+    const id = credentialId("linear", "https://mcp.example/mcp");
+    const vaultKey = `mcp-oauth:${id}`;
+    const cleanupFile = join(dir, "mcp-hub", "oauth", "pending-cleanup.json");
+
+    await store.put(sampleEntry(id, { expiresAt: 2_000_000 }), sampleCred("acc-old", "ref-old"));
+    failDeletes = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await store.remove(id);
+      // Vault delete recovers, but unlinking pending-cleanup.json fails.
+      failDeletes = false;
+      fsHooks.unlinkErrorFor = (target) =>
+        target.endsWith("pending-cleanup.json")
+          ? Object.assign(new Error("unlink EACCES"), { code: "EACCES" })
+          : undefined;
+      await expect(
+        store.put(sampleEntry(id, { expiresAt: 3_000_000 }), sampleCred("acc-new", "ref-new")),
+      ).rejects.toThrow(/cleanup/i);
+    } finally {
+      warn.mockRestore();
+    }
+    expect(vault.get(vaultKey)).toBeUndefined();
+    expect(readFileSync(cleanupFile, "utf8")).toContain(vaultKey);
+
+    // Once unlink works again, signing in cancels the cleanup record durably and survives restart.
+    fsHooks.unlinkErrorFor = undefined;
+    const restarted = new OAuthStore(dir, values);
+    await restarted.put(
+      sampleEntry(id, { expiresAt: 3_000_000 }),
+      sampleCred("acc-new", "ref-new"),
+    );
+
+    const afterRestart = new OAuthStore(dir, values);
+    expect(await afterRestart.entries()).toHaveLength(1);
+    expect(JSON.parse(vault.get(vaultKey)!).tokens.accessToken).toBe("acc-new");
+  });
+
+  it("ignores a corrupt pending-cleanup file with a warning, allows sign-in, and keeps the value across restart", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bycoda-oauth-corrupt-cleanup-"));
+    dirs.push(dir);
+    const cleanupFile = join(dir, "mcp-hub", "oauth", "pending-cleanup.json");
+    mkdirSync(join(dir, "mcp-hub", "oauth"), { recursive: true });
+    writeFileSync(cleanupFile, "{corrupt json");
+
+    const vault = new Map<string, string>();
+    const values = {
+      get: async (ref: string) => vault.get(ref),
+      set: async (ref: string, value: string) => {
+        vault.set(ref, value);
+      },
+      delete: async (ref: string) => {
+        vault.delete(ref);
+      },
+    };
+    const store = new OAuthStore(dir, values);
+    const id = credentialId("linear", "https://mcp.example/mcp");
+    const vaultKey = `mcp-oauth:${id}`;
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await store.put(
+        sampleEntry(id, { expiresAt: 3_000_000 }),
+        sampleCred("acc-fresh", "ref-fresh"),
+      );
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      warn.mockRestore();
+    }
+    expect(existsSync(cleanupFile)).toBe(false);
+
+    const restarted = new OAuthStore(dir, values);
+    expect(await restarted.entries()).toHaveLength(1);
+    expect(JSON.parse(vault.get(vaultKey)!).tokens.accessToken).toBe("acc-fresh");
   });
 });

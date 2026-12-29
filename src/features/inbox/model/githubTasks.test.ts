@@ -178,23 +178,24 @@ describe("inboxListCacheKey", () => {
 });
 
 describe("collectInboxResults", () => {
-  it("keeps items from projects that succeeded", () => {
+  it("keeps items from projects that succeeded while reporting sibling failures", () => {
     const kept = item({ number: 4, updatedAt: "2026-08-27T11:00:00Z" });
     expect(
       collectInboxResults([
         { status: "fulfilled", value: [kept] },
         { status: "rejected", reason: new Error("gh missing") },
       ]),
-    ).toEqual({ items: [kept] });
+    ).toEqual({ items: [kept], error: "gh missing" });
   });
 
-  it("reports an error when every project fetch failed", () => {
+  it("reports deduplicated errors when every project fetch failed", () => {
     expect(
       collectInboxResults([
         { status: "rejected", reason: new Error("not a github repo") },
         { status: "rejected", reason: "command not found" },
+        { status: "rejected", reason: new Error("not a github repo") },
       ]),
-    ).toEqual({ items: [], error: "not a github repo" });
+    ).toEqual({ items: [], error: "not a github repo\ncommand not found" });
   });
 });
 

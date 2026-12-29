@@ -54,18 +54,18 @@ it("lists owned models and prevents duplicate actions while starting a job", asy
   }
 });
 
-it("translates known Host job and action errors into Turkish", async () => {
+it("translates known Host job and action errors into Turkish before opening Details", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   await setLanguagePreference("tr");
   api.list.mockResolvedValue([
     { id: "small", label: "Whisper small", path: "owned/small", installed: false },
   ]);
-  api.status.mockResolvedValue({ state: "error", detail: "Downloaded model is incomplete." });
-  api.start.mockRejectedValue(new Error("Disconnect voice before managing models."));
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
-  try {
+  const renderWithStatus = async (detail: string) => {
+    api.status.mockResolvedValue({ state: "error", detail });
+    await act(async () => root.render(null));
     await act(async () =>
       root.render(
         createElement(LocalDictationModels, {
@@ -74,7 +74,61 @@ it("translates known Host job and action errors into Turkish", async () => {
         }),
       ),
     );
-    expect(container.textContent).toContain("İndirilen model eksik.");
+  };
+  try {
+    const cases: [string, string][] = [
+      [
+        "Not enough disk space for the model download. Free space and try again.",
+        "Model indirmesi için yeterli disk alanı yok. Yer açıp tekrar deneyin.",
+      ],
+      [
+        "The download stalled: no data arrived for several minutes. Check the connection and try again.",
+        "İndirme durakladı: birkaç dakikadır veri gelmedi. Bağlantıyı kontrol edip tekrar deneyin.",
+      ],
+      [
+        "Installing GGUF dictation models requires npm on this computer.",
+        "GGUF dikte modellerini yüklemek için bu bilgisayarda npm gerekir.",
+      ],
+      [
+        "A downloaded model file failed verification. Delete the partial model and download it again.",
+        "İndirilen bir model dosyası doğrulamadan geçemedi. Kısmi modeli silip tekrar indirin.",
+      ],
+      [
+        "A downloaded model file failed verification. Try downloading it again.",
+        "İndirilen bir model dosyası doğrulamadan geçemedi. Tekrar indirmeyi deneyin.",
+      ],
+      [
+        "Downloaded model is incomplete. Download it again to repair it.",
+        "İndirilen model eksik. Onarmak için tekrar indirin.",
+      ],
+      // Retain old wording for older Hosts.
+      ["Downloaded model is incomplete.", "İndirilen model eksik."],
+    ];
+    for (const [english, turkish] of cases) {
+      await renderWithStatus(english);
+      expect(container.textContent).toContain(turkish);
+      expect(container.textContent).not.toContain(english);
+    }
+
+    // The GGUF installer names the failed step: translated headline, specifics behind Details.
+    for (const suffix of [
+      "(npm install timed out).",
+      "(npm install failed with exit code 1): npm error code ENOTFOUND",
+    ]) {
+      const english = "Could not install the local GGUF dictation runtime";
+      await renderWithStatus(`${english} ${suffix}`);
+      expect(container.textContent).toContain(t(`${english}.`));
+      expect(container.textContent).not.toContain(english);
+      expect(container.textContent).toContain(t("Details"));
+    }
+
+    // Dynamic/unknown Host detail stays behind Details with the generic Turkish headline.
+    await renderWithStatus("Could not download the model (HTTP 503).");
+    expect(container.textContent).toContain(t("Model action failed."));
+    expect(container.textContent).not.toContain("HTTP 503");
+
+    // Rejected start action also translates known sentences.
+    api.start.mockRejectedValue(new Error("Disconnect voice before managing models."));
     const download = [...container.querySelectorAll("button")].find(
       (button) => button.textContent === t("Download"),
     )!;
@@ -206,6 +260,82 @@ describe("model action recovery", () => {
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(host.textContent).toContain("Ready");
     expect(host.textContent).not.toContain("Cancellation requested");
+  });
+  it("replaces stale start error detail when a later refresh fails after changing selection", async () => {
+    api.start.mockRejectedValueOnce(new Error("Disconnect voice before managing models."));
+    await render(vi.fn(), "");
+    await chooseAction("Actions for Whisper small", "Test model load");
+    expect(host.textContent).toContain("Disconnect voice before managing models.");
+
+    // Changing dictationLocalModelPath reruns refresh without unmounting; a failed list must show its own error and detail.
+    api.list.mockRejectedValueOnce(new Error("host list timed out"));
+    await render(vi.fn(), "owned/small");
+    expect(host.textContent).toContain("Could not load local models.");
+    expect(host.textContent).not.toContain("Disconnect voice before managing models.");
+    const details = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Details",
+    );
+    expect(details).toBeTruthy();
+    await act(async () => details!.click());
+    expect(document.body.textContent).toContain("host list timed out");
+    expect(document.body.textContent).not.toContain("Disconnect voice before managing models.");
+  });
+  it("keeps cancel failure detail across normal polls without substituting stale start detail", async () => {
+    api.start.mockRejectedValueOnce(new Error("Disconnect voice before managing models."));
+    await render(vi.fn(), "");
+    await chooseAction("Actions for Whisper small", "Test model load");
+    expect(host.textContent).toContain("Disconnect voice before managing models.");
+
+    // A later refresh discovers a working job started elsewhere.
+    job = { state: "working", id: "small", action: "test" };
+    await render(vi.fn(), "owned/small");
+    api.cancel.mockRejectedValueOnce(new Error("cancel rpc rejected"));
+    await click("Cancel", host);
+    expect(host.textContent).toContain("Could not request cancellation. Try again.");
+    expect(host.textContent).not.toContain("Disconnect voice before managing models.");
+
+    // A normal poll must preserve both the cancel notice and its own detail.
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(host.textContent).toContain("Could not request cancellation. Try again.");
+    const details = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Details",
+    );
+    expect(details).toBeTruthy();
+    await act(async () => details!.click());
+    expect(document.body.textContent).toContain("cancel rpc rejected");
+    expect(document.body.textContent).not.toContain("Disconnect voice before managing models.");
+  });
+  it("preserves and masks direct string rejections from list and cancel RPCs", async () => {
+    await render(vi.fn(), "");
+    api.list.mockRejectedValueOnce(
+      "Host RPC failed for ada@example.com token=secret-value-12345 at /Users/ada/models",
+    );
+    await render(vi.fn(), "owned/small");
+    expect(host.textContent).toContain("Could not load local models.");
+    const listDetails = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Details",
+    );
+    expect(listDetails).toBeTruthy();
+    await act(async () => listDetails!.click());
+    expect(document.body.textContent).toContain("Host RPC failed");
+    expect(document.body.textContent).not.toContain("ada@example.com");
+    expect(document.body.textContent).not.toContain("secret-value-12345");
+    expect(document.body.textContent).not.toContain("/Users/ada/models");
+
+    // Close popover, discover working job, and reject cancel with a direct string.
+    await act(async () => listDetails!.click());
+    job = { state: "working", id: "small", action: "test" };
+    await render(vi.fn(), "");
+    api.cancel.mockRejectedValueOnce("cancel denied for Bearer super-secret-token");
+    await click("Cancel", host);
+    expect(host.textContent).toContain("Could not request cancellation. Try again.");
+    const cancelDetails = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent?.trim() === "Details",
+    );
+    expect(cancelDetails).toBeTruthy();
+    await act(async () => cancelDetails!.click());
+    expect(document.body.textContent).toContain("cancel denied");
+    expect(document.body.textContent).not.toContain("super-secret-token");
   });
   it("retains selection until confirmed deletion completes and permits retry after start failure", async () => {
     const change = vi.fn();

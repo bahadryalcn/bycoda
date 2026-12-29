@@ -220,9 +220,26 @@ function evaluateChecks(
 }
 
 const BOT_LOGIN = /\[bot\]$/i;
+const ACK_PHRASE = [
+  String.raw`ack(?:nowledged)?`,
+  String.raw`(?:(?:pr|pull request|review|request|comment)\s+)?received`,
+  String.raw`(?:(?:pr|pull request|review|request|job|run)\s+)?(?:is\s+)?queued(?:\s+for\s+review)?`,
+  String.raw`(?:(?:pr|pull request|review|request)\s+)?(?:is\s+)?(?:currently\s+)?in\s+progress`,
+  String.raw`(?:currently\s+|now\s+)?processing(?:\s+(?:(?:this|the|your)\s+)?(?:pr|pull request|review|request|changes))?`,
+  String.raw`(?:(?:pr|pull request|review|request)\s+)?(?:has\s+)?started`,
+  String.raw`starting(?:\s+(?:(?:this|the|your)\s+)?(?:pr|pull request|review|request))?`,
+  String.raw`(?:(?:i|we)\s+will|(?:i|we)['’]ll|will)\s+review(?:\s+(?:(?:this|the)\s+)?(?:pr|pull request|changes))?(?:\s+(?:shortly|soon))?`,
+  String.raw`(?:i['’]m\s+|i\s+am\s+|we['’]re\s+|we\s+are\s+|currently\s+|now\s+)?reviewing(?:\s+(?:(?:this|the|your)\s+)?(?:pr|pull request|changes))?(?:\s+now)?`,
+  String.raw`thanks?|thank\s+you`,
+  String.raw`(?:(?:i['’]m|i\s+am|we['’]re|we\s+are)\s+)?(?:working\s+)?on\s+it`,
+].join("|");
+/** Emoji tokens without bare Emoji_Component digits, `#` or `*` (accepted only in keycap sequences). */
+const EMOJI_TOKEN = String.raw`(?:[0-9#*]\ufe0f?\u20e3|[\u{1F1E6}-\u{1F1FF}]{2}|\p{Extended_Pictographic}|\p{Emoji_Modifier}|[\u200d\ufe0f\u{E0020}-\u{E007F}])`;
 /** Short machine replies that only say a bot saw the pull request. */
-const ACKNOWLEDGEMENT =
-  /^(?:[\p{Extended_Pictographic}\p{Emoji_Component}\s]*|.{0,200}\b(?:ack(?:nowledged)?|received|queued|in progress|processing|started|starting|will review|reviewing|thanks?|thank you|on it)\b.{0,200})$/iu;
+const ACKNOWLEDGEMENT = new RegExp(
+  `^(?:(?:${EMOJI_TOKEN}|\\s)*|(?:${EMOJI_TOKEN}|[\\s*_~])*(?:${ACK_PHRASE})(?:${EMOJI_TOKEN}|[\\s.!…*_~])*)$`,
+  "iu",
+);
 
 function isBot(comment: PrComment): boolean {
   return comment.author.bot === true || BOT_LOGIN.test(comment.author.login);

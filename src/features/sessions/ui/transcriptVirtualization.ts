@@ -4,6 +4,10 @@ import { firstTurnBelow } from "./transcriptScroll";
 
 export type RowScrollOwner = HTMLElement | (() => HTMLElement | null);
 
+export type RemoteBlockLoadEntry =
+  | { status: "idle" | "pending"; reason?: undefined }
+  | { status: "failed"; reason?: string };
+
 /** Presentation only; no source bytes, provider effects or approval decisions. */
 export class TranscriptVirtualization {
   /** The one observer set every virtual list of this transcript watches its layout through. */
@@ -12,7 +16,7 @@ export class TranscriptVirtualization {
   private listeners = new Set<() => void>();
   private workVersion = 0;
   readonly activeBlocks = new Map<string, number>();
-  readonly remoteLoads = new Map<string, "idle" | "pending" | "failed">();
+  readonly remoteLoads = new Map<string, RemoteBlockLoadEntry>();
   workSnapshot = () => this.workVersion;
   holdBlock(blockId: string): () => void {
     this.activeBlocks.set(blockId, (this.activeBlocks.get(blockId) ?? 0) + 1);

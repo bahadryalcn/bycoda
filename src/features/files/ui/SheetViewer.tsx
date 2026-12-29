@@ -6,7 +6,7 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Plus, Save } from "../../../shared/ui/icons";
 import { t, useLocale } from "../../../shared/i18n/technical";
 import { errorText } from "../../../shared/lib/errors";
-import { useCallback, useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { documentProblemParts } from "../model/documentProblemText";
 import { columnLabel, documentProblem, type DocumentProblem } from "../model/documentViewer";
 import { loadSpreadsheet } from "../model/spreadsheetClient";
@@ -22,35 +22,128 @@ type State =
   | { status: "error"; problem: DocumentProblem };
 type SourceState = { source: object; state: State };
 
-const EMPTY_EDITS: SheetCellEdits = {};
+type VersionedCellEdit = { value: string; version: number };
+type VersionedSheetEdits = Record<number, Record<string, VersionedCellEdit>>;
+
+const EMPTY_EDITS: VersionedSheetEdits = {};
+
+function toPlainEdits(edits: VersionedSheetEdits): SheetCellEdits {
+  const plain: SheetCellEdits = {};
+  for (const [sheetKey, cells] of Object.entries(edits)) {
+    const entries = Object.entries(cells);
+    if (entries.length === 0) continue;
+    const sheetMap: Record<string, string> = {};
+    for (const [coord, entry] of entries) {
+      sheetMap[coord] = entry.value;
+    }
+    plain[Number(sheetKey)] = sheetMap;
+  }
+  return plain;
+}
+
+function pruneCommittedEdits(
+  edits: VersionedSheetEdits,
+  committedVersion: number,
+): VersionedSheetEdits {
+  const remaining: VersionedSheetEdits = {};
+  for (const [sheetKey, cells] of Object.entries(edits)) {
+    const nextCells: Record<string, VersionedCellEdit> = {};
+    let hasAny = false;
+    for (const [coord, entry] of Object.entries(cells)) {
+      if (entry.version > committedVersion) {
+        nextCells[coord] = entry;
+        hasAny = true;
+      }
+    }
+    if (hasAny) remaining[Number(sheetKey)] = nextCells;
+  }
+  return remaining;
+}
+
+function commitSnapshotToBook(book: Spreadsheet, snapshot: SheetCellEdits): Spreadsheet {
+  let changed = false;
+  const nextSheets = book.sheets.map((sheet, index) => {
+    const edits = snapshot[index];
+    if (!edits || Object.keys(edits).length === 0) return sheet;
+    changed = true;
+    const nextCells = { ...sheet.cells };
+    let rowCount = sheet.rowCount;
+    let colCount = sheet.columns.length;
+    for (const [coord, value] of Object.entries(edits)) {
+      const [rStr, cStr] = coord.split(":");
+      const r = Number(rStr);
+      const c = Number(cStr);
+      if (value === "") {
+        delete nextCells[coord];
+      } else {
+        nextCells[coord] = value;
+      }
+      if (Number.isInteger(r) && r + 1 > rowCount) rowCount = r + 1;
+      if (Number.isInteger(c) && c + 1 > colCount) colCount = c + 1;
+    }
+    const columns =
+      colCount === sheet.columns.length
+        ? sheet.columns
+        : Array.from({ length: colCount }, (_, c) => columnLabel(c));
+    return {
+      ...sheet,
+      rowCount,
+      totalRows: Math.max(sheet.totalRows, rowCount),
+      totalColumns: Math.max(sheet.totalColumns, colCount),
+      columns,
+      cells: nextCells,
+    };
+  });
+  return changed ? { ...book, sheets: nextSheets } : book;
+}
 
 export default function SheetViewer({
   bytes,
+  loadId,
   path,
   format,
   fitContent = false,
   onSaveBytes,
 }: {
   bytes: Uint8Array;
+  /** Changes only on external file loads/reloads; self-saves keep the same loadId. */
+  loadId?: number;
   path?: string;
   format?: "csv" | "tsv";
   fitContent?: boolean;
-  onSaveBytes?: (nextBytes: Uint8Array) => Promise<void>;
+  onSaveBytes?: (nextBytes: Uint8Array) => Promise<boolean | void>;
 }) {
   useLocale();
-  // State belongs to the bytes/format it was produced from, so a new source starts
-  // from loading and the first sheet without a reset effect.
-  const source = useMemo(() => ({}), [bytes, format]);
+  // Separate external file/load identity from self-committed save bytes so saving
+  // never flashes loading, resets sheet selection/dimensions, or drops concurrent edits.
+  const [sourceToken, setSourceToken] = useState(() => ({
+    source: {},
+    bytes,
+    loadId,
+    format,
+  }));
+  const [committedBytes, setCommittedBytes] = useState<Uint8Array | null>(null);
+  const isNewLoad =
+    sourceToken.format !== format ||
+    sourceToken.loadId !== loadId ||
+    (loadId === undefined && sourceToken.bytes !== bytes && bytes !== committedBytes);
+  if (isNewLoad) {
+    setSourceToken({ source: {}, bytes, loadId, format });
+    setCommittedBytes(null);
+  }
+  const source = sourceToken.source;
+
   const [loaded, setLoaded] = useState<SourceState | null>(null);
   const [chosen, setChosen] = useState<{ source: object; index: number } | null>(null);
-  const [editsState, setEditsState] = useState<{ source: object; edits: SheetCellEdits } | null>(
-    null,
-  );
+  const [editsState, setEditsState] = useState<{
+    source: object;
+    edits: VersionedSheetEdits;
+  } | null>(null);
   const [extraDimsState, setExtraDimsState] = useState<{
     source: object;
     dims: Record<number, { rows: number; cols: number }>;
   } | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [savingState, setSavingState] = useState<{ source: object; saving: boolean } | null>(null);
   const [saveErrorState, setSaveErrorState] = useState<{ source: object; message: string } | null>(
     null,
   );
@@ -58,6 +151,7 @@ export default function SheetViewer({
   const active = chosen && chosen.source === source ? chosen.index : 0;
   const edits = editsState && editsState.source === source ? editsState.edits : EMPTY_EDITS;
   const extraDims = extraDimsState && extraDimsState.source === source ? extraDimsState.dims : {};
+  const saving = savingState && savingState.source === source ? savingState.saving : false;
   const saveError =
     saveErrorState && saveErrorState.source === source ? saveErrorState.message : null;
   const setActive = (index: number) => setChosen({ source, index });
@@ -65,23 +159,87 @@ export default function SheetViewer({
   const editable = Boolean(onSaveBytes && !fitContent);
   const dirty = Object.values(edits).some((sheet) => Object.keys(sheet).length > 0);
 
+  const sourceRef = useRef(source);
+  const editsRef = useRef(edits);
+  const bookRef = useRef<Spreadsheet | null>(null);
+  const editSeqRef = useRef(0);
+  const saveSeqRef = useRef(0);
+  const committedBytesRef = useRef<Uint8Array>(bytes);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- syncs latest source, workbook, and edits refs for async save completion checks
+  useEffect(() => {
+    sourceRef.current = source;
+    editsRef.current = edits;
+    bookRef.current = state.status === "ready" ? state.book : null;
+  }, [source, edits, state]);
+
   const handleSave = useCallback(async () => {
     if (!onSaveBytes || !dirty || saving) return;
-    setSaving(true);
+    const saveSource = source;
+    const snapshotVersion = editSeqRef.current;
+    const snapshotEdits = toPlainEdits(editsRef.current);
+    const saveSeq = ++saveSeqRef.current;
+    setSavingState({ source: saveSource, saving: true });
     setSaveErrorState(null);
     try {
-      const nextBytes = applySpreadsheetEdits(bytes, edits, { format, path });
-      await onSaveBytes(nextBytes);
-      setEditsState({ source, edits: {} });
-    } catch (error) {
-      setSaveErrorState({
-        source,
-        message: errorText(error),
+      const nextBytes = applySpreadsheetEdits(committedBytesRef.current, snapshotEdits, {
+        format,
+        path,
       });
+      const saved = await onSaveBytes(nextBytes);
+      if (saved === false || saveSeq !== saveSeqRef.current || sourceRef.current !== saveSource)
+        return;
+      committedBytesRef.current = nextBytes;
+      setCommittedBytes(nextBytes);
+      const prevBook = bookRef.current;
+      const nextBook = prevBook ? commitSnapshotToBook(prevBook, snapshotEdits) : null;
+      if (nextBook) {
+        bookRef.current = nextBook;
+        setLoaded((current) =>
+          current && current.source === saveSource && current.state.status === "ready"
+            ? { source: saveSource, state: { status: "ready", book: nextBook } }
+            : current,
+        );
+        // Keep the user's visible extra row/column count intact when committed cells expand baseSheet.
+        setExtraDimsState((prevDims) => {
+          if (!prevDims || prevDims.source !== saveSource || !prevBook) return prevDims;
+          const nextDims: Record<number, { rows: number; cols: number }> = {};
+          for (const [key, dim] of Object.entries(prevDims.dims)) {
+            const idx = Number(key);
+            const prevSheet = prevBook.sheets[idx];
+            const nextSheet = nextBook.sheets[idx];
+            if (!prevSheet || !nextSheet) {
+              nextDims[idx] = dim;
+              continue;
+            }
+            nextDims[idx] = {
+              rows: Math.max(0, dim.rows - (nextSheet.rowCount - prevSheet.rowCount)),
+              cols: Math.max(0, dim.cols - (nextSheet.columns.length - prevSheet.columns.length)),
+            };
+          }
+          return { source: saveSource, dims: nextDims };
+        });
+      }
+      setEditsState((prev) => {
+        if (!prev || prev.source !== saveSource) return prev;
+        return {
+          source: saveSource,
+          edits: pruneCommittedEdits(prev.edits, snapshotVersion),
+        };
+      });
+    } catch (error) {
+      if (saveSeq === saveSeqRef.current && sourceRef.current === saveSource) {
+        setSaveErrorState({
+          source: saveSource,
+          message: errorText(error),
+        });
+      }
     } finally {
-      setSaving(false);
+      if (saveSeq === saveSeqRef.current && sourceRef.current === saveSource) {
+        setSavingState({ source: saveSource, saving: false });
+      }
     }
-  }, [bytes, dirty, edits, format, onSaveBytes, path, saving, source]);
+  }, [dirty, format, onSaveBytes, path, saving, source]);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- binds window Ctrl/Cmd+S shortcut while editing a spreadsheet
   useEffect(() => {
@@ -96,9 +254,14 @@ export default function SheetViewer({
     return () => window.removeEventListener("keydown", onKey);
   }, [editable, dirty, handleSave]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- loads spreadsheet workbook bytes on external file loads
   useEffect(() => {
     const controller = new AbortController();
-    loadSpreadsheet(bytes, controller.signal, undefined, undefined, format).then(
+    const initialBytes = sourceToken.bytes;
+    committedBytesRef.current = initialBytes;
+    saveSeqRef.current += 1;
+    editSeqRef.current = 0;
+    loadSpreadsheet(initialBytes, controller.signal, undefined, undefined, format).then(
       (book) => {
         if (!controller.signal.aborted) setLoaded({ source, state: { status: "ready", book } });
       },
@@ -111,7 +274,7 @@ export default function SheetViewer({
       },
     );
     return () => controller.abort();
-  }, [bytes, format, source]);
+  }, [sourceToken, format, source]);
 
   if (state.status === "loading") {
     return <SurfaceLoading label={t("Reading spreadsheet…")} />;
@@ -147,17 +310,21 @@ export default function SheetViewer({
     colCount === baseSheet.columns.length
       ? baseSheet.columns
       : Array.from({ length: colCount }, (_, c) => columnLabel(c));
+  const plainSheetEdits = sheetEdits
+    ? Object.fromEntries(Object.entries(sheetEdits).map(([coord, entry]) => [coord, entry.value]))
+    : undefined;
   const activeGrid: SparseSheet =
-    !sheetEdits && rowCount === baseSheet.rowCount && colCount === baseSheet.columns.length
+    !plainSheetEdits && rowCount === baseSheet.rowCount && colCount === baseSheet.columns.length
       ? baseSheet
       : {
           ...baseSheet,
           rowCount,
           columns,
-          cells: sheetEdits ? { ...baseSheet.cells, ...sheetEdits } : baseSheet.cells,
+          cells: plainSheetEdits ? { ...baseSheet.cells, ...plainSheetEdits } : baseSheet.cells,
         };
 
   const handleCellChange = (row: number, column: number, value: string) => {
+    const version = ++editSeqRef.current;
     setEditsState((prev) => {
       const base = prev && prev.source === source ? prev.edits : {};
       return {
@@ -166,7 +333,7 @@ export default function SheetViewer({
           ...base,
           [sheetIndex]: {
             ...base[sheetIndex],
-            [`${row}:${column}`]: value,
+            [`${row}:${column}`]: { value, version },
           },
         },
       };

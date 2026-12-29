@@ -259,6 +259,14 @@ pub(crate) fn authorize_url(
 
 // ---- Token endpoint ----
 
+fn transport_error(purpose: Purpose, error: &ureq::Transport) -> String {
+    crate::integrations::http::unreachable_text(
+        &format!("{} sign-in", purpose.label()),
+        error,
+        false,
+    )
+}
+
 fn post_form(purpose: Purpose, url: &str, fields: &[(&str, &str)]) -> Result<Value, String> {
     let body = url::form_urlencoded::Serializer::new(String::new())
         .extend_pairs(fields)
@@ -270,13 +278,7 @@ fn post_form(purpose: Purpose, url: &str, fields: &[(&str, &str)]) -> Result<Val
         .send_string(&body);
     let response = match response {
         Ok(response) | Err(ureq::Error::Status(_, response)) => response,
-        Err(ureq::Error::Transport(error)) => {
-            return Err(format!(
-                "Could not reach {} sign-in ({}).",
-                purpose.label(),
-                error.kind()
-            ))
-        }
+        Err(ureq::Error::Transport(error)) => return Err(transport_error(purpose, &error)),
     };
     let text = response.into_string().unwrap_or_default();
     Ok(serde_json::from_str(&text).unwrap_or(Value::Null))

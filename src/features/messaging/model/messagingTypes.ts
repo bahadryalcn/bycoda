@@ -61,6 +61,12 @@ export type MessageThread = {
   url?: string;
 };
 
+/** Thread listing result when a provider reports a partial-refresh warning alongside healthy rows. */
+export type MessageThreadListResult = {
+  threads: MessageThread[];
+  warning?: string;
+};
+
 /** Owner changes the provider of one account can make. */
 export type MessageAccountActions = {
   markRead: boolean;

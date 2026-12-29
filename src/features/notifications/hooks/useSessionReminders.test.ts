@@ -261,6 +261,113 @@ it("reads once per remote Host, reopens by project without a tab, and preserves 
   expect(current.due).toEqual([]);
 });
 
+it("reports confirmed versus failed and uncertain owners and refreshes every affected owner", async () => {
+  const { ReminderEditError, remoteReminderId } =
+    await import("../../sessions/model/sessionReminders");
+  const dueAt = Date.now() + 60_000;
+  const officeId = remoteReminderId("office", "s1");
+  api.list.mockReset().mockResolvedValue([]);
+  api.remote.mockReset().mockResolvedValue({ revision: 1, reminders: [] });
+  const report = vi.spyOn(toast, "show").mockReturnValue("toast-id");
+
+  let current!: ReturnType<typeof useSessionReminders>;
+  function MixedProbe() {
+    current = useSessionReminders(vi.fn(), vi.fn(), [
+      {
+        project: "remote://office/work",
+        session: { id: "s1", title: "Office", harness: "codex" },
+        fresh: true,
+      },
+      {
+        project: "remote://studio/work",
+        session: { id: "s2", title: "Studio", harness: "codex" },
+        fresh: true,
+      },
+    ]);
+    return null;
+  }
+  await act(async () => root.render(createElement(MixedProbe)));
+  api.list.mockClear();
+  api.remote.mockClear();
+
+  api.set.mockRejectedValueOnce(
+    new ReminderEditError("Partial failure", [
+      { owner: undefined, sessionIds: ["local-1"], status: "confirmed" },
+      {
+        owner: "office",
+        sessionIds: ["s1"],
+        status: "failed",
+        error: new Error("Host rejected request: busy"),
+      },
+    ]),
+  );
+  await act(async () => current.schedule(["local-1", officeId], dueAt));
+  expect(report).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      tone: "warning",
+      message: expect.stringContaining("Updated reminders on This computer, but failed on office."),
+    }),
+  );
+  // Both local and remote owners refreshed despite partial failure.
+  expect(api.list).toHaveBeenCalledTimes(1);
+  expect(api.remote).toHaveBeenCalledWith("office");
+
+  api.list.mockClear();
+  api.remote.mockClear();
+  api.clear.mockRejectedValueOnce(
+    new ReminderEditError("Uncertain reply", [
+      { owner: undefined, sessionIds: ["local-1"], status: "confirmed" },
+      {
+        owner: "office",
+        sessionIds: ["s1"],
+        status: "uncertain",
+        error: new Error("RPC_WS_INTERRUPTED"),
+      },
+    ]),
+  );
+  await act(async () => current.cancel(["local-1", officeId], dueAt));
+  expect(report).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      tone: "warning",
+      message: expect.stringContaining(
+        "Updated reminders on This computer, but could not confirm office.",
+      ),
+    }),
+  );
+  expect(api.list).toHaveBeenCalledTimes(1);
+  expect(api.remote).toHaveBeenCalledWith("office");
+
+  // Mixed failed and uncertain owners with no confirmed owner must name both groups.
+  const studioId = remoteReminderId("studio", "s2");
+  api.set.mockRejectedValueOnce(
+    new ReminderEditError("Mixed failure", [
+      {
+        owner: "office",
+        ownerLabel: "Office Mac",
+        sessionIds: ["s1"],
+        status: "failed",
+        error: new Error("Host rejected request: busy"),
+      },
+      {
+        owner: "studio",
+        ownerLabel: "Studio PC",
+        sessionIds: ["s2"],
+        status: "uncertain",
+        error: new Error("RPC_WS_INTERRUPTED"),
+      },
+    ]),
+  );
+  await act(async () => current.schedule([officeId, studioId], dueAt));
+  expect(report).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      tone: "danger",
+      message: expect.stringContaining(
+        "Could not update reminders on Office Mac, and could not confirm Studio PC.",
+      ),
+    }),
+  );
+});
+
 it("shows one banner for a reminder the Host just fired, addressed to its conversation", async () => {
   await mount(Date.now());
   expect(banners()).toHaveLength(1);

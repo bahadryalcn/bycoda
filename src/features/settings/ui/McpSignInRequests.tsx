@@ -10,8 +10,8 @@ import { useMcpSignInRequests } from "../hooks/useMcpSignInRequests";
 /**
  * Sessions that need an MCP connection signed in, from every connected Host. Any owner device
  * may take a request: Sign in claims it here and opens the provider's page in this computer's
- * browser; Dismiss declines it on every device. The card names the sign-in's host and cautions
- * when a project file, not the owner, added the connection.
+ * browser; Decline on all devices declines it on every device. The card names the sign-in's host
+ * and cautions when a project file, not the owner, added the connection.
  */
 export function McpSignInRequests() {
   const t = useT();
@@ -84,7 +84,7 @@ export function McpSignInRequests() {
                       disabledReason={t("Signing in…")}
                       onClick={() => void signIns.dismiss(entry)}
                     >
-                      {t("Dismiss")}
+                      {t("Decline on all devices")}
                     </Button>
                   </>
                 )
