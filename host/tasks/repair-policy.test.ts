@@ -310,7 +310,7 @@ describe("guarded budgetBlock preservation and workspace cleanup", () => {
   function statefulRepairHarness(storedInitial: HostTask) {
     let stored: HostTask | undefined = storedInitial;
     let txDepth = 0;
-    const stopWorkspaceActivity = vi.fn(async () => {
+    const stopWorkspaceActivity = vi.fn(async (_target: HostTask) => {
       // External workspace activity cleanup must never run inside a SQLite transaction.
       expect(txDepth).toBe(0);
     });
@@ -427,10 +427,12 @@ describe("guarded budgetBlock preservation and workspace cleanup", () => {
         {
           id: "note-1",
           kind: "finding",
-          category: "bug",
+          category: "code",
           finding: "Missing edge case",
           sessionId: "rev-1",
           createdAt: 20,
+          updatedAt: 20,
+          occurrences: 1,
         },
       ],
       attemptHistory: [
@@ -439,6 +441,7 @@ describe("guarded budgetBlock preservation and workspace cleanup", () => {
           at: 20,
           workerSessionId: "worker",
           reviewerSessionId: "rev-1",
+          workerSummary: "Implemented auth guard",
           verdict: "fail",
           note: "Missing edge case",
           findings: ["Missing edge case"],
@@ -488,5 +491,52 @@ describe("guarded budgetBlock preservation and workspace cleanup", () => {
       stop: expect.objectContaining({ code: "owner_stopped" }),
     });
     expect(raceHarness.context.write).not.toHaveBeenCalled();
+  });
+
+  it("cleans up workspaceActivityId after commit when shared epic budget expires during advisor wait", async () => {
+    const base = {
+      id: "task",
+      title: "Fix auth",
+      epicId: "epic-1",
+      projectId: "project",
+      sessionId: "worker",
+      runId: "run-1",
+      status: "verifying",
+      workspaceId: "ws-1",
+      workspaceActivityId: "act-1",
+      createdAt: 1,
+      updatedAt: 10,
+      verification: { review: { verdict: "fail", note: "Missing guard", sessionId: "rev-1" } },
+      reviewFailureCount: 1,
+    } as HostTask;
+    const harness = statefulRepairHarness(base);
+    const activeReservations = new Set(["act-1"]);
+    harness.stopWorkspaceActivity.mockImplementation(async (target: HostTask) => {
+      expect(harness.context.store.transactionActive).toBe(false);
+      if (target.workspaceActivityId) activeReservations.delete(target.workspaceActivityId);
+    });
+    // Budget is available before advisor wait, then exhausted by a sibling during advisor wait.
+    harness.context.budgetReason
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce("Epic Launch: Maximum runs reached.");
+
+    const result = await repairOrBlock(
+      harness.context as unknown as TaskContext,
+      base,
+      "Review failed: Missing guard",
+      20,
+    );
+
+    expect(harness.stopWorkspaceActivity).toHaveBeenCalledOnce();
+    expect(harness.stopWorkspaceActivity).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "task", workspaceActivityId: "act-1" }),
+    );
+    expect(activeReservations.size).toBe(0);
+    expect(result).toMatchObject({
+      status: "blocked",
+      stop: expect.objectContaining({ code: "budget_exhausted" }),
+      workspaceActivityId: undefined,
+    });
+    expect(harness.stored?.workspaceActivityId).toBeUndefined();
   });
 });

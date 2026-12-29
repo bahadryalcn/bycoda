@@ -146,6 +146,40 @@ export function blockedTask(
   return { ...stopped, stop };
 }
 
+export async function cleanupBlockedWorkspaceActivity(
+  context: TaskContext,
+  saved: HostTask,
+  value: string | undefined,
+  now: number,
+): Promise<HostTask> {
+  if (
+    !saved.workspaceActivityId ||
+    !context.managed ||
+    context.jobs.has(saved.id) ||
+    (await hasShellPhysicalOwner(context.store, "task", saved.id))
+  )
+    return saved;
+  const run = saved.reviewer ?? saved;
+  if (
+    (
+      await sessionRunState(
+        context.store,
+        { ...run, startedAt: run.startedAt ?? saved.createdAt },
+        0,
+        now,
+      )
+    ).state !== "finished"
+  )
+    return saved;
+  await context.stopWorkspaceActivity(saved);
+  const cleared = await context.transaction(async () => {
+    const latest = await context.unchangedTask(saved.id, value);
+    if (!latest || latest.workspaceActivityId !== saved.workspaceActivityId) return undefined;
+    return await context.write({ ...latest, workspaceActivityId: undefined });
+  });
+  return cleared ?? saved;
+}
+
 export async function block(
   context: TaskContext,
   task: HostTask,
@@ -336,12 +370,25 @@ export async function repairOrBlock(
     });
   }
   if (!advice) return (await context.find(task.id)) ?? task;
-  return await context.transaction(async () => {
+  let postCommitCleanup: { saved: HostTask; value: string | undefined; at: number } | undefined;
+  const settled = await context.transaction(async () => {
     if (!(await context.unchangedTask(task.id, expected)))
       return (await context.find(task.id)) ?? task;
     if (context.closing || !(await context.epicExecutionAllowed(task.epicId))) return task;
     const budget = await context.budgetReason(task, true);
-    if (budget) return context.budgetBlock(task, budget, context.now(), expected);
+    if (budget) {
+      const at = context.now();
+      const saved = await context.budgetBlock(task, budget, at, expected);
+      const value = await context.taskValue(task.id);
+      if (
+        value !== expected &&
+        saved.status === "blocked" &&
+        saved.stop?.code === "budget_exhausted" &&
+        saved.workspaceActivityId
+      )
+        postCommitCleanup = { saved, value, at };
+      return saved;
+    }
     return context.write(
       {
         ...task,
@@ -383,6 +430,15 @@ export async function repairOrBlock(
       takeover?.generation,
     );
   });
+  if (postCommitCleanup) {
+    return await cleanupBlockedWorkspaceActivity(
+      context,
+      postCommitCleanup.saved,
+      postCommitCleanup.value,
+      postCommitCleanup.at,
+    );
+  }
+  return settled;
 }
 
 export async function completeWithFindings(

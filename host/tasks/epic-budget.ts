@@ -1,7 +1,5 @@
 import { type HostTask } from "../../src/features/tasks/model/hostTasks";
-import { hasShellPhysicalOwner } from "../execution/shell-ownership";
-import { sessionRunState } from "../sessions/sessionRuns";
-import { blockedTask } from "./recovery";
+import { blockedTask, cleanupBlockedWorkspaceActivity } from "./recovery";
 import { restartHold } from "./stop-reasons";
 import type { HostEpic } from "../../src/features/tasks/model/hostEpics";
 import type { TaskContext } from "./context";
@@ -181,33 +179,8 @@ export async function budgetBlock(
   });
   if (!blocked) return (await context.find(task.id)) ?? task;
   const { saved, value } = blocked;
-  if (
-    !context.store?.transactionActive &&
-    saved.workspaceActivityId &&
-    context.managed &&
-    !context.jobs.has(saved.id) &&
-    !(await hasShellPhysicalOwner(context.store, "task", saved.id))
-  ) {
-    const run = saved.reviewer ?? saved;
-    if (
-      (
-        await sessionRunState(
-          context.store,
-          { ...run, startedAt: run.startedAt ?? saved.createdAt },
-          0,
-          now,
-        )
-      ).state === "finished"
-    ) {
-      await context.stopWorkspaceActivity(saved);
-      await context.transaction(async () => {
-        const latest = await context.unchangedTask(saved.id, value);
-        if (latest && latest.workspaceActivityId === saved.workspaceActivityId)
-          await context.write({ ...latest, workspaceActivityId: undefined });
-      });
-    }
-  }
-  return saved;
+  if (context.store?.transactionActive) return saved;
+  return await cleanupBlockedWorkspaceActivity(context, saved, value, now);
 }
 
 export async function updateEpicSettings(
