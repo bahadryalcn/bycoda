@@ -927,6 +927,8 @@ export class HostCrews {
       const revision = await (options?.getRoutingRevision
         ? options.getRoutingRevision()
         : this.routingRevision());
+      const bypassWaitWindow =
+        !options?.scheduled || this.routingRetryGate.shouldBypassWaitWindow(key, revision);
       if (
         options?.scheduled &&
         !this.routingRetryGate.canAttempt(key, this.now(), run.routingWait.nextResetAt, revision)
@@ -939,7 +941,7 @@ export class HostCrews {
         (memberId) => this.candidate(run.projectId, run.definition, memberId),
         (current) => this.update(current),
         {
-          ignoreWaitWindow: !options?.scheduled,
+          ignoreWaitWindow: bypassWaitWindow,
           onWait: (wait) =>
             this.routingRetryGate.recordWait(key, this.now(), wait.nextResetAt, revision),
         },
@@ -2059,6 +2061,7 @@ export class HostCrews {
       if (request.routingWait) {
         const key = this.assignmentWaitKey(run.id, request.id);
         const revision = await (getRoutingRevision ? getRoutingRevision() : this.routingRevision());
+        const bypassWaitWindow = this.routingRetryGate.shouldBypassWaitWindow(key, revision);
         if (
           !this.routingRetryGate.canAttempt(
             key,
@@ -2080,10 +2083,13 @@ export class HostCrews {
           if (error instanceof CrewRoutingWait) {
             const now = this.now();
             this.routingRetryGate.recordWait(key, now, error.nextResetAt, revision);
+            const nextResetAt =
+              error.nextResetAt !== undefined && error.nextResetAt > now
+                ? error.nextResetAt
+                : undefined;
             if (
-              error.nextResetAt !== undefined &&
-              error.nextResetAt > now &&
-              error.nextResetAt !== request.routingWait.nextResetAt
+              nextResetAt !== request.routingWait.nextResetAt &&
+              (nextResetAt !== undefined || bypassWaitWindow)
             ) {
               await this.store.transaction(async () => {
                 const current = await readCrewRun(this.store, run.id);
@@ -2091,7 +2097,10 @@ export class HostCrews {
                   return;
                 const entry = current.messages.find((m) => m.id === request.id);
                 if (!entry?.routingWait || entry.resolvedAt) return;
-                entry.routingWait = { ...entry.routingWait, nextResetAt: error.nextResetAt };
+                const updated = { ...entry.routingWait };
+                if (nextResetAt === undefined) delete updated.nextResetAt;
+                else updated.nextResetAt = nextResetAt;
+                entry.routingWait = updated;
                 await this.update(current);
               });
             }

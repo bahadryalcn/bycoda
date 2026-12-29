@@ -562,3 +562,169 @@ it("keeps an explicit stored model fixed when the item has no routing choice", a
   await f.start();
   expect((await f.assign()).candidate.model).toBe("fallback");
 });
+
+it("allows one retry past a future nextResetAt after a routing revision change or Host restart without busy looping", async () => {
+  const f = await setup([{ ...entry("worker"), minRemainingPercent: 50 }]);
+  f.setLeft(10);
+  f.setResetsAt(60_000);
+  await f.crews.save(
+    {
+      ...f.definition,
+      agents: f.definition.agents.map((agent) =>
+        agent.id === "lead"
+          ? { ...agent, selection: "automatic", modelChoice: { kind: "order" } }
+          : agent,
+      ),
+    },
+    1000,
+  );
+  const resolve = vi.spyOn(f.routing, "resolve");
+  await f.crews.startRun(f.project.id, "crew", "Work", "future-reset-run", "supervised");
+  expect((await readCrewRun(f.store, "future-reset-run"))?.routingWait).toEqual({
+    nextResetAt: 60_000,
+  });
+
+  // Before any routing change, ticks before nextResetAt do not probe.
+  resolve.mockClear();
+  f.setNow(2500);
+  await f.crews.tick();
+  expect(resolve).not.toHaveBeenCalled();
+
+  // Revision change while still exhausted allows exactly one attempt past the old reset, then waits normally.
+  f.setResetsAt(90_000);
+  let state = await readModelRouting(f.store);
+  await saveModelRouting(
+    f.store,
+    () => ({
+      ...state,
+      entries: [{ ...entry("worker"), minRemainingPercent: 60 }],
+    }),
+    state.version,
+    3000,
+  );
+  f.setNow(3500);
+  await f.crews.tick();
+  expect(resolve).toHaveBeenCalledTimes(1);
+  expect((await readCrewRun(f.store, "future-reset-run"))?.routingWait).toEqual({
+    nextResetAt: 90_000,
+  });
+
+  // Subsequent ticks at the same revision must NOT busy-loop.
+  resolve.mockClear();
+  for (let i = 1; i <= 5; i++) {
+    f.setNow(3500 + i * 1500);
+    await f.crews.tick();
+  }
+  expect(resolve).not.toHaveBeenCalled();
+
+  // Simulated Host restart (fresh HostCrews with empty retry gate) while still exhausted:
+  // allows one check, then returns to normal waiting without busy-looping.
+  const models: HostModelCatalog = {
+    models: {
+      codex: ["fallback", "worker", "vision"].map((id) => ({ id, harness: "codex", name: id })),
+      claude: [{ id: "review", harness: "claude", name: "Review" }],
+    },
+    errors: {},
+  } as HostModelCatalog;
+  let restartedNow = 12_000;
+  const restartedCrews = new HostCrews(
+    f.store,
+    f.engine as unknown as HostEngine,
+    f.tasks as unknown as HostTasks,
+    async () => models,
+    () => restartedNow,
+    async (target) => target.model === "vision",
+  );
+  wireCrewSourceTasks(restartedCrews, f.tasks as unknown as HostTasks, f.store);
+  await restartedCrews.ready;
+  resolve.mockClear();
+  await restartedCrews.tick();
+  expect(resolve).toHaveBeenCalledTimes(1);
+  resolve.mockClear();
+  for (let i = 1; i <= 5; i++) {
+    restartedNow += 1500;
+    await restartedCrews.tick();
+  }
+  expect(resolve).not.toHaveBeenCalled();
+
+  // Another routing revision change makes a model available: launches immediately despite nextResetAt=90_000.
+  state = await readModelRouting(f.store);
+  await saveModelRouting(
+    f.store,
+    () => ({
+      ...state,
+      entries: [{ ...entry("worker"), minRemainingPercent: 0 }],
+    }),
+    state.version,
+    20_000,
+  );
+  f.setLeft(100);
+  restartedNow = 21_000;
+  await restartedCrews.tick();
+  expect(resolve).toHaveBeenCalledTimes(1);
+  const launched = await readCrewRun(f.store, "future-reset-run");
+  expect(launched?.routingWait).toBeUndefined();
+  expect(launched?.coordinatorSessionId).toBe("lead-session");
+
+  // Assignment wait with future nextResetAt also allows one retry after a routing revision change.
+  f.setLeft(10);
+  f.setResetsAt(120_000);
+  state = await readModelRouting(f.store);
+  await saveModelRouting(
+    f.store,
+    () => ({
+      ...state,
+      entries: [{ ...entry("worker"), minRemainingPercent: 50 }],
+    }),
+    state.version,
+    22_000,
+  );
+  restartedNow = 22_500;
+  await expect(
+    restartedCrews.assign(
+      f.project.id,
+      {
+        runId: "future-reset-run",
+        requestId: "assign-future-reset",
+        memberId: "worker",
+        title: "Build",
+        prompt: "Build it",
+      },
+      { projectId: f.project.id, sessionId: "lead-session" },
+    ),
+  ).rejects.toBeInstanceOf(CrewRoutingWait);
+  const source = (await (f.tasks as unknown as HostTasks).list()).find(
+    (task: HostTask) => task.crewExecutionId === "future-reset-run",
+  )!;
+  source.status = "running";
+  source.sessionId = "lead-session";
+
+  resolve.mockClear();
+  f.engine.command.mockClear();
+  restartedNow = 24_000;
+  await restartedCrews.tick();
+  expect(resolve).not.toHaveBeenCalled();
+
+  // Change routing to make worker eligible before 120_000 -> notifies coordinator immediately.
+  state = await readModelRouting(f.store);
+  await saveModelRouting(
+    f.store,
+    () => ({
+      ...state,
+      entries: [{ ...entry("worker"), minRemainingPercent: 0 }],
+    }),
+    state.version,
+    25_000,
+  );
+  f.setLeft(100);
+  restartedNow = 25_500;
+  await restartedCrews.tick();
+  expect(f.engine.command).toHaveBeenCalledTimes(1);
+  expect(f.engine.command).toHaveBeenCalledWith(
+    expect.objectContaining({
+      type: "send",
+      text: expect.stringContaining("Model routing is ready to retry now."),
+    }),
+  );
+  await restartedCrews.close();
+});
