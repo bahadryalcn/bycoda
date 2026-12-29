@@ -2556,6 +2556,66 @@ describe("GitChangesPanel remote pull request", () => {
     );
   });
 
+  it("offers the commit summary immediately when Commit, Push & Create PR fails PR generation", async () => {
+    const cwd = "remote://machine/home/user/commit-push-pr-fallback";
+    vi.mocked(gitDiffIndex).mockResolvedValue(
+      index({
+        remote: "origin",
+        upstream: "origin/feature/pull",
+        files: [changedFile("src/app.ts", { staged: true, unstaged: false })],
+      }),
+    );
+    vi.mocked(gitCommit).mockClear().mockResolvedValue(undefined);
+    vi.mocked(gitPush).mockClear().mockResolvedValue(undefined);
+    vi.mocked(generatePrContent).mockRejectedValueOnce(
+      new PrGenerationError(new Error("401 for owner@example.com")),
+    );
+    vi.mocked(prContentFromCommits).mockResolvedValue({
+      base: "main",
+      head: "feature/pull",
+      title: "Ship fix",
+      body: "Ship fix\nDetails",
+    });
+    vi.mocked(gitPrCreate).mockClear().mockResolvedValue("https://example.test/pull/45");
+    await renderPanel(cwd);
+    await fillCommitMessage("Ship fix");
+
+    await chooseCommitOption("Commit, Push & Create PR");
+
+    expect(container.textContent).toContain("Commit pushed; pull request creation failed");
+    expect(container.textContent).not.toContain("owner@example.com");
+    expect(gitCommit).toHaveBeenCalledTimes(1);
+    expect(gitPush).toHaveBeenCalledTimes(1);
+    expect(gitPrCreate).not.toHaveBeenCalled();
+
+    const detailsButton = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent?.trim() === "Details",
+    );
+    expect(detailsButton).toBeDefined();
+    await act(async () => detailsButton!.click());
+    expect(document.querySelector("pre")?.textContent).toContain(
+      "The pull request description couldn’t be generated. Retry, choose another model, or create it from the commit summary.",
+    );
+    expect(document.querySelector("pre")?.textContent).not.toContain("owner@example.com");
+
+    const alternate = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+      (button) => button.textContent === "Create with commit summary",
+    );
+    expect(alternate).toBeDefined();
+    await act(async () => alternate!.click());
+
+    expect(gitCommit).toHaveBeenCalledTimes(1);
+    expect(gitPush).toHaveBeenCalledTimes(1);
+    expect(gitPrCreate).toHaveBeenCalledTimes(1);
+    expect(gitPrCreate).toHaveBeenCalledWith(
+      cwd,
+      "Ship fix",
+      "Ship fix\nDetails",
+      "main",
+      "feature/pull",
+    );
+  });
+
   it("creates it from Host-generated content through the shared generation facade", async () => {
     const cwd = "remote://machine/home/user/repo";
     vi.mocked(gitDiffIndex).mockResolvedValue(

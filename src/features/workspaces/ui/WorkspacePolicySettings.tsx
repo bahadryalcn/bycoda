@@ -41,7 +41,11 @@ import {
 } from "../model/workspaceClient";
 import { setWorkspacePinned, WORKSPACE_PINNING_CAPABILITY } from "../model/workspacePinning";
 import { isBackgroundRemoval } from "../model/backgroundRemoval";
-import { describeRemoteError, presentRemoteError } from "../../connections/public/remoteFailure";
+import {
+  describeRemoteError,
+  presentRemoteError,
+  type RemoteErrorView,
+} from "../../connections/public/remoteFailure";
 import { useBackgroundRemovals } from "../hooks/useBackgroundRemovals";
 
 type Stage = "inventory" | "policy" | "storage";
@@ -90,7 +94,7 @@ export function WorkspacePolicySettings({
   const [inventoryLoaded, setInventoryLoaded] = useState(false);
   const [loading, setLoading] = useState(false);
   /** Per-section read outcome: a failed stage keeps its last good data and says so. */
-  const [stageError, setStageError] = useState<Partial<Record<Stage, string>>>({});
+  const [stageError, setStageError] = useState<Partial<Record<Stage, RemoteErrorView>>>({});
   const [stageBusy, setStageBusy] = useState<Partial<Record<Stage, boolean>>>({});
   /** Host policy changed while the draft held unsaved edits. */
   const [policyConflict, setPolicyConflict] = useState(false);
@@ -203,10 +207,9 @@ export function WorkspacePolicySettings({
         setStageError((errors) => ({ ...errors, [stage]: undefined }));
       } catch (failure) {
         if (isCurrent()) {
-          const { details, message } = describeRemoteError(failure);
           setStageError((errors) => ({
             ...errors,
-            [stage]: details || message,
+            [stage]: describeRemoteError(failure),
           }));
           if (stage === "inventory") inventoryCallback.current?.({ status: "failed" });
         }
@@ -384,11 +387,15 @@ export function WorkspacePolicySettings({
     (!error && inventoryLoaded && !!capabilities?.includes("workspaces.managed.v1"));
   /** A failed read keeps the last good data visible, labelled stale, with a local retry. */
   const stageNotice = (stage: Stage, label: string, hasData: boolean) => {
-    const detail = stageError[stage];
+    const notice = stageError[stage];
+    if (!notice) return null;
+    const { message: sentence, details } = notice;
     const title = hasData
       ? t("Couldn’t refresh {p0}. Showing last loaded data.", { p0: label })
       : t("Couldn’t refresh {p0}. Data has not been verified.", { p0: label });
-    return detail ? (
+    const guidance = details && details !== sentence ? sentence : undefined;
+    const detail = details || sentence;
+    return (
       <SettingsFeedback
         state="warning"
         extra={<ErrorDetails title={title} detail={detail} />}
@@ -399,9 +406,9 @@ export function WorkspacePolicySettings({
           onClick: () => void runStage(stage, epoch.current),
         }}
       >
-        {title}
+        {guidance ? `${title} ${guidance}` : title}
       </SettingsFeedback>
-    ) : null;
+    );
   };
   // An older Host lacks some controls; one notice names the most consequential gap, not three.
   const hostUpdateNotice = !capabilities
