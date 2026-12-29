@@ -163,3 +163,53 @@ it("keeps the old store identity so its links open, including for an import made
     open({ sourceStoreId: "store-1", sourceProfileId: "profile-1" }, "missing"),
   ).rejects.toThrow("unavailable");
 });
+
+it("keeps hard caps on adopt when hidden drafts fill quota until explicitly cleared", async () => {
+  const store = new HostStore(":memory:");
+  stores.push(store);
+  const drafts = new EditorDrafts(store);
+  await drafts.put({
+    ...payload("visible-1", 1, "stay visible"),
+    eol: "lf",
+    expectedRevision: null,
+  });
+  const hiddenPayload = payload("hidden-big", 1, "hidden text");
+  await store.db
+    .prepare(
+      "INSERT INTO editor_drafts(document_id,path,payload_json,revision,payload_digest,bytes,hidden,updated_at) VALUES(?,?,?,?,?,?,1,?)",
+    )
+    .run(
+      "hidden-big",
+      hiddenPayload.path,
+      JSON.stringify(hiddenPayload),
+      1,
+      "c".repeat(64),
+      64 * 1024 * 1024,
+      100,
+    );
+
+  // Hard cap refuses adopt without silently evicting the hidden draft.
+  await expect(
+    drafts.adopt(
+      { ...payload("imported-1", 1, "from desktop"), eol: "lf" },
+      { updatedAt: 200, hidden: false },
+    ),
+  ).rejects.toThrow("editor drafts are too large");
+  expect((await drafts.inventory({ hidden: true })).drafts.map((d) => d.documentId)).toEqual([
+    "hidden-big",
+  ]);
+
+  // Explicit revision+digest clear reclaims capacity so adopt succeeds and visible rows remain intact.
+  expect(await drafts.clear("hidden-big", 1, "0".repeat(64))).toEqual({ cleared: false });
+  expect(await drafts.clear("hidden-big", 1, "c".repeat(64))).toEqual({ cleared: true });
+  expect(
+    await drafts.adopt(
+      { ...payload("imported-1", 1, "from desktop"), eol: "lf" },
+      { updatedAt: 200, hidden: false },
+    ),
+  ).toBe(true);
+  expect((await drafts.inventory()).drafts.map((d) => d.documentId).sort()).toEqual([
+    "imported-1",
+    "visible-1",
+  ]);
+});

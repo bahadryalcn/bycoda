@@ -288,17 +288,25 @@ function implement(options: Options, state: Runtime) {
   async function listEditorDraftRecovery(input: {
     after: EditorDraftRecoveryCursor | null;
     limit: number;
+    hidden?: boolean;
   }): Promise<EditorDraftRecoveryPage> {
     const request = parse(
-      z.strictObject({ after: cursorSchema.nullable(), limit: safe.min(1).max(100) }),
+      z.strictObject({
+        after: cursorSchema.nullable(),
+        limit: safe.min(1).max(100),
+        hidden: z.boolean().optional(),
+      }),
       input,
       true,
     );
+    const wireRequest = request.hidden
+      ? { after: request.after, limit: request.limit, hidden: true }
+      : { after: request.after, limit: request.limit };
     return wait(
       job(async () => {
         const result = parse(
           inventorySchema,
-          await invoke("native_editor_draft_inventory", { request }),
+          await invoke("native_editor_draft_inventory", { request: wireRequest }),
         );
         if (result.records.length > request.limit)
           throw new EditorDraftRecoveryError("invalid-response");
@@ -338,6 +346,17 @@ function implement(options: Options, state: Runtime) {
         parse(
           z.strictObject({ version: z.literal(1) }),
           await invoke("native_editor_draft_hide_recovery", { source }),
+        );
+      }),
+    );
+  }
+  async function removeEditorDraftRecovery(input: EditorDraftRecoverySource): Promise<void> {
+    const source = parse(sourceSchema, input, true);
+    await wait(
+      job(async () => {
+        parse(
+          z.strictObject({ version: z.literal(1) }),
+          await invoke("native_editor_draft_remove_recovery", { source }),
         );
       }),
     );
@@ -528,6 +547,7 @@ function implement(options: Options, state: Runtime) {
     listEditorDraftRecovery,
     readEditorDraftRecovery,
     hideEditorDraftRecovery,
+    removeEditorDraftRecovery,
     prepareEditorDraftRestore,
     releaseEditorDraftRestore,
     observation: () =>
@@ -547,5 +567,6 @@ const recovery = implement({}, (globals[stateKey] ??= runtime()));
 export const listEditorDraftRecovery = recovery.listEditorDraftRecovery;
 export const readEditorDraftRecovery = recovery.readEditorDraftRecovery;
 export const hideEditorDraftRecovery = recovery.hideEditorDraftRecovery;
+export const removeEditorDraftRecovery = recovery.removeEditorDraftRecovery;
 export const prepareEditorDraftRestore = recovery.prepareEditorDraftRestore;
 export const releaseEditorDraftRestore = recovery.releaseEditorDraftRestore;
