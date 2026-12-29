@@ -13,6 +13,7 @@ import { ModalActions } from "../../../shared/ui/Modal";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Sheet } from "../../../shared/ui/Sheet";
 import { StatusText } from "../../../shared/ui/StatusText";
+import { Text } from "../../../shared/ui/Text";
 import { Timeline } from "../../../shared/ui/Timeline";
 import { isProjectLockedIn } from "../../group-lock/public/lockState";
 import { useLockSnapshot } from "../../group-lock/public/useGroupLock";
@@ -20,6 +21,7 @@ import { useAutomationHistory } from "../hooks/useAutomationHistory";
 import { automationKey } from "../model/automationKey";
 import { findTriggerEvent, triggerName } from "../model/automationTriggerCatalog";
 import {
+  automationRunReasonText,
   automationScheduleLabel,
   automationTriggers,
   formatAutomationRunAt,
@@ -188,8 +190,13 @@ export function AutomationInspector({
 
   const events: TimelineItem[] = runs.slice(0, INSPECTOR_TIMELINE_LIMIT).map((run) => {
     const duration = formatAutomationRunDuration(run);
+    const reasonText =
+      !run.recipe && (run.status === "failed" || run.status === "skipped")
+        ? automationRunReasonText(run)
+        : undefined;
     const metaParts = [inspectorTriggerLabel(run, automation)];
     if (duration !== "—") metaParts.push(duration);
+    if (reasonText) metaParts.push(reasonText);
     const tone: TimelineItem["tone"] =
       run.status === "succeeded" ? "success" : run.status === "failed" ? "danger" : "neutral";
     const action =
@@ -222,7 +229,13 @@ export function AutomationInspector({
       tone,
       actions: run.error ? (
         <>
-          <ErrorDetails title={title} detail={run.error} />
+          <ErrorDetails title={title} detail={run.error}>
+            {reasonText ? (
+              <Text as="p" size="secondary" tone="secondary">
+                {reasonText}
+              </Text>
+            ) : null}
+          </ErrorDetails>
           {action}
         </>
       ) : (

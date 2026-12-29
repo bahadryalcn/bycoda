@@ -1181,6 +1181,7 @@ export class HostAutomations {
             "skipped",
             `Skipped: no eligible automation model (${resolution.skipped.map((entry) => `${entry.entryId}: ${entry.reason}`).join(", ")}).`,
             now,
+            "no_eligible_model",
           );
         }
         const execution = resolution.ok

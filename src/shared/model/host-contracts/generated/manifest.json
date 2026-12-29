@@ -6213,7 +6213,8 @@
               "previous_run_active",
               "previous_run_waiting",
               "open_proposal_limit",
-              "scan_session_missing"
+              "scan_session_missing",
+              "no_eligible_model"
             ],
             "type": "string"
           },
@@ -8455,7 +8456,8 @@
               "previous_run_active",
               "previous_run_waiting",
               "open_proposal_limit",
-              "scan_session_missing"
+              "scan_session_missing",
+              "no_eligible_model"
             ],
             "type": "string"
           },
@@ -9518,7 +9520,8 @@
                 "previous_run_active",
                 "previous_run_waiting",
                 "open_proposal_limit",
-                "scan_session_missing"
+                "scan_session_missing",
+                "no_eligible_model"
               ],
               "type": "string"
             },
@@ -13693,7 +13696,8 @@
               "previous_run_active",
               "previous_run_waiting",
               "open_proposal_limit",
-              "scan_session_missing"
+              "scan_session_missing",
+              "no_eligible_model"
             ],
             "type": "string"
           },
@@ -137134,5 +137138,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "0ae2e2dccfa3f62f9fdd51d99b09e193ebd073c7b505fad420f2bda82fe5c801"
+  "schemaHash": "7120b6a8744b0d5b749bdf99086d232088f36c386d39ae4b2933fb90f626e469"
 }

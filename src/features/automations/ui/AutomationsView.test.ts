@@ -1161,6 +1161,87 @@ it("keeps inspector errors behind Details and distinguishes empty history", asyn
   expect(document.body.textContent).toContain("Transport failure");
 });
 
+it("explains exhausted model skips before technical details in both history and inspector, including legacy errors", async () => {
+  const explanation =
+    "No eligible model was available. Check your model limits and connected accounts in Settings.";
+  const structuredRun: AutomationRun = {
+    id: "skipped-structured",
+    automationId: "history-automation",
+    trigger: "scheduled",
+    scheduledFor: 1000,
+    createdAt: 1000,
+    status: "skipped",
+    reason: "no_eligible_model",
+    error: "Skipped: no eligible automation model (first: belowLimit).",
+  };
+  const legacyRun: AutomationRun = {
+    id: "skipped-legacy",
+    automationId: "history-automation",
+    trigger: "scheduled",
+    scheduledFor: 2000,
+    createdAt: 2000,
+    status: "skipped",
+    error: "Skipped: no eligible automation model (legacy: belowLimit).",
+  };
+  const noDiagRun: AutomationRun = {
+    id: "skipped-reason-only",
+    automationId: "history-automation",
+    trigger: "scheduled",
+    scheduledFor: 3000,
+    createdAt: 3000,
+    status: "skipped",
+    reason: "no_eligible_model",
+  };
+
+  await openHistory("Skipped history", [structuredRun, legacyRun, noDiagRun]);
+  const rows = container.querySelectorAll('[data-run-status="skipped"]');
+  expect(rows).toHaveLength(3);
+  for (const row of rows) expect(row.textContent).toContain(explanation);
+  expect(container.textContent).not.toContain("first: belowLimit");
+  expect(container.textContent).not.toContain("legacy: belowLimit");
+  // Diagnostics remain optional: 2 runs have error details, 1 has reason only.
+  const detailButtons = container.querySelectorAll<HTMLButtonElement>(
+    '[aria-label^="Details: Skipped"]',
+  );
+  expect(detailButtons).toHaveLength(2);
+  await act(async () => detailButtons[0]!.click());
+  expect(document.body.textContent).toContain("first: belowLimit");
+
+  // Inspector shows the same actionable explanation before technical details.
+  act(() => root.render(null));
+  const Inspector = withQueryClient(AutomationInspector);
+  const automation = hostRow({ id: "history-automation" });
+  await act(async () =>
+    root.render(
+      createElement(Inspector, {
+        automation,
+        projectLabel: "Project",
+        isSelected: true,
+        selectedRuns: [structuredRun, legacyRun],
+        queryVisible: true,
+        running: false,
+        disabled: false,
+        hasDraft: false,
+        onClose: vi.fn(),
+        onRun: vi.fn(),
+        onEdit: vi.fn(),
+      }),
+    ),
+  );
+  expect(document.body.textContent).toContain(explanation);
+  expect(document.body.textContent).not.toContain("first: belowLimit");
+  expect(document.body.textContent).not.toContain("legacy: belowLimit");
+  const inspectorDetails = document.querySelectorAll<HTMLButtonElement>(
+    '[aria-label="Details: Skipped"]',
+  );
+  expect(inspectorDetails).toHaveLength(2);
+  // Timeline sorts newest first: legacyRun (2000) precedes structuredRun (1000).
+  await act(async () => inspectorDetails[0]!.click());
+  expect(document.body.textContent).toContain("legacy: belowLimit");
+  await act(async () => inspectorDetails[1]!.click());
+  expect(document.body.textContent).toContain("first: belowLimit");
+});
+
 it("keeps a failed run's full error outside its disabled session button", async () => {
   const error = "Complete failure detail. ".repeat(80);
   await openHistory("Failed history", [

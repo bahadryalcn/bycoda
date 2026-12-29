@@ -17,6 +17,7 @@ import { CircleAlert, Zap } from "../../../shared/ui/icons";
 import { findTriggerEvent, triggerName } from "../model/automationTriggerCatalog";
 import { hostEvent } from "../model/hostEvents";
 import {
+  automationRunReasonText,
   formatAutomationRunAt,
   formatAutomationRunDuration,
   type AutomationDraft,
@@ -226,8 +227,9 @@ function RunRow({
   const trigger = runTriggerMeta(run, draft);
   const sessionId = run.sessionId;
   const when = formatAutomationRunAt(run.scheduledFor || run.createdAt);
-  const detail =
-    !run.recipe && (run.status === "failed" || run.status === "skipped") ? run.error : undefined;
+  const showOutcome = !run.recipe && (run.status === "failed" || run.status === "skipped");
+  const detail = showOutcome ? run.error : undefined;
+  const reasonText = showOutcome ? automationRunReasonText(run) : undefined;
   return (
     <li
       data-run-status={runGroup(run)}
@@ -286,7 +288,18 @@ function RunRow({
           title={`${runStatusLabel(run.status)}, ${when}`}
           detail={detail}
           className="me-2"
-        />
+        >
+          {reasonText ? (
+            <Text as="p" size="secondary" tone="secondary">
+              {reasonText}
+            </Text>
+          ) : null}
+        </ErrorDetails>
+      ) : null}
+      {reasonText ? (
+        <Text as="p" size="caption" tone="secondary" className="col-span-full px-3 pb-2">
+          {reasonText}
+        </Text>
       ) : null}
       {run.recipe ? (
         <div className="col-span-full">
