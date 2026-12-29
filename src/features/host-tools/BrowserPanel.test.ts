@@ -593,6 +593,77 @@ it("dismisses a confirm dialog without prompt text", async () => {
   expect(call?.[3]).not.toHaveProperty("promptText");
 });
 
+it("shows distinct dialog reply failure details while preserving prompt text and retrying", async () => {
+  vi.mocked(hostToolSupports).mockResolvedValue(true);
+  let dialog: unknown = {
+    id: "d-fail",
+    type: "prompt",
+    message: "Your name?",
+    defaultValue: "guest",
+  };
+  let attempt = 0;
+  vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => {
+    if (method === "browser.dialog") {
+      attempt++;
+      if (attempt === 1)
+        throw new Error("BROWSER_CONTROL_REQUIRED: Claim browser control before changing it");
+      if (attempt === 2) throw new Error("Unexpected transport drop");
+      dialog = null;
+    }
+    return dialogSnapshot({ dialog });
+  });
+  await act(async () =>
+    root.render(
+      createElement(BrowserPanel, { cwd: "/project", initialUrl: "https://example.test" }),
+    ),
+  );
+  const input = container.querySelector<HTMLInputElement>('input[aria-label="Page dialog reply"]')!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setter.call(input, "Ada");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  await act(async () => button("Accept").click());
+  expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  expect(container.textContent).toContain("Could not answer the page dialog.");
+  expect(container.textContent).toContain("Your name?");
+  expect(container.textContent).toContain("Browser control expired");
+  expect(
+    container.querySelector<HTMLInputElement>('input[aria-label="Page dialog reply"]')?.value,
+  ).toBe("Ada");
+
+  await act(async () => button("Dismiss").click());
+  expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  expect(container.textContent).toContain("Your name?");
+  expect(container.textContent).not.toContain("Browser control expired");
+  const detailsButton = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+    b.textContent?.includes("Details"),
+  );
+  expect(detailsButton).toBeDefined();
+  await act(async () => detailsButton!.click());
+  expect(document.body.textContent).toContain("Unexpected transport drop");
+  expect(
+    container.querySelector<HTMLInputElement>('input[aria-label="Page dialog reply"]')?.value,
+  ).toBe("Ada");
+
+  await act(async () => button("Accept").click());
+  expect(hostFeatureRequest).toHaveBeenLastCalledWith(
+    "/project",
+    "browser.shared",
+    "browser.frame",
+    expect.any(Object),
+  );
+  const lastDialogCall = vi
+    .mocked(hostFeatureRequest)
+    .mock.calls.filter((entry) => entry[2] === "browser.dialog")
+    .at(-1);
+  expect(lastDialogCall?.[3]).toEqual(
+    expect.objectContaining({ dialogId: "d-fail", accept: true, promptText: "Ada" }),
+  );
+  expect(container.textContent).not.toContain("Your name?");
+});
+
 const frameAnswer = (method: string, extra: Record<string, unknown>) => ({
   ...dialogSnapshot(extra),
   ...(method === "browser.frame"
