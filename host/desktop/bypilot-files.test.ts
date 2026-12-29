@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import {
   access,
+  lstat,
   mkdir,
   mkdtemp,
   readFile,
@@ -115,6 +116,42 @@ it("never overwrites on rename and keeps the source when stopped after linking",
     const survivor = removeTarget === "source" ? dst : src;
     expect(await readFile(survivor, "utf8")).toBe(`data-${removeTarget}`);
   }
+});
+
+it("checks destination first and source last before rollback unlink, keeping destination if source disappears between checks", async () => {
+  const src = file("race-src.txt");
+  const dst = file("race-dst.txt");
+  await writeFile(src, "precious-data");
+  const checkedPaths: string[] = [];
+  let calls = 0;
+  let caught: unknown;
+  try {
+    await manageByPilotFile(
+      { ...base, action: "rename", path: src, destination: dst },
+      async () => {
+        if (++calls === 3) throw new Error("stopped");
+      },
+      {
+        rollbackLstat: async (target) => {
+          const targetPath = String(target);
+          checkedPaths.push(targetPath);
+          const info = await lstat(target);
+          if (targetPath === dst) {
+            // Source disappears after destination is verified and before source is checked.
+            await rm(src);
+          }
+          return info;
+        },
+      },
+    );
+  } catch (error) {
+    caught = error;
+  }
+  expect(checkedPaths).toEqual([dst, src]);
+  expect(caught).toBeInstanceOf(Error);
+  expect(caught).not.toBeInstanceOf(DesktopNotDelivered);
+  expect((caught as Error).message).toBe("stopped");
+  expect(await readFile(dst, "utf8")).toBe("precious-data");
 });
 
 it.runIf(process.platform === "win32")(

@@ -233,9 +233,19 @@ async function publish(path: string, bytes: Buffer, check: Check, effect: Effect
 
 const sameFile = (a: Stats, b: Stats) => a.dev === b.dev && a.ino === b.ino;
 
+type RelocateOptions = {
+  rollbackLstat?: typeof lstat;
+};
+
 /** Rename and move give the same file a new name, so times, mode, streams and xattrs stay.
  * link() never replaces a destination; another volume needs a copy. */
-async function relocate(source: string, destination: string, check: Check, effect: Effect) {
+async function relocate(
+  source: string,
+  destination: string,
+  check: Check,
+  effect: Effect,
+  options?: RelocateOptions,
+) {
   const { bytes, info } = await document(source);
   const unchanged = async () => {
     const current = await lstat(source);
@@ -261,13 +271,18 @@ async function relocate(source: string, destination: string, check: Check, effec
     await unlink(source);
   } catch (error) {
     // Drop the new name only while the original file still also exists under the old one.
-    // Protect the primary error and keep effect.made true unless rollback succeeds.
+    // Check destination first and source last directly before unlink; keep destination in
+    // every unclear case and leave effect.made true unless rollback succeeds.
     if (linked) {
+      const statForRollback = options?.rollbackLstat ?? lstat;
       try {
-        const [destInfo, sourceInfo] = await Promise.all([lstat(destination), lstat(source)]);
-        if (sameFile(destInfo, info) && sameFile(sourceInfo, info)) {
-          await unlink(destination);
-          effect.made = false;
+        const destInfo = await statForRollback(destination);
+        if (sameFile(destInfo, info)) {
+          const sourceInfo = await statForRollback(source);
+          if (sameFile(sourceInfo, info) && (!sourceInfo.nlink || sourceInfo.nlink >= 2)) {
+            await unlink(destination);
+            effect.made = false;
+          }
         }
       } catch {
         // Rollback could not be completed; leave effect.made true and surface the original error.
@@ -283,16 +298,22 @@ async function relocate(source: string, destination: string, check: Check, effec
 export async function manageByPilotFile(
   input: Command,
   check: Check,
+  options?: RelocateOptions,
 ): Promise<ByPilotActionResult & { dataJson: string }> {
   const effect: Effect = { made: false };
   try {
-    return await runFileCommand(input, check, effect);
+    return await runFileCommand(input, check, effect, options);
   } catch (error) {
     throw effect.made ? error : new DesktopNotDelivered(error);
   }
 }
 
-async function runFileCommand(input: Command, check: Check, effect: Effect) {
+async function runFileCommand(
+  input: Command,
+  check: Check,
+  effect: Effect,
+  options?: RelocateOptions,
+) {
   fileDetails(input);
   const { path, action, destination } = input;
   const done = (data: Record<string, unknown>) => ({
@@ -326,7 +347,8 @@ async function runFileCommand(input: Command, check: Check, effect: Effect) {
     return done({ untrusted: true, text, preview: true });
   }
   if (destination) {
-    if (action !== "copy") return done({ bytes: await relocate(path, destination, check, effect) });
+    if (action !== "copy")
+      return done({ bytes: await relocate(path, destination, check, effect, options) });
     const { bytes } = await document(path);
     await publish(destination, bytes, check, effect);
     return done({ bytes: bytes.length });
