@@ -135,6 +135,8 @@ export function JiraBoardView({
   const dragScroll = useJiraDragEdgeScroll();
   const issuesLoaded = useRef(onIssuesLoaded);
   issuesLoaded.current = onIssuesLoaded;
+  const isBacklogUnsupported = (group: Pick<Group, "id">, reason: unknown) =>
+    group.id === "backlog" && /backlogs? (?:are|is) not supported/i.test(jiraErrorMessage(reason));
   /** Commits settled groups and reports their issues from the same place. */
   const commitGroups = (update: Group[] | ((old: Group[]) => Group[])) => {
     const next = typeof update === "function" ? update(groupsRef.current) : update;
@@ -360,10 +362,7 @@ export function JiraBoardView({
           }
         } catch (reason) {
           if (request !== generation.current) return;
-          if (
-            group.id === "backlog" &&
-            /backlogs? (?:are|is) not supported/i.test(jiraErrorMessage(reason))
-          ) {
+          if (isBacklogUnsupported(group, reason)) {
             setBacklogUnavailableBoardId(boardId);
             if (mode === "kanban") {
               setScope("board");
@@ -958,10 +957,14 @@ export function JiraBoardView({
     } catch (reason) {
       if (request === generation.current) {
         // A board without backlog support is a capability note, not a failed read.
-        const backlogUnsupported =
-          group.id === "backlog" &&
-          /backlogs? (?:are|is) not supported/i.test(jiraErrorMessage(reason));
-        if (backlogUnsupported) setBacklogUnavailableBoardId(boardId);
+        const backlogUnsupported = isBacklogUnsupported(group, reason);
+        if (backlogUnsupported) {
+          setBacklogUnavailableBoardId(boardId);
+          if (mode === "kanban") {
+            setScope("board");
+            return;
+          }
+        }
         commitGroups((old) =>
           old.map((g) =>
             g.id !== group.id
