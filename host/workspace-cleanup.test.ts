@@ -1078,3 +1078,156 @@ it("recovery never force-removes newly dirty intact source after its earlier pre
   await expect(s.service.recover(op.id)).rejects.toThrow("owner preview");
   expect(readFileSync(join(s.path, "later-owner-draft.txt"), "utf8")).toBe("new work");
 }, 120_000);
+
+it("rechecks authorization after beforeDetach so a lease revoked during journaling does not detach links", async () => {
+  const s = await setup();
+  const target = join(s.root, "outside-dependencies");
+  mkdirSync(target);
+  writeFileSync(join(target, "sentinel"), "preserve");
+  writeFileSync(join(s.path, ".gitignore"), "/node_modules\n");
+  git(s.path, "add", ".gitignore");
+  const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], {
+    cwd: s.path,
+    input: target,
+    encoding: "utf8",
+    windowsHide: true,
+  }).trim();
+  git(s.path, "update-index", "--add", "--cacheinfo", `120000,${blob},tracked_link`);
+  git(s.path, "commit", "-q", "-m", "tracked link and ignored node_modules");
+  symlinkSync(
+    target,
+    join(s.path, "node_modules"),
+    process.platform === "win32" ? "junction" : "dir",
+  );
+
+  let authorized = true;
+  let beforeDetachCalls = 0;
+  let linksDetachedPhase = false;
+  await expect(
+    guardedRemoveWorkspace({
+      projectCwd: s.project,
+      managedRoot: s.managedRoot,
+      path: s.path,
+      branchRef: s.workspace.branchRef,
+      archiveRoot: s.archiveRoot,
+      operationId: "revoke-during-before-detach",
+      detachedTrackedLinks: { tracked_link: target },
+      assertAuthorized: async () => {
+        if (!authorized) throw new Error("lease revoked during beforeDetach");
+      },
+      beforeDetach: async () => {
+        beforeDetachCalls += 1;
+        await Promise.resolve();
+        authorized = false;
+      },
+      inUse: () => false,
+      phase: async (phase) => {
+        if (phase === "links-detached") linksDetachedPhase = true;
+      },
+    }),
+  ).rejects.toThrow("lease revoked during beforeDetach");
+
+  expect(beforeDetachCalls).toBe(1);
+  expect(linksDetachedPhase).toBe(false);
+  expect(lstatSync(join(s.path, "node_modules")).isSymbolicLink()).toBe(true);
+  expect(readFileSync(join(target, "sentinel"), "utf8")).toBe("preserve");
+}, 120_000);
+
+it("keeps the journal consistent for recovery when authorization fails right after beforeDetach saves", async () => {
+  const s = await setup();
+  const target = join(s.root, "outside-dependencies");
+  mkdirSync(target);
+  writeFileSync(join(target, "sentinel"), "preserve");
+  let canSymlink = true;
+  try {
+    symlinkSync(target, join(s.path, "node_modules"), "dir");
+  } catch {
+    canSymlink = false;
+  }
+  if (!canSymlink) return;
+
+  mkdirSync(join(s.path, "temp"));
+  writeFileSync(join(s.path, "temp", "note.txt"), "keep-archive");
+  git(s.path, "config", "core.symlinks", "true");
+  git(s.path, "add", "-f", "node_modules");
+  git(s.path, "commit", "-q", "-m", "committed dependency link");
+
+  const dbPath = join(s.root, "before-detach-auth.db");
+  const store = new HostStore(dbPath);
+  await store.ready;
+  await store.insertManagedWorkspace(s.workspace);
+  let authorized = true;
+  const update = s.deps.registry.update.bind(s.deps.registry);
+  const save = s.deps.registry.saveOperation.bind(s.deps.registry);
+  const service = createWorkspaceRemovalService({
+    ...s.deps,
+    registry: {
+      ...s.deps.registry,
+      update: async (request) => {
+        await store.db.checkAuthorization();
+        const result = await update(request);
+        await store.updateManagedWorkspace(result, request.expectedRevision);
+        return result;
+      },
+      saveOperation: async (op, phase) => {
+        await store.saveWorkspaceOperation(op, phase);
+        await save(op, phase);
+        if (op.kind === "removal" && op.detachedTrackedLinks && op.phase === "reserved")
+          authorized = false;
+      },
+    },
+    assertAuthorized: async () => {
+      if (!authorized) throw new Error("lease revoked right after beforeDetach");
+    },
+    recoveryBookkeeping: (work) => store.db.runRecoveryBookkeeping(work),
+  });
+  try {
+    const plan = await service.plan({
+      workspaceId: s.workspace.id,
+      expectedRevision: s.workspace.revision,
+    });
+    await expect(
+      store.db.withAuthorization(
+        async () => authorized,
+        () =>
+          service.apply(
+            {
+              workspaceId: s.workspace.id,
+              expectedRevision: s.workspace.revision,
+              planToken: plan.token,
+              idempotencyKey: "revoke-after-before-detach-save",
+            },
+            { kind: "retentionScheduler" },
+          ),
+      ),
+    ).rejects.toThrow("lease revoked right after beforeDetach");
+
+    expect(lstatSync(join(s.path, "node_modules")).isSymbolicLink()).toBe(true);
+    const savedOp = (await store.workspaceOperations(s.workspace.id))[0]!;
+    expect(savedOp.kind === "removal" && savedOp.phase).toBe("blocked");
+    expect(savedOp.kind === "removal" && savedOp.resumePhase).toBe("reserved");
+
+    authorized = true;
+    const recovered = await createWorkspaceRemovalService({
+      ...s.deps,
+      registry: {
+        ...s.deps.registry,
+        update: async (request) => {
+          const result = await update(request);
+          await store.updateManagedWorkspace(result, request.expectedRevision);
+          return result;
+        },
+        saveOperation: async (op, phase) => {
+          await store.saveWorkspaceOperation(op, phase);
+          await save(op, phase);
+        },
+      },
+      recoveryBookkeeping: (work) => store.db.runRecoveryBookkeeping(work),
+    }).recover(savedOp.id);
+    expect(recovered.phase).toBe("complete");
+    expect(existsSync(s.path)).toBe(false);
+    expect(readFileSync(join(target, "sentinel"), "utf8")).toBe("preserve");
+  } finally {
+    await store.close();
+  }
+}, 120_000);

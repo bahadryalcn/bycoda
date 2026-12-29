@@ -626,10 +626,13 @@ export async function guardedRemoveWorkspace(
       for (const [name, target] of Object.entries(await captureTrackedLinks(input.path, links)))
         trackedLinks.set(name, target);
     }
-    // Keep this synchronous batch intact after its grant check; do not add a
-    // cancellation yield between detaching entries and recording the phase.
     await input.assertAuthorized?.();
-    if (trackedLinks.size > 0) await input.beforeDetach?.(Object.fromEntries(trackedLinks));
+    if (trackedLinks.size > 0 && input.beforeDetach) {
+      await input.beforeDetach(Object.fromEntries(trackedLinks));
+      await input.assertAuthorized?.();
+    }
+    // Keep link detachment synchronous right after the final grant check; do not add
+    // a cancellation yield before detaching entries or before recording the phase.
     detachWorkspaceLinks(input.managedRoot, links);
     await input.phase?.("links-detached", recoveryIds, archives);
     await validateWorkspaceCleanupPaths(input.managedRoot, input.path);
@@ -1176,8 +1179,16 @@ export function createWorkspaceRemovalService(
           if (Object.keys(tracked).length === 0) return;
           const merged = { ...op.detachedTrackedLinks, ...tracked };
           if (JSON.stringify(merged) === JSON.stringify(op.detachedTrackedLinks)) return;
-          op = { ...op, detachedTrackedLinks: merged };
-          await save(op.phase);
+          const previous = op.phase;
+          const saved = {
+            ...op,
+            detachedTrackedLinks: merged,
+            updatedAt: now(),
+            error: undefined,
+            resumePhase: undefined,
+          };
+          await deps.registry.saveOperation(saved, previous);
+          op = saved;
         },
         inUse: async () => (await deps.reservations.list(w.id)).length > 0,
         phase: async (next, ids, archives) => {
