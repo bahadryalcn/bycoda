@@ -20,7 +20,13 @@ import type { AccountState } from "../../../../account";
 
 const mocks = vi.hoisted(() => ({
   accountState: { phase: "signed-out", notice: null, message: null } as AccountState,
+  authProvider: "clerk" as "clerk" | "supabase",
   signIn: vi.fn(async () => undefined),
+  signInWithProvider: vi.fn(async () => undefined),
+  cancelSignIn: vi.fn(async () => undefined),
+  requestEmailCode: vi.fn(async () => undefined),
+  verifyEmailCode: vi.fn(async () => undefined),
+  signInWithPassword: vi.fn(async () => undefined),
   openExternal: vi.fn(async () => undefined),
   copyText: vi.fn(async () => undefined),
   listPublicAppearances: vi.fn(),
@@ -56,14 +62,20 @@ vi.mock("../../../model/appearanceImageTransfer", async (importOriginal) => ({
 vi.mock("../../../../account/hooks/useAccount", () => ({
   useAccount: () => ({
     state: mocks.accountState,
+    authProvider: mocks.authProvider,
     signIn: mocks.signIn,
-    cancelSignIn: vi.fn(async () => undefined),
+    signInWithProvider: mocks.signInWithProvider,
+    cancelSignIn: mocks.cancelSignIn,
+    requestEmailCode: mocks.requestEmailCode,
+    verifyEmailCode: mocks.verifyEmailCode,
+    signInWithPassword: mocks.signInWithPassword,
     signOut: vi.fn(async () => undefined),
     deactivate: vi.fn(async () => undefined),
     reactivate: vi.fn(async () => undefined),
     retry: vi.fn(async () => undefined),
   }),
   useAccountState: () => mocks.accountState,
+  useAccountAuthProvider: () => mocks.authProvider,
 }));
 
 vi.mock("../../../../account/model/accountService", () => ({
@@ -235,6 +247,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("VITE_BYCODA_ACCOUNT_PORTAL_URL", "https://account.bycoda.codes");
   mocks.accountState = { phase: "signed-out", notice: null, message: null };
+  mocks.authProvider = "clerk";
   mocks.listPublicAppearances.mockResolvedValue({ items: [makeAppearance()], nextCursor: null });
   mocks.getSharedAppearance.mockResolvedValue({ appearance: makeAppearance() });
   mocks.listMyAppearances.mockResolvedValue({ published: [], saved: [] });
@@ -302,6 +315,69 @@ describe("CommunitySection", () => {
     )!;
     act(() => signInButton.click());
     expect(mocks.signIn).toHaveBeenCalledOnce();
+  });
+
+  it("shows localized denial and failure notices in CommunitySection with retry and no raw error text", async () => {
+    const appearance = createFakeAppearance();
+    mocks.accountState = { phase: "signed-out", notice: "declined", message: null };
+    act(() => {
+      root.render(createElement(CommunitySection, { appearance }));
+    });
+    await flush();
+    expect(container.textContent).toContain("Sign-in was cancelled in the browser.");
+    const retryAfterDecline = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Sign in",
+    )!;
+    act(() => retryAfterDecline.click());
+    expect(mocks.signIn).toHaveBeenCalledTimes(1);
+
+    mocks.accountState = {
+      phase: "signed-out",
+      notice: "sign-in-failed",
+      message: "native loopback bind failed on 127.0.0.1",
+    };
+    act(() => {
+      root.render(createElement(CommunitySection, { appearance }));
+    });
+    await flush();
+    expect(container.textContent).toContain("Sign-in did not finish. Try again.");
+    expect(container.textContent).not.toContain("native loopback bind failed on 127.0.0.1");
+    expect(container.textContent).toContain("Details");
+    const retryAfterFailure = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Sign in",
+    )!;
+    act(() => retryAfterFailure.click());
+    expect(mocks.signIn).toHaveBeenCalledTimes(2);
+  });
+
+  it("renders Supabase sign-in flows and notices in CommunitySection instead of calling Clerk signIn", async () => {
+    const appearance = createFakeAppearance();
+    mocks.authProvider = "supabase";
+    mocks.accountState = { phase: "signed-out", notice: "declined", message: null };
+    act(() => {
+      root.render(createElement(CommunitySection, { appearance }));
+    });
+    await flush();
+
+    expect(container.textContent).toContain("Sign-in was cancelled in the browser.");
+    const googleButton = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Google",
+    )!;
+    expect(googleButton).toBeTruthy();
+    act(() => googleButton.click());
+    expect(mocks.signInWithProvider).toHaveBeenCalledWith("google");
+    expect(mocks.signIn).not.toHaveBeenCalled();
+
+    const emailInput = container.querySelector<HTMLInputElement>('input[type="email"]')!;
+    expect(emailInput).toBeTruthy();
+    act(() => setInputValue(emailInput, "ada@example.com"));
+    const sendButton = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Send",
+    )!;
+    await act(async () => {
+      sendButton.click();
+    });
+    expect(mocks.requestEmailCode).toHaveBeenCalledWith("ada@example.com");
   });
 
   it("imports by link/code while signed out, applies without clearing local media, and saves locally", async () => {
