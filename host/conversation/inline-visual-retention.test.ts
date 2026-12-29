@@ -3,8 +3,11 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, expect, it } from "vitest";
+import { HostStore } from "../store";
+import { storeInlineVisual } from "./inline-visual-store";
 import {
   INLINE_VISUAL_RECLAIM_GRACE_MS,
+  INLINE_VISUAL_SWEEP_LIMIT,
   inlineVisualIds,
   reclaimDeletedInlineVisuals,
   retireDeletedSessionVisuals,
@@ -191,4 +194,102 @@ it("retains a visual that becomes referenced by a new session before the sweep r
   expect(result.removed).toEqual([]);
   expect(result.retained).toContain(id("reused-visual"));
   expect(exists(dataDir, "reused-visual")).toBe(true);
+});
+
+it("filters referenced files before bounding removals so 256 older referenced visuals never stall orphan cleanup", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "bycoda-visual-retention-"));
+  roots.push(dataDir);
+  mkdirSync(join(dataDir, "inline-visuals"));
+  const now = Date.now();
+  const referencedNames = Array.from(
+    { length: INLINE_VISUAL_SWEEP_LIMIT },
+    (_, i) => `referenced-${i}`,
+  );
+  const older = new Date(now - INLINE_VISUAL_RECLAIM_GRACE_MS - 120_000);
+  for (const name of referencedNames) {
+    const filePath = join(dataDir, "inline-visuals", `${id(name)}.json`);
+    writeFileSync(filePath, JSON.stringify({ version: 1, html: name }));
+    utimesSync(filePath, older, older);
+  }
+  // Orphan is slightly newer than all 256 referenced files, yet still past the grace window.
+  const orphanName = "orphan-after-256";
+  const orphanPath = join(dataDir, "inline-visuals", `${id(orphanName)}.json`);
+  writeFileSync(orphanPath, JSON.stringify({ version: 1, html: orphanName }));
+  const orphanAge = new Date(now - INLINE_VISUAL_RECLAIM_GRACE_MS - 60_000);
+  utimesSync(orphanPath, orphanAge, orphanAge);
+
+  const result = await sweepOrphanInlineVisuals(
+    {
+      sessions: async () => [{ session: { blocks: referencedNames.map((name) => ref(name)) } }],
+    },
+    dataDir,
+    { now: () => now },
+  );
+
+  expect(result.removed).toEqual([id(orphanName)]);
+  expect(exists(dataDir, orphanName)).toBe(false);
+  for (const name of referencedNames) {
+    expect(exists(dataDir, name)).toBe(true);
+  }
+});
+
+it("serializes store rewrites with sweep removals per id so a rewrite after the last check is never deleted", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "bycoda-visual-retention-"));
+  roots.push(dataDir);
+  const source = { title: "Chart", height: 240, html: "<p>chart</p>" };
+  const stored = await storeInlineVisual(dataDir, source);
+  const filePath = join(dataDir, "inline-visuals", `${stored.id}.json`);
+  const old = new Date(Date.now() - INLINE_VISUAL_RECLAIM_GRACE_MS - 60_000);
+  utimesSync(filePath, old, old);
+
+  const result = await sweepOrphanInlineVisuals({ sessions: async () => [] }, dataDir, {
+    beforeRemove: async (visualId) => {
+      expect(visualId).toBe(stored.id);
+      // Rewrite happens right after the pre-lock check and before removal runs.
+      await storeInlineVisual(dataDir, source);
+    },
+  });
+
+  expect(result.removed).toEqual([]);
+  expect(result.retained).toContain(stored.id);
+  expect(existsSync(filePath)).toBe(true);
+});
+
+it("retains visuals referenced in assistant threads, drafts, side threads, and exports and aborts when any source fails", async () => {
+  const dataDir = store(["assistant-ref", "draft-ref", "export-ref", "real-orphan"]);
+  const hostStore = new HostStore(join(dataDir, "host.db"));
+  try {
+    await hostStore.db.exec(`
+      CREATE TABLE IF NOT EXISTS assistant_messages (id TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS composer_drafts (session_id TEXT PRIMARY KEY, draft_json TEXT NOT NULL, updated_at INTEGER NOT NULL);
+    `);
+    await hostStore.db
+      .prepare("INSERT INTO assistant_messages(id, value) VALUES (?, ?)")
+      .run("m1", JSON.stringify({ text: `visual ${id("assistant-ref")}` }));
+    await hostStore.db
+      .prepare("INSERT INTO composer_drafts(session_id, draft_json, updated_at) VALUES (?, ?, ?)")
+      .run("s1", JSON.stringify({ text: id("draft-ref") }), Date.now());
+    mkdirSync(join(dataDir, "handoff-history", "exports"), { recursive: true });
+    writeFileSync(
+      join(dataDir, "handoff-history", "exports", "export-1.json"),
+      JSON.stringify({ messages: [{ text: id("export-ref") }] }),
+    );
+
+    // If an extra reference source cannot be read, nothing is removed.
+    await expect(
+      sweepOrphanInlineVisuals(hostStore, dataDir, {
+        extraReferenceSources: [() => Promise.reject(new Error("source unreadable"))],
+      }),
+    ).rejects.toThrow("source unreadable");
+    expect(exists(dataDir, "real-orphan")).toBe(true);
+
+    const result = await sweepOrphanInlineVisuals(hostStore, dataDir);
+    expect(result.removed).toEqual([id("real-orphan")]);
+    expect(exists(dataDir, "assistant-ref")).toBe(true);
+    expect(exists(dataDir, "draft-ref")).toBe(true);
+    expect(exists(dataDir, "export-ref")).toBe(true);
+    expect(exists(dataDir, "real-orphan")).toBe(false);
+  } finally {
+    await hostStore.close();
+  }
 });
