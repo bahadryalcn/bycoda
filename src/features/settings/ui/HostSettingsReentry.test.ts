@@ -268,3 +268,82 @@ it("keeps Remove enabled on imported browser profiles even when agent access is 
   expect(toggle?.disabled).toBe(true);
   expect(remove?.disabled).toBe(false);
 });
+
+it("enters loading on source Retry and ignores a stale failure finishing after a newer success", async () => {
+  mock.machines.mockResolvedValue([
+    { id: "mac-race", name: "Race Mac", endpoint: "https://race.local:3778" },
+  ]);
+  let resolveRetry!: (value: { platforms: unknown[] }) => void;
+  let rejectStale!: (reason: unknown) => void;
+  let resolveFresh!: (value: { platforms: unknown[] }) => void;
+  let macAttempt = 0;
+  mock.request.mockImplementation((_cwd, _cap, _method, _params, target) => {
+    if (target.kind !== "machine") return Promise.resolve({ platforms: [] });
+    macAttempt += 1;
+    if (macAttempt === 1) return Promise.reject(new Error("initial probe failed"));
+    if (macAttempt === 2) {
+      return new Promise((resolve) => {
+        resolveRetry = resolve;
+      });
+    }
+    if (macAttempt === 3) {
+      return new Promise((_resolve, reject) => {
+        rejectStale = reject;
+      });
+    }
+    return new Promise((resolve) => {
+      resolveFresh = resolve;
+    });
+  });
+
+  await act(async () => root.render(createElement(DeviceSourcesGroup)));
+  expect(container.textContent).toContain("Could not reach this device source.");
+
+  // Clicking Retry on a cached error enters loading immediately.
+  const retry = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+    (node) => node.textContent === "Retry",
+  )!;
+  expect(retry).toBeTruthy();
+  await act(async () => retry.click());
+  expect(macAttempt).toBe(2);
+  expect(container.textContent).not.toContain("Could not reach this device source.");
+  expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
+
+  await act(async () =>
+    resolveRetry({
+      platforms: [{ platform: "ios", available: false }],
+    }),
+  );
+  expect(container.querySelector('[aria-label="iOS Simulator unavailable"]')).not.toBeNull();
+
+  // Re-entering starts a silent background refresh (attempt 3) while the row stays interactive.
+  await act(async () => root.render(null));
+  await act(async () => root.render(createElement(DeviceSourcesGroup)));
+  expect(macAttempt).toBe(3);
+
+  // User triggers Test connection (attempt 4) before attempt 3 finishes.
+  const actionsButton = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="Actions for Race Mac"]',
+  )!;
+  expect(actionsButton).toBeTruthy();
+  await act(async () => actionsButton.click());
+  const testItem = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+    (node) => node.textContent?.includes("Test connection"),
+  )!;
+  expect(testItem).toBeTruthy();
+  await act(async () => testItem.click());
+  expect(macAttempt).toBe(4);
+
+  // Newer request (attempt 4) succeeds first; older failure (attempt 3) arriving late is ignored.
+  await act(async () =>
+    resolveFresh({
+      platforms: [{ platform: "ios", available: true }],
+    }),
+  );
+  expect(container.textContent).not.toContain("Could not reach this device source.");
+  expect(container.querySelector('[aria-label="iOS Simulator available"]')).not.toBeNull();
+
+  await act(async () => rejectStale(new Error("stale failure")));
+  expect(container.textContent).not.toContain("Could not reach this device source.");
+  expect(container.querySelector('[aria-label="iOS Simulator available"]')).not.toBeNull();
+});

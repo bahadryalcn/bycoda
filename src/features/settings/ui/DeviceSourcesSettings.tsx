@@ -33,6 +33,7 @@ const LOCAL_SOURCE = "local";
 let lastAgentDevicesEnabled: boolean | undefined;
 let lastDeviceMachines: RemoteMachine[] | undefined;
 let lastDeviceStatuses: Record<string, SourceStatus> = {};
+const sourceCheckSeq = new Map<string, number>();
 
 function sourceStatus(source: string) {
   return hostToolRequest<DeviceHostStatus>(
@@ -181,19 +182,25 @@ export function DeviceSourcesGroup() {
   );
 
   const check = (source: string, announce = false, isCurrent = () => true) => {
-    if (announce || !lastDeviceStatuses[source])
+    const seq = (sourceCheckSeq.get(source) ?? 0) + 1;
+    sourceCheckSeq.set(source, seq);
+    const cached = lastDeviceStatuses[source];
+    if (announce || !cached || cached.state === "error")
       setStatuses((current) => ({ ...current, [source]: { state: "loading" } }));
+    const isLatest = () => isCurrent() && sourceCheckSeq.get(source) === seq;
     const publish = (status: SourceStatus) => {
-      if (!isCurrent()) return;
+      if (!isLatest()) return;
       lastDeviceStatuses = { ...lastDeviceStatuses, [source]: status };
       setStatuses((current) => ({ ...current, [source]: status }));
     };
     return sourceStatus(source).then(
       (status) => {
+        if (!isLatest()) return;
         publish({ state: "ready", status });
         if (announce) toast.show({ title: t("Connected"), tone: "success" });
       },
       (reason: unknown) => {
+        if (!isLatest()) return;
         const message = errorText(reason);
         publish({ state: "error", message });
         if (announce)
