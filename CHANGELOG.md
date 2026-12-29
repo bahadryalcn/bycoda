@@ -5,6 +5,29 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.107]
+
+Back up the Host database before you update. Social Media data is converted once and an older version cannot read it afterwards. Rules that collect people and are on start working on new people after the update, so turn off the ones you do not want first.
+
+### Added
+
+- The Browser panel opens web pages as real pages on Windows and macOS instead of a live picture. On Windows the assistant works on the same page, and **Take control** gives it back to you. On macOS the assistant keeps its own page.
+- AI can collect people, manage lists and prepare message series in Social Media within the level you choose.
+
+### Changed
+
+- Social Media has six sections: Overview, Posts, Inbox, People, Rules and Accounts. Calendar, results, library and live streaming are in Posts, and every automation is in Rules.
+- **What AI may do** has three levels: **Only prepares**, **Asks me** and **By itself**. **Ask AI** opens one chat about Social.
+- An approval shows the accounts, the people, the full text and the time before anything is sent.
+- The Devices panel shows the picture and sends touches over one connection, so it answers sooner and scrolls more smoothly. Android emulators draw on the graphics card.
+- Clicks and typing on a browser page of another computer no longer wait for a reply to each one.
+- Your phone stays quiet while you use a computer that has Bycoda open, also when the app is in the background. It takes over about two minutes after your last input, or when you lock the computer.
+- **Waiting for subagents** opens to show the subagents, also when they started in an earlier turn.
+
+### Fixed
+
+- The Devices panel no longer stays empty after an emulator is closed and opened outside it.
+
 ## [0.7.106]
 
 ### Changed
