@@ -8,6 +8,7 @@ import {
   isConnectionOrConnectingError,
   isHostAuthorizationRefusal,
   isLocalRefusal,
+  isPresentedConnectionOutage,
   isTimeoutFailure,
   isTransientTransportError,
   isUnsupportedRemoteRoute,
@@ -362,8 +363,6 @@ describe("presentRemoteError", () => {
       "RPC_WS_CANCELLED",
       "RPC_WS_DEADLINE",
       "RPC_WS_OVERLOAD",
-      "RPC_WS_INTERRUPTED",
-      "RPC_WS_UNAVAILABLE",
       "RPC_WS_RESULT",
     ] as const) {
       const typed = Object.assign(new Error(`${code}: Native request did not confirm`), {
@@ -373,6 +372,16 @@ describe("presentRemoteError", () => {
       const presented = presentRemoteError(typed, { explicit: true });
       expect(presented).toContain("outcome is unknown");
       expect(presented).not.toMatch(/\bTry again\b/i);
+    }
+  });
+
+  it("keeps a connection lost during a request recognizable as an outage", () => {
+    for (const code of ["RPC_WS_INTERRUPTED", "RPC_WS_UNAVAILABLE"]) {
+      const presented = presentRemoteError(
+        `${code}: Host connection ended before the result was known. The operation outcome is unknown; refresh state before retrying.`,
+        { explicit: true },
+      );
+      expect(isPresentedConnectionOutage(presented)).toBe(true);
     }
   });
 
