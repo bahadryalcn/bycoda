@@ -72,6 +72,8 @@ export function useTraySessions(
           failed: t("Not confirmed"),
           retry: t("Retry"),
           refresh: t("Refresh"),
+          setupIncomplete: t("Finish Assistant setup"),
+          readFailed: t("Could not refresh availability"),
         },
       },
     };

@@ -386,6 +386,37 @@ it("blocks group project deletion when a project starts working during confirmat
   expect(loadProjectGroups()).toHaveLength(1);
 });
 
+it("explains why deleting a group with projects is disabled when a project is busy or removal is unavailable", async () => {
+  saveProjectGroups([{ id: "clients", name: "Client work", collapsed: false }]);
+  saveProjectGroupAssignments({
+    [pathKey("/work/client")]: "clients",
+    [pathKey("/work/personal")]: "clients",
+  });
+  await renderRail(true, {
+    onRemoveProject: vi.fn(),
+    busyPaths: ["/work/client"],
+  });
+  act(() => button("Client work group options").click());
+  act(() => button("Delete").click());
+  const busyItem = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+    (node) => node.textContent?.includes("Delete group with projects"),
+  )!;
+  expect(busyItem.disabled).toBe(true);
+  expect(busyItem.textContent).toContain("Stop active sessions in this group first.");
+
+  act(() => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  await renderRail(true, { onRemoveProject: undefined });
+  act(() => button("Client work group options").click());
+  act(() => button("Delete").click());
+  const unavailableItem = [
+    ...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'),
+  ].find((node) => node.textContent?.includes("Delete group with projects"))!;
+  expect(unavailableItem.disabled).toBe(true);
+  expect(unavailableItem.textContent).toContain("Project removal is unavailable here.");
+});
+
 it("keeps the group and failed projects retryable after a partial removal", async () => {
   saveProjectGroups([{ id: "clients", name: "Client work", collapsed: false }]);
   saveProjectGroupAssignments({

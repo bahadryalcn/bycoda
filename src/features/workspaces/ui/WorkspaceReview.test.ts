@@ -238,6 +238,44 @@ it("requires repository and title before preparing a publication", async () => {
   ).toHaveLength(1);
 });
 
+it("separates loading, failed capability reads, and confirmed lack of PR publication support", async () => {
+  let resolveCaps!: (caps: string[]) => void;
+  vi.mocked(getWorkspaceCapabilities).mockReturnValueOnce(
+    new Promise<string[]>((resolve) => {
+      resolveCaps = resolve;
+    }),
+  );
+  vi.mocked(workspaceRequest).mockImplementation(
+    async (method) => (method === "workspaces.get" ? workspace : plan) as never,
+  );
+  await renderReview();
+  expect(button("Create PR").getAttribute("aria-disabled")).toBe("true");
+  expect(button("Create PR").getAttribute("aria-description")).toBe(
+    "Checking workspace capabilities…",
+  );
+
+  await act(async () => resolveCaps(["workspaces.delivery.v1"]));
+  expect(button("Create PR").getAttribute("aria-disabled")).toBe("true");
+  expect(button("Create PR").getAttribute("aria-description")).toBe(
+    "Update bycoda Host to review and deliver workspace changes.",
+  );
+
+  vi.mocked(getWorkspaceCapabilities).mockRejectedValueOnce(new Error("RPC offline"));
+  await act(async () => {
+    root.render(
+      createElement(WorkspaceReview, {
+        workspace,
+        context: { cwd: "/repo-2" },
+        onClose: vi.fn(),
+      }),
+    );
+  });
+  expect(button("Create PR").getAttribute("aria-disabled")).toBe("true");
+  expect(button("Create PR").getAttribute("aria-description")).toBe(
+    "Couldn’t check workspace capabilities",
+  );
+});
+
 it("clears the selected commit diff on review refresh", async () => {
   const reviewedCommit = "c".repeat(40);
   const review = vi
