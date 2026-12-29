@@ -344,6 +344,13 @@ export function TerminalTools({
   const showSuggestionsItem = !!remoteShell || ((!toolbarTarget || inDock) && suggestionsAllowed);
   const savedFontChanged =
     !!onResetFontSize && savedFontSize !== undefined && fontSize !== savedFontSize;
+  const notReadyReason = !ready ? t("Wait for the terminal to finish starting.") : undefined;
+  const alternateReason = alternate
+    ? t("Unavailable while a full-screen terminal program is open.")
+    : undefined;
+  const startupReason = reviewingStartup
+    ? t("Startup script review is already running.")
+    : notReadyReason;
   const actionRows: DropdownMenuItem[] = [
     ...(showSuggestionsItem
       ? ([
@@ -353,6 +360,7 @@ export function TerminalTools({
             label: remoteShell ? t("Suggestions") : t("Command suggestions"),
             shortcut: "Ctrl+Space",
             disabled: !ready || alternate,
+            disabledReason: notReadyReason ?? alternateReason,
           },
         ] satisfies DropdownMenuItem[])
       : []),
@@ -373,6 +381,12 @@ export function TerminalTools({
             id: "send-agent",
             label: t("Send to agent"),
             disabled: mode === "search" || !terminal?.hasSelection(),
+            disabledReason:
+              mode === "search"
+                ? t("Close terminal search before sending selected text.")
+                : !terminal?.hasSelection()
+                  ? t("Select text in the terminal first.")
+                  : undefined,
           },
         ] satisfies DropdownMenuItem[])
       : []),
@@ -387,13 +401,21 @@ export function TerminalTools({
             ),
             description: "Bash 4.4+, ls/cd/pwd/git",
             disabled: !ready,
+            disabledReason: notReadyReason,
           },
-          { kind: "item", id: "zsh", label: t("Zsh suggestions"), disabled: !ready },
+          {
+            kind: "item",
+            id: "zsh",
+            label: t("Zsh suggestions"),
+            disabled: !ready,
+            disabledReason: notReadyReason,
+          },
           {
             kind: "item",
             id: "powershell",
             label: t("PowerShell suggestions"),
             disabled: !ready,
+            disabledReason: notReadyReason,
           },
           { kind: "item", id: "about", label: t("About shell suggestions") },
         ] satisfies DropdownMenuItem[])
@@ -405,6 +427,7 @@ export function TerminalTools({
             id: "startup",
             label: t("Review startup scripts"),
             disabled: !ready || reviewingStartup,
+            disabledReason: startupReason,
           },
         ] satisfies DropdownMenuItem[])
       : []),
@@ -413,7 +436,13 @@ export function TerminalTools({
     ...(terminal
       ? ([
           { kind: "item", id: "scroll", label: t("Scroll to bottom") },
-          { kind: "item", id: "clear", label: t("Clear terminal"), disabled: alternate },
+          {
+            kind: "item",
+            id: "clear",
+            label: t("Clear terminal"),
+            disabled: alternate,
+            disabledReason: alternateReason,
+          },
         ] satisfies DropdownMenuItem[])
       : []),
     ...(fontSize !== undefined
