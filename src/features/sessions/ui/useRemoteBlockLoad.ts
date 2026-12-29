@@ -90,6 +90,7 @@ export function useRemoteBlockLoad(
   const key = revision !== undefined ? JSON.stringify([block.id, revision]) : "";
 
   const [local, setLocal] = useState<LocalLoadState>({ key: "", entry: IDLE_ENTRY });
+  const [retryState, setRetryState] = useState({ key: "", count: 0 });
   const generation = useRef(0);
   const attemptedKey = useRef<string | null>(null);
 
@@ -107,10 +108,11 @@ export function useRemoteBlockLoad(
     : local.key === key
       ? local.entry
       : (stored ?? IDLE_ENTRY);
+  const requested = active || (Boolean(key) && retryState.key === key);
 
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- fetches the full block from the Host when this disclosure or inspector opens
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- fetches the full block from the Host when this disclosure or inspector opens or retries
   useEffect(() => {
-    if (!active || !onLoad || revision === undefined || !key) return;
+    if (!requested || !onLoad || revision === undefined || !key) return;
     if (attemptedKey.current === key) return;
     const current = owner?.remoteLoads.get(key) ?? IDLE_ENTRY;
     if (current.status !== "idle") {
@@ -130,22 +132,14 @@ export function useRemoteBlockLoad(
       isCurrent: () => generation.current === token,
       onSettled: (nextEntry) => setLocal({ key, entry: nextEntry }),
     });
-  }, [active, onLoad, owner, block.id, revision, key]);
+  }, [requested, retryState.count, onLoad, owner, block.id, revision, key]);
 
   const retry = () => {
     if (!onLoad || revision === undefined || !key || entry.status === "pending") return;
-    attemptedKey.current = key;
-    const token = ++generation.current;
+    owner?.remoteLoads.set(key, IDLE_ENTRY);
+    attemptedKey.current = null;
     setLocal({ key, entry: { status: "pending" } });
-    void runRemoteBlockLoad({
-      owner,
-      key,
-      blockId: block.id,
-      revision,
-      onLoad,
-      isCurrent: () => generation.current === token,
-      onSettled: (nextEntry) => setLocal({ key, entry: nextEntry }),
-    });
+    setRetryState((current) => ({ key, count: current.count + 1 }));
   };
 
   return {

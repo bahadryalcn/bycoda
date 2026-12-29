@@ -76,10 +76,11 @@ export function MenuRow({
     if (showReason && row.current && reasonAnchor !== row.current) setReasonAnchor(row.current);
   }, [showReason, reasonAnchor]);
 
-  const describedBy =
-    [ariaDescribedBy, showReason ? reasonId : undefined, !reason && hint.open ? hint.id : undefined]
-      .filter(Boolean)
-      .join(" ") || undefined;
+  const describedByIds: string[] = [];
+  if (ariaDescribedBy) describedByIds.push(ariaDescribedBy);
+  if (showReason) describedByIds.push(reasonId);
+  if (!reason && hint.open) describedByIds.push(hint.id);
+  const describedBy = describedByIds.length > 0 ? describedByIds.join(" ") : undefined;
 
   return (
     <>
