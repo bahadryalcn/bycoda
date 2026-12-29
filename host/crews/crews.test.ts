@@ -726,11 +726,13 @@ describe("host crews", () => {
     );
     const baseSession = vi.mocked(f.store.session).getMockImplementation();
     vi.mocked(f.store.session).mockImplementation(async (id: string) => {
-      if (id === "lead-delivery") return leadDelivery as Awaited<ReturnType<HostStore["session"]>>;
-      if (id === "lead-stopped") return leadStopped as Awaited<ReturnType<HostStore["session"]>>;
+      if (id === "lead-delivery")
+        return leadDelivery as unknown as Awaited<ReturnType<HostStore["session"]>>;
+      if (id === "lead-stopped")
+        return leadStopped as unknown as Awaited<ReturnType<HostStore["session"]>>;
       return baseSession
         ? baseSession(id)
-        : (leadDelivery as Awaited<ReturnType<HostStore["session"]>>);
+        : (leadDelivery as unknown as Awaited<ReturnType<HostStore["session"]>>);
     });
     // Seed two active runs waiting on coordinator routing, placed before unrelated runs in tick order.
     const deliveryRun = (await readCrewRun(f.store, "run-delivery"))!;
