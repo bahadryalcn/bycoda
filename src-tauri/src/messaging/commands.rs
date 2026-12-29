@@ -3,7 +3,7 @@ use super::snapshots::{self, CachedPage, CachedThreads};
 use super::store::{valid_id, Store, STORE_LOCK};
 use super::types::{
     now_ms, Account, AccountActions, AccountView, ArchiveResult, DevicePoll, DeviceStart,
-    MailDraft, Message, MessagePage, Provider, SaveAccountInput, Secret, Thread, ThreadTarget,
+    MailDraft, Message, MessagePage, Provider, SaveAccountInput, Secret, ThreadList, ThreadTarget,
 };
 use super::{discord, email, microsoft, slack, teams};
 use serde_json::Value;
@@ -417,7 +417,8 @@ pub async fn messaging_list_threads(
     account_id: String,
     limit: Option<usize>,
     account_revision: Option<u64>,
-) -> Result<Vec<Thread>, String> {
+    with_warning: Option<bool>,
+) -> Result<Value, String> {
     let limit = limit
         .unwrap_or(DEFAULT_THREAD_LIMIT)
         .clamp(1, MAX_THREAD_LIMIT);
@@ -427,30 +428,46 @@ pub async fn messaging_list_threads(
     let fence = snapshots::fence(&store, &account_id);
     blocking(move || {
         valid_id(&account_id)?;
-        let (threads, account) =
+        let (list, account) =
             with_stored_account(&store, &account_id, account_revision, |account, secret| {
-                let threads = match account.provider {
+                let list = match account.provider {
                     Provider::Email => {
                         snapshots::resume_mailbox(&store, account, previews_version);
-                        email::list_threads(account, secret, limit, previews_version)
+                        ThreadList {
+                            threads: email::list_threads(account, secret, limit, previews_version)?,
+                            warning: None,
+                        }
                     }
                     Provider::Slack => {
                         let cached =
                             snapshots::cached_threads(&store, &account.id, account.updated_at);
-                        slack::refresh_threads(
-                            account,
-                            secret,
-                            limit,
-                            cached.as_ref().map_or(&[], |list| list.threads.as_slice()),
-                        )
+                        ThreadList {
+                            threads: slack::refresh_threads(
+                                account,
+                                secret,
+                                limit,
+                                cached.as_ref().map_or(&[], |list| list.threads.as_slice()),
+                            )?,
+                            warning: None,
+                        }
                     }
-                    Provider::Discord => discord::list_threads(account, secret, limit),
-                    Provider::Teams => teams::list_threads(account, secret, limit),
-                }?;
-                Ok((threads, account.clone()))
+                    Provider::Discord => discord::list_threads(account, secret, limit)?,
+                    Provider::Teams => ThreadList {
+                        threads: teams::list_threads(account, secret, limit)?,
+                        warning: None,
+                    },
+                };
+                Ok((list, account.clone()))
             })?;
-        snapshots::save_threads(&store, &account, fence, &threads);
-        Ok(threads)
+        // Never persist a partial result as a complete offline snapshot.
+        if list.warning.is_none() {
+            snapshots::save_threads(&store, &account, fence, &list.threads);
+        }
+        if with_warning == Some(true) {
+            serde_json::to_value(&list).map_err(|_| "Could not encode threads.".to_string())
+        } else {
+            serde_json::to_value(&list.threads).map_err(|_| "Could not encode threads.".to_string())
+        }
     })
     .await
 }

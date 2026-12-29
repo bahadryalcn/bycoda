@@ -99,8 +99,28 @@ vi.mock("../../../../shared/ui/settings", async () => {
         action,
         children,
       ),
-    Row: ({ label, children }: { label: ReactNode; children: ReactNode }) =>
-      createElement("div", null, label, children),
+    Row: ({
+      label,
+      description,
+      scope,
+      info,
+      children,
+    }: {
+      label: ReactNode;
+      description?: string;
+      scope?: string;
+      info?: ReactNode;
+      children: ReactNode;
+    }) =>
+      createElement(
+        "div",
+        null,
+        label,
+        info ? createElement("span", { "data-row-info": true }, info) : null,
+        description ? createElement("p", null, description) : null,
+        scope ? createElement("span", { "data-row-scope": true }, scope) : null,
+        children,
+      ),
   };
 });
 vi.mock("../../../providers/public/providerAccounts", async (importOriginal) => ({
@@ -235,6 +255,106 @@ it("shows one cap scope at a time and keeps saved provider caps available", asyn
   await act(async () => codex?.click());
   expect(tokenInputs().map((input) => input.value)).toContain("500");
   expect(container.textContent).not.toContain("Daily cost");
+});
+
+it("scopes the global Cost limits switch, warns before clearing populated caps, and preserves tokens, reserves and draft reset", async () => {
+  const limits = {
+    machineId: "host",
+    machineName: "Workstation",
+    maxRunningTasks: 2,
+    dailyAgentMinutes: 0,
+    usedMinutes: 0,
+    limitReached: false,
+  };
+  const baseDraft = orderDraft(
+    {
+      ...EMPTY_MODEL_ROUTING,
+      version: 0,
+      updatedAt: 0,
+      workCaps: {
+        total: { daily: { tokens: 1000, costUsd: 50 } },
+        providers: {
+          claude: { daily: { tokens: 400, costUsd: 20 } },
+          codex: { weekly: { costUsd: 35 } },
+        },
+        reservePercent: { claude: 15 },
+      },
+    } as never,
+    { maxRunningTasks: 2, dailyAgentMinutes: 0 },
+  );
+  let current = baseDraft;
+  const render = () =>
+    act(async () =>
+      root.render(
+        createElement(ModelOrderLimits, {
+          draft: current,
+          usage: limits,
+          onChange: (next) => {
+            current = next;
+          },
+        }),
+      ),
+    );
+  await render();
+
+  // Select Claude in the scoped provider selector.
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('button[aria-label^="Provider:"]')?.click(),
+  );
+  const claude = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (option) => option.textContent === "Claude Code",
+  );
+  await act(async () => claude?.click());
+
+  // Accessible scope on the global Cost limits switch is visible even when Claude is selected.
+  expect(container.textContent).toContain("Applies to all providers and total caps.");
+  const costSwitch = container.querySelector<HTMLButtonElement>(
+    '[role="switch"][aria-label="Cost limits (all providers)"]',
+  )!;
+  expect(costSwitch).not.toBeNull();
+  expect(costSwitch.getAttribute("aria-checked")).toBe("true");
+
+  // Keep free (%) exposes an explanation of automatic selection, tightest plan window, and overrides.
+  expect(container.textContent).toContain("tightest applicable plan window");
+  expect(container.textContent).toContain("Separate from calendar token and cost limits.");
+
+  // Turning off Cost limits warns before clearing; cancelling preserves all populated USD caps.
+  await act(async () => costSwitch.click());
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog).not.toBeNull();
+  expect(dialog.textContent).toContain("Clear all cost limits?");
+  expect(dialog.textContent).toContain("All providers");
+  expect(dialog.textContent).toContain("Claude Code");
+  expect(dialog.textContent).toContain("Codex");
+  expect(dialog.textContent).toContain("Save changes");
+  const cancel = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === "Cancel",
+  )!;
+  await act(async () => cancel.click());
+  expect(current.workCaps.total.daily.costUsd).toBe("50");
+  expect(current.workCaps.providers.claude?.daily.costUsd).toBe("20");
+  expect(current.workCaps.providers.codex?.weekly.costUsd).toBe("35");
+
+  // Confirming clears USD caps across total, Claude and Codex while keeping tokens and reserves.
+  await act(async () => costSwitch.click());
+  const confirmClear = [
+    ...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button'),
+  ].find((button) => button.textContent?.trim() === "Clear cost limits")!;
+  await act(async () => confirmClear.click());
+  await render();
+  expect(current.workCaps.total.daily.costUsd).toBe("");
+  expect(current.workCaps.providers.claude?.daily.costUsd).toBe("");
+  expect(current.workCaps.providers.codex?.weekly.costUsd).toBe("");
+  expect(current.workCaps.total.daily.tokens).toBe("1000");
+  expect(current.workCaps.providers.claude?.daily.tokens).toBe("400");
+  expect(current.workCaps.reserve.claude).toBe("15");
+  expect(costSwitch.getAttribute("aria-checked")).toBe("false");
+
+  // Resetting the draft before save restores Cost limits on and shows the saved USD caps again.
+  current = baseDraft;
+  await render();
+  expect(costSwitch.getAttribute("aria-checked")).toBe("true");
+  expect(container.textContent).toContain("Daily cost (USD)");
 });
 
 function rowProps(): ComponentProps<typeof ModelOrderRow> {

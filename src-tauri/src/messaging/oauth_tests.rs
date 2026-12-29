@@ -198,3 +198,30 @@ fn loopback_flow_reports_denied_and_frees_handle_on_cancel() {
     cancel(&start.handle);
     assert_eq!(poll(&start.handle).unwrap().status, "expired");
 }
+
+fn fake_transport(kind: std::io::ErrorKind, message: &str) -> ureq::Transport {
+    match ureq::Error::from(std::io::Error::new(kind, message)) {
+        ureq::Error::Transport(transport) => transport,
+        ureq::Error::Status(..) => unreachable!("io errors are transport errors"),
+    }
+}
+
+#[test]
+fn transport_errors_distinguish_timeouts_without_message_delivery_warning() {
+    let timeout = fake_transport(std::io::ErrorKind::TimedOut, "secret=raw-timeout");
+    let text = transport_error(Purpose::Google, &timeout);
+    assert_eq!(
+        text,
+        "Could not reach Google sign-in (the request timed out). Check your connection and try again."
+    );
+    assert!(!text.contains("may already have been sent"));
+    assert!(!text.contains("raw-timeout"));
+
+    let refused = fake_transport(std::io::ErrorKind::ConnectionRefused, "secret=raw-refused");
+    let text = transport_error(Purpose::Slack, &refused);
+    assert_eq!(
+        text,
+        "Could not reach Slack sign-in (connection or TLS failed). Check your connection and try again."
+    );
+    assert!(!text.contains("raw-refused"));
+}

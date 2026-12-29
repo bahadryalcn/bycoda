@@ -26,10 +26,12 @@ import {
 } from "../model/mailDrafts";
 import { replyToThread, sendMail } from "../model/messagingApi";
 import { accountGeneration, subscribeMessagingCaches } from "../model/messagingCache";
+import { openMessagingSettings } from "../model/messagingSettings";
 import type { MessageThread, MessagingAccount, ThreadMessage } from "../model/messagingTypes";
 import { clearReplyDraft, readReplyDraft } from "../model/replyDrafts";
 import { MessagingProviderMark } from "./MessagingProviderMark";
 import { RichMailEditor } from "./RichMailEditor";
+import { isMessagingSetupError } from "./slackPresentation";
 
 type Route =
   | { type: "new"; accounts: MessagingAccount[]; defaultAccountId: string }
@@ -46,11 +48,13 @@ function formatMailAccount(account: MessagingAccount): string {
 export function MailComposer({
   draftKey,
   route,
+  onOpenSettings,
   onSent,
   onSendingChange,
 }: {
   draftKey: string;
   route: Route;
+  onOpenSettings?: () => void;
   onSent: (message: ThreadMessage) => void;
   onSendingChange?: (sending: boolean) => void;
 }) {
@@ -398,7 +402,21 @@ export function MailComposer({
         onSend={startSend}
         footerTrailing={sendButton}
       />
-      {feedback ? <InlineError details={feedback.details}>{feedback.title}</InlineError> : null}
+      {feedback ? (
+        <InlineError
+          details={feedback.details}
+          action={
+            feedback.details && isMessagingSetupError("email", feedback.details)
+              ? {
+                  label: t("Open settings"),
+                  onClick: onOpenSettings ?? (() => openMessagingSettings("email")),
+                }
+              : undefined
+          }
+        >
+          {feedback.title}
+        </InlineError>
+      ) : null}
     </>
   );
 

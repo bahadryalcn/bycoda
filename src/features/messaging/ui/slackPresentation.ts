@@ -1,6 +1,11 @@
 import { t } from "../../../shared/i18n";
 import { threadPreview, type MessageFilters } from "../model/messageThreads";
-import type { MessageThread, MessagingAccount, ThreadMessage } from "../model/messagingTypes";
+import type {
+  MessageThread,
+  MessagingAccount,
+  MessagingProvider,
+  ThreadMessage,
+} from "../model/messagingTypes";
 
 export type SlackConversationKind = "channel" | "dm" | "group_dm";
 export type SlackScopeFilter = "all" | "channels" | "dms";
@@ -208,8 +213,32 @@ export function orderSlackThreads(
 
 const SLACK_SETUP_ERROR_PATTERN =
   /sign-in expired|reconnect|bot token|missing.*scope|oauth|invalid_auth|token_revoked|not_authed|not a member|\/invite/i;
+const EMAIL_SETUP_ERROR_PATTERN =
+  /sign-in expired|reconnect|rejected the sign-in|xoauth2|oauth|credentials are missing|password sign-in|app password|authenticationfailed|invalid credentials|login failed|\b535\b/i;
+const DISCORD_SETUP_ERROR_PATTERN =
+  /bot token|cannot read channel|cannot post in channel|no longer in the account|channel .* was not found|not have permission|reconnect|credentials are missing/i;
+const TEAMS_SETUP_ERROR_PATTERN =
+  /sign-in expired|reconnect|sign in with microsoft|denied access|grant consent|chat\.readwrite|credentials are missing/i;
 
 /** Whether a Slack error points to credentials, scopes, or workspace setup that Settings can fix. */
 export function isSlackSetupError(error: string | null | undefined): boolean {
   return Boolean(error && SLACK_SETUP_ERROR_PATTERN.test(error));
+}
+
+/** Whether a messaging provider error points to credentials, permissions, or account setup that Settings can fix. */
+export function isMessagingSetupError(
+  provider: MessagingProvider,
+  error: string | null | undefined,
+): boolean {
+  if (!error) return false;
+  switch (provider) {
+    case "slack":
+      return isSlackSetupError(error);
+    case "email":
+      return EMAIL_SETUP_ERROR_PATTERN.test(error);
+    case "discord":
+      return DISCORD_SETUP_ERROR_PATTERN.test(error);
+    case "teams":
+      return TEAMS_SETUP_ERROR_PATTERN.test(error);
+  }
 }
