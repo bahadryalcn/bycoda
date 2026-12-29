@@ -1,9 +1,11 @@
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { Text } from "../../../../shared/ui/Text";
 import { t, useLocale } from "../../../../shared/i18n";
+import { DropdownMenu } from "../../../../shared/ui/DropdownMenu";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
-import { Bot, Globe } from "../../../../shared/ui/icons";
-import { Activity, useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { Bot, Folder, Globe, Search } from "../../../../shared/ui/icons";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Button } from "../../../../shared/ui/Button";
 import {
   SessionDiscussionPanel,
@@ -11,20 +13,28 @@ import {
   type PanelSessionScope,
 } from "../../../sessions/public/SessionDiscussionPanel";
 import { isLocalSyncMachine } from "../../../connections/public/localSync";
-import { isRemoteProjectPath } from "../../../../shared/lib/paths";
 import { startForegroundPolling } from "../../../../shared/lib/foregroundPolling";
-import { remotePath, rememberRemoteProject } from "../../../connections/public/remoteProjects";
+import { observeResize } from "../../../../shared/lib/observeResize";
 import { SOCIAL_SCREEN_EVENT, takeSocialScreenRequest } from "../../model/socialNavigation";
 import type { InboxUnifiedResult, NeedsHumanItem } from "../../model/socialActions";
+import { accountNeedsYou } from "../accounts/accountsModel";
 import { SocialCommandDialog } from "./SocialCommandDialog";
 import { SocialNav, type SocialNavBadges } from "./SocialNav";
-import { SocialShellBar } from "./SocialShellBar";
 import { HostPanels } from "./HostPanels";
 import { SocialModelTargetContext } from "./SocialModelSource";
+import type {
+  SocialOverviewTarget,
+  SocialPostsTarget,
+  SocialRulesTarget,
+  SocialScreenProps,
+} from "./screens";
+import { SocialStatus } from "./SocialStatus";
+import { SocialWorkspacePicker } from "./SocialWorkspacePicker";
 import { START_PANEL, useSocialShell } from "./useSocialShell";
+import { useSocialChat } from "./useSocialChat";
 import { useSocialWorkspace } from "./useSocialWorkspace";
-import { SocialFirstRun } from "./SocialFirstRun";
 import { SocialChatLiveView } from "./SocialChatLiveView";
+import { SocialChatNotice } from "./SocialChatNotice";
 import { LiveScreen } from "../live/LiveScreen";
 import "./social-shell.css";
 
@@ -52,13 +62,24 @@ export type SocialShellProps = {
   onSessionMount?: (portal: PanelSessionPortal | null) => void;
 };
 
+/** The last counts a Host gave. A failed read leaves its part as it was. */
 type ShellBadgeCounts = {
-  unreadInbox: number;
-  attentionAccounts: number;
+  unreadInbox?: number;
+  /** The Host has more unread conversations than it counted. */
+  unreadPartial?: boolean;
+  attentionAccounts?: number;
+  /** Accounts whose page waits for the owner. */
+  needsHumanIds?: string[];
 };
-
-const EMPTY_BADGES: ShellBadgeCounts = { unreadInbox: 0, attentionAccounts: 0 };
 const BADGE_POLL_MS = 30_000;
+/** Below this width the section icons go, so sections and controls still fit one row. */
+const COMPACT_ROW_WIDTH = 896;
+
+/** The projects of the item a target names, when the target says so. */
+function targetProjects(target: unknown): string[] | undefined {
+  const { projectId, draft } = (target ?? {}) as SocialOverviewTarget & SocialPostsTarget;
+  return projectId ? [projectId] : draft?.projectIds;
+}
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -71,7 +92,10 @@ function isEditableTarget(target: EventTarget | null): boolean {
   );
 }
 
-/** Redesigned Social workspace: one workspace selector, global AI stop, its sections. */
+/**
+ * The Social workspace: its sections and, in the same row, the project filter, the status control,
+ * search and Ask AI. They cannot live in the app header, which shows the app's own tool tabs there.
+ */
 export function SocialShell({
   cwd,
   onClose,
@@ -84,15 +108,21 @@ export function SocialShell({
 }: SocialShellProps) {
   useLocale();
   const workspace = useSocialWorkspace(cwd);
-  const sections = useSocialShell(workspace.machineId);
+  const sections = useSocialShell(workspace.machineId, workspace.projectId);
   const { machineId, machines, client, shell, loaded, selectHost, selectWorkspace } = workspace;
   const navigate = sections.navigate;
   const [missingNoticeHost, setMissingNoticeHost] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [badgeState, setBadgeState] = useState<{ machineId: string; counts: ShellBadgeCounts }>({
-    machineId: "",
-    counts: EMPTY_BADGES,
-  });
+  const row = useRef<HTMLDivElement>(null);
+  const [compactRow, setCompactRow] = useState(false);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Follows the width of the section row while Social is mounted.
+  useEffect(() => {
+    if (!row.current) return;
+    return observeResize(row.current, ({ contentRect: { width } }) => {
+      if (width) setCompactRow(width < COMPACT_ROW_WIDTH);
+    });
+  }, []);
+  const [badgeCounts, setBadgeCounts] = useState<Record<string, ShellBadgeCounts>>({});
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Open or close the Social quick-jump dialog on Cmd/Ctrl+K when no text field owns the keystroke.
   useEffect(() => {
@@ -130,28 +160,29 @@ export function SocialShell({
         client.request<{ items: NeedsHumanItem[] }>("browser.needsHuman.list"),
       ]);
       if (!alive) return;
-      const unreadInbox =
-        inboxResult.status === "fulfilled" ? (inboxResult.value?.items?.length ?? 0) : 0;
+      const inbox = inboxResult.status === "fulfilled" ? inboxResult.value : undefined;
       const snapshot =
         accountsResult.status === "fulfilled" ? accountsResult.value?.snapshot : undefined;
-      const needsHumanIds = new Set(
-        needsHumanResult.status === "fulfilled"
-          ? (needsHumanResult.value?.items ?? []).map((item) => item.accountId)
-          : [],
-      );
+      const waiting = needsHumanResult.status === "fulfilled" ? needsHumanResult.value : undefined;
       const now = Date.now();
-      const attentionAccounts = (snapshot?.accounts ?? []).filter((account) => {
-        const capabilities = snapshot?.capabilities?.[account.id] ?? [];
-        const expired =
-          account.connected && account.expiresAt !== undefined && account.expiresAt < now;
-        return (
-          !account.connected ||
-          expired ||
-          capabilities.some((row) => row.status === "expired") ||
-          needsHumanIds.has(account.id)
-        );
-      }).length;
-      setBadgeState({ machineId, counts: { unreadInbox, attentionAccounts } });
+      setBadgeCounts((all) => {
+        const counts = { ...all[machineId] };
+        if (inbox?.items) {
+          counts.unreadInbox = inbox.items.length;
+          counts.unreadPartial = inbox.next !== undefined;
+        }
+        if (waiting?.items) counts.needsHumanIds = waiting.items.map((item) => item.accountId);
+        if (snapshot?.accounts)
+          counts.attentionAccounts = snapshot.accounts.filter((account) =>
+            accountNeedsYou({
+              account,
+              capabilities: snapshot.capabilities?.[account.id] ?? [],
+              needsHuman: counts.needsHumanIds?.includes(account.id),
+              now,
+            }),
+          ).length;
+        return { ...all, [machineId]: counts };
+      });
     };
     const poll = startForegroundPolling(loadBadges, BADGE_POLL_MS);
     return () => {
@@ -172,10 +203,11 @@ export function SocialShell({
           return;
         }
         // A post may belong to any project, so its list is not narrowed to the selected one.
-        if (request.screen === "content") selectWorkspace({ machineId: request.machineId });
+        if (request.screen === "posts") selectWorkspace({ machineId: request.machineId });
         else selectHost(request.machineId);
         navigate(request.screen, request.target, request.machineId);
       } else if (machineId) {
+        if (request.screen === "posts") selectWorkspace({ machineId });
         navigate(request.screen, request.target);
       }
     };
@@ -183,66 +215,65 @@ export function SocialShell({
     window.addEventListener(SOCIAL_SCREEN_EVENT, show);
     return () => window.removeEventListener(SOCIAL_SCREEN_EVENT, show);
   }, [machineId, machines, navigate, selectHost, selectWorkspace]);
-  const [chatOpen, setChatOpen] = useState(() => {
-    try {
-      return localStorage.getItem("bycoda.social.chatOpen") === "1";
-    } catch {
-      return false;
-    }
+  const queryClient = useQueryClient();
+  const chatTrigger = useRef<HTMLButtonElement>(null);
+  const chat = useSocialChat({
+    machine: machines.find((item) => item.id === machineId),
+    projects: workspace.projects,
+    projectId: workspace.projectId,
+    cwd,
+    onOpenSession,
+    onSessionMount,
   });
-  const machine = workspace.machines.find((item) => item.id === machineId);
-  const project = workspace.projects.find((item) => item.id === workspace.projectId);
-  const sessionCwd = !machine
-    ? ""
-    : project
-      ? !isLocalSyncMachine(machine)
-        ? remotePath(machine.environmentId, project.cwd)
-        : isRemoteProjectPath(project.cwd)
-          ? ""
-          : project.cwd
-      : isLocalSyncMachine(machine) && !isRemoteProjectPath(cwd)
-        ? cwd
-        : "";
-  const scope: PanelSessionScope = {
-    key: JSON.stringify(["social", machineId, workspace.projectId ?? null, sessionCwd]),
-    cwd: sessionCwd,
-    title: t("Social Media"),
+  const chatAvailable = !!onOpenSession && !!onSessionMount;
+  const turnOnSending =
+    client && shell.hostOnline
+      ? async () => {
+          await workspace.setSending(true);
+          await queryClient.invalidateQueries({ queryKey: ["social"] }).catch(() => undefined);
+        }
+      : undefined;
+  /** A link to an item the selected project would hide shows the item's project first. */
+  const openSection: SocialScreenProps["onNavigate"] = (screen, target) => {
+    const projectIds = targetProjects(target);
+    if (workspace.projectId && projectIds && !projectIds.includes(workspace.projectId))
+      selectWorkspace({ machineId, projectId: projectIds[0] });
+    navigate(screen, target);
   };
-  const setChat = (open: boolean) => {
-    setChatOpen(open);
-    try {
-      localStorage.setItem("bycoda.social.chatOpen", open ? "1" : "0");
-    } catch {
-      /* The panel remains usable without preference storage. */
-    }
-  };
-  // Hosts with retained sections stay mounted; the current Host is always included.
-  const hostIds = [...new Set([machineId, ...Object.keys(sections.panels)])].filter(Boolean);
-  const live = sections.screen === "live";
-  const visitedLive = Object.values(sections.panels).some((panel) =>
-    panel.visited.includes("live"),
-  );
-  const chatNeedsProject = !!machine && !isLocalSyncMachine(machine) && !sessionCwd;
-  const showChat = chatOpen && !!machine && !chatNeedsProject;
-  const offline = loaded && !shell.hostOnline;
-  const activeCounts =
-    client && shell.hostOnline && badgeState.machineId === machineId
-      ? badgeState.counts
-      : EMPTY_BADGES;
-  const navBadges: SocialNavBadges = {
-    ...(activeCounts.unreadInbox > 0
+  const here = machines.find(isLocalSyncMachine);
+  const thisComputer: SocialScreenProps["thisComputer"] = {
+    retry: workspace.retry,
+    ...(here
       ? {
-          inbox: {
-            count: activeCounts.unreadInbox,
-            countLabel: t("{p0} unread", { p0: activeCounts.unreadInbox }),
+          open: (screen, target) => {
+            selectHost(here.id);
+            navigate(screen, target, here.id);
           },
         }
       : {}),
-    ...(activeCounts.attentionAccounts > 0
+  };
+  // Hosts with retained sections stay mounted; the current Host is always included.
+  const hostIds = [...new Set([machineId, ...Object.keys(sections.panels)])].filter(Boolean);
+
+  const offline = loaded && !shell.hostOnline;
+  // The status control says when the computer is offline; the last known counts stay useful then.
+  const { unreadInbox, unreadPartial, attentionAccounts } = badgeCounts[machineId] ?? {};
+  const navBadges: SocialNavBadges = {
+    ...(unreadInbox
+      ? {
+          inbox: {
+            count: unreadInbox,
+            countLabel: unreadPartial
+              ? t("{p0}+ unread", { p0: unreadInbox })
+              : t("{p0} unread", { p0: unreadInbox }),
+          },
+        }
+      : {}),
+    ...(attentionAccounts
       ? {
           accounts: {
-            count: activeCounts.attentionAccounts,
-            countLabel: t("{p0} needing attention", { p0: activeCounts.attentionAccounts }),
+            count: attentionAccounts,
+            countLabel: t("{p0} needing attention", { p0: attentionAccounts }),
           },
         }
       : {}),
@@ -264,68 +295,105 @@ export function SocialShell({
           <Globe className="icon-sm" tone="secondary" aria-hidden />
           <span>{t("Social Media")}</span>
         </Text>
-        <SocialShellBar
-          client={client}
-          machines={workspace.machines}
-          machineId={machineId}
-          projects={workspace.projects}
-          projectId={workspace.projectId}
-          aiStopped={shell.aiStopped}
-          hostOnline={shell.hostOnline}
-          loading={!loaded}
-          onWorkspaceChange={(choice) => {
-            setMissingNoticeHost(false);
-            selectWorkspace(choice);
-          }}
-          onAiStateChange={workspace.setAiStopped}
-          onOpenSearch={() => setSearchOpen(true)}
-        />
       </Header>
+      <div
+        ref={row}
+        {...surfaceAttributes({ frame: "pane", edge: "bottom" }, "social-shell-navigation")}
+      >
+        <SocialNav
+          active={sections.screen}
+          onSelect={sections.navigate}
+          badges={navBadges}
+          compact={compactRow}
+        />
+        <div className="social-shell-nav-actions">
+          <SocialWorkspacePicker
+            machines={machines}
+            machineId={machineId}
+            projects={workspace.projects}
+            projectId={workspace.projectId}
+            onChange={(choice) => {
+              setMissingNoticeHost(false);
+              selectWorkspace(choice);
+            }}
+          />
+          {machineId ? (
+            <SocialStatus
+              key={machineId}
+              client={client}
+              shell={shell}
+              loading={workspace.checking}
+              setSending={workspace.setSending}
+              onAiStateChange={workspace.setAiStopped}
+              onOpenAiRules={() => navigate("rules", { view: "ai" } satisfies SocialRulesTarget)}
+            />
+          ) : null}
+          <Button
+            variant="ghost"
+            size="sm"
+            iconOnly
+            label={t("Search")}
+            shortcut="Mod+K"
+            data-social-search-trigger=""
+            onClick={() => setSearchOpen(true)}
+          >
+            <Search className="icon-sm" aria-hidden />
+          </Button>
+          {chatAvailable ? (
+            <Button
+              ref={chatTrigger}
+              variant="secondary"
+              size="sm"
+              startIcon={<Bot className="icon-sm" aria-hidden />}
+              aria-expanded={chat.open}
+              disabled={!chat.available}
+              disabledReason={
+                chat.available ? undefined : t("Add a project to this computer first.")
+              }
+              onClick={() => (chat.open ? chat.close() : chat.openChat())}
+            >
+              {t("Ask AI")}
+            </Button>
+          ) : null}
+          {chat.picking ? (
+            <DropdownMenu
+              anchor={chatTrigger}
+              label={t("Which project is this chat for?")}
+              items={workspace.projects.map((item) => ({
+                kind: "item" as const,
+                id: item.id,
+                label: item.name,
+                icon: <Folder className="icon-sm" aria-hidden />,
+              }))}
+              onPick={chat.pickProject}
+              onClose={chat.cancelPicking}
+            />
+          ) : null}
+        </div>
+      </div>
       {missingNoticeHost ? (
         <InlineError>
           {t("This computer is no longer available in Settings → Devices & sharing.")}
         </InlineError>
       ) : null}
-      {!live && workspace.problem ? (
+      {workspace.problem ? (
         <InlineError retry={{ onRetry: workspace.retry, label: t("Try again") }}>
           {workspace.problem}
         </InlineError>
       ) : null}
-      {!live && !workspace.problem && offline ? (
+      {!workspace.problem && offline ? (
         <InlineMessage tone="warning" retry={{ onRetry: workspace.retry, label: t("Try again") }}>
           {shell.unreachable
             ? t("Could not reach this computer.")
             : t("Scheduling is offline. Scheduled posts and replies wait until the Host is back.")}
         </InlineMessage>
       ) : null}
-      <SocialFirstRun machineId={machineId} />
-      <div {...surfaceAttributes({ frame: "pane", edge: "bottom" }, "social-shell-navigation")}>
-        <SocialNav active={sections.screen} onSelect={sections.navigate} badges={navBadges} />
-        {onOpenSession && onSessionMount ? (
-          <div className="social-shell-nav-actions">
-            <Button
-              variant="secondary"
-              size="sm"
-              startIcon={<Bot className="icon-sm" aria-hidden />}
-              aria-expanded={showChat}
-              disabled={!machine || chatNeedsProject}
-              disabledReason={
-                chatNeedsProject ? t("Choose a project on the selected machine.") : undefined
-              }
-              onClick={() => setChat(!chatOpen)}
-            >
-              {t("AI chat")}
-            </Button>
-          </div>
-        ) : null}
-      </div>
+
       <div className="flex min-h-0 min-w-0 flex-auto">
         <div className="flex min-h-0 min-w-0 flex-auto flex-col overflow-auto">
-          {visitedLive ? (
-            <Activity mode={live ? "visible" : "hidden"}>
-              <LiveScreen />
-            </Activity>
-          ) : null}
+          {/* Live streaming uses this computer alone, so it works before any Host is found. */}
+          {!machineId && sections.screen === "posts" ? <LiveScreen /> : null}
+
           {hostIds.map((host) => {
             const panel = sections.panels[host] ?? START_PANEL;
             return (
@@ -333,30 +401,34 @@ export function SocialShell({
                 key={host}
                 value={{
                   machine: workspace.machines.find((item) => item.id === host),
-                  cwd: host === machineId && project ? sessionCwd : "",
+                  cwd: host === machineId && chat.projectId ? chat.scope.cwd : "",
                 }}
               >
                 <HostPanels
                   machineId={host}
-                  active={!live && host === machineId}
+                  active={host === machineId}
                   screen={panel.screen}
                   target={panel.target}
                   visited={panel.visited}
                   projectId={workspace.projectFor(host)}
                   projects={workspace.projectsFor(host)}
                   shellState={workspace.shellFor(host)}
-                  onNavigate={sections.navigate}
+                  setup={host === machineId ? workspace.setup : undefined}
+                  onNavigate={openSection}
+                  thisComputer={thisComputer}
+                  openChat={host === machineId && chat.available ? chat.openChat : undefined}
+                  turnOnSending={host === machineId ? turnOnSending : undefined}
                 />
               </SocialModelTargetContext.Provider>
             );
           })}
         </div>
-        {showChat && onOpenSession && onSessionMount ? (
+        {chat.open ? (
           <SessionDiscussionPanel
-            key={scope.key}
-            scopeKey={scope.key}
-            title={t("Social Media")}
-            label={t("AI chat")}
+            key={chat.scope.key}
+            scopeKey={chat.scope.key}
+            title={t("Ask AI")}
+            label={t("Ask AI")}
             actions={
               client ? (
                 <SocialChatLiveView
@@ -366,13 +438,14 @@ export function SocialShell({
                 />
               ) : undefined
             }
-            onOpen={() => {
-              if (machine && project && !isLocalSyncMachine(machine))
-                rememberRemoteProject(machine.environmentId, project);
-              return onOpenSession(scope);
-            }}
-            onMount={onSessionMount}
-            onClose={() => setChat(false)}
+            notice={
+              chat.refused ? (
+                <SocialChatNotice prompt={chat.refused} onDismiss={chat.dismissRefused} />
+              ) : undefined
+            }
+            onOpen={chat.onOpen}
+            onMount={chat.onMount}
+            onClose={chat.close}
           />
         ) : null}
       </div>

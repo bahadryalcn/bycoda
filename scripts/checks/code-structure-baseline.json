@@ -653,7 +653,7 @@
       "cross-feature-deep-import": 1
     },
     "src/features/notifications/hooks/useSessionReminders.ts": {
-      "cross-feature-deep-import": 2
+      "cross-feature-deep-import": 1
     },
     "src/features/notifications/model/approvalToast.ts": {
       "cross-feature-deep-import": 3
@@ -672,9 +672,6 @@
     },
     "src/features/notifications/model/notifications.ts": {
       "cross-feature-deep-import": 3
-    },
-    "src/features/notifications/ui/NotificationMuteControl.tsx": {
-      "cross-feature-deep-import": 1
     },
     "src/features/notifications/ui/ProjectNotificationSettings.tsx": {
       "cross-feature-deep-import": 8
@@ -871,7 +868,7 @@
       "cross-feature-deep-import": 3
     },
     "src/features/quick-composer/ui/QuickModelSelector.tsx": {
-      "cross-feature-deep-import": 6
+      "cross-feature-deep-import": 5
     },
     "src/features/quick-composer/ui/QuickPermissions.tsx": {
       "cross-feature-deep-import": 2
@@ -1108,9 +1105,6 @@
     "src/features/settings/ui/BuildIdentityDetails.tsx": {
       "cross-feature-deep-import": 1
     },
-    "src/features/settings/ui/ChatSettings.tsx": {
-      "cross-feature-deep-import": 1
-    },
     "src/features/settings/ui/GeneralSettings.tsx": {
       "cross-feature-deep-import": 3,
       "feature-imports-app": 1
@@ -1138,7 +1132,7 @@
     },
     "src/features/settings/ui/SettingsView.tsx": {
       "cross-feature-deep-import": 4,
-      "feature-imports-app": 2
+      "feature-imports-app": 1
     },
     "src/features/settings/ui/ShortcutSettings.tsx": {
       "cross-feature-deep-import": 1
@@ -1186,12 +1180,6 @@
       "cross-feature-deep-import": 1
     },
     "src/features/social/model/socialPolicy.ts": {
-      "cross-feature-deep-import": 1
-    },
-    "src/features/social/model/socialProgramForm.ts": {
-      "cross-feature-deep-import": 1
-    },
-    "src/features/social/ui/SocialShortcut.tsx": {
       "cross-feature-deep-import": 1
     },
     "src/features/source-control/model/workspaceRepositories.ts": {
@@ -1459,7 +1447,7 @@
       "feature-imports-app": 4
     },
     "src/features/workspace/ui/TabGroupMenu.tsx": {
-      "cross-feature-deep-import": 4
+      "cross-feature-deep-import": 3
     },
     "src/features/workspace/ui/WorkspacePicker.tsx": {
       "cross-feature-deep-import": 5

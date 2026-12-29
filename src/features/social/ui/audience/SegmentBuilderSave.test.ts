@@ -40,11 +40,11 @@ describe("SegmentBuilder save", () => {
     const mock = clientMock();
     renderBuilder(mock);
     await flush();
-    setFieldValue(fieldByLabel("Segment name"), "  Warm Turkish leads ");
+    setFieldValue(fieldByLabel("Smart list name"), "  Warm Turkish leads ");
     setFieldValue(fieldByLabel("Language"), "tr");
     setFieldValue(fieldByLabel("Minimum interest score"), "40");
     setFieldValue(fieldByLabel("Name or text contains"), "price");
-    clickButton("Save segment");
+    clickButton("Save smart list");
     await flush();
 
     expect(mock.lists.save).toHaveBeenCalledWith({
@@ -58,9 +58,9 @@ describe("SegmentBuilder save", () => {
   it("treats a minimum score of zero as a condition", async () => {
     renderBuilder(clientMock());
     await flush();
-    setFieldValue(fieldByLabel("Segment name"), "Everyone scored");
+    setFieldValue(fieldByLabel("Smart list name"), "Everyone scored");
     setFieldValue(fieldByLabel("Minimum interest score"), "0");
-    expect(isBlocked(buttonByText("Save segment"))).toBe(false);
+    expect(isBlocked(buttonByText("Save smart list"))).toBe(false);
   });
 
   it("stays open with the Host reason and the typed conditions when saving fails", async () => {
@@ -68,22 +68,22 @@ describe("SegmentBuilder save", () => {
       lists: {
         ...clientMock().lists,
         save: vi.fn(async () => {
-          throw new Error("A segment with this name exists.");
+          throw new Error("A smart list with this name exists.");
         }),
       },
     });
     const { onClose, onSaved } = renderBuilder(mock);
     await flush();
-    setFieldValue(fieldByLabel("Segment name"), "Turkish");
+    setFieldValue(fieldByLabel("Smart list name"), "Turkish");
     setFieldValue(fieldByLabel("Language"), "tr");
-    clickButton("Save segment");
+    clickButton("Save smart list");
     await flush();
 
-    expect(bodyText()).toContain("A segment with this name exists.");
+    expect(bodyText()).toContain("A smart list with this name exists.");
     expect(onSaved).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
     expect(fieldByLabel("Language").value).toBe("tr");
-    expect(isBlocked(buttonByText("Save segment"))).toBe(false);
+    expect(isBlocked(buttonByText("Save smart list"))).toBe(false);
   });
 
   it("does not save twice while the first request is running", async () => {
@@ -93,11 +93,11 @@ describe("SegmentBuilder save", () => {
     });
     renderBuilder(mock);
     await flush();
-    setFieldValue(fieldByLabel("Segment name"), "Turkish");
+    setFieldValue(fieldByLabel("Smart list name"), "Turkish");
     setFieldValue(fieldByLabel("Language"), "tr");
-    clickButton("Save segment");
+    clickButton("Save smart list");
     await flush();
-    clickButton("Save segment");
+    clickButton("Save smart list");
     await flush();
     expect(mock.lists.save).toHaveBeenCalledTimes(1);
     expect(buttonByText("Cancel")?.disabled).toBe(true);

@@ -1,122 +1,161 @@
-import { Badge } from "../../../../shared/ui/Badge";
-import { InlineError } from "../../../../shared/ui/InlineError";
-import { surfaceAttributes } from "../../../../shared/ui/Surface";
-import { Heading } from "../../../../shared/ui/Heading";
-import { Text } from "../../../../shared/ui/Text";
-import { useRef, useState } from "react";
+import { useState, type ReactNode } from "react";
+import { copyText } from "../../../../platform/tauri/clipboard";
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
-import { CopyButton } from "../../../../shared/ui/CopyButton";
-import { DropdownMenu, type DropdownMenuItem } from "../../../../shared/ui/DropdownMenu";
-import type { HostProject } from "../../../connections/public/protocol";
 import { Disclosure } from "../../../../shared/ui/Disclosure";
-import {
-  Clock,
-  FileScript,
-  Globe,
-  MessageSquare,
-  MoreHorizontal,
-  Pause,
-  Play,
-  Shield,
-  SlidersHorizontal,
-  Trash2,
-  UsageIcon,
-  Zap,
-} from "../../../../shared/ui/icons";
-import { PlatformMark } from "../common/PlatformIcon";
-import type { SocialAccount, SocialSnapshot } from "../../model/social";
+import type { DropdownMenuItem } from "../../../../shared/ui/DropdownMenu";
+import { ArrowRight } from "../../../../shared/ui/icons";
+import { InlineError } from "../../../../shared/ui/InlineError";
+import { Surface } from "../../../../shared/ui/Surface";
+import { Tab, TabList, TabPanel, Tabs } from "../../../../shared/ui/Tabs";
+import { Text } from "../../../../shared/ui/Text";
+import type { HostProject } from "../../../connections/public/protocol";
+import { SOCIAL_PLATFORM_NAMES, type SocialAccount, type SocialSnapshot } from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
+import { socialQueryScope } from "../../model/socialQuery";
+import { NeedsHumanList } from "../browser/NeedsHumanList";
+import { PlatformMark } from "../common/PlatformIcon";
 import type { SocialAccountsTarget, SocialScreenProps } from "../shell/screens";
 import { AccountConnection } from "./AccountConnection";
-import { LinkedInAnalytics } from "../linkedin/LinkedInAnalytics";
-import { LinkedInBrowserProfile } from "../linkedin/LinkedInBrowserProfile";
-import { LinkedInCreator } from "../linkedin/LinkedInCreator";
-import { LinkedInLive } from "../linkedin/LinkedInLive";
-import { LinkedInNetwork } from "../linkedin/LinkedInNetwork";
-import { LinkedInPostManagement } from "../linkedin/LinkedInPostManagement";
-import { AccountPermissions } from "./AccountPermissions";
-import { AutonomySettings } from "./AutonomySettings";
-import { BrowserSettings } from "./BrowserSettings";
-import { ReplyRules } from "./ReplyRules";
-import { PostingTimes } from "./publishing/PostingTimes";
-import { AccountStatusMark } from "./AccountStatusMark";
-import { accountHealth, accountModeText } from "./accountsModel";
-import { useAccountWrite } from "./useAccountWrite";
-import { XApiSettings } from "./platform/XApiSettings";
-import { XAccountActions } from "./platform/XAccountActions";
-import { BrowserInboxHandoff } from "./platform/BrowserInboxHandoff";
-import { YouTubeManage } from "./youtube/YouTubeManage";
-import type { YouTubeSection } from "./youtube/youtubeForms";
-import { TikTokAccountTools } from "./platform/TikTokAccountTools";
-import { PublishedPostManagement } from "./platform/PublishedPostManagement";
-import { SnapchatProfilePanel } from "./SnapchatProfilePanel";
-import { snapchatAccountKey } from "../common/snapchatAccount";
-// Facebook Page panels
-import { socialQueryScope } from "../../model/socialQuery";
-import { FacebookLivePanel } from "./platform/FacebookLivePanel";
-import { FacebookManagementRequests } from "./platform/FacebookManagementRequests";
-import { FacebookMonetization } from "./platform/FacebookMonetization";
-import { FacebookPageActivity } from "./platform/FacebookPageActivity";
-import { FacebookBrowserPostDelete } from "./platform/FacebookBrowserPostDelete";
-import { FacebookProfileEditor } from "./platform/FacebookProfileEditor";
 import {
-  FacebookPersonalProfileForm,
-  FacebookProfilePhotos,
-} from "./platform/FacebookProfileForms";
+  accountHealth,
+  accountModeText,
+  accountProblemText,
+  capabilitySummary,
+} from "./accountsModel";
+import { AccountSignInPanel } from "./AccountSignInPanel";
+import { accountBlockedReason } from "./blockedReason";
+import { MoreActions } from "./MoreActions";
+import { AccountTools, hasAccountTools } from "./platform/AccountTools";
+import { PostingTimes } from "./publishing/PostingTimes";
+import { useAccountSummary } from "./useAccountSummary";
+import { useAccountWrite } from "./useAccountWrite";
 import "./accounts.css";
 
 export type AccountDetailProps = {
   client: SocialClient;
+  machineId: string;
   account: SocialAccount;
   snapshot: SocialSnapshot;
   projects: HostProject[];
   needsHuman: boolean | undefined;
   now?: number;
   hostOnline: boolean;
+  /** The owner pressed "Sign in" on the account's row. */
+  startSignIn?: boolean;
   onChanged(): void;
-  youtubeSection?: YouTubeSection;
+  youtubeSection?: SocialAccountsTarget["youtubeSection"];
   accountSection?: SocialAccountsTarget["accountSection"];
-  onNavigate?: SocialScreenProps["onNavigate"];
+  onNavigate: SocialScreenProps["onNavigate"];
 };
 
+/** A question with its current answer. The answer opens in place, and its body mounts on demand. */
+function DetailRow({
+  label,
+  value,
+  defaultOpen,
+  children,
+}: {
+  label: string;
+  value?: string;
+  defaultOpen: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  // Once opened the body stays mounted, so an unsaved edit survives closing the row.
+  const [opened, setOpened] = useState(defaultOpen);
+  return (
+    <Disclosure
+      variant="row"
+      chevron="end"
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setOpened(true);
+      }}
+      summary={<DetailAnswer label={label} value={value} />}
+    >
+      {opened ? <div className="social-detail-body">{children}</div> : null}
+    </Disclosure>
+  );
+}
+
+/** A question that is answered on another screen: the current answer, and the way there. */
+function DetailLink({ label, value, onOpen }: { label: string; value?: string; onOpen(): void }) {
+  return (
+    <div>
+      <Button
+        variant="item"
+        fullWidth
+        padding={{ inline: "sm", block: "none" }}
+        endIcon={<ArrowRight className="icon-sm" aria-hidden />}
+        onClick={onOpen}
+      >
+        <DetailAnswer label={label} value={value} />
+      </Button>
+    </div>
+  );
+}
+
+function DetailAnswer({ label, value }: { label: string; value?: string }) {
+  return (
+    <span className="social-detail-answer">
+      <Text as="span" size="body" weight="medium">
+        {label}
+      </Text>
+      {value ? (
+        <Text as="span" size="caption" tone="muted" truncate>
+          {value}
+        </Text>
+      ) : null}
+    </span>
+  );
+}
+
 /**
- * One account: its health and connection, who may use it, how far AI may act, browser options, its
- * posting times and its reply rules. Pause and removing the connection sit in the overflow menu.
+ * One account. What it needs from the owner comes first and only when there is something; below it
+ * each row is a question with its current answer. The platform's own tools have their own tab.
  */
 export function AccountDetail({
   client,
+  machineId,
   account,
   snapshot,
   projects,
   needsHuman,
   now,
   hostOnline,
+  startSignIn = false,
   onChanged,
   youtubeSection,
   accountSection,
   onNavigate,
 }: AccountDetailProps) {
   const [openedAt] = useState(Date.now);
-  const [browserStatus, setBrowserStatus] = useState<string>();
   const { failureTitle, details, is, write } = useAccountWrite(
     t("The account could not be changed. Try again."),
   );
   const confirmation = useConfirm();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const summary = useAccountSummary(client, account);
   const capabilities = snapshot.capabilities[account.id] ?? [];
-  const health = accountHealth({
-    account,
-    capabilities,
-    needsHuman,
-    now: now ?? openedAt,
-  });
-  const browserNeedsRetry =
-    account.connection === "browser" && browserStatus === "failed" && health.status === "ok";
-  const onThisComputer = account.executorId === snapshot.executorId;
   const disabled = !hostOnline;
+  const onThisComputer = account.executorId === snapshot.executorId;
+  // A page waiting for the owner has its own block; this is about the connection itself.
+  const connection = { account, capabilities, needsHuman: false, now: now ?? openedAt };
+  const problem = accountProblemText(connection);
+  const problemTone = !account.connected
+    ? "secondary"
+    : accountHealth(connection).status === "error"
+      ? "danger"
+      : "warning";
+  const hasTools = hasAccountTools(account, snapshot, hostOnline);
+  const wantsTools = accountSection === "tools" || youtubeSection !== undefined;
+  const [tab, setTab] = useState<"account" | "tools">(wantsTools ? "tools" : "account");
+  const [toolsOpened, setToolsOpened] = useState(wantsTools);
+  // The saved state still says connected after a failed check, so the status line follows the check.
+  const [checkFailed, setCheckFailed] = useState(false);
+  const shownTab = hasTools ? tab : "account";
 
   const pause = () =>
     void write("pause", () =>
@@ -128,7 +167,7 @@ export function AccountDetail({
       .then((result) => result !== undefined && onChanged())
       .catch(() => undefined);
   const remove = () =>
-    confirmation
+    void confirmation
       .confirm({
         title: t("Remove the connection of {p0}?", { p0: account.name }),
         message: t(
@@ -151,473 +190,165 @@ export function AccountDetail({
       kind: "item",
       id: "pause",
       label: account.paused ? t("Resume account") : t("Pause account"),
-      icon: account.paused ? (
-        <Play className="icon-sm" aria-hidden />
-      ) : (
-        <Pause className="icon-sm" aria-hidden />
-      ),
       disabled: disabled || is("pause"),
     },
+    { kind: "item", id: "results", label: t("See results") },
+    { kind: "item", id: "copy", label: t("Copy account ID") },
+    { kind: "sep" },
     {
       kind: "item",
       id: "remove",
       label: t("Remove connection"),
-      icon: <Trash2 className="icon-sm" aria-hidden />,
       danger: true,
       disabled: disabled || !account.connected,
     },
   ];
   const pick = (id: string) => {
-    setMenuOpen(false);
     if (id === "pause") pause();
+    else if (id === "results") onNavigate("posts", { view: "results", accountId: account.id });
+    else if (id === "copy") void write("copy", () => copyText(account.id)).catch(() => undefined);
     else remove();
   };
 
-  const publishedPostPlatform =
-    account.platform === "reddit"
-      ? "reddit"
-      : account.platform === "telegram" &&
-          account.accountType === "channel" &&
-          account.connection === "token"
-        ? "telegram"
-        : undefined;
-  const canManagePublishedPosts =
-    publishedPostPlatform &&
-    account.connected &&
-    onThisComputer &&
-    !disabled &&
-    capabilities.some(({ operation, status }) => operation === "delete" && status === "available");
-  const canOpenRedditChat =
-    account.platform === "reddit" &&
-    account.connection === "browser" &&
-    account.connected &&
-    account.accessApproved &&
-    Boolean(account.platformId) &&
-    onThisComputer;
-  const hasPlatformTools =
-    canManagePublishedPosts ||
-    canOpenRedditChat ||
-    account.platform === "x" ||
-    account.platform === "youtube" ||
-    (account.platform === "tiktok" && account.connected) ||
-    (account.platform === "snapchat" &&
-      (account.accountType === "public_profile" || account.connection === "browser")) ||
-    (account.platform === "linkedin" && account.connected) ||
-    (account.platform === "facebook" &&
-      (account.accountType === "page" ||
-        (account.accountType === "member" && account.connection === "browser")) &&
-      account.connected &&
-      onThisComputer &&
-      !disabled);
+  const canDo = capabilitySummary(capabilities);
+  const accountTab = (
+    <Surface padding="none" dividers="pane" className="social-detail-rows">
+      <DetailLink
+        label={t("What AI may do")}
+        value={summary.ai}
+        onOpen={() => onNavigate("rules", { view: "ai", accountId: account.id })}
+      />
+      <DetailRow
+        label={t("Posting times")}
+        value={summary.postingTimes}
+        defaultOpen={accountSection === "posting-times"}
+      >
+        <PostingTimes
+          key={JSON.stringify([socialQueryScope(client), account.id])}
+          client={client}
+          account={account}
+          disabled={disabled}
+        />
+      </DetailRow>
+      <DetailLink
+        label={t("Rules")}
+        value={summary.rules}
+        onOpen={() => onNavigate("rules", { view: "rules", accountId: account.id })}
+      />
+      <DetailRow
+        label={t("Connection")}
+        value={[accountModeText(account), canDo].filter(Boolean).join(" · ")}
+        defaultOpen={accountSection === "connection"}
+      >
+        <AccountConnection
+          client={client}
+          account={account}
+          capabilities={capabilities}
+          onThisComputer={onThisComputer}
+          disabled={disabled}
+          signInAbove={problem !== undefined}
+          onChanged={onChanged}
+          onCheckFailed={setCheckFailed}
+        />
+      </DetailRow>
+    </Surface>
+  );
 
   return (
-    <div className="social-accounts-screen social-detail">
+    <div className="social-accounts-screen">
       <div className="social-detail-status">
         <PlatformMark platform={account.platform} size="lg" />
-        <Badge size="sm" tone="neutral">
-          {accountModeText(account)}
-        </Badge>
-        {/* The sheet title names the account; health shows only when it needs attention. */}
-        {browserNeedsRetry || health.status !== "ok" ? (
-          <>
-            <AccountStatusMark
-              status={browserNeedsRetry || health.status === "ok" ? "warn" : health.status}
-              label={browserNeedsRetry ? t("Connection needs a retry") : health.text}
-            />
-            <Text
-              size="caption"
-              tone={health.status === "error" && !browserNeedsRetry ? "danger" : "warning"}
-              weight="medium"
-            >
-              {browserNeedsRetry ? t("Connection needs a retry") : health.text}
-            </Text>
-          </>
-        ) : null}
-        {account.paused ? (
-          <>
-            <AccountStatusMark status="paused" label={t("Paused")} />
-            <Text size="caption" tone="warning">
-              {t("Paused")}
-            </Text>
-          </>
-        ) : null}
-        <Button
-          ref={menuTrigger}
-          className="social-detail-menu"
-          variant="ghost"
-          size="sm"
-          iconOnly
-          label={t("More actions")}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          onClick={() => setMenuOpen((value) => !value)}
-        >
-          <MoreHorizontal className="icon-sm" aria-hidden />
-        </Button>
-        {menuOpen ? (
-          <DropdownMenu
-            anchor={menuTrigger}
-            label={t("More actions")}
-            items={menu}
-            returnFocusRef={menuTrigger}
-            onPick={pick}
-            onClose={() => setMenuOpen(false)}
-          />
-        ) : null}
+        <Text as="span" tone={problem ? problemTone : checkFailed ? "warning" : "secondary"}>
+          {problem ??
+            [
+              SOCIAL_PLATFORM_NAMES[account.platform],
+              account.paused
+                ? t("Paused")
+                : needsHuman
+                  ? t("Waiting for you")
+                  : checkFailed
+                    ? t("Connection needs a retry")
+                    : t("Connected"),
+            ].join(" · ")}
+        </Text>
+        <span className="social-detail-menu">
+          <MoreActions items={menu} onPick={pick} />
+        </span>
       </div>
-      {onNavigate ? (
-        <div className="social-detail-quick-links">
-          <Button
-            variant="ghost"
-            size="sm"
-            startIcon={<FileScript className="icon-sm" aria-hidden />}
-            onClick={() => onNavigate("content")}
-          >
-            {t("Posts")}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            startIcon={<UsageIcon className="icon-sm" aria-hidden />}
-            onClick={() => onNavigate("analytics", { accountId: account.id })}
-          >
-            {t("Analytics")}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            startIcon={<Zap className="icon-sm" aria-hidden />}
-            onClick={() => onNavigate("inbox", { view: "automations" })}
-          >
-            {t("Automations")}
-          </Button>
-          <CopyButton
-            size="sm"
-            variant="ghost"
-            label={t("Copy account ID")}
-            text={account.id}
-            resetKeys={[account.id]}
+      {failureTitle ? <InlineError details={details}>{failureTitle}</InlineError> : null}
+      {needsHuman ? (
+        <Surface variant="inset" padding="md">
+          <NeedsHumanList
+            client={client}
+            machineId={machineId}
+            accountId={account.id}
+            disabled={disabled}
+            quietWhenEmpty
           />
-        </div>
+        </Surface>
       ) : null}
-      {failureTitle ? (
-        <InlineError details={details}>
-          {t("The account could not be changed. Try again.")}
-        </InlineError>
-      ) : null}
-      {account.platform === "x" && account.connection !== "browser" ? (
-        <XApiSettings account={account} client={client} disabled={disabled} onChanged={onChanged} />
-      ) : null}
-      <AccountConnection
-        client={client}
-        account={account}
-        capabilities={capabilities}
-        projects={projects}
-        onThisComputer={onThisComputer}
-        disabled={disabled}
-        onChanged={onChanged}
-        onBrowserStatusChange={setBrowserStatus}
-      />
-      <section
-        {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "social-card")}
-        aria-label={t("Account settings")}
-      >
-        <Heading size="item">{t("Account settings")}</Heading>
-        <Disclosure
-          summary={
-            <span className="social-detail-topic">
-              <Shield className="icon-sm" aria-hidden />
-              {t("Who can use this account")}
-            </span>
-          }
-          variant="row"
-        >
-          <AccountPermissions
+      {problem ? (
+        <Surface variant="inset" padding="md" as="section" aria-label={t("Sign in")}>
+          <AccountSignInPanel
             client={client}
             account={account}
-            projects={projects}
+            capabilities={capabilities}
+            onThisComputer={onThisComputer}
             disabled={disabled}
-            onChanged={onChanged}
+            autoStart={startSignIn}
+            needed
+            onConnected={onChanged}
           />
-        </Disclosure>
-        <Disclosure
-          summary={
-            <span className="social-detail-topic">
-              <SlidersHorizontal className="icon-sm" aria-hidden />
-              {t("Autonomy")}
-            </span>
-          }
-          variant="row"
-        >
-          <AutonomySettings
-            client={client}
-            account={account}
+        </Surface>
+      ) : null}
+      {account.paused && account.connected ? (
+        <Surface variant="inset" padding="md" className="social-detail-notice">
+          <Text as="p">{t("Nothing is sent from this account while it is paused.")}</Text>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={is("pause")}
             disabled={disabled}
-            onChanged={onChanged}
-          />
-        </Disclosure>
-        {account.connection === "browser" ? (
-          <Disclosure
-            summary={
-              <span className="social-detail-topic">
-                <Globe className="icon-sm" aria-hidden />
-                {t("Browser")}
-              </span>
-            }
-            variant="row"
-            defaultOpen={needsHuman === true}
+            disabledReason={accountBlockedReason(disabled)}
+            onClick={pause}
           >
-            <BrowserSettings
-              client={client}
-              accountId={account.id}
-              accountName={account.name}
-              needsHuman={needsHuman === true}
-              disabled={disabled}
-            />
-          </Disclosure>
-        ) : null}
-        <Disclosure
-          summary={
-            <span className="social-detail-topic">
-              <Clock className="icon-sm" aria-hidden />
-              {t("Posting times")}
-            </span>
-          }
-          variant="row"
-          defaultOpen={accountSection === "posting-times"}
+            {t("Resume")}
+          </Button>
+        </Surface>
+      ) : null}
+      {hasTools ? (
+        <Tabs
+          value={shownTab}
+          onValueChange={(next) => {
+            setTab(next);
+            if (next === "tools") setToolsOpened(true);
+          }}
         >
-          <PostingTimes
-            key={JSON.stringify([socialQueryScope(client), account.id])}
-            client={client}
-            account={account}
-            disabled={disabled}
-          />
-        </Disclosure>
-        <Disclosure
-          summary={
-            <span className="social-detail-topic">
-              <MessageSquare className="icon-sm" aria-hidden />
-              {t("Reply rules")}
-            </span>
-          }
-          variant="row"
-        >
-          <ReplyRules client={client} account={account} projects={projects} disabled={disabled} />
-        </Disclosure>
-      </section>
-      {hasPlatformTools ? (
-        <section
-          {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "social-card")}
-          aria-label={t("Tools")}
-        >
-          <Heading size="item">{t("Tools")}</Heading>
-          {/* Each tool's key starts with its own name: siblings that share a key are duplicated
-              and lose their state when the account refreshes. */}
-          {account.platform === "x" ? (
-            <XAccountActions
-              key={JSON.stringify([
-                "x-actions",
-                socialQueryScope(client),
-                account.id,
-                account.platformId,
-                account.connection,
-              ])}
-              account={account}
-              client={client}
-              disabled={disabled}
-            />
-          ) : null}
-          {account.platform === "youtube" ? (
-            <Disclosure
-              summary={t("YouTube management")}
-              variant="row"
-              defaultOpen={Boolean(youtubeSection)}
-            >
-              <YouTubeManage
-                client={client}
+          <TabList label={account.name}>
+            <Tab value="account">{t("Account")}</Tab>
+            <Tab value="tools">{t("Tools")}</Tab>
+          </TabList>
+          <TabPanel value="account" keepMounted>
+            {accountTab}
+          </TabPanel>
+          <TabPanel value="tools" keepMounted>
+            {toolsOpened ? (
+              <AccountTools
                 account={account}
-                capabilities={capabilities}
-                disabled={disabled || !onThisComputer}
-                initialSection={youtubeSection}
-              />
-            </Disclosure>
-          ) : null}
-          {account.platform === "tiktok" && account.connected ? (
-            <TikTokAccountTools
-              key={`${account.executorId}:${account.id}:${account.platformId}:${account.connection}`}
-              client={client}
-              account={account}
-              projects={projects}
-              disabled={disabled || account.paused || !onThisComputer}
-              onChanged={onChanged}
-            />
-          ) : null}
-          {account.platform === "snapchat" &&
-          (account.accountType === "public_profile" || account.connection === "browser") ? (
-            <SnapchatProfilePanel
-              key={snapchatAccountKey(client, account)}
-              client={client}
-              account={account}
-              capabilities={capabilities}
-              disabled={disabled}
-              onThisComputer={onThisComputer}
-              onChanged={onChanged}
-            />
-          ) : null}
-          {account.platform === "linkedin" && account.connected ? (
-            <LinkedInAnalytics
-              key={JSON.stringify([
-                "analytics",
-                account.id,
-                account.platformId,
-                account.connection,
-              ])}
-              account={account}
-              client={client}
-              disabled={disabled}
-            />
-          ) : null}
-          {account.platform === "linkedin" &&
-          account.connected &&
-          account.connection === "oauth" ? (
-            <LinkedInPostManagement
-              key={JSON.stringify(["posts", account.id, account.platformId])}
-              account={account}
-              client={client}
-              disabled={disabled || !onThisComputer}
-            />
-          ) : null}
-          {account.platform === "linkedin" && account.connected ? (
-            <LinkedInLive
-              key={JSON.stringify(["live", account.id, account.platformId, account.connection])}
-              account={account}
-              client={client}
-              disabled={disabled || !onThisComputer}
-            />
-          ) : null}
-          {account.platform === "linkedin" && account.connected ? (
-            <LinkedInBrowserProfile
-              key={JSON.stringify(["profile", account.id, account.platformId, account.connection])}
-              account={account}
-              client={client}
-              disabled={disabled || !onThisComputer}
-            />
-          ) : null}
-          {account.platform === "linkedin" &&
-          account.connected &&
-          account.connection === "browser" ? (
-            <LinkedInNetwork
-              key={JSON.stringify(["network", account.id, account.platformId])}
-              account={account}
-              client={client}
-              disabled={disabled || !onThisComputer}
-            />
-          ) : null}
-          {account.platform === "linkedin" && account.connected ? (
-            <LinkedInCreator
-              key={JSON.stringify(["creator", account.id, account.platformId, account.connection])}
-              account={account}
-              client={client}
-              disabled={disabled || !onThisComputer}
-            />
-          ) : null}
-          {canOpenRedditChat ? (
-            <Disclosure summary={t("Direct messages")} variant="row">
-              <BrowserInboxHandoff
-                key={JSON.stringify([socialQueryScope(client), account.id, account.platformId])}
-                accountId={account.id}
                 client={client}
-                disabled={disabled}
-                instruction={t("Continue in Reddit Chat.")}
+                snapshot={snapshot}
+                projects={projects}
+                hostOnline={hostOnline}
+                onChanged={onChanged}
+                youtubeSection={youtubeSection}
+                onNavigate={onNavigate}
               />
-            </Disclosure>
-          ) : null}
-          {canManagePublishedPosts ? (
-            <Disclosure
-              summary={t("Posts")}
-              variant="row"
-              key={JSON.stringify([
-                "published-posts",
-                socialQueryScope(client),
-                account.id,
-                account.platformId,
-                account.connection,
-              ])}
-            >
-              <PublishedPostManagement
-                platform={publishedPostPlatform}
-                accountId={account.id}
-                accountName={account.name}
-                client={client}
-              />
-            </Disclosure>
-          ) : null}
-          {/* Facebook Page and personal profile management */}
-          {account.platform === "facebook" &&
-          (account.accountType === "page" ||
-            (account.accountType === "member" && account.connection === "browser")) &&
-          account.connected &&
-          onThisComputer &&
-          !disabled ? (
-            <div
-              key={JSON.stringify([
-                "facebook",
-                socialQueryScope(client),
-                account.id,
-                account.platformId,
-                account.connection,
-              ])}
-            >
-              <Disclosure summary={t("Edit profile")} variant="row">
-                {account.accountType === "member" ? (
-                  <FacebookPersonalProfileForm client={client} account={account} />
-                ) : (
-                  <FacebookProfileEditor client={client} account={account} />
-                )}
-              </Disclosure>
-              <Disclosure summary={t("Facebook profile photos")} variant="row">
-                <FacebookProfilePhotos client={client} account={account} />
-              </Disclosure>
-              {account.connection === "browser" &&
-              capabilities.some(
-                ({ operation, status }) => operation === "delete" && status === "available",
-              ) ? (
-                <Disclosure summary={t("Posts")} variant="row">
-                  <FacebookBrowserPostDelete client={client} accountId={account.id} />
-                </Disclosure>
-              ) : null}
-              {account.accountType === "page" && account.connection !== "browser" ? (
-                <>
-                  <Disclosure summary={t("Posts")} variant="row">
-                    <FacebookPageActivity client={client} accountId={account.id} />
-                  </Disclosure>
-                  <Disclosure summary={t("Facebook requests")} variant="row">
-                    <FacebookManagementRequests client={client} accountId={account.id} />
-                  </Disclosure>
-                  <Disclosure summary={t("Mentions")} variant="row">
-                    <FacebookPageActivity client={client} accountId={account.id} mentions />
-                  </Disclosure>
-                  <Disclosure summary={t("Live video")} variant="row">
-                    <FacebookLivePanel
-                      client={client}
-                      accountId={account.id}
-                      canStream={capabilities.some(
-                        ({ operation, status }) =>
-                          operation === "live.transmit" && status === "available",
-                      )}
-                    />
-                  </Disclosure>
-                </>
-              ) : null}
-              {account.accountType === "page" ? (
-                <Disclosure summary={t("Monetization")} variant="row">
-                  <FacebookMonetization client={client} account={account} />
-                </Disclosure>
-              ) : null}
-            </div>
-          ) : null}
-        </section>
-      ) : null}
+            ) : null}
+          </TabPanel>
+        </Tabs>
+      ) : (
+        accountTab
+      )}
       {confirmation.dialog}
     </div>
   );

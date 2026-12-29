@@ -8,7 +8,6 @@
   gap: 1.5rem;
   min-width: 0;
 }
-.content-editor-main,
 .content-preview-names,
 .content-library,
 .content-preview-link {
@@ -16,12 +15,98 @@
   flex-direction: column;
   min-width: 0;
 }
-.content-editor-main,
-.content-library {
-  gap: 1rem;
-}
 .content-library {
   gap: 0.75rem;
+}
+/* The form: accounts, composer, then only what the post uses. */
+.content-panel,
+.content-options,
+.content-extra,
+.content-repeat,
+.content-composer,
+.content-attachments-area,
+.content-suggestion,
+.content-popover-form,
+.content-preview-needs {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.content-panel {
+  gap: 1rem;
+}
+.content-options,
+.content-repeat {
+  gap: 0.75rem;
+}
+.content-extra,
+.content-attachments-area,
+.content-suggestion {
+  gap: 0.5rem;
+}
+.content-popover-form {
+  gap: 0.75rem;
+}
+.content-preview-needs {
+  align-items: flex-start;
+}
+.content-popover-form > button {
+  align-self: flex-start;
+}
+.content-preview-needs {
+  gap: 0.375rem;
+}
+.content-editor-accounts,
+.content-sets,
+.content-inline-answer,
+.content-repeat-row,
+.content-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.content-editor-project {
+  margin-inline-start: auto;
+}
+.content-inline-answer {
+  justify-content: space-between;
+}
+.content-repeat-row {
+  align-items: flex-end;
+}
+.content-repeat-row > * {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.content-account-choice,
+.content-extra-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.content-account-choice {
+  justify-content: space-between;
+}
+.content-extra-row {
+  align-items: flex-end;
+}
+.content-extra-row > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.content-attachments-area {
+  padding: 0.75rem 0.75rem 0;
+}
+.content-attachments {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.content-attachment {
+  inline-size: 4rem;
 }
 .content-editor-columns > .content-previews {
   position: sticky;
@@ -67,7 +152,6 @@
 .content-preview-media[data-count="1"] > .content-preview-thumb {
   aspect-ratio: 16 / 10;
 }
-.content-set,
 .content-slots,
 .content-suggestion-actions,
 .content-library-filters {
@@ -77,9 +161,6 @@
   gap: 0.5rem;
   min-width: 0;
 }
-.content-set {
-  align-items: flex-end;
-}
 .content-library-search {
   flex: 1 1 12rem;
 }
@@ -87,20 +168,6 @@
 .content-action {
   align-self: flex-start;
   justify-self: start;
-}
-/* The AI tools share one line until one of them has something to show. */
-.content-ai-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 0.5rem;
-  min-width: 0;
-}
-.content-ai-tools > .content-ai:has(> :nth-child(2)) {
-  flex: 1 1 100%;
-}
-.content-ai-tools:empty {
-  display: none;
 }
 .content-excluded {
   margin: 0;
@@ -120,6 +187,12 @@
   align-items: stretch;
   gap: 0.25rem;
   inline-size: 100%;
+}
+.content-library-item[data-blocked] > .content-thumb {
+  opacity: var(--ui-disabled-opacity);
+}
+.content-editor-columns[data-single] {
+  grid-template-columns: minmax(0, 1fr);
 }
 @container content-editor (max-width: 52rem) {
   .content-editor-columns {

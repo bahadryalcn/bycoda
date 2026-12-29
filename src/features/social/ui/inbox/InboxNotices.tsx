@@ -2,6 +2,7 @@ import { t } from "../../../../shared/i18n";
 import { InlineMessage } from "../../../../shared/ui/InlineError";
 import type { UnreadableAccount } from "./inboxTypes";
 import { Text } from "../../../../shared/ui/Text";
+import { capabilityReasonText } from "../common/capabilityText";
 import { unreadableText } from "./inboxModel";
 import "./inbox.css";
 
@@ -37,7 +38,10 @@ export function UnreadableNotice({
       </InlineMessage>
       <Text as="ul" size="caption" tone="secondary" leading="inherit" className="inbox-notice-list">
         {accounts.map((account) => (
-          <li key={account.accountId}>{text(account)}</li>
+          <li key={account.accountId}>
+            {names[account.accountId] || account.platform} ·{" "}
+            {capabilityReasonText({ status: "unsupported", reasonCode: account.reasonCode })}
+          </li>
         ))}
       </Text>
     </div>

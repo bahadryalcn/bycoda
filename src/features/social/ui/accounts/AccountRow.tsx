@@ -1,117 +1,115 @@
-import { useFormat, useT } from "../../../../shared/i18n";
-import { Badge } from "../../../../shared/ui/Badge";
+import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
-import { Surface } from "../../../../shared/ui/Surface";
+import { InlineError } from "../../../../shared/ui/InlineError";
 import { Text } from "../../../../shared/ui/Text";
-import { OverflowTooltip } from "../../../../shared/ui/Tooltip";
-import type { SocialAccount } from "../../model/social";
-import { HealthDot } from "../common/HealthDot";
+import { SOCIAL_PLATFORM_NAMES, type SocialAccount } from "../../model/social";
+import type { SocialClient } from "../../model/socialClient";
 import { PlatformMark } from "../common/PlatformIcon";
-import { AccountStatusMark } from "./AccountStatusMark";
-import { accountModeText, accountProjectCount, type AccountHealth } from "./accountsModel";
+import type { AccountHealth } from "./accountsModel";
+import { accountBlockedReason } from "./blockedReason";
+import { useAccountWrite } from "./useAccountWrite";
 import "./accounts.css";
 
 export type AccountRowProps = {
+  client: SocialClient;
   account: SocialAccount;
-  health: AccountHealth;
-  selected?: boolean;
-  onOpen: () => void;
+  /** Why the account needs its owner. A healthy account has none and shows no status at all. */
+  problem?: { text: string; status: AccountHealth["status"]; waiting: boolean };
+  /** The projects that may use it, by name. */
+  projectNames: readonly string[];
+  disabled: boolean;
+  onOpen(): void;
+  onSignIn(): void;
+  onChanged(): void;
 };
 
 /**
- * One account as a card: platform mark, name, connection mode, project access count and status.
- * Unhealthy accounts surface an explicit attention label and a sibling Reconnect action; the card
- * opens the account.
+ * One account in the list. The row opens it. A button appears only when there is a next step, is
+ * named after that step and does it: sign in, open the waiting page, or resume.
  */
-export function AccountRow({ account, health, selected = false, onOpen }: AccountRowProps) {
-  const t = useT();
-  const { formatNumber } = useFormat();
-  const projectCount = accountProjectCount(account);
-  const needsAttention = health.status !== "ok";
-
+export function AccountRow({
+  client,
+  account,
+  problem,
+  projectNames,
+  disabled,
+  onOpen,
+  onSignIn,
+  onChanged,
+}: AccountRowProps) {
+  const { failureTitle, details, is, write } = useAccountWrite(
+    t("The account could not be changed. Try again."),
+  );
+  const resume = () =>
+    void write("resume", () =>
+      client.request("accounts.pause", { accountId: account.id, paused: false }),
+    )
+      .then((result) => result !== undefined && onChanged())
+      .catch(() => undefined);
+  const action = problem
+    ? problem.waiting
+      ? { label: t("Open"), run: onOpen }
+      : { label: t("Sign in"), run: onSignIn }
+    : account.paused
+      ? { label: t("Resume"), run: resume }
+      : undefined;
   return (
-    <Surface
-      as="li"
-      variant="canvas"
-      frame="pane"
-      padding="none"
-      className="social-account-item"
-      data-selected={selected || undefined}
-    >
-      <Button
-        variant="item"
-        padding={{ inline: "lg", block: "md" }}
-        className="social-account-row"
-        aria-current={selected || undefined}
-        selected={selected}
-        onClick={onOpen}
-      >
-        <span className="social-account-row-head">
-          <PlatformMark platform={account.platform} size="lg" />
+    <li className="social-account-item">
+      <div className="social-account-line">
+        <Button
+          variant="item"
+          padding={{ inline: "md", block: "sm" }}
+          className="social-account-row"
+          onClick={onOpen}
+        >
+          <PlatformMark platform={account.platform} size="md" />
           <span className="social-account-row-text">
-            <span className="social-account-row-title">
-              <OverflowTooltip label={account.name}>
-                <Text
-                  size="body"
-                  tone="inherit"
-                  leading="inherit"
-                  weight="medium"
-                  truncate
-                  className="social-account-row-name"
-                >
-                  {account.name}
-                </Text>
-              </OverflowTooltip>
-              {!needsAttention && !account.paused ? (
-                <HealthDot status="ok" label={t("Connected")} />
-              ) : null}
-            </span>
-            <span className="social-account-row-meta">
-              <Badge size="sm" tone="neutral">
-                {accountModeText(account)}
-              </Badge>
-              {projectCount > 0 ? (
-                <Text size="caption" tone="muted">
-                  {projectCount === 1
-                    ? t("1 project")
-                    : t("{p0} projects", { p0: formatNumber(projectCount) })}
-                </Text>
-              ) : null}
-            </span>
-            {health.status !== "ok" || account.paused ? (
-              <span className="social-account-row-status">
-                {health.status !== "ok" ? (
-                  <>
-                    <AccountStatusMark status={health.status} label={health.text} />
-                    <Text
-                      size="caption"
-                      tone={health.status === "error" ? "danger" : "warning"}
-                      weight="medium"
-                    >
-                      {health.text}
-                    </Text>
-                  </>
-                ) : null}
-                {account.paused ? (
-                  <>
-                    <AccountStatusMark status="paused" label={t("Paused")} />
-                    <Text size="caption" tone="warning">
-                      {t("Paused")}
-                    </Text>
-                  </>
-                ) : null}
-              </span>
-            ) : null}
+            <Text as="span" size="body" weight="medium" truncate>
+              {account.name}
+            </Text>
+            <Text
+              as="span"
+              size="caption"
+              tone={
+                problem?.status === "error"
+                  ? "danger"
+                  : problem?.status === "warn"
+                    ? "warning"
+                    : "muted"
+              }
+              truncate
+            >
+              {problem
+                ? problem.text
+                : [
+                    SOCIAL_PLATFORM_NAMES[account.platform],
+                    account.paused ? t("Paused") : undefined,
+                    ...projectNames,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+            </Text>
           </span>
-        </span>
-      </Button>
-      {needsAttention ? (
-        <div className="flex flex-none items-center pe-(--space-3)">
-          <Button variant="secondary" size="xs" onClick={onOpen}>
-            {t("Reconnect")}
+        </Button>
+        {action ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={is("resume")}
+            disabled={disabled}
+            disabledReason={accountBlockedReason(disabled)}
+            aria-label={`${action.label}: ${account.name}`}
+            onClick={action.run}
+          >
+            {action.label}
           </Button>
+        ) : null}
+      </div>
+      {failureTitle ? (
+        <div className="social-account-note">
+          <InlineError details={details}>{failureTitle}</InlineError>
         </div>
       ) : null}
-    </Surface>
+    </li>
   );
 }

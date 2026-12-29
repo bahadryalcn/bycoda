@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SocialScreenProps } from "../shell/screens";
 import { AudienceScreen } from "./AudienceScreen";
 import {
+  ACCOUNT,
   asClient,
   bodyText,
   buttonByText,
@@ -13,7 +14,9 @@ import {
   flush,
   mountHost,
   person,
+  pickList,
   setFieldValue,
+  toggleSearchableOptions,
   type ClientMock,
   type MountedHost,
   SEGMENT_LIST,
@@ -22,8 +25,9 @@ import {
 let host: MountedHost;
 let mock: ClientMock;
 const onNavigate = vi.fn();
+const openChat = vi.fn();
 
-function render(overrides: Partial<ClientMock> = {}) {
+function render(overrides: Partial<ClientMock> = {}, extra: Partial<SocialScreenProps> = {}) {
   mock = clientMock(overrides);
   const props: SocialScreenProps = {
     client: asClient(mock),
@@ -31,13 +35,17 @@ function render(overrides: Partial<ClientMock> = {}) {
     shellState: { hostOnline: true, unreachable: false, aiStopped: false },
     active: true,
     onNavigate,
+    openChat,
+    ...extra,
   };
   host.render(createElement(AudienceScreen, props));
+  return props;
 }
 
 beforeEach(() => {
   host = mountHost();
   onNavigate.mockClear();
+  openChat.mockClear();
 });
 
 afterEach(() => {
@@ -45,28 +53,54 @@ afterEach(() => {
 });
 
 describe("AudienceScreen empty state", () => {
-  it("shows one sentence and Fill with AI beside the toolbar Find people", async () => {
+  it("shows a single page empty state with Find people, Import people and Ask AI when empty", async () => {
     render();
     await flush();
     await flush();
-    expect(bodyText()).toContain("No people yet.");
+    expect(bodyText()).toContain("No people yet");
     expect(
       [...document.querySelectorAll("button")].filter(
         (b) => b.textContent?.trim() === "Find people",
       ),
     ).toHaveLength(1);
-    expect(buttonByText("Fill with AI")).toBeTruthy();
+    expect(buttonByText("Import people")).toBeTruthy();
+    expect(document.querySelector('input[aria-label="Search people"]')).toBeNull();
+
+    clickButton("Ask AI");
+    expect(openChat).toHaveBeenCalledWith(
+      "Find people who commented on my recent posts and add them to Commenters",
+    );
   });
 
-  it("explains why Find people is unavailable when no account is connected", async () => {
+  it("hides Ask AI when chat is unavailable", async () => {
+    render({}, { openChat: undefined });
+    await flush();
+    await flush();
+    expect(buttonByText("Ask AI")).toBeUndefined();
+  });
+
+  it("offers Connect account directly when no account exists", async () => {
     render({ snapshot: vi.fn(async () => ({ accounts: [] })) });
     await flush();
     await flush();
-    expect(buttonByText("Find people")?.disabled).toBe(true);
-    expect(bodyText()).toContain("Connect an account in Accounts & Settings first.");
+    expect(bodyText()).toContain("No accounts yet");
+    expect(buttonByText("Find people")).toBeUndefined();
+    clickButton("Connect account");
+    expect(onNavigate).toHaveBeenCalledWith("accounts", { connect: true });
   });
 
-  it("opens the Find people dialog from the action", async () => {
+  it("distinguishes accounts that are not connected yet from zero accounts", async () => {
+    render({
+      snapshot: vi.fn(async () => ({ accounts: [{ ...ACCOUNT, connected: false }] })),
+    });
+    await flush();
+    await flush();
+    expect(bodyText()).toContain("No connected accounts");
+    clickButton("Connect account");
+    expect(onNavigate).toHaveBeenCalledWith("accounts", { connect: true });
+  });
+
+  it("opens the Find people dialog from the empty state action", async () => {
     render();
     await flush();
     await flush();
@@ -125,19 +159,20 @@ describe("AudienceScreen people table", () => {
     expect(bodyText()).not.toContain("Could not load more people.");
   });
 
-  it("offers to clear an unsupported segment search without showing people outside the segment", async () => {
-    const segment = { ...SEGMENT_LIST, filter: { query: "Ada" } };
+  it("offers to clear an unsupported smart list search without showing people outside it", async () => {
+    const smartList = { ...SEGMENT_LIST, filter: { query: "Ada" } };
     const base = clientMock();
     const list = vi.fn(async (input?: { search?: string; filter?: { query?: string } }) => {
       if (input?.search) throw new Error("Unknown or protected social field.");
       return { items: input?.filter?.query === "Ada" ? [person()] : [person({ name: "Grace" })] };
     });
     render({
-      lists: { ...base.lists, list: vi.fn(async () => ({ items: [segment] })) },
+      lists: { ...base.lists, list: vi.fn(async () => ({ items: [smartList] })) },
       people: { ...base.people, list },
     });
     await flush();
-    clickButton(segment.name);
+    await flush();
+    pickList(smartList.name);
     await flush();
     setFieldValue(
       document.querySelector<HTMLInputElement>('input[aria-label="Search people"]')!,
@@ -145,9 +180,11 @@ describe("AudienceScreen people table", () => {
     );
     await act(async () => new Promise((resolve) => setTimeout(resolve, 270)));
     const notice = document.querySelector('[role="alert"]');
-    expect(notice?.textContent).toContain("Update bycoda to search within this segment.");
+    expect(notice?.textContent).toContain(
+      "Update bycoda on this computer to search within this smart list.",
+    );
     expect(buttonByText("Grace")).toBeUndefined();
-    expect(list).toHaveBeenLastCalledWith({ listId: segment.id, search: "Grace", limit: 100 });
+    expect(list).toHaveBeenLastCalledWith({ listId: smartList.id, search: "Grace", limit: 100 });
 
     act(() => notice?.querySelector<HTMLButtonElement>("button")?.click());
     await flush();
@@ -183,20 +220,50 @@ describe("AudienceScreen people table", () => {
     expect(bodyText()).toContain("2 selected");
   });
 
-  it("uses the shared framed search field for people", async () => {
+  it("filters people live from the Filter popover, exposes tooltip and count, and offers Save as smart list", async () => {
+    const list = vi.fn(async () => ({ items: [person({ id: "p1", name: "Ada" })] }));
+    render({ people: { ...clientMock().people, list } });
+    await flush();
+    await flush();
+
+    const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="Filter people"]');
+    expect(trigger).toBeTruthy();
+    expect(trigger!.hasAttribute("data-tooltip-owner")).toBe(true);
+    act(() => trigger!.click());
+    toggleSearchableOptions("Status", "Replied");
+    await flush();
+
+    expect(list).toHaveBeenLastCalledWith({ filter: { stages: ["replied"] }, limit: 100 });
+    expect(trigger!.textContent?.trim()).toBe("1");
+    expect(document.querySelector('button[aria-label="Clear filters"]')).toBeTruthy();
+    clickButton("Save as smart list…");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("New smart list");
+    expect(bodyText()).toContain("Stage Replied");
+  });
+
+  it("uses the shared framed search field and no inner tabs", async () => {
     render({
       people: {
+        ...clientMock().people,
         list: vi.fn(async () => ({ items: [person({ id: "p1", name: "Ada" })] })),
-        get: vi.fn(),
-        update: vi.fn(),
-        merge: vi.fn(),
-        matchSuggestions: vi.fn(),
-        delete: vi.fn(),
-        export: vi.fn(),
       },
     });
     await flush();
+    await flush();
     const search = document.querySelector<HTMLInputElement>('input[aria-label="Search people"]');
     expect(search?.getAttribute("data-search-appearance")).toBe("field");
+    expect(document.querySelector('[role="tablist"]')).toBeNull();
+  });
+
+  it("opens a deep-linked person from target once", async () => {
+    const base = clientMock();
+    render(
+      { people: { ...base.people, list: vi.fn(async () => ({ items: [person({ id: "p1" })] })) } },
+      { target: { personId: "p1" } },
+    );
+    await flush();
+    await flush();
+    expect(mock.people.get).toHaveBeenCalledWith("p1");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Ada");
   });
 });

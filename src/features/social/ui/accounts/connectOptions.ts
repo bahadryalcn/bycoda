@@ -2,6 +2,7 @@
 import {
   SOCIAL_API_ACCOUNT_TYPES,
   SOCIAL_BROWSER_ACCOUNT_TYPES,
+  SOCIAL_PLATFORM_NAMES,
   TOKEN_PLATFORMS,
   type SocialAccount,
   type SocialPlatform,
@@ -47,7 +48,41 @@ export function hostConnection(
   return method === "token" || TOKEN_PLATFORMS.includes(platform) ? "token" : "oauth";
 }
 
-/** Whether a connection is made with a Host-held token rather than a browser or OAuth flow. */
-export function isTokenAccount(account: Pick<SocialAccount, "platform">): boolean {
-  return TOKEN_PLATFORMS.includes(account.platform);
+/** The numeric LinkedIn organization ID of an account that was connected before, or "". */
+export function organizationIdOf(account: Pick<SocialAccount, "platform" | "platformId">): string {
+  return account.platform === "linkedin"
+    ? (/^urn:li:organization:(\d+)$/.exec(account.platformId ?? "")?.[1] ?? "")
+    : "";
+}
+
+/**
+ * An account record that was started and never signed in, so the next attempt uses it instead of
+ * leaving another one behind. A record with a platform identity belongs to that identity for good.
+ */
+export function unfinishedAccount(
+  accounts: readonly SocialAccount[],
+  wanted: Pick<SocialAccount, "platform" | "accountType"> & {
+    connection: NonNullable<SocialAccount["connection"]>;
+  },
+): SocialAccount | undefined {
+  return accounts.find(
+    (account) =>
+      !account.connected &&
+      !account.platformId &&
+      account.platform === wanted.platform &&
+      account.accountType === wanted.accountType &&
+      (account.connection ?? "oauth") === wanted.connection,
+  );
+}
+
+/** "Instagram", then "Instagram 2": a name until the sign-in reports the account's own name. */
+export function newAccountName(
+  platform: SocialPlatform,
+  accounts: readonly Pick<SocialAccount, "name">[],
+): string {
+  const taken = new Set(accounts.map((account) => account.name));
+  const base = SOCIAL_PLATFORM_NAMES[platform];
+  let name = base;
+  for (let next = 2; taken.has(name); next++) name = `${base} ${next}`;
+  return name;
 }

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
 import type { Capability } from "../../model/social";
 import { CapabilityList } from "./CapabilityList";
 import { capabilityReasonText, needsConnection } from "./capabilityText";
@@ -25,7 +25,6 @@ it("states a shared connection reason once for grouped operations", () => {
   act(() =>
     root.render(
       createElement(CapabilityList, {
-        grouped: true,
         capabilities: [
           { operation: "publish", status: "expired", reasonCode: "browser.reconnect" },
           { operation: "reply", status: "expired", reasonCode: "browser.reconnect" },
@@ -79,6 +78,10 @@ it.each<[Row, string]>([
     "Connection needed",
   ],
   [{ operation: "reply", status: "pending", reasonCode: "some.new.code" }, "Checking…"],
+  [
+    { operation: "reply", status: "pending", reasonCode: "facebook.reply.api_required" },
+    "Permission needed",
+  ],
 ])("maps reason code %s to plain text", (row, text) => {
   expect(capabilityReasonText(row)).toBe(text);
 });
@@ -97,15 +100,14 @@ it("never shows the raw reason code", () => {
   expect(element.textContent).toContain("Direct messages");
 });
 
-it("marks available rows with a check and unavailable rows with the reason and Connect", () => {
-  const onConnect = vi.fn();
+it("marks available rows with a check and unavailable rows with their own reason", () => {
   act(() =>
     root.render(
       createElement(CapabilityList, {
-        onConnect,
         capabilities: [
           { operation: "publish", status: "available", reasonCode: "api.ready" },
-          { operation: "message.start", status: "expired", reasonCode: "browser.reconnect" },
+          { operation: "message.start", status: "unsupported", reasonCode: "unsupported.platform" },
+          { operation: "media", status: "unsupported", reasonCode: "unsupported.not_yet" },
         ],
       }),
     ),
@@ -113,16 +115,12 @@ it("marks available rows with a check and unavailable rows with the reason and C
   const rows = element.querySelectorAll("li");
   expect(rows[0]?.getAttribute("data-available")).toBe("true");
   expect(rows[0]?.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("Available");
-  expect(rows[0]?.querySelector("button")).toBeNull();
   expect(rows[1]?.getAttribute("data-available")).toBe("false");
-  expect(rows[1]?.textContent).toContain("Connection needed");
-  const connect = rows[1]?.querySelector("button");
-  expect(connect?.textContent?.trim()).toBe("Connect");
-  act(() => connect?.click());
-  expect(onConnect).toHaveBeenCalledTimes(1);
+  expect(rows[1]?.textContent).toContain("Not available on this platform");
+  expect(rows[2]?.textContent).toContain("Not available yet");
 });
 
-it("offers Connect only for connection fixes", () => {
+it("treats only connection problems as fixed by connecting", () => {
   expect(needsConnection({ status: "unsupported", reasonCode: "unsupported.platform" })).toBe(
     false,
   );

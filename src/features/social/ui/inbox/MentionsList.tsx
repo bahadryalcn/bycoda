@@ -3,9 +3,8 @@ import { isExternalUrl, openExternal } from "../../../../platform/tauri/openExte
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
-import { ExternalLink, RefreshCw } from "../../../../shared/ui/icons";
+import { ExternalLink } from "../../../../shared/ui/icons";
 import { InlineError } from "../../../../shared/ui/InlineError";
-import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Skeleton } from "../../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { Surface } from "../../../../shared/ui/Surface";
@@ -24,6 +23,8 @@ export type MentionsListProps = {
   capabilities?: Record<string, Capability[]>;
   accountId?: string;
   query?: string;
+  refresh: number;
+  onReset: () => void;
   onNavigate: SocialScreenProps["onNavigate"];
 };
 
@@ -243,6 +244,8 @@ export function MentionsList({
   capabilities,
   accountId = "",
   query = "",
+  refresh,
+  onReset,
   onNavigate,
 }: MentionsListProps) {
   const [mentions, setMentions] = useState<NormalizedMention[]>([]);
@@ -303,7 +306,7 @@ export function MentionsList({
     return () => {
       alive = false;
     };
-  }, [attempt, client, serializedSources]);
+  }, [attempt, client, serializedSources, refresh]);
 
   const needle = query.trim().toLocaleLowerCase();
   const visibleMentions = needle
@@ -319,22 +322,6 @@ export function MentionsList({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-auto flex-col gap-(--space-2)">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-(--space-2)">
-        <SectionLabel count={visibleMentions.length || undefined}>{t("Mentions")}</SectionLabel>
-        {scopedSources.length > 0 ? (
-          <Button
-            variant="secondary"
-            size="sm"
-            startIcon={<RefreshCw className="icon-sm" aria-hidden />}
-            loading={loading && mentions.length > 0}
-            disabled={loading}
-            onClick={reload}
-          >
-            {t("Refresh")}
-          </Button>
-        ) : null}
-      </div>
-
       {error ? (
         <InlineError
           details={error.details}
@@ -351,7 +338,7 @@ export function MentionsList({
             <SkeletonList leading="avatar" lines={2} rows={5} trailing="text" seed={14} />
           }
         />
-      ) : scopedSources.length === 0 ? (
+      ) : scopedSources.length === 0 && !accountId ? (
         <EmptyState
           kind="empty"
           context="panel"
@@ -363,11 +350,13 @@ export function MentionsList({
           action={{ label: t("Manage accounts"), onClick: () => onNavigate("accounts") }}
         />
       ) : visibleMentions.length === 0 && !error ? (
-        needle ? (
+        needle || accountId ? (
           <EmptyState
             kind="filtered"
             context="panel"
             description={t("No mentions match these filters.")}
+            onReset={onReset}
+            resetLabel={t("Clear filters")}
           />
         ) : (
           <EmptyState
@@ -375,6 +364,8 @@ export function MentionsList({
             context="panel"
             illustration="chat-empty"
             title={t("No mentions yet")}
+            onRetry={reload}
+            retryLabel={t("Refresh")}
             description={t(
               "Mentions from connected Instagram, Facebook, and TikTok accounts appear here.",
             )}

@@ -62,6 +62,7 @@ it("uses connection actions for idle and connected and keeps failure feedback", 
     await render("idle");
     expect(button("Connect", container)).toBeDefined();
     expect(container.textContent).not.toContain("Disconnected");
+    expect(container.textContent).toContain("Euler API key");
     await render("connected");
     expect(button("Disconnect", container)).toBeDefined();
     expect(container.textContent).not.toContain("Connected");
@@ -141,9 +142,17 @@ it("shows uncertain provider state and requires owner acknowledgement before cle
     await act(async () => {
       await vi.waitFor(() => expect(cache.getQueryData(["liveStream.live.status"])).toEqual(idle));
     });
+
+    // Opening manual disclosure and selecting Configured OBS server shows manual credentials notice
+    const summary = container.querySelector("summary");
+    await act(async () => summary?.click());
+    const manualBox = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    ).find((box) => box.closest("label")?.textContent?.includes("Configured OBS server"));
+    await act(async () => manualBox?.click());
     await vi.waitFor(() =>
       expect(container.textContent).toContain(
-        "Save a manual server and key under Stream credentials",
+        "Save a manual server and key under Manual OBS server & stream credentials",
       ),
     );
     expect(button("Start streaming", container)?.getAttribute("aria-disabled")).toBe("true");
@@ -194,14 +203,18 @@ it("explains the destination limit and permits replacement when an account is re
     { state: "idle", canStop: false, destinations: [] },
     accounts,
     async (container) => {
+      expect(container.textContent).toContain("Choose where to stream first.");
+      const startBtn = button("Start streaming", container);
+      expect(startBtn?.getAttribute("aria-describedby")).toBeTruthy();
+
       const choices = Array.from(
         container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
       );
       for (const choice of choices.slice(0, 6)) {
         await act(async () => choice.click());
       }
+      expect(container.textContent).not.toContain("Choose where to stream first.");
       expect(choices[6]?.disabled).toBe(true);
-      expect(choices[7]?.disabled).toBe(false);
       expect(container.textContent).toContain("You can stream to up to 6 accounts.");
       await act(async () => choices[0]?.click());
       expect(choices[6]?.disabled).toBe(false);
@@ -231,7 +244,63 @@ it("runs only one stop request and shows its failure while the broadcast remains
   );
 });
 
-it("renders the 4-tile KPI strip without aria-pressed, focuses target sections without starting broadcasts, and exposes safe copy actions", async () => {
+it("M05: shows a single guided setup card before OBS is configured instead of empty tiles and cards", async () => {
+  request.mockReset();
+  const status: LiveStreamStatus = {
+    connection: { platform: "tiktok", channel: "", attempts: 0, status: "idle" },
+    snapshot: {
+      viewers: 0,
+      totals: { diamonds: 0, gifts: 0, comments: 0, likes: 0, follows: 0, peakViewers: 0 },
+      topGifters: [],
+    },
+    obs: { configured: false },
+    eulerKeyConfigured: false,
+    events: [],
+  };
+  const live: LiveStreamLiveStatus = { state: "idle", canStop: false, destinations: [] };
+  request.mockImplementation(async (method: string) => {
+    if (method === "liveStream.status") return status;
+    if (method === "liveStream.report") return null;
+    if (method === "liveStream.live.status") return live;
+    if (method === "liveStream.live.accounts") return { accounts: [] };
+    return null;
+  });
+  const onOpenAccounts = vi.fn();
+  const cache = new QueryClient();
+  cache.setQueryData(["liveStream.status"], status);
+  cache.setQueryData(["liveStream.report"], null);
+  cache.setQueryData(["liveStream.live.status"], live);
+  cache.setQueryData(["liveStream.live.accounts"], { accounts: [] });
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: cache },
+          createElement(LiveStreamPanel, { onOpenAccounts }),
+        ),
+      ),
+    );
+    expect(container.textContent).toContain("Set up live streaming");
+    expect(container.textContent).not.toContain("Live overview");
+    expect(container.textContent).not.toContain("No live events yet");
+    expect(container.textContent).not.toContain("No session report yet");
+    expect(container.textContent).not.toContain("Configured OBS server");
+
+    await act(async () => button("Connect accounts", container)?.click());
+    expect(onOpenAccounts).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    cache.clear();
+  }
+});
+
+it("shows compact OBS status bar, safe copy actions, and preserves a running session across tab switches", async () => {
   request.mockReset();
   const status: LiveStreamStatus = {
     connection: { platform: "tiktok", channel: "creator_studio", attempts: 0, status: "connected" },
@@ -245,9 +314,17 @@ it("renders the 4-tile KPI strip without aria-pressed, focuses target sections w
     events: [],
   };
   const live: LiveStreamLiveStatus = {
-    state: "idle",
-    canStop: false,
-    destinations: [],
+    state: "streaming",
+    canStop: true,
+    destinations: [
+      {
+        accountId: "yt-1",
+        platform: "youtube",
+        label: "Main YouTube",
+        orientation: "horizontal",
+        state: "streaming",
+      },
+    ],
   };
   const accounts = [
     { accountId: "yt-1", platform: "youtube" as const, label: "Main YouTube" },
@@ -273,48 +350,45 @@ it("renders the 4-tile KPI strip without aria-pressed, focuses target sections w
   try {
     await act(async () =>
       root.render(
-        createElement(QueryClientProvider, { client: cache }, createElement(LiveStreamPanel)),
+        createElement(
+          QueryClientProvider,
+          { client: cache },
+          createElement(LiveStreamPanel, { active: true }),
+        ),
       ),
     );
-    const kpiGroup = container.querySelector('[role="group"][aria-label="Live overview"]');
-    expect(kpiGroup).not.toBeNull();
-    const tiles = Array.from(kpiGroup!.querySelectorAll("button"));
-    expect(tiles).toHaveLength(4);
-    for (const tile of tiles) {
-      expect(tile.hasAttribute("aria-pressed")).toBe(false);
-    }
-    expect(kpiGroup!.textContent).toContain("Configured");
-    expect(kpiGroup!.textContent).toContain("Status unknown");
-    expect(kpiGroup!.textContent).toContain("31 comments");
-
-    for (const [index, heading] of [
-      "Scene",
-      "Go live",
-      "Live source",
-      "Session report",
-    ].entries()) {
-      await act(async () => tiles[index]!.click());
-      const titleId = document.activeElement?.getAttribute("aria-labelledby");
-      expect(document.getElementById(titleId ?? "")?.textContent).toBe(heading);
-    }
-    expect(
-      request.mock.calls.some(([method]) => /live\.(start|stop)$|obsStream$/.test(method)),
-    ).toBe(false);
-
-    // Safe public CopyButtons exist for channel handle and OBS scene name.
+    expect(container.textContent).toContain("OBS streaming");
+    expect(container.textContent).toContain("Scene: Main Scene");
+    expect(container.textContent).toContain("Stop streaming");
     expect(button("Copy channel handle", container)).toBeDefined();
     expect(button("Copy scene name", container)).toBeDefined();
 
-    // Selecting both horizontal and vertical accounts updates the pre-flight broadcast summary.
-    const checkboxes = Array.from(
-      container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    // Switching away (active=false) and back (active=true) keeps the running session alive
+    await act(async () =>
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: cache },
+          createElement(LiveStreamPanel, { active: false }),
+        ),
+      ),
     );
-    await act(async () => checkboxes[0]!.click());
-    await act(async () => checkboxes[1]!.click());
-    const summary = container.querySelector('[aria-label="Broadcast summary"]');
-    expect(summary?.textContent).toContain("Main Scene");
-    expect(summary?.textContent).toContain("2 selected");
-    expect(summary?.textContent).toContain("Main + Aitum Vertical");
+    await act(async () =>
+      root.render(
+        createElement(
+          QueryClientProvider,
+          { client: cache },
+          createElement(LiveStreamPanel, { active: true }),
+        ),
+      ),
+    );
+    expect(container.textContent).toContain("Stop streaming");
+    expect(container.textContent).toContain("Disconnect");
+    expect(
+      request.mock.calls.some(([method]) =>
+        /liveStream\.(stop|live\.stop|obsStream)$/.test(method),
+      ),
+    ).toBe(false);
   } finally {
     await act(async () => root.unmount());
     container.remove();

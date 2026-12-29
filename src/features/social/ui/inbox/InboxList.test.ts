@@ -88,6 +88,23 @@ it("keeps tags beside the row button, so the row is one interactive control", ()
   expect(document.body.textContent).toContain("vip");
 });
 
+it("groups only comments on the same account and post, never by sender", () => {
+  const comment = { kind: "comment", platformPostId: "p" } as const;
+  renderList({
+    groupMode: "by_post",
+    items: [
+      item({ ...comment, threadId: "1", title: "Ana" }),
+      item({ ...comment, threadId: "2", title: "Ana", accountId: "other" }),
+      item({ ...comment, threadId: "3", title: "Bo" }),
+      item({ ...comment, threadId: "4", title: "Ana", platformPostId: "q" }),
+      item({ threadId: "5", title: "Ana" }),
+      item({ threadId: "6", title: "Ana", kind: "comment" }),
+    ],
+  });
+  expect(conversationButtons()[1].textContent).toContain("Bo");
+  expect(element.querySelectorAll("[data-section-label]")).toHaveLength(3);
+});
+
 it("marks the selected conversation with aria-current", () => {
   renderList();
   const rows = conversationButtons();

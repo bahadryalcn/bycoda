@@ -14,6 +14,11 @@ import type { SocialClient } from "../../model/socialClient";
 import { normalizePlatformMetrics } from "./analyticsModel";
 import { AnalyticsScreen } from "./AnalyticsScreen";
 
+const openExternalMock = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("../../../../platform/tauri/openExternal", () => ({
+  openExternal: openExternalMock,
+}));
+
 // Mock charts with lightweight DOM markers so happy-dom tests verify series, buckets and ranges cleanly.
 vi.mock("../../../../shared/ui/Charts", () => ({
   LineChart: (props: {
@@ -49,7 +54,7 @@ vi.mock("../../../../shared/ui/Charts", () => ({
     ),
 }));
 
-vi.mock("../command/SnapchatInsights", () => ({
+vi.mock("./SnapchatInsights", () => ({
   SnapchatInsights: () => createElement("div", { "data-testid": "snapchat-insights" }, "Snapchat"),
 }));
 
@@ -62,6 +67,7 @@ let queryClient: QueryClient;
 
 beforeEach(() => {
   queryClient = new QueryClient();
+  openExternalMock.mockClear();
   vi.spyOn(Date, "now").mockReturnValue(FIXED_NOW);
   element = document.createElement("div");
   document.body.append(element);
@@ -155,27 +161,29 @@ function makeSnapshot(patch: Partial<SocialSnapshot> = {}): SocialSnapshot {
 
 function makeClient(
   sectionSnapshot: () => Promise<{ snapshot?: SocialSnapshot }>,
-  summary?: () => Promise<unknown>,
+  ai: Record<string, unknown> = {},
 ): SocialClient {
   return {
     sectionSnapshot,
-    ai: summary ? { summary } : {},
+    ai,
   } as unknown as SocialClient;
 }
 
 async function flush() {
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
+  for (let i = 0; i < 3; i += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
 }
 
 function renderScreen(
   snapshotFn: () => Promise<{ snapshot?: SocialSnapshot }>,
   overrides: Partial<Parameters<typeof AnalyticsScreen>[0]> = {},
-  summaryFn?: () => Promise<unknown>,
+  ai: Record<string, unknown> = {},
 ) {
   const onNavigate = overrides.onNavigate ?? vi.fn();
-  const client = overrides.client ?? makeClient(snapshotFn, summaryFn);
+  const client = overrides.client ?? makeClient(snapshotFn, ai);
   act(() =>
     root.render(
       createElement(
@@ -195,7 +203,16 @@ function renderScreen(
   return { onNavigate, client };
 }
 
-it("renders KPIs with delta, delivery rate meter, charts, and opens Accounts from Active accounts", async () => {
+const analyticsCapability = (): Capability => ({
+  operation: "analytics",
+  status: "available",
+  reason: "Ready",
+  reasonCode: "api.ready",
+  scopes: [],
+  source: "api",
+});
+
+it("renders unified KPIs, tabbed Publishing/Platforms charts, and delivery rate meter", async () => {
   const snap = makeSnapshot({
     accounts: [
       account("a1", { platform: "x", name: "Brand X", connected: true, paused: false }),
@@ -254,19 +271,19 @@ it("renders KPIs with delta, delivery rate meter, charts, and opens Accounts fro
     ],
   });
 
-  const { onNavigate } = renderScreen(async () => ({ snapshot: snap }));
+  renderScreen(async () => ({ snapshot: snap }));
   await flush();
 
   const overview = element.querySelector('[role="group"][aria-label="Overview"]');
   expect(overview?.textContent).toContain("Published");
-  expect(overview?.textContent).toContain("3");
+  expect(overview?.textContent).toContain("1 post");
+  expect(overview?.textContent).toContain("3 deliveries");
   expect(overview?.textContent).toContain("+2 vs previous period");
   expect(overview?.textContent).toContain("Scheduled");
   expect(overview?.textContent).toContain("2");
   expect(overview?.textContent).toContain("Delivery rate");
   expect(overview?.textContent).toContain("75%");
-  expect(overview?.textContent).toContain("Active accounts");
-  expect(overview?.textContent).toContain("1 / 2");
+  expect(overview?.textContent).toContain("Failed");
 
   const meter = element.querySelector('[role="meter"][aria-label="Delivery rate"]');
   expect(meter?.getAttribute("aria-valuenow")).toBe("75");
@@ -276,16 +293,16 @@ it("renders KPIs with delta, delivery rate meter, charts, and opens Accounts fro
   expect(lineChart?.getAttribute("data-series")).toBe("published,failed");
   expect(lineChart?.getAttribute("data-area")).toBe("true");
 
+  // Switch chart tab to Platforms
+  const platformsTab = [...element.querySelectorAll('[role="radio"]')].find(
+    (node) => node.textContent === "Platforms",
+  ) as HTMLElement | undefined;
+  expect(platformsTab).toBeTruthy();
+  await act(async () => platformsTab?.click());
+
   const barChart = element.querySelector('[data-testid="bar-chart"]');
   expect(barChart?.getAttribute("data-bars")).toContain("x:4");
   expect(barChart?.getAttribute("data-bars")).toContain("linkedin:1");
-
-  // Clicking Active accounts tile navigates to accounts
-  const activeTile = [...element.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("Active accounts"),
-  );
-  await act(async () => activeTile?.click());
-  expect(onNavigate).toHaveBeenCalledWith("accounts");
 });
 
 it("switches between 7d, 30d and 90d ranges and updates KPIs, trend buckets and posts", async () => {
@@ -342,7 +359,6 @@ it("switches between 7d, 30d and 90d ranges and updates KPIs, trend buckets and 
   renderScreen(async () => ({ snapshot: snap }));
   await flush();
 
-  // Default 30d: sees Recent Post and Mid Month Post, not Quarter Post
   expect(element.querySelector('[data-testid="line-chart"]')?.getAttribute("data-points")).toBe(
     "30",
   );
@@ -350,10 +366,9 @@ it("switches between 7d, 30d and 90d ranges and updates KPIs, trend buckets and 
   expect(element.textContent).toContain("Mid Month Post");
   expect(element.textContent).not.toContain("Quarter Post");
 
-  // Switch to 7 days
-  const btn7d = [...element.querySelectorAll("button")].find(
-    (button) => button.textContent === "7 days",
-  );
+  const btn7d = [...element.querySelectorAll('[role="radio"]')].find(
+    (node) => node.textContent === "7 days",
+  ) as HTMLElement | undefined;
   await act(async () => btn7d?.click());
   expect(element.querySelector('[data-testid="line-chart"]')?.getAttribute("data-points")).toBe(
     "7",
@@ -361,10 +376,9 @@ it("switches between 7d, 30d and 90d ranges and updates KPIs, trend buckets and 
   expect(element.textContent).toContain("Recent Post");
   expect(element.textContent).not.toContain("Mid Month Post");
 
-  // Switch to 90 days
-  const btn90d = [...element.querySelectorAll("button")].find(
-    (button) => button.textContent === "90 days",
-  );
+  const btn90d = [...element.querySelectorAll('[role="radio"]')].find(
+    (node) => node.textContent === "90 days",
+  ) as HTMLElement | undefined;
   await act(async () => btn90d?.click());
   expect(element.querySelector('[data-testid="line-chart"]')?.getAttribute("data-points")).toBe(
     "90",
@@ -421,7 +435,6 @@ it("filters by account via navigation target and via the account selector", asyn
     "7",
   );
 
-  // Switch account selector to "All accounts"
   const selectTrigger = element.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]');
   expect(selectTrigger).not.toBeNull();
   await act(async () => selectTrigger?.click());
@@ -443,9 +456,10 @@ it("shows empty states with Connect account or New post CTAs", async () => {
   );
   expect(connectBtn).toBeTruthy();
   await act(async () => connectBtn?.click());
-  expect(onNavigate).toHaveBeenCalledWith("accounts");
+  expect(onNavigate).toHaveBeenCalledWith("accounts", { connect: true });
 
   // With a connected account but zero posts -> shows New post CTA
+  queryClient.clear();
   const onNavigate2 = vi.fn();
   renderScreen(async () => ({ snapshot: makeSnapshot({ accounts: [account("a1")] }) }), {
     onNavigate: onNavigate2,
@@ -458,10 +472,10 @@ it("shows empty states with Connect account or New post CTAs", async () => {
   );
   expect(newPostBtn).toBeTruthy();
   await act(async () => newPostBtn?.click());
-  expect(onNavigate2).toHaveBeenCalledWith("content", { openNew: true });
+  expect(onNavigate2).toHaveBeenCalledWith("posts", { view: "calendar", openNew: true });
 });
 
-it("navigates to content inspector when clicking a post row or its Inspect button", async () => {
+it("shows published posts by default with receipt link, toggles scheduled/drafts, and embeds LinkedIn analytics inline", async () => {
   const snap = makeSnapshot({
     accounts: [account("a1", { platform: "linkedin", name: "Company LI" })],
     campaigns: [
@@ -477,12 +491,32 @@ it("navigates to content inspector when clicking a post row or its Inspect butto
           },
         ],
       }),
+      campaign("c-future", {
+        name: "Upcoming Teaser",
+        variants: [
+          {
+            accountId: "a1",
+            text: "Coming next week.",
+            media: [],
+            scheduledAt: FIXED_NOW + DAY_MS,
+            factIds: [],
+          },
+        ],
+      }),
     ],
     jobs: [
       publishJob("j-42", {
         campaignId: "c-42",
         accountId: "a1",
+        url: "https://linkedin.com/feed/update/42",
         dispatchedAt: FIXED_NOW - DAY_MS,
+      }),
+      publishJob("j-future", {
+        campaignId: "c-future",
+        accountId: "a1",
+        status: "queued",
+        dispatchedAt: undefined,
+        scheduledAt: FIXED_NOW + DAY_MS,
       }),
     ],
   });
@@ -490,43 +524,79 @@ it("navigates to content inspector when clicking a post row or its Inspect butto
   const { onNavigate } = renderScreen(async () => ({ snapshot: snap }));
   await flush();
 
-  // Clicking Inspect button navigates to content with { campaignId }
-  const inspectBtn = [...element.querySelectorAll("button")].find(
-    (button) => button.textContent === "Inspect",
-  );
-  expect(inspectBtn).toBeTruthy();
-  await act(async () => inspectBtn?.click());
-  expect(onNavigate).toHaveBeenCalledWith("content", { campaignId: "c-42" });
+  // Default table shows published posts, not upcoming drafts/scheduled
+  expect(element.textContent).toContain("Q4 Release Notes");
+  expect(element.textContent).not.toContain("Upcoming Teaser");
 
-  // Clicking table row also activates navigation
-  vi.mocked(onNavigate).mockClear();
+  // External receipt link opens without navigating to the inspector
+  const openPostBtn = element.querySelector<HTMLButtonElement>('button[aria-label="Open post"]');
+  expect(openPostBtn).not.toBeNull();
+  await act(async () => openPostBtn?.click());
+  expect(openExternalMock).toHaveBeenCalledWith("https://linkedin.com/feed/update/42");
+  expect(onNavigate).not.toHaveBeenCalled();
+
+  // Clicking table row navigates to Posts > Calendar with { campaignId }
   const bodyRow = element.querySelector<HTMLTableRowElement>("tbody tr");
   expect(bodyRow).not.toBeNull();
   await act(async () => bodyRow?.click());
-  expect(onNavigate).toHaveBeenCalledWith("content", { campaignId: "c-42" });
+  expect(onNavigate).toHaveBeenCalledWith("posts", { view: "calendar", campaignId: "c-42" });
 
-  // LinkedIn platform insights card navigates to accounts with { accountId }
-  vi.mocked(onNavigate).mockClear();
-  const liButton = [...element.querySelectorAll("button")].find(
-    (button) => button.textContent === "Open LinkedIn analytics",
+  // Switch post filter to All to show scheduled & drafts
+  const allTab = [...element.querySelectorAll<HTMLElement>('[role="radio"]')].find((node) =>
+    node.textContent?.startsWith("All"),
   );
-  expect(liButton).toBeTruthy();
-  await act(async () => liButton?.click());
-  expect(onNavigate).toHaveBeenCalledWith("accounts", { accountId: "a1" });
+  expect(allTab).toBeTruthy();
+  await act(async () => allTab?.click());
+  expect(element.textContent).toContain("Upcoming Teaser");
+
+  // LinkedIn analytics is embedded inline instead of redirecting to Accounts
+  expect(element.textContent).toContain("LinkedIn analytics");
+  expect(element.textContent).not.toContain("Open LinkedIn analytics");
 });
 
-it("shows error notice with retry and ignores optional ai.summary failures", async () => {
+it("opens the Create report modal and loads a Day report", async () => {
+  const reportFn = vi.fn(async () => ({
+    done: ["Published 2 posts"],
+    results: ["140 views"],
+    suggestions: ["Try morning slots"],
+  }));
+  const snap = makeSnapshot({
+    accounts: [account("a1")],
+    campaigns: [campaign("c1")],
+    jobs: [publishJob("j1")],
+  });
+
+  renderScreen(async () => ({ snapshot: snap }), {}, { report: reportFn });
+  await flush();
+
+  const openReport = [...element.querySelectorAll("button")].find(
+    (button) => button.textContent?.trim() === "Create report",
+  );
+  expect(openReport).toBeTruthy();
+  await act(async () => openReport?.click());
+
+  const dialog = document.body.querySelector('[role="dialog"]');
+  expect(dialog).not.toBeNull();
+  const runReport = [...dialog!.querySelectorAll("button")].find(
+    (button) => button.textContent?.trim() === "Create report",
+  );
+  await act(async () => runReport?.click());
+  await flush();
+
+  expect(reportFn).toHaveBeenCalledWith("day");
+  expect(dialog?.textContent).toContain("Published 2 posts");
+  expect(dialog?.textContent).toContain("Try morning slots");
+});
+
+it("shows error notice with retry on snapshot failure", async () => {
   const read = vi
     .fn<() => Promise<{ snapshot?: SocialSnapshot }>>()
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValueOnce({
       snapshot: makeSnapshot({ accounts: [account("a1")] }),
     });
-  const failingSummary = vi.fn(async () => {
-    throw new Error("summary unavailable");
-  });
 
-  renderScreen(read, {}, failingSummary);
+  renderScreen(read);
   await flush();
 
   expect(element.textContent).toContain("Could not reach this computer.");
@@ -539,15 +609,6 @@ it("shows error notice with retry and ignores optional ai.summary failures", asy
   expect(read).toHaveBeenCalledTimes(2);
   expect(element.querySelector('[role="alert"]')).toBeNull();
   expect(element.textContent).toContain("No published posts yet");
-});
-
-const analyticsCapability = (): Capability => ({
-  operation: "analytics",
-  status: "available",
-  reason: "Ready",
-  reasonCode: "api.ready",
-  scopes: [],
-  source: "api",
 });
 
 it("normalizes Instagram, Facebook, TikTok, and X metric payloads and preserves partial failures", () => {
@@ -649,18 +710,13 @@ it("normalizes Instagram, Facebook, TikTok, and X metric payloads and preserves 
       error: "Token expired",
     },
   ]);
-  // Views/Reach rollup: IG 1200 + FB 800 + TikTok 2000 + X 1000 (impressions) = 5000
   expect(result.totals.viewsOrReach).toBe(5000);
   expect(result.totals.views).toBe(4000);
   expect(result.totals.reach).toBe(1570);
   expect(result.totals.impressions).toBe(1000);
-  // Likes: IG 84 + TikTok 60 + X 15 = 159
   expect(result.totals.likes).toBe(159);
-  // Comments: IG 11 + TikTok 7 + X 3 = 21
   expect(result.totals.comments).toBe(21);
-  // Shares: IG 6 + TikTok 10 + X 5 = 21
   expect(result.totals.shares).toBe(21);
-  // Followers: IG 4250 + X 1800 = 6050
   expect(result.totals.followers).toBe(6050);
 
   expect(result.byPostId["tt-post-1"]).toEqual({
@@ -677,7 +733,7 @@ it("normalizes Instagram, Facebook, TikTok, and X metric payloads and preserves 
   });
 });
 
-it("renders live platform metrics, per-post table metrics, and degrades gracefully on partial failures", async () => {
+it("merges live engagement into the single Overview KPI row, shows compact per-account rows, and refreshes via Refresh", async () => {
   const igAccount = account("a-ig", {
     platform: "instagram",
     accountType: "professional",
@@ -772,6 +828,17 @@ it("renders live platform metrics, per-post table metrics, and degrades graceful
         },
       };
     }
+    if (action === "metrics.history") return { samples: [], truncated: false };
+    if (action === "metrics.bestTimes") {
+      return {
+        accountId: String(input?.accountId ?? ""),
+        timeZone: "UTC",
+        posts: 0,
+        minimumPosts: 10,
+        enough: false,
+        times: [],
+      };
+    }
     throw new Error(`Unexpected action: ${action}`);
   });
 
@@ -792,20 +859,20 @@ it("renders live platform metrics, per-post table metrics, and degrades graceful
   expect(request).toHaveBeenCalledWith("facebook.insights.read", { accountId: "a-fb" });
   expect(request).toHaveBeenCalledWith("tiktok.analytics.read", { accountId: "a-tt" });
 
-  // Live engagement KPI StatRow renders aggregated totals across IG + TikTok
-  const liveGroup = element.querySelector('[role="group"][aria-label="Live engagement"]');
-  expect(liveGroup?.textContent).toContain("Views / Reach");
-  expect(liveGroup?.textContent).toContain("3,600");
-  expect(liveGroup?.textContent).toContain("Likes");
-  expect(liveGroup?.textContent).toContain("168");
-  expect(liveGroup?.textContent).toContain("Comments");
-  expect(liveGroup?.textContent).toContain("20");
-  expect(liveGroup?.textContent).toContain("Followers");
-  expect(liveGroup?.textContent).toContain("5,100");
+  // Single unified Overview StatRow carries aggregated engagement + published totals
+  const overview = element.querySelector('[role="group"][aria-label="Overview"]');
+  expect(overview?.textContent).toContain("Views / Reach");
+  expect(overview?.textContent).toContain("3,600");
+  expect(overview?.textContent).toContain("Engagements");
+  expect(overview?.textContent).toContain("191");
+  expect(overview?.textContent).toContain("Followers");
+  expect(overview?.textContent).toContain("5,100");
+  expect(overview?.textContent).toContain("Published");
 
-  // Per-account metric cards render for succeeded accounts
+  // Compact By account list renders succeeded accounts without duplicate Sync button
   expect(element.textContent).toContain("Studio IG");
   expect(element.textContent).toContain("Studio TikTok");
+  expect(element.textContent).not.toContain("Sync metrics");
 
   // Partial failure InlineMessage names the failed Facebook account without breaking the screen
   const statusNotice = element.querySelector('[role="status"]');
@@ -821,13 +888,253 @@ it("renders live platform metrics, per-post table metrics, and degrades graceful
   const igRow = rows.find((row) => row.textContent?.includes("IG Announcement"));
   expect(igRow?.textContent).toContain("—");
 
-  // Clicking "Sync metrics" triggers a fresh sync
-  const callsBeforeSync = request.mock.calls.length;
-  const syncButton = [...element.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("Sync metrics"),
+  // Clicking Refresh triggers a fresh live platform sync
+  const callsBeforeRefresh = request.mock.calls.length;
+  const refreshButton = [...element.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Refresh"),
   );
-  expect(syncButton).toBeTruthy();
-  await act(async () => syncButton?.click());
+  expect(refreshButton).toBeTruthy();
+  await act(async () => refreshButton?.click());
   await flush();
-  expect(request.mock.calls.length).toBeGreaterThan(callsBeforeSync);
+  expect(request.mock.calls.length).toBeGreaterThan(callsBeforeRefresh);
+});
+
+it("M08: shows Connect account empty state without zero KPI tiles when all accounts are disconnected", async () => {
+  const disconnected = account("a-off", { connected: false });
+  const { onNavigate } = renderScreen(
+    async () => ({ snapshot: makeSnapshot({ accounts: [disconnected] }) }),
+    {},
+    { summary: async () => ({ sentToday: 3, replyRate: 0.25 }) },
+  );
+  await flush();
+
+  expect(element.textContent).toContain("No analytics yet");
+  expect(element.querySelector('[role="group"][aria-label="Overview"]')).toBeNull();
+  expect(element.textContent).not.toContain("3 sent today");
+  expect(element.textContent).not.toContain("Reply rate 25%");
+  const connectBtn = [...element.querySelectorAll("button")].find(
+    (button) => button.textContent === "Connect account",
+  );
+  expect(connectBtn).toBeTruthy();
+  await act(async () => connectBtn?.click());
+  expect(onNavigate).toHaveBeenCalledWith("accounts", { connect: true });
+});
+
+it("M08: does not leak unscoped ai.summary counts into filtered KPI tiles", async () => {
+  const snap = makeSnapshot({
+    accounts: [account("a1", { name: "Brand X" })],
+    campaigns: [campaign("c1")],
+    jobs: [publishJob("j1", { campaignId: "c1", accountId: "a1" })],
+  });
+  renderScreen(
+    async () => ({ snapshot: snap }),
+    {},
+    { summary: async () => ({ sentToday: 9, replyRate: 0.42 }) },
+  );
+  await flush();
+
+  expect(element.textContent).not.toContain("9 sent today");
+  expect(element.textContent).not.toContain("Reply rate 42%");
+});
+
+it("M08: hides orphan live metrics chrome when Host is offline", async () => {
+  const igAccount = account("a-ig", {
+    platform: "instagram",
+    accountType: "professional",
+    connection: "oauth",
+    name: "Studio IG",
+  });
+  const snap = makeSnapshot({
+    hostOnline: false,
+    accounts: [igAccount],
+    capabilities: { "a-ig": [analyticsCapability()] },
+    campaigns: [campaign("c1")],
+    jobs: [publishJob("j1", { campaignId: "c1", accountId: "a-ig", provider: "instagram" })],
+  });
+  const client = {
+    sectionSnapshot: async () => ({ snapshot: snap }),
+    request: vi.fn(async () => ({})),
+    ai: {},
+  } as unknown as SocialClient;
+  renderScreen(async () => ({ snapshot: snap }), {
+    client,
+    shellState: { hostOnline: false, unreachable: false, aiStopped: false },
+  });
+  await flush();
+
+  expect(element.textContent).not.toContain("Live platform metrics");
+  expect(element.textContent).not.toContain("By account");
+  expect(element.textContent).not.toContain("Sync metrics");
+});
+
+it("M08: renders Snapchat and LinkedIn insights even when there are no local publish jobs", async () => {
+  const snapAccount = account("a-sc", {
+    platform: "snapchat",
+    accountType: "public_profile",
+    connection: "oauth",
+    name: "Studio Snap",
+  });
+  const liAccount = account("a-li", {
+    platform: "linkedin",
+    accountType: "organization",
+    connection: "oauth",
+    name: "Studio LI",
+  });
+  const snap = makeSnapshot({
+    accounts: [snapAccount, liAccount],
+  });
+  renderScreen(async () => ({ snapshot: snap }));
+  await flush();
+
+  expect(element.querySelector('[data-testid="snapchat-insights"]')).not.toBeNull();
+  expect(element.textContent).toContain("LinkedIn analytics");
+});
+
+it("shows '1 of 2 sent' for a partly sent post and links to the failed account", async () => {
+  const fb = account("a-fb", { platform: "facebook", name: "Broken Page" });
+  const li = account("a-li", { platform: "linkedin", name: "Good LI" });
+  const snap = makeSnapshot({
+    accounts: [fb, li],
+    campaigns: [
+      campaign("c-mixed", {
+        name: "Wartungsfenster",
+        variants: [
+          {
+            accountId: "a-fb",
+            text: "Update",
+            media: [],
+            scheduledAt: FIXED_NOW - DAY_MS,
+            factIds: [],
+          },
+          {
+            accountId: "a-li",
+            text: "Update",
+            media: [],
+            scheduledAt: FIXED_NOW - DAY_MS,
+            factIds: [],
+          },
+        ],
+      }),
+    ],
+    jobs: [
+      publishJob("j-fb", {
+        campaignId: "c-mixed",
+        accountId: "a-fb",
+        provider: "facebook",
+        status: "failed",
+        scheduledAt: FIXED_NOW - DAY_MS,
+        dispatchedAt: FIXED_NOW - DAY_MS,
+      }),
+      publishJob("j-li", {
+        campaignId: "c-mixed",
+        accountId: "a-li",
+        provider: "linkedin",
+        status: "succeeded",
+        url: "https://example.test/li/1",
+        scheduledAt: FIXED_NOW - DAY_MS,
+        dispatchedAt: FIXED_NOW - DAY_MS,
+      }),
+    ],
+  });
+
+  const { onNavigate } = renderScreen(async () => ({ snapshot: snap }));
+  await flush();
+
+  const row = [...element.querySelectorAll("tbody tr")].find((item) =>
+    item.textContent?.includes("Wartungsfenster"),
+  );
+  expect(row?.textContent).toContain("1 of 2 sent");
+  expect(row?.textContent).not.toContain("Failed");
+
+  const fixBtn = [...row!.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Broken Page"),
+  );
+  expect(fixBtn).toBeTruthy();
+  await act(async () => fixBtn?.click());
+  expect(onNavigate).toHaveBeenCalledWith("accounts", { accountId: "a-fb" });
+});
+
+it("counts posts consistently between KPI and table, shows deliveries in KPI subtitle, and excludes failed-only posts from published", async () => {
+  const a1 = account("a1", { platform: "x", name: "Brand X" });
+  const a2 = account("a2", { platform: "instagram", name: "Brand IG" });
+  const snap = makeSnapshot({
+    accounts: [a1, a2],
+    campaigns: [
+      campaign("c-multi", {
+        name: "Multi Post",
+        variants: [
+          {
+            accountId: "a1",
+            text: "Hello",
+            media: [],
+            scheduledAt: FIXED_NOW - DAY_MS,
+            factIds: [],
+          },
+          {
+            accountId: "a2",
+            text: "Hello",
+            media: [],
+            scheduledAt: FIXED_NOW - DAY_MS,
+            factIds: [],
+          },
+        ],
+      }),
+      campaign("c-failed-only", {
+        name: "All Failed Post",
+        variants: [
+          {
+            accountId: "a1",
+            text: "Oops",
+            media: [],
+            scheduledAt: FIXED_NOW - DAY_MS,
+            factIds: [],
+          },
+          {
+            accountId: "a2",
+            text: "Oops",
+            media: [],
+            scheduledAt: FIXED_NOW - DAY_MS,
+            factIds: [],
+          },
+        ],
+      }),
+    ],
+    jobs: [
+      publishJob("j-m1", { campaignId: "c-multi", accountId: "a1", status: "succeeded" }),
+      publishJob("j-m2", {
+        campaignId: "c-multi",
+        accountId: "a2",
+        provider: "instagram",
+        status: "succeeded",
+      }),
+      publishJob("j-f1", { campaignId: "c-failed-only", accountId: "a1", status: "failed" }),
+      publishJob("j-f2", {
+        campaignId: "c-failed-only",
+        accountId: "a2",
+        provider: "instagram",
+        status: "failed",
+      }),
+    ],
+  });
+
+  renderScreen(async () => ({ snapshot: snap }));
+  await flush();
+
+  // KPI and Published posts table both count 1 published post (not 2 deliveries, not the failed-only post)
+  const overview = element.querySelector('[role="group"][aria-label="Overview"]');
+  expect(overview?.textContent).toContain("1 post");
+  expect(overview?.textContent).toContain("2 deliveries");
+  expect(element.textContent).toContain("Multi Post");
+  expect(element.textContent).not.toContain("All Failed Post");
+
+  // Failed-only post stays reachable via the Failed filter with its Failed status
+  const failedTab = [...element.querySelectorAll<HTMLElement>('[role="radio"]')].find((node) =>
+    node.textContent?.startsWith("Failed"),
+  );
+  expect(failedTab).toBeTruthy();
+  await act(async () => failedTab?.click());
+  expect(element.textContent).toContain("Failed posts");
+  expect(element.textContent).toContain("All Failed Post");
+  expect(element.textContent).toContain("Failed");
+  expect(element.textContent).not.toContain("Multi Post");
 });

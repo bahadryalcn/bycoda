@@ -1,1 +1,1 @@
-export { LiveStreamPanel } from "./ui/LiveStreamPanel";
+export { LiveStreamPanel, type LiveStreamPanelProps } from "./ui/LiveStreamPanel";

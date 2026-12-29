@@ -3,7 +3,6 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SocialAccount, SocialCampaign, SocialJob } from "../../model/social";
-import type { SocialProgram } from "../../model/socialProgram";
 import {
   ContentList,
   campaignState,
@@ -65,13 +64,11 @@ function render(patch: Partial<ContentListProps> = {}) {
     campaigns: [draftPost, queuedPost, sentPost, failedPost],
     jobs,
     accounts,
-    programs: [],
     accountFilter: "",
     statusFilter: "all",
     onAccountFilter: vi.fn(),
     onStatusFilter: vi.fn(),
     onOpen: vi.fn(),
-    onReviewProgram: vi.fn(),
     ...patch,
   };
   act(() => root.render(createElement(ContentList, props)));
@@ -94,7 +91,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("distinguishes accounts still loading from those absent in a loaded list", () => {
+  render({ accounts: undefined });
+  expect(element.textContent).not.toContain("Removed account");
+  render({ accounts: [accounts[0]!] });
+  expect(element.textContent).toContain("Studio X");
+  expect(element.textContent).toContain("Removed account");
+  render();
+  expect(element.textContent).toContain("Studio LinkedIn");
+  expect(element.textContent).not.toContain("Removed account");
+});
+
 describe("campaignState", () => {
+  it("keeps a filtered account's state separate from the whole campaign", () => {
+    expect(campaignState(draftPost, latestPublishJobs([]), "partial", "x1")).toBe("unknown");
+    expect(campaignState(sentPost, latestPublishJobs(jobs), "partial", "l1")).toBe("succeeded");
+  });
   it("is the status of the newest publish job of that campaign", () => {
     const state = campaignState(
       queuedPost,
@@ -118,7 +130,7 @@ describe("campaignState", () => {
 
   it("uses the Host's state for a post whose jobs are not among the loaded ones", () => {
     expect(campaignState(draftPost, latestPublishJobs([]), "succeeded")).toBe("succeeded");
-    expect(campaignState(draftPost, latestPublishJobs([]), "partial")).toBe("succeeded");
+    expect(campaignState(draftPost, latestPublishJobs([]), "partial")).toBe("partial");
     expect(campaignState(draftPost, latestPublishJobs([]), "draft")).toBe("draft");
   });
 
@@ -150,15 +162,31 @@ describe("campaignState", () => {
 });
 
 describe("ContentList", () => {
+  it("shows the successful count and the unknown account without reusing an earlier failure", () => {
+    const post = campaign("mixed", "Mixed", "x1", {
+      variants: [...draftPost.variants, ...failedPost.variants],
+    });
+    const sent = job("mixed", "succeeded", 42);
+    const earlier = {
+      ...job("mixed", "failed", 48),
+      accountId: "l1",
+      dedupeKey: "campaign:mixed:0:l1",
+    };
+    render({ campaigns: [post], jobs: [sent, earlier], campaignStates: { mixed: "partial" } });
+    expect(element.textContent).toContain("1 of 2 sent");
+    expect(element.textContent).toContain("Status unavailable");
+    expect(element.querySelector(".content-row")?.textContent).not.toContain("Failed");
+  });
+
   it("lists every saved post by name with its state", () => {
     render();
-    expect(names()).toEqual(["Draft idea", "Queued post", "Sent post", "Failed post"]);
+    expect(names()).toEqual(["Queued post", "Failed post", "Draft idea", "Sent post"]);
     const rows = [...element.querySelectorAll('.content-row-meta [role="img"]')];
     expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
-      "Draft",
-      "Scheduled",
-      "Sent",
+      "Late",
       "Failed",
+      "Draft",
+      "Sent",
     ]);
   });
 
@@ -193,9 +221,66 @@ describe("ContentList", () => {
     expect(names()).toEqual(["Paused idea"]);
   });
 
+  it("groups only complete pages and orders upcoming and past posts by delivery time", () => {
+    const later = Date.now() + 7_200_000;
+    const page = {
+      campaigns: [
+        sentPost,
+        campaign("later", "Later", "x1"),
+        failedPost,
+        queuedPost,
+        campaign("recent", "Recent", "x1"),
+        draftPost,
+      ],
+      jobs: [
+        job("c3", "succeeded", 10),
+        job("later", "queued", later),
+        job("c4", "failed", 20),
+        job("c2", "queued", later - 3_600_000),
+        job("recent", "succeeded", 30),
+      ],
+    };
+    render({ ...page, more: true });
+    expect(element.querySelector("h3")).toBeNull();
+    expect(names()[0]).toBe("Sent post");
+    render({ ...page, more: true, statusFilter: "scheduled" });
+    expect(names()).toEqual(["Later", "Queued post"]);
+    render(page);
+    expect([...element.querySelectorAll("h3")].map((item) => item.textContent)).toEqual([
+      "Needs attention",
+      "Upcoming",
+      "Drafts",
+      "Past posts",
+    ]);
+    expect(names()).toEqual([
+      "Failed post",
+      "Queued post",
+      "Later",
+      "Draft idea",
+      "Recent",
+      "Sent post",
+    ]);
+    render({ ...page, statusFilter: "sent" });
+    expect(names()).toEqual(["Recent", "Sent post"]);
+  });
+
+  it("marks only the open row, without repeating the only project", () => {
+    const projects = new Map([
+      ["p1", "Acme Web"],
+      ["p2", "Studio"],
+    ]);
+    for (const post of [sentPost, failedPost]) {
+      render({ selectedId: post.id, projects });
+      const selected = element.querySelectorAll('.content-row[aria-current="true"]');
+      expect(selected).toHaveLength(1);
+      expect(selected[0]?.querySelector(".content-row-name")?.textContent).toBe(post.name);
+      expect(element.textContent).not.toContain("Acme Web");
+    }
+  });
+
   it("filters by account", () => {
     render({ accountFilter: "l1" });
-    expect(names()).toEqual(["Sent post", "Failed post"]);
+    expect(names()).toEqual(["Failed post", "Sent post"]);
   });
 
   it("keeps review work discoverable under Needs review", () => {
@@ -229,36 +314,20 @@ describe("ContentList", () => {
     expect(props.onStatusFilter).toHaveBeenCalledWith("failed");
     await choose("Account", "Studio LinkedIn");
     expect(props.onAccountFilter).toHaveBeenCalledWith("l1");
-    act(() => element.querySelectorAll<HTMLButtonElement>(".content-row")[1]!.click());
+    act(() => element.querySelectorAll<HTMLButtonElement>(".content-row")[0]!.click());
     expect(props.onOpen).toHaveBeenCalledWith("c2");
   });
 
-  it("shows repeating programs apart from posts, with their state", () => {
-    const programs = [
-      { id: "g1", name: "Weekly tip", enabled: true, cancelled: false },
-      { id: "g2", name: "Monthly recap", enabled: false, cancelled: false },
-      { id: "g3", name: "Old series", enabled: true, cancelled: true },
-    ] as unknown as SocialProgram[];
-    render({ programs });
-    const section = element.querySelector(".content-programs")!;
-    expect(section.textContent).toContain("Weekly tip");
-    expect(
-      [...section.querySelectorAll('[role="img"]')].map((icon) => icon.getAttribute("aria-label")),
-    ).toEqual(["Active", "Paused", "Cancelled"]);
-    expect(section.querySelectorAll("button.content-row")).toHaveLength(3);
+  it("routes repeating posts to their Rules list even when no posts match", () => {
+    const onRepeats = vi.fn();
+    render({ campaigns: [], onRepeats });
+    act(() =>
+      [...element.querySelectorAll("button")]
+        .find((button) => button.textContent === "Repeating posts")!
+        .click(),
+    );
+    expect(onRepeats).toHaveBeenCalledOnce();
   });
-});
-
-it("opens the selected paused program for review", () => {
-  const program = { id: "program-1", name: "Repeat launch", enabled: false } as SocialProgram;
-  const onReviewProgram = vi.fn();
-  render({ programs: [program], onReviewProgram });
-  const review = [...element.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("Repeat launch"),
-  );
-  expect(review).toBeDefined();
-  act(() => review!.click());
-  expect(onReviewProgram).toHaveBeenCalledWith(program);
 });
 
 it("filters a multi-account post by each matching job and displays mixed outcomes", () => {
@@ -276,7 +345,7 @@ it("filters a multi-account post by each matching job and displays mixed outcome
   expect(element.querySelector('.content-row-meta [aria-label="Sent"]')).not.toBeNull();
 });
 
-it("shows image thumbnails, project badges, and routes drafts to edit and scheduled posts to inspect", () => {
+it("shows image thumbnails, project badges, and inspects all posts with direct draft edit", () => {
   const withMedia = campaign("c-media", "Hero launch", "x1", {
     projectIds: ["p1"],
     variants: [
@@ -290,31 +359,30 @@ it("shows image thumbnails, project badges, and routes drafts to edit and schedu
     ],
   });
   const onOpen = vi.fn();
-  const onInspect = vi.fn();
+  const onEdit = vi.fn();
   render({
-    campaigns: [withMedia, queuedPost],
+    campaigns: [withMedia, { ...queuedPost, projectIds: ["p2"] }],
     jobs: [job("c2", "queued", 10)],
-    projects: new Map([["p1", "Acme Web"]]),
+    projects: new Map([
+      ["p1", "Acme Web"],
+      ["p2", "Studio"],
+    ]),
     onOpen,
-    onInspect,
+    onEdit,
   });
   expect(
     element.querySelector<HTMLImageElement>("img.content-row-thumb")?.getAttribute("src"),
   ).toBe("https://cdn.example.test/thumb.png");
   expect(element.textContent).toContain("Acme Web");
   const rows = element.querySelectorAll<HTMLButtonElement>("button.content-row");
-  // Draft opens editor directly.
-  act(() => rows[0]!.click());
-  expect(onOpen).toHaveBeenCalledWith("c-media");
-  expect(onInspect).not.toHaveBeenCalled();
-  // Scheduled post opens PostInspector directly.
   act(() => rows[1]!.click());
-  expect(onInspect).toHaveBeenCalledWith("c2");
-  // Explicit Inspect button inspects even a draft.
-  const inspectDraft = element.querySelector<HTMLButtonElement>(
-    'button[aria-label="Inspect Hero launch"]',
+  expect(onOpen).toHaveBeenCalledWith("c-media");
+  act(() => rows[0]!.click());
+  expect(onOpen).toHaveBeenCalledWith("c2");
+  act(() =>
+    [...element.querySelectorAll("button")]
+      .find((button) => button.textContent === "Edit post")!
+      .click(),
   );
-  expect(inspectDraft).not.toBeNull();
-  act(() => inspectDraft!.click());
-  expect(onInspect).toHaveBeenCalledWith("c-media");
+  expect(onEdit).toHaveBeenCalledWith("c-media");
 });

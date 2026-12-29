@@ -1,15 +1,19 @@
+import { useId } from "react";
 import { t } from "../../../../../shared/i18n";
 import { Checkbox } from "../../../../../shared/ui/Checkbox";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
+import { FieldLabel } from "../../../../../shared/ui/Field";
 import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
 import { InlineError } from "../../../../../shared/ui/InlineError";
 import { Select } from "../../../../../shared/ui/Select";
+import { Text } from "../../../../../shared/ui/Text";
 import type { PostSignature } from "../../../model/publishingKit";
 import { SOCIAL_PLATFORM_NAMES, type SocialAccount } from "../../../model/social";
 import type { SocialClient } from "../../../model/socialClient";
+import { PlatformIcon } from "../../common/PlatformIcon";
 import { kitErrorText, usePostSignatures } from "../../content/useContentKit";
 
-/** Every account as a check. An account that is gone stays listed, so it can be taken out. */
+/** Every account as a row with its check on the right. A removed account stays listed so it can be cleared. */
 export function AccountsField({
   accounts,
   value,
@@ -24,6 +28,7 @@ export function AccountsField({
   issue?: (account: SocialAccount) => string | undefined;
   onChange: (accountIds: string[]) => void;
 }) {
+  const baseId = useId();
   const missing = value.filter((id) => !accounts.some((account) => account.id === id));
   const toggle = (id: string, checked: boolean) =>
     onChange(checked ? [...value, id] : value.filter((item) => item !== id));
@@ -35,31 +40,59 @@ export function AccountsField({
       {accounts.map((account) => {
         const checked = value.includes(account.id);
         const reason = issue?.(account);
+        const controlId = `${baseId}-account-${account.id}`;
+        const label = t("{p0} ({p1})", {
+          p0: account.name,
+          p1: SOCIAL_PLATFORM_NAMES[account.platform],
+        });
         return (
-          <Checkbox
+          <div
             key={account.id}
-            label={t("{p0} ({p1})", {
-              p0: account.name,
-              p1: SOCIAL_PLATFORM_NAMES[account.platform],
-            })}
-            description={reason}
-            checked={checked}
-            disabled={disabled || (!checked && !!reason)}
-            disabledReason={disabled ? t("Wait for the current change to finish.") : undefined}
-            onChange={(event) => toggle(account.id, event.target.checked)}
-          />
+            className="flex min-w-0 items-center justify-between gap-(--space-3) py-(--space-1)"
+          >
+            <div className="flex min-w-0 flex-1 items-start gap-(--space-2)">
+              <PlatformIcon platform={account.platform} />
+              <div className="flex min-w-0 flex-1 flex-col">
+                <FieldLabel htmlFor={controlId} size="secondary">
+                  {label}
+                </FieldLabel>
+                {reason ? (
+                  <Text as="span" size="caption" tone="muted">
+                    {reason}
+                  </Text>
+                ) : null}
+              </div>
+            </div>
+            <Checkbox
+              id={controlId}
+              checked={checked}
+              disabled={disabled || (!checked && !!reason)}
+              disabledReason={disabled ? t("Wait for the current change to finish.") : undefined}
+              onChange={(event) => toggle(account.id, event.target.checked)}
+            />
+          </div>
         );
       })}
-      {missing.map((id) => (
-        <Checkbox
-          key={id}
-          label={t("Account that is no longer available")}
-          checked
-          disabled={disabled}
-          disabledReason={disabled ? t("Wait for the current change to finish.") : undefined}
-          onChange={() => toggle(id, false)}
-        />
-      ))}
+      {missing.map((id) => {
+        const controlId = `${baseId}-missing-${id}`;
+        return (
+          <div
+            key={id}
+            className="flex min-w-0 items-center justify-between gap-(--space-3) py-(--space-1)"
+          >
+            <FieldLabel htmlFor={controlId} size="secondary">
+              {t("Account that is no longer available")}
+            </FieldLabel>
+            <Checkbox
+              id={controlId}
+              checked
+              disabled={disabled}
+              disabledReason={disabled ? t("Wait for the current change to finish.") : undefined}
+              onChange={() => toggle(id, false)}
+            />
+          </div>
+        );
+      })}
     </FieldGroup>
   );
 }

@@ -11,8 +11,8 @@ Use for Social product workflows and their Host operations. Distinguish platform
 
 Repository-root paths; follow current imports and callers.
 
-- `src/features/social/ui/SocialView.tsx` mounts the shell; `ui/shell/` holds the frame and screen map; `ui/command|content|inbox|analytics|audience|studio|live|accounts/` hold the screens; `ui/browser/` holds NEEDS_HUMAN and live view; `ui/common/` shared pieces.
-- `src/features/social/model/`: `socialTools.ts` (AI-callable actions), `autonomy.ts` (levels and defaults), `audience.ts`, `outreach.ts`, `socialActions.ts` (RPC names). Hooks, `ui/socialBulk.ts` and draft/program models hold workflow state.
+- `src/features/social/ui/SocialView.tsx` mounts the shell; `ui/shell/` the frame and screen map; `ui/overview|posts|rules|library|content|inbox|analytics|audience|studio|live|accounts/` the screens; `ui/browser/` NEEDS_HUMAN and live view; `ui/common/` shared pieces.
+- `src/features/social/model/`: `socialTools.ts` (AI-callable actions), `autonomy.ts` (levels and defaults), `audience.ts`, `outreach.ts`, `socialActions.ts` (RPC names). Hooks and draft/program models hold workflow state.
 - `src/integrations/social/`: platform adapters, capabilities, reason codes, messaging, media and OAuth helpers. It must not import `features`.
 - `host/social/core/`: action registry (`social-actions.ts`) and service API. `social.ts` only composes; add operations through the registry.
 - `host/social/publishing/`, `host/social/clips/`; types in `model/publishingKit.ts`.
@@ -44,7 +44,7 @@ Repository-root paths; follow current imports and callers.
 1. Map the requested workflow to its selected Host/account/project and to the actual registry operation and policy implementation. Check whether the operation is a tool (`socialTools.ts`) or owner-only.
 2. Trace all editor, review, bulk, recurring and AI entry points that share the operation; keep local draft and per-target result state.
 3. Exercise supported/unsupported, denied/allowed, autonomy level, suppressed, failed/partial and ambiguous outcomes with isolated data. Provider mocks and fixtures do not establish live platform or send acceptance.
-4. Update the named doc (`docs/integrations/social.md`, `social-programs.md`) when a contract or user-visible behavior changes.
+4. Update the docs named under "Docs that follow the screens" in the contracts.
 
 ## Focused checks
 

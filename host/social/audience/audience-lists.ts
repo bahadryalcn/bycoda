@@ -58,7 +58,7 @@ export async function saveList(ctx: SocialActionContext, input: Record<string, u
       ? array(input.projectIds, "projects", 20)
       : (previous?.projectIds ?? (ctx.principal.projectId ? [ctx.principal.projectId] : []));
   if (ctx.principal.kind !== "owner" && projectIds.some((item) => item !== ctx.principal.projectId))
-    throw new Error("Private audience data belongs to another project.");
+    throw new Error("Private contact information belongs to another project.");
   await requireAutonomy(ctx, await readableAccountIds(ctx), "audience");
   const list: SocialList = {
     id,
@@ -82,13 +82,13 @@ async function listInUse(ctx: SocialActionContext, listId: string): Promise<stri
   do {
     const page = await ctx.store.listRecords("capture-rule", { cursor, limit: 200 });
     const rule = page.items.find((item) => item.targetListId === listId);
-    if (rule) return `The capture rule "${rule.name}" adds people to this list.`;
+    if (rule) return `The collect rule "${rule.name}" adds people to this list.`;
     cursor = page.next;
   } while (cursor);
   do {
     const page = await ctx.store.listRecords("sequence", { cursor, limit: 200 });
     const sequence = page.items.find((item) => item.listId === listId && item.status !== "done");
-    if (sequence) return `The sequence "${sequence.name}" sends to this list.`;
+    if (sequence) return `The message series "${sequence.name}" sends to this list.`;
     cursor = page.next;
   } while (cursor);
   return undefined;

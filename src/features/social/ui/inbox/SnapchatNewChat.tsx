@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
-import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
+import { Sheet } from "../../../../shared/ui/Sheet";
 import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
+import { ModalActions } from "../../../../shared/ui/Modal";
 import { Select } from "../../../../shared/ui/Select";
 import { TextareaField } from "../../../../shared/ui/TextareaField";
 import { TextField } from "../../../../shared/ui/TextField";
@@ -20,11 +21,15 @@ export function SnapchatNewChat({
   accounts,
   projectId,
   enabled,
+  open,
+  onClose,
 }: {
   client: SocialClient;
   accounts: SocialAccount[];
   projectId: string;
   enabled: boolean;
+  open: boolean;
+  onClose: () => void;
 }) {
   const [selected, setSelected] = useState("");
   const [username, setUsername] = useState("");
@@ -34,9 +39,9 @@ export function SnapchatNewChat({
   const [problem, setProblem] = useState<{ title: string; details?: string }>();
   const [friends, setFriends] = useState<{ key: string; page: FriendPage }>();
   const pending = useSocialPending();
-  const confirmation = useConfirm();
+  const reasonId = useId();
   const account = accounts.find((item) => item.id === selected) ?? accounts[0];
-  if (!account) return null;
+  if (!account || !open) return null;
   const busy = pending.is("message") || pending.is("friends");
   const editable = !operation && !busy;
   const friendKey = JSON.stringify([account.id, account.platformId, account.executorId]);
@@ -63,56 +68,71 @@ export function SnapchatNewChat({
     username: username.trim(),
     text: text.trim(),
   };
-  const confirmRequest = {
-    title: t("Start a Snapchat chat?"),
-    message: `@${payload.username.replace(/^@/, "")}, ${accounts.find((item) => item.id === payload.accountId)?.name ?? account.name}`,
-    details: [payload.text],
-    confirmLabel: t("Send message"),
-    onConfirm: async () => {
-      if (!enabled || !eligible || !accounts.some((item) => item.id === payload.accountId)) return;
-      await pending.run("message", async () => {
-        const requestId = operation?.requestId ?? crypto.randomUUID();
-        setOperation({ ...payload, requestId });
-        setProblem(undefined);
-        setJob(undefined);
-        try {
-          const draft = await client.request<SocialDraft>(
-            "snapchat.chat.draft",
-            {
-              accountId: payload.accountId,
-              projectId,
-              username: payload.username,
-              text: payload.text,
-            },
-            `${requestId}:draft`,
-          );
-          await client.request(
-            "drafts.approve",
-            {
-              id: draft.id,
-              reviewedDraft: draft,
-            },
-            `${requestId}:approve`,
-          );
-          const queued = await client.request<SocialJob>(
-            "messages.send",
-            { id: draft.id },
-            `${requestId}:send`,
-          );
-          setJob(queued);
-          setOperation(undefined);
-          setText("");
-        } catch (cause) {
-          setProblem({
-            title: t("Could not queue the Snapchat message."),
-            details: cause instanceof Error ? cause.message : undefined,
-          });
-        }
-      });
-    },
+  const send = async () => {
+    if (!enabled || !eligible || !accounts.some((item) => item.id === payload.accountId)) return;
+    await pending.run("message", async () => {
+      const requestId = operation?.requestId ?? crypto.randomUUID();
+      setOperation({ ...payload, requestId });
+      setProblem(undefined);
+      setJob(undefined);
+      try {
+        const draft = await client.request<SocialDraft>(
+          "snapchat.chat.draft",
+          {
+            accountId: payload.accountId,
+            projectId,
+            username: payload.username,
+            text: payload.text,
+          },
+          `${requestId}:draft`,
+        );
+        await client.request(
+          "drafts.approve",
+          {
+            id: draft.id,
+            reviewedDraft: draft,
+          },
+          `${requestId}:approve`,
+        );
+        const queued = await client.request<SocialJob>(
+          "messages.send",
+          { id: draft.id },
+          `${requestId}:send`,
+        );
+        setJob(queued);
+        setOperation(undefined);
+        setText("");
+      } catch (cause) {
+        setProblem({
+          title: t("Could not queue the Snapchat message."),
+          details: cause instanceof Error ? cause.message : undefined,
+        });
+      }
+    });
   };
+  const blocked = !enabled
+    ? t("Sending is turned off.")
+    : !eligible
+      ? t("Enter a valid Snapchat username and a message first.")
+      : undefined;
   return (
-    <Disclosure summary={t("New Snapchat chat")} variant="row">
+    <Sheet
+      title={t("New Snapchat chat")}
+      onClose={onClose}
+      footer={
+        <ModalActions reason={blocked} reasonId={reasonId}>
+          <Button
+            variant="primary"
+            disabled={!!blocked || busy}
+            aria-describedby={blocked ? reasonId : undefined}
+            loading={pending.is("message")}
+            onClick={() => void send().catch(() => undefined)}
+          >
+            {operation ? t("Retry same message") : t("Send message")}
+          </Button>
+        </ModalActions>
+      }
+    >
       <div className="inbox-new-chat">
         <Select
           label={t("Account")}
@@ -167,23 +187,9 @@ export function SnapchatNewChat({
           disabled={!editable}
           onChange={(event) => setText(event.currentTarget.value)}
         />
-        <Button
-          disabled={!enabled || !eligible || busy}
-          disabledReason={
-            busy
-              ? t("Wait for the current action to finish.")
-              : !enabled
-                ? t("Sending is turned off.")
-                : t("Enter a valid Snapchat username and a message first.")
-          }
-          onClick={() => void confirmation.confirm(confirmRequest).catch(() => undefined)}
-        >
-          {operation ? t("Retry same message") : t("Send message")}
-        </Button>
         {problem && <InlineError details={problem.details}>{problem.title}</InlineError>}
         {job && <StatusText status={job.status} />}
-        {confirmation.renderDialog(confirmRequest)}
       </div>
-    </Disclosure>
+    </Sheet>
   );
 }

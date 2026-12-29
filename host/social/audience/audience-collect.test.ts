@@ -71,7 +71,7 @@ describe("audience.collect", () => {
       source: { kind: "own_post_comments", accountId: "acc-x" },
       targetListId: "team",
     });
-    expect(result).toEqual({ collected: 1, skipped: 1, next: "cursor-2" });
+    expect(result).toEqual({ collected: 1, people: 1, comments: 1, skipped: 1, next: "cursor-2" });
     expect(adapter.collectAudience).toHaveBeenCalledWith(
       expect.anything(),
       "token-test",

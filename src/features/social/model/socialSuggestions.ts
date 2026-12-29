@@ -9,15 +9,6 @@ import type { SocialAgent, SocialPublishingSchedule, SocialRule } from "./social
  * after an unclear result returns the first answer instead of asking the model again.
  */
 
-/** `plans.suggest` input. `campaignIds` optionally narrows the pool the model may choose from. */
-export type PlanSuggestInput = {
-  accountId: string;
-  projectId: string;
-  campaignIds?: string[];
-  /** Free owner wording, quoted to the model as data. At most 2000 characters. */
-  instructions?: string;
-};
-
 /** A paused publishing-plan draft the existing plan dialog can load. */
 export type PlanSuggestion = {
   accountId: string;
@@ -35,14 +26,6 @@ export type PlanSuggestion = {
   questions: string[];
   agent: SocialAgent;
   requiresOwnerActivation: true;
-};
-
-/** `rules.simplify` input. `ruleIds` optionally limits the review to some of the account's rules. */
-export type RuleSimplifyInput = {
-  accountId: string;
-  projectId: string;
-  ruleIds?: string[];
-  instructions?: string;
 };
 
 /** The fields `automations.create` reads (always saved paused). */
@@ -65,6 +48,7 @@ export type RuleChangeField = "name" | "mode" | "topics" | "dailyLimit" | "stopW
 export type RuleChange = { field: RuleChangeField; before: unknown; after: unknown };
 
 export type RuleSimplifyProposal = {
+  ruleVersion?: number;
   ruleId: string;
   ruleName: string;
   /** Narrowing edits only: never a more permissive mode, higher limit, more topics, fewer stop words or new answers. */
@@ -82,16 +66,6 @@ export type RuleSimplifySuggestion = {
   notes: string[];
   agent: SocialAgent;
   requiresOwnerActivation: true;
-};
-
-/** `facts.suggest` input. The source text is quoted to the model as untrusted data. */
-export type FactSuggestInput = {
-  accountId: string;
-  projectId: string;
-  /** Where the text came from (for the fact's source line), at most 200 characters. */
-  sourceLabel: string;
-  /** At most 20000 characters. */
-  sourceText: string;
 };
 
 /** One candidate fact. It is NOT verified: only the owner's save of the product knowledge makes it so. */
@@ -124,35 +98,6 @@ export const CONTACT_TAG_PER_CONTACT_MAX = 5;
 export const CONTACT_TAG_MAX_LENGTH = 40;
 /** A contact's total tag list is capped by the Host's contact validation. */
 export const CONTACT_TAGS_MAX = 30;
-
-/**
- * One import row (not saved yet) the model should label. `ref` is the caller's own key and comes
- * back unchanged; it carries no meaning to the Host. Consent, opt-out and eligibility are never part
- * of a row.
- */
-export type ContactTagRow = {
-  ref: string;
-  name: string;
-  platformId?: string;
-  profileUrl?: string;
-  language?: string;
-  tags?: string[];
-};
-
-/**
- * `contacts.suggestTags` input: owner-only, scoped to one account and one project the account has
- * draft access to. Exactly one of `contactIds` (saved contacts of that account and project) or `rows`
- * (parsed import rows) is given. Free `instructions` and every contact value are quoted to the model
- * as untrusted data.
- */
-export type ContactTagInput = {
-  accountId: string;
-  projectId: string;
-  contactIds?: string[];
-  rows?: ContactTagRow[];
-  /** At most 2000 characters. */
-  instructions?: string;
-};
 
 export type ContactTagSuggestion = {
   tag: string;

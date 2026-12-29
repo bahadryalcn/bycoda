@@ -10,38 +10,23 @@ import { Surface } from "../../../../shared/ui/Surface";
 import { Text } from "../../../../shared/ui/Text";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
 import type { PostMetric } from "../../model/publishingKit";
-import type { SocialJob } from "../../model/social";
+import type { SocialAccount, SocialJob } from "../../model/social";
+import { PlatformMark } from "../common/PlatformIcon";
 import { availableMetrics, dailyGains, publishTimes } from "./storedMetricsModel";
 import type { useStoredMetrics } from "./useStoredMetrics";
 
-type Props = {
-  stored: ReturnType<typeof useStoredMetrics>;
+type StoredHook = ReturnType<typeof useStoredMetrics>;
+
+/** Stored daily-gain performance chart body, rendered inside the unified Results chart card. */
+export function PerformanceTrendPanel({
+  stored,
+  jobs,
+}: {
+  stored: StoredHook;
   jobs: readonly SocialJob[];
-  accountId: string;
-};
-
-/** Performance trend and best posting times, built from the samples the Host stored. */
-export function StoredMetricsSection({ stored, jobs, accountId }: Props) {
-  const t = useT();
-  if (stored.unsupported) {
-    return (
-      <InlineMessage>
-        {t("Update the Host on this computer to see stored performance history.")}
-      </InlineMessage>
-    );
-  }
-  return (
-    <div className="grid min-w-0 grid-cols-1 gap-(--space-4) min-[901px]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-      <PerformanceTrend stored={stored} jobs={jobs} />
-      <BestTimesCard stored={stored} accountId={accountId} />
-    </div>
-  );
-}
-
-function PerformanceTrend({ stored, jobs }: Pick<Props, "stored" | "jobs">) {
+}) {
   const t = useT();
   const { formatCompactCount, formatDate, formatNumber, locale } = useFormat();
-  const headingId = useId();
   const [picked, setPicked] = useState<PostMetric>("views");
   const { history, days } = stored;
   const samples = history.data?.samples ?? [];
@@ -77,72 +62,88 @@ function PerformanceTrend({ stored, jobs }: Pick<Props, "stored" | "jobs">) {
       })
     : "";
 
+  if (stored.unsupported) {
+    return (
+      <InlineMessage>
+        {t("Update the Host on this computer to see stored performance history.")}
+      </InlineMessage>
+    );
+  }
+
   return (
-    <Surface as="section" variant="card" padding="lg" aria-labelledby={headingId}>
-      <div className="flex min-w-0 flex-col gap-(--space-3)">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-(--space-2)">
-          <Heading id={headingId} size="section">
-            {t("Performance trend")}
-          </Heading>
-          {metric ? (
-            <Select
-              label={t("Metric")}
-              hideLabel
-              fieldVariant="compact"
-              value={metric}
-              onValueChange={(value) => setPicked(value as PostMetric)}
-              options={metrics.map((value) => ({ value, label: labels[value] }))}
-            />
-          ) : null}
-        </div>
-        {history.error ? (
-          <InlineError
-            details={presentRemoteError(history.error) || undefined}
-            retry={{ onRetry: stored.refresh, label: t("Try again") }}
-          >
-            {t("Could not load stored history. Try again.")}
-          </InlineError>
-        ) : metric ? (
-          <>
-            <LineChart
-              label={t("Performance trend")}
-              data={data}
-              series={[{ key: metric, label: labels[metric], area: true }]}
-              height={220}
-              loading={history.isFetching}
-              formatValue={(value) => formatNumber(value)}
-              formatTick={(value) => formatCompactCount(value, locale)}
-            />
-            <Text size="caption" tone="muted">
-              {t("Daily gains from stored samples.")} {sinceText}
-            </Text>
-          </>
-        ) : history.data ? (
-          <EmptyState
-            size="inline"
-            context="list"
-            description={
-              sinceText
-                ? `${t("No stored samples in this range.")} ${sinceText}`
-                : t("History starts when the Host stores the first sample of a published post.")
-            }
+    <div className="flex min-w-0 flex-col gap-(--space-3)">
+      {metric && metrics.length > 1 ? (
+        <div className="flex min-w-0 justify-end">
+          <Select
+            label={t("Metric")}
+            hideLabel
+            fieldVariant="compact"
+            value={metric}
+            onValueChange={(value) => setPicked(value as PostMetric)}
+            options={metrics.map((value) => ({ value, label: labels[value] }))}
           />
-        ) : (
+        </div>
+      ) : null}
+      {history.error ? (
+        <InlineError
+          details={presentRemoteError(history.error) || undefined}
+          retry={{ onRetry: stored.refresh, label: t("Try again") }}
+        >
+          {t("Could not load stored history. Try again.")}
+        </InlineError>
+      ) : metric ? (
+        <>
+          <LineChart
+            label={t("Performance trend")}
+            data={data}
+            series={[{ key: metric, label: labels[metric], area: true }]}
+            height={220}
+            loading={history.isFetching}
+            formatValue={(value) => formatNumber(value)}
+            formatTick={(value) => formatCompactCount(value, locale)}
+          />
           <Text size="caption" tone="muted">
-            {t("Loading analytics…")}
+            {t("Daily gains from stored samples.")} {sinceText}
           </Text>
-        )}
-        {history.data?.truncated ? (
-          <InlineMessage tone="warning">
-            {t("Only part of the history is shown. Choose a shorter range or one account.")}
-          </InlineMessage>
-        ) : null}
-      </div>
-    </Surface>
+        </>
+      ) : history.data ? (
+        <EmptyState
+          size="inline"
+          context="list"
+          description={
+            sinceText
+              ? `${t("No stored samples in this range.")} ${sinceText}`
+              : t("History starts when the Host stores the first sample of a published post.")
+          }
+        />
+      ) : (
+        <Text size="caption" tone="muted">
+          {t("Loading analytics…")}
+        </Text>
+      )}
+      {history.data?.truncated ? (
+        <InlineMessage tone="warning">
+          {t("Only part of the history is shown. Choose a shorter range or one account.")}
+        </InlineMessage>
+      ) : null}
+    </div>
   );
 }
 
-function BestTimesCard({ stored, accountId }: Pick<Props, "stored" | "accountId">) {
+/** Best posting times card; offers an inline account picker when viewing All accounts. */
+export function BestTimesCard({
+  stored,
+  accountId,
+  accounts = [],
+  showAccountPicker = false,
+  onSelectAccount,
+}: {
+  stored: StoredHook;
+  accountId: string;
+  accounts?: readonly SocialAccount[];
+  showAccountPicker?: boolean;
+  onSelectAccount?: (accountId: string) => void;
+}) {
   const t = useT();
   const { formatDate, formatNumber } = useFormat();
   const headingId = useId();
@@ -155,12 +156,30 @@ function BestTimesCard({ stored, accountId }: Pick<Props, "stored" | "accountId"
       { hour: "numeric", minute: "2-digit" },
     )}`;
 
+  if (stored.unsupported) return null;
+
   return (
-    <Surface as="section" variant="card" padding="lg" aria-labelledby={headingId}>
+    <Surface as="section" variant="card" padding="md" aria-labelledby={headingId}>
       <div className="flex min-w-0 flex-col gap-(--space-3)">
-        <Heading id={headingId} size="section">
-          {t("Best times")}
-        </Heading>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-(--space-2)">
+          <Heading id={headingId} size="section">
+            {t("Best times")}
+          </Heading>
+          {showAccountPicker && accounts.length > 1 && onSelectAccount ? (
+            <Select
+              label={t("Best times account")}
+              hideLabel
+              fieldVariant="compact"
+              value={accountId}
+              onValueChange={onSelectAccount}
+              options={accounts.map((account) => ({
+                value: account.id,
+                label: account.name,
+                icon: <PlatformMark platform={account.platform} size="xs" />,
+              }))}
+            />
+          ) : null}
+        </div>
         {!accountId ? (
           <EmptyState
             size="inline"
@@ -190,7 +209,7 @@ function BestTimesCard({ stored, accountId }: Pick<Props, "stored" | "accountId"
           <EmptyState size="inline" context="list" description={t("No best times yet.")} />
         ) : (
           <>
-            <DescriptionList>
+            <DescriptionList size="sm">
               {result.times.map((time) => (
                 <DescriptionItem
                   key={`${time.day}-${time.hour}`}

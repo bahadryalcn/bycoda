@@ -18,7 +18,7 @@ export function socialAgentGenerator(directory: string, store?: HostStore): Soci
       .update(invocation?.actorScope ?? "standalone")
       .digest("hex")}`;
     const model = nativeModelId(agent.model || defaultModelId(agent.provider));
-    if (!model) throw new Error("Choose an available text model in the Social settings first.");
+    if (!model) throw new Error("Choose a text model in Rules > What AI may do first.");
     const execution = {
       harness: agent.provider,
       model,

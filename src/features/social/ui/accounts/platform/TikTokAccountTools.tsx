@@ -1,17 +1,15 @@
 import { useState } from "react";
 import { useT } from "../../../../../shared/i18n";
-import { Disclosure } from "../../../../../shared/ui/Disclosure";
-import { Select } from "../../../../../shared/ui/Select";
-import { SubTabs } from "../../../../../shared/ui/SubTabs";
 import type { HostProject } from "../../../../connections/public/protocol";
 import type { SocialAccount } from "../../../model/social";
 import type { SocialClient } from "../../../model/socialClient";
 import { TikTokChanges, type TikTokChange } from "./TikTokChanges";
-import { TikTokBusiness, type TikTokBusinessStatus } from "./TikTokBusiness";
+import { useTikTokBusiness } from "./TikTokBusiness";
 import { TikTokDirectMessage } from "./TikTokDirectMessage";
 import { TikTokReadouts } from "./TikTokReadouts";
 import { TikTokPrivacy } from "./TikTokPrivacy";
 import "./tiktok.css";
+import { ToolIndex, useToolIndex, type ToolTask } from "./ToolIndex";
 import { TikTokProfile } from "./TikTokProfile";
 
 export type TikTokPanelProps = {
@@ -35,159 +33,124 @@ export function TikTokAccountTools({
 }) {
   const t = useT();
   const browser = account.connection === "browser";
-  const [section, setSection] = useState("profile");
-  const [changeDraft, setChangeDraft] = useState<TikTokChange>({
-    kind: "follow",
-  });
-  const [businessStatus, setBusinessStatus] = useState<TikTokBusinessStatus>();
+  const index = useToolIndex();
+  const [drafts, setDrafts] = useState<Record<string, TikTokChange>>({});
+  const business = useTikTokBusiness(
+    { client, account, disabled },
+    browser && ["comments", "comment", "post"].includes(index.current ?? ""),
+  );
+  const businessConnected = business.data?.connected === true;
   const props = { client, accountId: account.id, disabled };
-  // Eleven sections would wrap into two tab rows, so related ones share a tab and a view switch.
-  // Every panel below stays mounted and only hides, so a draft survives switching sections.
-  const groups = [
-    {
-      value: "account",
-      label: t("Account"),
-      views: [
-        { value: "profile", label: t("Profile") },
-        ...(browser
-          ? [
-              { value: "privacy", label: t("Privacy") },
-              { value: "business", label: t("TikTok for Business") },
-            ]
-          : []),
-      ],
-    },
-    {
-      value: "insights",
-      label: t("Analytics"),
-      views: [
-        { value: "analytics", label: t("Analytics") },
-        ...(browser ? [{ value: "earnings", label: t("Earnings") }] : []),
-      ],
-    },
-    ...(browser
-      ? [
-          {
-            value: "conversations",
-            label: t("Conversations"),
-            views: [
-              { value: "comments", label: t("Comments") },
-              { value: "mentions", label: t("Mentions") },
-              { value: "messages", label: t("Direct messages") },
-            ],
-          },
-          {
-            value: "audience",
-            label: t("Audience"),
-            views: [
-              { value: "followers", label: t("Followers") },
-              { value: "changes", label: t("TikTok changes") },
-            ],
-          },
-          {
-            value: "live",
-            label: t("TikTok LIVE"),
-            views: [{ value: "live", label: t("TikTok LIVE") }],
-          },
-        ]
-      : []),
-  ];
-  const group =
-    groups.find((item) => item.views.some((view) => view.value === section)) ?? groups[0]!;
   const selectChange = (change: TikTokChange) => {
-    setChangeDraft(change);
-    setSection("changes");
+    const id = change.kind.startsWith("comment.")
+      ? "comment"
+      : change.kind === "live.reply"
+        ? "reply"
+        : "relationship";
+    setDrafts((current) => ({ ...current, [id]: change }));
+    index.open(id);
   };
-
-  return (
-    <Disclosure
-      variant="row"
-      summary={t("TikTok tools")}
-      onOpenChange={(open) => {
-        if (open && browser && !disabled && businessStatus === undefined)
-          client
-            .request<TikTokBusinessStatus>("tiktok.business.status", {
-              accountId: account.id,
-            })
-            .then((status) => setBusinessStatus((current) => current ?? status))
-            .catch(() => undefined);
+  const read = (view: Parameters<typeof TikTokReadouts>[0]["view"]) => (
+    <TikTokReadouts
+      {...props}
+      view={view}
+      selectChange={selectChange}
+      onChanged={onChanged}
+      businessConnected={businessConnected}
+    />
+  );
+  const change = (id: string, kind: TikTokChange["kind"]) => (
+    <TikTokChanges
+      {...props}
+      accountName={account.name}
+      reviewOnly={id === "reviews"}
+      active={index.current === id}
+      draft={drafts[id] ?? { kind }}
+      businessConnected={businessConnected}
+      onDraftChange={(value) => setDrafts((current) => ({ ...current, [id]: value }))}
+      onQueued={() => {
+        setDrafts((current) => ({ ...current, [id]: { kind } }));
+        index.open("reviews");
       }}
-    >
-      <div className="tiktok-tools">
-        <SubTabs
-          wrap
-          label={t("TikTok section")}
-          value={group.value}
-          onValueChange={(value) => {
-            const next = groups.find((item) => item.value === value);
-            if (next) setSection(next.views[0]!.value);
-          }}
-          items={groups.map(({ value, label }) => ({ value, label }))}
+    />
+  );
+  const tasks: ToolTask[] = [
+    {
+      id: "profile",
+      group: "profile",
+      label: browser ? t("Edit profile") : t("Profile"),
+      panel: (
+        <TikTokProfile
+          {...props}
+          browser={browser}
+          accountName={account.name}
+          onChanged={onChanged}
         />
-        {group.views.length > 1 ? (
-          <Select
-            hideLabel
-            label={t("TikTok view")}
-            value={section}
-            options={group.views}
-            onValueChange={setSection}
-          />
-        ) : null}
-        <div hidden={section !== "profile"}>
-          <TikTokProfile
+      ),
+    },
+    { id: "analytics", group: "insights", label: t("Analytics"), panel: read("analytics") },
+  ];
+  if (browser)
+    tasks.push(
+      {
+        id: "reviews",
+        group: "reviews",
+        label: t("TikTok changes"),
+        panel: change("reviews", "follow"),
+      },
+      {
+        id: "post",
+        group: "content",
+        label: t("Manage posts"),
+        panel: change("post", "post.edit"),
+      },
+      { id: "comments", group: "messages", label: t("Comments"), panel: read("comments") },
+      {
+        id: "comment",
+        group: "messages",
+        label: t("Manage comments"),
+        panel: change("comment", "comment.like"),
+      },
+      { id: "mentions", group: "messages", label: t("Mentions"), panel: read("mentions") },
+      { id: "messages", group: "messages", label: t("Direct messages"), panel: read("messages") },
+      {
+        id: "compose",
+        group: "messages",
+        label: t("New message"),
+        panel: (
+          <TikTokDirectMessage
             {...props}
-            browser={browser}
-            accountName={account.name}
+            account={account}
+            projects={projects}
             onChanged={onChanged}
           />
-        </div>
-        {browser && (
-          <>
-            <div hidden={section !== "privacy"}>
-              <TikTokPrivacy {...props} accountName={account.name} />
-            </div>
-            <div hidden={section !== "changes"}>
-              <TikTokChanges
-                active={section === "changes"}
-                {...props}
-                accountName={account.name}
-                draft={changeDraft}
-                onDraftChange={setChangeDraft}
-                businessConnected={businessStatus?.connected === true}
-              />
-            </div>
-            <div hidden={section !== "messages"}>
-              <TikTokDirectMessage
-                {...props}
-                account={account}
-                projects={projects}
-                onChanged={onChanged}
-              />
-            </div>
-            <div hidden={section !== "business"}>
-              <TikTokBusiness {...props} status={businessStatus} onChanged={setBusinessStatus} />
-            </div>
-          </>
-        )}
-        {(
-          [
-            "analytics",
-            ...(browser
-              ? (["comments", "mentions", "messages", "followers", "earnings", "live"] as const)
-              : []),
-          ] as const
-        ).map((view) => (
-          <div key={view} hidden={section !== view}>
-            <TikTokReadouts
-              {...props}
-              view={view}
-              selectChange={selectChange}
-              onChanged={onChanged}
-              businessConnected={businessStatus?.connected === true}
-            />
-          </div>
-        ))}
-      </div>
-    </Disclosure>
+        ),
+      },
+      { id: "followers", group: "messages", label: t("Followers"), panel: read("followers") },
+      {
+        id: "relationship",
+        group: "messages",
+        label: t("Follow or unfollow"),
+        panel: change("relationship", "follow"),
+      },
+      {
+        id: "privacy",
+        group: "profile",
+        label: t("Privacy"),
+        panel: <TikTokPrivacy {...props} accountName={account.name} />,
+      },
+      { id: "earnings", group: "insights", label: t("Earnings"), panel: read("earnings") },
+      { id: "live", group: "live", label: t("TikTok LIVE"), panel: read("live") },
+      {
+        id: "reply",
+        group: "live",
+        label: t("Reply to LIVE comment"),
+        panel: change("reply", "live.reply"),
+      },
+    );
+  return (
+    <div className="tiktok-tools">
+      <ToolIndex tasks={tasks} index={index} />
+    </div>
   );
 }

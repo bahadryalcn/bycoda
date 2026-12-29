@@ -83,7 +83,7 @@ describe("Threads, Bluesky and Pinterest posts", () => {
 
   it("need public addresses on Threads and uploads on the other two", () => {
     expect(texts(input({ media: [upload("a")] }, [threads!]))).toEqual([
-      expect.stringContaining("BYCODA_SOCIAL_PUBLIC_MEDIA_BASE_URL"),
+      expect.stringContaining("Attach the media from a public HTTPS address instead."),
     ]);
     expect(texts(input({ media: [remote] }, [threads!]))).toEqual([]);
     expect(texts(input({ media: [remote] }, [bluesky!]))).toEqual([

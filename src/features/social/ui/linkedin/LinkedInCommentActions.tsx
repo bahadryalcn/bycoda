@@ -2,6 +2,7 @@ import { useState } from "react";
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
+import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { FieldGroup } from "../../../../shared/ui/FieldGroup";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
 import { Select } from "../../../../shared/ui/Select";
@@ -42,69 +43,64 @@ export function LinkedInCommentActions({
     if (!review) return;
     setResult(review);
     if (review.state !== "review") return;
+    const submit = async () => {
+      setResult(
+        await write("submit", () =>
+          client.request<LinkedInManagementReview>("linkedin.management.submit", {
+            accountId,
+            id: review.id,
+            reviewed: review,
+          }),
+        ),
+      );
+    };
+    if (kind !== "deleteComment") return submit();
     await confirm({
-      title:
-        kind === "react"
-          ? t("Add reaction")
-          : kind === "removeReaction"
-            ? t("Remove reaction")
-            : t("Delete comment"),
-      message: [
+      title: t("Delete comment"),
+      message:
         thread.events.find((event) => event.direction === "inbound")?.text ??
-          thread.platformThreadId,
-        kind === "react" ? options.find((option) => option.value === choice)?.label : undefined,
-      ]
-        .filter(Boolean)
-        .join("\n"),
-      confirmLabel: t("Confirm"),
-      danger: kind === "deleteComment",
-      onConfirm: async () => {
-        setResult(
-          await write("submit", () =>
-            client.request<LinkedInManagementReview>("linkedin.management.submit", {
-              accountId,
-              id: review.id,
-              reviewed: review,
-            }),
-          ),
-        );
-      },
+        thread.platformThreadId,
+      confirmLabel: t("Delete comment"),
+      danger: true,
+      onConfirm: submit,
     });
   };
   return (
     <>
-      <FieldGroup legend={t("Reactions")} layout="row" disabled={is("prepare") || is("submit")}>
-        <Select
-          label={t("Reactions")}
-          hideLabel
-          value={choice}
-          options={options}
-          onValueChange={setChoice}
-        />
-        <Button
-          variant="primary"
-          size="sm"
-          loading={is("prepare")}
-          onClick={() => void prepare("react").catch(() => undefined)}
-        >
-          {t("Add reaction")}
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => void prepare("removeReaction").catch(() => undefined)}
-        >
-          {t("Remove reaction")}
-        </Button>
-        <Button
-          variant="ghost"
-          tone="danger"
-          size="sm"
-          onClick={() => void prepare("deleteComment").catch(() => undefined)}
-        >
-          {t("Delete comment")}
-        </Button>
-      </FieldGroup>
+      <Disclosure variant="row" summary={t("Comment actions")}>
+        <FieldGroup legend={t("Reactions")} layout="row" disabled={is("prepare") || is("submit")}>
+          <Select
+            label={t("Reactions")}
+            hideLabel
+            value={choice}
+            options={options}
+            onValueChange={setChoice}
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={is("prepare")}
+            onClick={() => void prepare("react").catch(() => undefined)}
+          >
+            {t("Add reaction")}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void prepare("removeReaction").catch(() => undefined)}
+          >
+            {t("Remove reaction")}
+          </Button>
+          <Button
+            variant="ghost"
+            tone="danger"
+            size="sm"
+            onClick={() => void prepare("deleteComment").catch(() => undefined)}
+          >
+            {t("Delete comment")}
+          </Button>
+        </FieldGroup>
+      </Disclosure>
       {result?.state === "succeeded" ? (
         <InlineMessage tone="success">{t("Saved")}</InlineMessage>
       ) : null}

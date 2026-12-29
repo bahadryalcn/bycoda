@@ -241,10 +241,10 @@ describe("TikTok rules", () => {
     ).toEqual([]);
   });
 
-  it("asks for a readable video length when there is no video", () => {
-    expect(tiktokProblems({ privacy: "SELF_ONLY", consent: true }, [])).toEqual([
-      "The video length could not be read.",
-    ]);
+  it("asks for a readable length only once a video is attached", () => {
+    const options = { privacy: "SELF_ONLY", consent: true };
+    expect(tiktokProblems(options, [])).toEqual([]);
+    expect(tiktokProblems(options, [video()])).toEqual(["The video length could not be read."]);
   });
 });
 
@@ -343,30 +343,30 @@ describe("characters and captions", () => {
 });
 
 describe("draftProblems per account", () => {
-  it("flags only the account whose attachment rule is broken and prefixes its name", () => {
+  it("flags only the account whose attachment rule is broken", () => {
     const x = account({ id: "x1", platform: "x" });
     const linkedin = account({ id: "li1", platform: "linkedin" });
     const problems = draftProblems(
       input({ media: ["a", "b", "c", "d", "e"].map(image) }, [x, linkedin]),
     );
     expect(problems).toEqual([
-      {
-        text: "X, x account: X posts take either up to four images or one video.",
+      expect.objectContaining({
+        text: "X posts take either up to four images or one video.",
         accountId: "x1",
-      },
+      }),
     ]);
   });
 
-  it("prefixes the attachment problem of every account that breaks a rule", () => {
+  it("names every account that breaks an attachment rule", () => {
     const x = account({ id: "x1", platform: "x" });
     const fb = account({ id: "fb1", platform: "facebook" });
     const problems = draftProblems(input({ media: ["a", "b", "c", "d", "e"].map(image) }, [x, fb]));
     expect(problems).toEqual([
-      {
-        text: "X, x account: X posts take either up to four images or one video.",
+      expect.objectContaining({
+        text: "X posts take either up to four images or one video.",
         accountId: "x1",
-      },
-      { text: "Facebook, facebook account: Up to four images per post.", accountId: "fb1" },
+      }),
+      expect.objectContaining({ text: "Up to four images per post.", accountId: "fb1" }),
     ]);
   });
 
@@ -404,7 +404,7 @@ describe("draftProblems per account", () => {
       draftProblems(input(draft, [tt], { creator: { tt1: creator } })).map(
         (problem) => problem.text,
       ),
-    ).toEqual(["TikTok, tiktok account: This video is longer than your TikTok account allows."]);
+    ).toEqual(["This video is longer than your TikTok account allows."]);
     expect(draftProblems(input(draft, [tt]))).toEqual([]);
   });
 
@@ -414,12 +414,7 @@ describe("draftProblems per account", () => {
       draftProblems(
         input({ platform: { r1: { reddit: { subreddit: "launches", flair: "" } } } }, [reddit]),
       ),
-    ).toEqual([
-      {
-        text: "Reddit, reddit account: Enter a title.",
-        accountId: "r1",
-      },
-    ]);
+    ).toEqual([expect.objectContaining({ text: "Enter a title.", accountId: "r1" })]);
   });
 
   it("names the account that cannot publish right now", () => {
@@ -434,7 +429,7 @@ describe("draftProblems per account", () => {
     );
     expect(problems).toHaveLength(1);
     expect(problems[0]!.accountId).toBe("x1");
-    expect(problems[0]!.text.startsWith("X, x account: ")).toBe(true);
+    expect(problems[0]!).toMatchObject({ kind: "wrong", fix: "accounts" });
   });
 });
 
@@ -443,7 +438,7 @@ describe("draftProblems time, link and repeat", () => {
 
   it("asks for a valid time when Later has no date and accepts a future one", () => {
     expect(texts(draftProblems(input({ when: "later", scheduledAt: "" }, [x])))).toEqual([
-      "Pick a valid time.",
+      "Choose a date and time.",
     ]);
     expect(draftProblems(input({ when: "later", scheduledAt: "2099-01-01T10:00" }, [x]))).toEqual(
       [],
@@ -465,14 +460,15 @@ describe("draftProblems time, link and repeat", () => {
 
   it("checks the repeat interval and count only when repeating is on", () => {
     const bad = { minMinutes: 0, maxMinutes: 0, totalPosts: 0 };
-    expect(draftProblems(input({ repeat: { every: "off", ...bad } }, [x]))).toEqual([]);
-    expect(texts(draftProblems(input({ repeat: { every: "custom", ...bad } }, [x])))).toEqual([
+    const fb = account({ id: "fb1", platform: "facebook" });
+    expect(draftProblems(input({ repeat: { every: "off", ...bad } }, [fb]))).toEqual([]);
+    expect(texts(draftProblems(input({ repeat: { every: "custom", ...bad } }, [fb])))).toEqual([
       "Repeat: the longest interval must be at least the shortest.",
       "Repeat: enter how many posts to make.",
     ]);
     expect(
       draftProblems(
-        input({ repeat: { every: "custom", minMinutes: 60, maxMinutes: 60, totalPosts: 1 } }, [x]),
+        input({ repeat: { every: "custom", minMinutes: 60, maxMinutes: 60, totalPosts: 1 } }, [fb]),
       ),
     ).toEqual([]);
   });

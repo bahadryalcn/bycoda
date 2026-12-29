@@ -30,14 +30,15 @@ export function useClipJobs(client: SocialClient, projectId: string | undefined,
       state.data?.some(clipJobActive) && !state.error ? RUNNING_REFRESH_MS : IDLE_REFRESH_MS,
     retry: false,
   });
-  /** Shows a job the Host just returned without waiting for the next read. */
-  const show = (job: ClipJob) => {
-    queryClient.setQueryData<ClipJob[]>(queryKey, (current = []) =>
+  /** Shows a job the Host just returned without waiting for the next read, scoped to its origin. */
+  const show = (job: ClipJob, origin?: { client: SocialClient; projectId?: string }) => {
+    const targetKey = origin ? kitKey(origin.client, "clips.list", origin.projectId) : queryKey;
+    queryClient.setQueryData<ClipJob[]>(targetKey, (current = []) =>
       current.some(({ id }) => id === job.id)
         ? current.map((other) => (other.id === job.id ? job : other))
         : [job, ...current],
     );
-    void queryClient.invalidateQueries({ queryKey }).catch(() => undefined);
+    void queryClient.invalidateQueries({ queryKey: targetKey }).catch(() => undefined);
   };
   return { jobs, show };
 }

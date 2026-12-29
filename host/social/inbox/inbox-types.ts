@@ -9,6 +9,7 @@ export type InboxItem = {
   accountId: string;
   platform: SocialPlatform;
   kind: "comment" | "message";
+  platformPostId?: string;
   instagramSource?: "live_comment";
   person?: { id: string; name: string };
   title: string;

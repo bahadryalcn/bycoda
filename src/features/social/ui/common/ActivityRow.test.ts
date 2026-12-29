@@ -72,8 +72,8 @@ it("never draws the check glyph on a failed row, even without a kind", () => {
   expect(element.querySelector('[data-shape="icon"][data-tone="danger"] svg')).not.toBeNull();
 });
 
-it("draws the status circle for the operation kind and keeps the meta line before the time", () => {
+it("keeps resting rows quiet and puts the meta line before the time", () => {
   render({ kind: "reply", meta: "Acme" });
-  expect(element.querySelector('[data-shape="icon"][data-tone="success"] svg')).not.toBeNull();
+  expect(element.querySelector('[data-shape="icon"][data-tone="neutral"] svg')).not.toBeNull();
   expect(element.querySelector(".social-activity-meta")?.textContent).toBe("Acme10:30");
 });

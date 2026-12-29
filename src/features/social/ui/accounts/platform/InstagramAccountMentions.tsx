@@ -9,7 +9,7 @@ import { Text } from "../../../../../shared/ui/Text";
 import type { SocialClient } from "../../../model/socialClient";
 import type { InstagramBrowserMentions } from "../../../model/socialBrowser";
 import { useAccountWrite } from "../useAccountWrite";
-import { InstagramRow, InstagramRows } from "./InstagramRows";
+import { ToolRow, ToolRows } from "./ToolRows";
 import "./instagram.css";
 
 type Mention = { mediaId: string; commentId?: string; at: number };
@@ -68,20 +68,20 @@ export function InstagramAccountMentions({
         </Button>
       </div>
       {page?.mentions.length ? (
-        <InstagramRows>
+        <ToolRows>
           {page.mentions.map((mention) => (
-            <InstagramRow
+            <ToolRow
               key={mention.commentId ?? mention.mediaId}
               title={mention.commentId ? t("Mention in a comment") : t("Mention in a post")}
               meta={formatDate(mention.at)}
             />
           ))}
-        </InstagramRows>
+        </ToolRows>
       ) : null}
       {browserPage?.mentions.length ? (
-        <InstagramRows>
+        <ToolRows>
           {browserPage.mentions.map((mention) => (
-            <InstagramRow
+            <ToolRow
               key={`${mention.url}:${mention.username}:${mention.text}`}
               title={mention.username ? `@${mention.username}` : t("Mention")}
               meta={mention.at ? formatDate(mention.at) : undefined}
@@ -96,9 +96,9 @@ export function InstagramAccountMentions({
               >
                 {t("Open on Instagram")}
               </Button>
-            </InstagramRow>
+            </ToolRow>
           ))}
-        </InstagramRows>
+        </ToolRows>
       ) : null}
       {loaded?.mentions.length === 0 ? (
         <EmptyState size="inline" context="list" title={t("No Instagram mentions found.")} />

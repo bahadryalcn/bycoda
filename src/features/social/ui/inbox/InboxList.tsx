@@ -23,10 +23,12 @@ const ROW_ESTIMATE = 96;
 function InboxRow({
   item,
   selected,
+  draftReady,
   onSelect,
 }: {
   item: InboxItem;
   selected: boolean;
+  draftReady?: boolean;
   onSelect(threadId: string): void;
 }) {
   const unread = item.status === "unread";
@@ -71,7 +73,8 @@ function InboxRow({
             </Text>
           ) : null}
           <Text size="caption" tone="muted" leading="inherit" truncate>
-            {item.preview}
+            {draftReady ? t("Draft ready") : item.kind === "comment" ? t("Comment") : t("Message")}{" "}
+            · {item.preview}
           </Text>
           {unread ? null : (
             <span className="inbox-row-meta">
@@ -104,6 +107,7 @@ type GroupedInboxEntry =
 /** Compact conversation list. One row per thread, flat or grouped by post context. */
 export function InboxList({
   items,
+  draftIds,
   selectedId,
   stateKey,
   groupMode = "all",
@@ -114,6 +118,7 @@ export function InboxList({
   onMore,
 }: {
   items: InboxItem[];
+  draftIds?: ReadonlySet<string>;
   selectedId?: string;
   /** Scopes the window and retained scroll: account and status filters, not the search text. */
   stateKey: string;
@@ -135,12 +140,13 @@ export function InboxList({
   if (groupMode === "by_post") {
     const entries: GroupedInboxEntry[] = [];
     for (const group of groupInboxItemsByPost(items)) {
-      entries.push({
-        entryKind: "header",
-        key: group.key,
-        title: group.title,
-        count: group.items.length,
-      });
+      if (group.title)
+        entries.push({
+          entryKind: "header",
+          key: group.key,
+          title: group.title,
+          count: group.items.length,
+        });
       for (const item of group.items) {
         entries.push({ entryKind: "item", key: item.threadId, item });
       }
@@ -166,6 +172,7 @@ export function InboxList({
             ) : (
               <InboxRow
                 item={entry.item}
+                draftReady={draftIds?.has(entry.item.threadId)}
                 selected={entry.item.threadId === selectedId}
                 onSelect={onSelect}
               />
@@ -189,7 +196,12 @@ export function InboxList({
         loading={loadingMore}
         onLoadMore={onMore}
         renderItem={(item) => (
-          <InboxRow item={item} selected={item.threadId === selectedId} onSelect={onSelect} />
+          <InboxRow
+            item={item}
+            draftReady={draftIds?.has(item.threadId)}
+            selected={item.threadId === selectedId}
+            onSelect={onSelect}
+          />
         )}
       />
     </div>

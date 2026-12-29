@@ -17,7 +17,7 @@ function text(
   value: unknown,
   maximum = 20000,
   required = false,
-  field = "campaign text field",
+  field = "repeating post text field",
 ): string {
   if (
     typeof value !== "string" ||
@@ -30,14 +30,14 @@ function text(
     );
   return value.trim();
 }
-function strings(raw: unknown, max = 30, field = "campaign selection"): string[] {
+function strings(raw: unknown, max = 30, field = "repeating post selection"): string[] {
   if (!Array.isArray(raw) || raw.length > max)
     throw new Error(`Invalid ${field}. Expected a list of at most ${max} non-blank strings.`);
   return [...new Set(raw.map((x) => text(x, 300, true, field)))];
 }
 export function parseProgramConfig(raw: unknown): ProgramConfig {
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
-    throw new Error("Invalid campaign configuration. Expected a JSON object.");
+    throw new Error("Invalid repeating post configuration. Expected a JSON object.");
   const c = raw as ProgramConfig;
   const allowed = [
     "name",
@@ -57,10 +57,10 @@ export function parseProgramConfig(raw: unknown): ProgramConfig {
   ];
   if (Object.keys(c).some((k) => !allowed.includes(k)))
     throw new Error(
-      `Unknown or protected campaign field.${unknownFieldsHint(c as unknown as Record<string, unknown>, allowed)}`,
+      `Unknown or protected repeating post field.${unknownFieldsHint(c as unknown as Record<string, unknown>, allowed)}`,
     );
-  const name = text(c.name, 200, true, "campaign name"),
-    projectId = text(c.projectId, 300, true, "campaign projectId"),
+  const name = text(c.name, 200, true, "repeating post name"),
+    projectId = text(c.projectId, 300, true, "repeating post projectId"),
     accountIds = strings(c.accountIds, 30, "accountIds");
   if (!accountIds.length) throw new Error("Select at least one account.");
   const missingSections = (["brief", "image", "approval", "limits"] as const).filter(
@@ -68,7 +68,7 @@ export function parseProgramConfig(raw: unknown): ProgramConfig {
   );
   if (missingSections.length)
     throw new Error(
-      `Complete the campaign configuration. Missing required section(s): ${missingSections.join(", ")}.`,
+      `Complete the repeating post configuration. Missing required section(s): ${missingSections.join(", ")}.`,
     );
   const briefAllowed = [
     "topic",

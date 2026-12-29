@@ -1,3 +1,5 @@
+import { socialApproval } from "../model/socialApprovalDetails";
+import { SocialApprovalPreview } from "./SocialApprovalPreview";
 import { useT } from "../../../shared/i18n";
 import { Alert } from "../../../shared/ui/Alert";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
@@ -31,6 +33,8 @@ const ACTION_LABELS: Record<string, string> = {
 
 /** Heading for an application operation approval: its readable name, or the exact action ID. */
 export function managementApprovalTitle(details: ManagementApprovalDetails) {
+  const social = socialApproval(details);
+  if (social) return social.length === 1 ? social[0].summary.title : "Review Social changes";
   return ACTION_LABELS[details.action] ?? "Application operation";
 }
 
@@ -66,12 +70,37 @@ export function ManagementApprovalPreview({
   message: string;
 }) {
   const t = useT();
+  const social = socialApproval(details);
+  if (social)
+    return (
+      <SocialApprovalPreview
+        operations={social}
+        reason={details.input["Agent’s reason"] ?? details.input.reason}
+        message={message}
+      />
+    );
   const { input, project } = details;
   const commit =
     details.action === "git.commit" && typeof input.message === "string"
       ? commitMessageParts(input.message)
       : undefined;
   const fileContent = details.action === "files.write" ? input.content : undefined;
+  const fieldLabel = (key: string) => {
+    if (details.action !== "social.manage") return key;
+    switch (key) {
+      case "reason":
+      case "Agent’s reason":
+        return t("Agent’s reason");
+      case "accounts":
+        return t("Accounts");
+      case "projects":
+        return t("Projects");
+      case "operations":
+        return t("Operations");
+      default:
+        return key;
+    }
+  };
   const fields = managementFields(input).filter(
     (field) =>
       !(commit && field.key === "message") &&
@@ -100,7 +129,7 @@ export function ManagementApprovalPreview({
         {fields
           .filter((field) => !field.multiline)
           .map((field) => (
-            <DescriptionItem key={field.key} term={field.key} truncate monospace>
+            <DescriptionItem key={field.key} term={fieldLabel(field.key)} truncate monospace>
               {field.value}
             </DescriptionItem>
           ))}
@@ -121,9 +150,13 @@ export function ManagementApprovalPreview({
       {fields
         .filter((field) => field.multiline)
         .map((field) => (
-          <section key={field.key} aria-label={field.key} className="flex min-w-0 flex-col gap-1">
+          <section
+            key={field.key}
+            aria-label={fieldLabel(field.key)}
+            className="flex min-w-0 flex-col gap-1"
+          >
             <Text size="caption" tone="secondary">
-              {field.key}
+              {fieldLabel(field.key)}
             </Text>
             <OutputBlock size="caption" frame="filled" scroll className="max-h-48 min-w-0">
               {field.value}

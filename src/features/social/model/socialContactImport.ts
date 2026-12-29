@@ -2,7 +2,7 @@ import { t } from "../../../shared/i18n/core";
 import type { SocialAccount } from "./social";
 
 /** Fields the Host's contact import accepts. Consent, eligibility and opt-out never come from a file. */
-export const CONTACT_IMPORT_FIELDS = [
+const CONTACT_IMPORT_FIELDS = [
   "accountId",
   "platformId",
   "name",
@@ -12,7 +12,6 @@ export const CONTACT_IMPORT_FIELDS = [
   "projectIds",
 ] as const;
 export const CONTACT_IMPORT_MAX_ROWS = 500;
-export const CONTACT_IMPORT_MAX_BYTES = 1024 * 1024;
 
 /** Audience import (CSV, XLSX, JSON) reads the same fields plus a public e-mail address. */
 export const AUDIENCE_IMPORT_FIELDS = [...CONTACT_IMPORT_FIELDS, "email"] as const;
@@ -62,7 +61,7 @@ const text = (value: unknown, max: number) =>
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
 
-/** Validates one parsed record. Shared by the legacy JSON path and the audience import. */
+/** Validates one parsed record. */
 function previewRow(raw: unknown, row: number, context: RowContext): ContactImportRow {
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
     return { row, issues: [t("Not a contact object.")], ignored: [] };
@@ -140,37 +139,6 @@ function rowContext(
     seen: new Map(),
     fields,
   };
-}
-
-/**
- * Maps a JSON contact list to the fields the Host reads and validates every row before any
- * request is made. The Host imports one batch atomically, so a single bad row would reject
- * everything; the preview lets the owner import only the valid rows instead.
- */
-export function previewContactImport(
-  source: string,
-  context: { accounts: Pick<SocialAccount, "id">[]; projectIds: string[] },
-): ContactImportPreview {
-  if (source.length > CONTACT_IMPORT_MAX_BYTES)
-    return { rows: [], error: t("The import can be at most 1 MiB.") };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(source);
-  } catch {
-    return { rows: [], error: t("The file is not valid JSON.") };
-  }
-  if (!Array.isArray(parsed))
-    return { rows: [], error: t("The file must contain a JSON contact list.") };
-  if (!parsed.length) return { rows: [], error: t("The file has no contacts.") };
-  if (parsed.length > CONTACT_IMPORT_MAX_ROWS)
-    return {
-      rows: [],
-      error: t("Import at most {p0} contacts per file. Split the file.", {
-        p0: CONTACT_IMPORT_MAX_ROWS,
-      }),
-    };
-  const ctx = rowContext(context.accounts, context.projectIds, CONTACT_IMPORT_FIELDS);
-  return { rows: parsed.map((raw, index) => previewRow(raw, index + 1, ctx)) };
 }
 
 /**

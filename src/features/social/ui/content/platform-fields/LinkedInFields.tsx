@@ -3,6 +3,7 @@ import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
 import { Select } from "../../../../../shared/ui/Select";
 import { TextField } from "../../../../../shared/ui/TextField";
 import type { LinkedInPostFormat } from "../../../model/social";
+import { AnswerField } from "./OptionParts";
 import type { PlatformFieldProps } from "./PlatformFields";
 
 const durations = ["ONE_DAY", "THREE_DAYS", "SEVEN_DAYS", "FOURTEEN_DAYS"] as const;
@@ -36,13 +37,15 @@ export function LinkedInFields({ value, disabled, onChange }: PlatformFieldProps
       />
       {format?.kind === "poll" ? (
         <>
-          <TextField
-            label={t("Poll question")}
-            value={format.question}
-            required
-            maxLength={140}
-            onChange={(event) => change({ ...format, question: event.target.value })}
-          />
+          <AnswerField field="poll">
+            <TextField
+              label={t("Poll question")}
+              value={format.question}
+              required
+              maxLength={140}
+              onChange={(event) => change({ ...format, question: event.target.value })}
+            />
+          </AnswerField>
           {[0, 1, 2, 3].map((index) => (
             <TextField
               key={index}
@@ -80,13 +83,15 @@ export function LinkedInFields({ value, disabled, onChange }: PlatformFieldProps
             value={format.source}
             onChange={(event) => change({ ...format, source: event.target.value })}
           />
-          <TextField
-            label={t("Title")}
-            required
-            value={format.title}
-            maxLength={399}
-            onChange={(event) => change({ ...format, title: event.target.value })}
-          />
+          <AnswerField field="article">
+            <TextField
+              label={t("Title")}
+              required
+              value={format.title}
+              maxLength={399}
+              onChange={(event) => change({ ...format, title: event.target.value })}
+            />
+          </AnswerField>
           <TextField
             label={t("Description")}
             value={format.description ?? ""}

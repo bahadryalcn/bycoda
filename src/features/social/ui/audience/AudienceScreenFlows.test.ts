@@ -8,20 +8,18 @@ import {
   STATIC_LIST,
   asClient,
   bodyText,
-  openErrorDetails,
   buttonByText,
   buttonsByText,
   clickButton,
-  clickMenuItem,
   clientMock,
-  deferred,
   fieldByLabel,
   flush,
   mountHost,
   person,
+  pickList,
   pickOption,
   setFieldValue,
-  tabByText,
+  toggleSearchableOptions,
   type MountedHost,
 } from "./audienceTestKit";
 
@@ -77,13 +75,6 @@ async function loaded() {
   await flush();
 }
 
-function openMore(item: string) {
-  const more = document.querySelector<HTMLButtonElement>('button[aria-label="More actions"]');
-  if (!more) throw new Error("No More actions button");
-  act(() => more.click());
-  clickMenuItem(item);
-}
-
 beforeEach(() => {
   host = mountHost();
   onNavigate.mockClear();
@@ -96,44 +87,45 @@ afterEach(() => {
 });
 
 describe("AudienceScreen creating lists", () => {
-  it("creates a list from the menu and opens it", async () => {
-    const mock = render();
+  it("creates a list from the list picker and opens it", async () => {
+    const mock = render({}, "proj-1");
     await loaded();
-    openMore("New list…");
+    pickList("New list…");
     setFieldValue(fieldByLabel("List name"), "Team");
     clickButton("Create list");
     await loaded();
 
-    expect(mock.lists.save).toHaveBeenCalledWith({ name: "Team", kind: "static", projectIds: [] });
-    expect(buttonByText("Team")?.getAttribute("aria-current")).toBe("true");
+    expect(mock.lists.save).toHaveBeenCalledWith({
+      name: "Team",
+      kind: "static",
+      projectIds: ["proj-1"],
+    });
+    expect(document.querySelector("h2")?.textContent).toBe("Team");
     expect(mock.people.list).toHaveBeenLastCalledWith({ listId: "l-new", limit: 100 });
   });
 
-  it("creates a segment from the menu and shows the people who match its filter", async () => {
-    const mock = render();
+  it("creates a smart list from the list picker and shows the people who match its filter", async () => {
+    const mock = render({}, "proj-1");
     await loaded();
-    openMore("New segment…");
-    setFieldValue(fieldByLabel("Segment name"), "X people");
-    const platform = Array.from(document.querySelectorAll("label")).find(
-      (item) => item.textContent?.trim() === "X",
-    );
-    act(() => platform!.querySelector<HTMLInputElement>("input")!.click());
-    clickButton("Save segment");
+    pickList("New smart list…");
+    setFieldValue(fieldByLabel("Smart list name"), "X people");
+    toggleSearchableOptions("Accounts on", "X");
+    clickButton("Save smart list");
     await loaded();
 
     expect(mock.lists.save).toHaveBeenCalledWith({
       name: "X people",
       kind: "dynamic",
       filter: { platforms: ["x"] },
-      projectIds: [],
+      projectIds: ["proj-1"],
     });
     expect(mock.people.list).toHaveBeenLastCalledWith({ filter: { platforms: ["x"] }, limit: 100 });
   });
 
-  it("opens the import dialog from the menu", async () => {
+  it("opens the import dialog from the toolbar button", async () => {
     render();
     await loaded();
-    openMore("Import people…");
+    clickButton("Import");
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Import people");
     expect(bodyText()).toContain("Choose a file first.");
   });
@@ -171,104 +163,18 @@ describe("AudienceScreen finding people", () => {
   });
 });
 
-describe("AudienceScreen Fill with AI", () => {
-  const emptyPeople = {
-    ...clientMock().people,
-    list: vi.fn(async () => ({ items: [] as SocialPerson[] })),
-  };
-
-  it("asks the assistant for a plan and sends the owner to Command to review it", async () => {
-    const mock = render(
-      {
-        people: emptyPeople,
-        ai: { command: vi.fn(async () => ({ planId: "plan-1", steps: [{}, {}] })) },
-      },
-      "proj1",
-    );
-    await loaded();
-    clickButton("Fill with AI");
-    await loaded();
-
-    expect(mock.ai.command).toHaveBeenCalledWith({
-      text: "Find people who commented on my recent posts and add them to Commenters",
-      projectId: "proj1",
-    });
-    expect(bodyText()).toContain(
-      "AI prepared 2 steps. Review them in Command before anything runs.",
-    );
-    clickButton("Open Command");
-    expect(onNavigate).toHaveBeenCalledWith("command");
-  });
-
-  it("shows the Host reason when the assistant fails and prepares no steps", async () => {
-    render({
-      people: emptyPeople,
-      ai: {
-        command: vi.fn(async () => {
-          throw new Error("AI is stopped.");
-        }),
-      },
-    });
-    await loaded();
-    clickButton("Fill with AI");
-    await loaded();
-    expect(openErrorDetails()).toContain("AI is stopped.");
-    expect(bodyText()).not.toContain("AI prepared");
-  });
-
-  it("is blocked, with the reason, while no account is connected", async () => {
-    render({ people: emptyPeople, snapshot: vi.fn(async () => ({ accounts: [] })) });
-    await loaded();
-    expect(buttonByText("Fill with AI")?.disabled).toBe(true);
-    expect(bodyText()).toContain("Connect an account in Accounts & Settings first.");
-  });
-
-  it("says why Fill with AI is blocked while a plan is being prepared", async () => {
-    const pending = deferred<{ planId: string; steps: unknown[] }>();
-    render({ people: emptyPeople, ai: { command: vi.fn(() => pending.promise) } });
-    await loaded();
-    clickButton("Fill with AI");
-    await loaded();
-
-    expect(buttonByText("Fill with AI")?.disabled).toBe(true);
-    expect(bodyText()).toContain("Wait for the current operation to finish");
-    pending.resolve({ planId: "plan-1", steps: [] });
-    await loaded();
-  });
-});
-
-describe("AudienceScreen sections", () => {
-  it("switches to the capture rules and the outreach board", async () => {
-    const mock = render();
-    await loaded();
-    expect(tabByText("People")?.getAttribute("aria-selected")).toBe("true");
-
-    act(() => tabByText("Capture rules")!.click());
-    await loaded();
-    expect(tabByText("Capture rules")?.getAttribute("aria-selected")).toBe("true");
-    expect(mock.captureRules.list).toHaveBeenCalled();
-    expect(bodyText()).toContain("Ready-made rule");
-
-    act(() => tabByText("Outreach")!.click());
-    await loaded();
-    expect(tabByText("Outreach")?.getAttribute("aria-selected")).toBe("true");
-    expect(mock.sequences.list).toHaveBeenCalled();
-    expect(bodyText()).toContain("Results for all sequences");
-  });
-});
-
 describe("AudienceScreen person panel", () => {
-  it("opens a person from the table and updates the row when the stage changes", async () => {
+  it("opens a person from the table and updates the row when the status changes", async () => {
     const mock = render();
     await loaded();
     act(() => buttonByText("Ada")!.click());
     await loaded();
     expect(mock.people.get).toHaveBeenCalledWith("p1");
 
-    pickOption("Change stage", "Contacted");
+    pickOption("Status", "Contacted");
     await flush();
     const row = document.querySelector("tbody tr");
-    expect(row?.querySelector('[role="img"][aria-label="Contacted"]')).not.toBeNull();
+    expect(row?.querySelector('td[data-label="Status"]')?.textContent).toBe("Contacted");
   });
 
   it("removes the row and its bulk selection after the person's data is deleted", async () => {
@@ -324,7 +230,7 @@ describe("AudienceScreen empty results", () => {
     const list = vi
       .fn()
       .mockResolvedValueOnce({ items: [ada] })
-      .mockResolvedValue({ items: [] });
+      .mockResolvedValue({ items: [] as SocialPerson[] });
     render({ people: { ...clientMock().people, list } });
     await loaded();
 
@@ -336,6 +242,6 @@ describe("AudienceScreen empty results", () => {
     await flush();
     expect(bodyText()).toContain("No one matches this search.");
     expect(buttonByText("Clear search")).toBeDefined();
-    expect(bodyText()).not.toContain("No people yet.");
+    expect(bodyText()).not.toContain("No people yet");
   });
 });

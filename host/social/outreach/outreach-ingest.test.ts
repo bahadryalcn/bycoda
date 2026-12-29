@@ -33,7 +33,7 @@ function inbound(text: string, optedOut = false): SocialInbound {
   return {
     eventId: `evt-${text.length}-${optedOut}`,
     threadId: "thread-1",
-    contactId: "contact-1",
+    contactId: contact.platformId,
     contactName: "Fan",
     kind: "message",
     text,

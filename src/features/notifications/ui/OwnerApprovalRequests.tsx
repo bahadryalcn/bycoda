@@ -22,6 +22,8 @@ import {
   type ApprovalQueue,
 } from "./OwnerApprovalQueue";
 import { InboxApprovalPreview, InboxApprovalTarget } from "./InboxApprovalPreview";
+import { socialApprovalLabel } from "../model/socialApprovalLabels";
+import { socialApproval } from "../model/socialApprovalDetails";
 import { ManagementApprovalPreview, managementApprovalTitle } from "./ManagementApprovalPreview";
 import {
   deferOwnerApprovals,
@@ -55,6 +57,8 @@ export function ownerRequestTitle(
         return t("Pull request");
     }
   }
+  if (request.management?.action === "social.manage")
+    return socialApprovalLabel(t, managementApprovalTitle(request.management));
   return request.management
     ? t(managementApprovalTitle(request.management))
     : ownerPromptTitle(t, request.title);
@@ -362,7 +366,11 @@ function OwnerApprovalDialog({
   const batch = queue.total > 1;
   return (
     <Modal
-      size="md"
+      size={
+        request.management && socialApproval(request.management)?.some((op) => op.steps.length)
+          ? "lg"
+          : "md"
+      }
       fitViewport
       title={ownerRequestTitle(request, t)}
       context={

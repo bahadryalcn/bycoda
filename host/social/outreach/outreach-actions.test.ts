@@ -216,7 +216,7 @@ describe("sequences.start", () => {
           personalize: false,
         },
       ],
-      { status: "draft" },
+      { status: "active", activatedAt: NOW - 1 },
     );
     await audience.putRecord("sequence", sequence.id, sequence);
     await applyRule(
@@ -232,8 +232,11 @@ describe("sequences.start", () => {
         createdAt: NOW,
       },
       person,
+      NOW,
     );
-
+    expect(await audience.findEnrollment(sequence.id, person.id)).toMatchObject({
+      status: "active",
+    });
     const started = (await run("sequences.start", OWNER, { sequenceId: "seq-1" })) as {
       enrolled: number;
     };
@@ -380,7 +383,7 @@ describe("sequences.save", () => {
         steps: steps("dm", "acc-x"),
         pacing: { perHour: 5, perDay: 20, warmupDays: 0 },
       }),
-    ).rejects.toThrow("Pause the sequence before editing it.");
+    ).rejects.toThrow("Pause the message series before editing it.");
   });
 });
 

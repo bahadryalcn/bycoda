@@ -3,7 +3,6 @@ import { openExternal } from "../../../../platform/tauri/openExternal";
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
-import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { FieldGroup } from "../../../../shared/ui/FieldGroup";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
@@ -78,7 +77,7 @@ function LinkedInCreatorAccount({ account, client, disabled }: Props) {
   };
 
   return (
-    <Disclosure summary={t("Articles and newsletters")} variant="row">
+    <>
       <div className="social-li-stack">
         <div className="social-li-group">
           <SectionLabel variant="inline" size="secondary" as="h4">
@@ -149,6 +148,6 @@ function LinkedInCreatorAccount({ account, client, disabled }: Props) {
         {failureTitle ? <InlineError details={details}>{failureTitle}</InlineError> : null}
       </div>
       {dialog}
-    </Disclosure>
+    </>
   );
 }

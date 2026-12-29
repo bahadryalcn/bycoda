@@ -1,3 +1,5 @@
+import { advanceIfCurrent, completeStep } from "./outreach-authority";
+import { holdStep } from "../store/outreach-recovery";
 import { SocialPlatformError } from "../../../src/integrations/social/adapter";
 import type {
   Sequence,
@@ -27,6 +29,7 @@ export type OutreachTickContext = {
   service: SocialServiceApi;
   store: SocialAudienceStore;
   now: number;
+  clock?: () => number;
   /** Optional model access for personalized steps; absent means template-only sends. */
   personalize?: Personalize;
   /** Vault for email credentials; absent means email steps wait (they are never sent without it). */
@@ -103,7 +106,7 @@ export async function runOutreachTick(input: OutreachTickInput): Promise<void> {
       // An earlier model call may have run long: the owner's stop switches apply to the rest.
       if (index > 0 && !(await sendingOpen(base.service))) return;
       // The due list is a snapshot; runEnrollment re-reads the enrollment against this fresh instant.
-      const ctx = { ...base, smtp, now: clock() };
+      const ctx = { ...base, smtp, now: clock(), clock };
       try {
         await runEnrollment(ctx, enrollment.id);
       } catch (error) {
@@ -154,29 +157,40 @@ async function runEnrollment(ctx: OutreachTickContext, id: string): Promise<void
   const current = { ...enrollment, unexpectedFailures: undefined };
   const sequence = await store.getRecord("sequence", current.sequenceId);
   if (!sequence) {
-    await store.putEnrollment({ ...current, status: "stopped", nextAt: undefined, updatedAt: now });
+    await store.updateEnrollmentIfCurrent(enrollment, {
+      ...current,
+      status: "stopped",
+      nextAt: undefined,
+      updatedAt: now,
+    });
     return;
   }
-  // Paused or draft sequences are re-checked later instead of being dropped from the queue.
-  if (sequence.status !== "active") {
-    await store.putEnrollment({ ...current, nextAt: now + HOUR_MS, updatedAt: now });
-    return;
-  }
+  if (sequence.status !== "active") return;
   const list = await store.getList(sequence.listId);
   const projectId = list?.projectIds[0];
   if (!projectId) {
-    await store.putEnrollment({ ...current, nextAt: now + HOUR_MS, updatedAt: now });
+    await store.updateEnrollmentIfCurrent(enrollment, {
+      ...current,
+      nextAt: now + HOUR_MS,
+      updatedAt: now,
+    });
     return;
   }
   const step = sequence.steps[current.stepIndex];
   if (!step) {
-    await store.putEnrollment({ ...current, status: "done", nextAt: undefined, updatedAt: now });
+    await store.updateEnrollmentIfCurrent(enrollment, {
+      ...current,
+      status: "done",
+      nextAt: undefined,
+      updatedAt: now,
+    });
     return;
   }
   const stepContext: StepContext = {
     service: ctx.service,
     store,
     now,
+    clock: ctx.clock,
     ...(ctx.personalize ? { personalize: ctx.personalize } : {}),
     ...(ctx.emailSecrets ? { emailSecrets: ctx.emailSecrets } : {}),
     ...(ctx.smtp ? { smtp: ctx.smtp } : {}),
@@ -193,33 +207,57 @@ async function runEnrollment(ctx: OutreachTickContext, id: string): Promise<void
     });
   } catch (error) {
     if (!(error instanceof StepStop)) throw error;
-    await settleStop(ctx, sequence, step, current, error);
+    await settleStop(ctx, sequence, step, enrollment, error);
     return;
   }
-  const next = sequence.steps[current.stepIndex + 1];
+  // Reserve once before external work. The next step is due only after delivery.
   const advanced: SequenceEnrollment = {
     ...current,
     stepIndex: current.stepIndex + 1,
-    status: next ? "active" : "done",
-    nextAt: next ? now + next.delayHours * HOUR_MS : undefined,
+    nextAt: undefined,
+    lastJobId: undefined,
+    emailPreparing: step.channel === "email" ? true : undefined,
     variantId: plan.variantId,
     updatedAt: now,
   };
-  await store.putEnrollment(advanced);
+  if (!(await advanceIfCurrent(store, sequence, enrollment, advanced))) return;
   try {
-    const jobId = await dispatchStep(stepContext, sequence, step, current, plan);
-    if (jobId) await store.putEnrollment({ ...advanced, lastJobId: jobId, updatedAt: now });
+    const jobId = await dispatchStep(stepContext, sequence, step, advanced, plan);
+    // Queueing binds lastJobId transactionally, so only immediate delivery can settle this snapshot.
+    await completeStep(store, sequence, advanced, now, jobId);
   } catch (error) {
+    if (error instanceof StepStop && error.outcome === "defer") {
+      await advanceIfCurrent(store, sequence, advanced, {
+        ...current,
+        emailPreparing: undefined,
+        nextAt: error.retryAt ?? now + HOUR_MS,
+        updatedAt: now,
+      });
+      return;
+    }
     if (error instanceof SocialPlatformError && error.code === "rate_limit") {
       // The provider refused before accepting anything: the same step waits for the limit to reset.
-      await store.putEnrollment({
+      await advanceIfCurrent(store, sequence, advanced, {
         ...current,
         nextAt: error.retryAt ?? now + HOUR_MS,
         updatedAt: now,
       });
       return;
     }
-    // Any other failure after the advance ends the enrollment. An uncertain send is never repeated.
+    if (
+      step.channel === "email" &&
+      !advanced.emailPreparing &&
+      (!(error instanceof SocialPlatformError) || error.code === "unknown")
+    ) {
+      const held = holdStep(
+        advanced,
+        now,
+        "Email delivery could not be verified. Check before continuing past this step.",
+      );
+      if (await advanceIfCurrent(store, sequence, advanced, held))
+        await recordFailure(ctx, sequence.id, sanitizeSocialError(error), step);
+      return;
+    }
     await markFailed(ctx, sequence, step, advanced, sanitizeSocialError(error));
   }
 }
@@ -233,7 +271,7 @@ async function settleStop(
 ): Promise<void> {
   const { store, now } = ctx;
   if (stop.outcome === "defer") {
-    await store.putEnrollment({
+    await advanceIfCurrent(store, sequence, current, {
       ...current,
       nextAt: stop.retryAt ?? now + HOUR_MS,
       updatedAt: now,
@@ -241,7 +279,7 @@ async function settleStop(
     return;
   }
   if (stop.outcome === "suppressed") {
-    await store.putEnrollment({
+    await advanceIfCurrent(store, sequence, current, {
       ...current,
       status: "suppressed",
       nextAt: undefined,
@@ -260,7 +298,17 @@ async function markFailed(
   reason: string,
 ): Promise<void> {
   const { store, now } = ctx;
-  await store.putEnrollment({ ...enrollment, status: "failed", nextAt: undefined, updatedAt: now });
+  if (
+    !(await advanceIfCurrent(store, sequence, enrollment, {
+      ...enrollment,
+      status: "failed",
+      dispatchMessage: undefined,
+      emailPreparing: undefined,
+      nextAt: undefined,
+      updatedAt: now,
+    }))
+  )
+    return;
   await recordFailure(ctx, sequence.id, reason, step);
 }
 

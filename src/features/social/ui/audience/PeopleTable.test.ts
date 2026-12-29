@@ -112,22 +112,23 @@ describe("PeopleTable", () => {
     expect(props.onOpen).toHaveBeenCalledWith("p1");
   });
 
-  it("shows platforms and score, names the status icon, and opens all tags", () => {
+  it("shows platforms, readable status text, inline tags and a popover for overflow tags", () => {
     renderTable();
     const [adaRow, graceRow] = Array.from(document.querySelectorAll("tbody tr"));
     expect(adaRow!.querySelector('[aria-label="X"]')).not.toBeNull();
     expect(adaRow!.querySelector('[role="meter"]')).toBeNull();
-    expect(adaRow!.querySelector('[aria-label="New"]')).not.toBeNull();
-    expect(adaRow!.textContent).toContain("87");
-    expect(adaRow!.querySelector('button[aria-label="Tags"]')).not.toBeNull();
+    expect(adaRow!.querySelector('td[data-label="Status"]')?.textContent).toBe("New");
+    expect(adaRow!.querySelector('td[data-label="Tags"]')?.textContent).toContain("vip");
+    expect(adaRow!.querySelector('button[aria-label="All tags"]')).toBeNull();
 
     expect(graceRow!.textContent).not.toContain("No account");
     expect(graceRow!.textContent).toContain("–");
-    expect(graceRow!.textContent).not.toContain("alpha");
-    act(() => graceRow!.querySelector<HTMLButtonElement>('button[aria-label="Tags"]')!.click());
-    expect(document.body.textContent).toContain("alpha");
-    expect(document.body.textContent).toContain("bravo");
+    expect(graceRow!.querySelector('td[data-label="Tags"]')?.textContent).toContain("alpha, bravo");
+    expect(graceRow!.querySelector('td[data-label="Tags"]')?.textContent).toContain("+3");
+    act(() => graceRow!.querySelector<HTMLButtonElement>('button[aria-label="All tags"]')!.click());
     expect(document.body.textContent).toContain("charlie");
+    expect(document.body.textContent).toContain("delta");
+    expect(document.body.textContent).toContain("echo");
   });
 
   it("offers Load more only while the Host has another page", () => {
@@ -143,7 +144,7 @@ describe("PeopleTable", () => {
     renderTable({ people: [grace, ada], hasMore: true });
     expect(document.body.textContent).not.toContain("Load all people to sort.");
     expect(document.querySelector('[aria-label="Sort by Name"]')).toBeNull();
-    expect(document.querySelector('[aria-label="Sort by Score"]')).toBeNull();
+    expect(document.querySelector('[aria-label="Sort by Status"]')).toBeNull();
     expect(firstRowCell()?.textContent).toContain("Grace");
   });
 
@@ -189,7 +190,7 @@ it("reserves intrinsic categorical cells and bounds long identities with full va
   expect(table.querySelector('tbody td[data-label="Status"]')?.getAttribute("data-sizing")).toBe(
     "content",
   );
-  expect(table.querySelector('tbody td[data-label="Status"] [aria-label="New"]')).not.toBeNull();
+  expect(table.querySelector('tbody td[data-label="Status"]')?.textContent).toBe("New");
   expect(table.querySelector('tbody td[data-label="Accounts"]')?.textContent).toBe("–");
   expect(table.querySelector("tbody td[data-primary]")?.textContent).toContain(name);
   expect(table.querySelector("tbody td[data-primary]")?.textContent).toContain(address);

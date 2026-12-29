@@ -151,4 +151,23 @@ describe("ImportDialog", () => {
     await flush();
     expect(openErrorDetails()).toContain("Choose a CSV, Excel (.xlsx) or JSON file.");
   });
+
+  it("blocks importing up front when no account exists", async () => {
+    const onOpenAccounts = vi.fn();
+    host.render(
+      createElement(ImportDialog, {
+        client: asClient(clientMock()),
+        accounts: [],
+        lists: [],
+        onOpenAccounts,
+        onClose: vi.fn(),
+        onImported: vi.fn(),
+      }),
+    );
+    await flush();
+    expect(bodyText()).toContain("Connect an account before importing people.");
+    expect(document.querySelector<HTMLInputElement>('input[type="file"]')?.disabled).toBe(true);
+    buttonByText("Connect account")?.click();
+    expect(onOpenAccounts).toHaveBeenCalledTimes(1);
+  });
 });

@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { applyRuleAccess, accessChanged } from "../rules/rule-access";
 import type {
   FeedCheckResult,
   FeedItem,
@@ -376,12 +377,45 @@ export const feedActions: SocialActionModule = {
       return { title, items: items.slice(0, PREVIEW_ITEMS) };
     },
   },
+  "feeds.setEnabled": {
+    readOnly: false,
+    ownerOnly: true,
+    receipt: { keep: (saved) => ({ id: (saved as SocialFeed).id }), restore: feedById },
+    async run(ctx, input) {
+      exact(input, ["id", "enabled", "expectedUpdatedAt", "access"]);
+      const current = await ctx.store.getRecord("feed", str(input.id, "feed", 100));
+      if (
+        !current ||
+        current.updatedAt !== input.expectedUpdatedAt ||
+        typeof input.enabled !== "boolean"
+      )
+        return accessChanged();
+      const { id, name, url, projectId, accountIds, mode, template, instructions, signatureId } =
+        current;
+      return feedActions["feeds.save"].run(ctx, {
+        id,
+        name,
+        url,
+        projectId,
+        accountIds,
+        mode,
+        template,
+        instructions,
+        signatureId,
+        enabled: input.enabled,
+        access: input.access,
+        expectedUpdatedAt: current.updatedAt,
+      });
+    },
+  },
   "feeds.save": {
     readOnly: false,
     ownerOnly: true,
     receipt: { keep: (saved) => ({ id: (saved as SocialFeed).id }), restore: feedById },
     run: async (ctx, input) => {
       exact(input, [
+        "access",
+        "expectedUpdatedAt",
         "id",
         "name",
         "url",
@@ -395,6 +429,8 @@ export const feedActions: SocialActionModule = {
       ]);
       const id = input.id === undefined ? undefined : str(input.id, "feed", 100);
       const before = id ? await ctx.store.getRecord("feed", id) : undefined;
+      if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== before?.updatedAt)
+        return accessChanged();
       if (id && !before) throw new Error("Feed not found.");
       const name = str(input.name, "feed name", 100);
       const url = feedUrl(input.url);
@@ -403,9 +439,7 @@ export const feedActions: SocialActionModule = {
       const accountIds = array(input.accountIds, "accounts", KIT_ACCOUNT_LIMIT);
       if (!accountIds.length) throw new Error("Choose at least one account.");
       const enabled = optionalFlag(input.enabled, "feed state", before?.enabled ?? true);
-      const { problem } = await feedAccounts(ctx.service, ctx.principal, projectId, accountIds);
-      // A paused feed stays editable while its account is away.
-      if (problem && enabled) throw new Error(problem);
+      // A paused feed stays editable while its account is away. Check the live grants in the transaction.
       if (input.mode !== "template" && input.mode !== "ai")
         throw new Error("Choose how the feed writes its drafts.");
       const mode = input.mode;
@@ -423,10 +457,14 @@ export const feedActions: SocialActionModule = {
       const saved = await ctx.store.transaction(async () => {
         const feeds = await allRecords(ctx.store, "feed", FEED_LIMIT);
         const previous = feeds.find((feed) => feed.id === id);
-        if (id && previous?.updatedAt !== before?.updatedAt)
-          throw new Error("This feed changed in another client. Reopen it before saving.");
+        if (id && previous?.updatedAt !== before?.updatedAt) return accessChanged();
         if (!previous && feeds.length >= FEED_LIMIT)
           throw new Error(`Keep at most ${FEED_LIMIT} feeds.`);
+        await applyRuleAccess(ctx, "feeds.save", { ...input, enabled });
+        if (enabled) {
+          const current = await feedAccounts(ctx.service, ctx.principal, projectId, accountIds);
+          if (current.problem) throw new Error(current.problem);
+        }
         const signature = await kitSignature(ctx.store, input.signatureId, projectId);
         const now = ctx.now();
         const kept = previous?.url === url ? previous.seen : [];

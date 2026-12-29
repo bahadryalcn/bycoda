@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   remoteRequest: vi.fn(),
   sectionSnapshot: vi.fn(),
+  socialRequest: vi.fn(),
   poll: undefined as undefined | (() => unknown),
 }));
 
@@ -24,6 +25,7 @@ vi.mock("../../model/socialClient", () => ({
   socialClient: (machineId: string) => ({
     machineId,
     sectionSnapshot: (input: unknown) => mocks.sectionSnapshot(machineId, input),
+    request: mocks.socialRequest,
   }),
 }));
 // This computer is identified by its id here; the real check reads the local endpoint.
@@ -82,6 +84,7 @@ beforeEach(() => {
       method === "projects.list" ? (projectsByHost[id] ?? []) : undefined,
     );
   mocks.sectionSnapshot.mockReset().mockImplementation(async () => snapshotOf());
+  mocks.socialRequest.mockReset().mockResolvedValue({});
   element = document.createElement("div");
   document.body.append(element);
   root = createRoot(element);
@@ -109,6 +112,46 @@ it("connects this computer, lists the Hosts and reads the first Host's scheduler
   expect(mocks.sectionSnapshot).toHaveBeenCalledWith("m1", { section: "accounts", limit: 1 });
 });
 
+it("asks for a sign-in only while no account works, and names the account when it is one", async () => {
+  const account = (id: string, patch: Record<string, unknown> = {}) => ({
+    id,
+    name: `Account ${id}`,
+    platform: "x",
+    platformId: `x-${id}`,
+    connected: false,
+    ...patch,
+  });
+  const setupWith = async (...accounts: unknown[]) => {
+    mocks.sectionSnapshot.mockImplementation(async () => snapshotOf({ accounts }));
+    await act(async () => {
+      await mocks.poll?.();
+    });
+    return latest.setup;
+  };
+  await mount();
+  expect(await setupWith()).toEqual({ hasAccount: false, aiModelChosen: false });
+  // Signed in before, so this is a reconnection of that account.
+  expect(await setupWith(account("a"))).toMatchObject({
+    hasAccount: false,
+    signIn: { again: true, account: { id: "a", name: "Account a" } },
+  });
+  // Expired access still says connected.
+  expect(await setupWith(account("a", { connected: true, expiresAt: 1 }))).toMatchObject({
+    signIn: { again: true, account: { id: "a" } },
+  });
+  // Added but never signed in.
+  expect(await setupWith(account("a", { platformId: "" }))).toMatchObject({
+    signIn: { again: false, account: { id: "a" } },
+  });
+  // Several: the owner chooses.
+  expect((await setupWith(account("a"), account("b")))?.signIn).toEqual({ again: true });
+  // While one account works, no reconnection is offered, whatever the others need.
+  expect(await setupWith(account("a"), account("b", { connected: true }))).toEqual({
+    hasAccount: true,
+    aiModelChosen: false,
+  });
+});
+
 it("follows an AI stop or resume made elsewhere on the next foreground refresh", async () => {
   await mount();
   expect(latest.shell.aiStopped).toBe(false);
@@ -134,17 +177,68 @@ it("keeps a local AI stop when a refresh that started before it answers afterwar
   });
   act(() => latest.setAiStopped(true));
   expect(latest.shell.aiStopped).toBe(true);
+  // The outdated answer is not used; the Host is asked again and that answer is trusted.
+  const outdated = answer;
+  mocks.sectionSnapshot.mockClear();
+  await act(async () => outdated(snapshotOf({ aiStopped: false })));
+  expect(latest.shell.aiStopped).toBe(true);
+  expect(mocks.sectionSnapshot).toHaveBeenCalledTimes(1);
   await act(async () => {
     answer(snapshotOf({ aiStopped: false }));
     await pending;
   });
-  expect(latest.shell.aiStopped).toBe(true);
-  // The next refresh, started after the change, is trusted again.
-  mocks.sectionSnapshot.mockImplementation(async () => snapshotOf({ aiStopped: false }));
-  await act(async () => {
-    await mocks.poll?.();
-  });
   expect(latest.shell.aiStopped).toBe(false);
+});
+
+it("shows a computer's own stop even when a switch of the computer before it finishes meanwhile", async () => {
+  mocks.sectionSnapshot.mockImplementation(async () =>
+    snapshotOf({ sendingEnabled: true, stopped: false }),
+  );
+  await mount();
+  let finish!: (value: unknown) => void;
+  mocks.socialRequest.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+  let write!: Promise<void>;
+  act(() => {
+    write = latest.setSending(false);
+  });
+  let answer!: (value: unknown) => void;
+  mocks.sectionSnapshot.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  await act(async () => latest.selectHost("m2"));
+  await act(async () => {
+    finish({ stopped: true });
+    await write;
+  });
+  expect(latest.checking).toBe(true);
+  await act(async () =>
+    answer(snapshotOf({ aiStopped: true, sendingEnabled: true, stopped: true })),
+  );
+  expect(latest.checking).toBe(false);
+  expect(latest.shell).toMatchObject({ aiStopped: true, sendingOn: false });
+  expect(latest.shellFor("m1").sendingOn).toBe(false);
+});
+
+it("keeps checking while the first answer is outdated, until the Host has answered again", async () => {
+  let answer!: (value: unknown) => void;
+  mocks.sectionSnapshot.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  await mount();
+  act(() => latest.setAiStopped(true));
+  await act(async () => answer(snapshotOf({ aiStopped: false })));
+  expect(latest.checking).toBe(true);
+  await act(async () => answer(snapshotOf({ aiStopped: true, sendingEnabled: true })));
+  expect(latest.checking).toBe(false);
+  expect(latest.shell).toMatchObject({ aiStopped: true, sendingOn: true });
+});
+
+it("shows what the Host reports after a stop, and fails when it did not stop", async () => {
+  mocks.sectionSnapshot.mockImplementation(async () =>
+    snapshotOf({ sendingEnabled: true, stopped: false }),
+  );
+  await mount();
+  mocks.socialRequest.mockResolvedValue({ stopped: false });
+  await act(async () => {
+    await expect(latest.setSending(false)).rejects.toThrow();
+  });
+  expect(latest.shell.sendingOn).toBe(true);
 });
 
 it("shows no connection error while Hosts are still being discovered", async () => {
@@ -249,28 +343,75 @@ it("offers recovery instead of waiting when the Host returns no snapshot", async
   expect(latest.shell).toMatchObject({ hostOnline: false, unreachable: true });
 });
 
-it("follows the working folder's project until the owner chooses a project or all projects", async () => {
+it("starts with all projects whatever folder opened it, and remembers a chosen project", async () => {
   machines = [{ ...machine("m1"), localHost: true }, machine("m2")];
   projectsByHost.m1 = [
     { id: "p1", name: "Brand", cwd: "/work/brand" },
     { id: "p2", name: "Other", cwd: "/work/other" },
   ];
   await mount("/work/brand");
-  expect(latest.projectId).toBe("p1");
+  expect(latest.projectId).toBeUndefined();
   await act(async () => latest.selectWorkspace({ machineId: "m1", projectId: "p2" }));
+  expect(latest.projectId).toBe("p2");
+  // The next start, from another folder, keeps the filter the owner left.
+  await act(async () => root.unmount());
+  root = createRoot(element);
+  await mount("/work/brand");
   expect(latest.projectId).toBe("p2");
   await act(async () => latest.selectWorkspace({ machineId: "m1" }));
   expect(latest.projectId).toBeUndefined();
 });
 
+it("drops a remembered project the Host no longer lists instead of showing empty lists", async () => {
+  localStorage.setItem("bycoda.social.projects", JSON.stringify({ m1: "gone" }));
+  projectsByHost.m1 = [{ id: "p1", name: "Brand", cwd: "/work/brand" }];
+  await mount();
+  expect(latest.projectId).toBeUndefined();
+});
+
+it("turns sending on by allowing it before it lifts the stop, and off with one call", async () => {
+  mocks.sectionSnapshot.mockImplementation(async () =>
+    snapshotOf({ sendingEnabled: false, stopped: true }),
+  );
+  mocks.socialRequest.mockImplementation(async (action: string, input: { stopped?: boolean }) =>
+    action === "execution.stop" ? { stopped: input.stopped } : { sendingEnabled: true },
+  );
+  await mount();
+  expect(latest.shell.sendingOn).toBe(false);
+  await act(async () => latest.setSending(true));
+  expect(mocks.socialRequest.mock.calls).toEqual([
+    ["execution.enable", { confirm: "ENABLE_EXTERNAL_SENDS" }],
+    ["execution.stop", { stopped: false }],
+  ]);
+  expect(latest.shell.sendingOn).toBe(true);
+  mocks.socialRequest.mockClear();
+  await act(async () => latest.setSending(false));
+  expect(mocks.socialRequest.mock.calls).toEqual([["execution.stop", { stopped: true }]]);
+  expect(latest.shell.sendingOn).toBe(false);
+});
+
+it("keeps showing sending as off when the Host refuses to turn it on", async () => {
+  mocks.sectionSnapshot.mockImplementation(async () =>
+    snapshotOf({ sendingEnabled: false, stopped: false }),
+  );
+  await mount();
+  mocks.socialRequest.mockRejectedValue(new Error("refused"));
+  await act(async () => {
+    await expect(latest.setSending(true)).rejects.toThrow("refused");
+  });
+  expect(latest.shell.sendingOn).toBe(false);
+});
+
 it("keeps every Host's choices and scheduler facts apart and remembers the chosen Host", async () => {
   machines = [{ ...machine("m1"), localHost: true }, machine("m2")];
   projectsByHost.m1 = [{ id: "p1", name: "Brand", cwd: "/work/brand" }];
+  projectsByHost.m2 = [{ id: "p-other", name: "Other", cwd: "/work/other" }];
   mocks.sectionSnapshot.mockImplementation(async (id: string) =>
     snapshotOf({ aiStopped: id === "m2" }),
   );
   await mount();
   expect(latest.shellFor("m1").aiStopped).toBe(false);
+  await act(async () => latest.selectWorkspace({ machineId: "m1", projectId: "p1" }));
   await act(async () => latest.selectWorkspace({ machineId: "m2", projectId: "p-other" }));
   await flush();
   expect(latest.machineId).toBe("m2");
@@ -291,30 +432,17 @@ it("keeps every Host's choices and scheduler facts apart and remembers the chose
   expect(latest.projectFor("m2")).toBe("p-other");
 });
 
-it("uses a remote working folder only on the matching Host", async () => {
+it("opens a remote working folder on the computer that holds it", async () => {
   machines = [{ ...machine("m1"), localHost: true }, machine("m2")];
   projectsByHost.m1 = [{ id: "local-copy", name: "Local copy", cwd: "/work/brand" }];
   projectsByHost.m2 = [{ id: "remote-brand", name: "Brand", cwd: "/work/brand" }];
   await mount("remote://m2-env/work/brand");
   expect(latest.machineId).toBe("m2");
-  expect(latest.projectId).toBe("remote-brand");
+  expect(latest.projectId).toBeUndefined();
   await act(async () => latest.selectWorkspace({ machineId: "m1" }));
   await flush();
   expect(latest.machineId).toBe("m1");
   expect(latest.projectId).toBeUndefined();
-});
-
-it("opens a new working folder even after an explicit selection for the previous folder", async () => {
-  machines = [{ ...machine("m1"), localHost: true }, machine("m2")];
-  projectsByHost.m1 = [
-    { id: "brand", name: "Brand", cwd: "/work/brand" },
-    { id: "news", name: "News", cwd: "/work/news" },
-  ];
-  await mount("/work/brand");
-  await act(async () => latest.selectWorkspace({ machineId: "m1" }));
-  expect(latest.projectId).toBeUndefined();
-  await mount("/work/news");
-  expect(latest.projectId).toBe("news");
 });
 
 it("changes only the selected Host when the owner stops or resumes AI", async () => {

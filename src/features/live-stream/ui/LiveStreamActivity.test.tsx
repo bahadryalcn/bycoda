@@ -65,6 +65,19 @@ function findTab(container: HTMLElement, prefix: string): HTMLButtonElement | un
 }
 
 describe("LiveStreamActivity", () => {
+  it("renders nothing while idle with no events and no saved report", async () => {
+    await renderActivity(
+      makeStatus({
+        connection: { platform: "tiktok", channel: "", attempts: 0, status: "idle" },
+        events: [],
+      }),
+      null,
+      (container) => {
+        expect(container.textContent).toBe("");
+      },
+    );
+  });
+
   it("renders all six session report totals including likes, follows, and peak viewers", async () => {
     const report: LiveStreamReport = {
       channel: "studio",

@@ -49,9 +49,44 @@ beforeEach(() => {
 });
 afterEach(runCleanups);
 
+it("commits feed access only with an accepted activation", async () => {
+  const f = await kit();
+  const target = { accountId: f.account.id, projectId: f.a.id };
+  await f.call("accounts.grants", { ...target, permissions: ["read"] });
+  const input = { enabled: true, access: [{ ...target, add: ["draft"] }] };
+  await expect(f.save({ ...input, signatureId: "gone" })).rejects.toThrow(/signature/i);
+  expect((await f.social.account(f.account.id)).grants[f.a.id]).toEqual(["read"]);
+  expect((await f.save(input)).enabled).toBe(true);
+  expect((await f.social.account(f.account.id)).grants[f.a.id]).toContain("draft");
+});
+
+it("switches only the displayed feed version without replaying its form", async () => {
+  const s = await kit();
+  const other = await s.makeAccount();
+  const old = await s.save({ enabled: false });
+  const target = { accountId: s.account.id, projectId: s.a.id };
+  await s.call("accounts.grants", { ...target, permissions: ["read"] });
+  const input = { id: old.id, enabled: true, expectedUpdatedAt: old.updatedAt };
+  const access = await s.call("rules.access", { action: "feeds.setEnabled", input });
+  expect(access).toEqual([{ ...target, add: ["draft"] }]);
+  const current = await s.save({
+    id: old.id,
+    enabled: false,
+    name: "Replaced",
+    accountIds: [other.id],
+  });
+  await expect(s.call("feeds.setEnabled", { ...input, access })).rejects.toThrow(
+    "RULE_ACCESS_CHANGED",
+  );
+  expect((await s.social.account(s.account.id)).grants[s.a.id]).toEqual(["read"]);
+  expect(
+    await s.call("feeds.setEnabled", { ...input, expectedUpdatedAt: current.updatedAt }),
+  ).toMatchObject({ name: "Replaced", accountIds: [other.id], enabled: true });
+});
 async function kit(generateText?: SocialTextGenerator, platform: SocialAccount["platform"] = "x") {
   const s = await fixture(generateText);
   const account = await s.account(platform);
+  const makeAccount = s.account;
   const save = (input: Record<string, unknown> = {}) =>
     s.call<SocialFeed>("feeds.save", {
       name: "Blog",
@@ -75,7 +110,7 @@ async function kit(generateText?: SocialTextGenerator, platform: SocialAccount["
       current: () => true,
     });
   const feed = async () => (await s.call<SocialFeed[]>("feeds.list"))[0];
-  return { ...s, account, save, check, drafts, texts, pass, feed };
+  return { ...s, makeAccount, account, save, check, drafts, texts, pass, feed };
 }
 
 describe("feeds", () => {
@@ -164,7 +199,7 @@ describe("feeds", () => {
     });
     expect(await s.texts()).toEqual([]);
     await expect(s.save({ id: (await s.feed()).id, enabled: true })).rejects.toThrow(
-      "does not allow drafts",
+      "RULE_ACCESS_CHANGED",
     );
   });
 

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { SocialList, SocialPerson } from "../../model/audience";
-import type { SocialAccount } from "../../model/social";
+import type { AudienceFilter, SocialList, SocialPerson } from "../../model/audience";
+import type { Capability, SocialAccount } from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
 import type { PeopleListInput } from "../../model/socialActions";
-import { errorMessage, peopleScope } from "./audienceModel";
+import { errorMessage, isFilterEmpty, peopleScope } from "./audienceModel";
 
 export const PEOPLE_PAGE_SIZE = 100;
 const SEARCH_DELAY_MS = 250;
@@ -11,6 +11,7 @@ const SEARCH_DELAY_MS = 250;
 export type AudienceData = {
   lists: SocialList[];
   accounts: SocialAccount[];
+  capabilities: Record<string, Capability[]>;
   people: SocialPerson[];
   hasMore: boolean;
   loading: boolean;
@@ -28,34 +29,49 @@ type LoadedPeople = {
   client: SocialClient;
   listId: string | null;
   search: string;
+  filterKey: string;
   input: PeopleListInput;
   items: SocialPerson[];
   next?: string;
 };
 
-/** The people query for a list and a text search. The search is part of the filter. */
-export function audienceQuery(list: SocialList | undefined, query: string): PeopleListInput {
+/** The people query for a list, quick filters and search text. */
+export function audienceQuery(
+  list: SocialList | undefined,
+  query: string,
+  quickFilter?: AudienceFilter,
+): PeopleListInput {
   const scope = peopleScope(list);
   const text = query.trim();
-  if (!text) return scope;
-  if (list?.kind === "dynamic" && list.filter?.query?.trim())
-    return { listId: list.id, search: text };
-  return { ...scope, filter: { ...scope.filter, query: text } };
+  if (list?.kind === "dynamic") {
+    if (!text) return scope;
+    if (list.filter?.query?.trim()) return { listId: list.id, search: text };
+    return { ...scope, filter: { ...scope.filter, query: text } };
+  }
+  const hasQuick = quickFilter ? !isFilterEmpty(quickFilter) : false;
+  if (!text && !hasQuick) return scope;
+  const merged: AudienceFilter = {
+    ...(hasQuick ? quickFilter : {}),
+    ...(text ? { query: text } : {}),
+  };
+  return { ...scope, filter: merged };
 }
 
 /**
- * Lists, accounts and one page at a time of people for the selected list and search text.
+ * Lists, accounts and one page at a time of people for the selected list, quick filters and search.
  * Responses that arrive after the selection changed are dropped, so an old list never
  * overwrites the one on screen.
  */
 export function useAudienceData(
   client: SocialClient,
-  selection: { listId: string | null; query: string },
+  selection: { listId: string | null; query: string; filter?: AudienceFilter },
 ): AudienceData {
-  const { listId } = selection;
+  const { listId, filter } = selection;
   const search = selection.query.trim();
+  const filterKey = filter && !isFilterEmpty(filter) ? JSON.stringify(filter) : "";
   const [lists, setLists] = useState<SocialList[]>([]);
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
+  const [capabilities, setCapabilities] = useState<Record<string, Capability[]>>({});
   const [loaded, setLoaded] = useState<LoadedPeople>();
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -64,7 +80,10 @@ export function useAudienceData(
   const [revision, setRevision] = useState(0);
   const requestRef = useRef(0);
   const current =
-    loaded?.client === client && loaded.listId === listId && loaded.search === search
+    loaded?.client === client &&
+    loaded.listId === listId &&
+    loaded.search === search &&
+    loaded.filterKey === filterKey
       ? loaded
       : undefined;
 
@@ -75,6 +94,9 @@ export function useAudienceData(
     setLoadingMore(false);
     setError(undefined);
     setMoreError(undefined);
+    const parsedFilter: AudienceFilter | undefined = filterKey
+      ? (JSON.parse(filterKey) as AudienceFilter)
+      : undefined;
     const timer = window.setTimeout(
       () => {
         let segmentSearch = false;
@@ -83,12 +105,21 @@ export function useAudienceData(
             if (request !== requestRef.current) return;
             setLists(listResult.items);
             setAccounts(snapshot.accounts);
+            setCapabilities(snapshot.capabilities ?? {});
             const list = listResult.items.find((item) => item.id === listId);
-            const input = audienceQuery(list, search);
+            const input = audienceQuery(list, search, parsedFilter);
             segmentSearch = input.search !== undefined;
             const page = await client.people.list({ ...input, limit: PEOPLE_PAGE_SIZE });
             if (request !== requestRef.current) return;
-            setLoaded({ client, listId, search, input, items: page.items, next: page.next });
+            setLoaded({
+              client,
+              listId,
+              search,
+              filterKey,
+              input,
+              items: page.items,
+              next: page.next,
+            });
           })
           .catch((err: unknown) => {
             if (request !== requestRef.current) return;
@@ -110,7 +141,7 @@ export function useAudienceData(
       // eslint-disable-next-line react-hooks/exhaustive-deps -- a request counter, not a DOM node: bumping it invalidates this window's reads and its load-more
       ++requestRef.current;
     };
-  }, [client, listId, search, revision]);
+  }, [client, listId, search, filterKey, revision]);
 
   const loadMore = useCallback(() => {
     if (!current?.next || loading || loadingMore || error) return;
@@ -160,6 +191,7 @@ export function useAudienceData(
   return {
     lists,
     accounts,
+    capabilities,
     people: current?.items ?? [],
     hasMore: Boolean(current?.next),
     loading: loading || (!current && !error),

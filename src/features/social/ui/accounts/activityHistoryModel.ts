@@ -1,6 +1,6 @@
 import { t } from "../../../../shared/i18n";
 import type { AiAction } from "../../model/autonomy";
-import type { SocialCampaign, SocialJob } from "../../model/social";
+import type { SocialDraft, SocialJob, SocialThread } from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
 
 /** A job the Host holds until the owner approves the draft or campaign it came from. */
@@ -8,28 +8,59 @@ export function heldForApproval(job: SocialJob): boolean {
   return job.status === "review" && job.reviewReason === "awaiting_approval";
 }
 
-/**
- * Approves the campaign behind a held post. The approval signs the campaign revision the Host
- * holds now, so it goes ahead only while that revision still carries the text the owner sees on
- * the row; a changed campaign is reviewed in Content instead.
- */
-export async function approveHeldCampaign(
-  client: Pick<SocialClient, "request">,
-  job: SocialJob,
-): Promise<void> {
-  if (!job.campaignId || !heldForApproval(job)) throw new Error("This post is not held.");
-  const { campaign } = await client.request<{ campaign: SocialCampaign }>("campaigns.preview", {
-    id: job.campaignId,
-  });
-  const variant = campaign?.variants.find((item) => item.accountId === job.accountId);
-  if (campaign?.id !== job.campaignId || variant?.text !== job.payload.text)
-    throw new Error(
-      t("The campaign changed after this post was held. Review it in Content before approving."),
-    );
-  await client.request("campaigns.approveReviewed", {
-    id: campaign.id,
-    expectedRevision: campaign.revision,
-  });
+/** Kind-aware Cancel label so a held reply or message is never called a post. */
+export function cancelJobLabel(kind: SocialJob["kind"]): string {
+  switch (kind) {
+    case "publish":
+      return t("Cancel post");
+    case "reply":
+      return t("Cancel reply");
+    case "message":
+      return t("Cancel message");
+    case "comment":
+      return t("Cancel comment");
+  }
+}
+
+export function campaignFor(job: SocialJob) {
+  return job.followUp?.source.kind === "first-comment"
+    ? job.followUp.source.campaignId
+    : job.campaignId;
+}
+
+export async function threadForDraft(client: SocialClient, draft: SocialDraft) {
+  if (!draft.threadId) return undefined;
+  const thread = await client.request<SocialThread>("thread.read", { id: draft.threadId });
+  if (
+    thread?.id !== draft.threadId ||
+    thread.accountId !== draft.accountId ||
+    thread.contactId !== draft.contactId ||
+    thread.projectId !== draft.projectId
+  )
+    throw Error("Conversation changed");
+  return thread;
+}
+
+export async function resolveJobThread(client: SocialClient, job: SocialJob) {
+  if (!job.draftId) return undefined;
+  const draft = await client.request<SocialDraft>("drafts.read", { id: job.draftId });
+  if (
+    draft?.id !== job.draftId ||
+    draft.accountId !== job.accountId ||
+    draft.kind !== job.kind ||
+    (job.contactId && job.contactId !== draft.contactId)
+  )
+    return undefined;
+  return (await threadForDraft(client, draft))?.id;
+}
+
+export async function cancelJob(client: SocialClient, job: SocialJob, name: string) {
+  const result = await client.request<SocialJob>("jobs.cancel", { id: job.id });
+  if (result?.id === job.id && result.accountId === job.accountId) {
+    if (result.status === "cancelled") return "";
+    if (result.status === "succeeded") return t("Already sent from {p0}.", { p0: name });
+  }
+  return t("Could not confirm cancellation for {p0}.", { p0: name });
 }
 
 /** Jobs read per page; the Host caps a page at 100 and reports the total. */

@@ -7,12 +7,14 @@ import type { SocialAdapter } from "../../../src/integrations/social/adapter";
 import { accountCapabilities } from "../../../src/integrations/social/capabilities";
 import type { SocialActionContext } from "../core/social-actions";
 import { exact, sanitizeSocialError, str } from "../core/social-helpers";
-import { chargeAutonomy, requireAutonomy } from "./audience-access";
+import { assertListVisible, chargeAutonomy, requireAutonomy } from "./audience-access";
 import { ensurePerson, identityBlocked, interactionId } from "./audience-person";
 import { parseCaptureSource, parseCursor, parseLimit } from "./audience-validation";
 
 export type CollectResult = {
   collected: number;
+  people?: number;
+  comments?: number;
   skipped: number;
   failed?: number;
   error?: string;
@@ -30,6 +32,7 @@ const unsupported = (reasonCode: string): CollectResult => ({
 
 /** Projects a collected person joins: the owner gets every granted project, others only their own. */
 function projectsFor(ctx: SocialActionContext, account: SocialAccount): string[] {
+  if (ctx.principal.reviewedCollection) return ctx.principal.reviewedCollection.projectIds;
   if (ctx.principal.kind === "owner") {
     const granted = Object.keys(account.grants);
     if (!granted.length) throw new Error("This account has no project grant.");
@@ -46,11 +49,11 @@ async function collectOne(
   source: CaptureSource,
   listId: string | undefined,
   projectIds: string[],
-): Promise<"collected" | "skipped"> {
-  if (!item.platformId) return "skipped";
+): Promise<string | undefined> {
+  if (!item.platformId) return undefined;
   const existing = await ctx.store.findPersonByHandle(account.id, item.platformId);
   const identity = { platform: account.platform, platformId: item.platformId };
-  if (await identityBlocked(ctx.store, [identity], existing?.id)) return "skipped";
+  if (await identityBlocked(ctx.store, [identity], existing?.id)) return undefined;
   const contact = await ctx.service.upsertContact(ctx.principal, {
     accountId: account.id,
     platformId: item.platformId,
@@ -82,7 +85,7 @@ async function collectOne(
       source: `capture:${source.kind}`,
       at: ctx.now(),
     });
-  return "collected";
+  return person.id;
 }
 
 /**
@@ -90,10 +93,7 @@ async function collectOne(
  * interactions. Without a supported operation the result says why (no silent success). Suppressed
  * people are skipped. Adapter results beyond `limit` are reported as skipped, not dropped silently.
  */
-export async function collectAudience(
-  ctx: SocialActionContext,
-  input: Record<string, unknown>,
-): Promise<CollectResult> {
+export async function prepareCollection(ctx: SocialActionContext, input: Record<string, unknown>) {
   exact(input, ["source", "targetListId", "limit", "cursor"]);
   const source = parseCaptureSource(input.source);
   const limit = parseLimit(input.limit, MAX_PEOPLE, 100);
@@ -116,25 +116,44 @@ export async function collectAudience(
   if (listId) {
     const list = await ctx.store.getList(listId);
     if (!list) throw new Error("List not found.");
+    assertListVisible(ctx, list);
     if (list.kind !== "static") throw new Error("Collected people fill a static list.");
   }
-  const credential = await ctx.service.credentialFor(account.id);
-  if (!credential) throw new Error("This account is not connected. Reconnect it first.");
   await requireAutonomy(ctx, [account.id], "audience");
-  const page = await adapter.collectAudience(account, credential.accessToken, source, cursor);
+  let page = ctx.principal.reviewedCollection?.page;
+  if (!page) {
+    const credential = await ctx.service.credentialFor(account.id);
+    if (!credential) throw new Error("This account is not connected. Reconnect it first.");
+    page = await adapter.collectAudience(account, credential.accessToken, source, cursor);
+  }
   if (page.people.length > MAX_PEOPLE) throw new Error("The source returned too many people.");
   const projectIds = projectsFor(ctx, account);
+  return { account, page, projectIds, source, listId, limit };
+}
+
+export async function collectAudience(
+  ctx: SocialActionContext,
+  input: Record<string, unknown>,
+): Promise<CollectResult> {
+  const prepared = await prepareCollection(ctx, input);
+  if (!("page" in prepared)) return prepared;
+  const { account, page, projectIds, source, listId, limit } = prepared;
   const people = page.people.slice(0, limit);
   const overLimit = page.people.length - people.length;
+  const peopleCollected = new Set<string>();
+  let comments = 0;
   let collected = 0;
   let skipped = overLimit;
   let failed = 0;
   let firstError: unknown;
   for (const item of people) {
     try {
-      if ((await collectOne(ctx, account, item, source, listId, projectIds)) === "collected")
+      const personId = await collectOne(ctx, account, item, source, listId, projectIds);
+      if (personId) {
         collected++;
-      else skipped++;
+        peopleCollected.add(personId);
+        if (item.kind === "comment") comments++;
+      } else skipped++;
     } catch (error) {
       failed++;
       firstError ??= error;
@@ -143,6 +162,8 @@ export async function collectAudience(
   await chargeAutonomy(ctx, [account.id], "audience", collected);
   return {
     collected,
+    people: peopleCollected.size,
+    comments,
     skipped,
     ...(failed ? { failed, error: sanitizeSocialError(firstError) } : {}),
     ...(page.next ? { next: page.next } : {}),

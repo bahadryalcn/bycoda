@@ -31,7 +31,12 @@ type LiveCommand = {
 };
 type Command = LiveStreamCommand | LiveCommand;
 
-export function useLiveStream() {
+/**
+ * Live streaming queries and serialized Host commands.
+ * When `active` is false, background polling pauses while cached session state stays intact so
+ * switching tabs never drops a running live session or broadcast.
+ */
+export function useLiveStream(active = true) {
   const cache = useQueryClient();
   const busy = useIsMutating({ mutationKey: commandKey }) > 0;
   const mutation = useMutation<void, Error, Command>({
@@ -64,28 +69,31 @@ export function useLiveStream() {
   const status = useQuery({
     queryKey: statusKey,
     queryFn: () => liveStreamRequest("liveStream.status", {}),
-    refetchInterval: busy ? false : 1_500,
-    refetchOnWindowFocus: !busy,
+    enabled: active,
+    refetchInterval: !active || busy ? false : 1_500,
+    refetchOnWindowFocus: active && !busy,
     retry: false,
   });
   const report = useQuery({
     queryKey: reportKey,
     queryFn: () => liveStreamRequest("liveStream.report", {}),
-    enabled: !!status.data,
-    refetchInterval: busy ? false : 6_000,
+    enabled: active && !!status.data,
+    refetchInterval: !active || busy ? false : 6_000,
     retry: false,
   });
   const live = useQuery({
     queryKey: liveStatusKey,
     queryFn: () => liveStreamRequest("liveStream.live.status", {}),
-    refetchInterval: busy ? false : 1_500,
-    refetchOnWindowFocus: !busy,
+    enabled: active,
+    refetchInterval: !active || busy ? false : 1_500,
+    refetchOnWindowFocus: active && !busy,
     retry: false,
   });
   const accounts = useQuery({
     queryKey: liveAccountsKey,
     queryFn: () => liveStreamRequest("liveStream.live.accounts", {}),
-    refetchInterval: 30_000,
+    enabled: active,
+    refetchInterval: active ? 30_000 : false,
     retry: false,
   });
   const selected = (action: Command["action"]) => mutation.variables?.action === action;

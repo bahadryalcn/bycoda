@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SocialAccount } from "../../../model/social";
 import type { SocialClient } from "../../../model/socialClient";
-import { AccountConnection } from "../AccountConnection";
+import { AccountSignInPanel } from "../AccountSignInPanel";
 import { BlueskyConnect } from "./BlueskyConnect";
 
 let element: HTMLDivElement, root: Root;
@@ -48,6 +48,7 @@ function show(blueskyConnect: SocialClient["blueskyConnect"], onConnected = vi.f
       createElement(BlueskyConnect, {
         client: { blueskyConnect } as unknown as SocialClient,
         account,
+        prepare: async () => account.id,
         disabled: false,
         onConnected,
       }),
@@ -99,13 +100,13 @@ it("keeps what was typed when the sign-in fails", async () => {
 it("is the only way to connect in the account panel", () => {
   act(() =>
     root.render(
-      createElement(AccountConnection, {
+      createElement(AccountSignInPanel, {
         client: {} as SocialClient,
         account,
         capabilities: [],
         onThisComputer: true,
         disabled: false,
-        onChanged: vi.fn(),
+        onConnected: vi.fn(),
       }),
     ),
   );

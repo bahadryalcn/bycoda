@@ -33,6 +33,7 @@ function render(platform: SocialAccount["platform"], patch: Partial<PlatformFiel
         account: { id: "a1", platform, name: "Studio" } as unknown as SocialAccount,
         value: {},
         media: [],
+        text: "",
         disabled: false,
         onChange,
         ...patch,
@@ -94,7 +95,7 @@ afterEach(() => {
 });
 
 describe("platforms without options", () => {
-  it("renders no media-rule text for X, browser Instagram and LinkedIn", () => {
+  it("renders no media-rule text for X, browser Instagram and Bluesky", () => {
     render("x");
     expect(text()).not.toContain("X posts take either up to four images or one video.");
     expect(text()).toContain("Poll");
@@ -107,7 +108,7 @@ describe("platforms without options", () => {
       } as SocialAccount,
     });
     expect(element.textContent).toBe("");
-    render("linkedin");
+    render("bluesky");
     expect(element.textContent).toBe("");
   });
 });
@@ -115,25 +116,23 @@ describe("platforms without options", () => {
 describe("Facebook destination", () => {
   it("defaults to a Page post and offers the Reel", () => {
     render("facebook");
-    const select = element.querySelector<HTMLSelectElement>("select")!;
-    expect(select.value).toBe("feed");
+    expect(field("Facebook destination").textContent).toContain("Page post");
     expect(element.textContent).not.toContain("Video frame rate");
   });
 
   it("switches to Reel and keeps a frame rate that was already typed", () => {
     render("facebook", { value: { facebook: { target: "feed", frameRate: 30 } } });
-    setValue(element.querySelector("select")!, "reel");
+    pick("Facebook destination", "Reel");
     expect(onChange).toHaveBeenCalledWith({ facebook: { target: "reel", frameRate: 30 } });
   });
 
-  it("shows the video length and size read from the file, and asks for the frame rate", () => {
+  it("shows the video length and size read from the file", () => {
     render("facebook", {
       value: { facebook: { target: "reel" } },
       media: [video({ durationSeconds: 30.4, width: 1080, height: 1920 })],
     });
     expect(text()).toContain("Video length 30 seconds.");
     expect(text()).toContain("1080 × 1920");
-    expect(text()).toContain("Enter the frame rate, at least 23 fps.");
   });
 
   it("asks to attach a video when none is attached", () => {
@@ -251,10 +250,15 @@ describe("YouTube options", () => {
     expect(text()).toContain("6 of 100 characters");
   });
 
-  it("starts with no privacy chosen and the kids question unanswered as 'not for kids'", () => {
+  const kids = (answer: string) =>
+    [...element.querySelectorAll("label")]
+      .find((item) => item.textContent?.trim() === answer)!
+      .querySelector<HTMLInputElement>('input[type="radio"]')!;
+
+  it("starts with no privacy chosen and the kids question unanswered", () => {
     render("youtube");
     expect(element.querySelector('button[aria-label="Privacy: Choose privacy"]')).not.toBeNull();
-    expect(checkbox("Made for kids").checked).toBe(false);
+    expect([kids("Yes").checked, kids("No").checked]).toEqual([false, false]);
     expect(checkbox("Contains altered or synthetic content").checked).toBe(false);
   });
 
@@ -269,8 +273,19 @@ describe("YouTube options", () => {
         .click(),
     );
     expect(onChange).toHaveBeenLastCalledWith({ youtube: { privacy: "unlisted" } });
-    act(() => checkbox("Made for kids").click());
-    expect(onChange).toHaveBeenLastCalledWith({ youtube: { madeForKids: true } });
+  });
+
+  it("answers 'not made for kids' with one click", () => {
+    render("youtube");
+    act(() => kids("No").click());
+    expect(onChange).toHaveBeenLastCalledWith({ youtube: { madeForKids: false } });
+  });
+
+  it("offers the first line of the text as the title until the owner writes or clears one", () => {
+    render("youtube", { text: "Summer is here\nLighter fabrics" });
+    expect(field("Title").value).toBe("Summer is here");
+    render("youtube", { text: "Summer is here", value: { youtube: { title: "" } } });
+    expect(field("Title").value).toBe("");
   });
 });
 
@@ -318,18 +333,5 @@ describe("Pinterest options", () => {
     );
     act(() => retry!.click());
     expect(reload).toHaveBeenCalledOnce();
-  });
-
-  it("writes alternative text for this account only", () => {
-    const image = {
-      localId: "a",
-      name: "a.jpg",
-      media: { kind: "image" as const, uploadId: "a", alt: "Shared" },
-    };
-    render("bluesky", { media: [image] });
-    const alt = field("Alt text for a.jpg");
-    expect(alt.value).toBe("Shared");
-    setValue(alt, "Kapak");
-    expect(onChange).toHaveBeenLastCalledWith({ altText: { a: "Kapak" } });
   });
 });

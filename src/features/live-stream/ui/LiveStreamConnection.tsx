@@ -1,13 +1,15 @@
-import { useState, type Ref } from "react";
+import { useRef, useState, type Ref } from "react";
 import { useFormat, useT } from "../../../shared/i18n";
 import type { LiveStreamStatus } from "../../../shared/model/host-contracts/live-stream";
 import { Button } from "../../../shared/ui/Button";
 import { CopyButton } from "../../../shared/ui/CopyButton";
+import { Disclosure } from "../../../shared/ui/Disclosure";
+import { CircleDot, Play } from "../../../shared/ui/icons";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
+import { PasswordField } from "../../../shared/ui/PasswordField";
 import { StatusText, type StatusTextTone } from "../../../shared/ui/StatusText";
 import { Text } from "../../../shared/ui/Text";
 import { TextField } from "../../../shared/ui/TextField";
-import { CircleDot, Play } from "../../../shared/ui/icons";
 import type { LiveStreamFeedback } from "../hooks/useLiveStream";
 import { normalizeChannel } from "../model/liveEvents";
 import { liveStreamRequest } from "../model/liveStreamClient";
@@ -22,25 +24,30 @@ const connectionTone: Record<LiveStreamStatus["connection"]["status"], StatusTex
   error: "failed",
 };
 
-/** Connect a public TikTok channel for live event intake or run the local demo. */
+/** Connect a public TikTok channel for live event intake, run the local demo, or save an optional Euler API key. */
 export function LiveStreamConnection({
   status,
   feedback,
   sectionRef,
+  bare = false,
 }: {
   status: LiveStreamStatus;
   feedback: LiveStreamFeedback;
   sectionRef?: Ref<HTMLElement>;
+  /** Omit the outer card wrapper when embedded inside the setup disclosure. */
+  bare?: boolean;
 }) {
   const t = useT();
   const { formatNumber } = useFormat();
   const [channelDraft, setChannelDraft] = useState<string>();
+  const euler = useRef<HTMLInputElement>(null);
   const { connection, snapshot } = status;
   const channel = channelDraft ?? (connection.platform === "tiktok" ? connection.channel : "");
   const publicChannel =
     connection.platform === "tiktok" ? normalizeChannel(connection.channel) : "";
   const connected = ["connecting", "connected", "reconnecting"].includes(connection.status);
   const detail = feedback.error("connect", "disconnect", "demo");
+  const eulerPending = feedback.pending("euler-key");
   const connectionLabel = {
     idle: t("Disconnected"),
     connecting: t("Connecting"),
@@ -66,21 +73,18 @@ export function LiveStreamConnection({
     "Live streaming could not save its state.": t("Live streaming could not save its state."),
   };
 
-  return (
-    <LiveSection
-      sectionRef={sectionRef}
-      title={t("Live source")}
-      status={
-        connection.status === "idle" ||
-        (connection.status === "connected" && connection.platform !== "demo") ? null : (
-          <StatusText tone={connectionTone[connection.status]}>
-            {connection.platform === "demo" && connected
-              ? t("Demo running")
-              : connectionLabel[connection.status]}
-          </StatusText>
-        )
-      }
-    >
+  const saveEuler = (value: string) => {
+    feedback.run({
+      action: "euler-key",
+      request: () => liveStreamRequest("liveStream.eulerKey", { key: value }),
+      applied: () => {
+        if (euler.current) euler.current.value = "";
+      },
+    });
+  };
+
+  const content = (
+    <>
       <form
         className="flex flex-wrap items-end gap-2"
         onSubmit={(event) => {
@@ -124,7 +128,7 @@ export function LiveStreamConnection({
         ) : (
           <Button
             type="submit"
-            variant="primary"
+            variant="secondary"
             startIcon={<CircleDot className="icon-sm" strokeWidth={1.5} />}
             disabled={feedback.busy || !channel.trim()}
             loading={feedback.pending("connect")}
@@ -183,6 +187,77 @@ export function LiveStreamConnection({
           {connectionNotes[connection.detail] ?? connection.detail}
         </InlineMessage>
       ) : null}
+      <Disclosure summary={t("Euler API key")} variant="row">
+        <form
+          className="flex flex-col gap-2 py-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const value = euler.current?.value.trim();
+            if (value && !feedback.busy) saveEuler(value);
+          }}
+        >
+          <PasswordField
+            label={t("Euler API key")}
+            ref={euler}
+            maxLength={512}
+            required
+            disabled={eulerPending}
+            autoComplete="off"
+            description={t("Optional key for TikTok LIVE connections.")}
+            placeholder={status.eulerKeyConfigured ? t("Configured") : undefined}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              type="submit"
+              disabled={feedback.busy}
+              loading={eulerPending}
+              success={feedback.succeeded("euler-key")}
+              successLabel={t("Saved")}
+            >
+              {t("Save Euler key")}
+            </Button>
+            {status.eulerKeyConfigured ? (
+              <Button
+                variant="ghost"
+                tone="danger"
+                size="sm"
+                disabled={feedback.busy}
+                onClick={() => saveEuler("")}
+              >
+                {t("Remove Euler key")}
+              </Button>
+            ) : null}
+          </div>
+          {feedback.error("euler-key") ? (
+            <InlineError>{t("Could not update the Euler key")}</InlineError>
+          ) : null}
+        </form>
+      </Disclosure>
+    </>
+  );
+
+  if (bare) {
+    return <div className="flex min-w-0 flex-col gap-3">{content}</div>;
+  }
+
+  return (
+    <LiveSection
+      sectionRef={sectionRef}
+      title={t("TikTok LIVE monitor")}
+      status={
+        connection.status === "idle" ||
+        (connection.status === "connected" && connection.platform !== "demo") ? null : (
+          <StatusText tone={connectionTone[connection.status]}>
+            {connection.platform === "demo" && connected
+              ? t("Demo running")
+              : connectionLabel[connection.status]}
+          </StatusText>
+        )
+      }
+    >
+      {content}
     </LiveSection>
   );
 }

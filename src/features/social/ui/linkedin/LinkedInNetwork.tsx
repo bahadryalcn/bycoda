@@ -34,13 +34,15 @@ export function LinkedInNetwork({
   account,
   client,
   disabled,
+  view,
 }: {
   account: SocialAccount;
   client: SocialClient;
   disabled: boolean;
+  view: "inbox" | "connections" | "groups";
 }) {
-  const [list, setList] = useState("connections");
-  const [action, setAction] = useState<NetworkAction>("invite");
+  const [list, setList] = useState(view === "groups" ? "groups" : "connections");
+  const [action, setAction] = useState<NetworkAction>(view === "groups" ? "join" : "invite");
   const [items, setItems] = useState<Target[]>();
   const [url, setUrl] = useState("");
   const [text, setText] = useState("");
@@ -124,29 +126,32 @@ export function LinkedInNetwork({
     });
   };
   return (
-    <Disclosure summary={member ? t("Connections") : t("Inbox")} variant="row">
+    <>
       <div className="social-li-stack">
-        {member ? (
+        {member && view !== "inbox" ? (
           <>
             <FieldGroup variant="bare" disabled={disabled || busy}>
               <div className="social-li-toolbar">
-                <Select
-                  hideLabel
-                  label={t("Connections")}
-                  value={list}
-                  options={[
-                    { value: "connections", label: t("Connections") },
-                    { value: "invitations.received", label: t("Received invitations") },
-                    { value: "invitations.sent", label: t("Sent invitations") },
-                    { value: "groups", label: t("Groups") },
-                  ]}
-                  onValueChange={(value) => {
-                    setList(value);
-                    setItems(undefined);
-                  }}
-                />
+                {view === "connections" ? (
+                  <Select
+                    hideLabel
+                    label={t("Connections")}
+                    value={list}
+                    options={[
+                      { value: "connections", label: t("Connections") },
+                      { value: "invitations.received", label: t("Received invitations") },
+                      { value: "invitations.sent", label: t("Sent invitations") },
+                    ]}
+                    onValueChange={(value) => {
+                      setList(value);
+                      setItems(undefined);
+                      setUrl("");
+                      setResultState(undefined);
+                    }}
+                  />
+                ) : null}
                 <Button
-                  variant={items ? "secondary" : "primary"}
+                  variant="secondary"
                   size="sm"
                   loading={is("read")}
                   onClick={() => void read().catch(() => undefined)}
@@ -183,7 +188,10 @@ export function LinkedInNetwork({
               <Select
                 label={t("Action")}
                 value={action}
-                options={[...options]}
+                options={options.filter(
+                  (option) =>
+                    (option.value === "join" || option.value === "post") === (view === "groups"),
+                )}
                 onValueChange={(value) => {
                   const option = options.find((option) => option.value === value);
                   if (option) setAction(option.value);
@@ -227,15 +235,17 @@ export function LinkedInNetwork({
             </FieldGroup>
           </>
         ) : null}
-        <ul className="social-li-list">
-          <LinkedInHandoff
-            description={t("Read and answer messages on LinkedIn.")}
-            action={t("Open LinkedIn inbox")}
-            disabled={disabled || busy}
-            disabledReason={linkedInBusyReason(disabled)}
-            onOpen={() => void openInbox().catch(() => undefined)}
-          />
-        </ul>
+        {view === "inbox" ? (
+          <ul className="social-li-list">
+            <LinkedInHandoff
+              description={t("Read and answer messages on LinkedIn.")}
+              action={t("Open LinkedIn inbox")}
+              disabled={disabled || busy}
+              disabledReason={linkedInBusyReason(disabled)}
+              onOpen={() => void openInbox().catch(() => undefined)}
+            />
+          </ul>
+        ) : null}
         {resultState ? (
           <InlineMessage tone={resultState === "done" ? "success" : "info"}>
             {resultState === "done" ? t("Done") : t("Pending review")}
@@ -244,6 +254,6 @@ export function LinkedInNetwork({
         {failureTitle ? <InlineError details={details}>{failureTitle}</InlineError> : null}
       </div>
       {confirm.dialog}
-    </Disclosure>
+    </>
   );
 }

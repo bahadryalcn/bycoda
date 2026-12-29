@@ -1053,23 +1053,32 @@
             {
               "title": "Connect accounts and control sending",
               "body": [
-                "Social Media is an experiment, off by default. Turn it on in Settings → Experimentals → Messages, then open Social Media in the sidebar. If hidden, enable Social Media in Settings → Files and folders. Choose the computer and project that will handle your posts.",
-                "In Accounts & Settings, choose Connect account. Use the API or browser option offered for that network. Complete sign-in and verification yourself. Select the account and expand Who can use this account. Select the project, allow Publish and choose Save project access.",
-                "Under Sending on this computer, All sending controls outgoing Social activity across accounts. Review scheduled posts, active rules and automatic programs before turning it on. They can send without another prompt. Turn it off to stop new sends on that computer.",
-                "For AI actions, open Autonomy on the account. Choose Suggest only, Approve each or Autonomous for each action, then choose Save autonomy. With Autonomous, the AI can act within the account's limits and hours. You can still prepare drafts while sending is off."
+                "Social Media is an experiment, off by default. Turn it on in Settings → Experimentals → Messages, then open Social Media in the sidebar. If hidden, enable Social Media in Settings → Files and folders. Its sections are Overview, Posts, Inbox, People, Rules and Accounts.",
+                "In Accounts, choose Connect account and pick the network. Choose how to sign in and which projects use the account. Complete sign-in and verification yourself. AI only prepares drafts for a new account until you allow more.",
+                "The status at the top shows Running, Sending off, AI stopped or Offline. Open it for All sending and AI. Check your scheduled posts and rules before you turn All sending on. They can send without another prompt. You can still prepare drafts while sending is off.",
+                "In Rules → What AI may do, choose Only prepares, Asks me or By itself for each action, for all accounts or one. With By itself, AI acts within the account's limits and hours. What waits for your approval is under Needs you on Overview.",
+                "Choose Ask AI to do any of this from a chat. Changes that only you may make appear as one question that you approve."
               ]
             },
             {
-              "title": "Plan a post or a series",
+              "title": "Plan a post or repeat it",
               "body": [
                 "Keep the computer that holds the account awake with the Host running. Posts due while it is offline can go out late.",
                 "Share preview needs a public HTTPS address on the Host. Choose Create link and copy it before closing. Anyone with the link can view the post. Feedback cannot approve or publish the post."
               ],
               "steps": [
-                "Open Content → New post. Select accounts and write the shared text. Choose Edit for this channel for a different version or Adapt for each channel to review AI suggestions.",
-                "Check each preview. Choose Publish, or select Later, pick a time and choose Schedule post. Next open slots shows available times.",
-                "For a series, open More options → Repeat. Choose Every day, Every week, Every month or Custom and set the post count. Choose Save as paused program. Review it in List under Repeating programs, then choose Activate program.",
-                "Use Week or Month to see timed drafts, scheduled posts and program entries. Drag a planned post or choose Change time. Sent posts and program entries already queued cannot move."
+                "Open Posts → New post. Select accounts and write the text. Choose Write its own text for one account, or Adapt for each account to review AI suggestions.",
+                "Check the preview. Choose Now and Publish, or Later, pick a time and choose Schedule post. Next open slots shows free times.",
+                "To repeat it, choose Repeat, then Every day, Every week, Every month or Custom, and set the Number of posts. Choose Save and turn on. A repeating post sends the same text to every account. You find it again in Rules.",
+                "Use Week or Month in Calendar to see drafts with a time, scheduled posts and repeating posts. Drag a planned post or choose Change time. Posts that were sent or are being sent cannot move."
+              ]
+            },
+            {
+              "title": "Answer people and set rules",
+              "body": [
+                "Inbox holds comments, messages and mentions. Open a conversation, write a reply or choose Fill with AI, then review the full text before you send it.",
+                "People keeps everyone who engages with you in lists. A smart list fills itself from its filters. Stop contacting means that nothing is sent to a person on any channel.",
+                "In Rules, choose New rule and what should happen by itself: answer people, collect people, send a message series, repeat a post, follow a feed or follow up a post. Save turned off keeps a rule without starting it."
               ]
             },
             {
@@ -1083,15 +1092,15 @@
             {
               "title": "Use feeds, results and clips",
               "body": [
-                "In Accounts & Settings → Feeds, add an RSS or Atom feed and select accounts. New items become drafts only. Feeds refresh about every 30 minutes. Choose Check now to refresh sooner.",
-                "Analytics keeps a history where the platform API supplies metrics. Browser connections have no stored metrics. Select one account for Best times. Suggestions need at least 20 measured posts.",
-                "In Studio → Clips, choose an MP4 or WebM with sound, 10 seconds to two hours long and up to 4 GiB. Install FFmpeg on that computer and add it to PATH. Cloud dictation sends audio to its provider. Social AI can receive the transcript to select clips. Save up to ten clips of up to 180 seconds each, with optional captions, to the media library."
+                "In Rules → New rule → Follow a feed, add an RSS or Atom address and select accounts. New items become drafts only. Feeds refresh about every 30 minutes.",
+                "Posts → Results keeps a history where the platform API supplies metrics. Browser connections have no stored metrics. Select one account for Best times. Suggestions need at least 20 measured posts.",
+                "In Posts → Library → Clips, choose an MP4 or WebM with sound, 10 seconds to two hours long and up to 4 GiB. Install FFmpeg on that computer and add it to PATH. Cloud dictation sends audio to its provider. Social AI can receive the transcript to select clips. Save up to ten clips of up to 180 seconds each, with optional captions, to the media library."
               ]
             },
             {
               "title": "Go live from OBS",
               "body": [
-                "Live streaming uses OBS and accounts on this computer. Choose Set up OBS. Under Go live, select up to six eligible accounts. YouTube, Facebook, LinkedIn and X use the main canvas. TikTok and Instagram need Aitum Vertical. Multiple destinations on one canvas share an FFmpeg relay.",
+                "Posts → Live uses OBS and accounts on this computer. Choose Set up OBS. Under Stream to, select up to six accounts, then choose Start streaming. YouTube, Facebook, LinkedIn and X use the main canvas. TikTok and Instagram need Aitum Vertical. Multiple destinations on one canvas share an FFmpeg relay.",
                 "Configured OBS server uses your existing server and key by itself. Check the scene and destinations before starting. If a start is uncertain, check each destination before trying again."
               ]
             }

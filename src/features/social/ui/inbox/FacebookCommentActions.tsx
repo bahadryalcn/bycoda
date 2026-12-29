@@ -30,11 +30,12 @@ export function FacebookCommentActions({
     const inbound = thread.events.filter((event) => event.direction === "inbound");
     const comment = inbound[inbound.length - 1];
     if (
+      action === "delete" &&
       !(await confirm.confirm({
         title: actions[action],
         message: comment?.text || thread.platformThreadId,
         confirmLabel: actions[action],
-        danger: action === "delete",
+        danger: true,
       }))
     )
       return;
@@ -55,6 +56,7 @@ export function FacebookCommentActions({
             key={action}
             size="sm"
             variant="secondary"
+            tone={action === "delete" ? "danger" : "neutral"}
             loading={work.is(action)}
             disabled={actionTaken === "delete" || actionTaken === action}
             disabledReason={

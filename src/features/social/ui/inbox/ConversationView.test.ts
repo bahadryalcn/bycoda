@@ -251,7 +251,8 @@ it("shows an error when the conversation cannot be opened", async () => {
   expect(element.querySelector(".inbox-reply")).toBeNull();
 });
 
-const statusTrigger = () => button("Change status")!;
+const statusTrigger = () =>
+  element.querySelector<HTMLButtonElement>(".inbox-status-actions button")!;
 
 const statusItem = (label: string) =>
   document.querySelector<HTMLButtonElement>(`[role="menuitem"][aria-label="${label}"]`);
@@ -486,7 +487,7 @@ it("keeps the loaded messages and offers a retry when an older page fails", asyn
   expect(element.textContent).not.toContain("Could not load older messages.");
 });
 
-it("shows a post-context strip for comment conversations with the post title, replying account, and View posts jump", async () => {
+it("shows a post-context strip for comment conversations without reusing the sender as the post title, and View posts jump", async () => {
   const onNavigate = vi.fn();
   const fake = fakeClient({
     "thread.read": () => ({
@@ -514,11 +515,15 @@ it("shows a post-context strip for comment conversations with the post title, re
   const context = element.querySelector(".inbox-post-context");
   expect(context).not.toBeNull();
   expect(context?.textContent).toContain("Comment on post");
-  expect(context?.textContent).toContain("Spring product launch");
-  expect(context?.textContent).toContain("Bycoda Official");
+  expect(context?.textContent).not.toContain("Spring product launch");
+  expect(element.textContent).toContain("Bycoda Official");
 
   const viewPosts = button("View posts");
   expect(viewPosts).toBeDefined();
   await act(async () => viewPosts!.click());
-  expect(onNavigate).toHaveBeenCalledWith("content", { view: "list" });
+  expect(onNavigate).toHaveBeenCalledWith("posts", {
+    view: "calendar",
+    calendar: "list",
+    accountId: "a1",
+  });
 });

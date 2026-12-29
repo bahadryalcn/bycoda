@@ -11,6 +11,7 @@ export class SocialJobArchive {
     await this.store.db.exec(`
       CREATE TABLE IF NOT EXISTS social_jobs_cold (id TEXT PRIMARY KEY,dedupe_key TEXT NOT NULL UNIQUE,account_id TEXT NOT NULL,status TEXT NOT NULL,scheduled_at INTEGER NOT NULL,value TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS social_jobs_cold_order ON social_jobs_cold(scheduled_at,id);
+      CREATE INDEX IF NOT EXISTS social_jobs_cold_draft_status ON social_jobs_cold(json_extract(value,'$.draftId'),status);
       CREATE INDEX IF NOT EXISTS social_jobs_cold_account ON social_jobs_cold(account_id,status,scheduled_at,id);
       CREATE INDEX IF NOT EXISTS social_jobs_cold_campaign ON social_jobs_cold(json_extract(value,'$.campaignId'),status,scheduled_at,id);
       CREATE INDEX IF NOT EXISTS social_jobs_cold_platform ON social_jobs_cold(account_id,json_extract(value,'$.platformId'));

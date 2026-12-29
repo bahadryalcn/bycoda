@@ -30,6 +30,7 @@ export async function sendEmailToPerson(input: {
   body: string;
   idempotencyKey?: string;
   deps?: EmailDeps;
+  beforeDelivery?: (message: { subject: string; text: string }) => Promise<void>;
   assertSendable: (target: SendTarget, channel: OutreachChannel) => Promise<void>;
 }): Promise<EmailSendResult> {
   if (input.person.commercialConsent?.iys === "rejected")
@@ -45,6 +46,7 @@ export async function sendEmailToPerson(input: {
     input.idempotencyKey,
   );
   const secret = await readEmailSecret(input.secrets, input.account);
+  await input.beforeDelivery?.(message);
   return await deliverEmail(input.account, secret, message, input.deps);
 }
 

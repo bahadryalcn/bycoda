@@ -11,7 +11,6 @@ import { Button } from "../../../../shared/ui/Button";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
 import { CollectionFooter } from "../../../../shared/ui/ContinuousList";
 import { Disclosure } from "../../../../shared/ui/Disclosure";
-import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
 import { Select } from "../../../../shared/ui/Select";
 import { Text } from "../../../../shared/ui/Text";
@@ -135,34 +134,51 @@ function PublicationPage({
           loading={is("read")}
           onClick={() => void requestPage().catch(() => undefined)}
         >
-          {page ? t("Refresh") : t("Read publications")}
+          {page
+            ? t("Refresh")
+            : parent
+              ? t("Read items in {p0}", { p0: parent.title || parent.caption || labels[target]() })
+              : t("Read publications")}
         </Button>
       </div>
-      {failureTitle ? <InlineError details={details}>{failureTitle}</InlineError> : null}
+      {failureTitle ? (
+        <InlineError details={details}>
+          {uncertainId ? t("Could not confirm deletion on Snapchat.") : failureTitle}
+        </InlineError>
+      ) : null}
       {uncertainId ? (
         <InlineMessage tone="warning">
           {t("Snapchat outcome uncertain. Check the account before trying again.")}
         </InlineMessage>
       ) : null}
       {!loading && !failureTitle && page?.items.length === 0 && !page.partial && !page.cursor ? (
-        <EmptyState size="inline" context="list" title={t("No Snapchat publications found.")} />
+        <Text size="caption" tone="muted">
+          {t("No Snapchat publications found.")}
+        </Text>
       ) : null}
       {page?.items.map((item) => (
-        <Disclosure key={item.id} variant="row" summary={item.title || item.caption || item.id}>
+        <Disclosure
+          key={item.id}
+          variant="row"
+          summary={[
+            item.title || item.caption || (parent ? t("Story item") : labels[target]()),
+            item.status && statusLabels[item.status](),
+            item.createdAt &&
+              Number.isFinite(Date.parse(item.createdAt)) &&
+              formatDate(Date.parse(item.createdAt), {
+                month: "short",
+                day: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        >
           <div className="social-card">
             <Text as="p" size="secondary" wrap="anywhere">
               {item.id}
             </Text>
-            {item.createdAt && Number.isFinite(Date.parse(item.createdAt)) ? (
-              <Text as="p" size="secondary">
-                {formatDate(Date.parse(item.createdAt))}
-              </Text>
-            ) : null}
-            {item.status ? (
-              <Text as="p" size="secondary">
-                {statusLabels[item.status]()}
-              </Text>
-            ) : null}
             {!parent && target !== "spotlight" ? (
               <PublicationPage
                 key={JSON.stringify([item.id, item.createdAt, item.endedAt])}

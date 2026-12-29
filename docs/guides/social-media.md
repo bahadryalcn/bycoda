@@ -1,230 +1,284 @@
-# Social media accounts and drafts
+# Social Media
 
-While scheduled posts load, Content keeps the selected week or month and its dates visible.
-Day actions become available when the schedule arrives. For manual reads such as Instagram
-profile details or Facebook activity, the button shows progress and existing results stay visible.
+Social Media plans and publishes posts, answers comments and messages, and keeps track of
+people across your accounts. You can do everything on its screens or ask AI for it.
 
-For a Reddit post in **Content**, select the connected Reddit account, enter
-the title and choose one subreddit. For your own profile with a browser
-connection, enter `u/your_username`. The preview shows the exact destination
-and title before you save or publish. Reddit accepts a text post or an HTTPS
-link post. Schedule the post individually if you want it to run later.
+It is an experiment and off by default. Turn it on in **Settings > Experimentals > Messages**,
+then open **Social Media** in the sidebar.
 
-Social Media keeps accounts on the selected computer. Choose the computer and project at the top before connecting an account, preparing content or reviewing activity. A saved account, an authenticated browser session and permission to send are separate states.
+Accounts live on one computer. That computer sends the posts, so it must be on when they are
+due.
 
-The editor keeps draft saving available when a project lacks publishing permission.
-Open **Accounts & Settings** from the editor to grant the missing permission.
+## Find your way around
 
-## Control Room overview
+| Section      | What it is for                                                                       |
+| ------------ | ------------------------------------------------------------------------------------ |
+| **Overview** | What needs you now, the next posts and recent activity                               |
+| **Posts**    | Write, plan and follow posts. Tabs: **Calendar**, **Results**, **Library**, **Live** |
+| **Inbox**    | Comments, messages and mentions from every account                                   |
+| **People**   | The people who engage with you, in lists                                             |
+| **Rules**    | What happens by itself, and **What AI may do**                                       |
+| **Accounts** | Connect an account, repair its connection, use its tools                             |
 
-The Social workspace brings publishing, replies, analytics and account health together in one shell:
+The bar at the top is the same everywhere:
 
-- **Command**: Your Control Room overview with an AI command bar, clickable KPIs, **Next posts**, **Accounts health**, **Waiting for you** items (requests, approvals and browser checkpoints), and the live activity feed.
-- **Content**: Switch between a single project or **All projects** across your multi-channel calendar, list and **Published** views, manage repeating programs, and edit, preview and schedule in the two-column **Post Inspector**.
-- **Inbox**: Switch across **All**, **Comments**, **Messages** and **Mentions**, group threads flat or **By post** with comment post context, and manage reply and capture rules in the unified **Automations** view.
-- **Analytics**: Review 7-, 30-, and 90-day delivery totals alongside live platform metrics, daily trends, platform breakdowns and the posts performance table.
-- **Quick Jump (`Cmd/Ctrl+K`)**: Press `Cmd/Ctrl+K` (or open Quick Jump from the shell bar) to jump between all eight Social sections (**Command**, **Content**, **Inbox**, **Analytics**, **Audience**, **Studio**, **Live streaming**, and **Accounts & Settings**), quick actions, connected accounts and recent campaigns.
+- **Computer and project.** Social starts with **All projects**. Choose one project to see only
+  its work.
+- **Status.** Shows **Running**, **Sending off**, **AI stopped** or **Offline**. Open it for two
+  switches. **All sending** decides whether posts, replies and messages can leave this computer.
+  **AI** decides whether AI works by itself where you allowed it.
+- **Search.** Press `Ctrl+K` (`Cmd+K` on a Mac) to go to a section, an account, a post or an
+  action such as **New post**.
+- **Ask AI.** Opens a chat about Social. Some screens fill in a question for you. Nothing is sent
+  until you send it.
 
-## Create a new account
+Turning **All sending** on lets everything that is already approved, scheduled or allowed go out
+without another question. Check your planned posts and rules first.
 
-When Reddit blocks the browser for network security, signup and connection checks show the
-provider's access error. The signup can be stopped and started again when Reddit allows access.
+## Set up
 
-When Reddit reports an email signup limit, the account dialog keeps the notice visible while
-the signup form stays on the same step. Stop signup and return later when Reddit allows another try.
+**Set up Social** on Overview lists three steps: **Connect an account**, **Choose an AI model** and
+**Turn on sending**. You can hide the card and do them later. Drafts work while sending is off.
 
-For X, **Browser** is the default. When X asks how to sign up, choose a method
-in the X window and then select **Continue** in Bycoda. Open **X actions** from the account for
-profile edits, Creator Studio and X Live Studio. Complete verification on X.
-To store a Live Studio stream key, paste it into **X stream key** and choose
-**Save stream key**.
+## Connect an account
 
-From a connected X browser account, open **X actions**, select **Direct messages**
-and choose **Open in browser**. Bycoda verifies the account in its saved browser
-profile before opening X Chat. Enter any PIN and send messages in the X window.
-The Bycoda window status tracks the browser workflow. Reopen the account's
-**Direct messages** section to see or cancel a Chat window that is still open.
+1. Open **Accounts** and choose **Connect account**, then the platform.
+2. Choose how to sign in: the official sign-in, a browser window or a token. The choices depend on
+   the platform.
+3. Choose which projects use the account and what it may do. AI works with an account only in the
+   projects you choose.
+4. Finish the sign-in yourself. bycoda never asks for a platform password and never solves a
+   security check. For a browser window, close it when you are done, and the computer checks who
+   signed in.
 
-To delete a post from a connected X browser account, open **X actions** and find
-**Delete post**. Choose a post from history or enter its ID, then review the
-target. Bycoda checks the active account and owner controls on X before deleting.
-If the result needs review, check the post on X before trying again.
-If X returns to sign-in while preparing a post, reply or message, reconnect the
-same account before retrying.
-If the X new-post dialog stays empty, Bycoda can use the verified home timeline's
-inline composer before submitting. A reply stays on its original post.
+A new account starts carefully: AI only prepares drafts for it until you allow more. Choose
+**Choose what AI may do** at the end, or change it later in **Rules > What AI may do**.
 
-For paid API operations, choose the API connection and set **X API billing**
-to Pay per use or Enterprise. Review the example prices, select permissions
-and connect. Confirm the account, target and action before applying API changes.
-In **Content**, select an X account for polls, Community posts and threads.
-API quote posts require Enterprise. Review partial threads on X before
-sending additional posts.
+An account can be saved but signed out, or connected but not allowed to send. The row in
+**Accounts** says what is missing and offers the fix. Reconnecting keeps the account's history, and
+an account cannot silently switch to another identity.
 
-For a browser account on X, LinkedIn, TikTok, Instagram, Facebook, YouTube or Reddit, choose **Connect account**, then **Create a new account instead**. Bycoda saves the account, opens the platform's signup window and shows which steps you must finish there: password, verification code, terms or a security check. It asks only for non-secret details such as email, name, username or birth date, and never for a password or code. Bycoda does not solve security checks. When the signup window closes, choose **Continue to sign-in** to sign in and let the Host verify the identity. Closing the window does not prove the account was created. For YouTube, sign in to your Google account in the window, or enter your name and choose **Continue** to create a new Google account first; the channel is created after it.
+### Create a new account
 
-If Google shows a verification QR code, scan it with your phone and finish
-verification in Google. If the session expires, choose **Try again** in the
-Google window before continuing in Bycoda. If Instagram asks for a mobile
-number, enter it and confirm the SMS or WhatsApp code in Instagram.
+Choose **Create one** in the connect dialog. A sign-up window opens on the platform for X, LinkedIn,
+TikTok, Instagram, Facebook, YouTube, Reddit or Snapchat. bycoda shows the steps that are yours, such as a
+password, a code, the terms or a security check, and asks only for details that are not secret. When
+the window closes, choose **Continue to sign-in**. Closing the window does not prove that the account
+was created.
 
-Follow the actions shown for the current step in the provider window. If X
-reports that signup could not continue, check the message in X before continuing
-in Bycoda. Use **Stop signup** to end a signup that is still open.
-If X shows **Pick your interests**, finish or skip the welcome steps in X.
-Close the window and choose **Continue to sign-in** in Bycoda to verify the account.
+- If a platform refuses for now (a sign-up limit or a blocked network), the dialog keeps its message.
+  Choose **Stop signup** and try again later.
+- **X** may ask how to sign up, for your interests or for a birth date. Answer in the X window, then
+  choose **Continue** in bycoda.
+- **YouTube** needs a Google account first. You can create one in the same window. If Google shows a
+  QR code, scan it with your phone.
+- **Instagram** may ask for a mobile number. Confirm the code in Instagram.
 
-After email verification, X may ask for the account administrator's birth
-date. Enter the real date in Bycoda and select **Continue** to prepare empty
-date fields. Review any date already displayed and confirm the correct date
-in the X window.
-Review the final email discovery preference in X. If X reports an error after
-submission, the signup panel keeps the session available for review.
+### Accounts a project asks for
 
-Google's last name field is optional during YouTube signup. On Instagram's
-recognized Meta Account form, Bycoda prepares the email, full name and username.
-Finish the birthday, password, verification and final submission in Instagram.
-For TikTok email signup, Bycoda selects the birth date you provide and preserves
-any different date choices already entered in TikTok.
-If TikTok reaches its signup attempt limit, the panel shows the provider's
-request to wait and hides Continue while the warning is visible.
-If Reddit limits email signup, the panel keeps the wait message after the
-notice in Reddit disappears. The email verification step replaces the message
-when Reddit accepts a later attempt.
+AI can ask for an account that a project needs. The request appears under **Needs you** on Overview.
+Choose **Create account**, **I already have one** or **Dismiss**. Accepting gives the project
+only reading and drafts. Nothing is created on a platform before you choose.
 
-## Accounts requested by a project
+### Use an existing Chrome session
 
-When a project's work needs a social account it does not have, the AI can ask for one. The request appears under **Waiting for you** on the Command screen with the platform and project; choose the info icon to read why it is needed. Choose **Create account** to open the platform's signup window (the steps above), **I already have one** to sign in to an account you already own, or **Dismiss** to decline. Nothing is created on a platform before you choose, and approving grants the project only read and draft access to the new account. When notifications are on, a new request, or a job that needs you (a security check, a verification code, a sign-in or an unexpected page), also appears in the notification history and as a desktop alert while the app is in the background; clicking it opens Command. When the Host captured the page the job stopped on, the item offers **Show screenshot**; the picture stays on the Host only until you choose **I'm done**. The same applies when an account needs you to sign in again; clicking it opens Accounts on that account. New feedback on a shared post preview appears there too, and clicking it opens that post. Social notifications are desktop-only and are not pushed to paired phones. Muting the project or turning off "Needs your input" silences the desktop alert.
-
-## Connect a browser account
-
-In **Accounts & Settings**, connect an account using a supported browser account type. Choose the account and open its Connection section.
-
-For a dedicated browser profile, choose **Sign in in the browser**. Complete passwords, verification and challenges in that window yourself. Close the window after finishing. The account screen updates when the Host verifies the saved identity or reports a problem. **Check connection** refreshes the status on demand. **Stop** cancels the current sign-in attempt and preserves the account's saved history.
-
-A new LinkedIn organization browser account requires its Page ID or company URL. Reconnecting preserves the previously verified platform identity.
-
-## Use an existing Chrome session
-
-Choose **Use existing Chrome session** to use a social account already signed in to ordinary Chrome on the account's executor computer. Chrome 144 or newer is required.
+**Use existing Chrome session** connects an account that is already signed in to your ordinary Chrome,
+on the computer that holds the account. It needs Chrome 144 or newer.
 
 1. In Chrome, open `chrome://inspect/#remote-debugging` and enable remote debugging.
-2. Read the profile-access description and enable **Allow access to my Chrome profile** in Bycoda.
-3. Choose **Find Chrome tabs** and approve Chrome's connection dialog.
-4. Select a tab for the account's platform. Choose **Connect selected Chrome account**.
+2. Read the description and turn on **Allow access to my Chrome profile**.
+3. Choose **Find Chrome tabs** and accept Chrome's question.
+4. Choose a tab of the platform, then **Connect selected Chrome account**.
 
-Chrome's debugger permission covers more than Social: it can expose other tabs and profile data. Bycoda uses this connection for the selected account and does not import saved passwords. Only matching platform tabs appear in the selection. The Host verifies the observed account identity before connecting; an existing account cannot silently change to another signed-in identity.
+This Chrome permission covers more than Social: it can expose other tabs and profile data. bycoda
+uses its own temporary tab and does not import saved passwords. If Chrome restarts, choose the tab
+again. Removing the connection does not sign you out of Chrome.
 
-Bycoda uses an owned temporary tab in the selected tab's browser context. It leaves the selected tab and the Chrome window open when the connection closes. If Chrome restarts, the selected tab closes, or permission is revoked, reopen the platform and select its tab again. Dedicated-profile sign-in remains available as the alternative connection method. Account removal clears Bycoda's binding and pauses its work; it does not sign out the ordinary Chrome profile.
+### Email senders
 
-Connecting does not authorize publication. Existing project grants, account autonomy, approvals, suppression and global stops still apply. Captchas, passwords and verification remain owner actions.
+Email senders are in the same list as the other accounts. Add one with **Connect account > Email
+sender**. Every email carries your **Unsubscribe link**. **Test connection** checks the settings
+without sending anything. Leave the password or key empty while editing to keep the saved one.
 
-## Connection health
+### An account's page
 
-Accounts refresh their metadata while the screen is active and show when that snapshot was last checked. Project-list and attention-check failures have their own retry feedback. An unknown check is not a healthy connection. Browser connection checks report waiting, checking, connected, failed or not checked separately.
+Open an account to see two tabs. **Account** links to what AI may do with it and to its rules, and holds
+its **Posting times** and its **Connection**. **Tools** holds what the platform offers beyond posting,
+such as the profile, followers or a list of posts to delete. From the menu you can pause the
+account, open its results or choose **Remove connection**. Removing the connection pauses the
+account and keeps its past activity.
 
-Saved email senders appear under **Email accounts** on their computer. Open **Edit email account** to change sender details. Leave the password or API key blank to keep the saved credential when the provider and SMTP endpoint stay the same. Enter a replacement credential when changing the provider or SMTP endpoint. **Test connection** checks the stored settings without sending a message. A sending-only Resend key cannot be verified by this check. **Remove account** asks for confirmation and removes the saved sender and credential. Change the sender in any sequence that still uses it first.
+Until you save your own posting times, every day at 09:00, 13:00 and 18:00 counts.
 
-If an Assistant permission changes while its editor is open, discard the previous edits to review the current permissions again.
+## Write a post
 
-Account and Command notifications open the computer that reported the event and keep that computer's project selection.
+1. Choose **New post** and tick the accounts.
+2. Write the text. Use **Add** for images, video or a document from this computer, the library or
+   a web address.
+3. Choose **Now**, **Later** or **Repeat** under **When**. **Next open slots** offers free posting
+   times.
+4. Check the preview, then choose **Publish**, **Schedule post** or **Save draft**.
 
-## Content and AI plans
+When a button is not available, it says what is missing.
 
-Unsaved content belongs to its original computer and project. Switching projects preserves that project's in-memory work. Editing a saved post and closing the editor retains the changes for **Resume draft**; discarding them requires confirmation. Pending saves and publishes protect the submitted revision and attachments.
+- **One account, its own text.** Choose **Write its own text** for that account, or **Use shared
+  text** to go back. **Adapt for each account** asks AI to fit the text to each account. You use or
+  discard each suggestion.
+- **First comment.** Posted under your post right after it. It works with X, Facebook, Instagram,
+  LinkedIn, YouTube, Reddit, Threads, Bluesky and a TikTok browser connection. Stories cannot have
+  one. The editor says which account will not get it.
+- **Sets.** Save the accounts you ticked with **Save this choice as a set…** and pick them together
+  next time.
+- **Unsaved work.** Closing the editor keeps your text. **Resume draft** brings it back.
 
-The Content calendar (Week and Month) asks the Host for the posts scheduled in the days it shows, whenever they were created, so moving to another week or month always loads that range and never needs **Load more**. The Content list can contain more records than one loaded page. **Load more** includes older posts; the partial-result notice remains until all available pages are loaded. Filters apply to the loaded records.
+### Repeat a post
 
-Each computer and project remembers its own calendar position and list filters. If the draft changes after the publishing preview was prepared, review the latest version before scheduling or publishing. If the Host cannot schedule a reviewed version, the post stays saved as a draft and the editor asks for an update.
+Under **Repeat**, choose **Every day**, **Every week**, **Every month** or **Custom** and the
+**Number of posts**. The editor shows the next dates. **Save and turn on** starts it, and **Save
+turned off** keeps it for later. You find it again in **Rules**.
 
-AI planning preserves text entered after a request started. Conflicting plan operations cannot overlap. Activity refreshes while Command is active and provides continuation and retry for older records. A navigation prompt can populate an empty request or be explicitly added to an existing one. Generated reports identify their actual period when the Day/Week selection changes.
+A repeating post sends the same text to every account and has no first comment. X accounts cannot be
+used, and only one YouTube account can. A month without the chosen day uses its last day.
 
-## Plan posts on the calendar
+### Plan on the calendar
 
-The Week and Month calendar also shows saved drafts that have a time and posts that a
-repeating program will make. Drafts and program posts are marked as such. To move a planned
-post, drag it to another day, or choose **Change time** in its menu (the way to do it with a
-keyboard or touch). Only the channels shown at that time move together. An approved post stays
-approved when you move it. A program may move your time to its next allowed slot and ask you to
-approve it again. Posts that are already being sent or were sent cannot be moved, and neither can
-a program post that the program has already queued. After a move,
-you can undo it from the confirmation line while the old time is still ahead.
+**Week** and **Month** show scheduled posts, drafts that have a time and the coming repeating posts.
+**List** shows what needs attention first, then upcoming posts, drafts and past posts.
 
-**Duplicate** opens a copy of a post as a new, unsaved post. A time that has passed is dropped.
+- Drag a post to another day, or choose **Change time** in its menu. An approved post stays approved,
+  except when a repeating post has to ask you again. Posts that are being sent or were sent do not
+  move. You can undo a move while the old time is still ahead.
+- **Duplicate** opens a copy as a new post.
+- The calendar says how many posts in the next 7 days depend on this computer. If it is off or
+  asleep, they go out late. To avoid that, run bycoda on a computer that stays on, add it under
+  **Settings > Devices & sharing** and connect the account there.
 
-When posts in the next 7 days depend on this computer, the calendar says how many. bycoda
-sends them from the computer that holds the account: if it is off or asleep, they go out late,
-after it is back. To post without it, run bycoda on a computer that stays on, add it under
-**Settings > Devices & sharing > Devices > Add device > Computer**, connect the account there and plan the posts from it.
+### Share a preview
 
-## Write once for several channels
+**Share preview** makes a web page for someone without an account. Choose how long the link works and
+whether people can leave feedback. Copy the address at once, because it is shown only once. The page
+shows the version you shared, not later edits. **Revoke** closes it. Feedback never approves or
+publishes a post.
 
-- **Text per channel.** Choose **Edit for this channel** to give one account its own text, or
-  **Use shared text** to go back. **Adapt for each channel** asks your Social AI model to fit the
-  shared text to each selected channel. Read each suggestion and choose **Use this text** or
-  **Discard**. It never publishes anything.
-- **First comment.** Add a comment that is posted under your post after it is published. It works
-  with X (browser, or a paid API product), Facebook, Instagram, LinkedIn, YouTube, Reddit,
-  Threads and Bluesky, and with a TikTok browser connection. Pinterest, Snapchat, Telegram,
-  WhatsApp and the TikTok API do not support it, and Stories cannot have one. The editor says
-  why a selected channel will not get it.
-- **When.** Choose **Now** or **Later**. Under **Later**, **Next open slots** offers the next free
-  posting times of the selected accounts. If they share no time, the first account's times are
-  shown.
-- **Repeat.** Choose **Every day**, **Every week**, **Every month** or **Custom** and the number of
-  posts. The editor shows the next dates. A repeat is saved as a paused program for you to review
-  and start. A month without the chosen day uses its last day.
+The computer needs a public HTTPS address for this, set in
+`BYCODA_SOCIAL_PUBLIC_MEDIA_BASE_URL`.
 
-## Posting times, sets, signatures, library and feeds
+## Approve posts and replies
 
-Open an account and choose **Posting times** to set its weekly times and time zone. Until you
-save your own, every day at 09:00, 13:00 and 18:00 counts. **Accounts & Settings** also holds:
+What waits for you is under **Needs you** on Overview. You always see everything before you approve it:
 
-- **Account sets:** a saved choice of accounts and their options. Pick a set in the editor, or
-  save the current selection with **Save as set**. A set stores no post text.
-- **Signatures:** text for the end of a post, such as hashtags or a link. One can be added to new
-  posts of a project automatically.
-- **Media library:** images, videos, documents and audio to reuse. Add files from the post
-  editor, from clips or from a finished Studio job. Deleting an item keeps posts that already
-  use it.
-- **Feeds:** an RSS or Atom address whose new items become **drafts** for chosen accounts, from a
-  template ({title}, {summary}, {link}) or written by AI. A feed never schedules or publishes.
-  Only items published after you add it count. It is checked about every 30 minutes, or with
-  **Check now**. An item whose draft fails three times is skipped, and the feed says which one.
+- **A post** shows the full text, options and attachments of every account it goes to. Open each
+  attachment first. **Approve for 3 accounts** covers exactly those accounts.
+- **A reply** shows the message or post it answers, the account and the full text. Choose **Approve
+  and send**.
 
-## Follow-up rules
+If something changes after you looked, the approval no longer counts and you review it again.
+Something you approved while sending was off waits under **Approved, not sent**.
 
-In **Inbox > Automations**, a follow-up rule comments on your own post, or reposts it, once
-it reaches a number of views, likes or another metric within 1 to 30 days of publishing. Reposts
-work with X (paid API), Threads and Bluesky. A rule needs an account with official metrics and a
-project allowed to publish and comment. It is off when you save it; once you turn it on it
-sends without asking again. Editing it turns it off again. A rule
-acts once per post and at most three times a day, and your stops and the sending switch still
-apply.
+If a platform did not confirm a send, bycoda does not guess. It says that sending is unconfirmed and
+asks you to check. Look at the platform first, then record what you found. **Retry same reply**
+continues the same reply and does not write a second one.
 
-## Share a preview and collect feedback
+## Inbox
 
-Open a post and choose **Share preview** to create a read-only web page for someone without an
-account. Choose how long the link works (1, 7 or 30 days) and whether people may leave a name, a
-decision and a comment. The address is shown only once. The page shows the version you shared,
-not later edits. **Revoke** closes it at once. Feedback never approves or publishes a post. A
-link needs a public HTTPS address for the computer
-(`BYCODA_SOCIAL_PUBLIC_MEDIA_BASE_URL`); without one, no link is made.
+Use the tabs **All**, **Comments**, **Messages** and **Mentions**, and **Filter** for account, status and
+tags. **By post** groups comments under their post. Search looks through older conversations too.
 
-## Performance history and best times
+Open a conversation to reply. **Fill with AI** writes a draft that you can change. On Instagram and
+Facebook, a comment can also get a private reply when the platform allows it.
 
-For published posts, the computer stores the numbers the platform reports at about 1 hour,
-6 hours, 1, 3, 7, 14 and 30 days after publishing, for up to 400 days. **Analytics** draws the
-stored history and, for one account, its **Best times** once enough posts (at least 20) have been
-measured. History starts when the first sample is stored. Browser connections have no stored
-metrics. X charges for API reads.
+- **Another reply was sent for this message** means that it was answered while you wrote. Your text
+  is kept.
+- If a newer message arrives while you write, you review the conversation again before sending.
+- A message can never change your settings or what AI may do.
+
+**Inbox options** turns **Auto-refresh** on or off. What was sent, and by whom, is in the activity on
+Overview. Threads, Bluesky and Pinterest do not appear here, because bycoda cannot read comments or
+messages there.
+
+## People
+
+People who comment, write or follow can be collected here. bycoda keeps one entry per person, with
+their accounts, tags, notes and history.
+
+- **Lists** hold the people you or a rule add.
+- **Smart lists** fill themselves. Filter people, then choose **Save as smart list…**.
+- **Find people** collects from your posts, followers or a search once. **Import people** reads a file. To
+  collect all the time, make a rule.
+- Select people to add them to a list, tag them or choose **Add to series…**.
+- **Stop contacting…** means that nothing is sent to them on any channel. Nothing is deleted.
+
+Open a person for **Same person?** (joins two entries), the consent record for commercial messages in
+Turkey, and **Their data**, where you export or delete everything about them.
+
+## Rules
+
+A rule does one thing by itself. **New rule** asks **What should happen by itself?**
+
+| Rule                      | What it does                                                                                        |
+| ------------------------- | --------------------------------------------------------------------------------------------------- |
+| **Answer people**         | Answers comments or messages: every one, with AI writing, or only exact messages with your own text |
+| **Collect people**        | Adds people who comment, write to you or mention you to a list, and can tag them or start a series  |
+| **Send a message series** | Sends messages to a list, one after another. It ends for a person as soon as they answer            |
+| **Repeat a post**         | Opens the post editor with **Repeat** chosen                                                        |
+| **Follow a feed**         | Turns new items of an RSS or Atom address into drafts. It never publishes                           |
+| **Follow up a post**      | Comments on your post or reposts it when it reaches a number you set, such as 1,000 views           |
+
+You can also describe a rule to AI. It prepares the rule and you decide whether to turn it on.
+
+- **Save turned off** keeps a rule without starting it. A project needs access to the account when
+  you turn the rule on. If it has none, choose **Allow it** or **Change access** on the spot.
+- **Answer people** can ask you before each answer or send by itself, up to a number a day. Answers by
+  AI use the project's brand facts, so fill them in first. Legal threats, password requests and
+  suspicious messages are left to you.
+- **Send a message series** follows what AI may do with the account, even when you start it yourself.
+  If it says that it is waiting, choose **Let it send**. Email in a series needs an unsubscribe link.
+- **Follow a feed** counts only items published after you add it and looks about every 30 minutes.
+- **Follow up a post** needs an account with official metrics. It acts once per post, watches a post
+  for 1 to 30 days and acts at most three times a day. Reposts work with X (paid API), Threads and
+  Bluesky.
+
+Deleting a rule stops it now. What it already sent, collected or prepared stays.
+
+## What AI may do
+
+**Rules > What AI may do** decides how far AI goes for all accounts or for one account.
+
+- **Only prepares:** AI writes drafts. You send.
+- **Asks me:** AI puts it under **Needs you** and waits for your approval.
+- **By itself:** AI sends without asking, up to a daily limit and, if you want, only during working
+  hours.
+
+You set this for publishing posts, answering people, commenting on posts, starting messages and
+sending email. **More** holds message series, collecting and tagging people, and changing contacts.
+Email and the three under **More** have no review step, so they offer only **Only prepares** and **By
+itself**.
+
+A change is saved at once. A rule that answers by itself does so at every level, because you allowed
+that rule. Platform limits, people who opted out and the **All sending** switch always apply.
+
+**Which project may use an account** is separate. Choose **Change** for an account to see each project
+and what it may do there: read, prepare drafts, publish, answer, start messages or comment. The
+Assistant can read or prepare drafts. **By itself** has no effect in a project without access.
+
+The AI models and the text limits per platform are at the bottom of the same page.
+
+## Library
+
+**Posts > Library** holds what you use again:
+
+- **Media:** images, videos, documents and audio. Deleting an item keeps the posts that use it.
+  Google AI, which makes images, video and music, is here too. See [Google AI Ultra & Media Studio](studio.md).
+- **Clips:** short clips from a long video.
+- **Signatures:** text for the end of a post. One can be added to new posts by itself.
+- **Account sets:** accounts you often post to together. A set stores no text.
 
 ## Clips from long videos
 
-In **Social > Studio**, **Clips** cuts short vertical, square or wide clips from a long
-video, with captions written into the picture if you want. The clips go to your media library.
+**Library > Clips** cuts short vertical, square or wide clips from a long video, with captions in the
+picture if you want. The clips go to your media library.
 
-- You need FFmpeg installed on the computer and on its PATH.
+- FFmpeg must be installed on the computer and be on its PATH.
 - The source is MP4 or WebM, 10 seconds to 2 hours and at most 4 GiB, with sound. You get up to
   10 clips of up to 180 seconds, each at most 64 MiB.
 - Speech is recognized on the computer, or by your dictation provider if that is your setting.
@@ -232,280 +286,138 @@ video, with captions written into the picture if you want. The clips go to your 
   works, the parts with the most speech are cut.
 - Jobs run one at a time. A job interrupted by a restart must be created again.
 
-## Threads, Bluesky and Pinterest
+## Results
 
-These three can publish and report numbers, but bycoda does not read or answer comments and
-messages there. All use the official API.
+**Posts > Results** shows the last 7, 30 or 90 days for all accounts or one: totals, a comparison by
+account, a chart and a table of posts. **Create report** writes a report of what AI and your rules did
+in a day or a week.
 
-- **Threads and Pinterest:** connect with OAuth, after the app values are set on the computer (see
-  [Social integration](../integrations/social.md#platform-connection-setup)). A Pinterest app with
-  Trial access cannot create public Pins. Choose a board for every Pin.
-- **Bluesky:** enter your handle and an **app password** from Bluesky settings (not your account
-  password), plus a server address if you use your own. A video needs a confirmed email address
-  on the account.
+The computer stores what the platform reports about 1 hour, 6 hours, 1, 3, 7, 14 and 30 days after a
+post, for up to 400 days. **Best times** appears for one account after about 20 measured posts. Browser
+connections have no stored numbers. X charges for API reads.
 
-## Manage everything from a conversation
+## Live
 
-You can run Social without opening its screens. Ask in a project conversation or in the
-Assistant, for example:
+**Posts > Live** streams from OBS to your accounts and follows a TikTok LIVE. See
+[Live streaming](live-stream.md).
+
+## Ask AI for it
+
+You can run Social from any project chat or the Assistant. For example:
 
 - "Link the shop's Instagram account to the Shop project with all permissions."
-- "Turn on a bot that answers every message on this account by itself."
-- "Let AI publish on this account without asking me."
+- "Plan three posts about the new menu for next week."
 - "Post D:\Photos\poster.png on Instagram tomorrow at 10."
+- "Turn on a rule that answers every message on this account by itself."
+- "Let AI publish on this account without asking me."
 - "Cut three short clips from this video."
 - "Create a preview link for this post."
 - "Export my customer list to D:\customers.json."
 
-Give the full path of a file on the computer that runs bycoda. An export goes to a new file and
-its contents are not shown in the conversation. Preview links need the public address described
-in [Share a preview and collect feedback](#share-a-preview-and-collect-feedback).
+Give the full path of a file on the computer that runs bycoda. An export goes to a new file, and its
+contents are not shown in the chat.
 
-Changes that only you may make appear as one question in the desktop app. It shows every
-account, project, permission and text. Nothing changes until you approve it, also in full
-access. After you turn on a bot or automatic publishing, the bot works by itself and does not
-ask again for each message.
+A change that only you may make appears as one question in the desktop app. It shows every account,
+project, permission and text. Nothing changes until you approve it, even when the chat has full
+access. After you allow a rule or automatic publishing, it works without asking again. Signing in,
+passwords, captchas and codes always stay with you.
 
-A bot that answers everything uses the project's Social profile, so fill in its facts first.
-It leaves legal threats, password requests and suspicious messages to you.
+Changes to a platform account itself, such as a profile edit or a deletion, are only prepared by AI. You
+approve the exact request in **Accounts**, under **Tools** of that account.
 
-Signing in, passwords, captchas and verification codes stay with you.
+| Platform  | Ask AI to                                                                                      | You do                                                                         |
+| --------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| YouTube   | Plan videos and Shorts, read analytics and earnings, prepare channel, video or comment changes | Approve under **Waiting for review**. Finish Google's verification             |
+| TikTok    | Plan videos and photos, read insights, prepare follow, comment, profile and delete changes     | Approve under **TikTok changes**                                               |
+| Instagram | Plan images, Reels, carousels and Stories, read insights and mentions, prepare post changes    | Approve under **Requests**. A first message to a stranger is not possible      |
+| Facebook  | Plan posts, photos, Reels and Stories, read insights, prepare Page, post and comment changes   | Approve under **Facebook requests**                                            |
+| Snapchat  | Plan Spotlight and Story posts, read insights and earnings, prepare profile changes            | Approve under **Snapchat reviews**. Snapchat has no comments or Live here      |
+| X         | Plan posts, read mentions, comments and insights                                               | Edit the profile and see earnings on X. The paid API needs your billing choice |
+| LinkedIn  | Plan posts, polls and articles, read analytics, prepare post changes                           | Send newsletters and Page messages on LinkedIn                                 |
 
-## What you can ask the AI, by platform
+## Platform notes
 
-The AI works through the same accounts and permissions you granted. Where a change
-edits your account or deletes something, the AI only queues a request. You approve
-the exact request on the account before anything happens. Passwords, captchas and
-verification always stay with you.
+What each platform allows is listed in full in [Social integration](../integrations/social.md).
 
-| Platform  | Ask the AI to                                                                                                                                     | You do                                                                                                            |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| YouTube   | Plan uploads and Shorts, read Analytics and earnings, run Live, queue a channel update or a video, playlist, comment or Community delete.         | Approve queued changes in **Review**. Complete Google verification for sensitive scopes.                          |
-| TikTok    | Plan video and photo posts, read insights and earnings, queue follow, comment like, hide, pin and reply, LIVE reply, profile, privacy and delete. | Approve queued changes in **TikTok changes**. Replying to comments on a non-Business account opens TikTok Studio. |
-| Instagram | Plan images, Reels, carousels and Stories, read insights, mentions and earnings, queue post edit or delete, profile, Highlight and DM draft.      | Approve queued changes on the account. Cold DMs are not possible.                                                 |
-| Facebook  | Plan posts, photos, Reels and Stories, schedule, read insights and earnings, queue Page, post, moderation and Live changes.                       | Approve queued changes in **Facebook requests**. A browser-connected Page opens the Story composer for you.       |
-| Snapchat  | Plan Spotlight and Story videos, read insights and earnings, queue profile changes and sign-up.                                                   | Approve profile changes and sign-up. Snapchat has no comments or Live.                                            |
-| X         | Plan posts, read mentions, comments and insights.                                                                                                 | Profile, earnings and sign-up open the X page for you. X API use needs your billing opt-in.                       |
-| LinkedIn  | Plan posts, polls and articles, read analytics, prepare profile and Live work.                                                                    | Newsletters, Page messaging and profile edits open LinkedIn for you.                                              |
+### X
 
-Say "go live on YouTube with this scene" in a chat to start a broadcast on
-YouTube, Facebook, Instagram, TikTok, LinkedIn or X. You approve each go-live request.
-Everything the AI can do is limited by what the platform allows. See
-[Social integrations](../integrations/social.md) for exact operations per platform.
+A browser window is the default. The paid API is separate: choose **Pay per use** or **Enterprise**
+under **X API billing** and read the example prices first. Polls, Community posts and threads are in
+the post editor. Quote posts through the API need Enterprise. If only part of a thread was posted,
+check X before you send more.
 
-## Instagram
+**Tools > Direct messages on X** opens X Chat in the account's own window, where you enter any PIN and
+write yourself. **Manage posts** deletes one post after you confirm it. **X Live Studio** stores a
+stream key.
 
-In **Accounts**, connect an Instagram professional account with Instagram Login
-for publishing, Inbox and insights. Select the operations you need before
-connecting so the OAuth flow requests the relevant permissions. Keep a verified
-browser connection for owner-managed profile, follower and post actions.
+### Instagram
 
-In **Content**, choose the Instagram format. A feed post can use one image or
-video or a carousel with up to 20 images and videos. Story publishing uses one
-image or video and needs an eligible Business account. Schedule in bycoda to
-let its Host publish at the selected time.
+Connect a professional account with the official sign-in to publish, answer and see insights. A
+browser connection adds the profile, followers, Highlights, earnings and post deletion. A feed post
+takes one image or video, or up to 20 in a carousel. A Story takes one and needs a Business account that
+Instagram accepts.
 
-You can post uploaded files (videos as MP4, not WebM) to Instagram and Threads through their
-official connections once the computer has a public HTTPS address set in
-`BYCODA_SOCIAL_PUBLIC_MEDIA_BASE_URL`; without it, use media from a public web address.
+Uploaded files need a public HTTPS address for the computer
+(`BYCODA_SOCIAL_PUBLIC_MEDIA_BASE_URL`), and videos must be MP4. Without it, use media from a web
+address. The same is true for Threads.
 
-In **Inbox**, open an Instagram comment to reply publicly, send an eligible
-private reply or open its moderation actions. Existing API DMs can send an
-image or video at an HTTPS URL separately from the text. Check **Activity**
-after sending to see the actual outcome. For an uncertain browser deletion,
-check the original post in Instagram before recording the result in **Review**.
-The Instagram account tools show
-insights and the available mentions, and open Instagram's own workflow for
-professional conversion, Highlights, monetization and Live Producer.
+When AI wants to hide, show or delete a comment, the request waits under **Needs you** and on the
+comment in the Inbox. If a deletion could not be confirmed, open the post in Instagram before you
+record the result.
 
-In chat, ask the AI to draft an Instagram Story or a private reply, or to read
-insights or observed mentions on a granted account. Review the exact send or
-publication if your account requires approval.
+### Facebook Pages
 
-To ask chat to hide, show or delete an Instagram comment, point it to the Inbox
-conversation. Open **Instagram comment actions**, then **Review Instagram
-moderation requests** to approve the exact comment and action or dismiss it.
+Choose **Feed**, **Video**, **Reel** or **Story** in the editor. **Facebook publish time** hands a post
+to Facebook's own scheduler. A Page connected through the browser opens Facebook's Story window for you.
 
-Existing Instagram Login DMs can send image, video, audio and PDF attachments.
-Choose a public HTTPS attachment or upload a local file when the Host has a
-public HTTPS media origin. Send the attachment separately from text.
+A comment can be hidden, deleted, liked or answered privately once within seven days. In **Facebook
+requests**, **Approve for chat** lets AI apply that one request. It needs **Asks me** for publishing
+posts, or for commenting when the request is about a comment. Groups and a first Messenger message to
+a stranger are not available.
 
-In **Accounts**, a verified browser account can read available Instagram
-earnings, manage Highlights and open a private Live Producer window. In that
-window, select **Live video** and reveal the stream credentials before using
-**Capture Instagram stream credentials**. Connect your external encoder and
-read the Live status before starting. End the broadcast before closing the
-window from bycoda. The saved credentials can be removed in Accounts.
+### YouTube
 
-To remove an owned Instagram post from a verified browser account, open
-**Instagram tools**, then **Content** and **Posts**, and paste its permalink.
-After you confirm the deletion, Bycoda checks whether the exact post became
-unavailable. An uncertain result appears as **Needs review** in Posts and on
-matching **Requests** after reopening the account. Open the post to check it
-in Instagram. Dismissing the request removes it from the list. The deletion
-status stays with the account and post and prevents another submission.
+Connect with Google for videos, playlists, comments, subscriptions, analytics and Live. A browser
+connection adds Community posts, comment hearts and the Earn status. A Short is square or vertical and
+at most three minutes. Videos over 64 MiB need the Google connection, which accepts up to 256 GiB and
+continues an interrupted upload.
 
-## Telegram channel comments
+If a report asks for more permission, sign in again and choose it. If a result is uncertain, check
+YouTube and record it under **Waiting for review** before you try again.
 
-Connect a Telegram **Bot** account that can see messages in the channel's linked
-discussion group. When Telegram automatically forwards a new channel post to the
-group, refresh **Inbox** or let the configured webhook deliver it.
+### TikTok
 
-Open the entry for that post, draft a reply, then approve and send it. Telegram
-shows it under the channel post as a comment. Bycoda requires the linked group
-and the original discussion message for this send.
+Choose a video or photo post. With the official connection, photos need a web address on a domain that
+TikTok verified. You can publish directly or send a draft to your TikTok inbox. Check an uncertain
+change on TikTok before you dismiss it.
 
-To remove a publication, open the connected Telegram **Channel** account,
-expand **Posts**, and choose a post published from Bycoda. Confirm **Delete
-post**. Telegram allows Bot API deletion within 48 hours, and the administrator
-bot needs delete permission. A result in review keeps the message link so you
-can inspect the post in Telegram.
+### LinkedIn
 
-## Reddit Chat
+**Post format** offers a poll with up to four options or a link to an article. A normal post takes
+images, one MP4 or one PDF with a title. A company Page connected through the browser needs its Page
+ID or address. For LinkedIn Live, copy the address and key of your scheduled event into **Stream
+setup**, and start and end the event on LinkedIn.
 
-Open a connected Reddit browser account in **Accounts**. Under **Tools**, expand
-**Direct messages** and choose **Open in browser**. Bycoda verifies the selected
-account, then opens Reddit Chat in its saved browser profile. Choose the recipient
-and send the message in Reddit. Reopen **Direct messages** to see or cancel a
-Chat window that is still open.
+### Snapchat
 
-## Reddit published posts
+Connect a Public Profile through its API to publish and see insights, and a member account through the
+browser for its profile and chats. Choose **Spotlight**, **Public Story** or **Saved Story** in the
+editor. **New Snapchat chat** in the Inbox menu starts a text chat with a friend.
 
-Open the connected Reddit account, expand **Posts**, and load its Bycoda
-publications. Pick the post and confirm **Delete post**. The Host checks the
-original post and the current Reddit author. A result that needs review remains
-visible and cannot be submitted again from this list.
+### Reddit
 
-## Inbox search
+Enter a title and one subreddit, or `u/your_username` for your own profile. A post is text or an HTTPS
+link. **Direct messages** opens Reddit Chat in the account's own window.
 
-The inbox filters loaded conversations as you type, then searches the selected account scope on the Host when you pause. If the selected conversation still matches, its history and reply draft stay in place. Adding or removing a tag updates the conversation after the Host confirms the change.
+### Telegram and WhatsApp
 
-If reply options fail to load, retry them below the conversation to continue with the same draft. If the combined timeline fails, the selected conversation's messages stay visible.
+A Telegram channel needs an administrator bot. To answer comments under channel posts, connect a bot
+account that can read the linked discussion group. Telegram lets a bot delete a post within 48 hours.
+WhatsApp is for messages only. A business account needs an approved template to write outside the 24-hour reply window.
 
-## Audience lists
+### Threads, Bluesky and Pinterest
 
-Search within a segment keeps its saved filters active. If the next page fails to load, the people already shown stay visible while you retry that page.
-
-## Reply uncertainty
-
-Bycoda verifies a new Reddit comment by reopening its permalink and matching
-the author, thread and text. Check that permalink on Reddit if the comment
-appears in Review.
-
-An unconfirmed reply is not shown as definitely unsent. **Retry same reply** checks or resumes the original operation with its original identity rather than creating another reply. The draft and unresolved operation survive conversation switches and component remounts within the current app session. They are not a new disk-persistence guarantee across app reloads. Jobs that require review remain visible as requiring review.
-
-## LinkedIn
-
-In **Content**, a LinkedIn API account provides **Post format**. Choose **Poll** for a question
-and up to four options, or **Article link** to share an existing article. Attach images, one
-MP4, or one titled PDF to a regular post. Schedule it with **When**.
-
-In **Accounts**, use **Analytics** to load metrics for the selected LinkedIn account.
-**Manage LinkedIn posts** provides reviews for edits or deletions of bycoda publications.
-Use **Load more** to find earlier published posts.
-If chat prepares a change, load its review ID there and inspect the action before confirming.
-
-For a scheduled LinkedIn Live event, open **Live Studio** and check eligibility for the
-selected Page or profile. Copy the destination into **LinkedIn Live** for encrypted storage on
-the account's Host. Start and end the broadcast in LinkedIn Studio with a compatible encoder.
-
-For an OAuth Company Page with Event Management and Community Management access, enable
-**LinkedIn Live comments** in the connection permissions and reconnect. In the **LinkedIn Live**
-panel, enter the event ID and load comments. With reply permission, choose **Reply**,
-write the response, and review the exact change before sending.
-
-For supported platforms, restrictions and Host/API contracts, see [Social integration](../integrations/social.md).
-
-## Manage a YouTube channel
-
-Open **Social > Accounts**, choose your YouTube channel and expand **YouTube management**. Connect through Google OAuth for videos, playlists, comment moderation, subscriptions, Analytics, earnings reports and Live. Use a verified browser connection for Studio profile fields, Community posts, comment reactions and the Studio Earn status.
-
-- In **Content**, choose **Video** or **Short**. A Short must be square or vertical and up to three minutes. YouTube decides the final classification. Review the publication or schedule before sending.
-- Select a YouTube API account before attaching an MP4 or WebM larger than 64 MiB. The API path accepts up to 256 GiB and resumes the same YouTube upload when the Host restarts with a valid session. Browser video uploads use the 64 MiB limit.
-- Use **Videos and playlists** to edit metadata and visibility, upload a thumbnail, organize playlist items or delete eligible content. Use **Comments** to moderate a comment. Read and reply to ordinary comments from the shared Inbox.
-- In **Community posts** on a browser-connected channel, choose a publish time to schedule a post. Use the published or scheduled list to select an owned post, edit its text or confirm deletion. If the link was already unavailable before deletion, check the result on YouTube and record it in **Review**.
-- In **Videos** on a browser-connected channel, choose **Load** to read the first Studio page for videos, Shorts and live recordings. Select the exact owned item and confirm **Delete video**. An uncertain result can be checked and recorded in **Review** before another attempt.
-- Select **Analytics** for channel activity, traffic sources and estimated earnings. If a report requests more permission, reconnect the channel and select the matching report permission. Google must make the report available to the channel.
-- Select **Live broadcasts** to create and bind a broadcast and stream, view chat and Super Chats, and transition the broadcast after an encoder starts sending. The creation result displays the RTMP URL and credential reference. The stream key stays in the Host vault.
-- Select **Review** for YouTube operations pending owner approval. Verify uncertain outcomes on YouTube, then record the result before resubmitting.
-
-## TikTok account tools
-
-Open a connected TikTok account from **Accounts** and expand **TikTok tools**.
-Choose the section for profile, privacy, comments, mentions, messages, followers,
-analytics, earnings or LIVE. Browser lists cover the entries TikTok exposes to
-that desktop session. Refresh supported inbox entries and assign a project before
-asking AI to use them in a project chat.
-
-Use **TikTok changes** to review the exact target and content of an account
-change. Verify the result on TikTok before dismissing an uncertain change.
-An eligible account can save its existing LIVE stream key to the Host vault.
-Complete sign-in, verification and any required LIVE setup in TikTok.
-
-In **Content**, choose a video or photo post. Browser photo uploads depend on
-the Studio photo picker. API photos use URLs on a verified domain or URL prefix.
-Choose direct publication or, with the required OAuth scope, send a draft to
-the TikTok inbox. Scheduled work stays in Bycoda until its scheduled time.
-
-## Snapchat
-
-Choose **Snapchat** in **Accounts & Settings** to create or sign in to a member
-account. Complete password, verification and terms in the browser. Connect a
-Public Profile through the Public Profile API for publishing, publications and
-insights. Connect its verified browser account to manage the profile and read
-monetization status. To start a text chat, open **New Snapchat chat** in Inbox.
-Read the visible friends list or enter the exact username. The Host verifies the
-friend and the chat before sending.
-
-Choose **Spotlight**, **Public Story**, or **Saved Story** in Content. For a
-Saved Story, enter its title in the post field and attach media or enter source
-IDs. Pick a date and time to schedule the post. Review uncertain publication
-outcomes before publishing again. Delete a Spotlight or Saved Story from its
-publications list after confirming the exact item.
-
-Ask AI in bycoda chat for granted Snapchat insights, subscriber totals,
-publications or earnings. AI can prepare campaigns and messages under the
-account's existing autonomy settings. Signup requests appear in Command.
-Profile changes and deletion requests appear on the Snapchat account for owner
-review.
-
-## Facebook Pages
-
-Connect a managed Page in **Accounts and Settings** and select the permissions needed for
-publishing, Inbox, Page insights, or Live. **Edit profile** reads the Page and its follower and
-like counts. The saved Facebook browser connection supports owner-confirmed Page name and
-username edits. Setup stops at Facebook's password, agreement and verification steps.
-
-Choose **Feed**, **Video**, **Reel** or **Story** when composing for a Page. The optional
-**Facebook publish time** on Feed and Video hands the accepted item to Facebook's scheduler.
-The Bycoda schedule controls when the Host submits it. Stories use the attached photo or video.
-
-Open a Facebook comment in **Inbox** to hide, restore, delete, like or unlike it. An eligible
-comment can receive one private Messenger reply within seven days. Facebook opens the standard
-conversation window when the recipient responds. Check **Activity** for uncertain outcomes.
-
-The Page details also show posts, mentions, insights, applicable earnings estimates and
-current Live controls. Copy encoder details from the owner controls to configure an encoder.
-For a browser-connected Page, open **Posts**, paste the direct Facebook post link, and
-confirm **Delete post**. The browser must be signed in as that Page. Bycoda checks the
-post's author, then waits for Facebook to report deletion and reopens the same link.
-The browser monetization overview can read visible Stars, in-stream ads and bonus status for
-the verified Page. Facebook Groups and unsolicited Messenger conversations are unavailable.
-
-In chat, ask AI to read a project's connected Facebook Page, find posts and mentions, check
-insights and Graph earnings estimates, prepare a private reply, or draft a public Live reply.
-AI can prepare and schedule Facebook campaigns through the existing campaign tools. Account
-setup, Page edits, post moderation, the browser monetization overview and Live setup require the owner.
-AI can file changes to the Page, posts, moderation and Live under **Facebook requests** on the
-account. Review the exact request there before approving.
-
-With a personal Facebook browser connection, open **Edit profile** to request a
-name change, update the intro, or manage supported links and details. Use the
-exact label Facebook displays to choose which detail appears in the intro. Use
-**Facebook profile photos** to upload a profile picture or cover from your computer
-for a connected personal profile or Page.
-
-Set post edits or comment moderation to **Approve** in the Page's autonomy settings.
-In **Facebook requests**, choose **Approve for chat**, then tell AI to apply the
-request. Under **Autonomous**, AI can apply eligible post edits and reversible
-moderation directly. Both modes obey the account's work hours and limits.
+They publish and report numbers. Threads and Pinterest use the official sign-in after
+[their app values are set on the computer](../integrations/social.md#platform-connection-setup). A
+Pinterest app with Trial access cannot create public Pins, and every Pin needs a board. Bluesky needs
+your handle and an **app password** from its settings, not your account password.

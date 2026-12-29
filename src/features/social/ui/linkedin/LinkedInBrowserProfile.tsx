@@ -3,7 +3,6 @@ import { openExternal } from "../../../../platform/tauri/openExternal";
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
-import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { FieldGroup } from "../../../../shared/ui/FieldGroup";
 import { InlineError } from "../../../../shared/ui/InlineError";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
@@ -84,7 +83,7 @@ export function LinkedInBrowserProfile({
       await openExternal(result.url);
     });
   return (
-    <Disclosure summary={t("Profile")} variant="row">
+    <>
       <div className="social-li-stack">
         {member ? (
           <FieldGroup variant="bare" disabled={disabled || busy}>
@@ -104,7 +103,7 @@ export function LinkedInBrowserProfile({
                 loading={is("read")}
                 onClick={() => void read().catch(() => undefined)}
               >
-                {t("Read")}
+                {t("Read (action)")}
               </Button>
             </div>
             {before?.section === section ? (
@@ -178,7 +177,7 @@ export function LinkedInBrowserProfile({
                 key={item.section}
                 title={item.label}
                 description={item.hint}
-                action={t("Open")}
+                action={item.label}
                 ariaLabel={t("Open {p0} on LinkedIn", { p0: item.label })}
                 disabled={disabled || busy}
                 disabledReason={linkedInBusyReason(disabled)}
@@ -190,6 +189,6 @@ export function LinkedInBrowserProfile({
         {failureTitle ? <InlineError details={details}>{failureTitle}</InlineError> : null}
       </div>
       {confirm.dialog}
-    </Disclosure>
+    </>
   );
 }

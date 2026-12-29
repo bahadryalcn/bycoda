@@ -78,6 +78,24 @@ describe("Social tool receipt transport", () => {
       else expect(tool.inputSchema.properties).toHaveProperty("requestId");
     }
     const send = catalog.find((tool) => tool.action === "replies.send")!;
+    expect(send.inputSchema.properties).toHaveProperty("retryApprovedAt");
+    for (const action of [
+      "automations.pause",
+      "captureRules.save",
+      "captureRules.setEnabled",
+      "captureRules.delete",
+      "sequences.save",
+      "sequences.start",
+      "sequences.resume",
+      "sequences.pause",
+    ]) {
+      expect(catalog.find((tool) => tool.action === action)?.inputSchema.properties).toHaveProperty(
+        "expectedVersion",
+      );
+    }
+    expect(SOCIAL_TOOL_SCHEMAS["sequences.save"].properties).toMatchObject({
+      steps: { maxItems: 10 },
+    });
     expect(send.inputSchema).toMatchObject({
       required: ["id"],
       properties: { requestId: { minLength: 1, maxLength: 200 } },
@@ -550,6 +568,7 @@ describe("Real local CLI and MCP transport", () => {
       "captureRules.delete",
       "sequences.save",
       "sequences.start",
+      "sequences.resume",
       "sequences.pause",
       "email.send",
       "suppressions.add",

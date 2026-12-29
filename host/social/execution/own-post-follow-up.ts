@@ -26,6 +26,12 @@ import { heldUntil } from "./public-time";
 const NATIVE_PUBLISH_MARGIN_MS = 60_000;
 const NOT_PUBLISHED = "The published post is no longer available for this follow-up.";
 
+export function assertFollowUpAccess(account: SocialAccount, projectId: string) {
+  const grants = account.grants[projectId];
+  if (!grants?.includes("publish") || !grants.includes("comment"))
+    throw new Error("The project needs publication and comment permission for this account.");
+}
+
 /** At most one first comment exists per published job, and this unique key finds it. */
 export const firstCommentKey = (parentJobId: string) => `followup:${parentJobId}:first-comment`;
 
@@ -120,6 +126,7 @@ export async function enqueueOwnPostFollowUp(
         JSON.stringify(rule.action) !== JSON.stringify(input.action)
       )
         throw new Error("The follow-up rule was paused or changed.");
+      assertFollowUpAccess(account, rule.projectId);
       const issue = followUpIssue(s, account, parent, input.action);
       if (issue) throw new Error(issue);
       fields = {
@@ -189,15 +196,13 @@ export async function assertFollowUpAuthority(
     throw new Error(NOT_PUBLISHED);
   for (const projectId of job.projectIds) {
     await s.store.project(projectId);
-    const grants = account.grants[projectId];
-    if (!grants?.includes("publish") || !grants.includes("comment"))
-      throw new Error("The project needs publication and comment permission for this account.");
+    assertFollowUpAccess(account, projectId);
   }
   if (source.kind === "first-comment") {
     const campaign = await s.get<SocialCampaign>("campaign", source.campaignId);
-    if (campaign.paused) throw new Error("Campaign was paused before dispatch.");
+    if (campaign.paused) throw new Error("Post was paused before dispatch.");
     if (parent.programId && (await s.programs.publishingState(parent.programId)) !== "authorized")
-      throw new Error("Campaign program was paused before dispatch.");
+      throw new Error("Repeating post was paused before dispatch.");
     const variant = campaign.variants.find((item) => item.accountId === job.accountId);
     if (
       parent.campaignId !== campaign.id ||
@@ -205,7 +210,7 @@ export async function assertFollowUpAuthority(
       variant?.firstComment !== job.payload.text ||
       (job.approval?.kind !== "autonomy" && !(await s.approved(campaign.id, campaign)))
     )
-      throw new Error("Campaign approval changed. Review the current preview.");
+      throw new Error("Post approval changed. Review the current preview.");
   } else {
     const rule = await s.audience.getRecord("boost-rule", source.ruleId);
     if (!rule?.enabled || ruleSignature(rule) !== source.signature)

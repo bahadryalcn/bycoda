@@ -23,10 +23,12 @@ export function FacebookPageActivity({
   client,
   accountId,
   mentions = false,
+  insightsOnly = false,
 }: {
   client: SocialClient;
   accountId: string;
   mentions?: boolean;
+  insightsOnly?: boolean;
 }) {
   const t = useT();
   const format = useFormat();
@@ -111,28 +113,32 @@ export function FacebookPageActivity({
   const number = (value?: number) =>
     typeof value === "number" ? format.formatNumber(value) : t("Unavailable");
   return (
-    <section className="social-fb-stack" aria-label={mentions ? t("Mentions") : t("Posts")}>
+    <section
+      className="social-fb-stack"
+      aria-label={insightsOnly ? t("Page insights") : mentions ? t("Mentions") : t("Posts")}
+    >
       <div className="social-fb-toolbar">
-        <Button
-          size="sm"
-          variant={page ? "secondary" : "primary"}
-          disabled={work.is("list") || work.is("list:more")}
-          disabledReason={t("Wait for the current operation to finish")}
-          loading={work.is("list")}
-          onClick={() => void load().catch(() => undefined)}
-        >
-          {page ? t("Refresh") : mentions ? t("Load mentions") : t("Load posts")}
-        </Button>
-        {!mentions ? (
+        {!insightsOnly ? (
           <Button
             size="sm"
-            variant="secondary"
+            variant={page ? "secondary" : "primary"}
+            disabled={work.is("list") || work.is("list:more")}
+            disabledReason={t("Wait for the current operation to finish")}
+            loading={work.is("list")}
+            onClick={() => void load().catch(() => undefined)}
+          >
+            {page ? t("Refresh") : mentions ? t("Load mentions") : t("Load posts")}
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            variant={pageStats ? "secondary" : "primary"}
             loading={work.is("stats:")}
             onClick={() => void stats().catch(() => undefined)}
           >
-            {t("Page insights")}
+            {pageStats ? t("Refresh") : t("Read analytics")}
           </Button>
-        ) : null}
+        )}
       </div>
       {pageStats ? (
         <StatRow label={t("Page insights")}>
@@ -145,7 +151,7 @@ export function FacebookPageActivity({
           ))}
         </StatRow>
       ) : null}
-      {!page && !work.is("list") && !work.failureTitle ? (
+      {!insightsOnly && !page && !work.is("list") && !work.failureTitle ? (
         <Text as="p" size="secondary" tone="muted">
           {mentions
             ? t("Load mentions to see where people tagged this Page.")

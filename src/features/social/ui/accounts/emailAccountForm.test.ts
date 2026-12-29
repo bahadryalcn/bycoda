@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { emailFormError, emailSaveInput, type EmailDraft } from "./emailAccountForm";
+import { emailFormError, emailSaveInput, withPort, type EmailDraft } from "./emailAccountForm";
 
 const draft: EmailDraft = {
   kind: "resend",
@@ -13,6 +13,12 @@ const draft: EmailDraft = {
 };
 
 describe("email account form", () => {
+  it("sets the encryption that belongs to a known port and leaves another port alone", () => {
+    expect(withPort("465")).toEqual({ port: "465", secure: true });
+    expect(withPort("587")).toEqual({ port: "587", secure: false });
+    expect(withPort("2525")).toEqual({ port: "2525" });
+  });
+
   it("refuses an account without an https unsubscribe link", () => {
     expect(emailFormError({ ...draft, unsubscribeUrl: "" }, true)).toBe(
       "Add an unsubscribe link before sending email.",

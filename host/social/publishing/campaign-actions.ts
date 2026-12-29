@@ -144,8 +144,8 @@ export const campaignActions: SocialActionModule = {
           : array(input.accountIds, "accounts", KIT_ACCOUNT_LIMIT);
       if (accountIds && !accountIds.length) throw new Error("Choose at least one account.");
       return await ctx.service.rescheduleCampaign(ctx.principal, {
-        campaignId: str(input.campaignId, "campaign", 300),
-        expectedRevision: time(input.expectedRevision, "expected campaign revision", 1),
+        campaignId: str(input.campaignId, "post", 300),
+        expectedRevision: time(input.expectedRevision, "expected post revision", 1),
         scheduledAt: time(input.scheduledAt, "publish time"),
         accountIds,
       });

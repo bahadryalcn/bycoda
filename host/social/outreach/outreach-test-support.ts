@@ -166,6 +166,7 @@ export function fakeService(options: FakeServiceOptions) {
   const aiActions: { action: string; status: string; reason?: string; accountId?: string }[] = [];
   let counter = 0;
   const service = {
+    project: async (_principal: SocialPrincipal, id: string) => ({ id, name: id }),
     setting: async (key: string) => settings[key],
     account: async (id: string) => {
       const account = accounts.get(id);

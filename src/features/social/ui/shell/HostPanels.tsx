@@ -1,12 +1,11 @@
 import { Activity, useMemo, type ComponentType } from "react";
 import { socialClient } from "../../model/socialClient";
 import { AccountsScreen } from "../accounts/AccountsScreen";
-import { AnalyticsScreen } from "../analytics/AnalyticsScreen";
 import { AudienceScreen } from "../audience/AudienceScreen";
-import { CommandScreen } from "../command/CommandScreen";
-import { ContentScreen } from "../content/ContentScreen";
 import { InboxScreen } from "../inbox/InboxScreen";
-import { StudioScreen } from "../studio/StudioScreen";
+import { OverviewScreen } from "../overview/OverviewScreen";
+import { PostsScreen } from "../posts/PostsScreen";
+import { RulesScreen } from "../rules/RulesScreen";
 import {
   SOCIAL_SCREEN_IDS,
   type SocialScreenId,
@@ -14,13 +13,12 @@ import {
   type SocialShellState,
 } from "./screens";
 
-const SCREENS: Record<Exclude<SocialScreenId, "live">, ComponentType<SocialScreenProps>> = {
-  command: CommandScreen,
-  content: ContentScreen,
+const SCREENS: Record<SocialScreenId, ComponentType<SocialScreenProps>> = {
+  overview: OverviewScreen,
+  posts: PostsScreen,
   inbox: InboxScreen,
-  analytics: AnalyticsScreen,
-  audience: AudienceScreen,
-  studio: StudioScreen,
+  people: AudienceScreen,
+  rules: RulesScreen,
   accounts: AccountsScreen,
 };
 
@@ -34,7 +32,11 @@ export type HostPanelsProps = {
   projectId?: string;
   projects: SocialScreenProps["projects"];
   shellState: SocialShellState;
+  setup?: SocialScreenProps["setup"];
   onNavigate: SocialScreenProps["onNavigate"];
+  thisComputer?: SocialScreenProps["thisComputer"];
+  openChat?: SocialScreenProps["openChat"];
+  turnOnSending?: SocialScreenProps["turnOnSending"];
 };
 
 /**
@@ -53,14 +55,16 @@ export function HostPanels({
   projectId,
   projects,
   shellState,
+  setup,
   onNavigate,
+  thisComputer,
+  openChat,
+  turnOnSending,
 }: HostPanelsProps) {
   const client = useMemo(() => socialClient(machineId), [machineId]);
   return (
     <div className="social-shell-host" hidden={!active}>
-      {SOCIAL_SCREEN_IDS.filter(
-        (id): id is Exclude<SocialScreenId, "live"> => id !== "live" && visited.includes(id),
-      ).map((id) => {
+      {SOCIAL_SCREEN_IDS.filter((id) => visited.includes(id)).map((id) => {
         const Screen = SCREENS[id];
         const current = active && id === screen;
         return (
@@ -72,9 +76,13 @@ export function HostPanels({
                 projectId={projectId}
                 projects={projects}
                 shellState={shellState}
+                setup={setup}
                 active={current}
                 target={id === screen ? target : undefined}
                 onNavigate={onNavigate}
+                thisComputer={thisComputer}
+                openChat={openChat}
+                turnOnSending={turnOnSending}
               />
             </div>
           </Activity>

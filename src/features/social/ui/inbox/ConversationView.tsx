@@ -10,7 +10,8 @@ import { InlineError } from "../../../../shared/ui/InlineError";
 import { Skeleton } from "../../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { StatusDot } from "../../../../shared/ui/StatusDot";
-import { Surface } from "../../../../shared/ui/Surface";
+import { Disclosure } from "../../../../shared/ui/Disclosure";
+import type { SocialDraft } from "../../model/social";
 import { TextField } from "../../../../shared/ui/TextField";
 import type { SocialClient } from "../../model/socialClient";
 import type { SocialScreenProps } from "../shell/screens";
@@ -50,12 +51,16 @@ export function ConversationView({
   item,
   accountName,
   onNavigate,
+  pendingDraft,
+  onDismiss,
 }: {
   client: SocialClient;
   threadId?: string;
   item?: InboxItem;
   /** Display name of the account the conversation belongs to, when known. */
   accountName?: string;
+  pendingDraft?: SocialDraft;
+  onDismiss?: (id: string) => void;
   onNavigate?: SocialScreenProps["onNavigate"];
 }) {
   const api = inboxApi(client);
@@ -191,6 +196,58 @@ export function ConversationView({
     void run(async () => applyTags(item, await api.removeTag(conversation.id, tag)));
   };
 
+  const tags = item ? (
+    <Disclosure
+      summary={item.tags.length ? t("Tags · {p0}", { p0: item.tags.join(", ") }) : t("Tags")}
+      variant="plain"
+    >
+      <div className="inbox-tag-editor">
+        {item.tags.map((tag) => (
+          <Badge
+            key={tag}
+            size="sm"
+            truncate
+            onRemove={() => removeTag(tag)}
+            removeLabel={t("Remove {p0}", { p0: tag })}
+          >
+            {tag}
+          </Badge>
+        ))}
+        <TextField
+          label={t("Add tag")}
+          hideLabel
+          fieldClassName="inbox-tag-field"
+          value={tagDraft}
+          maxLength={INBOX_TAG_MAX_LENGTH}
+          disabled={saving || tagsFull}
+          placeholder={t("Add tag")}
+          onChange={(event) => setTagDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !isImeComposition(event.nativeEvent)) {
+              event.preventDefault();
+              void addTag().catch(() => undefined);
+            }
+          }}
+        />
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={saving || tagsFull || !tagDraft.trim()}
+          disabledReason={
+            tagsFull
+              ? t("This conversation has the most tags it can have.")
+              : saving
+                ? t("Wait for the current action to finish.")
+                : t("Enter a tag first.")
+          }
+          onClick={() => void addTag().catch(() => undefined)}
+        >
+          {t("Add")}
+        </Button>
+      </div>
+    </Disclosure>
+  ) : null;
+
   const title = item?.person?.name ?? item?.title ?? conversation.platformThreadId;
 
   return (
@@ -222,15 +279,14 @@ export function ConversationView({
               </Text>
             ) : null}
           </div>
-          {item ? (
-            <Badge size="sm" tone={statusTone(item.status)}>
-              {statusText(item.status)}
-            </Badge>
-          ) : null}
         </div>
         <div className="inbox-status-actions">
+          {!item?.tags.length ? tags : null}
           <Button
             ref={statusButton}
+            aria-label={
+              item ? t("Change status · {p0}", { p0: statusText(item.status) }) : t("Change status")
+            }
             variant="secondary"
             size="sm"
             expanded={statusOpen}
@@ -238,7 +294,7 @@ export function ConversationView({
             aria-haspopup="menu"
             onClick={() => setStatusOpen((open) => !open)}
           >
-            {t("Change status")}
+            {item ? statusText(item.status) : t("Change status")}
           </Button>
           {statusOpen ? (
             <DropdownMenu
@@ -253,88 +309,30 @@ export function ConversationView({
         </div>
       </header>
       {item && conversation.kind === "comment" ? (
-        <Surface variant="inset" padding="sm">
-          <div className="inbox-post-context flex min-w-0 flex-col gap-(--space-1)">
-            <div className="flex min-w-0 flex-wrap items-center justify-between gap-(--space-2)">
-              <div className="flex min-w-0 flex-nowrap items-center gap-(--space-1)">
-                <PlatformIcon platform={item.platform} className="icon-xs" />
-                <Text as="span" size="caption" tone="muted" weight="medium" leading="inherit">
-                  {t("Comment on post")}
-                </Text>
-                <Text as="span" size="caption" tone="muted" leading="inherit" truncate>
-                  {accountName || channelName(item.platform)}
-                </Text>
-              </div>
-              {onNavigate ? (
-                <Button
-                  variant="link"
-                  size="xs"
-                  onClick={() => onNavigate("content", { view: "list" })}
-                >
-                  {t("View posts")}
-                </Button>
-              ) : null}
-            </div>
-            {item.title ? (
-              <Text as="p" size="secondary" tone="primary" leading="snug" truncate>
-                {item.title}
-              </Text>
-            ) : null}
-          </div>
-        </Surface>
-      ) : null}
-      {item?.platform === "linkedin" &&
-      conversation.kind === "comment" &&
-      conversation.platformThreadId.startsWith("urn:li:comment:") ? (
-        <LinkedInCommentActions key={conversation.id} client={client} thread={conversation} />
-      ) : null}
-
-      {item ? (
-        <div className="inbox-tag-editor">
-          {item.tags.map((tag) => (
-            <Badge
-              key={tag}
-              size="sm"
-              truncate
-              onRemove={() => removeTag(tag)}
-              removeLabel={t("Remove {p0}", { p0: tag })}
-            >
-              {tag}
-            </Badge>
-          ))}
-          <TextField
-            label={t("Add tag")}
-            hideLabel
-            fieldClassName="inbox-tag-field"
-            value={tagDraft}
-            maxLength={INBOX_TAG_MAX_LENGTH}
-            disabled={saving || tagsFull}
-            placeholder={t("Add tag")}
-            onChange={(event) => setTagDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !isImeComposition(event.nativeEvent)) {
-                event.preventDefault();
-                void addTag().catch(() => undefined);
+        <div className="inbox-post-context flex min-w-0 flex-wrap items-center gap-(--space-2)">
+          <Text size="caption" tone="muted">
+            {conversation.instagramSource === "live_comment"
+              ? t("Instagram Live comment")
+              : t("Comment on post")}
+          </Text>
+          {onNavigate && (
+            <Button
+              variant="link"
+              size="xs"
+              onClick={() =>
+                onNavigate("posts", {
+                  view: "calendar",
+                  calendar: "list",
+                  accountId: item.accountId,
+                })
               }
-            }}
-          />
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={saving || tagsFull || !tagDraft.trim()}
-            disabledReason={
-              tagsFull
-                ? t("This conversation has the most tags it can have.")
-                : saving
-                  ? t("Wait for the current action to finish.")
-                  : t("Enter a tag first.")
-            }
-            onClick={() => void addTag().catch(() => undefined)}
-          >
-            {t("Add")}
-          </Button>
+            >
+              {t("View posts")}
+            </Button>
+          )}
         </div>
       ) : null}
+      {item?.tags.length ? tags : null}
 
       {thread.isError ? (
         <InlineError
@@ -395,7 +393,14 @@ export function ConversationView({
         </InlineError>
       ) : null}
 
-      {lines.length > 0 ? <MessageTimeline lines={lines} /> : null}
+      {lines.length > 0 ? (
+        <MessageTimeline
+          lines={lines}
+          names={Object.fromEntries(
+            (snapshot.data?.accounts ?? []).map((account) => [account.id, account.name]),
+          )}
+        />
+      ) : null}
       {item?.person && timeline.isPending && !lines.length ? (
         <SkeletonList label={t("Loading conversation…")} rows={3} trailing="text" />
       ) : null}
@@ -410,11 +415,11 @@ export function ConversationView({
         </div>
       ) : null}
 
-      {conversation.instagramSource === "live_comment" ? (
-        <Text size="caption" tone="muted">
-          {t("Instagram Live comment")}
-        </Text>
-      ) : null}
+      {item?.platform === "linkedin" &&
+        conversation.kind === "comment" &&
+        conversation.platformThreadId.startsWith("urn:li:comment:") && (
+          <LinkedInCommentActions key={conversation.id} client={client} thread={conversation} />
+        )}
       {instagram && conversation.kind === "comment" ? (
         <InstagramCommentActions
           key={conversation.id}
@@ -423,7 +428,19 @@ export function ConversationView({
           thread={conversation}
         />
       ) : null}
-      <ReplyBox key={conversation.id} client={client} thread={conversation} />
+      <ReplyBox
+        key={conversation.id}
+        client={client}
+        thread={conversation}
+        pendingDraft={pendingDraft}
+        platform={item?.platform}
+        recipient={item?.person?.name}
+        onDismiss={onDismiss}
+        onNavigate={onNavigate}
+        accountName={
+          accountName ?? snapshot.data?.accounts.find((a) => a.id === conversation.accountId)?.name
+        }
+      />
     </article>
   );
 }

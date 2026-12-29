@@ -13,9 +13,16 @@ import type {
   SocialSnapshot,
 } from "../../model/social";
 import { channelName } from "../common/PlatformIcon";
+import { isPastAttempt } from "../content/calendarModel";
 import { campaignState, latestPublishJobs } from "../content/ContentList";
-import { contentStateLabel, type ContentState } from "../content/ContentStatus";
-import type { SocialAnalyticsTarget } from "../shell/screens";
+import {
+  contentStateLabel,
+  publishedReceiptLabel,
+  sentCount,
+  type ContentState,
+} from "../content/ContentStatus";
+import { buildPublishedEntries } from "../content/publishedEntries";
+import type { SocialPostsTarget } from "../shell/screens";
 
 export type AnalyticsRange = "7d" | "30d" | "90d";
 
@@ -28,7 +35,9 @@ export const ANALYTICS_RANGE_DAYS: Record<AnalyticsRange, number> = {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SNIPPET_MAX_GRAPHEMES = 90;
 
-export function parseAnalyticsTarget(target: unknown): SocialAnalyticsTarget {
+export function parseAnalyticsTarget(
+  target: unknown,
+): Pick<SocialPostsTarget, "accountId" | "range"> {
   if (!target || typeof target !== "object") return {};
   const record = target as Record<string, unknown>;
   const accountId = typeof record.accountId === "string" ? record.accountId : undefined;
@@ -882,6 +891,15 @@ export function formatPostMetricsSummary(
   return parts.join(", ");
 }
 
+function isHttpUrl(value: string | undefined): value is string {
+  return typeof value === "string" && /^https?:\/\//i.test(value.trim());
+}
+
+/** Combined engagement count (likes + comments + shares), or undefined when none are reported. */
+export function totalEngagements(totals: NormalizedPlatformMetrics["totals"]): number | undefined {
+  return addOptional(addOptional(totals.likes, totals.comments), totals.shares);
+}
+
 export type AnalyticsPostRow = {
   id: string;
   name: string;
@@ -889,9 +907,13 @@ export type AnalyticsPostRow = {
   platforms: SocialPlatform[];
   state: ContentState;
   stateLabel: string;
+  published: boolean;
   targets: number;
   metrics?: PostEngagementMetrics;
   metricsScore: number | null;
+  receiptUrl?: string;
+  deliveryStatus?: NonNullable<SocialJob["delivery"]>["status"];
+  failedAccounts: { id: string; name: string }[];
   date: number;
 };
 
@@ -904,17 +926,58 @@ export function buildPostRows(input: {
   range: AnalyticsRange;
   now: number;
   byPostId?: Readonly<Record<string, PostEngagementMetrics>>;
+  /** True when more campaign or job pages exist on the Host. */
+  incomplete?: boolean;
 }): AnalyticsPostRow[] {
-  const { campaigns, jobs, campaignStates, accounts, accountId, range, now, byPostId } = input;
-  const { currentStart } = rangeBounds(range, now);
+  const {
+    campaigns,
+    jobs,
+    campaignStates,
+    accounts,
+    accountId,
+    range,
+    now,
+    byPostId,
+    incomplete = false,
+  } = input;
+  const { currentStart, currentEnd } = rangeBounds(range, now);
   const accountsById = new Map(accounts.map((account) => [account.id, account]));
   const scopedJobs = accountId
     ? jobs.filter((job) => job.kind === "publish" && job.accountId === accountId)
     : jobs.filter((job) => job.kind === "publish");
   const latestJobs = latestPublishJobs(scopedJobs);
+  const publishedEntries = buildPublishedEntries(
+    {
+      accounts: [...accounts],
+      campaigns: campaigns.map((campaign) => ({
+        ...campaign,
+        variants: campaign.variants.map((variant) => ({
+          ...variant,
+          media: variant.media ?? [],
+        })),
+      })),
+      jobs: [...jobs],
+      campaignStates,
+    } as SocialSnapshot,
+    accountsById,
+    accountId || undefined,
+  );
+  const publishedByCampaign = new Map(publishedEntries.map((entry) => [entry.campaignId, entry]));
+
   const platformIdsByCampaign = new Map<string, Set<string>>();
+  const jobsByCampaign = new Map<string, SocialJob[]>();
+  const jobsByAccount = new Map<string, SocialJob[]>();
   for (const job of scopedJobs) {
-    if (!job.campaignId || !job.platformId) continue;
+    if (!job.campaignId) continue;
+    const list = jobsByCampaign.get(job.campaignId);
+    if (list) list.push(job);
+    else jobsByCampaign.set(job.campaignId, [job]);
+    if (!job.followUp) {
+      const byAcct = jobsByAccount.get(job.accountId);
+      if (byAcct) byAcct.push(job);
+      else jobsByAccount.set(job.accountId, [job]);
+    }
+    if (!job.platformId) continue;
     let ids = platformIdsByCampaign.get(job.campaignId);
     if (!ids) {
       ids = new Set();
@@ -922,23 +985,31 @@ export function buildPostRows(input: {
     }
     ids.add(job.platformId);
   }
+  const latestByAccount = new Map(
+    [...jobsByAccount].map(([id, rows]) => [id, latestPublishJobs(rows)]),
+  );
 
   const rows: AnalyticsPostRow[] = [];
+  const seenCampaignIds = new Set<string>();
   for (const campaign of campaigns) {
+    seenCampaignIds.add(campaign.id);
     const matchingVariants = accountId
       ? campaign.variants.filter((variant) => variant.accountId === accountId)
       : campaign.variants;
     const latest = latestJobs.get(campaign.id);
     if (accountId && matchingVariants.length === 0 && !latest) continue;
 
+    const entry = publishedByCampaign.get(campaign.id);
     const variantTimes = matchingVariants
       .map((variant) => variant.scheduledAt)
       .filter((value) => Number.isFinite(value) && value > 0);
     const date = latest
       ? publishJobTime(latest)
-      : variantTimes.length > 0
-        ? Math.max(...variantTimes)
-        : campaign.createdAt;
+      : entry?.publishedAt
+        ? entry.publishedAt
+        : variantTimes.length > 0
+          ? Math.max(...variantTimes)
+          : campaign.createdAt;
     if (date < currentStart) continue;
 
     const firstText =
@@ -978,17 +1049,168 @@ export function buildPostRows(input: {
         0)
       : null;
 
-    const state = campaignState(campaign, latestJobs, campaignStates?.[campaign.id]);
+    const campaignJobs = jobsByCampaign.get(campaign.id) ?? [];
+    const receiptUrl =
+      entry?.receiptUrl ??
+      campaignJobs
+        .filter((job) => job.status === "succeeded" && !job.followUp)
+        .map((job) => job.url)
+        .find(isHttpUrl);
+    const deliveryStatus = campaignJobs.find((job) => job.delivery)?.delivery?.status;
+
+    const hostState = campaignStates?.[campaign.id];
+    const targetIds = [
+      ...new Set([
+        ...matchingVariants.map((variant) => variant.accountId),
+        ...campaignJobs.filter((job) => !job.followUp).map((job) => job.accountId),
+      ]),
+    ];
+    const targetOutcomes = targetIds.map((targetId) => {
+      const job = latestByAccount.get(targetId)?.get(campaign.id);
+      const currentJob = job && !isPastAttempt(campaign, job) ? job : undefined;
+      const targetState: ContentState = currentJob
+        ? currentJob.status
+        : incomplete && hostState !== "succeeded" && hostState !== "failed"
+          ? "unknown"
+          : campaignState(
+              campaign,
+              latestByAccount.get(targetId),
+              accountId ? undefined : hostState,
+            );
+      return { accountId: targetId, state: targetState, job: currentJob };
+    });
+    const currentJobs = targetOutcomes
+      .map((item) => item.job)
+      .filter((job): job is SocialJob => Boolean(job));
+    const sent = targetOutcomes.filter((item) => item.state === "succeeded").length;
+    const isPartial = Boolean(sentCount(sent, targetOutcomes.length));
+    const failedAccounts = targetOutcomes
+      .filter((item) => item.state === "failed")
+      .map((item) => ({
+        id: item.accountId,
+        name: accountsById.get(item.accountId)?.name ?? item.accountId,
+      }));
+
+    const state: ContentState = isPartial
+      ? "partial"
+      : targetOutcomes.length === 1
+        ? targetOutcomes[0].state
+        : incomplete &&
+            currentJobs.length === 0 &&
+            hostState !== "succeeded" &&
+            hostState !== "failed"
+          ? "unknown"
+          : campaignState(campaign, latestJobs, accountId ? undefined : hostState);
+    const stateLabel = publishedReceiptLabel(state, currentJobs, targetOutcomes.length);
+    const hasSucceededInRange = Boolean(
+      entry &&
+      entry.jobs.some((job) => {
+        const at = publishJobTime(job);
+        return at >= currentStart && at < currentEnd;
+      }),
+    );
+    const published = state === "succeeded" || state === "partial" || hasSucceededInRange;
     rows.push({
       id: campaign.id,
       name,
       snippet: snippet && snippet !== name ? snippet : "",
       platforms,
       state,
-      stateLabel: contentStateLabel(state),
+      stateLabel,
+      published,
       targets: matchingVariants.length || (latest ? 1 : 0),
       metrics,
       metricsScore,
+      receiptUrl,
+      deliveryStatus,
+      failedAccounts,
+      date,
+    });
+  }
+
+  // Include job-only receipts whose campaign is not on any loaded campaign page.
+  for (const entry of publishedEntries) {
+    if (seenCampaignIds.has(entry.campaignId)) continue;
+    if (entry.publishedAt > 0 && entry.publishedAt < currentStart) continue;
+    const text = entry.jobs[0]?.payload.text.trim() ?? "";
+    const name = truncateGraphemes(text, 48) || t("Published post");
+    const snippet = text ? truncateGraphemes(text, SNIPPET_MAX_GRAPHEMES) : "";
+    let metrics: PostEngagementMetrics | undefined;
+    if (byPostId) {
+      for (const job of entry.jobs) {
+        if (!job.platformId) continue;
+        const matched = byPostId[job.platformId];
+        if (matched) metrics = mergePostMetrics(metrics, matched, "sum");
+      }
+    }
+    const metricsScore = metrics
+      ? (metrics.views ??
+        metrics.reach ??
+        metrics.impressions ??
+        metrics.likes ??
+        metrics.comments ??
+        metrics.shares ??
+        0)
+      : null;
+    const receiptUrl = entry.receiptUrl ?? entry.jobs.map((job) => job.url).find(isHttpUrl);
+    const deliveryStatus = entry.jobs.find((job) => job.delivery)?.delivery?.status;
+    const state: ContentState =
+      entry.outcome === contentStateLabel("succeeded") ? "succeeded" : "partial";
+    rows.push({
+      id: entry.campaignId,
+      name,
+      snippet: snippet && snippet !== name ? snippet : "",
+      platforms: entry.platforms,
+      state,
+      stateLabel: entry.outcome,
+      published: true,
+      targets: entry.jobs.length || 1,
+      metrics,
+      metricsScore,
+      receiptUrl,
+      deliveryStatus,
+      failedAccounts: [],
+      date: entry.publishedAt,
+    });
+  }
+
+  // Also include standalone publish jobs with no campaignId.
+  for (const job of scopedJobs) {
+    if (job.campaignId || job.followUp) continue;
+    if (job.status !== "succeeded" && job.status !== "failed") continue;
+    const date = publishJobTime(job);
+    if (date < currentStart) continue;
+    const text = job.payload.text.trim();
+    const name = truncateGraphemes(text, 48) || t("Published post");
+    const snippet = text ? truncateGraphemes(text, SNIPPET_MAX_GRAPHEMES) : "";
+    const platform = accountsById.get(job.accountId)?.platform;
+    const metrics = job.platformId && byPostId ? byPostId[job.platformId] : undefined;
+    const metricsScore = metrics
+      ? (metrics.views ??
+        metrics.reach ??
+        metrics.impressions ??
+        metrics.likes ??
+        metrics.comments ??
+        metrics.shares ??
+        0)
+      : null;
+    rows.push({
+      id: job.id,
+      name,
+      snippet: snippet && snippet !== name ? snippet : "",
+      platforms: platform ? [platform] : [],
+      state: job.status,
+      stateLabel: contentStateLabel(job.status),
+      published: job.status === "succeeded",
+      targets: 1,
+      metrics,
+      metricsScore,
+      receiptUrl: job.status === "succeeded" && isHttpUrl(job.url) ? job.url : undefined,
+      deliveryStatus: job.delivery?.status,
+      failedAccounts:
+        job.status === "failed"
+          ? [{ id: job.accountId, name: accountsById.get(job.accountId)?.name ?? job.accountId }]
+          : [],
       date,
     });
   }

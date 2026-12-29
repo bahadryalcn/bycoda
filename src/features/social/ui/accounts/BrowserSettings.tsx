@@ -1,5 +1,5 @@
 import { InfoPopover } from "../../../../shared/ui/InfoPopover";
-import { InlineError } from "../../../../shared/ui/InlineError";
+import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
 import { Skeleton } from "../../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { useEffect, useState } from "react";
@@ -8,9 +8,8 @@ import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 
 import { Select } from "../../../../shared/ui/Select";
-import { surfaceAttributes, Surface } from "../../../../shared/ui/Surface";
+import { Surface } from "../../../../shared/ui/Surface";
 import { Switch } from "../../../../shared/ui/Switch";
-import { StatusText } from "../common/StatusText";
 import type { RemoteMachine } from "../../../connections/public/protocol";
 import type { BrowserSettings as BrowserSettingsValue } from "../../model/socialActions";
 import type { SocialClient } from "../../model/socialClient";
@@ -25,20 +24,18 @@ export type BrowserSettingsProps = {
   client: SocialClient;
   accountId: string;
   accountName: string;
-  /** A recognized screen waits for the owner: the live view is the way to help. */
-  needsHuman: boolean;
   disabled: boolean;
 };
 
 /**
- * Browser options of one account: whether its window is visible, and whether it may use the
- * desktop of another computer while the owner is away. The live view shows the window on demand.
+ * Browser options of one account, saved as they change: whether its window is visible, and whether
+ * it may use the desktop of another computer while the owner is away. The live view shows the
+ * window on demand.
  */
 export function BrowserSettings({
   client,
   accountId,
   accountName,
-  needsHuman,
   disabled,
 }: BrowserSettingsProps) {
   const [saved, setSaved] = useState<BrowserSettingsValue>();
@@ -79,10 +76,7 @@ export function BrowserSettings({
 
   if (!saved || !draft) {
     return (
-      <section
-        {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "social-card")}
-        aria-label={t("Browser")}
-      >
+      <section className="social-stack social-sign-in" aria-label={t("Browser")}>
         {loadError ? (
           <InlineError
             details={loadError.details}
@@ -101,51 +95,34 @@ export function BrowserSettings({
     );
   }
 
-  const changed = JSON.stringify(draft) !== JSON.stringify(saved);
-  // Nothing to save is obvious from the untouched form, so only real prerequisites are explained.
-  const blockedReason = disabled
-    ? t("Connect to this computer to change this account.")
-    : changed && draft.desktopControl.allowed && !draft.desktopControl.computerId
-      ? t("Choose the computer desktop control may use.")
-      : undefined;
-
-  const save = () =>
-    void write("browser", () => client.browser.settings.set(draft))
+  const locked = disabled || is("browser");
+  const change = (next: BrowserSettingsValue) => {
+    setDraft(next);
+    // Desktop control means nothing without its computer: it stays a choice on screen until both
+    // are known, and never holds back a change of the other setting.
+    const incomplete = next.desktopControl.allowed && !next.desktopControl.computerId;
+    if (incomplete && next.visibility === saved.visibility) return;
+    const input = incomplete ? { ...next, desktopControl: saved.desktopControl } : next;
+    void write("browser", () => client.browser.settings.set(input))
       .then((result) => {
-        if (result !== undefined) {
-          setSaved(result);
-          setDraft(result);
-        }
+        // A refused change goes back to what the Host has, so the switch never shows a wrong state.
+        const current = result ?? saved;
+        setSaved(current);
+        setDraft(incomplete ? { ...current, desktopControl: next.desktopControl } : current);
       })
       .catch(() => undefined);
+  };
 
   return (
-    <section
-      {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "social-card")}
-      aria-label={t("Browser")}
-    >
-      {needsHuman ? (
-        <div className="social-field-row">
-          <StatusText status="needs_human" />
-        </div>
-      ) : null}
-      <div className="social-field-row">
-        <Select
-          label={t("Browser window")}
-          value={draft.visibility}
-          disabled={disabled || is("browser")}
-          options={[
-            { value: "hidden", label: t("Hidden (recommended)") },
-            { value: "visible", label: t("Visible on this computer") },
-          ]}
-          onValueChange={(visibility) =>
-            setDraft({
-              ...draft,
-              visibility: visibility as BrowserSettingsValue["visibility"],
-            })
-          }
-        />
-      </div>
+    <section className="social-stack social-sign-in" aria-label={t("Browser")}>
+      <Switch
+        label={t("Show the browser window")}
+        checked={draft.visibility === "visible"}
+        disabled={locked}
+        onCheckedChange={(visible) =>
+          change({ ...draft, visibility: visible ? "visible" : "hidden" })
+        }
+      />
       <div className="social-field-row">
         <Button
           variant="secondary"
@@ -161,11 +138,16 @@ export function BrowserSettings({
         <Switch
           label={t("Allow desktop control")}
           checked={draft.desktopControl.allowed}
-          disabled={disabled || is("browser")}
+          disabled={locked}
           onCheckedChange={(allowed) =>
-            setDraft({
+            change({
               ...draft,
-              desktopControl: { ...draft.desktopControl, allowed },
+              desktopControl: {
+                allowed,
+                computerId:
+                  draft.desktopControl.computerId ??
+                  (computers.length === 1 ? computers[0]?.id : undefined),
+              },
             })
           }
         />
@@ -177,7 +159,7 @@ export function BrowserSettings({
         <Select
           label={t("Computer for desktop control")}
           value={draft.desktopControl.computerId ?? ""}
-          disabled={disabled || is("browser")}
+          disabled={locked}
           options={[
             computers.length === 0
               ? {
@@ -192,25 +174,18 @@ export function BrowserSettings({
             })),
           ]}
           onValueChange={(computerId) =>
-            setDraft({
+            change({
               ...draft,
               desktopControl: { allowed: true, computerId },
             })
           }
         />
       ) : null}
-      <div className="social-field-row">
-        <Button
-          variant="primary"
-          size="sm"
-          loading={is("browser")}
-          onClick={save}
-          disabled={!changed || !!blockedReason}
-          disabledReason={blockedReason}
-        >
-          {t("Save browser settings")}
-        </Button>
-      </div>
+      {draft.desktopControl.allowed && !draft.desktopControl.computerId ? (
+        <InlineMessage tone="info" live="off">
+          {t("Desktop control turns on when you choose a computer.")}
+        </InlineMessage>
+      ) : null}
       {failureTitle ? <InlineError details={details}>{failureTitle}</InlineError> : null}
       {live ? (
         <Surface

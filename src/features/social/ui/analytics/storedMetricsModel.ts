@@ -97,7 +97,8 @@ export function withStoredMetrics(input: {
     const total: PostEngagementMetrics = {};
     let storedAt: number | undefined;
     for (const job of jobs) {
-      if (job.kind !== "publish" || job.campaignId !== row.id) continue;
+      if (job.kind !== "publish") continue;
+      if (job.campaignId !== row.id && job.id !== row.id) continue;
       if (accountId && job.accountId !== accountId) continue;
       // Retries of one post share its platform id and must count once.
       const identity = job.platformId || job.id;

@@ -1,14 +1,13 @@
-import { useState } from "react";
-import { useFormat, useT } from "../../../shared/i18n";
+import { useId, useState } from "react";
+import { useT } from "../../../shared/i18n";
 import type { LiveStreamStatus } from "../../../shared/model/host-contracts/live-stream";
 import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
-import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { Check, Play, Square } from "../../../shared/ui/icons";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { Skeleton } from "../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../shared/ui/SkeletonList";
-import { Surface } from "../../../shared/ui/Surface";
+import { Text } from "../../../shared/ui/Text";
 import type {
   LiveStreamAccountsQuery,
   LiveStreamFeedback,
@@ -16,7 +15,6 @@ import type {
 } from "../hooks/useLiveStream";
 import {
   CONFIGURED_OBS,
-  groupAccounts,
   hasVerticalAccount,
   platformNames,
   selectedAccounts,
@@ -25,26 +23,32 @@ import {
 import { liveStreamRequest } from "../model/liveStreamClient";
 import { LiveDestinationPicker } from "./LiveDestinationPicker";
 import { LiveDestinationStatus, streamReason } from "./LiveDestinationStatus";
+import { ManualObsDisclosure } from "./LiveGoLive";
 
 export function LiveStreamControls({
   obs,
   live,
   accounts,
   feedback,
+  onOpenAccounts,
 }: {
   obs: LiveStreamStatus["obs"];
   live: LiveStreamLiveQuery;
   accounts: LiveStreamAccountsQuery;
   feedback: LiveStreamFeedback;
+  onOpenAccounts?: () => void;
 }) {
   const t = useT();
-  const { formatNumber } = useFormat();
+  const blockerId = useId();
   const { confirm, dialog } = useConfirm();
-  const [selected, setSelected] = useState<string[]>([CONFIGURED_OBS]);
+  const [selected, setSelected] = useState<string[] | undefined>(undefined);
   const available = accounts.data?.accounts ?? [];
-  const picked = selectedAccounts(selected, available);
-  const pickedGroups = groupAccounts(picked);
-  const obsChosen = selected.includes(CONFIGURED_OBS);
+  const hasConnectedAccounts = available.length > 0;
+  // When connected accounts exist, start unselected instead of pre-checking the manual OBS server.
+  const effectiveSelected =
+    selected ?? (hasConnectedAccounts ? [] : accounts.data ? [CONFIGURED_OBS] : []);
+  const picked = selectedAccounts(effectiveSelected, available);
+  const obsChosen = effectiveSelected.includes(CONFIGURED_OBS);
   const activity = live.data;
   const destinations = activity?.destinations ?? [];
   const managed = Boolean(
@@ -79,14 +83,39 @@ export function LiveStreamControls({
     feedback.error("live-stop") ||
     (activity?.state !== "streaming" ? feedback.error("live-start") : undefined);
   const hasSelection = picked.length > 0 || obsChosen;
-  const canvasSummary =
-    pickedGroups.horizontal.length > 0 && pickedGroups.vertical.length > 0
-      ? t("Main + Aitum Vertical")
-      : pickedGroups.vertical.length > 0
-        ? t("Aitum Vertical")
-        : pickedGroups.horizontal.length > 0
-          ? t("Main OBS canvas")
-          : undefined;
+  const firstBlocker =
+    !shouldStop && !managed
+      ? !obs.configured
+        ? t("Set up OBS before starting a broadcast.")
+        : live.isError
+          ? undefined
+          : requiresManualCredentials
+            ? t(
+                "Save a manual server and key under Manual OBS server & stream credentials to use the configured OBS server.",
+              )
+            : !hasSelection
+              ? t("Choose where to stream first.")
+              : undefined
+      : undefined;
+
+  const selectionDisabledReason = obs.streaming
+    ? t("A live stream is already running.")
+    : feedback.busy
+      ? t("Wait for the current live stream action to finish.")
+      : undefined;
+
+  const handleToggle = (key: string) => {
+    setSelected((current) => {
+      const base = current ?? effectiveSelected;
+      return toggleSelection(
+        base.filter(
+          (id) => id === CONFIGURED_OBS || available.some((entry) => entry.accountId === id),
+        ),
+        key,
+      );
+    });
+    feedback.clear();
+  };
 
   const start = () => {
     if (picked.length > 0) {
@@ -160,26 +189,10 @@ export function LiveStreamControls({
       ) : (
         <LiveDestinationPicker
           accounts={available}
-          selected={obs.streaming ? [CONFIGURED_OBS] : selected}
-          disabledReason={
-            obs.streaming
-              ? t("A live stream is already running.")
-              : feedback.busy
-                ? t("Wait for the current live stream action to finish.")
-                : undefined
-          }
-          onToggle={(key) => {
-            setSelected((current) =>
-              toggleSelection(
-                current.filter(
-                  (id) =>
-                    id === CONFIGURED_OBS || available.some((entry) => entry.accountId === id),
-                ),
-                key,
-              ),
-            );
-            feedback.clear();
-          }}
+          selected={obs.streaming ? [CONFIGURED_OBS] : effectiveSelected}
+          disabledReason={selectionDisabledReason}
+          includeManual={!hasConnectedAccounts}
+          onToggle={handleToggle}
         />
       )}
       {destinations.length > 0 ? (
@@ -196,28 +209,7 @@ export function LiveStreamControls({
           {prominentNotice}
         </InlineMessage>
       ) : null}
-      {!shouldStop && !managed ? (
-        <Surface variant="inset" padding="sm">
-          <DescriptionList size="sm" aria-label={t("Broadcast summary")}>
-            <DescriptionItem term={t("Scene")} truncate>
-              {obs.configured
-                ? obs.scene?.trim() || t("Current OBS scene")
-                : t("OBS not configured")}
-            </DescriptionItem>
-            <DescriptionItem term={t("Destinations")}>
-              {picked.length > 0
-                ? t("{p0} selected", { p0: formatNumber(picked.length) })
-                : obsChosen
-                  ? t("Configured OBS server")
-                  : t("None selected")}
-            </DescriptionItem>
-            {canvasSummary ? (
-              <DescriptionItem term={t("Canvas")}>{canvasSummary}</DescriptionItem>
-            ) : null}
-          </DescriptionList>
-        </Surface>
-      ) : null}
-      <div>
+      <div className="flex flex-wrap items-center gap-3">
         {shouldStop ? (
           <Button
             variant="secondary"
@@ -242,6 +234,7 @@ export function LiveStreamControls({
           <Button
             variant={obs.configured ? "primary" : "secondary"}
             startIcon={<Play className="icon-sm" strokeWidth={1.5} />}
+            aria-describedby={firstBlocker ? blockerId : undefined}
             disabled={
               feedback.busy ||
               !activity ||
@@ -252,15 +245,11 @@ export function LiveStreamControls({
               !hasSelection
             }
             disabledReason={
-              !obs.configured
-                ? t("Set up OBS before starting a broadcast.")
+              firstBlocker || live.isError
+                ? undefined
                 : managed
                   ? t("A live stream is already running.")
-                  : !hasSelection
-                    ? t("Choose where to stream first.")
-                    : requiresManualCredentials
-                      ? undefined
-                      : t("Wait for the current live stream action to finish.")
+                  : t("Wait for the current live stream action to finish.")
             }
             loading={starting}
             loadingLabel={t("Starting…")}
@@ -271,27 +260,28 @@ export function LiveStreamControls({
               : t("Start streaming")}
           </Button>
         )}
+        {firstBlocker ? (
+          <Text id={blockerId} size="caption" tone="muted">
+            {firstBlocker}
+          </Text>
+        ) : null}
+        {!managed && accounts.data && !hasConnectedAccounts && onOpenAccounts ? (
+          <Button variant="ghost" size="sm" onClick={onOpenAccounts}>
+            {t("Connect accounts")}
+          </Button>
+        ) : null}
       </div>
       {accounts.isError ? (
         <InlineError retry={{ onRetry: () => void accounts.refetch().catch(() => undefined) }}>
           {t("Could not load streaming accounts.")}
         </InlineError>
-      ) : !managed && accounts.data && available.length === 0 ? (
-        <InlineMessage>
-          {t("Set up a LIVE destination in Social to stream to a connected account.")}
-        </InlineMessage>
+      ) : !managed && accounts.data && !hasConnectedAccounts ? (
+        <InlineMessage>{t("Connect a LIVE account to stream directly from here.")}</InlineMessage>
       ) : null}
       {!managed && hasVerticalAccount(picked) ? (
         <InlineMessage>
           {t(
             "TikTok and Instagram stream from the Aitum Vertical canvas. Install Aitum Vertical in OBS and add one stream output in its settings.",
-          )}
-        </InlineMessage>
-      ) : null}
-      {requiresManualCredentials ? (
-        <InlineMessage>
-          {t(
-            "Save a manual server and key under Stream credentials to use the configured OBS server.",
           )}
         </InlineMessage>
       ) : null}
@@ -313,6 +303,16 @@ export function LiveStreamControls({
           )}
         </InlineError>
       ) : null}
+      <ManualObsDisclosure
+        obsConfigured={obs.configured}
+        feedback={feedback}
+        streamLocked={managed}
+        manualSelected={obs.streaming || obsChosen}
+        selectionDisabled={Boolean(selectionDisabledReason)}
+        selectionDisabledReason={selectionDisabledReason}
+        showManualChoice={hasConnectedAccounts && !managed}
+        onToggleManual={() => handleToggle(CONFIGURED_OBS)}
+      />
       {dialog}
     </div>
   );

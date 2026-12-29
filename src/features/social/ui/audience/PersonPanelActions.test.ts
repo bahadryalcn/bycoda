@@ -110,8 +110,9 @@ describe("PersonPanel consent", () => {
     expect(props.onChanged).toHaveBeenCalled();
   });
 
-  it("treats a person without a recorded IYS status as not checked", async () => {
+  it("treats a person without a recorded IYS status as not checked inside More options", async () => {
     await open(detailMock());
+    expect(document.querySelector("details")?.open).toBe(false);
     expect(selectedLabel("IYS status")).toBe("Not checked");
     expect(bodyText()).toContain("Commercial messages (Turkey)");
   });
@@ -123,10 +124,10 @@ describe("PersonPanel consent", () => {
 });
 
 describe("PersonPanel edits", () => {
-  it("does not save a stage that did not change", async () => {
+  it("does not save a status that did not change", async () => {
     const mock = detailMock({}, { stage: "contacted" });
     await open(mock);
-    pickOption("Change stage", "Contacted");
+    pickOption("Status", "Contacted");
     await flush();
     expect(mock.people.update).not.toHaveBeenCalled();
   });
@@ -191,7 +192,7 @@ describe("PersonPanel edits", () => {
     const mock = detailMock();
     mock.people.update.mockRejectedValueOnce(new Error("Person is locked."));
     const props = await open(mock);
-    pickOption("Change stage", "Interested");
+    pickOption("Status", "Interested");
     await flush();
     expect(openErrorDetails()).toContain("Person is locked.");
     expect(props.onChanged).not.toHaveBeenCalled();
@@ -234,7 +235,7 @@ describe("PersonPanel activity", () => {
         ],
       }),
     );
-    expect(bodyText()).toContain("In 2 sequence steps");
+    expect(bodyText()).toContain("In 2 series steps");
     expect(bodyText()).toContain("You: Direct message");
   });
 
@@ -299,7 +300,7 @@ describe("PersonPanel duplicates", () => {
 });
 
 describe("PersonPanel their data", () => {
-  it("exports the person's data as text the owner can copy", async () => {
+  it("exports the person's data as text with a Copy button", async () => {
     const mock = detailMock({}, {}, { export: vi.fn(async () => ({ json: '{"name":"Ada"}' })) });
     await open(mock);
     clickButton("Export");
@@ -307,6 +308,7 @@ describe("PersonPanel their data", () => {
     expect(mock.people.export).toHaveBeenCalledWith({ personId: "p1" });
     const text = document.querySelector<HTMLTextAreaElement>("textarea[readonly]");
     expect(text?.value).toBe('{"name":"Ada"}');
+    expect(buttonByText("Copy")).toBeTruthy();
   });
 
   it("deletes only after a typed DELETE_PERSON confirmation and then reports the person gone", async () => {

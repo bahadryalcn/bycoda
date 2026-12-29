@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import type { EmailAccount } from "../../../src/features/social/model/outreach";
 import type { SocialActionContext, SocialActionModule } from "../core/social-actions";
 import { exact, finite, str, url } from "../core/social-helpers";
@@ -6,7 +7,7 @@ import { readAutonomyPolicy, policyDay } from "../autonomy/autonomy-policy";
 import { withinWorkingHours } from "../../../src/features/social/model/autonomy";
 import type { SecretValueStore } from "../../secrets/secret-store";
 import { pageInput } from "../outreach/outreach-input";
-import { isEmailAddress } from "./email-message";
+import { emailAddressFor, isEmailAddress } from "./email-message";
 import { assertSendingAllowed, recordOutboundEmail, sendEmailToPerson } from "./email-dispatch";
 import { verifyEmailAccount } from "./email-sender";
 import { emailCredentialBinding, emailSecretRef, readEmailSecret } from "./email-secrets";
@@ -81,7 +82,7 @@ async function assertEmailAccountUnused(
       )
     ) {
       throw new Error(
-        "This email account is used by an outreach sequence. Edit the sequence before removing the account.",
+        "This email account is used by a message series. Edit the message series before removing the account.",
       );
     }
     cursor = page.next;
@@ -200,21 +201,26 @@ export const emailActions: SocialActionModule = {
       const personId = str(input.personId, "person", 200);
       const subject = str(input.subject, "subject", 200);
       const body = str(input.body, "body", 20000);
-      await assertSendingAllowed((key) => ctx.service.setting(key));
       const at = ctx.now();
       const aiCaller = ctx.principal.kind !== "owner";
-      if (aiCaller) {
-        const decision = await ctx.service.authorizeAutonomous({
-          accountId: account.id,
-          action: "email",
-          principal: ctx.principal,
-        });
-        if (decision.mode !== "autonomous")
-          throw new Error("Autonomous email is not enabled for this account.");
-        const policy = await readAutonomyPolicy(ctx.store, account.id);
-        if (!withinWorkingHours(policy, at))
-          throw new Error("Outside the working hours of this account.");
-      }
+      const check = async () => {
+        await assertSendingAllowed((key) => ctx.service.setting(key));
+        if (aiCaller) {
+          if ((await ctx.service.setting("ai.stopped")) === "true")
+            throw new Error("AI actions are stopped by the owner.");
+          const decision = await ctx.service.authorizeAutonomous({
+            accountId: account.id,
+            action: "email",
+            principal: ctx.principal,
+          });
+          if (decision.mode !== "autonomous")
+            throw new Error("Autonomous email is not enabled for this account.");
+          const policy = await readAutonomyPolicy(ctx.store, account.id);
+          if (!withinWorkingHours(policy, ctx.now()))
+            throw new Error("Outside the working hours of this account.");
+        }
+      };
+      await check();
       const person = await ctx.store.getPerson(personId);
       if (!person) throw new Error("Person not found.");
       const result = await sendEmailToPerson({
@@ -223,6 +229,21 @@ export const emailActions: SocialActionModule = {
         secrets: ctx.emailSecrets,
         subject,
         body,
+        beforeDelivery: () =>
+          ctx.store.transaction(async () => {
+            const current = await ctx.store.getPerson(personId);
+            if (
+              !current ||
+              current.stage === "opted_out" ||
+              current.commercialConsent?.iys === "rejected" ||
+              emailAddressFor(current) !== emailAddressFor(person)
+            )
+              throw new Error("Recipient no longer available.");
+            if (!isDeepStrictEqual(await requireEmailAccount(ctx, account.id), account))
+              throw new Error("Email account changed.");
+            await ctx.service.assertSendable({ personId, email: emailAddressFor(person) }, "email");
+            await check();
+          }),
         assertSendable: (target, channel) => ctx.service.assertSendable(target, channel),
       });
       if (aiCaller)

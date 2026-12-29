@@ -1,6 +1,6 @@
 import { MetaLine } from "../../../../../shared/ui/MetaLine";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { t } from "../../../../../shared/i18n";
 import { Button } from "../../../../../shared/ui/Button";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
@@ -74,7 +74,6 @@ export function YouTubeBrowse({
   account,
   form,
   title,
-  lead,
   draft,
   setField,
   blocked,
@@ -89,8 +88,6 @@ export function YouTubeBrowse({
   account: SocialAccount;
   form: YouTubeForm;
   title: string;
-  /** Replaces the title in the head row, for the view switch of a section with several lists. */
-  lead?: ReactNode;
   draft: YouTubeDraft;
   setField(key: string, value: string | File[]): void;
   blocked: boolean;
@@ -147,7 +144,7 @@ export function YouTubeBrowse({
   return (
     <section className="youtube-browse" aria-label={title || t("YouTube management")}>
       <div className="youtube-head">
-        {lead ?? (title ? <SectionLabel as="h3">{title}</SectionLabel> : <span />)}
+        {title ? <SectionLabel as="h3">{title}</SectionLabel> : <span />}
         <Button
           size="sm"
           variant="ghost"

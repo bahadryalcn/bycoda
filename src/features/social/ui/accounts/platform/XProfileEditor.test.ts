@@ -81,11 +81,12 @@ it("saves only the fields that changed, with the read-back of the Host", async (
   expect(xProfileUpdate).toHaveBeenCalledWith("a1", { location: "Istanbul" });
 });
 
-function mount(client: Record<string, unknown>) {
+function mount(client: Record<string, unknown>, followOnly = false) {
   act(() =>
     root.render(
       createElement(XProfileEditor, {
         client: client as unknown as SocialClient,
+        followOnly,
         accountId: "a1",
       }),
     ),
@@ -210,11 +211,14 @@ it("follows an exact username on its own action, without touching the profile", 
     changed: true,
   }));
   const xProfileUpdate = vi.fn();
-  mount({
-    xProfileRead: vi.fn(async () => profile),
-    xProfileUpdate,
-    xProfileFollow,
-  });
+  mount(
+    {
+      xProfileRead: vi.fn(async () => profile),
+      xProfileUpdate,
+      xProfileFollow,
+    },
+    true,
+  );
   expect(button("Follow")?.disabled).toBe(true);
   expect(reasons()).toContain("Enter an X username of 1 to 15 letters, digits or underscores.");
   typeInto("X username to follow", "@bycoda");
@@ -227,7 +231,7 @@ it("follows an exact username on its own action, without touching the profile", 
 
 it("refuses a username that is not an X handle without sending it", async () => {
   const xProfileFollow = vi.fn();
-  mount({ xProfileRead: vi.fn(), xProfileFollow });
+  mount({ xProfileRead: vi.fn(), xProfileFollow }, true);
   typeInto("X username to follow", "not a handle!");
   expect(button("Follow")?.disabled).toBe(true);
   await act(async () => button("Follow")?.click());

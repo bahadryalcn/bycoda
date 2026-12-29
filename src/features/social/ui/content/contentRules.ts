@@ -1,4 +1,4 @@
-import { t } from "../../../../shared/i18n";
+import { formatNumber, t } from "../../../../shared/i18n";
 import { graphemeLength } from "../../../../shared/lib/text/truncate";
 import {
   REDDIT_PROFILE_TARGET,
@@ -86,7 +86,43 @@ export function usesInstagramApi(account: SocialAccount): boolean {
   return account.platform === "instagram" && account.connection !== "browser";
 }
 
-export type Problem = { text: string; accountId?: string; fix?: "accounts" };
+/** The control that answers a problem. The editor marks it with `data-editor-field`. */
+export type EditorField =
+  | "accounts"
+  | "text"
+  | "comment"
+  | "media"
+  | "link"
+  | "time"
+  | "repeat"
+  | "posts"
+  | "title"
+  | "privacy"
+  | "kids"
+  | "consent"
+  | "community"
+  | "format"
+  | "board"
+  | "frame-rate"
+  | "document"
+  | "poll"
+  | "article";
+
+export type Problem = {
+  /** One sentence without the account's name; `accountId` says whose it is. */
+  text: string;
+  accountId?: string;
+  /** `missing` is an answer the owner has not given yet, `wrong` one that has to change. */
+  kind: "missing" | "wrong";
+  /** Short name of a missing answer, for a list of them. */
+  need?: string;
+  field?: EditorField;
+  /** The answer is in the settings of the account, not in this editor. */
+  fix?: "accounts";
+};
+
+const missing = (text: string, field: EditorField): Problem => ({ text, kind: "missing", field });
+const wrong = (text: string, field?: EditorField): Problem => ({ text, kind: "wrong", field });
 
 export type RuleInput = {
   draft: ContentDraft;
@@ -98,7 +134,12 @@ export type RuleInput = {
 };
 
 export function accountLabel(account: SocialAccount): string {
-  return `${SOCIAL_PLATFORM_NAMES[account.platform]}, ${account.name}`;
+  const platform = SOCIAL_PLATFORM_NAMES[account.platform];
+  const words = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")} `;
+  // "Studio Instagram" already says where it is.
+  return words(account.name).includes(words(platform))
+    ? account.name
+    : `${platform}, ${account.name}`;
 }
 
 export function publishCapability(
@@ -220,7 +261,7 @@ function instagramPayload(options: InstagramDraft | undefined, media: ContentMed
     instagram,
     media: media.map<SocialMedia>((item) => {
       const { alt, ...asset } = item.media;
-      const description = options?.altText?.[item.localId] ?? alt;
+      const description = options?.altText?.[item.localId] ?? item.alt ?? alt;
       return !story && description?.trim() ? { ...asset, alt: description.trim() } : asset;
     }),
   };
@@ -230,7 +271,7 @@ function instagramPayload(options: InstagramDraft | undefined, media: ContentMed
 function withAltText(options: PlatformDraft | undefined, media: ContentMedia[]): SocialMedia[] {
   return media.map((item) => {
     const { alt, ...asset } = item.media;
-    const own = (options?.altText?.[item.localId] ?? alt)?.trim();
+    const own = (options?.altText?.[item.localId] ?? item.alt ?? alt)?.trim();
     return own ? { ...asset, alt: own } : asset;
   });
 }
@@ -398,7 +439,7 @@ function facebookProblems(
     const scheduled = new Date(options.scheduledPublishAt).getTime();
     const dispatchAt = Math.max(now, scheduledMs(draft) ?? now);
     if (repeats(draft))
-      problems.push(t("Facebook scheduling is supported for one-off campaigns only."));
+      problems.push(t("Facebook scheduling works only for posts that do not repeat."));
     else if (facebookScheduleTime(scheduled, dispatchAt) === undefined)
       problems.push(t("Facebook scheduling requires 10 minutes to 75 days after dispatch."));
   }
@@ -443,6 +484,8 @@ export function tiktokProblems(
     problems.push(t("Choose a privacy option your TikTok account offers."));
   if (options?.consent !== true) problems.push(t("Confirm the TikTok content consent."));
   if (photo) return problems;
+  // Without a video the missing file is the only problem; there is no length to read yet.
+  if (!media.some((item) => item.media.kind === "video")) return problems;
   const duration = videoProbe(media)?.durationSeconds;
   if (!duration) problems.push(t("The video length could not be read."));
   else if (creator && duration > creator.maxDurationSeconds)
@@ -459,7 +502,19 @@ export function youtubeDescriptionProblems(description: string): string[] {
     : [];
 }
 
-export function youtubeProblems(options: PlatformDraft["youtube"], probe?: MediaProbe): string[] {
+/** The title the owner wrote; until they write or clear one, the first line of the post. */
+export function youtubeTitle(options: PlatformDraft["youtube"], text: string): string {
+  return (
+    options?.title ??
+    Array.from(text.trim().split("\n")[0]!.trim()).slice(0, YOUTUBE_TITLE_MAX).join("")
+  );
+}
+
+export function youtubeProblems(
+  options: PlatformDraft["youtube"],
+  probe?: MediaProbe,
+  hasVideo = true,
+): string[] {
   const problems: string[] = [];
   const title = options?.title?.trim() ?? "";
   if (!title) problems.push(t("Enter a YouTube title."));
@@ -469,7 +524,7 @@ export function youtubeProblems(options: PlatformDraft["youtube"], probe?: Media
   if (!options?.privacy) problems.push(t("Choose YouTube privacy."));
   if (options?.madeForKids === undefined)
     problems.push(t("Say whether the video is made for kids."));
-  if (options?.format === "short" && !hasUnstoredProbe(probe)) {
+  if (options?.format === "short" && hasVideo && !hasUnstoredProbe(probe)) {
     if (!probe?.durationSeconds || !probe.width || !probe.height) {
       problems.push(t("Shorts need readable video dimensions and duration."));
     } else if (probe.durationSeconds > 180 || probe.width > probe.height) {
@@ -501,12 +556,20 @@ const postProjects = (input: {
 /** Whether an account can be chosen for this post, with the plain reason when it cannot. */
 export function accountAvailability(
   account: SocialAccount,
-  input: Pick<RuleInput, "projectId" | "snapshot"> & { draft?: Pick<ContentDraft, "projectIds"> },
+  input: Pick<RuleInput, "projectId" | "snapshot"> & {
+    draft?: Pick<ContentDraft, "projectIds" | "repeat">;
+  },
 ): { disabled: boolean; reason?: string } {
-  if (postProjects(input).some((id) => !account.grants[id]?.includes("draft")))
+  const repeat = input.draft && repeats(input.draft);
+  if (
+    postProjects(input).some(
+      (id) =>
+        !account.grants[id]?.includes("draft") && !(repeat && account.grants[id]?.includes("read")),
+    )
+  )
     return {
       disabled: true,
-      reason: t("No access to this project. Grant it in Accounts & Settings."),
+      reason: t("No access to this project."),
     };
   const capability = publishCapability(input.snapshot, account.id);
   if (!capability || capability.status !== "available")
@@ -519,11 +582,92 @@ export function accountAvailability(
   return { disabled: false };
 }
 
+/**
+ * One account's problem: whether its sentence asks for an answer that is still empty, how that
+ * answer is called in a list, and the control that takes it.
+ */
+function accountProblem(
+  account: SocialAccount,
+  text: string,
+  platform: PlatformDraft | undefined,
+  hasMedia: boolean,
+): Problem {
+  const answers: { text: string; field: EditorField; need?: string }[] = [
+    { text: t("Enter a YouTube title."), field: "title", need: t("Title") },
+    { text: t("Choose YouTube privacy."), field: "privacy", need: t("Privacy") },
+    { text: t("Say whether the video is made for kids."), field: "kids", need: t("Made for kids") },
+    { text: t("Choose who can see this post"), field: "privacy", need: t("Who can see it") },
+    {
+      text: t("Choose who can see the TikTok video."),
+      field: "privacy",
+      need: t("Who can see it"),
+    },
+    { text: t("Confirm the TikTok content consent."), field: "consent", need: t("Consent") },
+    {
+      text: t("Choose one subreddit: 3 to 21 letters, numbers or underscores."),
+      field: "community",
+      need: platform?.reddit?.subreddit.trim() ? undefined : t("Community"),
+    },
+    {
+      text: t("Enter a title."),
+      field: account.platform === "linkedin" ? "article" : "title",
+      need: t("Title"),
+    },
+    { text: t("Choose a Snapchat publishing format."), field: "format", need: t("Format") },
+    { text: t("Choose a Pinterest board."), field: "board", need: t("Board") },
+    {
+      text: t("Enter the frame rate, at least {p0} fps.", { p0: REEL_MIN_FPS }),
+      field: "frame-rate",
+      need: platform?.facebook?.frameRate === undefined ? t("Frame rate") : undefined,
+    },
+    { text: t("Enter a document title."), field: "document", need: t("Document title") },
+    {
+      text: t("Enter a poll question and two to four distinct options."),
+      field: "poll",
+      need: t("Poll question and options"),
+    },
+    { text: t("Write the post or attach media."), field: "text", need: t("Text") },
+  ];
+  const answer = answers.find((item) => item.text === text);
+  if (answer)
+    return {
+      text,
+      accountId: account.id,
+      field: answer.field,
+      ...(answer.need ? { kind: "missing", need: answer.need } : { kind: "wrong" }),
+    };
+  const media = [
+    t("Attach one video or up to four TikTok photos."),
+    t("Attach photos for the TikTok photo post."),
+    t("Attach exactly one video."),
+    t("A Reel needs exactly one video."),
+    t("Attach one photo or video for a Facebook Story."),
+    t("Attach between one and 20 Instagram images or videos."),
+    t("A Pin needs one image or one MP4 video."),
+    t("Snapchat API Spotlight requires one owner-uploaded MP4 video."),
+  ].includes(text);
+  if (!media) return { text, accountId: account.id, kind: "wrong" };
+  const onlyVideo = [
+    t("Attach exactly one video."),
+    t("A Reel needs exactly one video."),
+    t("Snapchat API Spotlight requires one owner-uploaded MP4 video."),
+  ].includes(text);
+  return hasMedia
+    ? { text, accountId: account.id, kind: "wrong", field: "media" }
+    : {
+        text,
+        accountId: account.id,
+        kind: "missing",
+        field: "media",
+        need: onlyVideo ? t("Video") : t("Image or video"),
+      };
+}
+
 /** Every reason the draft cannot be saved or published, in the order the owner should fix them. */
 export function draftProblems(input: RuleInput): Problem[] {
   const { draft, now } = input;
   const problems: Problem[] = [];
-  if (!input.projectId) problems.push({ text: t("Choose a project first.") });
+  if (!input.projectId) problems.push(missing(t("Choose a project first."), "accounts"));
   const accounts = selectedAccounts(draft, input.accounts);
   const repeating = repeats(draft);
   const variants = contentVariants(input);
@@ -533,60 +677,47 @@ export function draftProblems(input: RuleInput): Problem[] {
   const blankOverride = (account: SocialAccount, index: number) =>
     !!draft.overrides[account.id] && !hasContent(account, index);
   const written = accounts.length ? accounts.every(hasContent) : hasPostContent(draft, accounts);
-  if (!written && !accounts.some(blankOverride))
-    problems.push({ text: t("Write the post or attach media.") });
-  if (!draft.accountIds.length) problems.push({ text: t("Choose at least one account.") });
-  const link = draft.link.trim();
-  if (link && !isPublicMediaUrl(link))
-    problems.push({ text: t("Enter a link that starts with https://.") });
-  if (draft.when === "later") {
-    const at = scheduledMs(draft);
-    if (!Number.isFinite(at)) problems.push({ text: t("Pick a valid time.") });
-    else if (at! <= now) problems.push({ text: t("Pick a time in the future.") });
-  }
-  if (repeating) {
-    const { every, minMinutes, maxMinutes, totalPosts } = draft.repeat;
-    if (every === "custom" && !(minMinutes >= 1 && maxMinutes >= minMinutes))
-      problems.push({ text: t("Repeat: the longest interval must be at least the shortest.") });
-    else if (every === "custom" && maxMinutes > REPEAT_MAX_MINUTES)
-      problems.push({ text: t("Repeat: the longest interval can be at most 7 days.") });
-    if (!(totalPosts >= 1)) problems.push({ text: t("Repeat: enter how many posts to make.") });
-    if (accounts.filter((account) => account.platform === "youtube").length > 1)
-      problems.push({ text: t("Choose one YouTube account per repeating program.") });
-    // A program holds one text for all its accounts and no comments, so neither may be dropped.
-    if (accounts.some((account) => draft.overrides[account.id]))
-      problems.push({ text: t("A repeating post uses the shared text on every channel.") });
-    if (draft.firstComment.trim())
-      problems.push({ text: t("A repeating post cannot add a first comment.") });
-  }
+  if (!draft.accountIds.length)
+    problems.push(missing(t("Choose at least one account."), "accounts"));
   // A chosen account that is missing from the snapshot would be dropped from the variants silently.
   for (const id of draft.accountIds) {
     if (!input.accounts.some((account) => account.id === id))
       problems.push({
-        text: t("This account is no longer available. Uncheck it to continue."),
+        ...wrong(t("A chosen account is no longer available."), "accounts"),
         accountId: id,
       });
   }
+  if (!written && !accounts.some(blankOverride))
+    problems.push(missing(t("Write the post or attach media."), "text"));
   for (const [index, account] of accounts.entries()) {
-    const name = accountLabel(account);
-    const add = (text: string) =>
-      problems.push({ text: `${name}: ${text}`, accountId: account.id });
     // The checks read what this account will publish; the fields may show another account's values.
     const variant = variants[index]!;
     const { text: body, link: ownLink } = variant;
     const media = variantMedia(draft, variant);
+    const platform = draft.platform[account.id];
+    const add = (text: string) =>
+      problems.push(accountProblem(account, text, platform, media.length > 0));
     const availability = accountAvailability(account, input);
-    if (availability.disabled) add(availability.reason!);
-    else if (postProjects(input).some((id) => !account.grants[id]?.includes("publish")))
+    if (availability.disabled)
+      problems.push({ ...wrong(availability.reason!), accountId: account.id, fix: "accounts" });
+    else if (
+      !repeating &&
+      postProjects(input).some((id) => !account.grants[id]?.includes("publish"))
+    )
       problems.push({
-        text: `${name}: ${t("Grant publishing permission for this project in Accounts first.")}`,
+        ...wrong(t("This account may not publish for this project.")),
         accountId: account.id,
         fix: "accounts",
+      });
+    if (repeating && account.platform === "x")
+      problems.push({
+        ...wrong(t("X does not accept the same post again. Remove X to repeat this post.")),
+        accountId: account.id,
+        field: "accounts",
       });
     if (blankOverride(account, index)) add(t("Write the post or attach media."));
     const commentProblem = firstCommentProblem(account, variant, input.snapshot?.policies);
     if (commentProblem) add(commentProblem);
-    const platform = draft.platform[account.id];
     const shape = { reel: platform?.facebook?.target === "reel", hasMedia: media.length > 0 };
     const limit = characterLimit(account, input.snapshot?.policies, {
       ...shape,
@@ -631,8 +762,7 @@ export function draftProblems(input: RuleInput): Problem[] {
     if (unreachable)
       add(
         t(
-          "To publish uploaded files on Instagram or Threads, set {p0} to this Host's public HTTPS address, or attach media from a web address.",
-          { p0: "BYCODA_SOCIAL_PUBLIC_MEDIA_BASE_URL" },
+          "Instagram and Threads cannot download uploaded files from this computer. Attach the media from a public HTTPS address instead.",
         ),
       );
     if (apiOnly) {
@@ -662,7 +792,6 @@ export function draftProblems(input: RuleInput): Problem[] {
         if (account.connection === "browser") add(t("Open X to publish these options manually."));
         else if (x.quotePostId && account.xApiProduct !== "enterprise")
           add(t("X quote posts require Enterprise API access."));
-        if (repeating) add(t("Schedule this X format as a single campaign."));
       }
     }
     if (media.some((item) => item.media.kind === "document")) {
@@ -714,7 +843,12 @@ export function draftProblems(input: RuleInput): Problem[] {
       ))
         add(text);
     if (account.platform === "youtube")
-      for (const text of youtubeProblems(platform?.youtube, videoProbe(media))) add(text);
+      for (const text of youtubeProblems(
+        { ...platform?.youtube, title: youtubeTitle(platform?.youtube, body) },
+        videoProbe(media),
+        media.some((item) => item.media.kind === "video"),
+      ))
+        add(text);
     if (account.platform === "youtube" && account.connection !== "browser") {
       const description = [body, ownLink].filter(Boolean).join("\n");
       for (const text of youtubeDescriptionProblems(description)) add(text);
@@ -745,6 +879,46 @@ export function draftProblems(input: RuleInput): Problem[] {
         if (issue) add(connectionIssueText(issue));
       }
     }
+  }
+  const link = draft.link.trim();
+  if (link && !isPublicMediaUrl(link))
+    problems.push(wrong(t("Enter a link that starts with https://."), "link"));
+  if (draft.when === "later") {
+    const at = scheduledMs(draft);
+    if (!draft.scheduledAt) problems.push(missing(t("Choose a date and time."), "time"));
+    else if (!Number.isFinite(at)) problems.push(wrong(t("Pick a valid time."), "time"));
+    else if (at! <= now) problems.push(wrong(t("Pick a time in the future."), "time"));
+  }
+  if (repeating) {
+    const { every, minMinutes, maxMinutes, totalPosts } = draft.repeat;
+    const sent = draft.program?.sent ?? 0;
+    if (every === "custom" && !(minMinutes >= 1 && maxMinutes >= minMinutes))
+      problems.push(
+        wrong(t("Repeat: the longest interval must be at least the shortest."), "repeat"),
+      );
+    else if (every === "custom" && maxMinutes > REPEAT_MAX_MINUTES)
+      problems.push(wrong(t("Repeat: the longest interval can be at most 7 days."), "repeat"));
+    if (!(totalPosts >= 1))
+      problems.push(wrong(t("Repeat: enter how many posts to make."), "posts"));
+    // The Host refuses a repeating post without a post left to send, even turned off.
+    else if (totalPosts <= sent)
+      problems.push(
+        wrong(
+          sent === 1
+            ? t("The only post was sent. Raise the number of posts to continue.")
+            : t("All {p0} posts were sent. Raise the number of posts to continue.", {
+                p0: formatNumber(sent),
+              }),
+          "posts",
+        ),
+      );
+    if (accounts.filter((account) => account.platform === "youtube").length > 1)
+      problems.push(wrong(t("A repeating post can use one YouTube account."), "accounts"));
+    // A program holds one text for all its accounts and no comments, so neither may be dropped.
+    if (accounts.some((account) => draft.overrides[account.id]))
+      problems.push(wrong(t("A repeating post uses the same text on every account."), "text"));
+    if (draft.firstComment.trim())
+      problems.push(wrong(t("A repeating post cannot add a first comment."), "comment"));
   }
   return problems;
 }
@@ -876,7 +1050,7 @@ export function buildVariants(input: RuleInput): CampaignVariant[] {
     if (account.platform === "youtube" && platform?.youtube) {
       variant.youtube = {
         ...platform.youtube,
-        title: platform.youtube.title?.trim() ?? "",
+        title: youtubeTitle(platform.youtube, accountText(draft, account.id)).trim(),
         privacy: platform.youtube.privacy ?? "private",
         madeForKids: platform.youtube.madeForKids ?? false,
         containsSyntheticMedia: platform.youtube.containsSyntheticMedia ?? false,

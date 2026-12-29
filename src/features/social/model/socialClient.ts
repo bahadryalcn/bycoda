@@ -42,6 +42,7 @@ import {
   type BrowserViewRead,
   type BrowserViewInput,
   type CaptureRuleSaveInput,
+  type RuleAccess,
   type CaptureRuleSetEnabledInput,
   type CollectInput,
   type CollectResult,
@@ -80,6 +81,10 @@ export type ManagedSocialUpload = {
 
 /** Actions sent without a requestId: legacy reads plus all read-only section 3 actions. */
 const NO_REQUEST_ID_ACTIONS = new Set<string>([
+  "comments.destination",
+  "automations.waiting",
+  "rules.access",
+  "jobs.forDraft",
   "thread.page",
   "contacts.history",
   "programs.list",
@@ -467,6 +472,10 @@ export function socialClient(machineId: string) {
         accountId,
       }),
     snapshot: () => request<SocialSnapshot>("snapshot"),
+    comments: {
+      destination: (draftId: string) =>
+        request<import("./social").SocialCommentDestination>("comments.destination", { draftId }),
+    },
     // Typed section 3 wrappers. Writes take an optional requestId for safe retries.
     people: {
       list: (input: PeopleListInput = {}) => request<PeopleListResult>("people.list", input),
@@ -508,6 +517,10 @@ export function socialClient(machineId: string) {
       import: (input: ImportInput, requestId?: string) =>
         request<ImportResult>("audience.import", input, requestId),
     },
+    automations: {
+      waiting: (input: { dismissed?: readonly string[]; projectId?: string } = {}) =>
+        request<Record<string, number>>("automations.waiting", input),
+    },
     captureRules: {
       list: () =>
         readAllPages((cursor) =>
@@ -517,8 +530,12 @@ export function socialClient(machineId: string) {
         request<CaptureRule>("captureRules.save", input, requestId),
       setEnabled: (input: CaptureRuleSetEnabledInput, requestId?: string) =>
         request<CaptureRule>("captureRules.setEnabled", input, requestId),
-      delete: (ruleId: string, requestId?: string) =>
-        request<{ deleted: boolean }>("captureRules.delete", { id: ruleId }, requestId),
+      delete: (ruleId: string, requestId?: string, expectedVersion?: number) =>
+        request<{ deleted: boolean }>(
+          "captureRules.delete",
+          { id: ruleId, expectedVersion },
+          requestId,
+        ),
     },
     sequences: {
       list: () =>
@@ -527,14 +544,44 @@ export function socialClient(machineId: string) {
         ),
       save: (input: SequenceSaveInput, requestId?: string) =>
         request<Sequence>("sequences.save", input, requestId),
-      start: (sequenceId: string, requestId?: string) =>
-        request<Sequence>("sequences.start", { sequenceId }, requestId),
-      pause: (sequenceId: string, requestId?: string) =>
-        request<Sequence>("sequences.pause", { sequenceId }, requestId),
+      start: (
+        sequenceId: string,
+        requestId?: string,
+        expectedVersion?: number,
+        access?: readonly RuleAccess[],
+      ) =>
+        request<{ sequence: Sequence; enrolled: number }>(
+          "sequences.start",
+          { sequenceId, expectedVersion, ...(access ? { access } : {}) },
+          requestId,
+        ),
+      resume: (
+        sequenceId: string,
+        requestId?: string,
+        expectedVersion?: number,
+        access?: readonly RuleAccess[],
+      ) =>
+        request<{ sequence: Sequence; enrolled: number }>(
+          "sequences.resume",
+          { sequenceId, expectedVersion, ...(access ? { access } : {}) },
+          requestId,
+        ),
+      pause: (sequenceId: string, requestId?: string, expectedVersion?: number) =>
+        request<Sequence>("sequences.pause", { sequenceId, expectedVersion }, requestId),
+      delete: (sequenceId: string, requestId?: string, expectedVersion?: number) =>
+        request<{ deleted: boolean }>(
+          "sequences.delete",
+          { sequenceId, expectedVersion },
+          requestId,
+        ),
       stats: (sequenceId?: string) =>
         request<SequenceStats>("sequences.stats", sequenceId ? { sequenceId } : {}),
     },
     enrollments: {
+      continue: (input: { id: string; reviewId: string; confirm?: true }, requestId?: string) =>
+        request<SequenceEnrollment>("enrollments.continue", input, requestId),
+      remove: (input: { id: string; reviewId: string }, requestId?: string) =>
+        request<SequenceEnrollment>("enrollments.remove", input, requestId),
       list: (input: { sequenceId: string; cursor?: string }) =>
         request<ListPage<SequenceEnrollment>>("enrollments.list", input),
     },

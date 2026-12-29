@@ -64,7 +64,7 @@ export function withAutoSignature(
   signatures: PostSignature[],
 ): ContentDraft {
   const previous = draft.autoSignature;
-  if (draft.campaignId || previous?.projectId === projectId) return draft;
+  if (draft.campaignId || draft.program || previous?.projectId === projectId) return draft;
   const text = signatures
     .filter((signature) => signature.autoAdd && signature.text.trim())
     .map((signature) => signature.text.trim())

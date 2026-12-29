@@ -103,7 +103,7 @@ export function InspectorFirstComment({
             // Only a definite failure: a comment that may have gone out must not be sent twice.
             job.status === "failed" && !offline
               ? {
-                  label: t("Retry"),
+                  label: t("Retry comment"),
                   onRetry: () => retry(job.id),
                   pending: pending.any,
                 }

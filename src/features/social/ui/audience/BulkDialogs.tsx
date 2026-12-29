@@ -28,6 +28,8 @@ export type BulkDialogProps = {
   action: BulkAction;
   people: readonly Pick<SocialPerson, "id" | "name" | "tags">[];
   lists: readonly SocialList[];
+  onCreateList?: () => void;
+  onOpenRules?: () => void;
   onClose: () => void;
   /** Called after the action ran, so the table can reload. */
   onDone: () => void;
@@ -40,7 +42,7 @@ function titleOf(action: BulkAction): string {
     case "tag":
       return t("Add a tag");
     case "sequence":
-      return t("Add to sequence");
+      return t("Add to series");
   }
 }
 
@@ -59,12 +61,22 @@ function summaryOf(result: DialogResult): string {
 }
 
 /** One dialog for the three "add the selected people" actions. Each shows how many worked. */
-export function BulkDialog({ client, action, people, lists, onClose, onDone }: BulkDialogProps) {
+export function BulkDialog({
+  client,
+  action,
+  people,
+  lists,
+  onCreateList,
+  onOpenRules,
+  onClose,
+  onDone,
+}: BulkDialogProps) {
   const ids = people.map((person) => person.id);
   const staticLists = lists.filter((list) => list.kind === "static");
   const [listId, setListId] = useState(staticLists[0]?.id ?? "");
   const [sequenceId, setSequenceId] = useState("");
   const [sequences, setSequences] = useState<Sequence[]>([]);
+  const [sequencesLoaded, setSequencesLoaded] = useState(false);
   const [tag, setTag] = useState("");
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<{ title: string; details: string }>();
@@ -73,17 +85,25 @@ export function BulkDialog({ client, action, people, lists, onClose, onDone }: B
   const hasSkipped = result && "skipped" in result && result.skipped > 0;
 
   const reasonId = useId();
-  // Load sequence choices for this dialog and ignore results after close.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Load series choices for this dialog and ignore results after close.
   useEffect(() => {
     if (action !== "sequence") return;
     let active = true;
+    setSequencesLoaded(false);
     client.sequences
       .list()
       .then((listResult) => {
-        if (active) setSequences(listResult.items);
+        if (!active) return;
+        setSequences(listResult.items);
+        setSequencesLoaded(true);
       })
       .catch((err: unknown) => {
-        if (active) setError({ title: t("Could not read sequences."), details: errorMessage(err) });
+        if (!active) return;
+        setError({
+          title: t("Could not read message series."),
+          details: errorMessage(err),
+        });
+        setSequencesLoaded(true);
       });
     return () => {
       active = false;
@@ -94,11 +114,15 @@ export function BulkDialog({ client, action, people, lists, onClose, onDone }: B
   const reason =
     limitReason ??
     (action === "list" && !listId
-      ? t("Choose a list.")
+      ? staticLists.length
+        ? t("Choose a list.")
+        : t("Create a list first.")
       : action === "tag" && !tag.trim()
         ? t("Enter the tag to add.")
         : action === "sequence" && !sequenceId
-          ? t("Choose a sequence.")
+          ? sequencesLoaded && !sequences.length
+            ? t("Create a message series first.")
+            : t("Choose a series.")
           : undefined);
 
   async function run() {
@@ -159,19 +183,32 @@ export function BulkDialog({ client, action, people, lists, onClose, onDone }: B
     >
       <div className="audience-stack">
         {action === "list" ? (
-          <Select
-            label={t("List")}
-            value={listId}
-            disabled={running}
-            options={[
-              { value: "", label: t("Choose a list") },
-              ...staticLists.map((list) => ({
-                value: list.id,
-                label: list.name,
-              })),
-            ]}
-            onValueChange={setListId}
-          />
+          staticLists.length ? (
+            <Select
+              label={t("List")}
+              value={listId}
+              disabled={running}
+              options={[
+                { value: "", label: t("Choose a list") },
+                ...staticLists.map((list) => ({
+                  value: list.id,
+                  label: list.name,
+                })),
+              ]}
+              onValueChange={setListId}
+            />
+          ) : (
+            <InlineMessage tone="info">
+              {t("No lists yet.")}{" "}
+              {onCreateList ? (
+                <Button variant="link" size="sm" onClick={onCreateList}>
+                  {t("New list")}
+                </Button>
+              ) : (
+                t("Create a list first.")
+              )}
+            </InlineMessage>
+          )
         ) : null}
         {action === "tag" ? (
           <TextField
@@ -182,26 +219,48 @@ export function BulkDialog({ client, action, people, lists, onClose, onDone }: B
           />
         ) : null}
         {action === "sequence" ? (
-          <div className="audience-row">
-            <Select
-              label={t("Sequence")}
-              value={sequenceId}
-              disabled={running}
-              options={[
-                { value: "", label: t("Choose a sequence") },
-                ...sequences.map((sequence) => ({
-                  value: sequence.id,
-                  label: sequence.name,
-                })),
-              ]}
-              onValueChange={setSequenceId}
-            />
-            <InfoPopover>
-              {t(
-                "The sequence runs for its own list, so the selected people are added to that list.",
+          sequencesLoaded && !sequences.length && !error ? (
+            <InlineMessage tone="info">
+              {t("No message series yet.")}{" "}
+              {onOpenRules ? (
+                <Button
+                  variant="link"
+                  size="sm"
+                  onClick={() => {
+                    onClose();
+                    onOpenRules();
+                  }}
+                >
+                  {t("New series")}
+                </Button>
+              ) : (
+                t("Create a message series first.")
               )}
-            </InfoPopover>
-          </div>
+            </InlineMessage>
+          ) : (
+            <div className="audience-field-with-info">
+              <div className="audience-grow">
+                <Select
+                  label={t("Message series")}
+                  value={sequenceId}
+                  disabled={running}
+                  options={[
+                    { value: "", label: t("Choose a series") },
+                    ...sequences.map((sequence) => ({
+                      value: sequence.id,
+                      label: sequence.name,
+                    })),
+                  ]}
+                  onValueChange={setSequenceId}
+                />
+              </div>
+              <InfoPopover>
+                {t(
+                  "The series runs for its own list, so the selected people are added to that list.",
+                )}
+              </InfoPopover>
+            </div>
+          )
         ) : null}
         {result ? (
           <section aria-label={t("Result")} className="audience-stack">

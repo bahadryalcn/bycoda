@@ -32,7 +32,7 @@ export async function rescheduleCampaign(
   return await s.transaction(async () => {
     const campaign = await s.get<SocialCampaign>("campaign", campaignId);
     if (campaign.revision !== expectedRevision)
-      throw new Error("Campaign changed. Review the current campaign before moving it.");
+      throw new Error("Post changed. Review the current post before moving it.");
     if (scheduledAt <= s.now()) throw new Error("Choose a time in the future.");
     if (accountIds?.some((id) => !campaign.variants.some((item) => item.accountId === id)))
       throw new Error("Choose only accounts of this post.");
@@ -42,7 +42,7 @@ export async function rescheduleCampaign(
     ]))
       all.push(...page);
     if (all.some((job) => job.programId))
-      throw new Error("This post belongs to a campaign program. Move it with programs.reschedule.");
+      throw new Error("This post belongs to a repeating post. Move it with programs.reschedule.");
     const current = all.filter(
       (job) => job.dedupeKey === `campaign:${campaign.id}:${campaign.revision}:${job.accountId}`,
     );

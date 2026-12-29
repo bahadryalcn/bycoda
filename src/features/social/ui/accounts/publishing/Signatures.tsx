@@ -1,23 +1,35 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { t } from "../../../../../shared/i18n";
 import { truncateGraphemes } from "../../../../../shared/lib/text/truncate";
+import { Button } from "../../../../../shared/ui/Button";
 import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
-import { InlineMessage } from "../../../../../shared/ui/InlineError";
+import { EmptyState } from "../../../../../shared/ui/EmptyState";
+import { Plus } from "../../../../../shared/ui/icons";
+import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError";
 import { Modal } from "../../../../../shared/ui/Modal";
-import { Row } from "../../../../../shared/ui/settings";
+import { Skeleton } from "../../../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
+import { Group, Row } from "../../../../../shared/ui/settings";
 import { Switch } from "../../../../../shared/ui/Switch";
 import { TextareaField } from "../../../../../shared/ui/TextareaField";
 import { TextField } from "../../../../../shared/ui/TextField";
 import type { PostSignature, PostSignatureSaveInput } from "../../../model/publishingKit";
 import { invalidateKit } from "../../common/kitCache";
 import { ProjectField, RecordActions, RecordDialogActions } from "../../common/RecordControls";
-import { usePostSignatures } from "../../content/useContentKit";
+import { kitErrorText, usePostSignatures } from "../../content/useContentKit";
 import { useAccountWrite } from "../useAccountWrite";
 import type { KitSettingsProps } from "./AccountSets";
-import { KitGroup } from "./KitGroup";
 
 const PREVIEW_LENGTH = 120;
+
+export type SignaturesProps = Omit<KitSettingsProps, "accounts"> & {
+  id?: string;
+  /** Places the primary "+ New signature" button when populated (for example in PostsActions). */
+  renderAdd?: (action: ReactNode) => ReactNode;
+  /** Hides the Group heading when a tab already names the section. */
+  hideTitle?: boolean;
+};
 
 /** Texts for the end of a post, per project or for all of them. */
 export function Signatures({
@@ -26,7 +38,9 @@ export function Signatures({
   projects,
   projectId,
   disabledReason,
-}: Omit<KitSettingsProps, "accounts"> & { id: string }) {
+  renderAdd,
+  hideTitle = false,
+}: SignaturesProps) {
   const cache = useQueryClient();
   const signatures = usePostSignatures(client, projectId);
   const [editing, setEditing] = useState<PostSignature | "new">();
@@ -51,44 +65,84 @@ export function Signatures({
       })
       .catch(() => undefined);
 
+  const addButton = (
+    <Button
+      variant={renderAdd ? "primary" : "secondary"}
+      size="sm"
+      startIcon={<Plus className="icon-sm" aria-hidden />}
+      disabled={!!disabledReason}
+      disabledReason={disabledReason}
+      onClick={() => setEditing("new")}
+    >
+      {t("New signature")}
+    </Button>
+  );
+
+  const items = signatures.data ?? [];
+  const populated = !signatures.isPending && !signatures.isError && items.length > 0;
+
   return (
     <>
-      <KitGroup
-        id={id}
-        title={t("Signatures")}
-        description={t("Text for the end of a post, such as hashtags or a link.")}
-        addLabel={t("New signature")}
-        onAdd={() => setEditing("new")}
-        disabledReason={disabledReason}
-        query={signatures}
-        failureTitle={t("Could not load the signatures.")}
-        empty={t("No signatures yet.")}
-      >
-        {(signature) => (
-          <Row
-            key={signature.id}
-            label={signature.name}
-            description={truncateGraphemes(signature.text.replace(/\s+/g, " "), PREVIEW_LENGTH)}
-            scope={[scopeName(signature), signature.autoAdd ? t("Added automatically") : ""]
-              .filter(Boolean)
-              .join(", ")}
-          >
-            <RecordActions
-              name={signature.name}
-              disabledReason={disabledReason}
-              onEdit={() => setEditing(signature)}
-              onDelete={() => remove(signature)}
-            />
-          </Row>
-        )}
-      </KitGroup>
+      {populated && renderAdd ? renderAdd(addButton) : null}
+      {signatures.isError ? (
+        <InlineError
+          details={kitErrorText(signatures.error)}
+          retry={{ onRetry: () => void signatures.refetch(), pending: signatures.isFetching }}
+        >
+          {t("Could not load the signatures.")}
+        </InlineError>
+      ) : signatures.isPending ? (
+        <Skeleton
+          delay={false}
+          label={t("Loading…")}
+          placeholder={<SkeletonList lines={2} rows={3} trailing="control" seed={2} />}
+        />
+      ) : !items.length ? (
+        <EmptyState
+          context="page"
+          title={t("No signatures yet")}
+          description={t("Text for the end of a post, such as hashtags or a link.")}
+          action={{
+            label: t("New signature"),
+            onClick: () => setEditing("new"),
+            disabled: !!disabledReason,
+          }}
+        />
+      ) : (
+        <Group
+          id={id}
+          title={hideTitle ? "" : t("Signatures")}
+          description={
+            hideTitle ? undefined : t("Text for the end of a post, such as hashtags or a link.")
+          }
+          action={renderAdd ? undefined : addButton}
+        >
+          {items.map((signature) => (
+            <Row
+              key={signature.id}
+              label={signature.name}
+              description={truncateGraphemes(signature.text.replace(/\s+/g, " "), PREVIEW_LENGTH)}
+              scope={[scopeName(signature), signature.autoAdd ? t("Added automatically") : ""]
+                .filter(Boolean)
+                .join(", ")}
+            >
+              <RecordActions
+                name={signature.name}
+                disabledReason={disabledReason}
+                onEdit={() => setEditing(signature)}
+                onDelete={() => remove(signature)}
+              />
+            </Row>
+          ))}
+        </Group>
+      )}
       {editing ? (
         <SignatureDialog
           client={client}
           projects={projects}
           projectId={projectId}
           disabledReason={disabledReason}
-          signatures={signatures.data ?? []}
+          signatures={items}
           signature={editing === "new" ? undefined : editing}
           onClose={() => setEditing(undefined)}
         />

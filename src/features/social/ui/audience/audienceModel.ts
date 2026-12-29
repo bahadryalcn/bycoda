@@ -1,6 +1,7 @@
 /** Pure helpers for the Audience screen: stage order, labels, list scopes and rates. React-free. */
 import { formatNumber, t } from "../../../../shared/i18n";
 import type { BadgeTone } from "../../../../shared/ui/Badge";
+import type { StatusTextTone } from "../../../../shared/ui/StatusText";
 import type {
   AudienceFilter,
   CaptureRule,
@@ -10,7 +11,7 @@ import type {
   SocialPerson,
 } from "../../model/audience";
 import type { OutreachChannel, Sequence } from "../../model/outreach";
-import { SOCIAL_PLATFORM_NAMES } from "../../model/social";
+import { SOCIAL_PLATFORM_NAMES, type SocialAccount } from "../../model/social";
 import type { PeopleListInput } from "../../model/socialActions";
 
 /** Order of the stage line. `closed` and `opted_out` end the line instead of continuing it. */
@@ -62,6 +63,44 @@ export function stageTone(stage: PersonStage): BadgeTone {
     case "closed":
       return "neutral";
   }
+}
+
+/** StatusText tone for a stage row; resting progress stages stay idle text with their own dot. */
+export function stageStatusTone(stage: PersonStage): StatusTextTone {
+  switch (stage) {
+    case "customer":
+      return "done";
+    case "interested":
+      return "needs-you";
+    case "opted_out":
+      return "failed";
+    case "new":
+    case "contacted":
+    case "replied":
+    case "closed":
+      return "idle";
+  }
+}
+
+/** One shared account label format across Audience dialogs: "Account name (Platform)". */
+export function accountOptionLabel(account: Pick<SocialAccount, "name" | "platform">): string {
+  return t("{p0} ({p1})", {
+    p0: account.name,
+    p1: SOCIAL_PLATFORM_NAMES[account.platform],
+  });
+}
+
+/** Counts how many filter dimensions are set. */
+export function activeFilterCount(filter: AudienceFilter): number {
+  return [
+    filter.platforms?.length,
+    filter.stages?.length,
+    filter.sources?.length,
+    filter.tags?.length,
+    filter.language,
+    filter.minScore !== undefined,
+    filter.query?.trim(),
+  ].filter(Boolean).length;
 }
 
 /** The first `max` tags to show and how many are folded into a "+N" badge. */
@@ -258,7 +297,7 @@ export function interactionLabel(kind: InteractionKind): string {
     case "like":
       return t("Like");
     case "share":
-      return t("Share");
+      return t("Share (noun)");
     case "quote":
       return t("Quote");
     case "mention":

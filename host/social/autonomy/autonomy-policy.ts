@@ -8,6 +8,19 @@ import type { SocialAudienceStore } from "../store/social-audience-store";
 
 export const AUTONOMY_ACTIONS = Object.keys(DEFAULT_AUTONOMY.levels) as AutonomyAction[];
 const LEVELS: readonly AutonomyLevel[] = ["suggest", "approve", "autonomous"];
+
+export function lowersAutonomy(current: AutonomyPolicy, levels: AutonomyPolicy["levels"]) {
+  return AUTONOMY_ACTIONS.some(
+    (action) => LEVELS.indexOf(levels[action]) < LEVELS.indexOf(current.levels[action]),
+  );
+}
+
+export function confirmedAutonomyPatch(value: unknown, current: AutonomyPolicy, confirm: unknown) {
+  const patch = parseAutonomyInput(value, current);
+  if (hasAutonomousLevel({ ...current, levels: patch.levels }) && confirm !== "ENABLE_AUTONOMY")
+    throw new Error("Explicit confirmation ENABLE_AUTONOMY is required for autonomous levels.");
+  return patch;
+}
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const MAX_LIMIT = 1_000_000;
 

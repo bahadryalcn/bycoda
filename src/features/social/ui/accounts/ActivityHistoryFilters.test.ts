@@ -188,6 +188,39 @@ it("shortens long message text to 160 characters and keeps the Host error behind
   );
 });
 
+it("shows a known translated failure reason on the row while keeping unknown raw Host errors behind Details", async () => {
+  await mount({
+    jobs: [
+      job({
+        id: "j-known",
+        status: "failed",
+        createdAt: Date.UTC(2026, 10, 8),
+        payload: { text: "Known failure post", media: [] },
+        error: "Platform rate limit reached.",
+      }),
+      job({
+        id: "j-raw",
+        status: "failed",
+        createdAt: Date.UTC(2026, 10, 7),
+        payload: { text: "Raw failure post", media: [] },
+        error: 'HTTP 502 {"code":"upstream_bad_gateway"}',
+      }),
+    ],
+  });
+  const [knownRow, rawRow] = rows();
+  expect(knownRow?.textContent).toContain("Platform rate limit reached. Try again later.");
+  expect(rawRow?.textContent).not.toContain("HTTP 502");
+  expect(rawRow?.textContent).not.toContain("upstream_bad_gateway");
+
+  const rawDetails = [...rawRow!.querySelectorAll("button")].find((b) =>
+    b.textContent?.trim().startsWith("Details"),
+  );
+  await act(async () => rawDetails?.click());
+  expect(document.body.querySelector('[aria-label="Error details"]')?.textContent).toBe(
+    'HTTP 502 {"code":"upstream_bad_gateway"}',
+  );
+});
+
 it.each<[string | undefined, string]>([
   ["awaiting_approval", "Waiting for your approval"],
   ["retry_exhausted", "Stopped after repeated attempts"],

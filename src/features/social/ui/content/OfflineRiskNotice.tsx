@@ -74,7 +74,7 @@ export function OfflineRiskNotice({
         </span>
         <span>
           <Button variant="secondary" size="sm" onClick={onOpenAccounts}>
-            {t("Open Accounts & Settings")}
+            {t("Open accounts")}
           </Button>
         </span>
       </InfoPopover>

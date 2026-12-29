@@ -61,6 +61,7 @@ export const SOCIAL_TOOLS = [
   "sequences.list",
   "sequences.save",
   "sequences.start",
+  "sequences.resume",
   "sequences.pause",
   "sequences.stats",
   "enrollments.list",

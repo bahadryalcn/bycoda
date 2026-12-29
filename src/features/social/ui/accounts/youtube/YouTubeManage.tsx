@@ -7,7 +7,6 @@ import { Divider } from "../../../../../shared/ui/Divider";
 import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError";
 import { SectionLabel } from "../../../../../shared/ui/SectionLabel";
 import { Select } from "../../../../../shared/ui/Select";
-import { SubTabs } from "../../../../../shared/ui/SubTabs";
 import { Text } from "../../../../../shared/ui/Text";
 import type { Capability, SocialAccount } from "../../../model/social";
 import type { SocialClient } from "../../../model/socialClient";
@@ -15,6 +14,8 @@ import { socialQueryScope } from "../../../model/socialQuery";
 import type { YouTubeOperation } from "../../../model/youtubeManagement";
 import { capabilityReasonText } from "../../common/capabilityText";
 import { useAccountWrite } from "../useAccountWrite";
+import { YouTubeApproval, type ApprovalInput } from "./YouTubeApproval";
+import { youtubeFiles } from "../../../model/publishPayload";
 import { YouTubeBrowse } from "./YouTubeBrowse";
 import { YouTubeFields } from "./YouTubeFields";
 import { withDefaults, youtubePayload } from "./YouTubeFormFields";
@@ -22,9 +23,7 @@ import { asYoutubeRecord, YouTubeFacts, YouTubeResult } from "./YouTubeResult";
 import {
   isBrowseForm,
   youtubeIdKeys,
-  youtubeSections,
   youtubeViewForms,
-  youtubeViews,
   type YouTubeDraft,
   type YouTubeSection,
   type YouTubeView,
@@ -76,17 +75,17 @@ export function YouTubeManage({
   account,
   capabilities,
   disabled,
-  initialSection = "channel",
+  section,
+  view = section === "videos" ? "videos" : undefined,
 }: {
   client: SocialClient;
   account: SocialAccount;
   capabilities: Capability[];
   disabled: boolean;
-  initialSection?: YouTubeSection;
+  section: YouTubeSection;
+  view?: YouTubeView;
 }) {
   const browser = account.connection === "browser";
-  const [section, setSection] = useState(initialSection);
-  const [views, setViews] = useState<Partial<Record<YouTubeSection, YouTubeView>>>({});
   const [operation, setOperation] = useState("");
   const [drafts, setDrafts] = useState<Partial<Record<YouTubeSection, YouTubeDraft>>>({});
   const [selection, setSelection] = useState<{
@@ -123,10 +122,13 @@ export function YouTubeManage({
     t("The YouTube operation failed."),
   );
   const confirmation = useConfirm();
+  const [reviewingFile, setReviewingFile] = useState<{
+    operation: ApprovalInput;
+    local?: YouTubeDraft;
+    label?: string;
+    submit: () => Promise<void>;
+  }>();
 
-  const sectionViews = youtubeViews(section, browser);
-  const view =
-    views[section] ?? sectionViews[0]?.value ?? (section === "videos" ? "videos" : undefined);
   const forms = youtubeViewForms(section, browser, view);
   const browseForm = forms.find(isBrowseForm);
   const taskForms = forms.filter((item) => !isBrowseForm(item));
@@ -201,6 +203,30 @@ export function YouTubeManage({
       isVideoDelete && selected && selected.id === details.videoId
         ? { title: selected.title, ...details }
         : details;
+    const submit = async () => {
+      const response = await write("youtube", async () =>
+        client.request(
+          form.action,
+          await youtubePayload(form, outgoing, account.id, client.upload),
+        ),
+      );
+      if (response !== undefined) setReviewingFile(undefined);
+      finish(response, isVideoDelete ? details.videoId : undefined);
+    };
+    if (youtubeFiles(details).length) {
+      setReviewingFile({
+        operation: {
+          id: crypto.randomUUID(),
+          accountId: account.id,
+          action: form.action,
+          input: details,
+        },
+        local: outgoing,
+        label: actionLabel,
+        submit,
+      });
+      return;
+    }
     const confirmed = await confirmation.confirm({
       title: actionLabel,
       message: isVideoDelete ? (
@@ -214,20 +240,9 @@ export function YouTubeManage({
       ),
       danger: form.danger ?? false,
       confirmLabel: actionLabel,
-      details: <YouTubeFacts data={confirmationDetails} />,
+      details: <YouTubeFacts data={{ action: form.action, ...confirmationDetails }} />,
     });
-    if (!confirmed) return;
-    finish(
-      await write(
-        "youtube",
-        async () =>
-          await client.request(
-            form.action,
-            await youtubePayload(form, outgoing, account.id, client.upload),
-          ),
-      ),
-      isVideoDelete ? details.videoId : undefined,
-    );
+    if (confirmed) await submit();
   };
 
   const chooseTask = (value: string) => {
@@ -263,36 +278,25 @@ export function YouTubeManage({
     });
     setSelection(undefined);
   };
-  const review = async (target: YouTubeOperation) => {
-    const deletes = target.action.endsWith(".delete");
-    if (
-      !(await confirmation.confirm({
-        title: t("Approve YouTube operation"),
-        message: deletes ? (
-          <>
-            {account.name}
-            <br />
-            {t("This action cannot be undone.")}
-          </>
-        ) : (
-          account.name
-        ),
-        danger: deletes,
-        confirmLabel: t("Approve"),
-        details: <YouTubeFacts data={{ action: target.action, ...target.input }} />,
-      }))
-    )
-      return;
-    finish(
-      await write("youtube", () =>
-        client.request("youtube.operation.approve", {
-          accountId: account.id,
-          id: target.id,
-          confirm: true,
-        }),
-      ),
-      target.action === "youtube.video.delete" ? target.input.videoId : undefined,
-    );
+  const review = (target: YouTubeOperation) => {
+    if (target.accountId !== account.id || target.status !== "awaiting_approval") return;
+    setReviewingFile({
+      operation: target,
+      submit: async () => {
+        const response = await write("youtube", () =>
+          client.request("youtube.operation.approve", {
+            accountId: account.id,
+            id: target.id,
+            confirm: true,
+          }),
+        );
+        if (response !== undefined) setReviewingFile(undefined);
+        finish(
+          response,
+          target.action === "youtube.video.delete" ? target.input.videoId : undefined,
+        );
+      },
+    });
   };
   const reconcile = async (target: YouTubeOperation, status: "done" | "rejected") => {
     const label = status === "done" ? t("Completed") : t("Failed");
@@ -319,39 +323,8 @@ export function YouTubeManage({
   };
 
   const drilled = view === "playlists" && typeof draft.playlistId === "string" && draft.playlistId;
-  const lead =
-    sectionViews.length > 1 ? (
-      <Select
-        hideLabel
-        label={t("YouTube management")}
-        value={view ?? ""}
-        options={sectionViews}
-        onValueChange={(value) => {
-          setViews((current) => ({
-            ...current,
-            [section]: value as YouTubeView,
-          }));
-          setOperation("");
-          setResult(undefined);
-          setError("");
-        }}
-      />
-    ) : undefined;
-
   return (
     <div className="youtube-manage">
-      <SubTabs
-        wrap
-        label={t("YouTube management")}
-        value={section}
-        items={youtubeSections(browser)}
-        onValueChange={(value) => {
-          setSection(value as YouTubeSection);
-          setOperation("");
-          setResult(undefined);
-          setError("");
-        }}
-      />
       {browseForm ? (
         <YouTubeBrowse
           key={`${section}:${view ?? ""}`}
@@ -359,9 +332,11 @@ export function YouTubeManage({
           account={account}
           form={browseForm}
           title={drilled ? t("Playlist items") : browseTitle(browseForm.action)}
-          lead={lead}
           draft={draft}
-          setField={setField}
+          setField={(key, value) => {
+            if (selected && (key === "status" || youtubeIdKeys.has(key))) clearSelection();
+            setField(key, value);
+          }}
           blocked={blocked}
           browser={browser}
           selectedId={selected?.id}
@@ -375,13 +350,7 @@ export function YouTubeManage({
               ? undefined
               : pick
           }
-          review={
-            reviewing
-              ? (target) => {
-                  review(target).catch(handleError);
-                }
-              : undefined
-          }
+          review={reviewing ? review : undefined}
           reconcile={
             reviewing
               ? (target, status) => {
@@ -391,8 +360,6 @@ export function YouTubeManage({
           }
           emptyText={emptyText(browseForm.action)}
         />
-      ) : lead ? (
-        <div className="youtube-head">{lead}</div>
       ) : null}
       {form ? (
         <section className="youtube-task" aria-label={t("Actions")}>
@@ -430,7 +397,10 @@ export function YouTubeManage({
               key={form.action}
               client={client}
               accountId={account.id}
-              fields={taskFields}
+              fields={taskFields.filter(
+                ({ key }) =>
+                  !selected?.keys.includes(key) || (!youtubeIdKeys.has(key) && key !== "status"),
+              )}
               draft={effective}
               setField={setField}
               disabled={busy || blocked}
@@ -491,6 +461,20 @@ export function YouTubeManage({
         <Text size="caption" tone="secondary">
           {t("Connect this channel with the YouTube API to edit its description or banner.")}
         </Text>
+      ) : null}
+      {reviewingFile && reviewingFile.operation.accountId === account.id && !blocked ? (
+        <YouTubeApproval
+          key={reviewingFile.operation.id}
+          accountName={account.name}
+          client={client}
+          busy={busy}
+          operation={reviewingFile.operation}
+          local={reviewingFile.local}
+          confirmLabel={reviewingFile.label}
+          onCancel={() => setReviewingFile(undefined)}
+          onApprove={() => void reviewingFile.submit().catch(handleError)}
+          error={failureTitle ? <InlineError details={details}>{failureTitle}</InlineError> : null}
+        />
       ) : null}
       {confirmation.dialog}
     </div>

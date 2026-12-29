@@ -2,7 +2,13 @@ import { useRef, useState } from "react";
 import { formatDate, t } from "../../../../shared/i18n";
 import { wallClockNow } from "../../../../shared/lib/time/wallClock";
 import type { SocialClient } from "../../model/socialClient";
-import { moveKey, movePost, type MoveResult, type MoveSubject } from "./postMoves";
+import {
+  occurrenceConflict,
+  moveKey,
+  movePost,
+  type MoveResult,
+  type MoveSubject,
+} from "./postMoves";
 import { kitErrorText } from "./useContentKit";
 
 export type MoveNotice =
@@ -43,17 +49,19 @@ export function usePostMoves(client: SocialClient, scope: string, refetch: () =>
       .revert()
       .finally(() => running.current.delete(key))
       .then(
-        () => {
-          onMoved?.(moved.previousAt);
+        (restoredAt) => {
+          onMoved?.(restoredAt);
           show({
             tone: "success",
-            text: t("Moved back to {p0}.", { p0: moveTimeLabel(moved.previousAt) }),
+            text: t("Moved back to {p0}.", { p0: moveTimeLabel(restoredAt) }),
           });
         },
         (cause: unknown) =>
           show({
             tone: "danger",
-            text: t("Could not move the post back."),
+            text: occurrenceConflict(cause)
+              ? t("This post changed. Review its latest time before moving it again.")
+              : t("Could not move the post back."),
             details: kitErrorText(cause),
           }),
       )
@@ -82,7 +90,7 @@ export function usePostMoves(client: SocialClient, scope: string, refetch: () =>
           show({
             tone: "success",
             text: moved.needsApproval
-              ? t("Moved to {p0}. Approve the new time in the program review.", { p0: time })
+              ? t("Moved to {p0}. Approve the new time in the repeating post review.", { p0: time })
               : t("Moved to {p0}.", { p0: time }),
             // The Host refuses a time that has passed, so a late post cannot go back.
             ...(moved.previousAt > wallClockNow() ? { undo: () => undo(key, moved, onMoved) } : {}),
@@ -92,7 +100,9 @@ export function usePostMoves(client: SocialClient, scope: string, refetch: () =>
           if (chipId) releaseChip(chipId);
           show({
             tone: "danger",
-            text: t("Could not move the post."),
+            text: occurrenceConflict(cause)
+              ? t("This post changed. Review its latest time before moving it again.")
+              : t("Could not move the post."),
             details: kitErrorText(cause),
           });
         },

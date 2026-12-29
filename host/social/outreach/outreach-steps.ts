@@ -1,3 +1,5 @@
+import { checkStep, stepAuthority } from "./outreach-authority";
+import { isDeepStrictEqual } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 import type { ContactHandle, SocialPerson } from "../../../src/features/social/model/audience";
 import { nextWorkingStart, withinWorkingHours } from "../../../src/features/social/model/autonomy";
@@ -46,6 +48,7 @@ export class StepStop extends Error {
 }
 
 export type StepContext = {
+  clock?: () => number;
   service: SocialServiceApi;
   store: SocialAudienceStore;
   now: number;
@@ -276,7 +279,10 @@ export async function prepareStep(
   if (!contact) throw new StepStop("failed", "Contact not found.");
   if (contact.optedOut) throw new StepStop("suppressed", "Recipient opted out.");
   if (!contact.projectIds.includes(projectId))
-    throw new StepStop("failed", "Recipient is not shared with the sequence project.");
+    throw new StepStop(
+      "failed",
+      "Recipient is not shared with the project that owns the message series.",
+    );
   await checkSendable(service, { contactId: handle.contactId, personId: person.id }, step.channel);
 
   const publicReply = step.channel === "comment" || step.channel === "mention";
@@ -346,6 +352,7 @@ export async function dispatchStep(
   plan: StepPlan,
 ): Promise<string | undefined> {
   const { service, store, now } = ctx;
+  const authority = stepAuthority(sequence, enrollment);
   if (plan.channel === "email") {
     if (!plan.emailAccount || plan.subject === undefined)
       throw new Error("Email step is not prepared.");
@@ -357,6 +364,44 @@ export async function dispatchStep(
       body: plan.text,
       idempotencyKey: `outreach:${enrollment.id}:${step.id}`,
       deps: { smtp: ctx.smtp },
+      beforeDelivery: async (message) => {
+        const dispatchMessage = `Subject: ${message.subject}\n\n${message.text}`;
+        await store.transaction(async () => {
+          await service.assertSendable(
+            { personId: plan.person.id, email: emailAddressFor(plan.person) },
+            "email",
+          );
+          const current = ctx.clock?.() ?? now;
+          const person = await store.getPerson(plan.person.id);
+          if (
+            !person ||
+            emailAddressFor(person) !== emailAddressFor(plan.person) ||
+            !isDeepStrictEqual(
+              await store.getRecord("email-account", plan.accountId),
+              plan.emailAccount,
+            )
+          )
+            throw new StepStop("defer", "The email account or address changed.", current + HOUR_MS);
+          if (
+            (await service.setting("sending")) !== "true" ||
+            (await service.setting("stopped")) === "true" ||
+            (await service.setting("ai.stopped")) === "true"
+          )
+            throw new StepStop("defer", "Sending is stopped.", current + HOUR_MS);
+          await checkAutonomy({ ...ctx, now: current }, plan, plan.accountId);
+          await checkStep(store, authority);
+          if (
+            !(await store.updateEnrollmentIfCurrent(enrollment, {
+              ...enrollment,
+              emailPreparing: undefined,
+              dispatchMessage,
+            }))
+          )
+            throw new StepStop("defer", "This enrollment changed.", current + HOUR_MS);
+        });
+        delete enrollment.emailPreparing;
+        enrollment.dispatchMessage = dispatchMessage;
+      },
       assertSendable: (target, channel) => service.assertSendable(target, channel),
     });
     await store.incrementCounter(
@@ -381,11 +426,13 @@ export async function dispatchStep(
       ...(plan.postId ? { postId: plan.postId } : {}),
     },
   );
+  await checkStep(store, authority);
   const job = await service.sendDraft(
     plan.principal,
     draft.id,
     publicReply ? "comments" : "messages",
     randomUUID(),
+    authority,
   );
   await countSentStep(store, sequence.id, now);
   await recordStep(service, plan, "queued", now);

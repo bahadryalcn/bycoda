@@ -15,11 +15,14 @@ export function LiveDestinationPicker({
   accounts,
   selected,
   disabledReason,
+  includeManual = true,
   onToggle,
 }: {
   accounts: readonly LiveStreamLiveAccount[];
   selected: readonly string[];
   disabledReason?: string;
+  /** Show the manual OBS option inline (when no connected accounts exist). */
+  includeManual?: boolean;
   onToggle: (key: string) => void;
 }) {
   const t = useT();
@@ -69,19 +72,21 @@ export function LiveDestinationPicker({
           {t("You can stream to up to {p0} accounts.", { p0: LIVE_STREAM_MAX_ACCOUNTS })}
         </InlineMessage>
       ) : null}
-      <FieldGroup legend={t("Manual")} gap="sm">
-        <Checkbox
-          size="body"
-          label={t("Configured OBS server")}
-          checked={selected.includes(CONFIGURED_OBS)}
-          disabled={disabled}
-          disabledReason={disabledReason}
-          onChange={() => onToggle(CONFIGURED_OBS)}
-        />
-        <Text size="caption" tone="secondary">
-          {t("Uses the server and key already set in OBS. Cannot be combined with accounts.")}
-        </Text>
-      </FieldGroup>
+      {includeManual ? (
+        <FieldGroup legend={t("Manual")} gap="sm">
+          <Checkbox
+            size="body"
+            label={t("Configured OBS server")}
+            checked={selected.includes(CONFIGURED_OBS)}
+            disabled={disabled}
+            disabledReason={disabledReason}
+            onChange={() => onToggle(CONFIGURED_OBS)}
+          />
+          <Text size="caption" tone="secondary">
+            {t("Uses the server and key already set in OBS. Cannot be combined with accounts.")}
+          </Text>
+        </FieldGroup>
+      ) : null}
     </FieldGroup>
   );
 }

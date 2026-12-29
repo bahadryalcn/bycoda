@@ -2,6 +2,7 @@ import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { useState } from "react";
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
+import { CopyButton } from "../../../../shared/ui/CopyButton";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
 import { InlineError } from "../../../../shared/ui/InlineError";
 import { Modal, ModalActions } from "../../../../shared/ui/Modal";
@@ -254,9 +255,10 @@ export function PersonDataSection({
           size="lg"
           footer={
             <ModalActions>
-              <Button variant="secondary" onClick={() => setExported(undefined)}>
+              <Button variant="ghost" onClick={() => setExported(undefined)}>
                 {t("Close")}
               </Button>
+              <CopyButton variant="primary" label={t("Copy")} text={exported} />
             </ModalActions>
           }
         >

@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { SocialJob, SocialSnapshot } from "../../model/social";
 import { draftGate, postHasLockingJob, publishGate } from "./contentGate";
+import type { Problem } from "./contentRules";
 
 const shell = { hostOnline: true, unreachable: false, aiStopped: false };
 const snapshot = { sendingEnabled: true } as SocialSnapshot;
 const base = { snapshot, projectId: "p1", shell, busy: false };
+const problem = (text: string, patch: Partial<Problem> = {}): Problem => ({
+  text,
+  kind: "missing",
+  ...patch,
+});
 
 describe("publish gate", () => {
   it("gives the first closed reason in the order the owner fixes things", () => {
@@ -21,39 +27,47 @@ describe("publish gate", () => {
     ).toMatchObject({
       disabled: true,
     });
-    expect(publishGate({ ...base, locked: "Locked.", problems: [{ text: "x" }] })).toEqual({
+    expect(publishGate({ ...base, locked: "Locked.", problems: [problem("x")] })).toEqual({
       disabled: true,
       disabledReason: "Locked.",
     });
   });
 
-  it("says sending is off and points to Accounts & Settings", () => {
-    expect(
-      publishGate({ ...base, snapshot: { sendingEnabled: false } as SocialSnapshot, problems: [] }),
-    ).toEqual({
-      disabled: true,
-      disabledReason: "Sending is off. Turn it on in Accounts & Settings.",
-      fix: "accounts",
+  it("names the offline computer before a lock, and sending only when the post is ready", () => {
+    const off = { sendingEnabled: false } as SocialSnapshot;
+    const offline = { ...shell, hostOnline: false };
+    expect(publishGate({ ...base, shell: offline, locked: "Locked.", problems: [] })).toMatchObject(
+      { disabledReason: "Bycoda cannot reach this computer. Your post stays here." },
+    );
+    expect(publishGate({ ...base, snapshot: off, problems: [problem("First.")] })).toMatchObject({
+      disabledReason: "First.",
     });
+    expect(publishGate({ ...base, snapshot: off, problems: [] })).toEqual({
+      disabled: true,
+      disabledReason: "Sending is off on this computer.",
+      sendingOff: true,
+    });
+    expect(
+      publishGate({
+        ...base,
+        snapshot: { sendingEnabled: true, stopped: true } as SocialSnapshot,
+        problems: [],
+      }),
+    ).toMatchObject({ sendingOff: true });
   });
 
   it("shows the first problem as the reason, and is enabled when there are none", () => {
-    expect(publishGate({ ...base, problems: [{ text: "First." }, { text: "Second." }] })).toEqual({
+    expect(publishGate({ ...base, problems: [problem("First."), problem("Second.")] })).toEqual({
       disabled: true,
       disabledReason: "First.",
+      problem: problem("First."),
     });
     expect(publishGate({ ...base, problems: [] })).toEqual({ disabled: false });
   });
 
-  it("links a publish permission problem to the account settings", () => {
-    const text = "QA: Grant publishing permission for this project in Accounts first.";
-    expect(
-      publishGate({ ...base, problems: [{ text, accountId: "qa", fix: "accounts" }] }),
-    ).toEqual({
-      disabled: true,
-      disabledReason: text,
-      fix: "accounts",
-    });
+  it("keeps a draft open for a permission problem, which only publishing needs", () => {
+    const found = problem("No permission.", { accountId: "qa", fix: "accounts" });
+    expect(publishGate({ ...base, problems: [found] })).toMatchObject({ problem: found });
     expect(draftGate({ ...base, hasAccounts: true, hasContent: true })).toEqual({
       disabled: false,
     });
@@ -119,7 +133,7 @@ it("blocks a draft save until every missing selected target is explicitly remove
   const input = { ...base, hasAccounts: true, hasContent: true };
   expect(draftGate({ ...input, hasMissingAccounts: true })).toMatchObject({
     disabled: true,
-    disabledReason: "This account is no longer available. Uncheck it to continue.",
+    disabledReason: "A chosen account is no longer available.",
   });
   expect(draftGate({ ...input, hasMissingAccounts: false })).toEqual({ disabled: false });
 });

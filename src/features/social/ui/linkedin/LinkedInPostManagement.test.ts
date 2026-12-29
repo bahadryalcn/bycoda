@@ -28,10 +28,15 @@ it("explains an expired post review without submitting a change", async () => {
     [...element.querySelectorAll("button")].find((item) => item.textContent === text)!;
   try {
     act(() =>
-      root.render(createElement(LinkedInPostManagement, { account, client, disabled: false })),
+      root.render(
+        createElement(LinkedInPostManagement, {
+          account,
+          client,
+          disabled: false,
+          reviewOnly: true,
+        }),
+      ),
     );
-    await act(async () => element.querySelector("summary")!.click());
-    await act(async () => [...element.querySelectorAll("summary")].at(-1)!.click());
     const field = element.querySelector("input")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
@@ -88,7 +93,6 @@ it("loads older published posts into the same picker", async () => {
     act(() =>
       root.render(createElement(LinkedInPostManagement, { account, client, disabled: false })),
     );
-    await act(async () => element.querySelector("summary")!.click());
     await act(async () => button("Refresh")!.click());
     expect(button("Load more")).toBeDefined();
     await act(async () => button("Load more")!.click());

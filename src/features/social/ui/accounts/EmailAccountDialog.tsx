@@ -3,14 +3,15 @@ import { useId, useState } from "react";
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { Checkbox } from "../../../../shared/ui/Checkbox";
+import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { FieldGroup } from "../../../../shared/ui/FieldGroup";
 
 import { Modal, ModalActions } from "../../../../shared/ui/Modal";
 import { PasswordField } from "../../../../shared/ui/PasswordField";
 import { Select } from "../../../../shared/ui/Select";
+import { Text } from "../../../../shared/ui/Text";
 import { TextField } from "../../../../shared/ui/TextField";
 import type { EmailAccount } from "../../model/outreach";
-import type { SocialPlatform } from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
 import { useSocialPending } from "../../hooks/useSocialPending";
 import { gateReason, type ActionGate } from "../common/DisabledReason";
@@ -20,10 +21,10 @@ import {
   emailFormError,
   emailSaveInput,
   requiresEmailSecret,
+  withPort,
   type EmailDraft,
   type EmailKind,
 } from "./emailAccountForm";
-import { ProviderSelect } from "./ProviderSelect";
 import "./accounts.css";
 
 export type EmailAccountDialogProps = {
@@ -31,8 +32,8 @@ export type EmailAccountDialogProps = {
   account?: EmailAccount;
   onClose(): void;
   onSaved(account: EmailAccount): void;
-  /** Shows the platform select and returns to the social account form with the chosen platform. Omit when opened on its own. */
-  onSwitchToAccount?(platform: SocialPlatform): void;
+  /** Returns to the choice of platform. Omit when the dialog edits one sender. */
+  onBack?(): void;
 };
 
 function kindText(kind: EmailKind): string {
@@ -55,7 +56,7 @@ export function EmailAccountDialog({
   account,
   onClose,
   onSaved,
-  onSwitchToAccount,
+  onBack,
 }: EmailAccountDialogProps) {
   const formId = useId();
   const reasonId = useId();
@@ -88,13 +89,25 @@ export function EmailAccountDialog({
 
   return (
     <Modal
+      // Opened from the platform step it is the same dialog's next step, so it does not fade in.
+      motion={onBack ? "none" : undefined}
       title={account ? t("Edit email account") : t("Add email account")}
       onClose={() => {
         if (!saving) onClose();
       }}
       size="md"
       footer={
-        <ModalActions reason={gateReason(gate)} reasonId={reasonId}>
+        <ModalActions
+          reason={gateReason(gate)}
+          reasonId={reasonId}
+          start={
+            onBack ? (
+              <Button variant="ghost" disabled={saving} onClick={onBack}>
+                {t("Back")}
+              </Button>
+            ) : undefined
+          }
+        >
           <Button variant="ghost" disabled={saving} onClick={onClose}>
             {t("Cancel")}
           </Button>
@@ -120,14 +133,6 @@ export function EmailAccountDialog({
         }}
       >
         <FieldGroup variant="bare" disabled={saving}>
-          {!account && onSwitchToAccount ? (
-            <ProviderSelect
-              value="email"
-              onChange={(next) => {
-                if (next !== "email" && !saving) onSwitchToAccount(next);
-              }}
-            />
-          ) : null}
           <Select
             label={t("Email provider")}
             value={draft.kind}
@@ -166,20 +171,34 @@ export function EmailAccountDialog({
                 maxLength={253}
                 onChange={(event) => update({ host: event.currentTarget.value })}
               />
-              <TextField
-                label={t("Port")}
-                numeric
-                value={draft.port}
-                onChange={(event) => update({ port: event.currentTarget.value })}
-              />
-              <Checkbox
-                checked={draft.secure}
-                onChange={(event) => update({ secure: event.target.checked })}
-                label={t("Use TLS")}
-                size="secondary"
-                leading="inherit"
-                className="social-check"
-              />
+              <Disclosure
+                summary={
+                  <span className="social-detail-topic">
+                    {t("Port and encryption")}
+                    <Text as="span" size="caption" tone="muted" truncate>
+                      {draft.secure
+                        ? t("{p0}, TLS from the start", { p0: draft.port })
+                        : t("{p0}, TLS when the server offers it", { p0: draft.port })}
+                    </Text>
+                  </span>
+                }
+                variant="row"
+                size="sm"
+              >
+                <TextField
+                  label={t("Port")}
+                  numeric
+                  value={draft.port}
+                  onChange={(event) => update(withPort(event.currentTarget.value))}
+                />
+                <Checkbox
+                  checked={draft.secure}
+                  onChange={(event) => update({ secure: event.target.checked })}
+                  label={t("Use TLS from the start of the connection")}
+                  size="secondary"
+                  leading="inherit"
+                />
+              </Disclosure>
             </>
           ) : null}
           <PasswordField

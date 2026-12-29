@@ -1,10 +1,21 @@
 import type { ProgramSchedule } from "../../model/socialProgram";
-import type { RepeatDraft } from "./contentDraft";
+import { scheduledMs, type ContentDraft, type RepeatDraft } from "./contentDraft";
 
 /** The Host refuses a longer gap between two posts of a program. */
 export const REPEAT_MAX_MINUTES = 7 * 24 * 60;
 
 const EVERY_DAY = [1, 2, 3, 4, 5, 6, 7];
+
+const MINUTE = 60_000;
+
+/**
+ * When the first post of a repeating draft goes out. The Host plans on whole minutes and passes
+ * over one that has begun, so "now" leaves it one full minute to save and turn the post on;
+ * otherwise a weekly post would wait a week.
+ */
+export function repeatStart(draft: ContentDraft, now: number): number {
+  return scheduledMs(draft) ?? (Math.floor(now / MINUTE) + 2) * MINUTE;
+}
 
 /**
  * The program schedule of a repeat choice. Daily, weekly and monthly keep the clock time of the

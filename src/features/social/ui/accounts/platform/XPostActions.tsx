@@ -4,7 +4,6 @@ import { Button } from "../../../../../shared/ui/Button";
 import { Checkbox } from "../../../../../shared/ui/Checkbox";
 import { Disclosure } from "../../../../../shared/ui/Disclosure";
 import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError";
-import { SectionLabel } from "../../../../../shared/ui/SectionLabel";
 import { Select } from "../../../../../shared/ui/Select";
 import { TextField } from "../../../../../shared/ui/TextField";
 import { isXResourceId } from "../../../../../integrations/social/adapters/x-identifiers";
@@ -25,7 +24,7 @@ type PostAction = {
 
 const actions: PostAction[] = [
   { value: "deletePost", label: () => t("Delete post"), target: "post" },
-  { value: "like", label: () => t("Like"), target: "post", toggle: true },
+  { value: "like", label: () => t("Like (action)"), target: "post", toggle: true },
   { value: "repost", label: () => t("Repost"), target: "post", toggle: true },
   {
     value: "bookmark",
@@ -54,11 +53,12 @@ type Props = {
   account: SocialAccount;
   client: SocialClient;
   disabled: boolean;
+  targetType?: "post" | "user";
 };
 
 /** One reviewed action on a post or an account. Posts are picked from your published posts. */
-export function XPostActions({ account, client, disabled }: Props) {
-  const [kind, setKind] = useState<XApplyKind>("deletePost");
+export function XPostActions({ account, client, disabled, targetType = "post" }: Props) {
+  const [kind, setKind] = useState<XApplyKind | "">("");
   const [jobs, setJobs] = useState<SocialJob[]>();
   const [picked, setPicked] = useState("");
   const [manual, setManual] = useState("");
@@ -67,15 +67,17 @@ export function XPostActions({ account, client, disabled }: Props) {
   const listing = useAccountWrite(t("Could not load your posts."));
   const x = useXApply(account, client);
   const browser = account.connection === "browser";
-  const options = actions.filter((action) =>
-    browser
-      ? action.value === "deletePost"
-      : !action.enterprise || account.xApiProduct === "enterprise",
+  const options = actions.filter(
+    (action) =>
+      action.target === targetType &&
+      (browser
+        ? action.value === "deletePost"
+        : !action.enterprise || account.xApiProduct === "enterprise"),
   );
-  const action = options.find((item) => item.value === kind) ?? options[0]!;
+  const action = options.find((item) => item.value === kind);
   const posts = xPublishedPosts(jobs ?? [], account.id);
   const postId = manual.trim() || posts.find((job) => job.id === picked)?.platformId || "";
-  const target = action.target === "post" ? postId : userId.trim();
+  const target = targetType === "post" ? postId : userId.trim();
   const valid = isXResourceId(target);
   const loadPosts = () =>
     listing.write("posts", async () => {
@@ -89,6 +91,7 @@ export function XPostActions({ account, client, disabled }: Props) {
       setJobs(page.snapshot?.jobs ?? []);
     });
   const review = async () => {
+    if (!action || !valid) return;
     const known = posts.find((job) => job.platformId === postId);
     const postLabel = known ? xPostLabel(known) : postId;
     const done = await x.apply({
@@ -115,22 +118,7 @@ export function XPostActions({ account, client, disabled }: Props) {
   const busy = disabled || x.busy;
   return (
     <div className="social-x-group">
-      <SectionLabel variant="inline" size="secondary" as="h4">
-        {browser ? t("Delete post") : t("Posts and accounts")}
-      </SectionLabel>
-      {browser ? null : (
-        <Select
-          label={t("X API action")}
-          value={action.value}
-          options={options.map((item) => ({
-            value: item.value,
-            label: item.label(),
-          }))}
-          onValueChange={(value) => setKind(value as XApplyKind)}
-          disabled={busy}
-        />
-      )}
-      {action.target === "post" ? (
+      {targetType === "post" ? (
         <>
           <div className="social-x-toolbar social-x-toolbar-pick">
             <Select
@@ -191,7 +179,20 @@ export function XPostActions({ account, client, disabled }: Props) {
           onChange={(event) => setUserId(event.currentTarget.value)}
         />
       )}
-      {action.toggle ? (
+      <Select
+        label={t("Action")}
+        value={action?.value ?? ""}
+        options={[
+          { value: "", label: t("Choose an action") },
+          ...options.map((item) => ({
+            value: item.value,
+            label: item.label(),
+          })),
+        ]}
+        onValueChange={(value) => setKind(value as XApplyKind | "")}
+        disabled={busy}
+      />
+      {action?.toggle ? (
         <Checkbox
           size="secondary"
           label={t("Enable")}
@@ -204,9 +205,15 @@ export function XPostActions({ account, client, disabled }: Props) {
         size="sm"
         variant="primary"
         className="self-start"
-        disabled={busy || !valid}
+        disabled={busy || !valid || !action}
         disabledReason={
-          busy ? t("Wait for the current change to finish.") : t("Enter a valid post ID first.")
+          busy
+            ? t("Wait for the current change to finish.")
+            : !valid
+              ? targetType === "post"
+                ? t("Enter a valid post ID first.")
+                : t("Enter a valid X user ID first.")
+              : t("Choose an action")
         }
         loading={x.busy}
         onClick={() => void review().catch(() => undefined)}

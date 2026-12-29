@@ -2,7 +2,6 @@ import { useState } from "react";
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
-import { FieldGroup } from "../../../../shared/ui/FieldGroup";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
 import { Text } from "../../../../shared/ui/Text";
 import type {
@@ -24,25 +23,39 @@ const actionLabel = (action: InstagramModerationAction) => {
   }
 };
 
-type Page = { requests: InstagramModerationReview[]; next?: string };
+type Page = { requests: InstagramModerationReview[]; next?: string; revision?: number };
+
+export function readInstagramDecisions(
+  client: SocialClient,
+  target: string | { accountId: string },
+  before?: string,
+) {
+  return client.request<Page>("instagram.comments.requests.list", {
+    ...(typeof target === "string" ? { threadId: target } : target),
+    ...(before ? { before } : {}),
+  });
+}
 
 export function InstagramModerationReviews({
   client,
   threadId,
+  selected,
+  onDone,
 }: {
   client: SocialClient;
   threadId: string;
+  selected?: InstagramModerationReview;
+  onDone?: () => void;
 }) {
-  const [page, setPage] = useState<Page>();
+  const [page, setPage] = useState<Page | undefined>(
+    selected ? { requests: [selected] } : undefined,
+  );
   const confirmation = useConfirm();
   const { write, is, failureTitle, details } = useAccountWrite(
     t("Instagram could not complete this action."),
   );
   const load = async (before?: string) => {
-    const current = await client.request<Page>("instagram.comments.requests.list", {
-      threadId,
-      ...(before ? { before } : {}),
-    });
+    const current = await readInstagramDecisions(client, threadId, before);
     setPage((previous) =>
       before && previous
         ? { ...current, requests: [...previous.requests, ...current.requests] }
@@ -56,12 +69,12 @@ export function InstagramModerationReviews({
     const { commentText, ...request } = review;
     if (decision === "approve" && commentText === undefined) return;
     const approved =
-      decision === "approve"
+      decision === "approve" && request.action === "delete"
         ? confirmation.confirm({
             title: actionLabel(request.action),
             message: commentText,
             confirmLabel: t("Approve"),
-            danger: request.action === "delete",
+            danger: true,
           })
         : Promise.resolve(true);
     void approved
@@ -87,23 +100,29 @@ export function InstagramModerationReviews({
                 },
             );
           }
+          if (selected) {
+            if (result.status !== "uncertain") onDone?.();
+            return;
+          }
           await load();
         });
       })
       .catch(() => undefined);
   };
   return (
-    <FieldGroup legend={t("Instagram moderation requests")}>
-      <Button
-        variant="secondary"
-        size="sm"
-        disabled={is("read:more")}
-        disabledReason={t("Wait for the current operation to finish")}
-        loading={is("read")}
-        onClick={() => read()}
-      >
-        {t("Review Instagram moderation requests")}
-      </Button>
+    <>
+      {!selected ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={is("read:more")}
+          disabledReason={t("Wait for the current operation to finish")}
+          loading={is("read")}
+          onClick={() => read()}
+        >
+          {t("Review Instagram moderation requests")}
+        </Button>
+      ) : null}
       {page?.requests.length === 0 ? (
         <Text size="caption" tone="muted">
           {t("No Instagram moderation requests.")}
@@ -115,7 +134,7 @@ export function InstagramModerationReviews({
             <li key={request.id}>
               <Text as="p">{actionLabel(request.action)}</Text>
               {request.commentText !== undefined ? (
-                <Text as="p" tone="secondary">
+                <Text as="p" tone="secondary" className="whitespace-pre-wrap wrap-anywhere">
                   {request.commentText}
                 </Text>
               ) : null}
@@ -168,6 +187,6 @@ export function InstagramModerationReviews({
       ) : null}
       {failureTitle ? <InlineError details={details}>{failureTitle}</InlineError> : null}
       {confirmation.dialog}
-    </FieldGroup>
+    </>
   );
 }

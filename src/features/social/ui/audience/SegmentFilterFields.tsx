@@ -1,11 +1,14 @@
-import type { ReactNode } from "react";
+import { useState } from "react";
 import { t } from "../../../../shared/i18n";
-import { Checkbox } from "../../../../shared/ui/Checkbox";
+import { Button } from "../../../../shared/ui/Button";
 import { Disclosure } from "../../../../shared/ui/Disclosure";
-import { FieldGroup } from "../../../../shared/ui/FieldGroup";
-import { Text } from "../../../../shared/ui/Text";
 import { NumberField } from "../../../../shared/ui/NumberField";
+import {
+  SearchableSelect,
+  type SearchableSelectOption,
+} from "../../../../shared/ui/SearchableSelect";
 import { TagInput } from "../../../../shared/ui/TagInput";
+import { Text } from "../../../../shared/ui/Text";
 import { TextField } from "../../../../shared/ui/TextField";
 import { SOCIAL_PLATFORMS, SOCIAL_PLATFORM_NAMES, type SocialPlatform } from "../../model/social";
 import type { AudienceFilter, InteractionKind, PersonStage } from "../../model/audience";
@@ -45,111 +48,128 @@ export function withFilterField(filter: AudienceFilter, patch: AudienceFilter): 
   return next;
 }
 
-function toggle<T>(values: readonly T[] | undefined, value: T): T[] {
-  const current = values ?? [];
-  return current.includes(value) ? current.filter((item) => item !== value) : [...current, value];
-}
-
-function CheckGroup<T extends string>({
-  legend,
-  options,
-  selected,
-  onToggle,
-  disabled,
-}: {
-  legend: string;
-  options: readonly { value: T; label: ReactNode }[];
-  selected: readonly T[] | undefined;
-  onToggle: (value: T) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <FieldGroup legend={legend} layout="row" gap="sm" disabled={disabled}>
-      {options.map((option) => (
-        <Checkbox
-          checked={selected?.includes(option.value) ?? false}
-          onChange={() => onToggle(option.value)}
-          label={option.label}
-          key={option.value}
-          tone="primary"
-          size="secondary"
-          leading="inherit"
-          className="audience-check"
-        />
-      ))}
-    </FieldGroup>
-  );
-}
-
 /** How many of the optional conditions (tags, language, score, text) are set. */
-function detailCount(filter: AudienceFilter): number {
-  return [filter.tags?.length, filter.language, filter.minScore !== undefined, filter.query].filter(
-    Boolean,
-  ).length;
+function detailCount(filter: AudienceFilter, showQuery: boolean): number {
+  return [
+    filter.tags?.length,
+    filter.language,
+    filter.minScore !== undefined,
+    showQuery ? filter.query : undefined,
+  ].filter(Boolean).length;
 }
 
 /**
- * Conditions of a segment: the pickers people use most (accounts, stage, how they came in) first,
- * the rest behind one disclosure that opens by itself when a condition in it is set. Every
- * condition is optional; the caller decides whether an empty filter is allowed.
+ * Conditions of a smart list or live table filter: compact multi-select pickers for platforms,
+ * status and source first, and the less common conditions behind one "More options" disclosure.
  */
 export function SegmentFilterFields({
   value,
   onChange,
+  connectedPlatforms = [],
+  showQuery = true,
   disabled,
 }: {
   value: AudienceFilter;
   onChange: (filter: AudienceFilter) => void;
+  /** Connected platforms appear first; other platforms sit behind a toggle when any are connected. */
+  connectedPlatforms?: readonly SocialPlatform[];
+  /** Hide the text-contains field inside the toolbar filter popover where Search is adjacent. */
+  showQuery?: boolean;
   disabled?: boolean;
 }) {
+  const connected = new Set(connectedPlatforms);
+  const selectedPlatforms = new Set(value.platforms ?? []);
+  const hasConnectedScope = connected.size > 0 && connected.size < SOCIAL_PLATFORMS.length;
+  const hasNonConnectedSelected = [...selectedPlatforms].some(
+    (platform) => !connected.has(platform),
+  );
+  const [showAllPlatforms, setShowAllPlatforms] = useState(hasNonConnectedSelected);
   const summary = filterSummary(value);
-  const extra = detailCount(value);
+  const extra = detailCount(value, showQuery);
+
+  const visiblePlatforms =
+    !hasConnectedScope || showAllPlatforms
+      ? [
+          ...SOCIAL_PLATFORMS.filter((platform) => connected.has(platform)),
+          ...SOCIAL_PLATFORMS.filter((platform) => !connected.has(platform)),
+        ]
+      : SOCIAL_PLATFORMS.filter(
+          (platform) => connected.has(platform) || selectedPlatforms.has(platform),
+        );
+
+  const platformOptions: SearchableSelectOption[] = visiblePlatforms.map((platform) => ({
+    value: platform,
+    label: SOCIAL_PLATFORM_NAMES[platform],
+    icon: <PlatformIcon platform={platform} />,
+    ...(hasConnectedScope && showAllPlatforms
+      ? { group: connected.has(platform) ? t("Your accounts") : t("Other platforms") }
+      : {}),
+  }));
+
+  const stageOptions: SearchableSelectOption[] = ALL_STAGES.map((stage) => ({
+    value: stage,
+    label: stageLabel(stage),
+  }));
+
+  const sourceOptions: SearchableSelectOption[] = SOURCE_KINDS.map((kind) => ({
+    value: kind,
+    label: interactionLabel(kind),
+  }));
+
   return (
     <div className="audience-stack">
       {summary.length ? (
-        <Text as="p" tone="secondary" className="audience-muted">
+        <Text as="p" size="caption" tone="secondary" className="audience-muted">
           {t("People who match all of: {p0}.", { p0: summary.join("; ") })}
         </Text>
       ) : null}
-      <CheckGroup<SocialPlatform>
-        legend={t("Accounts on")}
+      <div className="audience-pair">
+        <SearchableSelect
+          multiple
+          label={t("Accounts on")}
+          placeholder={t("Any account")}
+          value={value.platforms ?? []}
+          options={platformOptions}
+          disabled={disabled}
+          onChange={(platforms) =>
+            onChange(withFilterField(value, { platforms: platforms as SocialPlatform[] }))
+          }
+          footer={
+            hasConnectedScope ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowAllPlatforms((shown) => !shown)}
+              >
+                {showAllPlatforms ? t("Connected accounts only") : t("All platforms")}
+              </Button>
+            ) : undefined
+          }
+        />
+        <SearchableSelect
+          multiple
+          label={t("Status")}
+          placeholder={t("Any status")}
+          value={value.stages ?? []}
+          options={stageOptions}
+          disabled={disabled}
+          onChange={(stages) =>
+            onChange(withFilterField(value, { stages: stages as PersonStage[] }))
+          }
+        />
+      </div>
+      <SearchableSelect
+        multiple
+        label={t("Came in through")}
+        placeholder={t("Any source")}
+        value={value.sources ?? []}
+        options={sourceOptions}
         disabled={disabled}
-        options={SOCIAL_PLATFORMS.map((platform) => ({
-          value: platform,
-          label: (
-            <span className="audience-choice">
-              <PlatformIcon platform={platform} />
-              <span>{SOCIAL_PLATFORM_NAMES[platform]}</span>
-            </span>
-          ),
-        }))}
-        selected={value.platforms}
-        onToggle={(platform) =>
-          onChange(withFilterField(value, { platforms: toggle(value.platforms, platform) }))
+        onChange={(sources) =>
+          onChange(withFilterField(value, { sources: sources as InteractionKind[] }))
         }
       />
-      <CheckGroup<PersonStage>
-        legend={t("Stage is one of")}
-        disabled={disabled}
-        options={ALL_STAGES.map((stage) => ({ value: stage, label: stageLabel(stage) }))}
-        selected={value.stages}
-        onToggle={(stage) =>
-          onChange(withFilterField(value, { stages: toggle(value.stages, stage) }))
-        }
-      />
-      <CheckGroup<InteractionKind>
-        legend={t("Came in through")}
-        disabled={disabled}
-        options={SOURCE_KINDS.map((kind) => ({
-          value: kind,
-          label: <span>{interactionLabel(kind)}</span>,
-        }))}
-        selected={value.sources}
-        onToggle={(kind) =>
-          onChange(withFilterField(value, { sources: toggle(value.sources, kind) }))
-        }
-      />
-      <Disclosure summary={t("More conditions")} count={extra || undefined} defaultOpen={extra > 0}>
+      <Disclosure summary={t("More options")} count={extra || undefined} defaultOpen={extra > 0}>
         <div className="audience-stack">
           <TagInput
             label={t("Has all of these tags")}
@@ -185,12 +205,14 @@ export function SegmentFilterFields({
               }}
             />
           </div>
-          <TextField
-            label={t("Name or text contains")}
-            value={value.query ?? ""}
-            disabled={disabled}
-            onChange={(event) => onChange(withFilterField(value, { query: event.target.value }))}
-          />
+          {showQuery ? (
+            <TextField
+              label={t("Name or text contains")}
+              value={value.query ?? ""}
+              disabled={disabled}
+              onChange={(event) => onChange(withFilterField(value, { query: event.target.value }))}
+            />
+          ) : null}
         </div>
       </Disclosure>
     </div>

@@ -13,7 +13,17 @@ import type {
   SocialPerson,
 } from "./audience";
 import type { EmailAccount, Sequence, SequenceEnrollment, Suppression } from "./outreach";
-import type { SocialPlatform } from "./social";
+import type { SocialPlatform, SocialPermission } from "./social";
+
+export type RuleAccess = {
+  accountId: string;
+  projectId?: string;
+  add?: readonly SocialPermission[];
+  remove?: readonly SocialPermission[];
+  policy?: Pick<AutonomySetInput["policy"], "levels" | "limits">;
+  confirm?: "ENABLE_AUTONOMY";
+};
+export type RuleWrite = { expectedVersion?: number; access?: readonly RuleAccess[] };
 
 export type ListPage<T> = { items: T[]; next?: string };
 
@@ -110,7 +120,6 @@ export const SOCIAL_READ_ACTIONS = [
   "owner.operations",
   "owner.read",
 ] as const;
-export type SocialReadAction = (typeof SOCIAL_READ_ACTIONS)[number];
 
 // Audience (owner: audience module)
 export type PeopleListInput = {
@@ -145,7 +154,13 @@ export type ListSaveInput = {
 export const LIST_MEMBER_BATCH_LIMIT = 500;
 export type ListMembersInput = { listId: string; personIds: string[] };
 export type CollectInput = { source: CaptureSource; targetListId?: string; limit?: number };
-export type CollectResult = { collected: number; skipped: number; unsupported?: string };
+export type CollectResult = {
+  collected: number;
+  people?: number;
+  comments?: number;
+  skipped: number;
+  unsupported?: string;
+};
 export type ImportInput = {
   format: "csv" | "xlsx" | "json";
   /** Base64 for xlsx; plain text for csv and json. */
@@ -159,14 +174,16 @@ export type CaptureRuleSaveInput = Pick<
   CaptureRule,
   "name" | "source" | "filter" | "targetListId"
 > &
-  Partial<Pick<CaptureRule, "id" | "enabled" | "action">>;
-export type CaptureRuleSetEnabledInput = { id: string; enabled: boolean };
+  Partial<Pick<CaptureRule, "id" | "enabled" | "action">> &
+  RuleWrite;
+export type CaptureRuleSetEnabledInput = { id: string; enabled: boolean } & RuleWrite;
 /** people.score (Host adds it outside the section 3 table): AI interest score through the decision service. */
 export type PersonScoreResult = { scored: boolean; person: SocialPerson };
 
 // Outreach (owner: outreach module)
 export type SequenceSaveInput = Pick<Sequence, "name" | "listId" | "steps" | "pacing"> &
-  Partial<Pick<Sequence, "id" | "status">>;
+  Partial<Pick<Sequence, "id" | "status">> &
+  RuleWrite;
 export type SequenceStats = {
   sent: number;
   replied: number;

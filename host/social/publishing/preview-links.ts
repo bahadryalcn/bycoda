@@ -181,7 +181,7 @@ async function create(
   // A request ID stores the whole result as a receipt, which would keep the token in the database.
   if (ctx.youtubeRequestId !== undefined)
     throw new Error("Create a preview link without a request ID. Its address is never stored.");
-  const campaignId = str(input.campaignId, "campaign", 200);
+  const campaignId = str(input.campaignId, "post", 200);
   const hours =
     input.expiresInHours === undefined
       ? DEFAULT_HOURS
@@ -233,7 +233,7 @@ async function campaignLinks(
   input: Record<string, unknown>,
 ): Promise<StoredPreviewLink[]> {
   exact(input, ["campaignId"]);
-  const campaignId = str(input.campaignId, "campaign", 200);
+  const campaignId = str(input.campaignId, "post", 200);
   return (await allLinks(ctx.store))
     .filter((item) => item.campaignId === campaignId)
     .sort((left, right) => right.createdAt - left.createdAt);

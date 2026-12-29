@@ -40,7 +40,6 @@ export type SocialMonitorStatus = {
   accountActive?: boolean;
   coverage?: SocialMonitorChannel[];
 };
-export const SOCIAL_CAPABILITY = "social.v1";
 export const SOCIAL_PLATFORMS = [
   "x",
   "instagram",
@@ -410,6 +409,14 @@ export type SocialSegment = {
   tags: string[];
   language?: string;
 };
+export type SocialCommentDestination = {
+  postId: string;
+  accountId: string;
+  author?: string;
+  text?: string;
+  media?: "image" | "video";
+  url?: string;
+};
 export type SocialDraft = {
   id: string;
   accountId: string;
@@ -439,11 +446,13 @@ export type SocialDraft = {
     ruleId: string;
     policySignature: string;
   };
+  /** Attribution survives review even when automatic authority (ruleId) is removed. */
+  sourceRuleId?: string;
+  ruleVersion?: number;
   ruleId?: string;
 };
-/** Owner approval must carry the full preview displayed before any async lookup. */
-export type SocialDraftApprovalInput = { id: string; reviewedDraft: SocialDraft };
 export type SocialRule = {
+  version?: number;
   id: string;
   name: string;
   accountId: string;
@@ -457,6 +466,8 @@ export type SocialRule = {
   answers: { keyword: string; factId: string }[];
   activatedAt?: number;
   pausedReason?: string;
+  /** Last edit. A reply prepared before it no longer goes out by itself. */
+  updatedAt?: number;
   agent?: SocialAgent;
   /** AI answers every incoming message of this kind, not only the listed keywords. */
   replyTo?: "all";
@@ -469,6 +480,14 @@ export type SocialApproval =
   /** `counted` is the policy-timezone day whose daily AI counter this dispatch was charged to. */
   | { kind: "autonomy"; accountId: string; version: number; counted?: string };
 export type SocialJob = {
+  /** Internal series authority, independent from the channel's approval. */
+  outreach?: {
+    sequenceId: string;
+    version: number;
+    enrollmentId: string;
+    personId: string;
+    stepIndex: number;
+  };
   id: string;
   operationId: string;
   dedupeKey: string;
@@ -643,6 +662,15 @@ export type SocialAudit = {
   at: number;
   outcome: "success" | "denied";
 };
+export type SocialDraftJobReview = {
+  jobs: SocialJob[];
+  currentDraft?: boolean;
+  canReplaceCancelled?: boolean;
+  otherReplyOperationId?: string;
+};
+/** Current Host approval on this inbox page. Ordinary approvals have no prior cancellations. */
+export type SocialReplyReplacement = { id: string; approvedAt: number; cancellations: string[] };
+
 export type SocialSnapshot = {
   programsSupported?: boolean;
   programProjectId?: string;
@@ -687,6 +715,9 @@ export type SocialSnapshot = {
     contacts?: SocialContact[];
     jobs?: SocialJob[];
     threads?: SocialThread[];
+    /** Includes only the winners among the reply drafts on this page. */
+    currentReplyDraftIds?: string[];
+    replyReplacements?: SocialReplyReplacement[];
   };
   filters?: SocialWorkspaceFilters;
 };

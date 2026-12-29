@@ -1,4 +1,4 @@
-import { Badge } from "../../../../shared/ui/Badge";
+import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { InfoPopover } from "../../../../shared/ui/InfoPopover";
 import { Skeleton, SkeletonBar } from "../../../../shared/ui/Skeleton";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
@@ -14,13 +14,10 @@ import type { PersonStage, SocialPerson } from "../../model/audience";
 import type { SocialClient } from "../../model/socialClient";
 import type { PersonDetail } from "../../model/socialActions";
 import { PlatformMark } from "../common/PlatformIcon";
-import { SocialAvatar } from "../common/SocialAvatar";
-import { EmptyHint } from "../common/EmptyHint";
 import { Select } from "../../../../shared/ui/Select";
 import {
   ALL_STAGES,
   IYS_STATES,
-  PIPELINE_STAGES,
   errorMessage,
   interactionLabel,
   iysLabel,
@@ -55,7 +52,7 @@ function toIys(value: string): IysState | undefined {
   return IYS_STATES.find((state) => state === value);
 }
 
-/** Person detail in a side sheet: stage line, accounts, consent, activity and data actions. */
+/** Person detail in a side sheet: status, accounts, tags & notes, activity and more options. */
 export function PersonPanel({
   client,
   personId,
@@ -113,6 +110,9 @@ export function PersonPanel({
   };
 
   const person = detail?.person;
+  const iysValue = person?.commercialConsent?.iys ?? "unknown";
+  const hasRecordedIys = iysValue !== "unknown";
+
   return (
     <Sheet
       open
@@ -126,16 +126,12 @@ export function PersonPanel({
           label={t("Loading person…")}
           placeholder={
             <div className="audience-panel-body">
-              <div className="audience-person">
-                <SkeletonBar shape="pill" width="2.5rem" height="2.5rem" />
-              </div>
               <div className="audience-panel-section">
                 <SkeletonBar width="4rem" />
-                <div className="flex flex-wrap gap-1">
-                  {PIPELINE_STAGES.map((stage) => (
-                    <SkeletonBar key={stage} shape="pill" width="3rem" height="1.25rem" />
-                  ))}
-                </div>
+                <SkeletonBar height="var(--ui-control-height)" />
+              </div>
+              <div className="audience-panel-section">
+                <SkeletonBar width="5rem" />
                 <SkeletonBar height="var(--ui-control-height)" />
               </div>
             </div>
@@ -147,45 +143,15 @@ export function PersonPanel({
       ) : null}
       {person && detail ? (
         <div className="audience-panel-body">
-          <header className="audience-person">
-            <SocialAvatar name={person.name} size="lg" />
-            {/* The sheet title names the person and the status section shows the stage. */}
-            {person.score ? (
-              <span className="audience-score">
-                <Meter
-                  className="audience-score-bar"
-                  label={t("Interest score")}
-                  value={person.score.value}
-                  tone="accent"
-                />
-                {formatNumber(person.score.value)}
-              </span>
-            ) : null}
-          </header>
-
           {detail.suppressed ? (
             <InlineMessage tone="warning">
               {t("This person is on the do-not-contact list. Nothing is sent to them.")}
             </InlineMessage>
           ) : null}
 
-          <section className="audience-panel-section" aria-labelledby="person-stage-heading">
-            <SectionLabel labelId="person-stage-heading">{t("Status")}</SectionLabel>
-            <ol className="audience-pipeline">
-              {PIPELINE_STAGES.map((stage) => (
-                <li key={stage} data-current={stage === person.stage ? "true" : undefined}>
-                  <Badge
-                    size="sm"
-                    tone={stage === person.stage ? "accent" : "neutral"}
-                    appearance={stage === person.stage ? "outline" : "subtle"}
-                  >
-                    {stageLabel(stage)}
-                  </Badge>
-                </li>
-              ))}
-            </ol>
+          <section className="audience-panel-section" aria-label={t("Status")}>
             <Select
-              label={t("Change stage")}
+              label={t("Status")}
               value={person.stage}
               disabled={busy}
               options={ALL_STAGES.map((stage) => ({ value: stage, label: stageLabel(stage) }))}
@@ -194,6 +160,24 @@ export function PersonPanel({
                 if (stage && stage !== person.stage) void save({ stage }).catch(() => undefined);
               }}
             />
+            {person.score ? (
+              <div className="audience-row">
+                <span className="audience-score">
+                  <Meter
+                    className="audience-score-bar"
+                    label={t("Interest score")}
+                    value={person.score.value}
+                    tone="accent"
+                  />
+                  {formatNumber(person.score.value)}
+                </span>
+                {person.score.reason ? (
+                  <Text size="caption" tone="muted" leading="inherit" className="audience-muted">
+                    {person.score.reason}
+                  </Text>
+                ) : null}
+              </div>
+            ) : null}
           </section>
 
           <section
@@ -215,7 +199,9 @@ export function PersonPanel({
                 ))}
               </ul>
             ) : (
-              <EmptyHint message={t("No linked accounts yet.")} />
+              <Text as="p" size="caption" tone="muted" leading="inherit" className="audience-muted">
+                {t("No linked accounts yet.")}
+              </Text>
             )}
             {person.emails.length ? (
               <ul className="audience-list">
@@ -241,49 +227,12 @@ export function PersonPanel({
 
           <section
             {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "audience-panel-section")}
-            aria-labelledby="person-consent-heading"
-          >
-            <div className="audience-row">
-              <SectionLabel labelId="person-consent-heading">
-                {t("Commercial messages (Turkey)")}
-              </SectionLabel>
-              <InfoPopover className="shrink-0">
-                {t(
-                  "Approval in the Turkish commercial message system (IYS) for messages to people in Turkey.",
-                )}
-              </InfoPopover>
-            </div>
-            <Select
-              label={t("IYS status")}
-              value={person.commercialConsent?.iys ?? "unknown"}
-              disabled={busy}
-              options={IYS_STATES.map((state) => ({ value: state, label: iysLabel(state) }))}
-              onValueChange={(value) => {
-                const iys = toIys(value);
-                if (iys)
-                  void save({ commercialConsent: { iys, checkedAt: Date.now() } }).catch(
-                    () => undefined,
-                  );
-              }}
-            />
-          </section>
-
-          <section
-            {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "audience-panel-section")}
             aria-labelledby="person-activity-heading"
           >
             <SectionLabel labelId="person-activity-heading">{t("Activity")}</SectionLabel>
-            {person.score ? (
-              <Text as="p" size="caption" tone="muted" leading="inherit" className="audience-muted">
-                {t("Interest score {p0}: {p1}", {
-                  p0: formatNumber(person.score.value),
-                  p1: person.score.reason,
-                })}
-              </Text>
-            ) : null}
             {detail.enrollments.length ? (
               <Text as="p" size="caption" tone="muted" leading="inherit" className="audience-muted">
-                {t("In {p0} sequence steps", { p0: detail.enrollments.length })}
+                {t("In {p0} series steps", { p0: detail.enrollments.length })}
               </Text>
             ) : null}
             {detail.interactions.length ? (
@@ -303,37 +252,84 @@ export function PersonPanel({
                 }))}
               />
             ) : (
-              <EmptyHint message={t("No activity recorded yet.")} />
+              <Text as="p" size="caption" tone="muted" leading="inherit" className="audience-muted">
+                {t("No activity recorded yet.")}
+              </Text>
             )}
           </section>
 
           <section
             {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "audience-panel-section")}
-            aria-labelledby="person-merge-heading"
+            aria-label={t("More options")}
           >
-            <SectionLabel labelId="person-merge-heading">{t("Same person?")}</SectionLabel>
-            <MergeSection
-              client={client}
-              person={person}
-              disabled={busy}
-              onMerged={(merged, removed) => {
-                setDetail((current) => (current ? { ...current, person: merged } : current));
-                onMerged(merged, removed);
-              }}
-            />
-          </section>
+            <Disclosure
+              summary={t("More options")}
+              count={hasRecordedIys ? 1 : undefined}
+              defaultOpen={hasRecordedIys}
+            >
+              <div className="audience-panel-more">
+                <section className="audience-panel-section" aria-labelledby="person-merge-heading">
+                  <SectionLabel labelId="person-merge-heading">{t("Same person?")}</SectionLabel>
+                  <MergeSection
+                    client={client}
+                    person={person}
+                    disabled={busy}
+                    onMerged={(merged, removed) => {
+                      setDetail((current) => (current ? { ...current, person: merged } : current));
+                      onMerged(merged, removed);
+                    }}
+                  />
+                </section>
 
-          <section
-            {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "audience-panel-section")}
-            aria-labelledby="person-data-heading"
-          >
-            <SectionLabel labelId="person-data-heading">{t("Their data")}</SectionLabel>
-            <PersonDataSection
-              client={client}
-              person={person}
-              disabled={busy}
-              onDeleted={onDeleted}
-            />
+                <section
+                  {...surfaceAttributes(
+                    { frame: "pane", edge: "block-start" },
+                    "audience-panel-section",
+                  )}
+                  aria-labelledby="person-consent-heading"
+                >
+                  <div className="audience-row">
+                    <SectionLabel labelId="person-consent-heading">
+                      {t("Commercial messages (Turkey)")}
+                    </SectionLabel>
+                    <InfoPopover className="shrink-0">
+                      {t(
+                        "Approval in the Turkish commercial message system (IYS) for messages to people in Turkey.",
+                      )}
+                    </InfoPopover>
+                  </div>
+                  <Select
+                    label={t("IYS status")}
+                    value={iysValue}
+                    disabled={busy}
+                    options={IYS_STATES.map((state) => ({ value: state, label: iysLabel(state) }))}
+                    onValueChange={(value) => {
+                      const iys = toIys(value);
+                      if (iys)
+                        void save({ commercialConsent: { iys, checkedAt: Date.now() } }).catch(
+                          () => undefined,
+                        );
+                    }}
+                  />
+                </section>
+
+                <section
+                  {...surfaceAttributes(
+                    { frame: "pane", edge: "block-start" },
+                    "audience-panel-section",
+                  )}
+                  aria-labelledby="person-data-heading"
+                >
+                  <SectionLabel labelId="person-data-heading">{t("Their data")}</SectionLabel>
+                  <PersonDataSection
+                    client={client}
+                    person={person}
+                    disabled={busy}
+                    onDeleted={onDeleted}
+                  />
+                </section>
+              </div>
+            </Disclosure>
           </section>
         </div>
       ) : null}

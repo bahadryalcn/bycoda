@@ -6,8 +6,19 @@ import type {
 import { SocialPlatformError } from "../../../src/integrations/social/adapter";
 import type { SocialActionContext, SocialActionModule } from "../core/social-actions";
 import { exact, hash, str } from "../core/social-helpers";
+import type { SocialThread } from "../../../src/features/social/model/social";
 
 const kind = "instagram-moderation";
+
+function review(request: InstagramModerationRequest, thread?: SocialThread) {
+  const event = thread?.events.find(
+    (event) =>
+      event.id === request.eventId &&
+      event.platformId === request.commentId &&
+      hash(event.text) === request.commentDigest,
+  );
+  return { ...request, ...(event ? { commentText: event.text } : {}) };
+}
 
 function moderationAction(value: unknown): InstagramModerationAction {
   if (value === "hide" || value === "unhide" || value === "delete") return value;
@@ -125,24 +136,28 @@ export const instagramModerationRequests: SocialActionModule = {
     readOnly: true,
     ownerOnly: true,
     async run(ctx, input) {
+      const before = input.before === undefined ? undefined : str(input.before, "cursor", 500);
+      if (input.accountId !== undefined) {
+        exact(input, ["accountId", "before"]);
+        const account = await ctx.service.access(
+          ctx.principal,
+          str(input.accountId, "account", 200),
+          "read",
+        );
+        if (account.platform !== "instagram") throw new Error("Choose an Instagram account.");
+        const { items, ...page } = await ctx.store.instagramModerationForAccount(
+          account.id,
+          before,
+        );
+        return { ...page, requests: items.map(({ request, thread }) => review(request, thread)) };
+      }
       exact(input, ["threadId", "before"]);
       const threadId = str(input.threadId, "conversation", 200);
       const thread = await ctx.service.thread(threadId);
-      const page = await ctx.store.instagramModerationRequests(
-        threadId,
-        input.before === undefined ? undefined : str(input.before, "cursor", 500),
-      );
+      const page = await ctx.store.instagramModerationRequests(threadId, before);
       return {
         ...page,
-        requests: page.requests.map((request) => {
-          const event = thread?.events.find(
-            (event) =>
-              event.id === request.eventId &&
-              event.platformId === request.commentId &&
-              hash(event.text) === request.commentDigest,
-          );
-          return { ...request, ...(event ? { commentText: event.text } : {}) };
-        }),
+        requests: page.requests.map((request) => review(request, thread)),
       };
     },
   },

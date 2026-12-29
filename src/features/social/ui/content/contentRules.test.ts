@@ -448,13 +448,25 @@ describe("characters and links", () => {
 });
 
 describe("account availability", () => {
+  it("lets only a repeat on a linked project defer draft and publish access to activation", () => {
+    const linked = account({ id: "li", platform: "linkedin", grants: { p1: ["read"] } });
+    const once = input({ accountIds: ["li"] }, [linked]);
+    const repeat = {
+      ...once,
+      draft: { ...once.draft, repeat: { ...once.draft.repeat, every: "day" as const } },
+    };
+    expect(accountAvailability(linked, once).disabled).toBe(true);
+    expect(accountAvailability(linked, repeat).disabled).toBe(false);
+    expect(accountAvailability({ ...linked, grants: {} }, repeat).disabled).toBe(true);
+    expect(draftProblems(repeat).filter((problem) => problem.fix === "accounts")).toEqual([]);
+  });
   it("disables an account without draft access or publish capability, with the reason", () => {
     const noAccess = account({ id: "a", platform: "linkedin", grants: {} });
     expect(
       accountAvailability(noAccess, { projectId: "p1", snapshot: input({}, [noAccess]).snapshot }),
     ).toEqual({
       disabled: true,
-      reason: "No access to this project. Grant it in Accounts & Settings.",
+      reason: "No access to this project.",
     });
     const unavailable = account({ id: "b", platform: "linkedin" });
     const snapshot = {
@@ -477,21 +489,22 @@ describe("draftProblems", () => {
     expect(draftProblems(rules)).toEqual([
       {
         accountId: "x1",
-        text: "X, QA: Grant publishing permission for this project in Accounts first.",
+        kind: "wrong",
+        text: "This account may not publish for this project.",
         fix: "accounts",
       },
     ]);
   });
 
-  it("asks for a project, content and an account before anything else", () => {
+  it("asks for a project, an account and content before anything else", () => {
     const x = account({ id: "x1", platform: "x" });
     const problems = draftProblems(
       input({ text: "", accountIds: [] }, [x], { projectId: undefined }),
     ).map((p) => p.text);
     expect(problems).toEqual([
       "Choose a project first.",
-      "Write the post or attach media.",
       "Choose at least one account.",
+      "Write the post or attach media.",
     ]);
   });
 
@@ -523,7 +536,10 @@ describe("draftProblems", () => {
   it("stops a post whose chosen account is gone instead of publishing without it", () => {
     const x = account({ id: "x1", platform: "x" });
     expect(draftProblems(input({ accountIds: ["x1", "gone"] }, [x]))).toEqual([
-      { text: "This account is no longer available. Uncheck it to continue.", accountId: "gone" },
+      expect.objectContaining({
+        text: "A chosen account is no longer available.",
+        accountId: "gone",
+      }),
     ]);
   });
 

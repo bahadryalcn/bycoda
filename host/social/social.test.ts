@@ -420,6 +420,35 @@ describe("remaining browser publishing contracts", () => {
         },
       ],
     });
+    const inspect = { campaignId: campaign.id, uploadId: media.uploadId };
+    const action = "programs.media-preview";
+    await expect(f.call(action, { uploadId: media.uploadId })).rejects.toThrow(
+      "Only image previews",
+    );
+    await expect(f.call(action, inspect, (await f.session()).principal)).rejects.toThrow();
+    const other = await f.social.uploadImage(
+      owner,
+      Buffer.from("%PDF-1.7\n2 0 obj\n<<>>\nendobj\n%%EOF\n").toString("base64"),
+      "document",
+    );
+    await expect(f.call(action, { ...inspect, uploadId: other.uploadId })).rejects.toThrow(
+      "not attached",
+    );
+    const info = await f.call<{ version: string }>(action, inspect);
+    const bytes = Buffer.from(await f.social.readOwnerMedia(owner, media.uploadId));
+    expect(info).toEqual({
+      version: expect.any(String),
+      size: bytes.length,
+      mime: "application/pdf",
+      name: "attachment.pdf",
+    });
+    await expect(f.call(action, { ...inspect, version: info.version, offset: 2 })).resolves.toEqual(
+      { data: bytes.subarray(2).toString("base64"), offset: 2, length: bytes.length - 2 },
+    );
+    await expect(f.call(action, { ...inspect, version: "old", offset: 0 })).rejects.toThrow();
+    await expect(
+      f.call(action, { ...inspect, version: info.version, offset: -1 }),
+    ).rejects.toThrow();
     await f.call("campaigns.approveReviewed", {
       id: campaign.id,
       expectedRevision: campaign.revision,
@@ -1165,7 +1194,7 @@ describe("reviewed campaign approval", () => {
       })),
     });
     await expect(s.call("campaigns.schedule", { id: campaign.id })).rejects.toThrow(
-      "exact campaign preview",
+      "exact post preview",
     );
     expect((await s.social.snapshot(owner)).jobs).toEqual([]);
     expect(s.send).not.toHaveBeenCalled();
@@ -1194,7 +1223,7 @@ describe("reviewed campaign approval", () => {
         id: campaign.id,
         expectedRevision: campaign.revision,
       }),
-    ).rejects.toThrow("Campaign changed");
+    ).rejects.toThrow("Post changed");
     expect((await s.social.snapshot(owner)).jobs).toEqual([]);
     await s.call("campaigns.scheduleReviewed", {
       id: replacement.id,
@@ -1207,7 +1236,7 @@ describe("reviewed campaign approval", () => {
     const s = await fixture();
     const campaign = await draft(s);
     await expect(s.call("campaigns.scheduleReviewed", { id: campaign.id })).rejects.toThrow(
-      "Invalid expected campaign revision.",
+      "Invalid expected post revision.",
     );
     const session = await s.session();
     await expect(
@@ -1316,10 +1345,10 @@ describe("reviewed campaign approval", () => {
     releasePolicy();
     read.mockRestore();
     await expect(approving).rejects.toThrow(
-      "Campaign preview changed. Review the current campaign before approving.",
+      "Post preview changed. Review the current post before approving.",
     );
     await expect(s.call("campaigns.schedule", { id: campaign.id })).rejects.toThrow(
-      "exact campaign preview",
+      "exact post preview",
     );
     expect(
       await s.store.db.prepare("SELECT * FROM social_approvals WHERE entity_id=?").get(campaign.id),
@@ -1341,7 +1370,7 @@ describe("reviewed campaign approval", () => {
     ])
       await expect(
         s.call("campaigns.approveReviewed", { id: campaign.id, expectedRevision }),
-      ).rejects.toThrow("Invalid expected campaign revision.");
+      ).rejects.toThrow("Invalid expected post revision.");
     await expect(
       s.call("campaigns.approveReviewed", {
         id: campaign.id,
@@ -1351,7 +1380,7 @@ describe("reviewed campaign approval", () => {
     ).rejects.toThrow("Unknown or protected social field");
     await expect(
       s.call("campaigns.approveReviewed", { expectedRevision: campaign.revision }),
-    ).rejects.toThrow("Invalid campaign");
+    ).rejects.toThrow("Invalid post");
     expect(
       await s.store.db.prepare("SELECT * FROM social_approvals WHERE entity_id=?").get(campaign.id),
     ).toBeUndefined();
@@ -1884,9 +1913,9 @@ describe("durable owner-approved publishing plans", () => {
         name: "Stale name",
         expectedRevision: original.revision,
       }),
-    ).rejects.toThrow("Campaign changed in another client");
+    ).rejects.toThrow("Post changed in another client");
     await expect(s.call("campaigns.create", input)).rejects.toThrow(
-      "Campaign changed in another client",
+      "Post changed in another client",
     );
     expect(
       (await s.social.snapshot(owner)).campaigns.find((entry) => entry.id === original.id),
@@ -3126,7 +3155,7 @@ describe("Merkezi sosyal servis", () => {
     );
     const input = { threadId: thread.id, factIds: ["fact"] };
     // Without an effective text agent nothing is generated.
-    await expect(s.call("replies.suggest", input)).rejects.toThrow("text agent");
+    await expect(s.call("replies.suggest", input)).rejects.toThrow("text model");
     expect(generator).not.toHaveBeenCalled();
     await s.call("policy.save", {
       policies: {

@@ -12,7 +12,7 @@ Own Studio media generation, Gemini Web research/canvas automation, direct Gemin
 - Shared contract: `src/shared/model/host-contracts/studio.ts` (`STUDIO_CAPABILITY`, `BROWSER_DOWNLOADS_CAPABILITY`, Zod settings/patch schemas, status/job/capability types).
 - Host service and RPCs: `host/studio/service.ts`, `host/server/rpc-studio.ts`, and `host/conversation/conversation-studio-tools.ts`.
 - Host engines and storage: `host/studio/` (`catalog/`, `browser/`, `google-ultra/`, `api/`, `compose/`, `store/`) and controlled downloads in `host/browser/browser-downloads.ts`.
-- Desktop UI: `src/features/studio/` (`model/` and `ui/`), mounted in Social via `src/features/social/ui/studio/StudioScreen.tsx`.
+- Desktop UI: `src/features/studio/` (`model/` and `ui/`), mounted in Social via `src/features/social/ui/library/LibraryScreen.tsx`.
 - Mobile access rules: `mobile/src/remote/request-policy.ts` and the pure-contract allowlist in `mobile/scripts/check-runtime.mjs`.
 
 ## Workflow

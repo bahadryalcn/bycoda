@@ -92,7 +92,7 @@ const click = async (target: HTMLElement) => {
 };
 const isOff = (target: HTMLButtonElement) =>
   target.disabled || target.getAttribute("aria-disabled") === "true";
-const checks = () => [...element.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+const dayToggles = () => [...element.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")];
 
 it("adds best times to the draft and saves them once, keeping the draft when the save fails", async () => {
   let fail = true;
@@ -122,7 +122,7 @@ it("adds best times to the draft and saves them once, keeping the draft when the
   };
   expect(fake.inputs("slots.save")).toEqual([input]);
   expect(element.textContent).toContain("The posting times could not be saved. Try again.");
-  expect(checks().filter((check) => check.checked)).toHaveLength(7);
+  expect(dayToggles().filter((btn) => btn.getAttribute("aria-pressed") === "true")).toHaveLength(7);
 
   fail = false;
   await click(buttons("Save posting times")[0]);
@@ -133,7 +133,7 @@ it("adds best times to the draft and saves them once, keeping the draft when the
 it("changes weekdays and removes a time without writing before Save", async () => {
   const fake = fakeClient({ "slots.save": (input) => ({ ...slots, ...input }) });
   await mount(fake.client);
-  await click(checks()[0]);
+  await click(dayToggles()[0]);
   expect(fake.inputs("slots.save")).toEqual([]);
   await click(buttons("Save posting times")[0]);
   expect(fake.inputs("slots.save")).toEqual([
@@ -173,14 +173,27 @@ it("returns to the defaults only after a confirmation", async () => {
   const dialog = document.querySelector('[role="dialog"], [role="alertdialog"]')!;
   await click(buttons("Use defaults", dialog)[0]);
   expect(fake.inputs("slots.reset")).toEqual([{ accountId: "a1" }]);
-  expect(element.textContent).toContain("Default times");
+  // With the defaults in use there is nothing to return to, and the button stays in place to say so.
+  expect(isOff(buttons("Use defaults", element)[0])).toBe(true);
+});
+
+it("adds a time to an account that uses the defaults and saves it once it has an hour", async () => {
+  const fake = fakeClient({ "slots.list": () => [{ ...slots, isDefault: true }] });
+  await mount(fake.client);
+  await click(buttons("Add time")[0]);
+  expect(dayToggles()).toHaveLength(14);
+  await click(buttons("Save posting times")[0]);
+  expect(element.textContent).toContain("Choose an hour for every posting time.");
+  expect(fake.inputs("slots.save")).toEqual([]);
+  await click(buttons("Discard changes")[0]);
+  expect(dayToggles()).toHaveLength(7);
 });
 
 it("shows the times but locks every change while the Host is offline", async () => {
   const fake = fakeClient();
   await mount(fake.client, true);
-  expect(checks()).toHaveLength(7);
-  expect(checks().every((check) => check.disabled)).toBe(true);
+  expect(dayToggles()).toHaveLength(7);
+  expect(dayToggles().every((btn) => isOff(btn))).toBe(true);
   for (const label of ["Save posting times", "Add time", "Use defaults"])
     expect(isOff(buttons(label)[0]), label).toBe(true);
 });

@@ -15,6 +15,8 @@ function recorder(
       calls.push({ action, input, requestId });
       const answer = answers[action];
       if (answer) return answer(input);
+      if (action === "replies.send")
+        return { id: "j1", accountId: "a", draftId: draft.id, status: "queued" };
       return undefined;
     },
   );
@@ -28,7 +30,7 @@ function recorder(
   };
 }
 
-const draft = { id: "draft-1", threadId: "t-1", text: "Hi", factIds: [] };
+const draft = { id: "draft-1", accountId: "a", threadId: "t-1", text: "Hi", factIds: [] };
 
 describe("sendInboxReply", () => {
   it("drafts, approves the exact draft, queues the send and then marks the conversation replied", async () => {

@@ -2,7 +2,7 @@
 export const SOCIAL_PANEL_EVENT = "bycoda:open-social-panel";
 
 /** Screens a notification can open. */
-export type SocialNotificationScreen = "command" | "accounts" | "content";
+export type SocialNotificationScreen = "overview" | "accounts" | "posts";
 
 /** Window event that asks an open Social surface to show one of its screens. */
 export const SOCIAL_SCREEN_EVENT = "bycoda:social-screen";
@@ -19,8 +19,8 @@ let pending: SocialScreenRequest | null = null;
 
 /**
  * Notification clicks and history rows ask for a screen here, with the screen's own navigation
- * target (Accounts takes `{ accountId }`, Content `{ campaignId, at }`). The request is kept until a surface with a selected
- * computer takes it, so a click that also opens the surface is not lost.
+ * target (Accounts takes `{ accountId }`, Posts `{ campaignId, at }`). The request is kept until a
+ * surface with a selected computer takes it, so a click that also opens the surface is not lost.
  */
 export function requestSocialScreen(
   screen: SocialNotificationScreen,

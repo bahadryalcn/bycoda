@@ -26,7 +26,7 @@ const request = vi.fn(async (_action: string, _input?: unknown): Promise<AiPlan>
   plan("Fresh idea"),
 );
 const onUse = vi.fn();
-const onNavigate = vi.fn();
+const onClose = vi.fn();
 
 function render(patch: Partial<ContentEditorAiProps> = {}) {
   act(() =>
@@ -34,30 +34,29 @@ function render(patch: Partial<ContentEditorAiProps> = {}) {
       createElement(ContentEditorAi, {
         client: { request } as unknown as SocialClient,
         projectId: "p1",
-        accountCount: 1,
-        aiStopped: false,
-        disabled: false,
+        anchor: { current: element },
+        open: true,
+        onClose,
         onUse,
-        onNavigate,
         ...patch,
       }),
     ),
   );
 }
 
-const text = () => element.textContent ?? "";
+const text = () => document.body.textContent ?? "";
 const button = (label: string) =>
-  [...element.querySelectorAll("button")].find((item) => item.textContent?.trim() === label);
+  [...document.body.querySelectorAll("button")].find((item) => item.textContent?.trim() === label);
 
-function field(label: string): HTMLInputElement {
-  const found = [...element.querySelectorAll("label")].find((item) =>
+function field(label: string): HTMLTextAreaElement {
+  const found = [...document.body.querySelectorAll("label")].find((item) =>
     item.textContent?.trim().startsWith(label),
   );
-  return document.getElementById(found!.htmlFor) as HTMLInputElement;
+  return document.getElementById(found!.htmlFor) as HTMLTextAreaElement;
 }
 
-function type(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+function type(input: HTMLTextAreaElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
   act(() => {
     setter?.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -70,10 +69,8 @@ async function flush() {
   });
 }
 
-function open(instruction = "A launch post") {
-  act(() => button("Ask AI")!.click());
-  if (instruction) type(field("What should the post say?"), instruction);
-}
+const describePost = (instruction = "A launch post") =>
+  type(field("What should the post say?"), instruction);
 
 async function ask() {
   act(() => button("Write with AI")!.click());
@@ -87,7 +84,7 @@ beforeEach(() => {
   request.mockClear();
   request.mockImplementation(async () => plan("Fresh idea"));
   onUse.mockClear();
-  onNavigate.mockClear();
+  onClose.mockClear();
 });
 
 afterEach(() => {
@@ -96,46 +93,29 @@ afterEach(() => {
 });
 
 describe("Ask AI gate", () => {
-  it("stays closed until the owner opens it", () => {
+  it("needs a description, and no account", () => {
     render();
-    expect(element.querySelector("input")).toBeNull();
-    open("");
-    expect(button("Ask AI")?.getAttribute("aria-expanded")).toBe("true");
-    expect(field("What should the post say?")).toBeTruthy();
-  });
-
-  it("asks for a description first and names that as the reason", () => {
-    render();
-    open("");
     expect(button("Write with AI")?.disabled).toBe(true);
-    expect(text()).toContain("Describe the post first.");
     type(field("What should the post say?"), "   ");
     expect(button("Write with AI")?.disabled).toBe(true);
+    describePost();
+    expect(button("Write with AI")?.disabled).toBe(false);
   });
 
-  it.each<[string, Partial<ContentEditorAiProps>, string]>([
-    ["AI is stopped", { aiStopped: true }, "AI is stopped. Resume it from the top bar."],
-    ["there is no project", { projectId: undefined }, "Choose a project first."],
-    ["no account is chosen", { accountCount: 0 }, "Choose an account first."],
-  ])("explains why asking is closed when %s, and never sends a request", (_name, patch, reason) => {
-    render(patch);
-    open("A post");
+  it("explains why asking is closed, and never sends a request", () => {
+    render({ blocked: "AI is stopped on this computer." });
+    describePost();
     expect(button("Write with AI")?.disabled).toBe(true);
-    expect(text()).toContain(reason);
+    expect(text()).toContain("AI is stopped on this computer.");
     act(() => button("Write with AI")?.click());
     expect(request).not.toHaveBeenCalled();
-  });
-
-  it("disables the whole entry while another editor action runs", () => {
-    render({ disabled: true });
-    expect(button("Ask AI")?.getAttribute("aria-disabled")).toBe("true");
   });
 });
 
 describe("Ask AI result", () => {
   it("asks the Host for a plan and shows the text without using it", async () => {
     render();
-    open("  A launch post  ");
+    describePost("  A launch post  ");
     await ask();
     expect(request).toHaveBeenCalledTimes(1);
     expect(request).toHaveBeenCalledWith("ai.command", { text: "A launch post", projectId: "p1" });
@@ -145,18 +125,29 @@ describe("Ask AI result", () => {
 
   it("hands the suggestion to the editor only when the owner accepts it", async () => {
     render();
-    open();
+    describePost();
     await ask();
     act(() => button("Use this text")!.click());
     expect(onUse).toHaveBeenCalledTimes(1);
     expect(onUse).toHaveBeenCalledWith({ text: "Fresh idea", name: "Idea" });
-    expect(element.querySelector(".content-ai-suggestion")).toBeNull();
-    expect(button("Ask AI")?.getAttribute("aria-expanded")).toBe("false");
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a running request and its answer while the popover is closed", async () => {
+    render();
+    describePost();
+    act(() => button("Write with AI")!.click());
+    render({ open: false });
+    expect(button("Write with AI")).toBeUndefined();
+    await flush();
+    render();
+    expect(text()).toContain("Fresh idea");
+    expect(field("What should the post say?").value).toBe("A launch post");
   });
 
   it("drops a discarded suggestion without touching the post", async () => {
     render();
-    open();
+    describePost();
     await ask();
     act(() => button("Discard")!.click());
     expect(onUse).not.toHaveBeenCalled();
@@ -166,7 +157,7 @@ describe("Ask AI result", () => {
 
   it("runs one request even when the button is pressed twice", async () => {
     render();
-    open();
+    describePost();
     act(() => {
       button("Write with AI")!.click();
       button("Write with AI")!.click();
@@ -175,20 +166,18 @@ describe("Ask AI result", () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
-  it("says so, and offers Command, when the plan has no post", async () => {
+  it("says so when the plan has no post", async () => {
     request.mockImplementation(async () => ({ planId: "p", steps: [] }));
     render();
-    open();
+    describePost();
     await ask();
     expect(text()).toContain("AI did not return a post. Write it yourself or try again.");
-    act(() => button("Open Command")!.click());
-    expect(onNavigate).toHaveBeenCalledWith("command");
     expect(onUse).not.toHaveBeenCalled();
   });
 
   it("shows the Host error and leaves any earlier suggestion cleared", async () => {
     render();
-    open();
+    describePost();
     await ask();
     expect(text()).toContain("Fresh idea");
     request.mockImplementation(async () => {
@@ -197,7 +186,7 @@ describe("Ask AI result", () => {
     await ask();
     expect(text()).toContain("AI could not write the post.");
     act(() =>
-      element
+      document.body
         .querySelector<HTMLButtonElement>('[role="alert"] button[aria-haspopup="dialog"]')
         ?.click(),
     );

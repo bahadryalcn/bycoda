@@ -8,23 +8,22 @@ import type { SocialClient } from "../../model/socialClient";
 import { remoteRequest } from "../../../connections/public/connections";
 import { AccountsScreen } from "./AccountsScreen";
 
-// The detail, dialog and general cards are covered by their own tests; this file covers the list.
+// The detail and the connect dialog are covered by their own tests; this file covers the list.
 vi.mock("../../../connections/model/connections", () => ({
   remoteRequest: vi.fn(async () => []),
 }));
 const shown = vi.hoisted(() => ({
-  reveal: undefined as unknown,
   accountSection: undefined as unknown,
-}));
-vi.mock("./GeneralSettings", () => ({
-  GeneralSettings: (props: { reveal?: unknown }) => {
-    shown.reveal = props.reveal;
-    return null;
-  },
+  startSignIn: undefined as unknown,
 }));
 vi.mock("./AccountDetail", () => ({
-  AccountDetail: (props: { account: { id: string }; accountSection?: string }) => {
+  AccountDetail: (props: {
+    account: { id: string };
+    accountSection?: string;
+    startSignIn?: boolean;
+  }) => {
     shown.accountSection = props.accountSection;
+    shown.startSignIn = props.startSignIn;
     return createElement("div", {
       "data-testid": "detail",
       "data-account": props.account.id,
@@ -34,7 +33,7 @@ vi.mock("./AccountDetail", () => ({
 vi.mock("./ConnectAccountDialog", () => ({
   ConnectAccountDialog: (props: {
     onClose(): void;
-    onCreated(id: string): void;
+    onSignIn(id: string): void;
     onEmailCreated(): void;
   }) =>
     createElement(
@@ -45,7 +44,7 @@ vi.mock("./ConnectAccountDialog", () => ({
         "button",
         {
           "data-testid": "create-dialog",
-          onClick: () => props.onCreated("a2"),
+          onClick: () => props.onSignIn("a2"),
         },
         "create",
       ),
@@ -127,35 +126,112 @@ function props(sectionSnapshot: () => Promise<unknown>) {
   };
 }
 
-it("shows the one primary action and a plain empty sentence, without a repeated title", async () => {
+const labels = () => [...element.querySelectorAll("button")].map((node) => node.textContent);
+const rowTexts = () =>
+  [...element.querySelectorAll(".social-account-row")].map((node) => node.textContent ?? "");
+
+it("starts with one button and hides the toolbar while there is nothing to manage", async () => {
   const read = vi.fn(async () => ({ snapshot: snapshot([]) }));
   act(() => root.render(createElement(AccountsScreen, props(read))));
   await flush();
   expect(element.querySelector("h2")).toBeNull();
-  expect(element.textContent).toContain("No accounts yet. Connect one to start.");
-  expect(
-    [...element.querySelectorAll("button")].some(
-      (button) => button.textContent === "Connect account",
-    ),
-  ).toBe(true);
+  expect(element.textContent).toContain("Connect your first account");
+  expect(labels()).toEqual(["Connect account"]);
+  expect(element.querySelector('input[type="search"], [role="searchbox"]')).toBeNull();
 });
 
-it("lists each account by name and shows health text only when it needs attention", async () => {
-  const accounts = [account("a1", { connection: "browser" }), account("a2", { connected: false })];
-  act(() =>
-    root.render(
-      createElement(
-        AccountsScreen,
-        props(async () => ({ snapshot: snapshot(accounts) })),
-      ),
-    ),
-  );
+it("lists what needs the owner first and says why, then what works, then what is paused", async () => {
+  const accounts = [
+    account("paused", { paused: true }),
+    account("healthy", { grants: { p1: ["read"], gone: ["read"] } }),
+    account("expired", { expiresAt: 1 }),
+    account("waiting", { connection: "browser" }),
+    account("removed", { connected: false, platformId: "ig-9" }),
+  ];
+  vi.mocked(remoteRequest).mockResolvedValue([{ id: "p1", name: "Alpha" }]);
+  const input = props(async () => ({ snapshot: snapshot(accounts) }));
+  input.client.browser.needsHuman.list = vi.fn(async () => ({
+    items: [{ accountId: "waiting" }],
+  })) as never;
+  act(() => root.render(createElement(AccountsScreen, input)));
   await flush();
-  const rows = element.querySelectorAll(".social-account-row");
-  expect(rows).toHaveLength(2);
-  expect(rows[0]?.textContent).toContain("Account a1");
-  expect(rows[0]?.textContent).not.toContain("Connected");
-  expect(rows[1]?.querySelector('[aria-label="Account status: Connection needed"]')).not.toBeNull();
+  vi.mocked(remoteRequest).mockResolvedValue([]);
+  expect(rowTexts()).toEqual([
+    "Account expiredSigned out of Instagram",
+    "Account waitingInstagram waits for you in the browser",
+    "Account healthyInstagram · Alpha",
+    "Account pausedInstagram · Paused",
+    "Account removedThe connection was removed",
+  ]);
+  // The set-aside account is folded away and does not call for attention.
+  const fold = element.querySelector("details")!;
+  expect(fold.open).toBe(false);
+  expect(fold.textContent).toContain("Account removed");
+});
+
+it("gives a row a button only for its next step, named after what it does", async () => {
+  const request = vi.fn(async () => ({}));
+  const accounts = [
+    account("healthy"),
+    account("expired", { expiresAt: 1 }),
+    account("paused", { paused: true }),
+  ];
+  const input = props(async () => ({ snapshot: snapshot(accounts) }));
+  Object.assign(input.client, { request });
+  act(() => root.render(createElement(AccountsScreen, input)));
+  await flush();
+  const action = (label: string) =>
+    element.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  expect(element.querySelectorAll(".social-account-line button")).toHaveLength(5);
+  await act(async () => action("Resume: Account paused")?.click());
+  expect(request).toHaveBeenCalledExactlyOnceWith("accounts.pause", {
+    accountId: "paused",
+    paused: false,
+  });
+  expect(element.querySelector('[data-testid="detail"]')).toBeNull();
+  await act(async () => action("Sign in: Account expired")?.click());
+  expect(element.querySelector('[data-testid="detail"]')?.getAttribute("data-account")).toBe(
+    "expired",
+  );
+  expect(shown.startSignIn).toBe(true);
+});
+
+it("offers a search from six accounts and says when nothing matches", async () => {
+  const many = Array.from({ length: 6 }, (_, index) => account(`n${index}`));
+  const show = async (accounts: SocialAccount[]) => {
+    act(() =>
+      root.render(
+        createElement(AccountsScreen, {
+          ...props(async () => ({ snapshot: snapshot(accounts) })),
+          machineId: `m${accounts.length}`,
+        }),
+      ),
+    );
+    await flush();
+  };
+  const search = () => element.querySelector<HTMLInputElement>('[aria-label="Search accounts"]');
+  await show(many.slice(0, 5));
+  expect(search()).toBeNull();
+  await show(many);
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  act(() => {
+    setter?.call(search(), "nothing like this");
+    search()?.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(rowTexts()).toEqual([]);
+  expect(element.textContent).toContain("No matching accounts");
+});
+
+it("does not claim there are no accounts when the email accounts could not be read", async () => {
+  const input = props(async () => ({ snapshot: snapshot([]) }));
+  input.client.email.accounts.list = vi.fn(async () => {
+    throw new Error("offline");
+  });
+  act(() => root.render(createElement(AccountsScreen, input)));
+  await flush();
+  expect(element.textContent).toContain("Could not read email accounts. Try again.");
+  expect(element.textContent).not.toContain("Connect your first account");
+  expect(labels()).toContain("Connect account");
 });
 
 it("keeps a retry line when the accounts cannot be read and offers Try again", async () => {
@@ -291,7 +367,7 @@ it("reads the saved email account on a later page after creation", async () => {
   expect(element.querySelector('[data-testid="detail"]')).toBeNull();
   expect(input.client.email.accounts.list).toHaveBeenLastCalledWith({ cursor: "first" });
   expect(element.textContent).toContain("Newsletter sender");
-  expect(element.textContent).not.toContain("No accounts yet.");
+  expect(element.textContent).not.toContain("Connect your first account");
 });
 
 it("reports a missing target only after a fresh read from the owning Host", async () => {
@@ -337,6 +413,20 @@ function exactButton(container: ParentNode, text: string) {
   return [...container.querySelectorAll("button")].find((button) => button.textContent === text)!;
 }
 
+/** Opens the sender's "⋯" and picks one action. */
+async function pickAction(label: string) {
+  await act(async () =>
+    element
+      .querySelector<HTMLButtonElement>('button[aria-label="Actions for Newsletter sender"]')
+      ?.click(),
+  );
+  const item = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+    (node) => node.textContent === label,
+  );
+  expect(item, `Missing action: ${label}`).toBeTruthy();
+  await act(async () => item?.click());
+}
+
 it("shows restricted and failed test results for the selected sender and supports retry", async () => {
   const input = props(async () => ({ snapshot: snapshot([]) }));
   const accounts = input.client.email.accounts;
@@ -352,15 +442,15 @@ it("shows restricted and failed test results for the selected sender and support
     .mockResolvedValueOnce({ ok: true });
   act(() => root.render(createElement(AccountsScreen, input)));
   await flush();
-  const button = exactButton(element, "Test connection");
-  await act(async () => button.click());
+  const pressTest = () => pickAction("Test connection");
+  await pressTest();
   expect(element.textContent).toContain(
     "This Resend key can only send email. The connection check could not verify it.",
   );
-  await act(async () => button.click());
+  await pressTest();
   expect(element.querySelector('[role="alert"]')?.textContent).toContain("Connection test failed.");
   expect(element.textContent).not.toContain("a-confidential-value");
-  await act(async () => button.click());
+  await pressTest();
   expect(element.textContent).toContain("Sender connection verified.");
   expect(element.querySelector('[role="alert"]')).toBeNull();
   expect(vi.mocked(accounts.test).mock.calls).toEqual([["sender"], ["sender"], ["sender"]]);
@@ -383,26 +473,26 @@ it("removes only the confirmed email sender and updates the card list after succ
     .mockResolvedValueOnce({ removed: true });
   act(() => root.render(createElement(AccountsScreen, input)));
   await flush();
-  const button = exactButton(element, "Remove account");
+  await pickAction("Remove account");
+  const dialog = () => document.body.querySelector('[role="dialog"]')!;
   expect(
     element.querySelector('[aria-label="Reveal email"] [aria-hidden="true"]')?.textContent,
   ).toBe(sender.from);
-  await act(async () => button.click());
-  const dialog = () => document.body.querySelector('[role="dialog"]')!;
+  expect(element.querySelector("button button")).toBeNull();
   expect(dialog().textContent).toContain("Remove Newsletter sender");
   expect(dialog().querySelector('[aria-label="Reveal email"]')).not.toBeNull();
   await act(async () => exactButton(dialog(), "Cancel").click());
   expect(accounts.remove).not.toHaveBeenCalled();
-  await act(async () => button.click());
+  await pickAction("Remove account");
   await act(async () => exactButton(dialog(), "Remove account").click());
-  expect(dialog().textContent).toContain("A sequence still uses this sender.");
+  expect(dialog().textContent).toContain("A message series still uses this sender.");
   expect(element.textContent).toContain(sender.name);
   await act(async () => exactButton(dialog(), "Remove account").click());
   expect(vi.mocked(accounts.remove).mock.calls).toEqual([["sender"], ["sender"]]);
   expect(element.textContent).not.toContain(sender.name);
 });
 
-it("says why a new account cannot be connected while this computer cannot be reached", async () => {
+it("cannot connect a new account while this computer cannot be reached", async () => {
   const read = vi.fn(async () => ({ snapshot: snapshot([]) }));
   act(() =>
     root.render(
@@ -413,10 +503,11 @@ it("says why a new account cannot be connected while this computer cannot be rea
     ),
   );
   await flush();
-  const reasons = [...element.querySelectorAll(".social-disabled-reason-text")].map(
-    (node) => node.textContent,
-  );
-  expect(reasons).toContain("Could not reach this computer.");
+  const connect = exactButton(element, "Connect account");
+  // It stays focusable, so its reason can be read.
+  expect(connect.getAttribute("aria-disabled")).toBe("true");
+  await act(async () => connect.click());
+  expect(element.querySelector('[data-testid="connect-dialog"]')).toBeNull();
 });
 
 it("leaves the offline Host notice to the shell", async () => {
@@ -436,7 +527,7 @@ it("leaves the offline Host notice to the shell", async () => {
   expect(element.textContent).not.toContain("Scheduling is offline");
 });
 
-it("shows unknown health and retry when intervention read fails", async () => {
+it("does not flag an account whose waiting page is unknown, and offers a retry", async () => {
   const input = props(async () => ({ snapshot: snapshot([account("a1")]) }));
   input.client.browser.needsHuman.list = vi.fn(async () => {
     throw new Error("offline");
@@ -444,169 +535,23 @@ it("shows unknown health and retry when intervention read fails", async () => {
   act(() => root.render(createElement(AccountsScreen, input)));
   await flush();
   expect(element.textContent).toContain("Could not check whether accounts need your attention.");
-  expect(
-    element.querySelector('[aria-label="Account status: Connection status unknown"]'),
-  ).not.toBeNull();
-  expect(element.textContent).toContain("Try again");
+  expect(rowTexts()).toEqual(["Account a1Instagram"]);
+  expect(labels()).toContain("Try again");
 });
 
-it("displays connection mode badges, project counts and filters accounts needing attention", async () => {
-  const accounts = [
-    account("a1", {
-      name: "API Account",
-      connection: "oauth",
-      connected: true,
-      grants: { p1: ["read"], p2: ["publish"] },
-    }),
-    account("a2", {
-      name: "Browser Account",
-      connection: "browser",
-      connected: false,
-    }),
-    account("a3", {
-      name: "Token Bot",
-      connection: "token",
-      connected: true,
-      paused: true,
-    }),
-  ];
-  act(() =>
-    root.render(
-      createElement(
-        AccountsScreen,
-        props(async () => ({ snapshot: snapshot(accounts) })),
-      ),
-    ),
-  );
-  await flush();
-
-  const rows = element.querySelectorAll(".social-account-row");
-  expect(rows).toHaveLength(3);
-  expect(rows[0]?.textContent).toContain("API");
-  expect(rows[0]?.textContent).toContain("2 projects");
-  expect(rows[1]?.textContent).toContain("Browser");
-  expect(rows[1]?.textContent).toContain("Connection needed");
-  expect(rows[2]?.textContent).toContain("Token");
-  expect(rows[2]?.textContent).toContain("Paused");
-
-  // Filter to "Needs attention" -> isolates only the unhealthy account
-  const attentionButton = [...element.querySelectorAll("button")].find(
-    (button) => button.textContent === "Needs attention",
-  );
-  expect(attentionButton).toBeTruthy();
-  await act(async () => attentionButton?.click());
-
-  const filtered = element.querySelectorAll(".social-account-row");
-  expect(filtered).toHaveLength(1);
-  expect(filtered[0]?.textContent).toContain("Browser Account");
-
-  // Filter to "Paused" -> isolates paused account
-  const pausedButton = [...element.querySelectorAll("button")].find(
-    (button) => button.textContent === "Paused",
-  );
-  await act(async () => pausedButton?.click());
-  const pausedRows = element.querySelectorAll(".social-account-row");
-  expect(pausedRows).toHaveLength(1);
-  expect(pausedRows[0]?.textContent).toContain("Token Bot");
-});
-
-it("applies an initial filter from navigation target", async () => {
-  const accounts = [
-    account("a1", { name: "Healthy One", connected: true }),
-    account("a2", { name: "Broken One", connected: false }),
-  ];
-  act(() =>
-    root.render(
-      createElement(AccountsScreen, {
-        ...props(async () => ({ snapshot: snapshot(accounts) })),
-        target: { filter: "attention" },
-      }),
-    ),
-  );
-  await flush();
-
-  const rows = element.querySelectorAll(".social-account-row");
-  expect(rows).toHaveLength(1);
-  expect(rows[0]?.textContent).toContain("Broken One");
-});
-
-it("renders a sibling Reconnect action and attention badge only for unhealthy accounts and opens detail on click", async () => {
-  const accounts = [
-    account("healthy", { name: "Healthy Account", connected: true }),
-    account("disconnected", { name: "Disconnected Account", connected: false }),
-    account("expired", { name: "Expired Account", connected: true, expiresAt: 1 }),
-    account("waiting", { name: "Needs Human Account", connection: "browser", connected: true }),
-  ];
-  const input = props(async () => ({ snapshot: snapshot(accounts) }));
-  input.client.browser.needsHuman.list = vi.fn(async () => ({
-    items: [{ accountId: "waiting" }],
-  })) as never;
-
-  act(() => root.render(createElement(AccountsScreen, input)));
-  await flush();
-
-  const attentionBadge = element.querySelector('[data-tone="warning"]');
-  expect(attentionBadge?.textContent).toBe("3 need attention");
-
-  const items = [...element.querySelectorAll(".social-account-item")];
-  expect(items).toHaveLength(4);
-
-  const reconnectIn = (item: Element) =>
-    [...item.querySelectorAll("button")].find((button) => button.textContent === "Reconnect");
-
-  // Healthy account has no Reconnect button
-  expect(reconnectIn(items[0]!)).toBeUndefined();
-
-  // Disconnected, expired, and NEEDS_HUMAN accounts each have a sibling Reconnect button outside the row button
-  for (const unhealthyItem of [items[1]!, items[2]!, items[3]!]) {
-    const rowButton = unhealthyItem.querySelector(".social-account-row")!;
-    const reconnect = reconnectIn(unhealthyItem);
-    expect(reconnect).toBeTruthy();
-    expect(rowButton.contains(reconnect!)).toBe(false);
-  }
-
-  // Clicking Reconnect on the disconnected account opens its AccountDetail
-  await act(async () => reconnectIn(items[1]!)?.click());
-  expect(element.querySelector('[data-testid="detail"]')?.getAttribute("data-account")).toBe(
-    "disconnected",
-  );
-  await act(async () =>
-    element.querySelector<HTMLButtonElement>('[data-testid="close-sheet"]')?.click(),
-  );
-  expect(element.querySelector('[data-testid="detail"]')).toBeNull();
-
-  // Clicking Reconnect on the NEEDS_HUMAN account opens its AccountDetail
-  await act(async () => reconnectIn(items[3]!)?.click());
-  expect(element.querySelector('[data-testid="detail"]')?.getAttribute("data-account")).toBe(
-    "waiting",
-  );
-});
-
-it("hides the header attention badge when all accounts are healthy", async () => {
-  const accounts = [account("healthy", { name: "Healthy Account", connected: true })];
-  act(() =>
-    root.render(
-      createElement(
-        AccountsScreen,
-        props(async () => ({ snapshot: snapshot(accounts) })),
-      ),
-    ),
-  );
-  await flush();
-
-  expect(element.querySelector('[data-tone="warning"]')).toBeNull();
-});
-
-it("passes navigation targets to the publishing lists and to the account's posting times", async () => {
+it("opens the account and the section another screen named, once", async () => {
   const base = props(async () => ({ snapshot: snapshot([account("a1")]) }));
-  const open = async (target: unknown) => {
+  const target = { accountId: "a1", accountSection: "posting-times" };
+  const show = async () => {
     act(() => root.render(createElement(AccountsScreen, { ...base, target })));
     await flush();
   };
-  await open({ publishingSection: "feeds" });
-  expect(shown.reveal).toEqual({ section: "feeds" });
-  await open({ publishingSection: "unknown" });
-  expect(shown.reveal).toBeUndefined();
-  await open({ accountId: "a1", accountSection: "posting-times" });
+  await show();
   expect(shown.accountSection).toBe("posting-times");
+  expect(shown.startSignIn).toBeUndefined();
+  await act(async () =>
+    element.querySelector<HTMLButtonElement>('[data-testid="close-sheet"]')?.click(),
+  );
+  await show();
+  expect(element.querySelector('[data-testid="detail"]')).toBeNull();
 });

@@ -8,7 +8,7 @@ import { collectionKind, filterSummary, listDisplayName } from "./audienceModel"
 import "./audience.css";
 
 export type CollectionHeaderProps = {
-  /** The open list or segment; undefined means everyone. */
+  /** The open list or smart list; undefined renders nothing (All people needs no repeated header). */
   list: SocialList | undefined;
   onEdit: (list: SocialList) => void;
   onDelete: (list: SocialList) => void;
@@ -16,31 +16,31 @@ export type CollectionHeaderProps = {
 
 /**
  * Plain words about a collection only where they add something: why the Commenters list is locked
- * and what a segment matches. Everyone and plain lists need no sentence.
+ * and what a smart list matches. Plain lists need no sentence.
  */
-function collectionSummary(list: SocialList | undefined): string | undefined {
-  if (!list) return undefined;
+function collectionSummary(list: SocialList): string | undefined {
   const kind = collectionKind(list);
   if (kind === "commenters")
     return t("Filled by the Commenters rule. It cannot be renamed or deleted.");
   if (kind === "list") return undefined;
   const parts = filterSummary(list.filter);
   return parts.length
-    ? t("Updates by itself. People who match all of: {p0}.", { p0: parts.join("; ") })
-    : t("Updates by itself as people change.");
+    ? t("Smart list. Matches all of: {p0}.", { p0: parts.join("; ") })
+    : t("Smart list. Updates by itself as people change.");
 }
 
-/** Title block above the people table: which collection is open and its actions. */
+/** Title strip above the people table when a specific list or smart list is open. */
 export function CollectionHeader({ list, onEdit, onDelete }: CollectionHeaderProps) {
-  const kind = list ? collectionKind(list) : undefined;
+  if (!list) return null;
+  const kind = collectionKind(list);
   const summary = collectionSummary(list);
   return (
     <header className="audience-collection-head">
       <div className="audience-collection-title">
         <Heading as="h2" size="section" truncate>
-          {list ? listDisplayName(list) : t("All people")}
+          {listDisplayName(list)}
         </Heading>
-        {list && kind !== "commenters" ? (
+        {kind !== "commenters" ? (
           <span className="audience-collection-actions">
             <Button
               variant="ghost"
@@ -48,7 +48,7 @@ export function CollectionHeader({ list, onEdit, onDelete }: CollectionHeaderPro
               startIcon={<Pencil className="icon-sm" aria-hidden="true" />}
               onClick={() => onEdit(list)}
             >
-              {kind === "segment" ? t("Edit segment") : t("Rename")}
+              {kind === "segment" ? t("Edit smart list") : t("Rename")}
             </Button>
             <Button
               variant="ghost"
@@ -63,7 +63,7 @@ export function CollectionHeader({ list, onEdit, onDelete }: CollectionHeaderPro
         ) : null}
       </div>
       {summary ? (
-        <Text as="p" tone="secondary" leading="snug" className="audience-muted">
+        <Text as="p" size="caption" tone="secondary" leading="snug" className="audience-muted">
           {summary}
         </Text>
       ) : null}

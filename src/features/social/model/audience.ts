@@ -87,6 +87,10 @@ export type SocialList = {
 };
 
 export type CaptureRule = {
+  postLabel?: string;
+  version?: number;
+  activatedAt?: number;
+  statusReason?: string;
   id: string;
   name: string;
   enabled: boolean;

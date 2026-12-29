@@ -1,3 +1,4 @@
+import { ChangeDetails } from "./ChangeDetails";
 import { useState } from "react";
 import { useFormat, useLocale, useT } from "../../../../../shared/i18n";
 import { Button } from "../../../../../shared/ui/Button";
@@ -64,40 +65,53 @@ export function FacebookProfileEditor({
       setReviewRequired(false);
     }
   };
-  const save = async () => {
+  const saveIdentity = async (key: "name" | "username") => {
+    const value = browserPatch[key]?.trim();
     if (
+      !value ||
       !(await confirm.confirm({
-        title: t("Save profile"),
-        message: account.name,
+        title: key === "name" ? t("Save name") : t("Save username"),
+        context: account.name,
+        message: value,
         confirmLabel: t("Save"),
       }))
     )
       return;
     setNotice("");
-    if (browser) {
-      const result = await write("save", () =>
-        client.browserProfileUpdate(account.id, "facebook", browserPatch),
-      );
-      if (result) {
-        setBrowserPatch({});
-        setNotice(t("Saved"));
-      }
-      return;
+    const result = await write(key, () =>
+      client.browserProfileUpdate(account.id, "facebook", { [key]: value }),
+    );
+    if (result) {
+      setBrowserPatch((current) => ({ ...current, [key]: "" }));
+      setNotice(t("Saved"));
     }
+  };
+  const save = async () => {
+    const changes = {
+      ...patch,
+      ...(emails === undefined
+        ? {}
+        : {
+            emails: emails
+              .split(/[,\n]/)
+              .map((entry) => entry.trim())
+              .filter(Boolean),
+          }),
+    };
+    if (
+      !(await confirm.confirm({
+        title: t("Save profile"),
+        message: account.name,
+        details: <ChangeDetails values={changes} />,
+        confirmLabel: t("Save"),
+      }))
+    )
+      return;
+    setNotice("");
     const result = await write("save", () =>
       client.request<FacebookPageUpdate>("facebook.page.update", {
         accountId: account.id,
-        patch: {
-          ...patch,
-          ...(emails === undefined
-            ? {}
-            : {
-                emails: emails
-                  .split(/[,\n]/)
-                  .map((entry) => entry.trim())
-                  .filter(Boolean),
-              }),
-        },
+        patch: changes,
         confirm: "UPDATE_FACEBOOK_PAGE",
       }),
     );
@@ -146,23 +160,42 @@ export function FacebookProfileEditor({
     />
   );
 
+  const savingIdentity = is("name") || is("username");
   return (
     <section className="social-fb-stack" aria-label={t("Edit profile")}>
       {browser ? (
-        <div className="social-fb-grid">
-          <TextField
-            label={t("Profile name")}
-            value={browserPatch.name ?? ""}
-            disabled={is("save")}
-            onChange={(event) => setBrowserPatch({ name: event.currentTarget.value })}
-          />
-          <TextField
-            label={t("Username")}
-            value={browserPatch.username ?? ""}
-            disabled={is("save")}
-            onChange={(event) => setBrowserPatch({ username: event.currentTarget.value })}
-          />
-        </div>
+        <>
+          {(["name", "username"] as const).map((key) => (
+            <div key={key} className="social-fb-toolbar">
+              <TextField
+                label={key === "name" ? t("Profile name") : t("Username")}
+                value={browserPatch[key] ?? ""}
+                disabled={is(key)}
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  setNotice("");
+                  setBrowserPatch((current) => ({ ...current, [key]: value }));
+                }}
+              />
+              <Button
+                size="sm"
+                variant="secondary"
+                loading={is(key)}
+                disabled={!browserPatch[key]?.trim() || savingIdentity}
+                disabledReason={
+                  savingIdentity
+                    ? t("Wait for the current operation to finish")
+                    : t("{p0}: a value is required.", {
+                        p0: key === "name" ? t("Profile name") : t("Username"),
+                      })
+                }
+                onClick={() => void saveIdentity(key).catch(() => undefined)}
+              >
+                {key === "name" ? t("Save name") : t("Save username")}
+              </Button>
+            </div>
+          ))}
+        </>
       ) : (
         <>
           <div className="social-fb-toolbar">
@@ -270,25 +303,21 @@ export function FacebookProfileEditor({
           ) : null}
         </>
       )}
-      <Button
-        variant="primary"
-        size="sm"
-        className="self-start"
-        disabled={
-          browser
-            ? !Object.values(browserPatch).some((value) => value.trim())
-            : reviewRequired || (!Object.keys(patch).length && emails === undefined)
-        }
-        disabledReason={
-          !browser && reviewRequired
-            ? t("Read the profile again before saving.")
-            : t("No changes to save.")
-        }
-        loading={is("save")}
-        onClick={() => void save().catch(() => undefined)}
-      >
-        {t("Save profile")}
-      </Button>
+      {!browser && profile ? (
+        <Button
+          variant="primary"
+          size="sm"
+          className="self-start"
+          disabled={reviewRequired || (!Object.keys(patch).length && emails === undefined)}
+          disabledReason={
+            reviewRequired ? t("Read the profile again before saving.") : t("No changes to save.")
+          }
+          loading={is("save")}
+          onClick={() => void save().catch(() => undefined)}
+        >
+          {t("Save profile")}
+        </Button>
+      ) : null}
       {notice ? <InlineMessage tone="info">{notice}</InlineMessage> : null}
       {failureTitle ? <InlineError details={details}>{failureTitle}</InlineError> : null}
       {confirm.dialog}

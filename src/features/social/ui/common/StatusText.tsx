@@ -11,6 +11,8 @@ export type StatusTextStatus =
   | "completed"
   | "failed"
   | "review"
+  | "blocked"
+  | "undone"
   | "cancelled"
   | "delivery"
   | "needs_human";
@@ -29,6 +31,10 @@ function statusWord(status: StatusTextStatus): string {
       return t("Failed");
     case "review":
       return t("Needs review");
+    case "blocked":
+      return t("Blocked");
+    case "undone":
+      return t("Undone");
     case "cancelled":
       return t("Cancelled");
     case "delivery":
@@ -47,10 +53,12 @@ function statusTone(status: StatusTextStatus): StatusTextTone {
     case "failed":
       return "failed";
     case "review":
+    case "blocked":
     case "delivery":
     case "needs_human":
       return "needs-you";
     case "queued":
+    case "undone":
     case "cancelled":
       return "idle";
   }

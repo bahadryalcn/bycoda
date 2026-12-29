@@ -15,7 +15,7 @@ import { Text } from "../../../../shared/ui/Text";
 import type { CalendarOccurrence } from "../../model/publishingKit";
 import { PlatformIcon } from "../common/PlatformIcon";
 import { isMovable, type CalendarEntry } from "./calendarModel";
-import { ContentStateDot, contentStateLabel, contentStateTone } from "./ContentStatus";
+import { sentCount, ContentStateDot, contentStateLabel, contentStateTone } from "./ContentStatus";
 import { fixedTimeReason } from "./postMoves";
 
 export type CalendarChipActions = {
@@ -76,11 +76,14 @@ export function CalendarChip({
   const movable = !!onChangeTime && isMovable(entry);
   const fixedReason = onChangeTime && entry.fixed && fixedTimeReason(entry.fixed);
   const text = entry.text.trim() || t("Media post");
+  const title = entry.title?.trim();
+  const sent =
+    entry.kind === "post" ? sentCount(entry.sent ?? 0, entry.accountIds.length) : undefined;
   const items: ContextMenuItem[] = [
     {
       kind: "item",
       id: "open",
-      label: entry.kind === "occurrence" ? t("Review program") : t("Open"),
+      label: entry.kind === "occurrence" ? t("Review repeating post") : t("Open"),
       icon: <Eye className="icon-sm" aria-hidden />,
     },
     ...(movable || fixedReason
@@ -155,6 +158,7 @@ export function CalendarChip({
         size="sm"
         className="content-entry"
         data-action-primary=""
+        data-post-id={entry.id}
         onClick={() => onOpen(entry)}
       >
         <span className="content-chip">
@@ -169,14 +173,36 @@ export function CalendarChip({
             <Text size="caption" tone="secondary" leading="inherit" className="content-entry-time">
               {formatDate(entry.at, { hour: "2-digit", minute: "2-digit" })}
             </Text>
-            {entry.kind === "post" ? (
-              <ContentStateDot state={entry.status} late={entry.late} />
+            {entry.kind === "post" && entry.late ? (
+              <Badge size="xs" tone="warning">
+                {t("Late")}
+              </Badge>
+            ) : entry.kind === "post" ? (
+              <ContentStateDot state={sent ? "partial" : entry.status} late={entry.late} />
             ) : badge ? (
               <Badge size="xs" tone={badge.tone} truncate>
                 {badge.label}
               </Badge>
             ) : null}
           </Text>
+          {entry.kind === "post" &&
+          (sent || entry.status === "review" || entry.status === "failed") ? (
+            <Text size="caption" tone={entry.status === "failed" ? "danger" : "secondary"}>
+              {[
+                sent,
+                entry.status === "failed" || entry.status === "review"
+                  ? contentStateLabel(entry.status)
+                  : undefined,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </Text>
+          ) : null}
+          {title && title !== text ? (
+            <Text size="caption" weight="medium" truncate>
+              {title}
+            </Text>
+          ) : null}
           {entry.thumbnailUrl ? (
             <span
               {...surfaceAttributes({ radius: "sm", variant: "inset" }, "content-entry-thumb-wrap")}
@@ -187,10 +213,10 @@ export function CalendarChip({
           <ClampText
             as="span"
             dir="auto"
-            lines={view === "month" ? 1 : 2}
+            lines={view === "month" || title ? 1 : 2}
             expandable={false}
             size="caption"
-            tone="primary"
+            tone={title ? "secondary" : "primary"}
             leading="inherit"
             className="content-entry-text"
           >

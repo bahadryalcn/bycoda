@@ -1,4 +1,4 @@
-import { activityTitle } from "../command/commandModel";
+import { activityTitle } from "../overview/overviewModel";
 import { redactDiagnosticText } from "@bycoda/account-contracts";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import type { InstagramInsightResult } from "../../../../integrations/social/adapters/instagram-insights";
@@ -8,7 +8,7 @@ import { formatNumber, t } from "../../../../shared/i18n";
 import { Badge } from "../../../../shared/ui/Badge";
 import { BadgeList, type BadgeListItem } from "../../../../shared/ui/BadgeList";
 import { Button } from "../../../../shared/ui/Button";
-import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
+import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { CopyButton } from "../../../../shared/ui/CopyButton";
 import { DescriptionItem, DescriptionList } from "../../../../shared/ui/DescriptionList";
 import { DropdownMenu, type DropdownMenuItem } from "../../../../shared/ui/DropdownMenu";
@@ -32,7 +32,6 @@ import { ImageLightbox } from "../../../../shared/ui/ImageLightbox";
 import { InlineError } from "../../../../shared/ui/InlineError";
 import { SectionLabel } from "../../../../shared/ui/SectionLabel";
 import { Surface, surfaceAttributes } from "../../../../shared/ui/Surface";
-import { TabStrip, type TabItem } from "../../../../shared/ui/Tabs";
 import { Text } from "../../../../shared/ui/Text";
 import { Timeline } from "../../../../shared/ui/Timeline";
 import { Timestamp } from "../../../../shared/ui/Timestamp";
@@ -48,11 +47,11 @@ import type {
 import type { SocialClient } from "../../model/socialClient";
 import { PlatformMark } from "../common/PlatformIcon";
 import type { SocialShellState } from "../shell/screens";
-import { isCurrentJob } from "./calendarModel";
+import { isPastAttempt } from "./calendarModel";
 import { draftFromCampaign } from "./contentDraft";
 import { postHasLockingJob } from "./contentGate";
 import { campaignState, latestPublishJobs } from "./ContentList";
-import { ContentStateDot, type ContentState } from "./ContentStatus";
+import { deliveryLabel, sentCount, type ContentState } from "./ContentStatus";
 import { DeliveryState } from "./DeliveryState";
 import { InspectorFirstComment } from "./InspectorFirstComment";
 import { InspectorTargets, type InspectorTarget } from "./InspectorTargets";
@@ -67,6 +66,8 @@ export type PostInspectorProps = {
   campaign: SocialCampaign;
   jobs: SocialJob[];
   accounts: SocialAccount[];
+  accountId?: string;
+  onReviewJob?: (jobId: string) => void;
   capabilities?: SocialSnapshot["capabilities"];
   policies?: SocialPolicies;
   hostState?: NonNullable<SocialSnapshot["campaignStates"]>[string];
@@ -102,6 +103,8 @@ type TargetMetrics = {
 };
 
 const STATE_PRIORITY: Record<ContentState, number> = {
+  partial: 10,
+  unknown: 6,
   failed: 9,
   needs_human: 8,
   review: 7,
@@ -274,6 +277,11 @@ function overallCampaignState(
   campaignJobs: SocialJob[],
   hostState?: NonNullable<SocialSnapshot["campaignStates"]>[string],
 ): ContentState {
+  if (
+    hostState === "partial" ||
+    (targetStates.includes("succeeded") && targetStates.some((s) => s !== "succeeded"))
+  )
+    return "partial";
   if (targetStates.length > 0) {
     let best = targetStates[0]!;
     for (const state of targetStates) {
@@ -386,7 +394,7 @@ function buildHistoryEvents(
         id: `${job.id}:delivery`,
         at: job.delivery.at,
         actor,
-        title: t("Delivery status: {p0}", { p0: job.delivery.status }),
+        title: t("Delivery status: {p0}", { p0: deliveryLabel(job.delivery.status) }),
         tone: job.delivery.status === "failed" ? "danger" : "success",
       });
     }
@@ -401,7 +409,7 @@ function buildHistoryEvents(
     events.push({
       id: `ai:${item.id}`,
       at: item.at,
-      actor: item.actor || t("AI"),
+      actor: item.actor || t("AI (name)"),
       title: activityTitle(item),
       meta: item.reason ? redactDiagnosticText(item.reason) : undefined,
       tone,
@@ -411,12 +419,19 @@ function buildHistoryEvents(
   return events.map((event) => ({ icon: toneIcon(event.tone), ...event }));
 }
 
-/** Full-width 2-column post inspector with channel previews, delivery receipts and audit timeline. */
+/** Move keyboard focus once when an inspector opens. */
+export function focusInspectorBack(button: HTMLButtonElement | null) {
+  button?.focus({ preventScroll: true });
+}
+
+/** Post inspector with account previews, delivery receipts and audit timeline. */
 export function PostInspector({
   client,
   campaign,
   jobs,
   accounts,
+  accountId,
+  onReviewJob,
   capabilities,
   policies,
   hostState,
@@ -431,7 +446,8 @@ export function PostInspector({
   fixedTimeReason,
   onChanged,
 }: PostInspectorProps) {
-  const confirmation = useConfirm();
+  const [completed, setCompleted] = useState<Set<string>>(() => new Set());
+  const actionLock = useRef(false);
   const now = useMinuteNow();
   const [sharing, setSharing] = useState(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
@@ -471,9 +487,7 @@ export function PostInspector({
     (job) => job.kind === "publish" && !job.followUp && job.campaignId === campaign.id,
   );
   // A failed or cancelled job of an earlier revision is history: the Host no longer sends it.
-  const liveJobs = campaignJobs.filter(
-    (job) => (job.status !== "failed" && job.status !== "cancelled") || isCurrentJob(campaign, job),
-  );
+  const liveJobs = campaignJobs.filter((job) => !isPastAttempt(campaign, job));
   const edited = !liveJobs.length && campaignJobs.length > 0;
   const targetRows = campaign.variants.map((variant, index): InspectorTarget => {
     const account = accountsById.get(variant.accountId);
@@ -482,7 +496,9 @@ export function PostInspector({
       ? job.status === "review" && job.reviewReason === "needs_human"
         ? "needs_human"
         : job.status
-      : campaignState(campaign, undefined, edited ? undefined : hostState);
+      : hostState === "partial" || liveJobs.length
+        ? "unknown"
+        : campaignState(campaign, undefined, edited ? undefined : hostState);
     return {
       key: `${variant.accountId}:${index}`,
       variant,
@@ -493,7 +509,18 @@ export function PostInspector({
     };
   });
 
-  const activeTarget = targetRows.find((item) => item.key === selectedKey) ?? targetRows[0];
+  const activeTarget =
+    targetRows.find((item) => item.key === selectedKey) ??
+    targetRows.find((row) => row.variant.accountId === accountId) ??
+    targetRows.find(
+      (row) =>
+        row.late || row.state === "review" || row.state === "needs_human" || row.state === "failed",
+    ) ??
+    targetRows[0];
+  const count = sentCount(
+    targetRows.filter((row) => row.state === "succeeded").length,
+    targetRows.length,
+  );
   const overallState = overallCampaignState(
     campaign,
     targetRows.map((row) => row.state),
@@ -503,79 +530,78 @@ export function PostInspector({
   const anyLate = targetRows.some((row) => row.late);
 
   const locked = postHasLockingJob(campaign.id, campaignJobs, hostState, hostLock);
-  const editDisabledReason = locked
-    ? t("This post was already scheduled or sent, so it can't be edited here.")
-    : !canEditProject
-      ? t("Choose a project first.")
-      : undefined;
+  const editDisabledReason = !canEditProject ? t("Choose a project first.") : undefined;
 
-  const failedJobs = liveJobs.filter((job) => job.status === "failed");
-  const queuedJobs = liveJobs.filter((job) => job.status === "queued");
+  function attemptKey(job: SocialJob) {
+    return JSON.stringify([
+      job.id,
+      job.status,
+      job.attempts,
+      job.firstAttemptAt,
+      job.dispatchedAt,
+      job.scheduledAt,
+    ]);
+  }
+  const pendingJobs = targetRows.flatMap(({ job }) =>
+    job && !completed.has(attemptKey(job)) ? [job] : [],
+  );
+  const failedJobs = pendingJobs.filter((job) => job.status === "failed");
+  const retryJob = failedJobs.find((job) => job === activeTarget?.job);
+  const queuedJobs = pendingJobs.filter((job) => job.status === "queued");
   const offline = !shellState.hostOnline || shellState.unreachable;
   const offlineReason = t("Wait until this computer is online.");
+  const accountName = (job: SocialJob) => accountsById.get(job.accountId)?.name ?? job.accountId;
 
-  const retryJobs = async (targets: SocialJob[]) => {
-    if (!targets.length || busyAction || offline) return;
-    setBusyAction("retry");
+  async function updateJobs(action: "retry" | "cancel", targets: SocialJob[]) {
+    if (!targets.length || actionLock.current || offline) return;
+    actionLock.current = true;
+    setBusyAction(action);
     setActionError(undefined);
     try {
       for (const job of targets) {
-        await client.request("jobs.retry", { id: job.id });
+        try {
+          const result = await client.request<SocialJob>(
+            action === "retry" ? "jobs.retry" : "jobs.cancel",
+            { id: job.id },
+          );
+          if (action === "cancel" && result?.status !== "cancelled") {
+            setActionError({
+              title:
+                result?.status === "succeeded"
+                  ? t("Already sent for {p0}.", { p0: accountName(job) })
+                  : t("Could not cancel the scheduled post for {p0}.", { p0: accountName(job) }),
+            });
+            break;
+          }
+          setCompleted((previous) => new Set(previous).add(attemptKey(job)));
+        } catch (cause) {
+          setActionError({
+            title:
+              action === "retry"
+                ? t("Could not retry publishing for {p0}.", { p0: accountName(job) })
+                : t("Could not cancel the scheduled post for {p0}.", { p0: accountName(job) }),
+            details:
+              cause instanceof Error && cause.message
+                ? redactDiagnosticText(cause.message)
+                : undefined,
+          });
+          break;
+        }
       }
-      onChanged();
-    } catch (cause) {
-      setActionError({
-        title: t("Could not retry publishing."),
-        details:
-          cause instanceof Error && cause.message ? redactDiagnosticText(cause.message) : undefined,
-      });
     } finally {
-      setBusyAction(undefined);
-    }
-  };
-
-  const cancelQueued = async () => {
-    if (!queuedJobs.length || busyAction || offline) return;
-    const confirmed = await confirmation.confirm({
-      title: t("Cancel scheduled post?"),
-      message: t("Queued publishing targets for this post will be cancelled."),
-      confirmLabel: t("Cancel post"),
-      danger: true,
-    });
-    if (!confirmed) return;
-    setBusyAction("cancel");
-    setActionError(undefined);
-    try {
-      for (const job of queuedJobs) {
-        await client.request("jobs.cancel", { id: job.id });
+      try {
+        await onChanged();
+      } finally {
+        actionLock.current = false;
+        setBusyAction(undefined);
       }
-      onChanged();
-    } catch (cause) {
-      setActionError({
-        title: t("Could not cancel scheduled post."),
-        details:
-          cause instanceof Error && cause.message ? redactDiagnosticText(cause.message) : undefined,
-      });
-    } finally {
-      setBusyAction(undefined);
     }
-  };
+  }
 
   const scheduledAt =
     activeTarget?.job?.scheduledAt ??
     activeTarget?.variant.scheduledAt ??
     campaign.variants[0]?.scheduledAt;
-
-  const tabItems: TabItem<string>[] = targetRows.map((row) => ({
-    value: row.key,
-    label: row.account?.name ?? row.variant.accountId,
-    icon: (
-      <span className="inline-flex min-w-0 items-center gap-1">
-        {row.account ? <PlatformMark platform={row.account.platform} size="xs" /> : null}
-        <ContentStateDot state={row.state} late={row.late} />
-      </span>
-    ),
-  }));
 
   const selectedVariant: CampaignVariant | undefined = activeTarget?.variant;
   const selectedAccount = activeTarget?.account;
@@ -613,7 +639,7 @@ export function PostInspector({
     matchingAiActions.some((item) => item.actor !== "owner") ||
     campaignJobs.some((job) => job.approval?.kind === "autonomy")
       ? "ai"
-      : aiActionState?.campaignId === campaign.id ||
+      : matchingAiActions.some((item) => item.actor === "owner") ||
           campaignJobs.some((job) => job.actorId === "owner")
         ? "owner"
         : undefined;
@@ -697,13 +723,27 @@ export function PostInspector({
       label: t("Share preview"),
       icon: <Eye className="icon-sm" aria-hidden />,
     },
+    ...(!accountId && failedJobs.length > 1
+      ? [
+          {
+            kind: "item" as const,
+            id: "retry-all",
+            label: t("Retry failed posts for {p0}", { p0: failedJobs.map(accountName).join(", ") }),
+            icon: <RotateCcw className="icon-sm" aria-hidden />,
+            disabled: offline || busyAction !== undefined,
+            disabledReason: offline ? offlineReason : t("Working…"),
+          },
+        ]
+      : []),
     ...(queuedJobs.length > 0
       ? [
           { kind: "sep" as const },
           {
             kind: "item" as const,
             id: "cancel",
-            label: t("Cancel post"),
+            label: t("Cancel scheduled post for {p0}", {
+              p0: queuedJobs.map(accountName).join(", "),
+            }),
             icon: <X className="icon-sm" aria-hidden />,
             danger: true,
             disabled: offline || busyAction !== undefined,
@@ -715,7 +755,8 @@ export function PostInspector({
   const pickMenu = (id: string) => {
     if (id === "duplicate") onDuplicate?.(campaign);
     else if (id === "share") setSharing(true);
-    else if (id === "cancel") void cancelQueued().catch(() => undefined);
+    else if (id === "retry-all" && !accountId) void updateJobs("retry", failedJobs);
+    else if (id === "cancel") void updateJobs("cancel", queuedJobs);
   };
 
   return (
@@ -726,6 +767,7 @@ export function PostInspector({
             variant="ghost"
             size="sm"
             startIcon={<ArrowLeft className="icon-sm rtl:-scale-x-100" aria-hidden />}
+            ref={focusInspectorBack}
             onClick={onBack}
           >
             {t("Back")}
@@ -735,7 +777,13 @@ export function PostInspector({
               {campaign.name}
             </Heading>
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <DeliveryState state={overallState} late={anyLate} size="caption" />
+              {count ? (
+                <Text size="caption" tone="secondary">
+                  {count}
+                </Text>
+              ) : (
+                <DeliveryState state={overallState} late={anyLate} size="caption" />
+              )}
               {author === "ai" ? (
                 <Badge
                   size="xs"
@@ -758,7 +806,7 @@ export function PostInspector({
           </div>
         </div>
         <div className="ms-auto flex min-w-0 flex-wrap items-center gap-2">
-          {failedJobs.length > 0 ? (
+          {retryJob ? (
             <Button
               variant="secondary"
               size="sm"
@@ -766,26 +814,28 @@ export function PostInspector({
               loading={busyAction === "retry"}
               disabled={offline || busyAction !== undefined}
               disabledReason={offline ? offlineReason : t("Working…")}
-              onClick={() => void retryJobs(failedJobs)}
+              onClick={() => void updateJobs("retry", [retryJob])}
             >
               {t("Retry")}
             </Button>
           ) : null}
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={Boolean(editDisabledReason)}
-            disabledReason={editDisabledReason}
-            onClick={() => onEdit(campaign)}
-          >
-            {t("Edit post")}
-          </Button>
-          {onChangeTime || fixedTimeReason ? (
+          {!locked ? (
             <Button
               variant="secondary"
               size="sm"
-              disabled={offline || !onChangeTime}
-              disabledReason={fixedTimeReason ?? offlineReason}
+              disabled={Boolean(editDisabledReason)}
+              disabledReason={editDisabledReason}
+              onClick={() => onEdit(campaign)}
+            >
+              {t("Edit post")}
+            </Button>
+          ) : null}
+          {onChangeTime ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={offline}
+              disabledReason={offlineReason}
               onClick={onChangeTime}
             >
               {t("Change time")}
@@ -816,6 +866,11 @@ export function PostInspector({
           ) : null}
         </div>
       </header>
+      {fixedTimeReason && !onChangeTime ? (
+        <Text size="caption" tone="secondary">
+          {fixedTimeReason}
+        </Text>
+      ) : null}
 
       {actionError ? (
         // oxlint-disable-next-line bycoda/no-raw-error-text -- actionError.title is always a translated t() string; raw diagnostics are passed via details.
@@ -824,30 +879,26 @@ export function PostInspector({
 
       <div className="content-inspector-grid">
         <div className="flex min-w-0 flex-col gap-3">
-          {tabItems.length > 0 && activeTarget ? (
-            <TabStrip
-              label={t("Channels")}
-              value={activeTarget.key}
-              onValueChange={(value) => {
-                setSelectedKey(value);
+          {activeTarget ? (
+            <InspectorTargets
+              targets={targetRows}
+              selected={activeTarget.key}
+              onSelect={(key) => {
+                setSelectedKey(key);
                 setLightbox(undefined);
               }}
-              items={tabItems}
-              scroll="wrap"
             />
           ) : null}
-
+          {selectedJob?.status === "review" && onReviewJob ? (
+            <Button size="sm" variant="secondary" onClick={() => onReviewJob(selectedJob.id)}>
+              {t("Review post")}
+            </Button>
+          ) : null}
           {selectedJob?.error ? (
-            <InlineError
-              details={redactDiagnosticText(selectedJob.error)}
-              retry={
-                // With one failure the header's Retry already means this channel.
-                selectedJob.status === "failed" && failedJobs.length > 1 && !offline
-                  ? { label: t("Retry"), onRetry: () => void retryJobs([selectedJob]) }
-                  : undefined
-              }
-            >
-              {t("Publishing failed for this channel.")}
+            <InlineError details={redactDiagnosticText(selectedJob.error)}>
+              {selectedJob.status === "review"
+                ? t("This post needs review.")
+                : t("Publishing failed for this account.")}
             </InlineError>
           ) : null}
 
@@ -934,8 +985,6 @@ export function PostInspector({
         </div>
 
         <aside className="flex min-w-0 flex-col gap-3">
-          <InspectorTargets targets={targetRows} />
-
           {metricsTargets.length > 0 ? (
             <Surface
               variant="card"
@@ -995,10 +1044,9 @@ export function PostInspector({
             </Surface>
           ) : null}
 
-          <Surface variant="card" padding="md" as="section" className="flex min-w-0 flex-col gap-2">
-            <SectionLabel as="h3">{t("Details")}</SectionLabel>
+          <Disclosure variant="card" summary={t("Details")}>
             <DescriptionList size="sm">
-              <DescriptionItem term={t("Campaign ID")} monospace truncate>
+              <DescriptionItem term={t("Post ID")} monospace truncate>
                 <span className="flex min-w-0 items-center gap-1">
                   <Text size="inherit" leading="inherit" truncate>
                     {campaign.id}
@@ -1025,29 +1073,19 @@ export function PostInspector({
                   <Timestamp value={campaign.createdAt} size="caption" />
                 </DescriptionItem>
               ) : null}
-              <DescriptionItem term={t("Status")}>
-                <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
-                  <DeliveryState state={overallState} late={anyLate} size="caption" />
-                </span>
-              </DescriptionItem>
+
               {tagBadges.length > 0 ? (
                 <DescriptionItem term={t("Tags")}>
                   <BadgeList items={tagBadges} label={t("Tags")} size="xs" rows={2} />
                 </DescriptionItem>
               ) : null}
             </DescriptionList>
-          </Surface>
+          </Disclosure>
 
           {historyEvents.length > 0 ? (
-            <Surface
-              variant="card"
-              padding="md"
-              as="section"
-              className="flex min-w-0 flex-col gap-2"
-            >
-              <SectionLabel as="h3">{t("History")}</SectionLabel>
+            <Disclosure variant="card" summary={t("History")} count={historyEvents.length}>
               <Timeline events={historyEvents} label={t("Post history")} headingLevel={4} />
-            </Surface>
+            </Disclosure>
           ) : null}
         </aside>
       </div>
@@ -1077,7 +1115,6 @@ export function PostInspector({
           onClose={() => setSharing(false)}
         />
       ) : null}
-      {confirmation.dialog}
     </div>
   );
 }

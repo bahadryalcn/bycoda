@@ -54,3 +54,30 @@ it("keeps intrinsic sizing opt-in and preserves responsive categories, numeric s
   );
   expect(ordinary).not.toContain("data-intrinsic");
 });
+
+it("marks sortable headers and whether any column is sortable so card mode hides non-sortable labels", () => {
+  const mixed = document.createElement("div");
+  mixed.innerHTML = renderToStaticMarkup(
+    createElement(SortableDataTable, {
+      rows: [{ id: "1", name: "Ada", tags: "vip" }],
+      columns: [
+        { key: "name", label: "Name", sortable: true },
+        { key: "tags", label: "Tags", sortable: false },
+      ],
+      rowKey: "id",
+    }),
+  );
+  expect(mixed.querySelector("table")?.hasAttribute("data-has-sortable")).toBe(true);
+  expect(mixed.querySelector('th[data-key="name"]')?.hasAttribute("data-sortable")).toBe(true);
+  expect(mixed.querySelector('th[data-key="tags"]')?.hasAttribute("data-sortable")).toBe(false);
+
+  const staticOnly = document.createElement("div");
+  staticOnly.innerHTML = renderToStaticMarkup(
+    createElement(SortableDataTable, {
+      rows: [{ id: "1", name: "Ada" }],
+      columns: [{ key: "name", label: "Name", sortable: false }],
+      rowKey: "id",
+    }),
+  );
+  expect(staticOnly.querySelector("table")?.hasAttribute("data-has-sortable")).toBe(false);
+});

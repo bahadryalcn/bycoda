@@ -75,13 +75,18 @@ describe("text per account", () => {
     const own = input({ text: "Short", overrides: { x2: { text: "a".repeat(281) } } }, [x1, x2]);
     expect(buildVariants(own).map(({ text }) => text)).toEqual(["Short", "a".repeat(281)]);
     expect(draftProblems(own)).toEqual([
-      { text: "X, x2: Content for this account can be at most 280 characters.", accountId: "x2" },
+      expect.objectContaining({
+        text: "Content for this account can be at most 280 characters.",
+        accountId: "x2",
+      }),
     ]);
   });
 
   it("names the account whose own text is blank, and accepts one text per account without a shared one", () => {
-    expect(texts(input({ text: "Shared", overrides: { x2: { text: " " } } }, [x1, x2]))).toEqual([
-      "X, x2: Write the post or attach media.",
+    expect(
+      draftProblems(input({ text: "Shared", overrides: { x2: { text: " " } } }, [x1, x2])),
+    ).toEqual([
+      expect.objectContaining({ text: "Write the post or attach media.", accountId: "x2" }),
     ]);
     const both = { x1: { text: "One" }, x2: { text: "Two" } };
     expect(texts(input({ overrides: both }, [x1, x2]))).toEqual([]);
@@ -118,14 +123,15 @@ describe("text per account", () => {
 
   it("refuses to repeat a post whose own texts or comment a program would lose", () => {
     const repeat = { ...DEFAULT_REPEAT, every: "day" as const };
+    const page = account("fb", "facebook");
     expect(
       texts(
-        input({ text: "Shared", overrides: { x1: { text: "Own" } }, firstComment: "Hi", repeat }, [
-          x1,
+        input({ text: "Shared", overrides: { fb: { text: "Own" } }, firstComment: "Hi", repeat }, [
+          page,
         ]),
       ),
     ).toEqual([
-      "A repeating post uses the shared text on every channel.",
+      "A repeating post uses the same text on every account.",
       "A repeating post cannot add a first comment.",
     ]);
   });
@@ -141,7 +147,10 @@ describe("first comment", () => {
     expect(contentVariants(edited).map((item) => item.link)).toEqual([undefined, link]);
     // Only the second account publishes the link, so only its text is too long.
     expect(draftProblems(edited)).toEqual([
-      { text: "X, x2: Content for this account can be at most 280 characters.", accountId: "x2" },
+      expect.objectContaining({
+        text: "Content for this account can be at most 280 characters.",
+        accountId: "x2",
+      }),
     ]);
   });
 
@@ -153,7 +162,7 @@ describe("first comment", () => {
         ]),
       );
     expect(problems([])).toEqual([expect.stringContaining("No access to this project")]);
-    expect(problems(["draft"])).toEqual([expect.stringContaining("Grant publishing permission")]);
+    expect(problems(["draft"])).toEqual(["This account may not publish for this project."]);
     expect(problems(["draft", "publish"])).toEqual([]);
   });
 
@@ -176,7 +185,7 @@ describe("first comment", () => {
   it("blocks a comment that is too long instead of leaving it out", () => {
     const value = input({ text: "Shared", firstComment: "a".repeat(281) }, [x1]);
     expect(buildVariants(value)[0]!.firstComment).toHaveLength(281);
-    expect(texts(value)).toEqual(["X, x1: The first comment is longer than X allows."]);
+    expect(texts(value)).toEqual(["The first comment is longer than X allows."]);
   });
 });
 
@@ -212,6 +221,9 @@ describe("signatures", () => {
   });
 
   it("follows a new post to another project and is not an edit or a post by itself", () => {
+    // A saved repeating post already carries its signature.
+    const saved = { ...emptyDraft(), text: "Tip", program: { id: "g1", revision: 2 } };
+    expect(withAutoSignature(saved, "p1", [team])).toBe(saved);
     const draft = withAutoSignature(emptyDraft(), "p1", [team, legal]);
     expect(draft.text).toBe("\n\n- Team");
     expect(withAutoSignature(draft, "p1", [team])).toBe(draft);
@@ -293,7 +305,7 @@ describe("repeat", () => {
 
   it("blocks a custom gap longer than the Host accepts", () => {
     const repeat = { ...DEFAULT_REPEAT, every: "custom" as const, maxMinutes: 10_081 };
-    expect(texts(input({ text: "Shared", repeat }, [x1]))).toEqual([
+    expect(texts(input({ text: "Shared", repeat }, [account("fb", "facebook")]))).toEqual([
       "Repeat: the longest interval can be at most 7 days.",
     ]);
   });

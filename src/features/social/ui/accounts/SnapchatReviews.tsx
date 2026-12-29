@@ -7,7 +7,6 @@ import { Badge } from "../../../../shared/ui/Badge";
 import { Button } from "../../../../shared/ui/Button";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
 import { DescriptionItem, DescriptionList } from "../../../../shared/ui/DescriptionList";
-import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
 import { Surface } from "../../../../shared/ui/Surface";
@@ -138,7 +137,7 @@ export function SnapchatReviews({
     }
   };
   return (
-    <Disclosure summary={t("Snapchat reviews")} variant="row">
+    <>
       <div className="social-sc-stack">
         <div className="social-sc-toolbar">
           <Button
@@ -149,7 +148,7 @@ export function SnapchatReviews({
             loading={is("read")}
             onClick={() => void write("read", read).catch(() => undefined)}
           >
-            {t("Refresh")}
+            {reviews ? t("Refresh") : t("Load reviews")}
           </Button>
           {!reviews && !is("read") && !failureTitle ? (
             <Text as="span" size="caption" tone="muted">
@@ -191,7 +190,7 @@ export function SnapchatReviews({
                   {item.status === "pending" ? (
                     <Button
                       size="sm"
-                      variant="primary"
+                      variant="secondary"
                       disabled={disabled || !canApprove || is("read") || is("decision")}
                       disabledReason={
                         disabled || !canApprove
@@ -222,6 +221,6 @@ export function SnapchatReviews({
         ) : null}
       </div>
       {selected ? confirmation.renderDialog(approval(selected)) : null}
-    </Disclosure>
+    </>
   );
 }

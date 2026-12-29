@@ -518,17 +518,17 @@ export function guideTopics(): GuideTopic[] {
       id: "social",
       group: connect,
       title: t("Social media"),
-      summary: t("Manage social accounts, plan campaigns and answer comments and messages."),
+      summary: t("Plan posts for your accounts, answer comments and messages, and set rules."),
       steps: [
         {
           id: "social.connect",
           title: t("Connect an account"),
-          text: t("Connect an account in Social."),
+          text: t("Choose Connect account in Social Media → Accounts."),
         },
         {
           id: "social.campaign",
-          title: t("Plan a campaign"),
-          text: t("Create a campaign and preview its schedule."),
+          title: t("Plan a post"),
+          text: t("Choose New post in Social Media → Posts, then Now, Later or Repeat."),
         },
         {
           id: "social.review",
@@ -538,10 +538,10 @@ export function guideTopics(): GuideTopic[] {
       ],
       tips: [
         t(
-          "Policies set per-platform limits and what agents may send. Drafts never send on their own.",
+          "In Rules → What AI may do, choose what AI sends by itself and how much a day. Drafts never send on their own.",
         ),
-        t("Programs generate recurring content on a schedule."),
-        t("Bulk replies answer many comments at once."),
+        t("A rule can answer people, repeat a post or turn a feed into drafts."),
+        t("Choose Ask AI to do the same work from a chat."),
       ],
       shortcuts: [],
       action: { id: "social", label: t("Open Social"), step: "social.connect" },

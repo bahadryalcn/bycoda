@@ -96,26 +96,26 @@ Microsoft Teams connects with a work or school account.
 
 ## Social Media
 
-Open **Social Media** to manage content, audience, outreach and messages on the
-selected computer. Lists and segments have edit and delete actions. Deleting a
-collection keeps its people; a collection used by a capture rule or unfinished
-sequence must first be removed from that work. The automatic Commenters list is
-managed by its rule.
+Open **Social Media** to plan posts, answer comments and messages, and keep people in
+lists on the selected computer. The [Social Media guide](social-media.md) describes
+every section.
 
-Use **AI chat** for a conversation dedicated to the selected Social workspace.
-Close and reopen the panel without losing its draft. Select a project before
-opening a conversation on a remote computer. **Open live view** inside the panel
-opens an account's browser for owner interaction. Existing account permissions,
-sending approvals and stop controls still apply.
+Lists and smart lists can be edited and deleted in **People**. Deleting one keeps its
+people. Change the rules and message series that still use a list before you delete it.
+The **Commenters** list is filled by its own rule.
+
+Use **Ask AI** for a conversation about Social. Close and reopen the panel without
+losing its draft. Select a project before opening a conversation on a remote computer.
+**Open live view** inside the panel opens an account's browser for you. What AI may do,
+sending approvals and the sending and AI switches still apply.
 
 Account connection status and operation availability are separate. After signing
 in, use **Check connection**; capabilities that remain unavailable explain their
 own state. A browser login does not enable operations the platform does not support.
 
-Account settings use one aligned column. Open an account for connection details,
-access, autonomy, working hours and browser settings. Expand an operation group to
-see its supported actions; a shared connection reason appears once for the group.
-Empty lists keep their next action beside the explanation.
+Open an account in **Accounts** for its connection, posting times, browser settings and
+platform tools. **What the platform allows** lists the supported actions. Project access,
+levels, limits and working hours are in **Rules > What AI may do**.
 
 ## Jira working folders
 

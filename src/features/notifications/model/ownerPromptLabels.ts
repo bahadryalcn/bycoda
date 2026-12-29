@@ -10,12 +10,16 @@ export function ownerPromptLabel(t: typeof appT, label: string): string {
       return t("Allow");
     case "Allow this read":
       return t("Allow this read");
+    case "Allow this application":
+      return t("Allow this application");
     case "Approve exact delegation":
       return t("Approve exact delegation");
     case "Approve exact operation":
       return t("Approve exact operation");
     case "Approve this exact operation":
       return t("Approve this exact operation");
+    case "Approve this exact action":
+      return t("Approve this exact action");
     case "Approve this operation":
       return t("Approve this operation");
     case "Approve this tool":
@@ -39,6 +43,10 @@ export function ownerPromptLabel(t: typeof appT, label: string): string {
  */
 export function ownerApprovalNotice(t: typeof appT, notice: string): string {
   switch (notice) {
+    case "This runs the listed Social operations as you, in order. They can let AI publish or reply without asking again, change which projects use an account, publish content, or delete data. Check every account, permission and text above.":
+      return t(
+        "This runs the listed Social operations as you, in order. They can let AI publish or reply without asking again, change which projects use an account, publish content, or delete data. Check every account, permission and text above.",
+      );
     case "Share visible text and link labels from the single open Chrome tab at this origin with the agent once. The tab keeps its focus and position.\nAccess to an existing Chrome tab requires remote debugging at chrome://inspect/#remote-debugging. A connected debugger can access signed-in pages. Allow only trusted connections and turn debugging off when finished. Bycoda Browser works separately without this setting.":
       return t(
         "Share visible text and link labels from the single open Chrome tab at this origin with the agent once. The tab keeps its focus and position.\nAccess to an existing Chrome tab requires remote debugging at chrome://inspect/#remote-debugging. A connected debugger can access signed-in pages. Allow only trusted connections and turn debugging off when finished. Bycoda Browser works separately without this setting.",
@@ -71,6 +79,18 @@ export function ownerApprovalNotice(t: typeof appT, notice: string): string {
     case "This controls a Host pipe shell. Its launch directory is not a sandbox; accepted input may continue running after Room closes. Command completion is not observed.":
       return t(
         "This controls a Host pipe shell. Its launch directory is not a sandbox; accepted input may continue running after Room closes. Command completion is not observed.",
+      );
+    case "This sends the reviewed message, with the listed recipients and attachments, from your own mail account. It cannot be recalled; an uncertain result is never retried.":
+      return t(
+        "This sends the reviewed message, with the listed recipients and attachments, from your own mail account. It cannot be recalled; an uncertain result is never retried.",
+      );
+    case "This opens or sends the addresses above, which neither you nor a search named. An address itself can carry private information, such as text from your mail, to that site. Approve it only if you recognize it.":
+      return t(
+        "This opens or sends the addresses above, which neither you nor a search named. An address itself can carry private information, such as text from your mail, to that site. Approve it only if you recognize it.",
+      );
+    case "This changes a real device in your home. Check the device name and the effect above.":
+      return t(
+        "This changes a real device in your home. Check the device name and the effect above.",
       );
     case "Read the text of everything visible on the monitor?":
       return t("Read the text of everything visible on the monitor?");

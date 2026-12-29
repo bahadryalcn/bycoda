@@ -145,6 +145,54 @@ export type ProgramFeatures = {
   >;
 };
 
+/** Only the first occurrence of this revision may be carried across activation consent. */
+export function activationSample(sample?: Pick<SocialOccurrence, "id" | "revision">) {
+  return sample
+    ? { expectedOccurrenceId: sample.id, expectedOccurrenceRevision: sample.revision }
+    : {};
+}
+
+type PlannedPosts = Pick<ProgramDetail, "program" | "occurrences">;
+
+/** The Host still sends a post in the minute after its time; later it gives it a new one. */
+const isAhead = (at: number, now: number) => at >= now - 60_000;
+
+/** The times of planned posts still due, the queued ones included. */
+function duePosts({ program, occurrences }: PlannedPosts, now: number): number[] {
+  return occurrences
+    .filter(
+      ({ programRevision, scheduledAt, targets }) =>
+        programRevision === program.revision &&
+        targets.some(({ jobId, status }) =>
+          jobId
+            ? status === "queued"
+            : isAhead(scheduledAt, now) && status !== "failed" && status !== "cancelled",
+        ),
+    )
+    .map(({ scheduledAt }) => scheduledAt);
+}
+
+/** How many posts the Host has not planned yet; Infinity without an end. */
+const unplannedPosts = ({ totalPosts, nextSequence }: SocialProgram) =>
+  Math.max(0, (totalPosts ?? Infinity) - nextSequence);
+
+/** How many posts are still to come. */
+export function programPostsLeft(detail: PlannedPosts, now: number): number {
+  return duePosts(detail, now).length + unplannedPosts(detail.program);
+}
+
+/**
+ * When a program posts next, or undefined when no post remains: the earliest post still due. The
+ * Host plans posts ahead and `nextAt` follows the last of them, so it counts only while posts
+ * remain to be planned. Needs the newest page of `programs.status`.
+ */
+export function nextProgramPost(detail: PlannedPosts, now: number): number | undefined {
+  const { program } = detail;
+  const due = duePosts(detail, now);
+  if (program.nextAt !== undefined && isAhead(program.nextAt, now) && unplannedPosts(program) > 0)
+    due.push(program.nextAt);
+  return due.length ? Math.min(...due) : undefined;
+}
 export function programApprovalSteps(mode: ProgramConfig["approval"]["mode"]): ProgramStep[] {
   return mode === "approved"
     ? [...PROGRAM_STEPS]

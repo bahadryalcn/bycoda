@@ -18,11 +18,11 @@ function comment(eventId: string, text: string): SocialInbound {
   return {
     eventId,
     threadId: "thread-1",
-    contactId: contact.id,
+    contactId: contact.platformId,
     contactName: "Ada",
     kind: "comment",
     text,
-    at: NOW,
+    at: NOW + 1,
     postId: "post-1",
   };
 }
@@ -131,7 +131,16 @@ describe("inbound people linking", () => {
       id: "seq-1",
       name: "Follow up",
       listId: "list-kw",
-      steps: [],
+      steps: [
+        {
+          id: "one",
+          channel: "dm",
+          accountId: "acc-x",
+          delayHours: 0,
+          template: "Hello",
+          personalize: false,
+        },
+      ],
       status: "active",
       stopOnReply: true,
       pacing: { perHour: 10, perDay: 50, warmupDays: 0 },
@@ -167,7 +176,16 @@ describe("inbound people linking", () => {
       id: "seq-1",
       name: "Follow up",
       listId: "list-kw",
-      steps: [],
+      steps: [
+        {
+          id: "one",
+          channel: "dm",
+          accountId: "acc-x",
+          delayHours: 0,
+          template: "Hello",
+          personalize: false,
+        },
+      ],
       status: "active",
       stopOnReply: true,
       pacing: { perHour: 10, perDay: 50, warmupDays: 0 },
@@ -226,7 +244,7 @@ describe("inbound people linking", () => {
           personalize: false,
         },
       ],
-      status: "draft",
+      status: "active",
       stopOnReply: true,
       pacing: { perHour: 10, perDay: 50, warmupDays: 0 },
       createdAt: NOW,
@@ -276,7 +294,7 @@ describe("inbound people linking", () => {
     await linkInboundToPeople(
       { store: f.store, now: NOW },
       account(),
-      [{ ...comment("e2", "hi"), contactId: secondContact.id, contactName: "Bo" }],
+      [{ ...comment("e2", "hi"), contactId: secondContact.platformId, contactName: "Bo" }],
       [secondContact],
     );
     const all = (await f.store.listEnrollments({ sequenceId: "seq-1" })).items;
@@ -307,7 +325,7 @@ describe("inbound people linking", () => {
           personalize: false,
         },
       ],
-      status: "draft",
+      status: "active",
       stopOnReply: true,
       pacing: { perHour: 10, perDay: 50, warmupDays: 0 },
       createdAt: NOW,

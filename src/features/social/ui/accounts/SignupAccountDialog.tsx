@@ -37,10 +37,10 @@ export type SignupAccountDialogProps = {
   client: SocialClient;
   platform: SocialPlatform;
   accountType: string;
-  /** Local label for the account record; the owner may still edit it before the window opens. */
+  /** Working name of the new record; the sign-in replaces it with the platform's own name. */
   initialName: string;
   projectIds: string[];
-  /** An account record the Host already created (an approved account request); the dialog then creates none and hides the name. */
+  /** An account record the Host already created (an approved account request); the dialog then creates none. */
   existingAccountId?: string;
   /** A signup the caller already began for `existingAccountId`, so the dialog opens on its progress. */
   initialWorkflow?: SocialBrowserWorkflow;
@@ -69,7 +69,6 @@ export function SignupAccountDialog({
 }: SignupAccountDialogProps) {
   const formId = useId();
   const reasonId = useId();
-  const [name, setName] = useState(initialName);
   const [accountId, setAccountId] = useState<string | undefined>(existingAccountId);
   const [workflow, setWorkflow] = useState<SocialBrowserWorkflow | undefined>(initialWorkflow);
   const [draft, setDraft] = useState<Partial<Record<SocialRegistrationField, string>>>({});
@@ -116,7 +115,7 @@ export function SignupAccountDialog({
       if (!id) {
         const created = await client.request<SocialAccount>("accounts.create", {
           platform,
-          name: name.trim(),
+          name: initialName,
           accountType: signupAccountType,
           connection: hostConnection(platform, "browser"),
           projectIds,
@@ -158,10 +157,6 @@ export function SignupAccountDialog({
 
   const busy = is("start") || is("advance") || is("leave");
   const canStart = !workflow || (!live && workflow.status !== "window_closed");
-  const startGate: ActionGate =
-    !existingAccountId && !name.trim()
-      ? { disabled: true, disabledReason: t("Enter a name for this account.") }
-      : { disabled: false };
   const advanceGate: ActionGate =
     workflow?.status !== "awaiting_owner"
       ? { disabled: true, disabledReason: t("Waiting for the window to open.") }
@@ -171,8 +166,7 @@ export function SignupAccountDialog({
   const problem = workflow ? signupProblem(workflow) : undefined;
   const blocked =
     live && (registration?.step === "rate_limit" || registration?.step === "network_blocked");
-  const footerReason =
-    live && !blocked ? gateReason(advanceGate) : canStart ? gateReason(startGate) : undefined;
+  const footerReason = live && !blocked ? gateReason(advanceGate) : undefined;
   const status = workflow && !blocked ? signupStatus(workflow) : undefined;
   const ownerInstruction =
     live &&
@@ -197,14 +191,7 @@ export function SignupAccountDialog({
             {live ? t("Stop signup") : t("Cancel")}
           </Button>
           {canStart ? (
-            <Button
-              type="submit"
-              form={formId}
-              variant="primary"
-              loading={is("start")}
-              disabled={startGate.disabled}
-              aria-describedby={footerReason ? reasonId : undefined}
-            >
+            <Button type="submit" form={formId} variant="primary" loading={is("start")}>
               {workflow ? t("Start again") : t("Open sign-up window")}
             </Button>
           ) : null}
@@ -232,18 +219,16 @@ export function SignupAccountDialog({
         className="social-field-row"
         onSubmit={(event) => {
           event.preventDefault();
-          if (canStart && !startGate.disabled) start();
+          if (canStart && !busy) start();
         }}
       >
-        {!workflow && !existingAccountId ? (
-          <TextField
-            label={t("Name")}
-            value={name}
-            maxLength={200}
-            required
-            disabled={busy}
-            onChange={(event) => setName(event.currentTarget.value)}
-          />
+        {!workflow && !failureTitle ? (
+          <Text as="p">
+            {t(
+              "{p0} opens in its own window. You fill in the password, codes and terms there; this dialog follows along.",
+              { p0: SOCIAL_PLATFORM_NAMES[platform] },
+            )}
+          </Text>
         ) : null}
         {status ? (
           <div className="social-tag-line">

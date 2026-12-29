@@ -1,6 +1,6 @@
 # Google AI Ultra & Media Studio
 
-Bycoda Studio connects coding and creative sessions to your Google AI Ultra web surfaces, optional Gemini v1beta media APIs, and local FFmpeg composition while keeping your desktop undisturbed and your publishing approvals intact. Configure Studio under **Social > Studio** (while the browser downloads switch lives under **Settings > Conversation tools > Browser**).
+Bycoda Studio connects coding and creative sessions to your Google AI Ultra web surfaces, optional Gemini v1beta media APIs, and local FFmpeg composition while keeping your desktop undisturbed and your publishing approvals intact. Configure it under **Social Media > Posts > Library > Media > Google AI** (while the browser downloads switch lives under **Settings > Conversation tools > Browser**).
 
 ## Supported capabilities
 
@@ -37,7 +37,7 @@ Local assembly uses zero cloud credits and enforces workspace-root containment o
 
 ## Clips
 
-**Social > Studio > Clips** cuts short, optionally captioned clips from a long video and puts
+**Social Media > Posts > Library > Clips** cuts short, optionally captioned clips from a long video and puts
 them in the Social media library. The source is MP4 or WebM, 10 seconds to 2 hours and at most
 4 GiB. FFmpeg must be installed on the computer that makes the clips and be on its PATH. See
 [Clips from long videos](social-media.md#clips-from-long-videos).
@@ -78,7 +78,7 @@ Host storage tracks Studio job estimates and daily usage per UTC day (`studio-se
 
 ### Social publishing authority and SynthID
 
-- **Production only**: Studio tools create and compose media files inside your workspace; they never publish, schedule, or modify Social accounts. Hand final assets to Social drafts or campaigns, where the account's autonomy level (`suggest`, `approve`, or `autonomous`), suppression lists, and owner approvals remain enforced.
+- **Production only**: Studio tools create and compose media files inside your workspace; they never publish, schedule, or modify Social accounts. Hand final assets to Social drafts or campaigns, where what AI may do with the account (**Only prepares**, **Asks me** or **By itself**), suppression lists, and owner approvals remain enforced.
 - **Synthetic media disclosures**: Google generative video, image, and audio outputs carry invisible SynthID watermarks. Respect each platform's synthetic-media disclosure rules when publishing through Social.
 
 ### Remote Host compatibility

@@ -8,7 +8,7 @@ import type {
 } from "../../model/social";
 import { isLate } from "./postDelivery";
 
-export type CalendarView = "week" | "month" | "list" | "published";
+export type CalendarView = "week" | "month" | "list";
 /** Who else decides a waiting post's time. `sent`: another account of the post is queued or done. */
 export type FixedTime = "program" | "plan" | "sent";
 
@@ -20,6 +20,7 @@ type EntryBase = {
   platforms: SocialPlatform[];
   thumbnailUrl?: string;
   text: string;
+  title?: string;
   /** A move of this chip is being saved. */
   pending?: boolean;
   /** Why the time cannot be changed here, although the post is still waiting. */
@@ -33,12 +34,14 @@ export type CalendarEntry =
       status: SocialJob["status"];
       /** Still queued although its time has passed. */
       late?: boolean;
+      sent?: number;
     })
   | (EntryBase & { kind: "draft"; campaignId: string; status: "draft" | "paused" })
   | (EntryBase & {
       kind: "occurrence";
       programId: string;
       occurrenceId?: string;
+      revision?: number;
       status: CalendarOccurrence["status"];
     });
 
@@ -129,7 +132,12 @@ export function isMovable(entry: CalendarEntry): boolean {
   if (entry.pending || entry.fixed) return false;
   if (entry.kind === "post") return entry.status === "queued";
   if (entry.kind === "draft") return true;
-  return !!entry.occurrenceId && entry.status !== "failed" && entry.status !== "generating";
+  return (
+    !!entry.occurrenceId &&
+    entry.revision !== undefined &&
+    entry.status !== "failed" &&
+    entry.status !== "generating"
+  );
 }
 
 /** Entries that publish to `accountId`; every entry when it is empty. */
@@ -155,6 +163,14 @@ export const isCurrentJob = (
   campaign: Pick<SocialCampaign, "id" | "revision">,
   job: Pick<SocialJob, "dedupeKey" | "accountId">,
 ): boolean => job.dedupeKey === `campaign:${campaign.id}:${campaign.revision}:${job.accountId}`;
+
+export function isPastAttempt(campaign: SocialCampaign, job: SocialJob) {
+  return (
+    (job.status === "failed" || job.status === "cancelled") &&
+    job.dedupeKey?.startsWith("campaign:") &&
+    !isCurrentJob(campaign, job)
+  );
+}
 
 /** A program or publishing plan that sets the time of queued jobs: the Host refuses to move those. */
 export function fixedTime(jobs: SocialJob[]): FixedTime | undefined {
@@ -210,6 +226,7 @@ export function plannedEntries(
         accountIds,
         platforms: platformsOf(accountIds, accountsById),
         ...(thumbnailUrl ? { thumbnailUrl } : {}),
+        title: campaign.name,
         text: variants.find((variant) => variant.text.trim())?.text ?? campaign.name,
       });
     }
@@ -222,11 +239,12 @@ export function plannedEntries(
       kind: "occurrence",
       id,
       programId,
-      ...(occurrenceId ? { occurrenceId } : {}),
+      ...(occurrenceId ? { occurrenceId, revision: occurrence.revision } : {}),
       at,
       status: occurrence.status,
       accountIds: occurrence.accountIds,
       platforms: occurrence.platforms,
+      title: occurrence.programName,
       text: occurrence.text?.trim() || occurrence.programName,
     });
   }
@@ -247,7 +265,11 @@ export function calendarEntries(
   const accountsById = new Map(accounts.map((account) => [account.id, account]));
   const campaignsById = new Map((campaigns ?? []).map((campaign) => [campaign.id, campaign]));
   const sorted = jobs
-    .filter((job) => job.kind === "publish" && !job.followUp && job.campaignId)
+    .filter((job) => {
+      if (job.kind !== "publish" || job.followUp || !job.campaignId) return false;
+      const campaign = campaignsById.get(job.campaignId);
+      return !campaign || !isPastAttempt(campaign, job);
+    })
     .sort((a, b) => a.scheduledAt - b.scheduledAt);
   const groups = new Map<string, SocialJob[]>();
   for (const job of sorted) {
@@ -269,6 +291,7 @@ export function calendarEntries(
     const campaign = campaignsById.get(campaignId);
     const thumbnailUrl =
       campaign?.variants
+        .filter((v) => accountIds.includes(v.accountId))
         .map((variant) => firstImageUrl(variant.media))
         .find((url): url is string => url !== undefined) ??
       group
@@ -280,12 +303,14 @@ export function calendarEntries(
     entries.push({
       kind: "post",
       id: first.id,
+      sent: group.filter((job) => job.status === "succeeded").length,
       campaignId,
       at: first.scheduledAt,
       status,
       accountIds,
       platforms: platformsOf(accountIds, accountsById),
       ...(thumbnailUrl ? { thumbnailUrl } : {}),
+      title: campaign?.name,
       text: textJob.payload.text,
       ...(late ? { late } : {}),
       ...(fixed ? { fixed } : {}),

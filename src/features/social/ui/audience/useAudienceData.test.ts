@@ -32,4 +32,17 @@ describe("audienceQuery", () => {
   it("loads one hundred people per page", () => {
     expect(PEOPLE_PAGE_SIZE).toBe(100);
   });
+
+  it("merges live quick filters with search on All people and static lists, without altering smart lists", () => {
+    expect(audienceQuery(undefined, "ada", { platforms: ["x"], stages: ["replied"] })).toEqual({
+      filter: { platforms: ["x"], stages: ["replied"], query: "ada" },
+    });
+    expect(audienceQuery(STATIC_LIST, "", { tags: ["vip"] })).toEqual({
+      listId: "l1",
+      filter: { tags: ["vip"] },
+    });
+    expect(audienceQuery(SEGMENT_LIST, "", { platforms: ["x"] })).toEqual({
+      filter: { language: "tr" },
+    });
+  });
 });

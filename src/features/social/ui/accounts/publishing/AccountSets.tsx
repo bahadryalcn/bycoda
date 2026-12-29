@@ -1,9 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { t } from "../../../../../shared/i18n";
+import { Button } from "../../../../../shared/ui/Button";
 import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
+import { EmptyState } from "../../../../../shared/ui/EmptyState";
+import { Plus } from "../../../../../shared/ui/icons";
+import { InlineError } from "../../../../../shared/ui/InlineError";
 import { Modal } from "../../../../../shared/ui/Modal";
-import { Row } from "../../../../../shared/ui/settings";
+import { Skeleton } from "../../../../../shared/ui/Skeleton";
+import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
+import { Group, Row } from "../../../../../shared/ui/settings";
 import { TextField } from "../../../../../shared/ui/TextField";
 import type { HostProject } from "../../../../connections/public/protocol";
 import type { PostSet, PostSetSaveInput } from "../../../model/publishingKit";
@@ -11,10 +17,9 @@ import type { SocialAccount } from "../../../model/social";
 import type { SocialClient } from "../../../model/socialClient";
 import { invalidateKit } from "../../common/kitCache";
 import { ProjectField, RecordActions, RecordDialogActions } from "../../common/RecordControls";
-import { usePostSets, usePostSignatures } from "../../content/useContentKit";
+import { kitErrorText, usePostSets, usePostSignatures } from "../../content/useContentKit";
 import { useAccountWrite } from "../useAccountWrite";
 import { AccountsField, SignatureField, useSignatureChoice } from "./KitFields";
-import { KitGroup } from "./KitGroup";
 
 export type KitSettingsProps = {
   client: SocialClient;
@@ -25,15 +30,38 @@ export type KitSettingsProps = {
   disabledReason?: string;
 };
 
+export type AccountsReadState = {
+  loading: boolean;
+  error?: unknown;
+  fetching?: boolean;
+  onRetry: () => void;
+};
+
+export type AccountSetsProps = KitSettingsProps & {
+  id?: string;
+  /** Independent status of the accounts query so slow or failed reads never look like zero accounts. */
+  accountsState?: AccountsReadState;
+  /** Opens Connect account when empty at zero accounts. */
+  onConnectAccount?: () => void;
+  /** Places the primary "+ New set" button when populated (for example in PostsActions). */
+  renderAdd?: (action: ReactNode) => ReactNode;
+  /** Hides the Group heading when a tab already names the section. */
+  hideTitle?: boolean;
+};
+
 /** Saved choices of accounts for the post editor: rename, change accounts and signature, delete. */
 export function AccountSets({
   id,
   client,
   accounts,
+  accountsState,
   projects,
   projectId,
   disabledReason,
-}: KitSettingsProps & { id: string }) {
+  onConnectAccount,
+  renderAdd,
+  hideTitle = false,
+}: AccountSetsProps) {
   const cache = useQueryClient();
   const sets = usePostSets(client, projectId);
   const signatures = usePostSignatures(client, projectId);
@@ -65,30 +93,107 @@ export function AccountSets({
       })
       .catch(() => undefined);
 
+  const addDisabledReason =
+    disabledReason ?? (!accounts.length ? t("Connect an account first.") : undefined);
+  const addButton = (
+    <Button
+      variant={renderAdd ? "primary" : "secondary"}
+      size="sm"
+      startIcon={<Plus className="icon-sm" aria-hidden />}
+      disabled={!!addDisabledReason}
+      disabledReason={addDisabledReason}
+      onClick={() => setEditing("new")}
+    >
+      {t("New set")}
+    </Button>
+  );
+
+  const items = sets.data ?? [];
+  const accountsLoading = accountsState?.loading ?? false;
+  const accountsError = accountsState?.error;
+  const populated =
+    !sets.isPending && !sets.isError && !accountsLoading && !accountsError && items.length > 0;
+
   return (
     <>
-      <KitGroup
-        id={id}
-        title={t("Account sets")}
-        description={t("A set fills in its accounts and their options in the post editor.")}
-        addLabel={t("New set")}
-        onAdd={() => setEditing("new")}
-        disabledReason={disabledReason}
-        query={sets}
-        failureTitle={t("Could not load the account sets.")}
-        empty={t("No account sets yet.")}
-      >
-        {(set) => (
-          <Row key={set.id} label={set.name} description={summary(set)}>
-            <RecordActions
-              name={set.name}
-              disabledReason={disabledReason}
-              onEdit={() => setEditing(set)}
-              onDelete={() => remove(set)}
-            />
-          </Row>
-        )}
-      </KitGroup>
+      {populated && renderAdd ? renderAdd(addButton) : null}
+      {sets.isError ? (
+        <InlineError
+          details={kitErrorText(sets.error)}
+          retry={{
+            onRetry: () => {
+              void sets.refetch();
+              if (accountsError) accountsState?.onRetry();
+            },
+            pending: sets.isFetching || accountsState?.fetching,
+          }}
+        >
+          {t("Could not load the account sets.")}
+        </InlineError>
+      ) : accountsError ? (
+        <InlineError
+          details={kitErrorText(accountsError)}
+          retry={{ onRetry: () => accountsState?.onRetry(), pending: accountsState?.fetching }}
+        >
+          {t("Could not load the accounts.")}
+        </InlineError>
+      ) : sets.isPending || accountsLoading ? (
+        <Skeleton
+          delay={false}
+          label={t("Loading…")}
+          placeholder={<SkeletonList lines={2} rows={3} trailing="control" seed={1} />}
+        />
+      ) : !items.length ? (
+        !accounts.length ? (
+          <EmptyState
+            context="page"
+            title={t("No accounts yet")}
+            description={t("Connect an account to save account sets.")}
+            action={
+              onConnectAccount
+                ? {
+                    label: t("Connect account"),
+                    onClick: onConnectAccount,
+                    disabled: !!disabledReason,
+                  }
+                : undefined
+            }
+          />
+        ) : (
+          <EmptyState
+            context="page"
+            title={t("No account sets yet")}
+            description={t("A set fills in its accounts and their options in the post editor.")}
+            action={{
+              label: t("New set"),
+              onClick: () => setEditing("new"),
+              disabled: !!disabledReason,
+            }}
+          />
+        )
+      ) : (
+        <Group
+          id={id}
+          title={hideTitle ? "" : t("Account sets")}
+          description={
+            hideTitle
+              ? undefined
+              : t("A set fills in its accounts and their options in the post editor.")
+          }
+          action={renderAdd ? undefined : addButton}
+        >
+          {items.map((set) => (
+            <Row key={set.id} label={set.name} description={summary(set)}>
+              <RecordActions
+                name={set.name}
+                disabledReason={disabledReason}
+                onEdit={() => setEditing(set)}
+                onDelete={() => remove(set)}
+              />
+            </Row>
+          ))}
+        </Group>
+      )}
       {editing ? (
         <AccountSetDialog
           client={client}

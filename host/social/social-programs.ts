@@ -131,7 +131,7 @@ export class SocialPrograms {
         .prepare("UPDATE social_programs SET value=? WHERE id=? AND value=?")
         .run(value, p.id, before);
       if (Number(result.changes) !== 1)
-        throw new ProgramStateChanged("Campaign was changed by another session.");
+        throw new ProgramStateChanged("Repeating post was changed by another session.");
     }
     this.programRows.set(p, value);
     return p;
@@ -154,11 +154,27 @@ export class SocialPrograms {
     this.occurrenceRows.set(o, value);
     return o;
   }
+  async activationTarget(id: unknown) {
+    await this.ready;
+    return this.get(id);
+  }
   private async get(id: unknown): Promise<SocialProgram> {
-    if (typeof id !== "string") throw new Error("Choose a campaign program.");
+    if (typeof id !== "string") throw new Error("Choose a repeating post.");
     const row = await this.store.db.prepare("SELECT value FROM social_programs WHERE id=?").get(id);
-    if (!row) throw new Error("Campaign program not found.");
+    if (!row) throw new Error("Repeating post not found.");
     return this.programRow(row.value);
+  }
+  async assertReviewAttachment(actor: SocialPrincipal, occurrenceId: string, uploadId: string) {
+    await this.ready;
+    this.owner(actor);
+    const occurrence = await this.occurrence(occurrenceId);
+    await this.allowed(actor, await this.get(occurrence.programId));
+    if (
+      !occurrence.targets.some((target) =>
+        target.variant?.media.some((file) => file.uploadId === uploadId),
+      )
+    )
+      throw new Error("File is not attached to this post.");
   }
   private async occurrence(id: unknown): Promise<SocialOccurrence> {
     if (typeof id !== "string") throw new Error("Choose a sharing occurrence.");
@@ -213,20 +229,28 @@ export class SocialPrograms {
         .all()
     ).map((row) => this.programRow(row.value));
   }
-  private async allowed(actor: SocialPrincipal, p: ProgramConfig, write = false) {
+  private async allowed(
+    actor: SocialPrincipal,
+    p: ProgramConfig,
+    mode: "read" | "draft" | "prepare" = "read",
+  ) {
     await this.store.project(p.projectId);
-    if (actor.kind === "owner" && !write) return;
+    if (actor.kind === "owner" && mode === "read") return;
     if (actor.kind !== "owner" && actor.projectId !== p.projectId)
       throw new Error("Program belongs to another project.");
     for (const id of p.accountIds) {
       const account = await this.hooks.account(id);
-      if (!account.grants[p.projectId]?.includes(write ? "draft" : "read"))
+      const grants = account.grants[p.projectId];
+      // The owner can prepare a paused post on a linked account before granting the project
+      // draft and publish access. Session writes and active programs still require draft.
+      if (mode === "prepare" && actor.kind === "owner" && grants?.includes("read")) continue;
+      if (!grants?.includes(mode === "read" ? "read" : "draft"))
         throw new Error("Project account access is missing.");
     }
   }
   private owner(actor: SocialPrincipal) {
     if (actor.kind !== "owner")
-      throw new Error("Only the owner can approve or activate a campaign program.");
+      throw new Error("Only the owner can approve or activate a repeating post.");
   }
   private async checkConfig(c: ProgramConfig) {
     if (c.strategy === "pool" && c.image.mode === "generate")
@@ -306,7 +330,9 @@ export class SocialPrograms {
   }
   private async checkActive(p: SocialProgram) {
     if (p.schedule.endsAt !== undefined && this.now() > p.schedule.endsAt)
-      throw new Error("Campaign end time reached. Review unfinished targets before continuing.");
+      throw new Error(
+        "Repeating post end time reached. Review unfinished targets before continuing.",
+      );
     if (
       !p.enabled ||
       p.cancelled ||
@@ -316,7 +342,7 @@ export class SocialPrograms {
       p.authorization.signature !== (await this.authorizationSignature(p))
     )
       throw new Error(
-        "Campaign authority, policy or configuration changed. Review and activate again.",
+        "Repeating post authority, policy or configuration changed. Review and activate again.",
       );
     for (const id of p.accountIds) {
       const a = await this.hooks.account(id);
@@ -432,10 +458,7 @@ export class SocialPrograms {
           t.url = job.url;
           t.error = job.error;
         }
-    const firstSample =
-      p.approval.mode === "semi" && all.length > page.length
-        ? await this.firstOccurrence(p)
-        : undefined;
+    const firstSample = all.length > page.length ? await this.firstOccurrence(p) : undefined;
     return {
       program: publicProgram(p),
       occurrences: page,
@@ -523,6 +546,7 @@ export class SocialPrograms {
     actor: SocialPrincipal,
     action: string,
     input: Record<string, unknown>,
+    applyActivationAccess?: (program: SocialProgram) => Promise<void>,
   ): Promise<unknown> {
     await this.ready;
     if (action === "programs.list")
@@ -540,7 +564,7 @@ export class SocialPrograms {
         .map(publicProgram);
     if (action === "programs.preview-schedule") {
       const c = parseProgramConfig(input.config);
-      await this.allowed(actor, c, true);
+      await this.allowed(actor, c, "prepare");
       await this.checkConfig(c);
       const program = input.id ? await this.get(input.id) : undefined;
       if (program) await this.allowed(actor, program);
@@ -552,14 +576,15 @@ export class SocialPrograms {
     }
     if (action === "programs.configure") {
       const c = parseProgramConfig(input.config);
-      await this.allowed(actor, c, true);
+      const mode = c.strategy === "repeat" ? "prepare" : "draft";
+      await this.allowed(actor, c, mode);
       await this.checkConfig(c);
       let old = input.id ? await this.get(input.id) : undefined;
       if (old) {
         await this.allowed(actor, old);
         this.owner(actor);
         if (Number(input.expectedRevision) !== old.revision)
-          throw new Error("Campaign was changed by another session.");
+          throw new Error("Repeating post was changed by another session.");
         if (
           await someAsync(
             await this.occurrences(old.id),
@@ -576,7 +601,7 @@ export class SocialPrograms {
         if (old) {
           old = await this.get(old.id);
           if (Number(input.expectedRevision) !== old.revision)
-            throw new Error("Campaign was changed by another session.");
+            throw new Error("Repeating post was changed by another session.");
           await this.allowed(actor, old);
           if (
             await someAsync(
@@ -591,7 +616,7 @@ export class SocialPrograms {
             throw new Error("Wait for active publication before editing.");
           await this.pause(old, "Configuration edited. Review the new revision.");
         }
-        await this.allowed(actor, c, true);
+        await this.allowed(actor, c, mode);
         const p: SocialProgram = {
           ...c,
           id: old?.id ?? randomUUID(),
@@ -650,13 +675,14 @@ export class SocialPrograms {
     if (action === "programs.suggest") {
       this.owner(actor);
       const c = parseProgramConfig(input.config);
-      await this.allowed(actor, c, true);
+      await this.allowed(actor, c, "draft");
       const policy = await this.hooks.policy(c.accountIds[0], c.textAgent);
-      if (!policy.agent || !this.generateText) throw new Error("Choose an available text agent.");
+      if (!policy.agent || !this.generateText)
+        throw new Error("Choose a text model in Rules > What AI may do first.");
       if (typeof input.instructions !== "string" || input.instructions.length > 10000)
-        throw new Error("Invalid campaign instructions.");
+        throw new Error("Invalid repeating post instructions.");
       const prompt = [
-        "Convert the owner's request into this social campaign configuration. Return JSON only: {config, questions: string[]}. Do not send, activate, access files/tools or change permissions. Preserve accountIds, projectId, model selections and limits. Never claim external facts. Put missing information in questions. Configuration:",
+        "Convert the owner's request into this social repeating post configuration. Return JSON only: {config, questions: string[]}. Do not send, activate, access files/tools or change permissions. Preserve accountIds, projectId, model selections and limits. Never claim external facts. Put missing information in questions. Configuration:",
         JSON.stringify(c),
         "Effective per-account policies:",
         JSON.stringify(
@@ -691,21 +717,19 @@ export class SocialPrograms {
       };
     }
     const p = await this.get(input.id);
-    await this.allowed(
-      actor,
-      p,
-      [
-        "programs.generate",
-        "programs.regenerate",
-        "programs.resume-image",
-        "programs.edit",
-        "programs.bulk-edit",
-      ].includes(action),
-    );
+    const preparesSample = [
+      "programs.generate",
+      "programs.regenerate",
+      "programs.resume-image",
+      "programs.edit",
+    ].includes(action);
+    const write = preparesSample || action === "programs.bulk-edit";
+    const prepare = preparesSample && p.strategy === "repeat" && !p.enabled;
+    await this.allowed(actor, p, prepare ? "prepare" : write ? "draft" : "read");
     if (action === "programs.status")
       return await this.detail(p, typeof input.before === "number" ? input.before : undefined);
     if (action === "programs.generate") {
-      if (p.cancelled) throw new Error("Cancelled campaign cannot generate.");
+      if (p.cancelled) throw new Error("Cancelled repeating post cannot generate.");
       let pending = (await this.activeOccurrences(p.id, p.revision)).find(
         (o) => o.programRevision === p.revision && o.targets.some((t) => t.status === "pending"),
       );
@@ -722,7 +746,7 @@ export class SocialPrograms {
     this.owner(actor);
     if (action === "programs.bulk-edit") {
       if (input.expectedRevision !== p.revision || typeof input.link !== "string")
-        throw new Error("Review the campaign revision and enter a public link.");
+        throw new Error("Review the repeating post revision and enter a public link.");
       if (input.link) {
         const u = new URL(input.link);
         if (u.protocol !== "https:" || u.username || u.password)
@@ -775,34 +799,72 @@ export class SocialPrograms {
     }
     if (action === "programs.activate") {
       if (input.confirm !== true || input.expectedRevision !== p.revision)
-        throw new Error("Review and confirm the exact campaign revision.");
-      if (p.cancelled) throw new Error("Cancelled campaign cannot be activated.");
+        throw new Error("Review and confirm the exact repeating post revision.");
+      if (p.cancelled) throw new Error("Cancelled repeating post cannot be activated.");
       await this.checkConfig(p);
-      const sample = await this.firstOccurrence(p);
-      if (
-        p.approval.mode === "semi" &&
-        (!sample ||
-          (await someAsync(
-            sample.targets,
-            async (t) => !t.variant || (await this.missing(p, sample, t)).length,
-          )))
-      )
-        throw new Error("Review and approve every account's first sample.");
-      p.enabled = true;
-      p.reason = undefined;
-      p.authorization = {
-        actorId: actor.actorId,
-        revision: p.revision,
-        signature: await this.authorizationSignature(p),
-        activatedAt: this.now(),
-      };
-      await this.checkActive(p);
-      await this.putProgram(p);
-      return publicProgram(p);
+      return this.store.transaction(async () => {
+        const current = await this.get(p.id);
+        if (this.programRows.get(p) !== this.programRows.get(current))
+          throw new ProgramStateChanged("Repeating post was changed by another session.");
+        const sample = await this.firstOccurrence(current);
+        if (
+          input.expectedOccurrenceId !== sample?.id ||
+          input.expectedOccurrenceRevision !== sample?.revision
+        )
+          throw new ProgramStateChanged(
+            "The first sample changed. Review the repeating post again.",
+          );
+        const before = applyActivationAccess && (await this.authorizationSignature(current));
+        await applyActivationAccess?.(current);
+        if (
+          p.approval.mode === "semi" &&
+          (!sample ||
+            (await someAsync(
+              sample.targets,
+              async (t) => !t.variant || (await this.missing(p, sample, t)).length,
+            )))
+        )
+          throw new Error("Review and approve every account's first sample.");
+        p.enabled = true;
+        p.reason = undefined;
+        p.authorization = {
+          actorId: actor.actorId,
+          revision: p.revision,
+          signature: await this.authorizationSignature(p),
+          activatedAt: this.now(),
+        };
+        // The reviewed grants change the account signature. Carry forward only approvals
+        // that matched immediately before this transaction, never an older policy or account.
+        if (before && before !== p.authorization.signature) {
+          for (const occurrence of await this.activeOccurrences(p.id, p.revision)) {
+            let updated = false;
+            for (const target of occurrence.targets) {
+              if (
+                target.status !== "ready" ||
+                target.jobId ||
+                target.generation.inputSignature !== before
+              )
+                continue;
+              target.generation.inputSignature = p.authorization.signature;
+              updated = true;
+            }
+            if (updated) await this.putOccurrence(occurrence);
+          }
+        }
+        await this.checkActive(p);
+        await this.putProgram(p);
+        return publicProgram(p);
+      });
     }
     const o = await this.occurrence(input.occurrenceId);
     if (o.programId !== p.id || o.programRevision !== p.revision)
-      throw new Error("Occurrence belongs to another campaign revision.");
+      throw new Error("Occurrence belongs to another repeating post revision.");
+    // Older clients omit this field. Check before invalidating any approvals or starting work.
+    const guarded =
+      input.expectedRevision !== undefined &&
+      (action === "programs.reschedule" || action === "programs.regenerate");
+    if (guarded && input.expectedRevision !== o.revision)
+      throw new Error("Occurrence changed. Review the current post.");
     const t = o.targets.find((t) => t.accountId === input.accountId);
     if (action === "programs.reschedule") {
       if (o.targets.some((t) => t.jobId))
@@ -810,7 +872,7 @@ export class SocialPrograms {
       if (typeof input.scheduledAt !== "number" || input.scheduledAt < this.now())
         throw new Error("Choose a future publication time.");
       const at = nextProgramSlot(p.schedule, input.scheduledAt);
-      if (at === undefined) throw new Error("Time is beyond the campaign end.");
+      if (at === undefined) throw new Error("Time is beyond the repeating post end.");
       o.scheduledAt = at;
       o.revision++;
       for (const target of o.targets) {
@@ -818,13 +880,16 @@ export class SocialPrograms {
         delete target.approvals.publish;
       }
       await this.putOccurrence(o);
-      return await this.detail(p);
+      if (!guarded) return await this.detail(p);
+      // The moved occurrence may be on an older status page.
+      const movedOccurrence = { id: o.id, revision: o.revision, scheduledAt: o.scheduledAt };
+      return { ...(await this.detail(p)), movedOccurrence };
     }
     if (!t) throw new Error("Select an account target.");
     if (t.jobId)
       throw new Error("Queued or dispatched content is immutable; use exact job controls.");
     if (t.status === "generating")
-      throw new Error("Wait for generation or pause the campaign first.");
+      throw new Error("Wait for generation or pause the repeating post first.");
     if (action === "programs.resume-image") {
       if (
         !t.variant ||
@@ -840,6 +905,8 @@ export class SocialPrograms {
       return await this.detail(p);
     }
     if (action === "programs.regenerate") {
+      if (guarded && t.status !== "failed" && !(t.status === "review" && !t.variant))
+        throw new Error("Occurrence changed. Review the current post.");
       t.variant = undefined;
       t.imagePrompt = undefined;
       t.approvals = {};
@@ -900,7 +967,7 @@ export class SocialPrograms {
       }
       return await this.detail(p);
     }
-    throw new Error("Unknown campaign program action.");
+    throw new Error("Unknown repeating post action.");
   }
   private async pause(p: SocialProgram, reason: string) {
     p.enabled = false;
@@ -973,11 +1040,11 @@ export class SocialPrograms {
       !t?.variant ||
       (!autonomous && (await this.missing(p, o, t)).length)
     )
-      throw new Error("Campaign content approval changed before dispatch.");
+      throw new Error("Repeating post content approval changed before dispatch.");
     if (t.generation.inputSignature !== (await this.authorizationSignature(p)))
       throw new Error("Effective policy changed since generation. Review the exact content again.");
     if (p.schedule.endsAt !== undefined && this.now() > p.schedule.endsAt)
-      throw new Error("Campaign end time passed.");
+      throw new Error("Repeating post end time passed.");
   }
   /** Whether posts this program published may still get their follow-ups. "Completed." keeps it. */
   async publishingState(programId: string): Promise<"authorized" | "paused" | "ended"> {
@@ -1023,6 +1090,7 @@ export class SocialPrograms {
         found.push({
           ...program,
           occurrenceId: o.id,
+          revision: o.revision,
           at: o.scheduledAt,
           accountIds: open.map((t) => t.accountId),
           platforms: [...new Set(open.map((t) => t.platform))],
@@ -1150,7 +1218,7 @@ export class SocialPrograms {
               );
               if (next === undefined) {
                 t.status = "review";
-                t.error = "Campaign ended before this target was ready.";
+                t.error = "Repeating post ended before this target was ready.";
                 continue;
               }
               o.scheduledAt = next;
@@ -1206,7 +1274,10 @@ export class SocialPrograms {
       } catch (error) {
         if (error instanceof ProgramStateChanged) continue;
         try {
-          await this.pause(p, error instanceof Error ? error.message : "Campaign requires review.");
+          await this.pause(
+            p,
+            error instanceof Error ? error.message : "Repeating post requires review.",
+          );
         } catch (pauseError) {
           if (!(pauseError instanceof ProgramStateChanged)) throw pauseError;
         }
@@ -1289,7 +1360,7 @@ export class SocialPrograms {
           (!firstSave && item.targets[index].generation.runId !== runId) ||
           (await this.authorizationSignature(current)) !== inputSignature
         )
-          throw new Error("Campaign or effective policy changed during generation.");
+          throw new Error("Repeating post or effective policy changed during generation.");
         o.scheduledAt = item.scheduledAt;
         if (t.variant) t.variant.scheduledAt = item.scheduledAt;
         if (signature(item.targets[index].variant) !== signature(t.variant)) item.revision++;
@@ -1516,7 +1587,7 @@ export class SocialPrograms {
           t.imageModel = result.model;
         }
       }
-      if (!t.variant) throw new Error("No campaign content was produced.");
+      if (!t.variant) throw new Error("No repeating post content was produced.");
       t.variant = await this.hooks.prepareMedia(t.variant);
       await this.hooks.validateVariant(t.variant);
       t.status = (await this.missing(p, o, t)).length ? "review" : "ready";
@@ -1560,7 +1631,7 @@ export class SocialPrograms {
       p.dailyGenerationCount >= p.limits.dailyGenerations ||
       (image && p.imageGenerationCount >= p.limits.maxImageGenerations)
     )
-      throw new Error("Campaign generation budget exhausted.");
+      throw new Error("Repeating post generation budget exhausted.");
     p.generationCount++;
     p.dailyGenerationCount++;
     if (image) p.imageGenerationCount++;

@@ -34,9 +34,21 @@ const chip = (at: number, kind: "post" | "draft" = "post") =>
     id: "chip",
     campaignId: "c1",
     at,
-    accountIds: [],
+    accountIds: ["x1", "li1"],
     platforms: [],
   }) as unknown as CalendarEntry;
+
+it("keeps filtered same-minute targets out of both reschedule and Undo", async () => {
+  const jobs = [job("x1", NINE), job("li1", NINE)];
+  const subject = entryMove({ ...chip(NINE), accountIds: ["li1"] }, campaign, jobs)!;
+  const request = vi.fn(async () => ({ campaign: { ...campaign, revision: 4 } }));
+  const moved = await movePost({ request } as unknown as SocialClient, subject, TEN);
+  await moved.revert();
+  expect(request.mock.calls.map((call: unknown[]) => call[1])).toEqual([
+    { campaignId: "c1", expectedRevision: 3, scheduledAt: TEN, accountIds: ["li1"] },
+    { campaignId: "c1", expectedRevision: 4, scheduledAt: NINE, accountIds: ["li1"] },
+  ]);
+});
 
 it("moves only the targets the chip stands for, and the whole post from the inspector", () => {
   const jobs = [
@@ -69,6 +81,34 @@ it("offers no move for a post that was sent, or that the Host locks for jobs tha
   expect(entryMove(chip(NINE, "draft"), campaign, [failed(2)])).toMatchObject({ kind: "draft" });
   expect(campaignMove(campaign, [], true)).toBeUndefined();
   expect(campaignMove(campaign, [], false)).toMatchObject({ kind: "draft" });
+});
+
+it("uses the accepted occurrence revision for Undo and reports the actual slot", async () => {
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce({
+      program: { approval: { mode: "automatic", steps: [] } },
+      occurrences: [{ id: "o", revision: 8, scheduledAt: TEN + 10 }],
+    })
+    .mockResolvedValueOnce({
+      program: { approval: { mode: "automatic", steps: [] } },
+      occurrences: [{ id: "o", revision: 9, scheduledAt: NINE + 20 }],
+    });
+  const moved = await movePost(
+    { request } as unknown as SocialClient,
+    {
+      kind: "occurrence",
+      programId: "p",
+      occurrenceId: "o",
+      revision: 5,
+      accountIds: ["a"],
+      at: NINE,
+    },
+    TEN,
+  );
+  expect(moved.at).toBe(TEN + 10);
+  expect(await moved.revert()).toBe(NINE + 20);
+  expect(request.mock.calls.map(([, input]) => input.expectedRevision)).toEqual([5, 8]);
 });
 
 it("takes every target back to its own time when a move of the whole post is undone", async () => {

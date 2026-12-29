@@ -2,7 +2,7 @@ import type { CaptureRule, SocialPerson } from "../../../src/features/social/mod
 import type { SocialContact } from "../../../src/features/social/model/social";
 import type { SocialInbound } from "../../../src/integrations/social/adapter";
 import type { DecisionService } from "../../decision-models/decision-types";
-import { enrollmentId } from "../outreach/outreach-sequences";
+import { enrollPerson } from "../outreach/outreach-sequences";
 import type { SocialAudienceStore } from "../store/social-audience-store";
 
 export type RuleContext = { store: SocialAudienceStore; now: number };
@@ -93,6 +93,7 @@ export async function applyRule(
   ctx: RuleContext,
   rule: CaptureRule,
   person: SocialPerson,
+  eventAt: number,
 ): Promise<SocialPerson> {
   let current = person;
   const list = await ctx.store.getList(rule.targetListId);
@@ -105,20 +106,13 @@ export async function applyRule(
       updatedAt: ctx.now,
     });
   if (rule.action?.kind === "enroll") {
-    const sequenceId = rule.action.sequenceId;
+    const sequence = await ctx.store.getRecord("sequence", rule.action.sequenceId);
     if (
-      (await ctx.store.getRecord("sequence", sequenceId)) &&
-      !(await ctx.store.findEnrollment(sequenceId, current.id))
+      sequence?.status === "active" &&
+      sequence.listId === rule.targetListId &&
+      eventAt > (sequence.activatedAt ?? sequence.createdAt)
     )
-      await ctx.store.putEnrollment({
-        id: enrollmentId(sequenceId, current.id),
-        sequenceId,
-        personId: current.id,
-        stepIndex: 0,
-        status: "active",
-        nextAt: ctx.now,
-        updatedAt: ctx.now,
-      });
+      await enrollPerson(ctx, sequence, current.id);
   }
   return current;
 }

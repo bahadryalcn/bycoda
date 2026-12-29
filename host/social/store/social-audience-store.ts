@@ -1,4 +1,5 @@
 import type { HostStore } from "../../store";
+import { bindHold, recoverReservations } from "./outreach-recovery";
 import type { StoreRow } from "../../store-db";
 import type {
   SocialAccount,
@@ -118,9 +119,31 @@ const LOOKUP_CHUNK = 500;
 export const SYSTEM_COMMENTERS_LIST_ID = "system-commenters";
 export const SYSTEM_COMMENTERS_RULE_ID = "system-commenters-capture";
 
+// Opaque IDs can land anywhere in these cursor lists. Invalidate the affected
+// account on every write, including edits, deletes and account changes.
+const decisionRevisions = ["INSERT", "UPDATE", "DELETE"]
+  .map((event) => {
+    const rows = event === "UPDATE" ? ["OLD", "NEW"] : [event === "DELETE" ? "OLD" : "NEW"];
+    const relevant = (row: string) => `${row}.kind IN ('youtube-operation','instagram-moderation')`;
+    const affected = rows.map(
+      (row) =>
+        `SELECT ${row}.kind AS kind, json_extract(${row}.value,'$.accountId') AS account_id WHERE ${relevant(row)}`,
+    );
+    return `CREATE TRIGGER IF NOT EXISTS social_decisions_${event} AFTER ${event} ON social_records
+      WHEN ${rows.map(relevant).join(" OR ")}
+      BEGIN
+        INSERT INTO social_decision_revisions(kind,account_id,revision)
+        SELECT kind,account_id,1 FROM (${affected.join(" UNION ")}) WHERE account_id IS NOT NULL
+        ON CONFLICT(kind,account_id) DO UPDATE SET revision=revision+1;
+      END;`;
+  })
+  .join("\n");
+
 /** Idempotent DDL. social.ts also creates social_records and social_settings; repeating them is safe. */
 const AUDIENCE_DDL = `
   CREATE TABLE IF NOT EXISTS social_records (kind TEXT NOT NULL, id TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(kind,id));
+  CREATE TABLE IF NOT EXISTS social_decision_revisions (kind TEXT NOT NULL, account_id TEXT NOT NULL, revision INTEGER NOT NULL, PRIMARY KEY(kind,account_id)) WITHOUT ROWID;
+  ${decisionRevisions}
   CREATE INDEX IF NOT EXISTS social_youtube_operations_account ON social_records(json_extract(value,'$.accountId'), id) WHERE kind='youtube-operation';
   CREATE INDEX IF NOT EXISTS social_youtube_operations_outcome ON social_records(json_extract(value,'$.fingerprint'), json_extract(value,'$.status')) WHERE kind='youtube-operation';
   CREATE INDEX IF NOT EXISTS social_preview_unread ON social_records(id) WHERE kind='preview-link' AND json_extract(value,'$.unreadFeedback')>0;
@@ -133,9 +156,12 @@ const AUDIENCE_DDL = `
   CREATE INDEX IF NOT EXISTS social_person_emails_person ON social_person_emails(person_id);
   CREATE TABLE IF NOT EXISTS social_interactions (id TEXT PRIMARY KEY, person_id TEXT NOT NULL, account_id TEXT NOT NULL, kind TEXT NOT NULL, at INTEGER NOT NULL, value TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS social_interactions_person ON social_interactions(person_id, at);
+  CREATE INDEX IF NOT EXISTS social_interactions_post ON social_interactions(account_id,json_extract(value,'$.ref'),at DESC,id DESC)
+    WHERE kind IN ('search','mention');
   CREATE TABLE IF NOT EXISTS social_enrollments (id TEXT PRIMARY KEY, sequence_id TEXT NOT NULL, person_id TEXT NOT NULL, status TEXT NOT NULL, next_at INTEGER, value TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS social_enrollments_due ON social_enrollments(status, next_at);
   CREATE INDEX IF NOT EXISTS social_enrollments_sequence ON social_enrollments(sequence_id, id);
+  CREATE INDEX IF NOT EXISTS social_held_person ON social_enrollments(person_id) WHERE status='failed' AND json_extract(value,'$.reviewState')='pending';
   CREATE INDEX IF NOT EXISTS social_enrollments_sequence_person ON social_enrollments(sequence_id, person_id);
   CREATE TABLE IF NOT EXISTS social_suppressions (id TEXT PRIMARY KEY, person_id TEXT, platform TEXT, platform_id TEXT, email TEXT, channel TEXT NOT NULL, value TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS social_suppressions_person ON social_suppressions(person_id);
@@ -268,6 +294,8 @@ export class SocialAudienceStore {
         "INSERT INTO social_records VALUES (?,?,?) ON CONFLICT(kind,id) DO UPDATE SET value=excluded.value",
       )
       .run(kind, id, JSON.stringify(value));
+    if (kind === "sequence") await this.refreshHolds(value as Sequence);
+    if (kind === "person" || kind === "email-account") await this.refreshPendingText(kind, id);
     return value;
   }
 
@@ -278,15 +306,31 @@ export class SocialAudienceStore {
     return Number(result.changes) > 0;
   }
 
+  // Read before the first page so a concurrent write can never stamp stale rows
+  // with a newer revision. Continuation pages need no extra lookup.
+  private async decisionRevision(
+    kind: "youtube-operation" | "instagram-moderation",
+    accountId: string,
+  ) {
+    const row = await this.store.db
+      .prepare("SELECT revision FROM social_decision_revisions WHERE kind=? AND account_id=?")
+      .get(kind, accountId);
+    return Number(row?.revision ?? 0);
+  }
+
   async listYouTubeOperations(accountId: string, cursor = "") {
+    const revision = cursor
+      ? undefined
+      : await this.decisionRevision("youtube-operation", accountId);
     const rows = await this.store.db
       .prepare(
         "SELECT id,value FROM social_records WHERE kind='youtube-operation' AND json_extract(value,'$.accountId')=? AND id>? ORDER BY id LIMIT ?",
       )
       .all(accountId, cursor, DEFAULT_PAGE + 1);
-    return pageOf(rows, DEFAULT_PAGE, (row) =>
+    const page = pageOf(rows, DEFAULT_PAGE, (row) =>
       parse<AudienceRecordValue["youtube-operation"]>(row),
     );
+    return { ...page, revision };
   }
 
   async unresolvedYouTubeOperation(fingerprint: string) {
@@ -328,6 +372,27 @@ export class SocialAudienceStore {
   /** Account-specific Instagram mention notifications, paged by delivery order. */
   async instagramMentions(accountId: string, cursor?: string) {
     return readInstagramMentions(this.store, accountId, cursor);
+  }
+
+  async instagramModerationForAccount(accountId: string, before?: string) {
+    const revision = before
+      ? undefined
+      : await this.decisionRevision("instagram-moderation", accountId);
+    const rows = await this.store.db
+      .prepare(`
+      SELECT r.value,t.value AS thread FROM social_records r
+      LEFT JOIN social_records t ON t.kind='thread' AND t.id=json_extract(r.value,'$.threadId')
+      AND json_extract(t.value,'$.accountId')=json_extract(r.value,'$.accountId')
+      WHERE r.kind='instagram-moderation' AND json_extract(r.value,'$.accountId')=?
+      AND json_extract(r.value,'$.status') IN ('pending','attempting','uncertain') AND r.id<?
+      ORDER BY r.id DESC LIMIT 26
+    `)
+      .all(accountId, before ?? "\uffff");
+    const items = rows.slice(0, 25).map((row) => ({
+      request: parse<InstagramModerationRequest>(row),
+      thread: row.thread ? (JSON.parse(String(row.thread)) as SocialThread) : undefined,
+    }));
+    return { items, revision, ...(rows.length > 25 ? { next: items.at(-1)?.request.id } : {}) };
   }
 
   async instagramModerationRequests(threadId: string, before?: string) {
@@ -589,7 +654,12 @@ export class SocialAudienceStore {
     if (personIds.length > MAX_BATCH) throw new Error("Too many list members in one call.");
     return this.store.transaction(async () => {
       let removed = 0;
-      for (const personId of personIds)
+      for (const personId of personIds) {
+        await this.store.db
+          .prepare(`UPDATE social_enrollments SET status='stopped',next_at=NULL,value=json_remove(json_set(value,'$.status','stopped'),'$.nextAt','$.reviewId','$.reviewReason','$.deliveryUncertain','$.reviewVersion','$.reviewStepId','$.reviewMessage','$.reviewState','$.reviewPersonalize','$.dispatchMessage')
+         WHERE (status='active' OR (status='failed' AND json_extract(value,'$.reviewId') IS NOT NULL)) AND person_id=? AND sequence_id IN
+         (SELECT id FROM social_records WHERE kind='sequence' AND json_extract(value,'$.listId')=?)`)
+          .run(personId, listId);
         removed += Number(
           (
             await this.store.db
@@ -597,6 +667,7 @@ export class SocialAudienceStore {
               .run(listId, personId)
           ).changes,
         );
+      }
       return removed;
     });
   }
@@ -705,9 +776,135 @@ export class SocialAudienceStore {
     return { contacted: Number(row?.contacted ?? 0), replied: Number(row?.replied ?? 0) };
   }
 
-  // Sequence enrollments.
+  async capturePostLabel(accountId: string, ref: string): Promise<string> {
+    if (/^https?:\/\//i.test(ref)) return ref;
+    const job = await this.store.db
+      .prepare(`SELECT json_extract(value,'$.url') AS url, json_extract(value,'$.payload.youtube.title') AS title
+      FROM social_jobs_all WHERE account_id=? AND status='succeeded' AND json_extract(value,'$.kind')='publish'
+      AND json_extract(value,'$.platformId')=? LIMIT 1`)
+      .get(accountId, ref);
+    const link = typeof job?.url === "string" && job.url ? job.url : ref;
+    return typeof job?.title === "string" && job.title ? job.title + " · " + link : link;
+  }
 
-  async putEnrollment(enrollment: SequenceEnrollment): Promise<SequenceEnrollment> {
+  /** An opaque platform id or an exact, unique link to this account's published job. */
+  async resolveCapturePost(accountId: string, ref: string): Promise<string | undefined> {
+    if (/^[a-zA-Z0-9_:-]+$/.test(ref)) return ref;
+    if (!/^https?:\/\//i.test(ref)) return;
+    const rows = await this.store.db
+      .prepare(`SELECT DISTINCT json_extract(value,'$.platformId') AS post FROM social_jobs_all
+     WHERE account_id=? AND status='succeeded' AND json_extract(value,'$.kind')='publish'
+     AND json_extract(value,'$.url')=? LIMIT 2`)
+      .all(accountId, ref);
+    if (rows.length === 1 && typeof rows[0].post === "string") return rows[0].post;
+  }
+  // Sequence enrollments.
+  /** Close all still-open enrollments in one write, including the last queued step. */
+  async closeRecipient(
+    personId: string,
+    status: "suppressed" | "replied",
+    now: number,
+    eventAt?: number,
+  ) {
+    const rows = await this.store.db
+      .prepare(`UPDATE social_enrollments
+     SET status=?,next_at=NULL,value=json_remove(json_set(value,'$.status',?,'$.updatedAt',?),'$.nextAt','$.reviewId','$.reviewReason','$.deliveryUncertain','$.reviewVersion','$.reviewStepId','$.reviewMessage','$.reviewState','$.reviewPersonalize','$.dispatchMessage')
+     WHERE person_id=? AND (status='active' OR (status='failed' AND json_extract(value,'$.reviewId') IS NOT NULL))
+     AND (? IS NULL OR COALESCE(json_extract(value,'$.joinedAt'),json_extract(value,'$.updatedAt'),0)<=?)
+     RETURNING sequence_id`)
+      .all(status, status, now, personId, eventAt ?? null, eventAt ?? null);
+    return rows.map((row) => String(row.sequence_id));
+  }
+  async pauseEnrollments(sequenceId: string, now: number) {
+    const pending = await this.store.db
+      .prepare(
+        "SELECT 1 FROM social_enrollments WHERE sequence_id=? AND status='active' AND next_at IS NULL LIMIT 1",
+      )
+      .get(sequenceId);
+    if (pending) await recoverReservations(this.store, this, now, sequenceId);
+  }
+  async stopEnrollments(sequenceId: string, now: number) {
+    await this.store.db
+      .prepare(`UPDATE social_enrollments SET status='stopped', next_at=NULL,
+    value=json_remove(json_set(value,'$.status','stopped','$.updatedAt',?), '$.nextAt','$.reviewId','$.reviewReason','$.deliveryUncertain','$.reviewVersion','$.reviewStepId','$.reviewMessage','$.reviewState','$.reviewPersonalize','$.dispatchMessage')
+    WHERE sequence_id=? AND (status='active' OR (status='failed' AND json_extract(value,'$.reviewId') IS NOT NULL))`)
+      .run(now, sequenceId);
+  }
+
+  async heldJobText(row: SequenceEnrollment): Promise<string | undefined> {
+    const job = await this.store.db
+      .prepare(`SELECT json_extract(value,'$.payload.text') AS text FROM social_jobs_all
+    WHERE id=? AND json_extract(value,'$.outreach.enrollmentId')=? AND json_extract(value,'$.outreach.sequenceId')=?
+      AND json_extract(value,'$.outreach.stepIndex')=?`)
+      .get(row.lastJobId!, row.id, row.sequenceId, row.stepIndex);
+    return typeof job?.text === "string" ? job.text : undefined;
+  }
+
+  /** A name, handle or email footer can change a pending message without editing the series. */
+  private async refreshPendingText(kind: "person" | "email-account", id: string) {
+    const rows = await this.store.db
+      .prepare(`SELECT value FROM social_enrollments
+      WHERE status='failed' AND json_extract(value,'$.reviewState')='pending'
+      ${kind === "person" ? "AND person_id=?" : ""}`)
+      .all(...(kind === "person" ? [id] : []));
+    for (const item of rows) {
+      const row = parse<SequenceEnrollment>(item);
+      const series = await this.getRecord("sequence", row.sequenceId);
+      if (!series) continue;
+      const step = series.steps[row.stepIndex];
+      if (kind === "email-account" && (step?.channel !== "email" || step.accountId !== id))
+        continue;
+      await this.persistEnrollment(row, String(item.value), series);
+    }
+  }
+
+  async refreshHolds(series: Sequence) {
+    const held = await this.store.db
+      .prepare(
+        "SELECT value FROM social_enrollments WHERE sequence_id=? AND status='failed' AND json_extract(value,'$.reviewId') IS NOT NULL AND (json_extract(value,'$.reviewVersion') IS NOT ? OR json_extract(value,'$.reviewState') IS NULL OR (json_extract(value,'$.reviewState') != 'missing' AND json_extract(value,'$.reviewStepId') IS NULL))",
+      )
+      .all(series.id, series.version ?? 0);
+    for (const item of held) {
+      const row = parse<SequenceEnrollment>(item);
+      await this.persistEnrollment(row, String(item.value), series);
+    }
+  }
+
+  /** One binding point for new rows, conditional delivery outcomes and older holds. */
+  private async persistEnrollment(
+    enrollment: SequenceEnrollment,
+    expectedValue?: string,
+    refreshSeries?: Sequence,
+  ): Promise<SequenceEnrollment | undefined> {
+    if (enrollment.status === "failed" && enrollment.reviewId) {
+      const series = refreshSeries ?? (await this.getRecord("sequence", enrollment.sequenceId));
+      if (!series) throw new Error("Message series not found.");
+      const bound = await bindHold(this, enrollment, series, !!refreshSeries);
+      if (
+        refreshSeries &&
+        bound.reviewVersion === enrollment.reviewVersion &&
+        bound.reviewStepId === enrollment.reviewStepId &&
+        bound.reviewState === enrollment.reviewState &&
+        bound.reviewMessage === enrollment.reviewMessage &&
+        bound.reviewPersonalize === enrollment.reviewPersonalize
+      )
+        return enrollment;
+      enrollment = bound;
+    }
+    if (expectedValue !== undefined) {
+      const result = await this.store.db
+        .prepare(
+          "UPDATE social_enrollments SET status=?, next_at=?, value=? WHERE id=? AND value=?",
+        )
+        .run(
+          enrollment.status,
+          enrollment.nextAt ?? null,
+          JSON.stringify(enrollment),
+          enrollment.id,
+          expectedValue,
+        );
+      return Number(result.changes) > 0 ? enrollment : undefined;
+    }
     await this.store.db
       .prepare(
         `INSERT INTO social_enrollments VALUES (?,?,?,?,?,?)
@@ -723,6 +920,10 @@ export class SocialAudienceStore {
         JSON.stringify(enrollment),
       );
     return enrollment;
+  }
+
+  async putEnrollment(enrollment: SequenceEnrollment): Promise<SequenceEnrollment> {
+    return (await this.persistEnrollment(enrollment))!;
   }
 
   async getEnrollment(id: string): Promise<SequenceEnrollment | undefined> {
@@ -748,25 +949,21 @@ export class SocialAudienceStore {
   /** Update an enrollment only if its persisted snapshot is still current. */
   async updateEnrollmentIfCurrent(
     expected: SequenceEnrollment,
-    update: Pick<SequenceEnrollment, "status" | "nextAt" | "unexpectedFailures" | "updatedAt">,
+    update: Partial<SequenceEnrollment> & Pick<SequenceEnrollment, "status" | "updatedAt">,
   ): Promise<boolean> {
-    const result = await this.store.db
-      .prepare("UPDATE social_enrollments SET status=?, next_at=?, value=? WHERE id=? AND value=?")
-      .run(
-        update.status,
-        update.nextAt ?? null,
-        JSON.stringify({ ...expected, ...update }),
-        expected.id,
-        JSON.stringify(expected),
-      );
-    return Number(result.changes) > 0;
+    return !!(await this.persistEnrollment(
+      { ...expected, ...update, id: expected.id },
+      JSON.stringify(expected),
+    ));
   }
 
   /** Active enrollments whose next step is due. Oldest due first, at most 200. */
   async dueEnrollments(now: number, limit = DEFAULT_PAGE): Promise<SequenceEnrollment[]> {
     const rows = await this.store.db
       .prepare(
-        "SELECT value FROM social_enrollments WHERE status='active' AND next_at IS NOT NULL AND next_at<=? ORDER BY next_at, id LIMIT ?",
+        `SELECT value FROM social_enrollments WHERE status='active' AND next_at IS NOT NULL AND next_at<=?
+         AND NOT EXISTS (SELECT 1 FROM social_records WHERE kind='sequence' AND id=sequence_id
+           AND json_extract(value,'$.status')!='active') ORDER BY next_at, id LIMIT ?`,
       )
       .all(now, pageSize(limit));
     return rows.map((row) => parse<SequenceEnrollment>(row));

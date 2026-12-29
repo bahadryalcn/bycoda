@@ -1,42 +1,29 @@
 import { redactDiagnosticText } from "@bycoda/account-contracts";
 import { Skeleton } from "../../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../../shared/ui/SkeletonList";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatNumber, t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
-import { DropdownMenu } from "../../../../shared/ui/DropdownMenu";
+import { EmptyState } from "../../../../shared/ui/EmptyState";
+import { FilterTrigger } from "../../../../shared/ui/FilterTrigger";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
+import { Popover } from "../../../../shared/ui/Popover";
 import { SearchInput } from "../../../../shared/ui/SearchInput";
-import { SubTabs } from "../../../../shared/ui/SubTabs";
-import { TabPanel, Tabs } from "../../../../shared/ui/Tabs";
-import {
-  FilePlus,
-  ListBullet,
-  ListFilter,
-  MoreHorizontal,
-  Plus,
-  Search,
-  ShieldOff,
-  X,
-  Zap,
-} from "../../../../shared/ui/icons";
-import type { SocialList, SocialPerson } from "../../model/audience";
-import type { SocialScreenProps } from "../shell/screens";
-import { DisabledReason, type ActionGate } from "../common/DisabledReason";
-import { EmptyHint } from "../common/EmptyHint";
+import { FilePlus, ListBullet, Plus, Search, ShieldOff, X, Zap } from "../../../../shared/ui/icons";
+import type { AudienceFilter, SocialList, SocialPerson } from "../../model/audience";
+import type { SocialPeopleTarget, SocialScreenProps } from "../shell/screens";
 import { BulkBar } from "./BulkBar";
 import { CollectionHeader } from "./CollectionHeader";
-import { CaptureRules } from "./CaptureRules";
 import { BulkDialog, type BulkAction } from "./BulkDialogs";
 import { FindPeopleDialog } from "./FindPeopleDialog";
 import { ImportDialog } from "./ImportDialog";
 import { ListDialog } from "./ListDialog";
-import { ListsSidebar } from "./ListsSidebar";
-import { OutreachBoard } from "./OutreachBoard";
+import { ListPicker } from "./ListPicker";
 import { PeopleTable } from "./PeopleTable";
 import { PersonPanel } from "./PersonPanel";
 import { SegmentBuilder } from "./SegmentBuilder";
+import { SegmentFilterFields } from "./SegmentFilterFields";
 import {
   listMemberLimitReason,
   removeFromList,
@@ -44,26 +31,34 @@ import {
   type BulkResult,
 } from "./audienceBulk";
 import { deleteCollection } from "./collectionDelete";
-import { collectionKind, listDisplayName } from "./audienceModel";
+import { activeFilterCount, collectionKind, listDisplayName } from "./audienceModel";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
 import { useAudienceData } from "./useAudienceData";
 import "./audience.css";
 
-type AudienceSection = "people" | "rules" | "outreach";
 type Dialog =
   | { kind: "find" }
   | { kind: "import" }
   | { kind: "newList" }
-  | { kind: "segment" }
+  | { kind: "smartList"; initialFilter?: AudienceFilter }
   | { kind: "editList"; list: SocialList }
-  | { kind: "editSegment"; list: SocialList }
+  | { kind: "editSmartList"; list: SocialList }
   | { kind: "bulk"; action: BulkAction };
 
-/** Audience: who you reach, the lists they belong to, the rules that collect them and the outreach sequences. */
-export function AudienceScreen({ client, onNavigate, projectId, projects }: SocialScreenProps) {
-  const [section, setSection] = useState<AudienceSection>("people");
+/** People: who you reach, the lists and smart lists they belong to, and each person's details. */
+export function AudienceScreen({
+  client,
+  onNavigate,
+  projectId,
+  projects,
+  active,
+  target,
+  openChat,
+}: SocialScreenProps) {
   const [listId, setListId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [quickFilter, setQuickFilter] = useState<AudienceFilter>({});
+  const [filterOpen, setFilterOpen] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [activePersonId, setActivePersonId] = useState<string>();
   const [dialog, setDialog] = useState<Dialog>();
@@ -74,17 +69,32 @@ export function AudienceScreen({ client, onNavigate, projectId, projects }: Soci
     (BulkResult["failed"][number] & { name: string })[]
   >([]);
   const [error, setError] = useState<string>();
-  const [aiBusy, setAiBusy] = useState(false);
-  const [aiSteps, setAiSteps] = useState<number>();
-  const moreButton = useRef<HTMLButtonElement>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const filterButton = useRef<HTMLButtonElement>(null);
+  const consumedTarget = useRef<unknown>(undefined);
   const { confirm, dialog: confirmDialog } = useConfirm();
-  const data = useAudienceData(client, { listId, query });
+  const data = useAudienceData(client, { listId, query, filter: quickFilter });
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Consume each deep-link navigation target once so switching back never re-opens an old person or list.
+  useEffect(() => {
+    if (!target || target === consumedTarget.current) return;
+    consumedTarget.current = target;
+    const peopleTarget = target as SocialPeopleTarget;
+    if (typeof peopleTarget.listId === "string") setListId(peopleTarget.listId);
+    if (typeof peopleTarget.personId === "string") setActivePersonId(peopleTarget.personId);
+  }, [target]);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Clear transient notices when leaving the screen so stale banners never greet the person on return.
+  useEffect(() => {
+    if (!active) setNotice(undefined);
+  }, [active]);
 
   const activeList = data.lists.find((list) => list.id === listId);
+  const isSmartList = activeList ? collectionKind(activeList) === "segment" : false;
   const selectedIds = [...selected];
   const memberLimitReason = listMemberLimitReason(selected.size);
   const people: SocialPerson[] = data.people;
+  const quickFilterCount = isSmartList ? 0 : activeFilterCount(quickFilter);
+  const connectedPlatforms = [...new Set(data.accounts.map((account) => account.platform))];
 
   /** Empties the selection and says so, so people never lose a selection without being told why. */
   function dropSelection(reason: string) {
@@ -95,7 +105,10 @@ export function AudienceScreen({ client, onNavigate, projectId, projects }: Soci
   }
 
   function selectList(next: string | null) {
-    if (next !== listId) dropSelection(t("Selection cleared because you opened another list."));
+    if (next !== listId) {
+      dropSelection(t("Selection cleared because you opened another list."));
+      setFilterOpen(false);
+    }
     setListId(next);
     setActivePersonId(undefined);
   }
@@ -106,11 +119,23 @@ export function AudienceScreen({ client, onNavigate, projectId, projects }: Soci
     setQuery(next);
   }
 
+  function changeQuickFilter(next: AudienceFilter) {
+    dropSelection(t("Selection cleared because the filters changed."));
+    setQuickFilter(next);
+  }
+
+  function clearQuickFilter() {
+    if (!quickFilterCount) return;
+    dropSelection(t("Selection cleared because the filters changed."));
+    setQuickFilter({});
+    setFilterOpen(false);
+  }
+
   function editCollection(list: SocialList) {
     if (list.system) return;
     setDialog(
       collectionKind(list) === "segment"
-        ? { kind: "editSegment", list }
+        ? { kind: "editSmartList", list }
         : { kind: "editList", list },
     );
   }
@@ -160,27 +185,11 @@ export function AudienceScreen({ client, onNavigate, projectId, projects }: Soci
     setSelected((current) => new Set([...current].filter((id) => !personIds.includes(id))));
   }
 
-  async function fillWithAi() {
-    setAiBusy(true);
-    setError(undefined);
-    try {
-      const plan = await client.ai.command({
-        text: t("Find people who commented on my recent posts and add them to Commenters"),
-        projectId,
-      });
-      setAiSteps(plan.steps.length);
-    } catch (err) {
-      setError(presentRemoteError(err, { explicit: true }));
-    } finally {
-      setAiBusy(false);
-    }
-  }
-
   async function removeSelectedFromList() {
     if (!activeList || activeList.kind !== "static" || bulkBusy || memberLimitReason) return;
     const ok = await confirm({
       title: t("Remove from this list?"),
-      message: t("The selected people stay in your audience and in any other list."),
+      message: t("The selected people stay in People and in any other list."),
       confirmLabel: t("Remove"),
       danger: true,
     });
@@ -248,42 +257,23 @@ export function AudienceScreen({ client, onNavigate, projectId, projects }: Soci
     }
   }
 
+  const openAccounts = () => onNavigate("accounts", { connect: true });
+  const openCollectRules = () => onNavigate("rules", { kind: "collect" });
+  const openSeriesRules = () => onNavigate("rules", { kind: "series", openNew: true });
+
   const noAccounts = data.accounts.length === 0;
-  const findReason = noAccounts ? t("Connect an account in Accounts & Settings first.") : undefined;
-  const findState = findReason
-    ? { disabled: true as const, reason: findReason }
-    : { disabled: false as const };
-  const fillGate: ActionGate = noAccounts
-    ? {
-        disabled: true,
-        disabledReason: t("Connect an account in Accounts & Settings first."),
-      }
-    : aiBusy
-      ? {
-          disabled: true,
-          disabledReason: t("Wait for the current operation to finish"),
-        }
-      : { disabled: false };
-  const menuItems = [
-    {
-      kind: "item" as const,
-      id: "import",
-      label: t("Import people…"),
-      icon: <FilePlus className="icon-sm" aria-hidden="true" />,
-    },
-    {
-      kind: "item" as const,
-      id: "newList",
-      label: t("New list…"),
-      icon: <Plus className="icon-sm" aria-hidden="true" />,
-    },
-    {
-      kind: "item" as const,
-      id: "segment",
-      label: t("New segment…"),
-      icon: <ListFilter className="icon-sm" aria-hidden="true" />,
-    },
-  ];
+  const noneConnected =
+    !noAccounts && data.accounts.every((account) => account.connected === false);
+  const searching = query.trim() !== "";
+  const filtered = searching || quickFilterCount > 0;
+  const hasAnyLists = data.lists.length > 0;
+  const completelyEmpty =
+    !data.loading && !data.error && !people.length && !filtered && !listId && !hasAnyLists;
+  const emptyWithLists =
+    !data.loading && !data.error && !people.length && !filtered && !listId && hasAnyLists;
+  const showToolbar = !completelyEmpty;
+  const showSearchAndFilter = people.length > 0 || filtered || Boolean(listId);
+
   const bulkItems = [
     {
       kind: "item" as const,
@@ -300,7 +290,7 @@ export function AudienceScreen({ client, onNavigate, projectId, projects }: Soci
     {
       kind: "item" as const,
       id: "sequence",
-      label: t("Add to sequence…"),
+      label: t("Add to series…"),
       icon: <Zap className="icon-sm" aria-hidden="true" />,
     },
     ...(activeList?.kind === "static"
@@ -333,259 +323,372 @@ export function AudienceScreen({ client, onNavigate, projectId, projects }: Soci
       );
   }
 
-  function pickMore(id: string) {
-    setMoreOpen(false);
-    if (id === "import") setDialog({ kind: "import" });
-    else if (id === "newList") setDialog({ kind: "newList" });
-    else if (id === "segment") setDialog({ kind: "segment" });
+  function saveFilterAsSmartList() {
+    setFilterOpen(false);
+    setDialog({
+      kind: "smartList",
+      initialFilter: {
+        ...quickFilter,
+        ...(searching ? { query: query.trim() } : {}),
+      },
+    });
   }
 
-  const searching = query.trim() !== "";
-  const emptyPeople = !data.loading && !data.error && !people.length && !searching && !listId;
-  const emptyOpenList = activeList && !searching ? activeList : undefined;
-  const noMatchHint = searching
-    ? {
-        message: t("No one matches this search."),
-        action: { label: t("Clear search"), onClick: () => changeQuery("") },
-      }
-    : emptyOpenList && collectionKind(emptyOpenList) === "segment"
-      ? {
-          message: t("No one matches this segment yet. It fills itself as people match."),
-          action: {
-            label: t("Edit segment"),
-            onClick: () => editCollection(emptyOpenList),
-          },
+  const aiPrompt = t("Find people who commented on my recent posts and add them to Commenters");
+
+  function renderEmptyListState() {
+    if (searching && quickFilterCount > 0) {
+      return (
+        <EmptyState
+          kind="filtered"
+          context="panel"
+          title={t("No one matches")}
+          description={t("Try clearing your search or filters.")}
+          onReset={() => {
+            changeQuery("");
+            clearQuickFilter();
+          }}
+          resetLabel={t("Clear search and filters")}
+        />
+      );
+    }
+    if (searching) {
+      return (
+        <EmptyState
+          kind="filtered"
+          context="panel"
+          title={t("No one matches this search.")}
+          onReset={() => changeQuery("")}
+          resetLabel={t("Clear search")}
+        />
+      );
+    }
+    if (quickFilterCount > 0) {
+      return (
+        <EmptyState
+          kind="filtered"
+          context="panel"
+          title={t("No one matches these filters.")}
+          onReset={clearQuickFilter}
+          resetLabel={t("Clear filters")}
+        />
+      );
+    }
+    if (activeList && collectionKind(activeList) === "segment") {
+      return (
+        <EmptyState
+          kind="empty"
+          context="panel"
+          illustration={false}
+          title={t("No one matches this smart list yet.")}
+          description={t("It fills itself as people match its conditions.")}
+          action={{
+            label: t("Edit smart list"),
+            onClick: () => editCollection(activeList),
+          }}
+        />
+      );
+    }
+    if (activeList && collectionKind(activeList) === "commenters") {
+      return (
+        <EmptyState
+          kind="empty"
+          context="panel"
+          illustration={false}
+          title={t("No commenters yet.")}
+          description={t("People who comment on your posts appear here once the rule is on.")}
+          action={{
+            label: t("Open rules"),
+            onClick: openCollectRules,
+          }}
+          secondaryAction={{
+            label: t("Show all people"),
+            onClick: () => selectList(null),
+          }}
+        />
+      );
+    }
+    if (activeList) {
+      return (
+        <EmptyState
+          kind="empty"
+          context="panel"
+          illustration={false}
+          title={t("This list is empty.")}
+          description={t("Add people from All people, or fill it with a rule.")}
+          action={{
+            label: t("Show all people"),
+            onClick: () => selectList(null),
+          }}
+        />
+      );
+    }
+    return (
+      <EmptyState
+        kind="empty"
+        context="panel"
+        illustration={false}
+        title={t("No people yet")}
+        description={t("Find people who engage with your posts, or import a file.")}
+        action={
+          noAccounts || noneConnected
+            ? { label: t("Connect account"), onClick: openAccounts }
+            : { label: t("Import people"), onClick: () => setDialog({ kind: "import" }) }
         }
-      : emptyOpenList && collectionKind(emptyOpenList) === "commenters"
-        ? {
-            message: t("No commenters yet. The Commenters rule adds them once it is on."),
-            action: {
-              label: t("Open capture rules"),
-              onClick: () => setSection("rules"),
-            },
-          }
-        : emptyOpenList
-          ? {
-              message: t("This list is empty. Add people from All people, or fill it with a rule."),
-              action: {
-                label: t("Show all people"),
-                onClick: () => selectList(null),
-              },
-            }
-          : { message: t("No people to show.") };
+        secondaryAction={
+          !noAccounts && !noneConnected && openChat
+            ? { label: t("Ask AI"), onClick: () => openChat(aiPrompt) }
+            : undefined
+        }
+      />
+    );
+  }
 
   return (
-    <section className="audience-screen" aria-label={t("Audience")}>
-      <Tabs value={section} onValueChange={setSection} id="audience">
+    <section className="audience-screen" aria-label={t("People")}>
+      {showToolbar ? (
         <div className="audience-toolbar">
-          <SubTabs
-            id="audience"
-            label={t("Audience sections")}
-            value={section}
-            onValueChange={setSection}
-            items={[
-              { value: "people", label: t("People") },
-              { value: "rules", label: t("Capture rules") },
-              { value: "outreach", label: t("Outreach") },
-            ]}
-          />
-          {section === "people" ? (
-            <div className="audience-row">
-              <DisabledReason
-                variant="primary"
-                size="sm"
-                startIcon={<Search className="icon-sm" aria-hidden="true" />}
-                {...findState}
-                onClick={() => setDialog({ kind: "find" })}
-              >
-                {t("Find people")}
-              </DisabledReason>
-              <Button
-                ref={moreButton}
-                variant="ghost"
-                size="sm"
-                iconOnly
-                label={t("More actions")}
-                aria-haspopup="menu"
-                aria-expanded={moreOpen}
-                onClick={() => setMoreOpen((open) => !open)}
-              >
-                <MoreHorizontal className="icon-sm" aria-hidden="true" />
-              </Button>
-              {moreOpen ? (
-                <DropdownMenu
-                  anchor={moreButton}
-                  label={t("More actions")}
-                  returnFocusRef={moreButton}
-                  onClose={() => setMoreOpen(false)}
-                  items={menuItems}
-                  onPick={pickMore}
-                />
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-
-        {notice ? <InlineMessage tone={noticeTone}>{notice}</InlineMessage> : null}
-        {optOutFailures.length ? (
-          <section aria-label={t("Result")}>
-            <ul className="audience-list">
-              {optOutFailures.map(({ personId, name, reason }) => (
-                <li key={personId}>
-                  <InlineError details={redactDiagnosticText(reason)}>
-                    {t("{p0}: {p1}", { p0: name, p1: t("Failed") })}
-                  </InlineError>
-                </li>
-              ))}
-            </ul>
-            <Button
-              variant="link"
-              size="sm"
-              loading={bulkBusy}
-              onClick={() => {
-                void optOutSelected(optOutFailures.map(({ personId }) => personId)).catch(
-                  () => undefined,
-                );
-              }}
-            >
-              {t("Retry")}
-            </Button>
-          </section>
-        ) : null}
-        {error ? (
-          <InlineError details={error}>{t("Could not complete this action.")}</InlineError>
-        ) : null}
-
-        <TabPanel value="people">
-          <div className="audience-layout">
-            <ListsSidebar
+          <div className="audience-toolbar-filters">
+            <ListPicker
               lists={data.lists}
               selectedId={listId}
               onSelect={selectList}
               onNewList={() => setDialog({ kind: "newList" })}
-              onNewSegment={() => setDialog({ kind: "segment" })}
-              onEdit={editCollection}
-              onDelete={(list) => void removeCollection(list)}
+              onNewSmartList={() => setDialog({ kind: "smartList" })}
             />
-            <div className="audience-main">
-              <CollectionHeader
-                list={activeList}
-                onEdit={editCollection}
-                onDelete={(list) => void removeCollection(list)}
-              />
-              <SearchInput
-                appearance="field"
-                aria-label={t("Search people")}
-                placeholder={t("Search by name")}
-                value={query}
-                onChange={(event) => changeQuery(event.target.value)}
-                clearable
-              />
-              {selected.size ? (
-                <BulkBar
-                  count={selected.size}
-                  items={bulkItems}
-                  onClear={() => setSelected(new Set())}
-                  onPick={pickBulk}
-                  disabled={bulkBusy}
-                />
-              ) : null}
-
-              {data.loading && !people.length ? (
-                <Skeleton
-                  delay={false}
-                  label={t("Loading people…")}
-                  placeholder={
-                    <SkeletonList
-                      leading="avatar"
-                      lines={2}
-                      rows={5}
-                      trailing="text"
-                      framed
-                      seed={5}
-                    />
-                  }
-                />
-              ) : null}
-              {data.error?.searchUnsupported ? (
-                <InlineError action={{ label: t("Clear search"), onClick: () => changeQuery("") }}>
-                  {t("Update the Host to search within this segment.")}
-                </InlineError>
-              ) : data.error ? (
-                <InlineError
-                  details={data.error.details}
-                  retry={{ onRetry: data.reload, label: t("Try again") }}
-                >
-                  {t("Could not load people.")}
-                </InlineError>
-              ) : null}
-              {emptyPeople ? (
-                <EmptyHint
-                  message={t(
-                    "No people yet. Find people who engage with your posts, or import a list.",
-                  )}
-                  fillWithAi={{
-                    onClick: () => void fillWithAi().catch(() => undefined),
-                    ...fillGate,
-                  }}
-                />
-              ) : null}
-              {aiSteps !== undefined ? (
-                <InlineMessage tone="info">
-                  {t("AI prepared {p0} steps. Review them in Command before anything runs.", {
-                    p0: aiSteps,
-                  })}{" "}
-                  <Button variant="link" size="sm" onClick={() => onNavigate("command")}>
-                    {t("Open Command")}
-                  </Button>
-                </InlineMessage>
-              ) : null}
-              {!emptyPeople && !data.error && !(data.loading && !people.length) ? (
-                people.length ? (
-                  <PeopleTable
-                    people={people}
-                    selected={selected}
-                    activePersonId={activePersonId}
-                    hasMore={data.hasMore}
-                    loadingMore={data.loadingMore || data.loading}
-                    moreError={data.moreError}
-                    onToggle={toggle}
-                    onToggleAll={toggleAll}
-                    onOpen={setActivePersonId}
-                    onLoadMore={data.loadMore}
+            {showSearchAndFilter ? (
+              <>
+                <div className="audience-search">
+                  <SearchInput
+                    appearance="field"
+                    aria-label={t("Search people")}
+                    placeholder={t("Search by name")}
+                    value={query}
+                    onChange={(event) => changeQuery(event.target.value)}
+                    clearable
                   />
-                ) : (
-                  <EmptyHint {...noMatchHint} />
-                )
-              ) : null}
-            </div>
+                </div>
+                {!isSmartList ? (
+                  <>
+                    <FilterTrigger
+                      ref={filterButton}
+                      label={t("Filter people")}
+                      tooltip={
+                        quickFilterCount > 0
+                          ? t("Filter people ({p0} active)", {
+                              p0: formatNumber(quickFilterCount),
+                            })
+                          : t("Filter people")
+                      }
+                      activeCount={quickFilterCount}
+                      aria-haspopup="dialog"
+                      aria-expanded={filterOpen}
+                      onReset={clearQuickFilter}
+                      resetLabel={t("Clear filters")}
+                      onClick={() => setFilterOpen((open) => !open)}
+                    />
+                    {filterOpen ? (
+                      <Popover
+                        anchor={filterButton}
+                        kind="dialog"
+                        variant="panel"
+                        flow="scroll"
+                        align="start"
+                        width={360}
+                        aria-label={t("Filter people")}
+                        onDismiss={() => setFilterOpen(false)}
+                      >
+                        <div className="audience-stack">
+                          <SegmentFilterFields
+                            value={quickFilter}
+                            onChange={changeQuickFilter}
+                            connectedPlatforms={connectedPlatforms}
+                            showQuery={false}
+                          />
+                          {quickFilterCount > 0 ? (
+                            <div className="audience-row audience-between">
+                              <Button variant="ghost" size="sm" onClick={clearQuickFilter}>
+                                {t("Clear filters")}
+                              </Button>
+                              <Button variant="secondary" size="sm" onClick={saveFilterAsSmartList}>
+                                {t("Save as smart list…")}
+                              </Button>
+                            </div>
+                          ) : null}
+                        </div>
+                      </Popover>
+                    ) : null}
+                  </>
+                ) : null}
+              </>
+            ) : null}
           </div>
-        </TabPanel>
-
-        <TabPanel value="rules">
-          <div className="audience-stack">
-            <div className="audience-row">
+          <div className="audience-toolbar-actions">
+            {!noAccounts ? (
               <Button
-                variant="link"
+                variant="ghost"
                 size="sm"
-                onClick={() => onNavigate("inbox", { view: "automations" })}
+                startIcon={<FilePlus className="icon-sm" aria-hidden="true" />}
+                onClick={() => setDialog({ kind: "import" })}
               >
-                {t("View all automations in Inbox")}
+                {t("Import")}
               </Button>
-            </div>
-            <CaptureRules
-              client={client}
-              accounts={data.accounts}
-              lists={data.lists}
-              onChanged={data.reload}
-            />
+            ) : null}
+            {noAccounts ? (
+              <Button variant="primary" size="sm" onClick={openAccounts}>
+                {t("Connect account")}
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="sm"
+                startIcon={<Search className="icon-sm" aria-hidden="true" />}
+                onClick={() => setDialog({ kind: "find" })}
+              >
+                {t("Find people")}
+              </Button>
+            )}
           </div>
-        </TabPanel>
+        </div>
+      ) : null}
 
-        <TabPanel value="outreach">
-          <OutreachBoard client={client} lists={data.lists} onChanged={data.reload} />
-        </TabPanel>
-      </Tabs>
+      {notice ? <InlineMessage tone={noticeTone}>{notice}</InlineMessage> : null}
+      {optOutFailures.length ? (
+        <section aria-label={t("Result")}>
+          <ul className="audience-list">
+            {optOutFailures.map(({ personId, name, reason }) => (
+              <li key={personId}>
+                <InlineError details={redactDiagnosticText(reason)}>
+                  {t("{p0}: {p1}", { p0: name, p1: t("Failed") })}
+                </InlineError>
+              </li>
+            ))}
+          </ul>
+          <Button
+            variant="link"
+            size="sm"
+            loading={bulkBusy}
+            onClick={() => {
+              void optOutSelected(optOutFailures.map(({ personId }) => personId)).catch(
+                () => undefined,
+              );
+            }}
+          >
+            {t("Retry")}
+          </Button>
+        </section>
+      ) : null}
+      {error ? (
+        <InlineError details={error}>{t("Could not complete this action.")}</InlineError>
+      ) : null}
+
+      <div className="audience-main">
+        <CollectionHeader
+          list={activeList}
+          onEdit={editCollection}
+          onDelete={(list) => void removeCollection(list)}
+        />
+        {selected.size ? (
+          <BulkBar
+            count={selected.size}
+            items={bulkItems}
+            onClear={() => setSelected(new Set())}
+            onPick={pickBulk}
+            disabled={bulkBusy}
+          />
+        ) : null}
+
+        {data.loading && !people.length ? (
+          <Skeleton
+            delay={false}
+            label={t("Loading people…")}
+            placeholder={
+              <SkeletonList leading="avatar" lines={2} rows={5} trailing="text" framed seed={5} />
+            }
+          />
+        ) : null}
+        {data.error?.searchUnsupported ? (
+          <InlineError action={{ label: t("Clear search"), onClick: () => changeQuery("") }}>
+            {t("Update the Host to search within this smart list.")}
+          </InlineError>
+        ) : data.error ? (
+          <InlineError
+            details={data.error.details}
+            retry={{ onRetry: data.reload, label: t("Try again") }}
+          >
+            {t("Could not load people.")}
+          </InlineError>
+        ) : null}
+
+        {completelyEmpty ? (
+          noAccounts ? (
+            <EmptyState
+              kind="empty"
+              context="page"
+              className="min-h-0 flex-1"
+              title={t("No accounts yet")}
+              description={t("Connect an account to collect and organize people from your posts.")}
+              action={{ label: t("Connect account"), onClick: openAccounts }}
+            />
+          ) : noneConnected ? (
+            <EmptyState
+              kind="empty"
+              context="page"
+              className="min-h-0 flex-1"
+              title={t("No connected accounts")}
+              description={t(
+                "Connect an account to collect people from your posts, or import a file.",
+              )}
+              action={{ label: t("Connect account"), onClick: openAccounts }}
+              secondaryAction={{
+                label: t("Import people"),
+                onClick: () => setDialog({ kind: "import" }),
+              }}
+            />
+          ) : (
+            <EmptyState
+              kind="empty"
+              context="page"
+              className="min-h-0 flex-1"
+              title={t("No people yet")}
+              description={t("Find people who engage with your posts, or import a file.")}
+              action={{ label: t("Find people"), onClick: () => setDialog({ kind: "find" }) }}
+              secondaryAction={{
+                label: t("Import people"),
+                onClick: () => setDialog({ kind: "import" }),
+              }}
+              extra={
+                openChat ? (
+                  <Button variant="ghost" size="sm" onClick={() => openChat(aiPrompt)}>
+                    {t("Ask AI")}
+                  </Button>
+                ) : undefined
+              }
+            />
+          )
+        ) : null}
+
+        {emptyWithLists ? renderEmptyListState() : null}
+
+        {!completelyEmpty && !emptyWithLists && !data.error && !(data.loading && !people.length) ? (
+          people.length ? (
+            <PeopleTable
+              people={people}
+              selected={selected}
+              activePersonId={activePersonId}
+              hasMore={data.hasMore}
+              loadingMore={data.loadingMore || data.loading}
+              moreError={data.moreError}
+              onToggle={toggle}
+              onToggleAll={toggleAll}
+              onOpen={setActivePersonId}
+              onLoadMore={data.loadMore}
+            />
+          ) : (
+            renderEmptyListState()
+          )
+        ) : null}
+      </div>
 
       {activePersonId ? (
         <PersonPanel
@@ -610,7 +713,9 @@ export function AudienceScreen({ client, onNavigate, projectId, projects }: Soci
         <FindPeopleDialog
           client={client}
           accounts={data.accounts}
+          capabilities={data.capabilities}
           lists={data.lists}
+          onOpenAccounts={openAccounts}
           onClose={() => setDialog(undefined)}
           onCollected={(result) => {
             setNoticeTone("success");
@@ -633,6 +738,7 @@ export function AudienceScreen({ client, onNavigate, projectId, projects }: Soci
           lists={data.lists}
           projectId={projectId}
           projects={projects}
+          onOpenAccounts={openAccounts}
           onClose={() => setDialog(undefined)}
           onImported={() => data.reload()}
         />
@@ -641,6 +747,8 @@ export function AudienceScreen({ client, onNavigate, projectId, projects }: Soci
         <ListDialog
           client={client}
           list={dialog.kind === "editList" ? dialog.list : undefined}
+          projectId={projectId}
+          projects={projects}
           onClose={() => setDialog(undefined)}
           onSaved={(list) => {
             if (dialog.kind === "newList") selectList(list.id);
@@ -648,13 +756,20 @@ export function AudienceScreen({ client, onNavigate, projectId, projects }: Soci
           }}
         />
       ) : null}
-      {dialog?.kind === "segment" || dialog?.kind === "editSegment" ? (
+      {dialog?.kind === "smartList" || dialog?.kind === "editSmartList" ? (
         <SegmentBuilder
           client={client}
-          list={dialog.kind === "editSegment" ? dialog.list : undefined}
+          list={dialog.kind === "editSmartList" ? dialog.list : undefined}
+          initialFilter={dialog.kind === "smartList" ? dialog.initialFilter : undefined}
+          accounts={data.accounts}
+          projectId={projectId}
+          projects={projects}
           onClose={() => setDialog(undefined)}
           onSaved={(list) => {
-            if (dialog.kind === "segment") selectList(list.id);
+            if (dialog.kind === "smartList") {
+              setQuickFilter({});
+              selectList(list.id);
+            }
             data.reload();
           }}
         />
@@ -665,6 +780,8 @@ export function AudienceScreen({ client, onNavigate, projectId, projects }: Soci
           action={dialog.action}
           people={people.filter((person) => selected.has(person.id))}
           lists={data.lists}
+          onCreateList={() => setDialog({ kind: "newList" })}
+          onOpenRules={openSeriesRules}
           onClose={() => setDialog(undefined)}
           onDone={() => data.reload()}
         />

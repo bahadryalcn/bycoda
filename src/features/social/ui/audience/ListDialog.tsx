@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { t } from "../../../../shared/i18n";
 import { Modal } from "../../../../shared/ui/Modal";
+import { Select } from "../../../../shared/ui/Select";
 import { TextField } from "../../../../shared/ui/TextField";
+import type { HostProject } from "../../../connections/public/protocol";
 import type { SocialList } from "../../model/audience";
 import type { SocialClient } from "../../model/socialClient";
 import { useFormFooter } from "../../../../shared/ui/FormFooter";
@@ -12,20 +14,45 @@ export type ListDialogProps = {
   client: SocialClient;
   /** The list being renamed. Omit to create a new one. */
   list?: SocialList;
+  /** Open project on the People screen; new lists belong to it automatically. */
+  projectId?: string;
+  /** Available projects when no project is open ("All projects"). */
+  projects?: readonly HostProject[];
   onClose: () => void;
   onSaved: (list: SocialList) => void;
 };
 
-/** A static list: people are added to it explicitly from the table or a capture rule. Renaming keeps its people. */
-export function ListDialog({ client, list: existing, onClose, onSaved }: ListDialogProps) {
+/** A static list: people are added to it explicitly from the table or a rule. Renaming keeps its people. */
+export function ListDialog({
+  client,
+  list: existing,
+  projectId,
+  projects = [],
+  onClose,
+  onSaved,
+}: ListDialogProps) {
   const [name, setName] = useState(existing?.name ?? "");
+  const needsProjectField = !existing && !projectId && projects.length > 0;
+  const [selectedProjectId, setSelectedProjectId] = useState(
+    needsProjectField && projects.length === 1 ? projects[0]!.id : "",
+  );
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   const { touched, touch } = useTouched();
   const nameReason = name.trim() ? undefined : t("Enter a name for the list.");
+  const projectReason =
+    needsProjectField && !selectedProjectId ? t("Choose a project.") : undefined;
+  const blockedReason = nameReason ?? projectReason;
 
   async function save() {
-    if (nameReason) return;
+    if (blockedReason) return;
+    const projectIds = existing
+      ? existing.projectIds
+      : projectId
+        ? [projectId]
+        : selectedProjectId
+          ? [selectedProjectId]
+          : [];
     setSaving(true);
     setError(undefined);
     try {
@@ -33,7 +60,7 @@ export function ListDialog({ client, list: existing, onClose, onSaved }: ListDia
         ...(existing ? { id: existing.id } : {}),
         name: name.trim(),
         kind: "static",
-        projectIds: existing?.projectIds ?? [],
+        projectIds,
       });
       onSaved(list);
       onClose();
@@ -47,7 +74,7 @@ export function ListDialog({ client, list: existing, onClose, onSaved }: ListDia
   const footer = useFormFooter({
     saving,
     error,
-    blockedReason: nameReason,
+    blockedReason,
     saveLabel: existing ? t("Save name") : t("Create list"),
     onSave: () => void save().catch(() => undefined),
     onCancel: onClose,
@@ -66,14 +93,36 @@ export function ListDialog({ client, list: existing, onClose, onSaved }: ListDia
       }}
       {...footer}
     >
-      <TextField
-        label={t("List name")}
-        value={name}
-        disabled={saving}
-        error={touched("name") ? nameReason : undefined}
-        onBlur={() => touch("name")}
-        onChange={(event) => setName(event.target.value)}
-      />
+      <div className="audience-stack">
+        <TextField
+          label={t("List name")}
+          value={name}
+          disabled={saving}
+          error={touched("name") ? nameReason : undefined}
+          onBlur={() => touch("name")}
+          onChange={(event) => setName(event.target.value)}
+        />
+        {needsProjectField ? (
+          <Select
+            label={t("Project")}
+            value={selectedProjectId}
+            disabled={saving}
+            error={touched("project") ? projectReason : undefined}
+            options={[
+              { value: "", label: t("Choose a project") },
+              ...projects.map((project) => ({
+                value: project.id,
+                label: project.name || project.id,
+              })),
+            ]}
+            onOpen={() => touch("project")}
+            onValueChange={(value) => {
+              touch("project");
+              setSelectedProjectId(value);
+            }}
+          />
+        ) : null}
+      </div>
     </Modal>
   );
 }

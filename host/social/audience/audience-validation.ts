@@ -85,7 +85,7 @@ export function parseCursor(value: unknown): string | undefined {
 
 export function parseFilter(value: unknown): AudienceFilter {
   if (value === undefined || value === null) return {};
-  const raw = plainObject(value, "audience filter");
+  const raw = plainObject(value, "people filter");
   exact(raw, ["tags", "language", "platforms", "stages", "minScore", "query", "sources"]);
   const filter: AudienceFilter = {};
   if (raw.tags !== undefined) filter.tags = array(raw.tags, "tags", 20);
@@ -174,6 +174,6 @@ export function parseCaptureAction(value: unknown): CaptureRule["action"] {
   exact(raw, ["kind", "tag", "sequenceId"]);
   if (raw.kind === "tag") return { kind: "tag", tag: str(raw.tag, "tag", 30) };
   if (raw.kind === "enroll")
-    return { kind: "enroll", sequenceId: str(raw.sequenceId, "sequence", 300) };
+    return { kind: "enroll", sequenceId: str(raw.sequenceId, "message series", 300) };
   throw new Error("Invalid capture action.");
 }

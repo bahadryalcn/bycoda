@@ -34,6 +34,13 @@ export function createEmailDraft(account?: EmailAccount): EmailDraft {
   };
 }
 
+/** A typed port and the encryption that goes with it: 465 starts with TLS, 587 and 25 can upgrade. */
+export function withPort(port: string): Pick<EmailDraft, "port"> & Partial<EmailDraft> {
+  const number = port.trim();
+  if (number === "465") return { port, secure: true };
+  return number === "587" || number === "25" ? { port, secure: false } : { port };
+}
+
 /** Match the Host's credential reuse rules so the editor can explain what is required before saving. */
 export function requiresEmailSecret(draft: EmailDraft, account?: EmailAccount): boolean {
   return (

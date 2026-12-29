@@ -266,7 +266,7 @@ it("reuses the created record when starting again after an expired window", asyn
   expect(client.browserWorkflowBegin).toHaveBeenCalledTimes(2);
 });
 
-it("shows the Host failure and keeps the name when signup cannot start", async () => {
+it("shows the Host failure, keeps the action and reuses the record when signup cannot start", async () => {
   const { client, onCreated } = setup();
   client.browserWorkflowBegin.mockRejectedValueOnce(new Error("Chrome or Edge is unavailable."));
   await submit();
@@ -277,13 +277,14 @@ it("shows the Host failure and keeps the name when signup cannot start", async (
   expect(document.body.querySelector('[aria-label="Error details"]')?.textContent).toBe(
     "Chrome or Edge is unavailable.",
   );
-  expect(field("Name").value).toBe("Launch");
   expect(onCreated).not.toHaveBeenCalled();
+  await submit();
+  expect(client.request).toHaveBeenCalledTimes(1);
+  expect(client.browserWorkflowBegin).toHaveBeenCalledTimes(2);
 });
 
 it("opens signup for an account the Host already created without creating another", async () => {
   const { client } = setup(flow(), "acc-9");
-  expect(field("Name")).toBeNull();
   await submit();
   expect(client.request).not.toHaveBeenCalled();
   expect(client.browserWorkflowBegin).toHaveBeenCalledWith(

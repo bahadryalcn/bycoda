@@ -55,7 +55,7 @@ function at(day: number, time: string): number {
 }
 
 const PROJECT = "demo";
-const IMAGE = "https://media.example.test/launch.png";
+const IMAGE = `data:image/png;base64,${picture("launch")}`;
 const TURKISH =
   "Yılın son büyük güncellemesi yayında! Takvimden sürükle bırak ile yeniden planlama, kanal bazlı metinler ve ekip geri bildirimi artık herkes için açık. Ayrıntılar ve sürüm notları bağlantıda. #ürün #güncelleme";
 const GERMAN =
@@ -310,6 +310,7 @@ const occurrence = (
   projectId: owner.projectId,
   programName: owner.name,
   occurrenceId: id,
+  revision: 1,
   at: time,
   accountIds: owner.accountIds,
   platforms: ["x", "linkedin"],
@@ -614,12 +615,98 @@ const detail = (owner: SocialProgram): ProgramDetail => ({
       sequence,
       scheduledAt: item.at,
       originalAt: item.at,
-      revision: 1,
-      targets: [],
+      revision: item.revision ?? 1,
+      targets:
+        item.status === "review"
+          ? item.accountIds.map((accountId, index) => ({
+              accountId,
+              platform: item.platforms[index]!,
+              status: "review" as const,
+              variant: variant(accountId, item.text ?? "", item.at),
+              approvals: {},
+              generation: { attempts: 1, transitions: [] },
+            }))
+          : [],
     })),
 });
 
 export function seedPublishing(snapshot: SocialSnapshot) {
+  if (query.has("held-review")) {
+    accounts.push(
+      account("p-reddit", "reddit", "member", "u/demolabs"),
+      account("p-youtube", "youtube", "channel", "Demo Labs Studio"),
+    );
+    scheduled.unshift({
+      campaign: campaign(
+        "held",
+        "Winter release",
+        [
+          variant(
+            "p-instagram",
+            "Our winter collection is here. See the new colors in the launch gallery.",
+            at(0, "11:30"),
+            {
+              media: [image],
+              firstComment: "Which color should we bring back next?",
+              instagram: {
+                collaborators: ["winteratelier"],
+                locationId: "309201",
+                userTags: [{ username: "craftstudio", x: 0.3, y: 0.6 }],
+              },
+            },
+          ),
+          variant(
+            "p-reddit",
+            "We worked with 20 independent makers on the winter collection.\nRead how the team chose the materials for this release.",
+            at(0, "13:00"),
+            {
+              link: "https://demo.test/winter",
+              reddit: {
+                subreddits: ["Design"],
+                title: "Designing a winter collection",
+                kind: "link",
+              },
+            },
+          ),
+          variant("p-tiktok", "Three color palettes for winter.", at(0, "13:15"), {
+            media: [image],
+            tiktok: {
+              photoTitle: "Behind the winter palette",
+              mediaType: "photo",
+              privacy: "PUBLIC_TO_EVERYONE",
+              photoCoverIndex: 0,
+              autoAddMusic: true,
+              allowComment: true,
+              allowDuet: false,
+              allowStitch: false,
+              brandContent: false,
+              brandOrganic: true,
+              durationSeconds: 0,
+              isAigc: false,
+              consent: true,
+            },
+          }),
+          variant("p-youtube", "A short tour of the workshop.", at(0, "13:45"), {
+            media: [{ kind: "video", uploadId: "held-film", title: "Winter workshop.mp4" }],
+            youtube: {
+              title: "Meet the makers",
+              privacy: "unlisted",
+              madeForKids: false,
+              containsSyntheticMedia: false,
+              categoryId: "26",
+            },
+          }),
+        ],
+        7,
+      ),
+      jobs: [
+        { status: "review", reviewReason: "awaiting_approval" },
+        { status: "review", reviewReason: "awaiting_approval" },
+        { status: "review", reviewReason: "awaiting_approval" },
+        { status: "review", reviewReason: "awaiting_approval" },
+      ],
+    });
+  }
   const campaigns = [...scheduled.map((item) => item.campaign), ...drafts];
   Object.assign(snapshot, {
     accounts,
@@ -650,6 +737,20 @@ export function publishingResult(
 ): unknown {
   const inWindow = (time: number) => time >= Number(input.from) && time < Number(input.to);
   switch (action) {
+    case "campaigns.preview":
+    case "campaigns.approveReviewed": {
+      if (input.id !== "held" || !query.has("held-review")) return undefined;
+      const post = byId(snapshot.campaigns, input.id);
+      if (action === "campaigns.preview") return { campaign: structuredClone(post) };
+      if (input.expectedRevision !== post.revision) throw new Error("Campaign preview changed.");
+      snapshot.approvedCampaignIds = [post.id];
+      for (const job of snapshot.jobs)
+        if (job.campaignId === post.id) {
+          job.status = "queued";
+          delete job.reviewReason;
+        }
+      return structuredClone(post);
+    }
     case "calendar.window": {
       const withJob = new Set(snapshot.jobs.map((job) => job.campaignId));
       return structuredClone({
@@ -712,12 +813,33 @@ export function publishingResult(
       return structuredClone(detail(byId(programs, input.id)));
     case "programs.reschedule": {
       const item = occurrences.find((other) => other.occurrenceId === input.occurrenceId)!;
+      if (input.expectedRevision !== item.revision)
+        throw new Error("Occurrence changed. Review the current post.");
+      item.revision = (item.revision ?? 0) + 1;
       item.at = Number(input.scheduledAt);
       return structuredClone(detail(byId(programs, input.id)));
     }
     case "programs.preview-schedule":
       return { dates: [at(1, "08:30"), at(3, "08:30"), at(8, "08:30")] };
     case "programs.media-preview":
+      if (
+        input.campaignId === "held" &&
+        input.uploadId === "held-film" &&
+        query.has("held-review")
+      ) {
+        if (query.has("large-video"))
+          return {
+            mime: "video/mp4",
+            size: 2 * 1024 ** 3,
+            version: "clip2",
+            name: "Winter workshop.mp4",
+            durationSeconds: 105,
+            thumbnail: IMAGE,
+          };
+        return input.offset === 0 && input.version === "clip1"
+          ? { offset: 0, length: 12, data: "AAAADGZ0eXBpc29t" }
+          : { mime: "video/mp4", size: 12, version: "clip1", name: "attachment.mp4" };
+      }
       return { base64: picture(String(input.uploadId)), mime: "image/png" };
     case "sets.list":
       return structuredClone(sets);

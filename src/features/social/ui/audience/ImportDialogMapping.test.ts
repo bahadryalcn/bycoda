@@ -124,7 +124,7 @@ describe("ImportDialog account and list", () => {
 
     expect(buttonByText("Import 1 people")?.getAttribute("aria-disabled")).toBe("true");
     expect(bodyText()).toContain("Choose the account the people belong to.");
-    pickOption("Account", "X, Studio");
+    pickOption("Account", "Studio (X)");
     expect(buttonByText("Import 1 people")?.disabled).toBe(false);
     clickButton("Import 1 people");
     await flush();

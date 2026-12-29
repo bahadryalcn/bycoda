@@ -1,3 +1,4 @@
+import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { MetaLine } from "../../../../shared/ui/MetaLine";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -31,15 +32,12 @@ import { kitErrorText, kitKey } from "./useContentKit";
 const DAY_HOURS = 24;
 
 /** What the last "Create link" press led to. The address lives only here: the Host never shows it again. */
-type Created =
-  | { kind: "link"; id: string; url: string }
-  | { kind: "no-address" }
-  | { kind: "failed"; details: string };
+type Created = { id: string; url: string };
 
 function linkState(link: PreviewLink, now: number) {
   if (link.revokedAt) return { open: false, label: t("Revoked"), tone: "neutral" as const };
   if (link.expiresAt <= now) return { open: false, label: t("Expired"), tone: "neutral" as const };
-  return { open: true, label: t("Open"), tone: "success" as const };
+  return { open: true, label: t("Active"), tone: "success" as const };
 }
 
 /** Preview links of one post: create, copy once, revoke, and read what people answered. */
@@ -62,6 +60,7 @@ export function SharePreviewDialog({
   const [allowFeedback, setAllowFeedback] = useState(true);
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<Created>();
+  const [failure, setFailure] = useState<{ details?: string }>();
   const listKey = [...kitKey(client, "previewLinks.list"), campaign.id];
   const links = useQuery({
     queryKey: listKey,
@@ -88,7 +87,7 @@ export function SharePreviewDialog({
 
   const create = async () => {
     setCreating(true);
-    setCreated(undefined);
+    setFailure(undefined);
     try {
       const input: PreviewLinkCreateInput = {
         campaignId: campaign.id,
@@ -99,10 +98,11 @@ export function SharePreviewDialog({
         "previewLinks.create",
         input,
       );
-      setCreated(link && url ? { kind: "link", id: link.id, url } : { kind: "no-address" });
+      if (link && url) setCreated({ id: link.id, url });
+      else setFailure({});
       if (link) refreshLinks();
     } catch (cause) {
-      setCreated({ kind: "failed", details: kitErrorText(cause) });
+      setFailure({ details: kitErrorText(cause) });
     } finally {
       setCreating(false);
     }
@@ -115,14 +115,20 @@ export function SharePreviewDialog({
         confirmLabel: t("Revoke"),
         onConfirm: async () => {
           await client.request("previewLinks.revoke", { id: link.id });
-          setCreated((current) =>
-            current?.kind === "link" && current.id === link.id ? undefined : current,
-          );
+          setCreated((current) => (current?.id === link.id ? undefined : current));
           refreshLinks();
         },
       })
       .catch(() => undefined);
 
+  const versions = new Map(links.data?.map((link) => [link.id, link.campaignRevision]));
+  const byVersion = new Map<number | undefined, PreviewFeedback[]>();
+  for (const item of feedback.data ?? []) {
+    const version = versions.get(item.linkId);
+    const group = byVersion.get(version) ?? [];
+    group.push(item);
+    byVersion.set(version, group);
+  }
   const loadError = links.error ?? feedback.error;
   return (
     // The address is shown only once, so the window stays open until it has arrived.
@@ -140,6 +146,22 @@ export function SharePreviewDialog({
         </InlineMessage>
 
         <div className="flex min-w-0 flex-col gap-3">
+          {created ? (
+            <div className="flex min-w-0 flex-col gap-2">
+              <TextField
+                label={t("Preview address")}
+                description={t("Shown only once. Copy it before you close this window.")}
+                descriptionVisible
+                readOnly
+                monospace
+                value={created.url}
+                onFocus={(event) => event.currentTarget.select()}
+              />
+              <span>
+                <CopyButton size="sm" label={t("Copy link")} text={created.url} />
+              </span>
+            </div>
+          ) : null}
           <Select
             label={t("Link works for")}
             value={hours}
@@ -159,40 +181,25 @@ export function SharePreviewDialog({
           />
           <span>
             <Button
-              variant="primary"
+              variant={created ? "secondary" : "primary"}
               size="sm"
               loading={creating}
               disabled={creating || !!offlineReason}
               disabledReason={offlineReason}
               onClick={() => void create()}
             >
-              {t("Create link")}
+              {created ? t("Create another link") : t("Create link")}
             </Button>
           </span>
-          {created?.kind === "link" ? (
-            <div className="flex min-w-0 flex-col gap-2">
-              <TextField
-                label={t("Preview address")}
-                description={t("Shown only once. Copy it before you close this window.")}
-                descriptionVisible
-                readOnly
-                monospace
-                value={created.url}
-                onFocus={(event) => event.currentTarget.select()}
-              />
-              <span>
-                <CopyButton size="sm" label={t("Copy link")} text={created.url} />
-              </span>
-            </div>
-          ) : created?.kind === "no-address" ? (
-            <InlineMessage tone="warning">
+          {failure && failure.details === undefined ? (
+            <Disclosure summary={t("No public address. Show setup instructions")}>
               {t(
                 "No link was created, because this computer's Host has no public address. Set {p0} to an HTTPS address that reaches the Host from the internet, then restart the Host.",
                 { p0: "BYCODA_SOCIAL_PUBLIC_MEDIA_BASE_URL" },
               )}
-            </InlineMessage>
-          ) : created ? (
-            <InlineError details={created.details}>{t("Could not create the link.")}</InlineError>
+            </Disclosure>
+          ) : failure ? (
+            <InlineError details={failure.details}>{t("Could not create the link.")}</InlineError>
           ) : null}
         </div>
 
@@ -276,34 +283,48 @@ export function SharePreviewDialog({
           </section>
         ) : null}
 
-        {feedback.data && links.data?.length ? (
+        {feedback.data && (links.data?.length || feedback.data.length) ? (
           <section className="flex min-w-0 flex-col gap-2">
             <SectionLabel as="h3">{t("Feedback")}</SectionLabel>
             {feedback.data.length ? (
-              feedback.data.map((item) => (
-                <Surface
-                  key={item.id}
-                  variant="card"
-                  padding="sm"
-                  className="flex min-w-0 flex-col gap-1"
-                >
-                  <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
-                    <Text size="secondary" weight="medium">
-                      {item.name}
-                    </Text>
-                    {item.decision ? (
-                      <Badge size="xs" tone={item.decision === "approve" ? "success" : "warning"}>
-                        {item.decision === "approve" ? t("Looks good") : t("Changes requested")}
-                      </Badge>
-                    ) : null}
-                    <Timestamp value={item.at} size="caption" tone="muted" />
-                  </span>
-                  {item.text ? (
-                    <Text as="p" size="secondary" className="content-preview-text">
-                      {item.text}
-                    </Text>
-                  ) : null}
-                </Surface>
+              [...byVersion].map(([version, items]) => (
+                <div key={version ?? "unknown"} className="flex min-w-0 flex-col gap-2">
+                  <Text size="caption" tone="secondary">
+                    {version === undefined
+                      ? t("Version unavailable")
+                      : version === campaign.revision
+                        ? t("Current version")
+                        : t("Earlier version {p0}", { p0: version })}
+                  </Text>
+                  {items.map((item) => (
+                    <Surface
+                      key={item.id}
+                      variant="card"
+                      padding="sm"
+                      className="flex min-w-0 flex-col gap-1"
+                    >
+                      <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
+                        <Text size="secondary" weight="medium">
+                          {item.name}
+                        </Text>
+                        {item.decision ? (
+                          <Badge
+                            size="xs"
+                            tone={item.decision === "approve" ? "success" : "warning"}
+                          >
+                            {item.decision === "approve" ? t("Looks good") : t("Changes requested")}
+                          </Badge>
+                        ) : null}
+                        <Timestamp value={item.at} size="caption" tone="muted" />
+                      </span>
+                      {item.text ? (
+                        <Text as="p" size="secondary" className="content-preview-text">
+                          {item.text}
+                        </Text>
+                      ) : null}
+                    </Surface>
+                  ))}
+                </div>
               ))
             ) : (
               <Text size="caption" tone="muted">

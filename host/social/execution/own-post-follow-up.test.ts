@@ -225,6 +225,29 @@ describe("follow-up rules", () => {
     return { account, job };
   }
 
+  it("rechecks revoked grants at queue time and before dispatch", async () => {
+    const s = await fixture();
+    const { account, job } = await published(s);
+    const saved = rule(s, account, { kind: "comment", text: "Thanks" });
+    await s.social.audience.putRecord("boost-rule", saved.id, saved);
+    const queue = () =>
+      s.social.enqueueOwnPostFollowUp({
+        parentJobId: job.id,
+        action: saved.action,
+        source: { kind: "boost-rule", ruleId: saved.id },
+      });
+    const grant = (permissions: string[]) =>
+      s.call("accounts.grants", { accountId: account.id, projectId: s.a.id, permissions });
+    await grant(["read", "publish"]);
+    await expect(queue()).rejects.toThrow("publication and comment permission");
+    await grant(["read", "publish", "comment"]);
+    await queue();
+    await grant(["read", "comment"]);
+    await pass(s);
+    expect(sentComments(s)).toHaveLength(0);
+    expect((await followUps(s))[0].status).toBe("cancelled");
+  });
+
   it("refuses a repost before any request where the adapter has none", async () => {
     const s = await fixture();
     const { account, job } = await published(s);

@@ -15,7 +15,7 @@ import {
 } from "../../../sessions/public/modelSource";
 import type { ModelPicker } from "../../../sessions/public/ModelPicker";
 import type { SocialScreenProps } from "./screens";
-import { AiModelSettings } from "../accounts/AiModelSettings";
+import { AiSettings } from "../library/AiSettings";
 import { useSocialWorkspace } from "./useSocialWorkspace";
 import { SocialShell as RawSocialShell, type SocialHeaderProps } from "./SocialShell";
 
@@ -30,17 +30,24 @@ vi.mock("../../../connections/model/connections", () => ({
 }));
 vi.mock("../../../automations/model/machineSnapshot", () => ({ machineProjects: projects }));
 vi.mock("./useSocialWorkspace", () => ({ useSocialWorkspace: vi.fn() }));
-vi.mock("./SocialFirstRun", () => ({ SocialFirstRun: () => null }));
+
 vi.mock("../../model/socialClient", () => ({ socialClient: vi.fn(() => ({})) }));
-vi.mock("../command/CommandScreen", async () => {
-  const { AiSetupCard } = await import("../command/AiSetupCard");
-  return { CommandScreen: () => createElement(AiSetupCard, { busy: false, onSave: vi.fn() }) };
+vi.mock("../overview/OverviewScreen", async () => {
+  const { AiSettings } = await import("../library/AiSettings");
+  return {
+    OverviewScreen: () =>
+      createElement(AiSettings, {
+        client: { request: vi.fn() } as unknown as SocialScreenProps["client"],
+        policies: { global: {}, platforms: {} },
+        onChanged: vi.fn(),
+      }),
+  };
 });
 vi.mock("../accounts/AccountsScreen", async () => {
-  const { AiModelSettings } = await import("../accounts/AiModelSettings");
+  const { AiSettings } = await import("../library/AiSettings");
   return {
     AccountsScreen: ({ machineId }: SocialScreenProps) =>
-      createElement(AiModelSettings, {
+      createElement(AiSettings, {
         client: { request: vi.fn() } as unknown as SocialScreenProps["client"],
         policies: {
           global: {
@@ -57,8 +64,9 @@ vi.mock("../accounts/AccountsScreen", async () => {
       }),
   };
 });
-vi.mock("../content/ContentScreen", () => ({ ContentScreen: () => null }));
-vi.mock("../analytics/AnalyticsScreen", () => ({ AnalyticsScreen: () => null }));
+vi.mock("../posts/PostsScreen", () => ({ PostsScreen: () => null }));
+vi.mock("../live/LiveScreen", () => ({ LiveScreen: () => null }));
+vi.mock("../rules/RulesScreen", () => ({ RulesScreen: () => null }));
 vi.mock("../audience/AudienceScreen", () => ({ AudienceScreen: () => null }));
 vi.mock("../inbox/InboxScreen", () => ({ InboxScreen: () => null }));
 // Exercise real shell + settings composition; observe the source at the picker's public boundary.
@@ -133,10 +141,12 @@ function render(id: string) {
     client: {} as SocialScreenProps["client"],
     shell,
     loaded: true,
+    checking: false,
     problem: "",
     selectWorkspace: vi.fn(),
     selectHost: vi.fn(),
     setAiStopped: vi.fn(),
+    setSending: vi.fn(),
     retry: vi.fn(),
     shellFor: () => shell,
     projectFor: () => `${id}-project`,
@@ -159,7 +169,7 @@ function render(id: string) {
 async function accounts() {
   await act(async () => {
     [...element.querySelectorAll<HTMLButtonElement>(".social-shell-nav button")]
-      .find((button) => button.textContent === "Accounts & Settings")!
+      .find((button) => button.textContent === "Accounts")!
       .click();
   });
 }
@@ -245,7 +255,7 @@ it("preserves an intentional standalone fixture source outside the Social Host b
       createElement(
         ModelSourceContext.Provider,
         { value: desktopSource },
-        createElement(AiModelSettings, {
+        createElement(AiSettings, {
           client: {} as SocialScreenProps["client"],
           policies: {
             global: { agent: { provider: "codex", model: "codex:saved" } },
@@ -264,7 +274,7 @@ it("shows the effective inherited model and saved effort absent from the Host's 
   await render("B");
   await accounts();
   await act(async () =>
-    [...element.querySelectorAll<HTMLButtonElement>("button")]
+    [...element.querySelectorAll<HTMLButtonElement>(".social-shell-panel:not([hidden]) button")]
       .find((button) => button.textContent === "Scope X")!
       .click(),
   );

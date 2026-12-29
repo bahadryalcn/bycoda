@@ -986,7 +986,7 @@ export function BarChart({
           className={styles.scrubber}
           role="slider"
           tabIndex={0}
-          aria-label={`${label}, explore by ${categoryLabel.toLowerCase()}`}
+          aria-label={t("{p0}, explore by {p1}", { p0: label, p1: categoryLabel.toLowerCase() })}
           aria-orientation="horizontal"
           aria-valuemin={1}
           aria-valuemax={Math.max(1, data.length)}

@@ -108,18 +108,29 @@ const history = (patch: object = {}) => ({
   ...patch,
 });
 
-it("shows the trend as gains, the stored post metrics with their age, and asks for one account", async () => {
-  const request = vi.fn(async () => history({ truncated: true }));
+it("shows the stored performance trend as gains, stored post metrics with age, and loads best times for the first connected account", async () => {
+  const request = vi.fn(async (action: string) =>
+    action === "metrics.bestTimes"
+      ? {
+          accountId: "a1",
+          timeZone: "Europe/Istanbul",
+          posts: 12,
+          minimumPosts: 10,
+          enough: true,
+          times: [{ day: 1, hour: 9, posts: 3, score: 1.5 }],
+        }
+      : history({ truncated: true }),
+  );
   await render(request);
 
   const chart = element.querySelector('[data-chart="Performance trend"]');
   expect(chart?.getAttribute("data-total")).toBe("90");
   expect(element.textContent).toContain("History starts from");
   expect(element.textContent).toContain("Only part of the history is shown.");
-  expect(element.textContent).toContain("Pick one account to see its best times to post.");
+  expect(element.textContent).toContain("Monday");
   expect(element.querySelector("tbody tr")?.textContent).toContain("90 views");
   expect(element.querySelector("tbody tr time")?.textContent).toContain("Stored");
-  expect(request).not.toHaveBeenCalledWith("metrics.bestTimes", expect.anything());
+  expect(request).toHaveBeenCalledWith("metrics.bestTimes", { accountId: "a1" });
 });
 
 it("shows how many measured posts are missing, then the times once there are enough", async () => {
@@ -139,6 +150,12 @@ it("shows how many measured posts are missing, then the times once there are eno
     "a1",
   );
   expect(element.textContent).toContain("Measured posts still needed: 6");
+
+  // Switch to Performance tab to verify empty stored range copy
+  const perfTab = [...element.querySelectorAll<HTMLElement>('[role="radio"]')].find(
+    (node) => node.textContent === "Performance",
+  );
+  await act(async () => perfTab?.click());
   expect(element.textContent).toContain("No stored samples in this range.");
 
   enough = true;

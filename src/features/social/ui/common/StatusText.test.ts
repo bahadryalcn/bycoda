@@ -24,6 +24,8 @@ it.each<[StatusTextStatus, string, string]>([
   ["running", "Sending", "running"],
   ["failed", "Failed", "failed"],
   ["review", "Needs review", "needs-you"],
+  ["blocked", "Blocked", "needs-you"],
+  ["undone", "Undone", "idle"],
   ["cancelled", "Cancelled", "idle"],
   ["delivery", "Waiting for you", "needs-you"],
   ["needs_human", "Waiting for you", "needs-you"],

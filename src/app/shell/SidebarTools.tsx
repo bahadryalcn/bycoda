@@ -1,4 +1,4 @@
-import { useContext, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import {
   openAssistantRoom,
   useAssistantRoomLabel,
@@ -7,7 +7,6 @@ import { useKeybindingShortcut } from "../../features/settings/model/useKeybindi
 import { useWorkspaceFeatures } from "../../features/settings/model/workspaceFeatures";
 import { useExperimentalFeature } from "../../features/settings/public/experimentalFeatures";
 import { SOCIAL_PANEL_EVENT } from "../../features/social/model/socialNavigation";
-import { SocialBusyContext } from "../../features/social/ui/socialContext";
 import { useT } from "../../shared/i18n";
 import { observeResize } from "../../shared/lib/observeResize";
 import { Button } from "../../shared/ui/Button";
@@ -70,7 +69,6 @@ export function useSidebarTools({
   const t = useT();
   const features = useWorkspaceFeatures();
   const socialExperimental = useExperimentalFeature("social");
-  const socialBusy = useContext(SocialBusyContext);
   const assistantLabel = useAssistantRoomLabel();
   const inboxShortcut = useKeybindingShortcut(inboxCommand);
   const notesShortcut = useKeybindingShortcut(notesCommand);
@@ -116,12 +114,8 @@ export function useSidebarTools({
       icon: Globe,
       active: socialActive,
       available: socialExperimental && (features.social || socialActive),
-      disabledReason: socialBusy
-        ? t("Wait for the current Social Media action to finish.")
-        : undefined,
-      onSelect: socialBusy
-        ? undefined
-        : () => window.dispatchEvent(new CustomEvent(SOCIAL_PANEL_EVENT, { detail: { cwd } })),
+      onSelect: () =>
+        window.dispatchEvent(new CustomEvent(SOCIAL_PANEL_EVENT, { detail: { cwd } })),
     },
     {
       id: "tasks",

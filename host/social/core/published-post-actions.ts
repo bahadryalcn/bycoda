@@ -48,12 +48,16 @@ function publishedTarget(job: SocialJob, account: SocialAccount) {
     typeof postId !== "string"
   )
     return;
+  return publishedPostLink(account, postId);
+}
+
+export function publishedPostLink(account: SocialAccount, postId: string) {
   if (account.platform === "reddit") {
     if (postPattern.test(postId))
       return { postId, url: `https://www.reddit.com/comments/${postId.slice(3)}/` };
     return;
   }
-  if (!postId.startsWith(`${account.platformId}:`)) return;
+  if (account.platform !== "telegram" || !postId.startsWith(`${account.platformId}:`)) return;
   try {
     const { chatId, messageId } = parseTelegramPlatformId(postId);
     const channel = -Number(chatId) - 1_000_000_000_000;

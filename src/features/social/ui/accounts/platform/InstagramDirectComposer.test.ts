@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SocialAccount, SocialDraft } from "../../../model/social";
 import type { SocialClient } from "../../../model/socialClient";
-import { InstagramDirectComposer } from "./InstagramDirectComposer";
+import { InstagramDirectComposer, prefillInstagramDirect } from "./InstagramDirectComposer";
 
 const account: SocialAccount = {
   id: "ig",
@@ -209,4 +209,27 @@ it("stops before writing a contact if the browser resolves a different username"
   expect(request).not.toHaveBeenCalled();
   expect(element.textContent).toContain("Could not verify this Instagram recipient.");
   expect(element.querySelector("textarea")?.value).toBe(text);
+});
+it("does not overwrite an unsent draft when a different Instagram request is reviewed", () => {
+  const { client, request } = fixture();
+  render(client);
+  typeMessage();
+  let loaded = false;
+  act(() => {
+    loaded = prefillInstagramDirect(client, account, { handle: "bo", text: "A proposal" });
+  });
+  expect(loaded).toBe(false);
+  expect(element.querySelector("textarea")?.value).toBe(text);
+  expect(request).not.toHaveBeenCalled();
+});
+it("requires message access before prefilling an Instagram proposal", () => {
+  const { client } = fixture();
+  const proposal = { handle: "bo", text: "A proposal" };
+  expect(prefillInstagramDirect(client, { ...account, grants: {} }, proposal)).toBe(false);
+  expect(prefillInstagramDirect(client, account, { ...proposal, projectId: "ungranted" })).toBe(
+    false,
+  );
+  expect(prefillInstagramDirect(client, account, proposal)).toBe(true);
+  render(client);
+  expect(element.querySelector("textarea")?.value).toBe("A proposal");
 });

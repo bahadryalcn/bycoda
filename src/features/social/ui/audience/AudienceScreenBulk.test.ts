@@ -22,6 +22,7 @@ import {
   mountHost,
   optionLabels,
   person,
+  pickList,
   pickOption,
   setFieldValue,
   type ClientMock,
@@ -130,7 +131,7 @@ describe("AudienceScreen bulk selection", () => {
     select("Ada");
     expect(bodyText()).toContain("1 selected");
 
-    clickButton("Buyers");
+    pickList("Buyers");
     await loaded();
     expect(bodyText()).not.toContain("1 selected");
   });
@@ -155,7 +156,6 @@ describe("AudienceScreen bulk tag", () => {
     });
     expect(mock.people.update).toHaveBeenCalledWith({ personId: "p2", patch: { tags: ["lead"] } });
     expect(bodyText()).toContain("2 updated, 0 could not be updated");
-    // The table reloads after the action.
     expect(mock.people.list.mock.calls.length).toBeGreaterThan(1);
   });
 
@@ -186,14 +186,13 @@ describe("AudienceScreen bulk tag", () => {
         .click(),
     );
     expect(bodyText()).toContain("Rate limit reached.");
-    // After a result the action cannot run a second time; the footer offers Done.
     expect(buttonByText("Done")).toBeTruthy();
     expect(buttonByText("Add a tag")).toBeUndefined();
   });
 });
 
-describe("AudienceScreen bulk list and sequence", () => {
-  it("adds the selected people to a static list and never offers a segment as a target", async () => {
+describe("AudienceScreen bulk list and series", () => {
+  it("adds the selected people to a static list and never offers a smart list as a target", async () => {
     render();
     await loaded();
     select("Ada");
@@ -209,7 +208,7 @@ describe("AudienceScreen bulk list and sequence", () => {
     expect(bodyText()).toContain("1 added, 0 skipped");
   });
 
-  it("puts people into a sequence by adding them to the sequence's own list", async () => {
+  it("puts people into a series by adding them to the series's own list", async () => {
     render({
       sequences: {
         ...clientMock().sequences,
@@ -218,14 +217,14 @@ describe("AudienceScreen bulk list and sequence", () => {
     });
     await loaded();
     select("Ada", "Grace");
-    openBulk("Add to sequence…");
+    openBulk("Add to series…");
     await flush();
 
-    expect(buttonByText("Add to sequence")?.getAttribute("aria-disabled")).toBe("true");
-    expect(bodyText()).toContain("Choose a sequence.");
-    pickOption("Sequence", "Spring follow-up");
-    expect(buttonByText("Add to sequence")?.disabled).toBe(false);
-    clickButton("Add to sequence");
+    expect(buttonByText("Add to series")?.getAttribute("aria-disabled")).toBe("true");
+    expect(bodyText()).toContain("Choose a series.");
+    pickOption("Message series", "Spring follow-up");
+    expect(buttonByText("Add to series")?.disabled).toBe(false);
+    clickButton("Add to series");
     await loaded();
 
     expect(mock.lists.addMembers).toHaveBeenCalledWith({ listId: "l9", personIds: ["p1", "p2"] });
@@ -238,8 +237,7 @@ describe("AudienceScreen bulk list and sequence", () => {
     clickButton("Actions");
     expect(menuItem("Remove from this list")).toBeUndefined();
 
-    // Opening a list clears the selection, which also closes the menu.
-    clickButton("Buyers");
+    pickList("Buyers");
     await loaded();
     expect(mock.people.list).toHaveBeenLastCalledWith({ listId: "l1", limit: 100 });
     select("Ada");
@@ -257,7 +255,7 @@ describe("AudienceScreen bulk list and sequence", () => {
       people: { ...clientMock().people, list: vi.fn(async () => ({ items: members })) },
     });
     await loaded();
-    clickButton("Buyers");
+    pickList("Buyers");
     await loaded();
     act(() =>
       document
@@ -294,7 +292,6 @@ describe("AudienceScreen opt-out", () => {
       reason: "manual",
     });
     expect(bodyText()).toContain("2 people opted out");
-    // Nothing failed, so the notice does not report "0 could not be updated".
     expect(bodyText()).not.toContain("could not be updated");
   });
 
@@ -338,17 +335,16 @@ describe("AudienceScreen opt-out", () => {
 });
 
 describe("AudienceScreen list scope", () => {
-  it("evaluates a segment from its own filter and keeps a search inside it", async () => {
+  it("evaluates a smart list from its own filter and keeps a search inside it", async () => {
     render();
     await loaded();
-    clickButton("Turkish");
+    pickList("Turkish");
     await loaded();
     expect(mock.people.list).toHaveBeenLastCalledWith({ filter: { language: "tr" }, limit: 100 });
 
     const search = document.querySelector<HTMLInputElement>('input[aria-label="Search people"]');
     expect(search).toBeTruthy();
     setFieldValue(search!, "ada");
-    // The search waits for a pause in typing before it asks the Host.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 400));
     });
@@ -375,9 +371,9 @@ describe("AudienceScreen list scope", () => {
     await loaded();
     expect(bodyText()).toContain("Ada");
 
-    clickButton("Buyers");
+    pickList("Buyers");
     await flush();
-    clickButton("All people");
+    pickList("All people");
     await loaded();
     expect(bodyText()).toContain("Grace");
 

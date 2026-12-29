@@ -239,7 +239,10 @@ describe("calendar entries", () => {
       ...calendarEntries([job({ status: "failed" })], accounts),
       ...plannedEntries(
         [draft({})],
-        [occurrence({ occurrenceId: "o1", accountIds: ["ig1"] }), occurrence({ at: 1 })],
+        [
+          occurrence({ occurrenceId: "o1", revision: 3, accountIds: ["ig1"] }),
+          occurrence({ at: 1 }),
+        ],
         [],
         accounts,
       ),
@@ -248,6 +251,8 @@ describe("calendar entries", () => {
     expect(entriesForAccount(entries, "")).toHaveLength(4);
     // Failed job, draft, stored occurrence, and an occurrence the Host has not stored yet.
     expect(entries.map(isMovable)).toEqual([false, true, true, false]);
+    const oldHost = plannedEntries([], [occurrence({ occurrenceId: "legacy" })], [], accounts);
+    expect(oldHost.map(isMovable)).toEqual([false]);
     expect(isMovable({ ...entries[1]!, pending: true })).toBe(false);
   });
 

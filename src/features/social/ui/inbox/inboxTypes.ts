@@ -16,6 +16,7 @@ export type InboxItem = {
   accountId: string;
   platform: SocialPlatform;
   kind: "comment" | "message";
+  platformPostId?: string;
   instagramSource?: "live_comment";
   person?: { id: string; name: string };
   title: string;
@@ -81,4 +82,3 @@ export type InboxFilterState = {
 
 export type InboxKindTab = "all" | "comment" | "message" | "mention";
 export type InboxGroupMode = "all" | "by_post";
-export type InboxView = "inbox" | "automations";

@@ -8,8 +8,8 @@ type RequestFn = <T>(
 ) => Promise<T>;
 
 const input = { threadId: "t1", text: "My exact reply", factIds: ["verified-1"] };
-const draft = { id: "d1", ...input };
-const job = { id: "j1", draftId: "d1", status: "queued" };
+const draft = { id: "d1", accountId: "a", ...input };
+const job = { id: "j1", accountId: "a", draftId: "d1", status: "queued" };
 
 /** Emulates Host receipts and the job read path, without any platform/account access. */
 function transport(dropAction: string, afterCommit: boolean) {
@@ -24,7 +24,7 @@ function transport(dropAction: string, afterCommit: boolean) {
       _body?: Record<string, unknown>,
       requestId?: string,
     ): Promise<unknown> => {
-      if (action === "jobs.status") {
+      if (action === "jobs.forDraft") {
         if (failRead) throw new Error("Status offline");
         return { jobs: queued ? [job] : [], page: { offset: 0, limit: 100, total: +queued } };
       }
@@ -35,7 +35,14 @@ function transport(dropAction: string, afterCommit: boolean) {
         drop = false;
         throw new Error("Network lost");
       }
-      const result = action === "replies.draft" ? draft : action === "replies.send" ? job : {};
+      const result =
+        action === "replies.draft"
+          ? draft
+          : action === "replies.send"
+            ? job
+            : action === "drafts.approve"
+              ? { ...draft, approvedAt: 123 }
+              : {};
       if (action === "replies.send") queued = true;
       commits.push(action);
       receipts.set(requestId, result);
@@ -72,7 +79,13 @@ describe("reply operation recovery", () => {
           "inbox.setStatus",
         ]);
         const repeated = host.call.mock.calls.filter(([action]) => action === stage);
-        if (repeated.length > 1) expect(new Set(repeated.map((call) => call[2])).size).toBe(1);
+        if (repeated.length > 1) {
+          expect(new Set(repeated.map((call) => call[2])).size).toBe(
+            stage === "replies.send" ? 2 : 1,
+          );
+          if (stage === "replies.send")
+            expect(repeated[1][1]).toEqual({ id: "d1", retryApprovedAt: 123 });
+        }
         if (stage === "drafts.approve") {
           expect(repeated.every(([, body]) => body?.reviewedDraft === draft)).toBe(true);
         }
@@ -127,4 +140,47 @@ describe("reply operation recovery", () => {
     await resumeInboxReply(call, operation);
     expect(host.commits.filter((action) => action === "replies.send")).toHaveLength(1);
   });
+});
+
+it("requires a valid exact lookup before recovery and never scans the feed", async () => {
+  const client = transport("replies.send", false),
+    op = createInboxReplyOperation(input);
+  await expect(resumeInboxReply(client.call, op)).rejects.toThrow("Network lost");
+  const malformed = vi.fn(async () => ({}));
+  await expect(resumeInboxReply(malformed as RequestFn, op)).rejects.toThrow();
+  expect(malformed).toHaveBeenCalledWith("jobs.forDraft", { draftId: "d1" });
+  expect(malformed).toHaveBeenCalledTimes(1);
+});
+it.each([
+  { ...job, draftId: "other" },
+  { ...job, accountId: "other" },
+  { ...job, conflict: true },
+])("keeps a competing job out of success", async (winner) => {
+  const op = createInboxReplyOperation(input);
+  const send = vi.fn(async (action: string) =>
+    action === "replies.draft"
+      ? draft
+      : action === "replies.send"
+        ? winner
+        : { ...draft, approvedAt: 1 },
+  );
+  await expect(resumeInboxReply(send as RequestFn, op)).rejects.toThrow();
+  expect(op.conflict?.id).toBe(winner.id);
+  expect(op.queued).not.toBe(true);
+  expect(send.mock.calls.flat()).not.toContain("inbox.setStatus");
+});
+it("reconciles a cancellation that raced a guarded retry without reporting success", async () => {
+  const transport1 = transport("replies.send", false),
+    op = createInboxReplyOperation(input);
+  await expect(resumeInboxReply(transport1.call, op)).rejects.toThrow();
+  let cancelled = false;
+  const call = vi.fn(async (action: string) => {
+    if (action === "jobs.forDraft")
+      return { jobs: cancelled ? [{ ...job, status: "cancelled" }] : [] };
+    cancelled = true;
+    throw Error("cancelled");
+  });
+  await resumeInboxReply(call as RequestFn, op);
+  expect(op.job?.status).toBe("cancelled");
+  expect(op.queued).not.toBe(true);
 });

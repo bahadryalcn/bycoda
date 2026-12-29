@@ -3,7 +3,7 @@ import { Button } from "../../../../../shared/ui/Button";
 import { InfoPopover } from "../../../../../shared/ui/InfoPopover";
 import { t } from "../../../../../shared/i18n";
 import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
-import { NativeSelect } from "../../../../../shared/ui/Select";
+import { Select } from "../../../../../shared/ui/Select";
 import { SOCIAL_PLATFORM_NAMES } from "../../../model/social";
 import type { FacebookDraft } from "../contentDraft";
 import type { PlatformFieldProps } from "./PlatformFields";
@@ -19,16 +19,28 @@ export function MetaFields(props: PlatformFieldProps) {
     return <InstagramFields {...props} />;
   if (account.platform !== "facebook") return null;
   const target = value.facebook?.target ?? "feed";
+  const api = account.connection !== "browser";
   return (
-    <FieldGroup legend={t("{p0} destination", { p0: name })} disabled={disabled}>
-      <NativeSelect
-        aria-label={t("{p0} destination", { p0: name })}
+    <FieldGroup legend={t("{p0} destination", { p0: name })} hideLegend disabled={disabled}>
+      <Select
+        label={t("{p0} destination", { p0: name })}
         value={target}
-        onChange={(event) =>
+        disabled={disabled}
+        options={[
+          { value: "feed", label: t("Page post") },
+          { value: "reel", label: t("Reel") },
+          ...(api
+            ? [
+                { value: "video", label: t("Video") },
+                { value: "story", label: t("Story") },
+              ]
+            : []),
+        ]}
+        onValueChange={(next) =>
           onChange({
             ...value,
             facebook: {
-              target: event.target.value as FacebookDraft["target"],
+              target: next as FacebookDraft["target"],
               frameRate: value.facebook?.frameRate,
               ...(value.facebook?.scheduledPublishAt
                 ? { scheduledPublishAt: value.facebook.scheduledPublishAt }
@@ -36,13 +48,8 @@ export function MetaFields(props: PlatformFieldProps) {
             },
           })
         }
-      >
-        <option value="feed">{t("Page post")}</option>
-        <option value="reel">{t("Reel")}</option>
-        {account.connection !== "browser" ? <option value="video">{t("Video")}</option> : null}
-        {account.connection !== "browser" ? <option value="story">{t("Story")}</option> : null}
-      </NativeSelect>
-      {account.connection === "browser" ? (
+      />
+      {!api ? (
         // Stories need the Page API connection; a browser-connected Page hands off to the composer.
         <div className="flex items-center gap-1">
           <Button

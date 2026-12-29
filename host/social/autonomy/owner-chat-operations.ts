@@ -1,3 +1,5 @@
+import { checkProposedAccess } from "../rules/rule-access";
+import type { SocialProgram } from "../../../src/features/social/model/socialProgram";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
@@ -10,6 +12,11 @@ import type { SocialActionModule } from "../core/social-actions";
 import { exact, sanitizeSocialError, str } from "../core/social-helpers";
 import type { SocialPrincipal } from "../social";
 import { hostFileFacts, newExportFile } from "./owner-file-actions";
+import {
+  audienceOperations,
+  reviewAudienceOperation,
+  type AudienceContext,
+} from "./owner-audience-review";
 
 /** The conversation that asks: a project conversation, or the global Assistant Room thread. */
 export type OwnerChatSource = { principal: SocialPrincipal } | { roomThreadId: string };
@@ -56,6 +63,32 @@ const listed =
     return row;
   };
 const byId = (action: string) => (read: Read, input: Input) => read(action, { id: input.id });
+const replyRule = async (read: Read, input: Input) => {
+  const rule = rows(await read("automations.list", {})).find((item) => item.id === input.id);
+  if (!rule) throw new Error("Reply rule not found.");
+  return rule;
+};
+const bindVersion = (input: Input, subject: unknown) => ({
+  ...input,
+  expectedVersion: (subject as Input).version ?? 0,
+});
+async function reviewedSequence(read: Read, input: Input) {
+  let cursor: string | undefined;
+  do {
+    const page = (await read("sequences.list", cursor ? { cursor } : {})) as {
+      items: Input[];
+      next?: string;
+    };
+    const sequence = page.items.find((row) => row.id === input.sequenceId);
+    if (sequence) {
+      const list = rows(await read("lists.list", {})).find((row) => row.id === sequence.listId);
+      if (!list) throw new Error("List not found.");
+      return { ...sequence, list };
+    }
+    cursor = page.next;
+  } while (cursor);
+  throw new Error("Message series not found.");
+}
 const campaign = async (read: Read, input: Input) =>
   ((await read("campaigns.preview", { id: input.id })) as { campaign: unknown }).campaign;
 const atRevision = (input: Input, subject: unknown): Input => ({
@@ -83,8 +116,9 @@ const programUnderReview = async (read: Read, input: Input) => {
   };
   const post = input.occurrenceId
     ? status.occurrences.find((item) => item.id === input.occurrenceId)
-    : (status.firstSample ?? status.occurrences[0]);
-  if (input.occurrenceId && !post) throw new Error("That campaign post was not found.");
+    : (status.firstSample ??
+      status.occurrences.find((item) => item.programRevision === status.program.revision));
+  if (input.occurrenceId && !post) throw new Error("That post was not found.");
   return { program: status.program, ...(post ? { post } : {}) };
 };
 
@@ -93,6 +127,7 @@ const programUnderReview = async (read: Read, input: Input) => {
  * Left out on purpose: anything that carries a credential or signs in.
  */
 export const OWNER_CHAT_OPERATIONS: Readonly<Record<string, Operation>> = {
+  ...audienceOperations,
   // Accounts and projects
   "accounts.create": {
     input: "platform, name, accountType, projectIds?, connection? (browser|oauth|token)",
@@ -138,12 +173,16 @@ export const OWNER_CHAT_OPERATIONS: Readonly<Record<string, Operation>> = {
   "automations.activate": {
     input: "id",
     confirm: { confirm: "ENABLE_AUTOMATIC_REPLIES" },
-    subject: async (read, input) => {
-      const rule = rows(await read("automations.list", {})).find((item) => item.id === input.id);
-      if (!rule) throw new Error("Reply rule not found.");
-      return rule;
-    },
+    subject: replyRule,
+    bind: bindVersion,
   },
+  "automations.update": {
+    input: "id and every field of automations.create; the rule is saved turned off",
+    subject: replyRule,
+    bind: bindVersion,
+  },
+  "automations.delete": { input: "id", subject: replyRule, bind: bindVersion },
+  "sequences.delete": { input: "sequenceId", subject: reviewedSequence, bind: bindVersion },
   "boosts.save": {
     input: "a follow-up rule, as boosts.list returns it, without its counters",
   },
@@ -162,10 +201,17 @@ export const OWNER_CHAT_OPERATIONS: Readonly<Record<string, Operation>> = {
   },
   "boosts.delete": { input: "id" },
   "programs.activate": {
-    input: "id, expectedRevision?",
+    input: "id, expectedRevision?, access?",
     confirm: confirmed,
     subject: programUnderReview,
-    bind: (input, subject) => atRevision(input, (subject as { program: unknown }).program),
+    bind: (input, subject) => {
+      const { program, post } = subject as { program: Input; post?: Input };
+      return {
+        ...atRevision(input, program),
+        expectedOccurrenceId: post?.id,
+        expectedOccurrenceRevision: post?.revision,
+      };
+    },
   },
   "programs.pause": { input: "id" },
   "programs.cancel": { input: "id" },
@@ -357,6 +403,7 @@ export const OWNER_CHAT_OPERATIONS: Readonly<Record<string, Operation>> = {
 
 /** Owner lists that show what waits for a decision. Each reads one account linked to the caller. */
 export const OWNER_CHAT_READS: readonly string[] = [
+  "boosts.list",
   "automations.list",
   "facebook.management.list",
   "instagram.management.list",
@@ -510,7 +557,7 @@ async function campaignRead(
   input: Input,
 ) {
   exact(input, ["campaignId"]);
-  const id = str(input.campaignId, "campaign", 200);
+  const id = str(input.campaignId, "post", 200);
   if ("principal" in source) await service.call(source.principal, "campaigns.preview", { id });
   else {
     const { campaign: post } = (await service.call(ownerPrincipal(source), "campaigns.preview", {
@@ -543,7 +590,11 @@ async function ownerChatRead(
       : await service.account(accountId);
   if (!("principal" in source) && !linked.assistantGrant?.permissions.includes("read"))
     throw new Error("Assistant has no permission for this social account.");
-  if (action === "automations.list" || action === "publishing-plans.list") {
+  if (
+    action === "automations.list" ||
+    action === "publishing-plans.list" ||
+    action === "boosts.list"
+  ) {
     const projectId = "principal" in source ? source.principal.projectId : undefined;
     const all =
       action === "automations.list"
@@ -582,6 +633,7 @@ async function runOwnerOperations(
   raw: Input,
   requestId: string,
   authorized: () => Promise<boolean>,
+  env: AudienceContext,
 ) {
   exact(raw, ["operations", "reason"]);
   const operations = parseOperations(raw.operations);
@@ -593,15 +645,52 @@ async function runOwnerOperations(
     action === "automations.list"
       ? await service.replyRules()
       : await service.call(owner, action, input);
+  const audience = await Promise.all(
+    operations.map(async ({ action, input }) => {
+      if (action === "programs.activate" && refers(input))
+        throw new Error("Use a saved repeating post so its first sample can be reviewed.");
+      if (!Object.hasOwn(audienceOperations, action)) return;
+      if (refers(input))
+        throw new Error(
+          "Use saved list and message series IDs so the owner can review their members and messages.",
+        );
+      return reviewAudienceOperation(env, service, source, owner, action, input);
+    }),
+  );
   const subjects = () =>
     Promise.all(
-      operations.map(async ({ action, input }) =>
-        refers(input) ? undefined : await OWNER_CHAT_OPERATIONS[action].subject?.(read, input),
+      operations.map(
+        async ({ action, input }, index) =>
+          audience[index]?.subject ??
+          (refers(input) && action !== "sequences.delete"
+            ? undefined
+            : await OWNER_CHAT_OPERATIONS[action].subject?.(read, input)),
       ),
     );
   const reviewed = await subjects();
+  // Keep the reviewed occurrence even if an earlier operation changes it after consent.
+  for (const [index, operation] of operations.entries()) {
+    const { action, input } = operation;
+    if (
+      !["programs.activate", "automations.activate", "boosts.setEnabled", "feeds.save"].includes(
+        action,
+      ) ||
+      refers(input)
+    )
+      continue;
+    const subject = reviewed[index];
+    const bound = OWNER_CHAT_OPERATIONS[action].bind?.(input, subject) ?? input;
+    const program =
+      action === "programs.activate" ? (subject as { program: SocialProgram }).program : undefined;
+    await checkProposedAccess(
+      { service, principal: owner, store: env.store },
+      action,
+      bound,
+      program,
+    );
+    if (program) operation.input = bound;
+  }
   const fields = {
-    ...(reason ? { reason } : {}),
     ...(await describeTargets(service, owner, [
       ...operations.map(({ input }) => input),
       ...reviewed.filter((item): item is Input => !!item && typeof item === "object"),
@@ -610,9 +699,11 @@ async function runOwnerOperations(
       ...operation,
       ...(reviewed[index] === undefined ? {} : { current: reviewed[index] }),
     })),
+    ...(reason ? { "Agent’s reason": reason } : {}),
   };
   if (!(await service.ownerChatApproval(source, { requestId, fields }, authorized)))
     throw new Error("The owner did not approve these changes. Nothing was changed.");
+  for (const review of audience) await review?.verify();
   if (!isDeepStrictEqual(await subjects(), reviewed))
     throw new Error(
       "The reviewed content changed during approval. Nothing was changed; ask again.",
@@ -629,23 +720,29 @@ async function runOwnerOperations(
         spec.bind && reviewed[index] !== undefined
           ? spec.bind(resolved, reviewed[index])
           : resolved;
-      const value = await service.call(
-        owner,
-        action,
-        {
-          ...bound,
-          ...spec.confirm,
-          ...(spec.intent
-            ? {
-                intentId: createHash("sha256")
-                  .update(`${receipt}:${index}`)
-                  .digest("hex")
-                  .slice(0, 36),
-              }
-            : {}),
-        },
-        spec.secret ? undefined : `${receipt}:${index}`,
-      );
+      const review = audience[index];
+      const value = review
+        ? await env.store.transaction(async () => {
+            await review.verify();
+            return service.call(review.owner, action, review.bound, `${receipt}:${index}`);
+          })
+        : await service.call(
+            owner,
+            action,
+            {
+              ...bound,
+              ...spec.confirm,
+              ...(spec.intent
+                ? {
+                    intentId: createHash("sha256")
+                      .update(`${receipt}:${index}`)
+                      .digest("hex")
+                      .slice(0, 36),
+                  }
+                : {}),
+            },
+            spec.secret ? undefined : `${receipt}:${index}`,
+          );
       const record = value && typeof value === "object" ? (value as Input) : undefined;
       if (record?.reason === "no_public_address")
         throw new Error(
@@ -702,6 +799,7 @@ export async function callOwnerTool(
   input: Input,
   requestId: string,
   authorized: () => Promise<boolean>,
+  env: AudienceContext,
 ): Promise<unknown> {
   switch (action) {
     case "accounts.directory":
@@ -713,7 +811,7 @@ export async function callOwnerTool(
     case "owner.read":
       return await ownerChatRead(service, source, input);
     case "owner.run":
-      return await runOwnerOperations(service, source, input, requestId, authorized);
+      return await runOwnerOperations(service, source, input, requestId, authorized, env);
     default:
       throw new Error("Unsupported owner tool.");
   }
@@ -731,6 +829,7 @@ const ownerTool = (action: string, readOnly: boolean): SocialActionModule[string
       input,
       ctx.requestId ?? ctx.operationId,
       () => ctx.service.principalCurrent(ctx.principal),
+      ctx,
     ),
 });
 

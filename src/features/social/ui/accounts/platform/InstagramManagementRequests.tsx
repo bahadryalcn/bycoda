@@ -5,7 +5,7 @@ import { openExternal } from "../../../../../platform/tauri/openExternal";
 import { useT } from "../../../../../shared/i18n";
 import { Button } from "../../../../../shared/ui/Button";
 import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
-import { DescriptionItem, DescriptionList } from "../../../../../shared/ui/DescriptionList";
+import { ChangeDetails } from "./ChangeDetails";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError";
 import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
@@ -37,13 +37,13 @@ export function InstagramManagementRequests({
   client: SocialClient;
   accountId: string;
   disabled: boolean;
-  onReviewMessage: (input: { handle: string; text: string }) => boolean;
+  onReviewMessage: (input: { handle: string; text: string; projectId?: string }) => boolean;
 }) {
   const t = useT();
   const queryClient = useQueryClient();
   const confirmation = useConfirm();
   const [uncertain, setUncertain] = useState<ReadonlySet<string>>(new Set());
-  const { write, is, failureTitle, details } = useAccountWrite(
+  const { write, is, failureTitle, details, setError } = useAccountWrite(
     t("Could not save this change. Try again."),
   );
   const scope = [...socialQueryScope(client), "instagram", accountId];
@@ -86,25 +86,14 @@ export function InstagramManagementRequests({
     const action = instagramManagementApply(item);
     if (!action) return;
     if (action.type === "message") {
-      onReviewMessage({ handle: action.handle, text: action.text });
+      if (!onReviewMessage({ handle: action.handle, text: action.text, projectId: item.projectId }))
+        setError(t("Check message access and finish your current draft first."));
       return;
     }
     const ok = await confirmation.confirm({
       title: titles[item.kind],
       message: t("Apply this change on Instagram?"),
-      details: (
-        <DescriptionList size="sm">
-          {Object.entries(item.details).map(([field, value]) => (
-            <DescriptionItem
-              key={field}
-              term={field === "postUrl" ? t("Instagram post URL") : field}
-              monospace
-            >
-              {typeof value === "string" ? value : JSON.stringify(value)}
-            </DescriptionItem>
-          ))}
-        </DescriptionList>
-      ),
+      details: <ChangeDetails values={item.details} />,
       confirmLabel: t("Apply"),
       danger: item.kind === "post.delete" || item.kind === "highlight.delete",
     });
@@ -173,17 +162,7 @@ export function InstagramManagementRequests({
             <Text as="p" weight="medium">
               {titles[item.kind]}
             </Text>
-            <DescriptionList size="sm">
-              {Object.entries(item.details).map(([field, value]) => (
-                <DescriptionItem
-                  key={field}
-                  term={field === "postUrl" ? t("Instagram post URL") : field}
-                  monospace
-                >
-                  {typeof value === "string" ? value : JSON.stringify(value)}
-                </DescriptionItem>
-              ))}
-            </DescriptionList>
+            <ChangeDetails values={item.details} />
             {item.deletion === "deleted" ? (
               <InlineMessage tone="success">{t("Deleted")}</InlineMessage>
             ) : item.deletion === "review" || uncertain.has(item.id) ? (
@@ -208,7 +187,7 @@ export function InstagramManagementRequests({
               {item.deletion || uncertain.has(item.id) ? null : (
                 <Button
                   size="sm"
-                  variant="primary"
+                  variant="secondary"
                   disabled={disabled || itemBusy || !instagramManagementApply(item)}
                   disabledReason={
                     disabled

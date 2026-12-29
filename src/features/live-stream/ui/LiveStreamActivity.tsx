@@ -30,6 +30,10 @@ function eventTone(kind: LiveStatusEvent["kind"]): "neutral" | "success" | "dang
   return "neutral";
 }
 
+/**
+ * Live events feed and session report.
+ * Stays hidden while idle with no events and no saved report so the screen never shows empty boxes.
+ */
 export function LiveStreamActivity({
   status,
   report,
@@ -49,10 +53,21 @@ export function LiveStreamActivity({
     like: t("Like"),
     join: t("Viewer joined"),
     follow: t("Follow"),
-    share: t("Share"),
+    share: t("Share (noun)"),
     viewers: t("Viewers"),
     "stream-end": t("Live stream ended"),
   };
+
+  const intakeActive = status.connection.status !== "idle";
+  const showEvents = intakeActive || status.events.length > 0;
+  const snapshotHasActivity = hasSnapshotActivity(status.snapshot);
+  const showReport =
+    Boolean(report.data) ||
+    Boolean(report.error) ||
+    snapshotHasActivity ||
+    (intakeActive && report.isPending);
+
+  if (!showEvents && !showReport) return null;
 
   const counts = countLiveCategories(status.events);
   const visibleEvents = selectRecentLiveEvents(status.events, category);
@@ -67,72 +82,74 @@ export function LiveStreamActivity({
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <LiveSection title={t("Live events")}>
-        <LiveViewerTrend events={status.events} />
-        <SubTabs
-          label={t("Event categories")}
-          value={category}
-          onValueChange={setCategory}
-          controls={feedId}
-          wrap
-          items={[
-            { value: "all", label: t("All"), count: counts.all },
-            { value: "comments", label: t("Comments"), count: counts.comments },
-            { value: "gifts", label: t("Gifts"), count: counts.gifts },
-            { value: "engagement", label: t("Engagement"), count: counts.engagement },
-            { value: "audience", label: t("Audience"), count: counts.audience },
-          ]}
-        />
-        <div id={feedId} className="min-w-0">
-          {status.events.length === 0 ? (
-            <EmptyState size="inline" context="list" title={t("No live events yet")} />
-          ) : timelineEvents.length === 0 ? (
-            <EmptyState
-              size="inline"
-              context="list"
-              kind="filtered"
-              title={t("No matching live events")}
-              onReset={() => setCategory("all")}
-              resetLabel={t("Reset")}
+      {showEvents ? (
+        <LiveSection title={t("Live events")}>
+          <LiveViewerTrend events={status.events} />
+          <SubTabs
+            label={t("Event categories")}
+            value={category}
+            onValueChange={setCategory}
+            controls={feedId}
+            wrap
+            items={[
+              { value: "all", label: t("All"), count: counts.all },
+              { value: "comments", label: t("Comments"), count: counts.comments },
+              { value: "gifts", label: t("Gifts"), count: counts.gifts },
+              { value: "engagement", label: t("Engagement"), count: counts.engagement },
+              { value: "audience", label: t("Audience"), count: counts.audience },
+            ]}
+          />
+          <div id={feedId} className="min-w-0">
+            {status.events.length === 0 ? (
+              <EmptyState size="inline" context="list" title={t("No live events yet")} />
+            ) : timelineEvents.length === 0 ? (
+              <EmptyState
+                size="inline"
+                context="list"
+                kind="filtered"
+                title={t("No matching live events")}
+                onReset={() => setCategory("all")}
+                resetLabel={t("Reset")}
+              />
+            ) : (
+              <Timeline label={t("Live events")} headingLevel={4} events={timelineEvents} />
+            )}
+          </div>
+        </LiveSection>
+      ) : null}
+      {showReport ? (
+        <LiveSection sectionRef={reportRef} title={t("Session report")}>
+          {report.error ? (
+            <InlineError
+              details={report.error.message}
+              retry={{
+                onRetry: () => {
+                  void report.refetch().catch(() => undefined);
+                },
+                pending: report.isFetching,
+              }}
+            >
+              {t("Could not load the session report")}
+            </InlineError>
+          ) : null}
+          {report.data ? (
+            <LiveStreamReportDetails report={report.data} />
+          ) : report.isPending ? (
+            <SkeletonList
+              rows={4}
+              lines={1}
+              trailing="text"
+              density="compact"
+              label={t("Loading…")}
             />
-          ) : (
-            <Timeline label={t("Live events")} headingLevel={4} events={timelineEvents} />
-          )}
-        </div>
-      </LiveSection>
-      <LiveSection sectionRef={reportRef} title={t("Session report")}>
-        {report.error ? (
-          <InlineError
-            details={report.error.message}
-            retry={{
-              onRetry: () => {
-                void report.refetch().catch(() => undefined);
-              },
-              pending: report.isFetching,
-            }}
-          >
-            {t("Could not load the session report")}
-          </InlineError>
-        ) : null}
-        {report.data ? (
-          <LiveStreamReportDetails report={report.data} />
-        ) : report.isPending ? (
-          <SkeletonList
-            rows={4}
-            lines={1}
-            trailing="text"
-            density="compact"
-            label={t("Loading…")}
-          />
-        ) : !report.isError && hasSnapshotActivity(status.snapshot) ? (
-          <LiveSessionTotalsDetails
-            totals={status.snapshot.totals}
-            topGifters={status.snapshot.topGifters}
-          />
-        ) : !report.isError ? (
-          <EmptyState size="inline" context="list" title={t("No session report yet")} />
-        ) : null}
-      </LiveSection>
+          ) : !report.isError && snapshotHasActivity ? (
+            <LiveSessionTotalsDetails
+              totals={status.snapshot.totals}
+              topGifters={status.snapshot.topGifters}
+            />
+          ) : null}
+        </LiveSection>
+      ) : null}
     </div>
   );
 }

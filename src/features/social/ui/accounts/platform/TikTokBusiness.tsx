@@ -1,3 +1,6 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { SocialAccount } from "../../../model/social";
+import { socialQueryScope } from "../../../model/socialQuery";
 import { accountBlockedReason } from "../blockedReason";
 import { useState } from "react";
 import { useT } from "../../../../../shared/i18n";
@@ -13,7 +16,38 @@ import "./tiktok.css";
 
 export type TikTokBusinessStatus = { approved: boolean; connected: boolean };
 
-export function TikTokBusiness({
+type BusinessProps = Omit<TikTokPanelProps, "accountId"> & { account: SocialAccount };
+function businessKey({ client, account }: BusinessProps) {
+  return [...socialQueryScope(client), "tiktok", account.id, "business", account.platformId];
+}
+export function useTikTokBusiness(props: BusinessProps, enabled: boolean) {
+  return useQuery({
+    queryKey: businessKey(props),
+    queryFn: () =>
+      props.client.request<TikTokBusinessStatus>("tiktok.business.status", {
+        accountId: props.account.id,
+      }),
+    enabled: enabled && !props.disabled,
+    staleTime: 15000,
+    retry: false,
+  });
+}
+export function TikTokBusinessConnection(props: BusinessProps) {
+  const status = useTikTokBusiness(props, false);
+  const queryClient = useQueryClient();
+  return (
+    <TikTokBusiness
+      key={props.account.id}
+      accountId={props.account.id}
+      client={props.client}
+      disabled={props.disabled}
+      status={status.data}
+      onChanged={(value) => queryClient.setQueryData(businessKey(props), value)}
+    />
+  );
+}
+
+function TikTokBusiness({
   client,
   accountId,
   disabled,

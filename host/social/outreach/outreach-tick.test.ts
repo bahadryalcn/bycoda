@@ -119,7 +119,7 @@ describe("runOutreachTick: unexpected enrollment failures", () => {
     expect(reads).toHaveBeenCalledTimes(50);
     expect(fake.jobs).toHaveLength(0);
     await runOutreachTick({ ...ctx, now: NOW + 5_000 });
-    expect(reads).toHaveBeenCalledTimes(51);
+    expect(reads.mock.calls.filter(([key]) => key === id)).toHaveLength(2);
     expect(await getEnrollment(id)).toMatchObject({ status: "done", stepIndex: 1 });
     expect(fake.jobs).toHaveLength(1);
   });
@@ -209,10 +209,10 @@ describe("runOutreachTick: unexpected enrollment failures", () => {
       steps: [dm("s1", "Hi {name}")],
       autonomy: { message: "autonomous" },
     });
-    const putEnrollment = audience.putEnrollment.bind(audience);
-    vi.spyOn(audience, "putEnrollment").mockImplementation(async (enrollment) => {
-      if (enrollment.status === "failed") throw new Error("Enrollment write failed");
-      return putEnrollment(enrollment);
+    const update = audience.updateEnrollmentIfCurrent.bind(audience);
+    vi.spyOn(audience, "updateEnrollmentIfCurrent").mockImplementation(async (expected, next) => {
+      if (next.status === "failed") throw new Error("Enrollment write failed");
+      return update(expected, next);
     });
     const send = vi
       .spyOn(fake.service, "sendDraft")
@@ -224,7 +224,7 @@ describe("runOutreachTick: unexpected enrollment failures", () => {
     await runOutreachTick({ ...ctx, now: NOW + 60_000 });
     expect(send).toHaveBeenCalledTimes(1);
     const advanced = await audience.getEnrollment(id);
-    expect(advanced).toMatchObject({ status: "done", stepIndex: 1 });
+    expect(advanced).toMatchObject({ status: "active", stepIndex: 1 });
     expect(advanced?.nextAt).toBeUndefined();
   });
 });

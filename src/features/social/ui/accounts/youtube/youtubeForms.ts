@@ -478,9 +478,18 @@ export function youtubeForms(section: YouTubeSection, browser: boolean): YouTube
   }
 }
 
-export type YouTubeView = "videos" | "playlists" | "broadcasts" | "chat" | "superchats";
+export type YouTubeView =
+  | "videos"
+  | "playlists"
+  | "broadcasts"
+  | "chat"
+  | "superchats"
+  | "analytics"
+  | "earnings"
+  | "quota";
 
 const viewOf: Record<string, YouTubeView> = {
+  "youtube.quota.status": "quota",
   "youtube.videos.list": "videos",
   "youtube.video.update": "videos",
   "youtube.thumbnail.set": "videos",
@@ -525,6 +534,12 @@ export function youtubeViews(
   section: YouTubeSection,
   browser = false,
 ): { value: YouTubeView; label: string }[] {
+  if (section === "analytics" && !browser)
+    return [
+      { value: "analytics", label: t("Analytics") },
+      { value: "earnings", label: t("Estimated earnings") },
+      { value: "quota", label: t("Quota usage") },
+    ];
   if (section === "videos" && !browser)
     return [
       { value: "videos", label: t("Videos") },
@@ -546,6 +561,29 @@ export function youtubeViewForms(
   view: YouTubeView | undefined,
 ): YouTubeForm[] {
   const forms = youtubeForms(section, browser);
+  if (view === "analytics" || view === "earnings") {
+    return forms
+      .filter((form) => form.action === "youtube.analytics.report")
+      .map((form) =>
+        view === "earnings"
+          ? {
+              ...form,
+              fixed: { kind: "earnings" },
+              fields: form.fields?.filter((field) => field.key !== "kind"),
+            }
+          : {
+              ...form,
+              fields: form.fields?.map((field) =>
+                field.key === "kind"
+                  ? {
+                      ...field,
+                      choices: field.choices?.filter((option) => option.value !== "earnings"),
+                    }
+                  : field,
+              ),
+            },
+      );
+  }
   return view ? forms.filter((form) => viewOf[form.action] === view) : forms;
 }
 

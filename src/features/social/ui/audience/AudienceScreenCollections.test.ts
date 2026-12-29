@@ -17,7 +17,9 @@ import {
   flush,
   mountHost,
   person,
+  pickList,
   setFieldValue,
+  toggleSearchableOptions,
   type ClientMock,
   type MountedHost,
 } from "./audienceTestKit";
@@ -129,10 +131,6 @@ async function loaded() {
   await flush();
 }
 
-function open(name: string) {
-  act(() => buttonByText(name)!.click());
-}
-
 beforeEach(() => {
   host = mountHost();
   rows = [buyers, turkish, commenters];
@@ -144,23 +142,25 @@ afterEach(() => {
 });
 
 describe("AudienceScreen collection header", () => {
-  it("names the open segment, its kind and its conditions in plain words", async () => {
+  it("hides the repeated header on All people and shows the smart list header when opened", async () => {
     render();
     await loaded();
-    open("Turkish");
+    expect(document.querySelector("h2")).toBeNull();
+
+    pickList("Turkish");
     await loaded();
     const heading = document.querySelector("h2")!;
     expect(heading.textContent).toBe("Turkish");
-    expect(bodyText()).toContain("Segment");
+    expect(bodyText()).toContain("Smart list");
     expect(bodyText()).toContain("Language tr; Stage New");
-    expect(buttonByText("Edit segment")).toBeDefined();
+    expect(buttonByText("Edit smart list")).toBeDefined();
     expect(buttonByText("Delete")).toBeDefined();
   });
 
   it("protects the Commenters list: no rename or delete, and the page says why", async () => {
     render();
     await loaded();
-    open("Commenters");
+    pickList("Commenters");
     await loaded();
     expect(bodyText()).toContain("Filled by the Commenters rule. It cannot be renamed or deleted.");
     expect(buttonByText("Rename")).toBeUndefined();
@@ -170,7 +170,7 @@ describe("AudienceScreen collection header", () => {
   it("shows no people count, because the Host answers in pages without a total", async () => {
     render();
     await loaded();
-    open("Buyers");
+    pickList("Buyers");
     await loaded();
     expect(document.querySelector("header")?.textContent ?? "").not.toMatch(/\d+ people/);
   });
@@ -180,7 +180,7 @@ describe("AudienceScreen renaming a list", () => {
   it("saves under the same id, keeps the hidden project scope and keeps the list open", async () => {
     const mock = render();
     await loaded();
-    open("Buyers");
+    pickList("Buyers");
     await loaded();
     clickButton("Rename");
     expect(fieldByLabel("List name").value).toBe("Buyers");
@@ -195,15 +195,14 @@ describe("AudienceScreen renaming a list", () => {
       kind: "static",
       projectIds: ["project-9"],
     });
-    expect(buttonByText("Customers")?.getAttribute("aria-current")).toBe("true");
-    expect(buttonByText("Buyers")).toBeUndefined();
+    expect(document.querySelector("h2")?.textContent).toBe("Customers");
   });
 
   it("keeps the dialog and the typed name when the Host refuses", async () => {
     const mock = render();
     mock.lists.save.mockRejectedValueOnce(new Error("A list with this name exists."));
     await loaded();
-    open("Buyers");
+    pickList("Buyers");
     await loaded();
     clickButton("Rename");
     setFieldValue(fieldByLabel("List name"), "Customers");
@@ -211,22 +210,22 @@ describe("AudienceScreen renaming a list", () => {
     await loaded();
     expect(bodyText()).toContain("A list with this name exists.");
     expect(fieldByLabel("List name").value).toBe("Customers");
-    expect(buttonByText("Buyers")).toBeDefined();
+    expect(document.querySelector("h2")?.textContent).toBe("Buyers");
   });
 });
 
-describe("AudienceScreen editing a segment", () => {
+describe("AudienceScreen editing a smart list", () => {
   it("changes the conditions and keeps id, kind and project scope", async () => {
     const mock = render();
     await loaded();
-    open("Turkish");
+    pickList("Turkish");
     await loaded();
-    clickButton("Edit segment");
-    expect(fieldByLabel("Segment name").value).toBe("Turkish");
+    clickButton("Edit smart list");
+    expect(fieldByLabel("Smart list name").value).toBe("Turkish");
     expect(fieldByLabel("Language").value).toBe("tr");
 
     setFieldValue(fieldByLabel("Language"), "de");
-    clickButton("Save segment");
+    clickButton("Save smart list");
     await loaded();
 
     expect(mock.lists.save).toHaveBeenCalledWith({
@@ -242,22 +241,15 @@ describe("AudienceScreen editing a segment", () => {
     });
   });
 
-  it("does not save a segment whose conditions were all removed", async () => {
+  it("does not save a smart list whose conditions were all removed", async () => {
     const mock = render();
     await loaded();
-    open("Turkish");
+    pickList("Turkish");
     await loaded();
-    clickButton("Edit segment");
+    clickButton("Edit smart list");
     setFieldValue(fieldByLabel("Language"), "");
-    act(() => {
-      for (const box of document.querySelectorAll<HTMLInputElement>("input[type=checkbox]"))
-        if (box.checked) box.click();
-      for (const chip of document.querySelectorAll<HTMLButtonElement>(
-        'button[aria-pressed="true"]',
-      ))
-        chip.click();
-    });
-    expect(isBlocked(buttonByText("Save segment"))).toBe(true);
+    toggleSearchableOptions("Status", "New");
+    expect(isBlocked(buttonByText("Save smart list"))).toBe(true);
     expect(bodyText()).toContain("Add at least one condition.");
     expect(mock.lists.save).not.toHaveBeenCalled();
   });
@@ -267,7 +259,7 @@ describe("AudienceScreen deleting a list", () => {
   it("says people are kept, deletes through the Host and returns to everyone", async () => {
     const mock = render();
     await loaded();
-    open("Buyers");
+    pickList("Buyers");
     await loaded();
     clickButton("Delete");
     await loaded();
@@ -277,30 +269,29 @@ describe("AudienceScreen deleting a list", () => {
     expect(JSON.stringify(request.consequences)).toContain("The people in it are not deleted");
     expect(mock.lists.delete).toHaveBeenCalledWith("l1");
     expect(mock.people.delete).not.toHaveBeenCalled();
-    expect(buttonByText("Buyers")).toBeUndefined();
-    expect(buttonByText("All people")?.getAttribute("aria-current")).toBe("true");
+    expect(document.querySelector("h2")).toBeNull();
     expect(bodyText()).toContain("Deleted Buyers.");
   });
 
-  it("says a segment delete removes only the saved conditions", async () => {
+  it("says a smart list delete removes only the saved conditions", async () => {
     render();
     await loaded();
-    open("Turkish");
+    pickList("Turkish");
     await loaded();
     clickButton("Delete");
     await loaded();
-    expect(confirm.mock.calls[0]![0].title).toBe("Delete this segment?");
+    expect(confirm.mock.calls[0]![0].title).toBe("Delete this smart list?");
     expect(JSON.stringify(confirm.mock.calls[0]![0].consequences)).toContain(
       "No person is deleted",
     );
   });
 
-  it("refuses while a capture rule fills the list and names the rule", async () => {
+  it("refuses while a rule fills the list and names the rule", async () => {
     const mock = render({
       captureRules: { ...clientMock().captureRules, list: vi.fn(async () => ({ items: [rule] })) },
     });
     await loaded();
-    open("Buyers");
+    pickList("Buyers");
     await loaded();
     clickButton("Delete");
     await loaded();
@@ -308,14 +299,12 @@ describe("AudienceScreen deleting a list", () => {
     const request = confirm.mock.calls[0]![0];
     expect(request.title).toBe("Buyers is still in use");
     expect(request.confirmDisabled).toBe(true);
-    expect(JSON.stringify(request.consequences)).toContain(
-      "Capture rule Launch hashtag adds people",
-    );
+    expect(JSON.stringify(request.consequences)).toContain("Rule Launch hashtag adds people");
     expect(mock.lists.delete).not.toHaveBeenCalled();
-    expect(buttonByText("Buyers")).toBeDefined();
+    expect(document.querySelector("h2")?.textContent).toBe("Buyers");
   });
 
-  it("refuses while an unfinished sequence runs for the list, but not a finished one", async () => {
+  it("refuses while an unfinished series runs for the list, but not a finished one", async () => {
     const mock = render({
       sequences: {
         ...clientMock().sequences,
@@ -323,13 +312,13 @@ describe("AudienceScreen deleting a list", () => {
       },
     });
     await loaded();
-    open("Buyers");
+    pickList("Buyers");
     await loaded();
     clickButton("Delete");
     await loaded();
     expect(confirm.mock.calls[0]![0].title).toBe("Buyers is still in use");
     expect(JSON.stringify(confirm.mock.calls[0]![0].consequences)).toContain(
-      "Sequence Spring follow-up sends to this list.",
+      "Message series Spring follow-up sends to this list.",
     );
     expect(mock.lists.delete).not.toHaveBeenCalled();
 
@@ -343,14 +332,14 @@ describe("AudienceScreen deleting a list", () => {
       },
     });
     await loaded();
-    open("Buyers");
+    pickList("Buyers");
     await loaded();
     clickButton("Delete");
     await loaded();
     expect(second.lists.delete).toHaveBeenCalledWith("l1");
   });
 
-  it("does not delete when the rules and sequences cannot be read", async () => {
+  it("does not delete when the rules and series cannot be read", async () => {
     const mock = render({
       captureRules: {
         ...clientMock().captureRules,
@@ -360,14 +349,14 @@ describe("AudienceScreen deleting a list", () => {
       },
     });
     await loaded();
-    open("Buyers");
+    pickList("Buyers");
     await loaded();
     clickButton("Delete");
     await loaded();
     expect(openErrorDetails()).toContain("Rules are unavailable.");
     expect(confirm).not.toHaveBeenCalled();
     expect(mock.lists.delete).not.toHaveBeenCalled();
-    expect(buttonByText("Buyers")).toBeDefined();
+    expect(document.querySelector("h2")?.textContent).toBe("Buyers");
   });
 
   it("keeps the list and shows the Host reason when the Host refuses the delete", async () => {
@@ -376,12 +365,12 @@ describe("AudienceScreen deleting a list", () => {
       new Error('The capture rule "X" adds people to this list.'),
     );
     await loaded();
-    open("Buyers");
+    pickList("Buyers");
     await loaded();
     clickButton("Delete");
     await loaded();
     expect(openErrorDetails()).toContain('The capture rule "X" adds people to this list.');
-    expect(buttonByText("Buyers")).toBeDefined();
+    expect(document.querySelector("h2")?.textContent).toBe("Buyers");
     expect(bodyText()).not.toContain("Deleted Buyers.");
   });
 });
@@ -390,23 +379,23 @@ describe("AudienceScreen empty results", () => {
   it("tells an empty list apart from a search without matches and offers a way out", async () => {
     render({ people: { ...clientMock().people, list: vi.fn(async () => ({ items: [] })) } });
     await loaded();
-    open("Buyers");
+    pickList("Buyers");
     await loaded();
     expect(bodyText()).toContain("This list is empty.");
     expect(bodyText()).not.toContain("No one matches");
     clickButton("Show all people");
     await loaded();
-    expect(buttonByText("All people")?.getAttribute("aria-current")).toBe("true");
+    expect(document.querySelector("h2")).toBeNull();
   });
 
-  it("offers to edit the conditions when a segment matches nobody", async () => {
+  it("offers to edit the conditions when a smart list matches nobody", async () => {
     render({ people: { ...clientMock().people, list: vi.fn(async () => ({ items: [] })) } });
     await loaded();
-    open("Turkish");
+    pickList("Turkish");
     await loaded();
-    expect(bodyText()).toContain("No one matches this segment yet.");
+    expect(bodyText()).toContain("No one matches this smart list yet.");
     const edits = Array.from(document.querySelectorAll("button")).filter(
-      (button) => button.textContent?.trim() === "Edit segment",
+      (button) => button.textContent?.trim() === "Edit smart list",
     );
     expect(edits.length).toBe(2);
   });
@@ -433,7 +422,7 @@ describe("AudienceScreen selection", () => {
     render();
     await loaded();
     act(() => document.querySelector<HTMLInputElement>('input[aria-label="Select Ada"]')!.click());
-    open("Buyers");
+    pickList("Buyers");
     await loaded();
     expect(bodyText()).toContain("Selection cleared because you opened another list.");
   });
@@ -441,7 +430,7 @@ describe("AudienceScreen selection", () => {
   it("does not announce anything when nothing was selected", async () => {
     render();
     await loaded();
-    open("Buyers");
+    pickList("Buyers");
     await loaded();
     expect(bodyText()).not.toContain("Selection cleared");
   });

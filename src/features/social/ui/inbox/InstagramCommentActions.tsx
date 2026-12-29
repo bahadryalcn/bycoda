@@ -53,13 +53,16 @@ export function InstagramCommentActions({
             }
             loading={is(action)}
             onClick={() => {
-              void confirmation
-                .confirm({
-                  title: label,
-                  message: target.text,
-                  confirmLabel: label,
-                  danger: action === "delete",
-                })
+              const confirmed =
+                action === "delete"
+                  ? confirmation.confirm({
+                      title: label,
+                      message: target.text,
+                      confirmLabel: label,
+                      danger: true,
+                    })
+                  : Promise.resolve(true);
+              void confirmed
                 .then((ok) => {
                   if (!ok) return;
                   return write(action, async () => {

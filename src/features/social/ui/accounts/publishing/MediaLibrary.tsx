@@ -4,6 +4,7 @@ import { t } from "../../../../../shared/i18n";
 import { BadgeList } from "../../../../../shared/ui/BadgeList";
 import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
 import { CollectionFooter } from "../../../../../shared/ui/ContinuousList";
+import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { Modal } from "../../../../../shared/ui/Modal";
 import { SearchInput } from "../../../../../shared/ui/SearchInput";
 import { SegmentedControl } from "../../../../../shared/ui/SegmentedControl";
@@ -54,11 +55,14 @@ export function MediaLibrary({
   client,
   projectId,
   disabledReason,
+  onOpenClips,
 }: {
   client: SocialClient;
   projectId?: string;
   /** Why items cannot be changed now; undefined while they can. */
   disabledReason?: string;
+  /** Optional shortcut to Clips when the library has no files yet. */
+  onOpenClips?: () => void;
 }) {
   const cache = useQueryClient();
   const [view, setView] = useState("grid");
@@ -68,6 +72,8 @@ export function MediaLibrary({
   const library = useMediaLibrary(client, { projectId, query });
   const confirmation = useConfirm();
   const items = library.data?.pages.flatMap((page) => page.items) ?? [];
+  const trulyEmpty =
+    !query && !search.trim() && !items.length && !library.isFetching && !library.error;
 
   const remove = (item: LibraryItem) =>
     void confirmation
@@ -92,6 +98,17 @@ export function MediaLibrary({
       />
     </span>
   );
+
+  if (trulyEmpty) {
+    return (
+      <EmptyState
+        context="page"
+        title={t("No media yet")}
+        description={t("The library is empty. Save media to it from the post editor.")}
+        action={onOpenClips ? { label: t("Make clips"), onClick: onOpenClips } : undefined}
+      />
+    );
+  }
 
   return (
     <div className="content-library">

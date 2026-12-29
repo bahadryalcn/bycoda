@@ -3,11 +3,67 @@ import { mkdir, open, readFile, readdir, rename, stat, statfs, unlink } from "no
 import { join } from "node:path";
 import { CLIP_SOURCE_LIMITS } from "../../src/features/social/model/publishingKit";
 import type { SocialAccount, SocialMedia } from "../../src/features/social/model/social";
+import { instagramAttachmentMime } from "./inbox/instagram-media";
 import { mediaMime } from "../../src/integrations/social/adapters/durable-publish";
 import { publicMediaAccount } from "../../src/integrations/social/publishingFormats";
 import { YOUTUBE_MAX_VIDEO_BYTES } from "../../src/integrations/social/youtube-upload";
 
 export const SOCIAL_BUFFERED_VIDEO_BYTES = 64 * 1024 * 1024;
+/** Read one private attachment without buffering the whole upload or exposing its path. */
+export async function inspectAttachment(
+  directory: string,
+  id: string,
+  offset: unknown,
+  expected: unknown,
+  draftKind?: SocialMedia["kind"],
+) {
+  if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error("Invalid media ID.");
+  const file = await open(join(directory, "media", id), "r").catch(() => {
+    throw new Error("The attachment is unavailable.");
+  });
+  try {
+    const stat = await file.stat();
+    const size = stat.size;
+    if (!stat.isFile() || size <= 0) throw new Error("Empty media file.");
+    const version = `${size}:${stat.mtimeMs}`;
+    if (offset !== undefined || expected !== undefined) {
+      if (
+        expected !== version ||
+        typeof offset !== "number" ||
+        !Number.isSafeInteger(offset) ||
+        offset < 0 ||
+        offset >= size
+      )
+        throw new Error("The attachment changed or the requested range is invalid.");
+      const length = Math.min(size - offset, MAX_CHUNK_BYTES);
+      const { buffer, bytesRead } = await file.read(Buffer.alloc(length), 0, length, offset);
+      if (bytesRead !== length) throw new Error("The attachment changed.");
+      return { offset, length, data: buffer.toString("base64") };
+    }
+    const { buffer, bytesRead } = await file.read(Buffer.alloc(128), 0, 128, 0);
+    const header = buffer.subarray(0, bytesRead);
+    const detected =
+      (draftKind === "audio" || draftKind === "video"
+        ? instagramAttachmentMime(draftKind, header)
+        : undefined) ??
+      mediaMime(header) ??
+      (header.toString("ascii", 0, 5) === "%PDF-"
+        ? "application/pdf"
+        : header.toString("hex", 0, 4) === "1a45dfa3"
+          ? "video/webm"
+          : undefined);
+    // The declared reply kind does not identify MP4 tracks. Use one player for both.
+    const mime = detected === "audio/mp4" ? "video/mp4" : detected;
+    if (!mime) throw new Error("Unsupported attachment type.");
+    const extension =
+      ({ "video/quicktime": "mov", "video/x-msvideo": "avi" } as Record<string, string>)[mime] ??
+      mime.split("/")[1];
+    return { version, size, mime, name: "attachment." + extension };
+  } finally {
+    await file.close();
+  }
+}
+
 /** What an upload is for decides how large it may be. Every kind streams to disk in small chunks. */
 export type VideoPurpose = "post" | "youtube" | "clip-source";
 const VIDEO_LIMITS: Record<VideoPurpose, { bytes: number; problem: string }> = {

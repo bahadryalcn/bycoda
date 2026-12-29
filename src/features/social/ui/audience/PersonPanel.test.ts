@@ -59,13 +59,13 @@ describe("PersonPanel", () => {
     expect(bodyText()).toContain("@ada");
   });
 
-  it("saves a stage change with people.update", async () => {
+  it("saves a status change with people.update", async () => {
     const mock = clientMock();
     const onChanged = renderPanel(mock);
     await flush();
     await flush();
 
-    pickOption("Change stage", "Contacted");
+    pickOption("Status", "Contacted");
     await flush();
 
     expect(mock.people.update).toHaveBeenCalledWith({

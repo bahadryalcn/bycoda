@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SocialAccount, SocialSnapshot } from "../../model/social";
@@ -74,6 +75,7 @@ const okPreview = { campaign: saved, targets: [{ accountId: "x1", capability: av
 
 type Handlers = Partial<Record<string, (payload: unknown) => unknown>>;
 let handlers: Handlers;
+const queries = new QueryClient();
 const request = vi.fn(async (action: string, payload?: unknown) => {
   const handler = handlers[action];
   return handler ? handler(payload) : {};
@@ -91,20 +93,24 @@ function draftOf(patch: Partial<ContentDraft> = {}): ContentDraft {
 function render(patch: Partial<ContentEditorProps> = {}) {
   act(() =>
     root.render(
-      createElement(ContentEditor, {
-        client: { request } as unknown as SocialClient,
-        editor: {} as SocialMediaEditor,
-        snapshot: snapshot(),
-        projectId: "p1",
-        shell: { hostOnline: true, unreachable: false, aiStopped: false },
-        draft: draftOf(),
-        onDraft,
-        onSaved,
-        onDone,
-        onClose,
-        onNavigate,
-        ...patch,
-      }),
+      createElement(
+        QueryClientProvider,
+        { client: queries },
+        createElement(ContentEditor, {
+          client: { request } as unknown as SocialClient,
+          editor: {} as SocialMediaEditor,
+          snapshot: snapshot(),
+          projectId: "p1",
+          shell: { hostOnline: true, unreachable: false, aiStopped: false },
+          draft: draftOf(),
+          onDraft,
+          onSaved,
+          onDone,
+          onClose,
+          onNavigate,
+          ...patch,
+        }),
+      ),
     ),
   );
 }
@@ -130,6 +136,7 @@ async function click(label: string) {
 }
 
 beforeEach(() => {
+  fields.props = undefined;
   element = document.createElement("div");
   document.body.append(element);
   root = createRoot(element);
@@ -367,21 +374,43 @@ describe("closed gates", () => {
     );
   });
 
-  it("says sending is off, links to Accounts & Settings, and still allows a draft", async () => {
-    render({ snapshot: snapshot({ sendingEnabled: false }) });
+  it("turns sending on beside the reason, and still allows a draft", async () => {
+    const turnOnSending = vi.fn(async () => undefined);
+    render({ snapshot: snapshot({ sendingEnabled: false }), turnOnSending });
     expect(button("Publish")?.disabled).toBe(true);
-    expect(reasonOf("Publish")).toBe("Sending is off. Turn it on in Accounts & Settings.");
-    act(() => button("Open Accounts & Settings")!.click());
-    expect(onNavigate).toHaveBeenCalledWith("accounts");
+    expect(reasonOf("Publish")).toBe("Sending is off on this computer.");
+    await click("Turn on sending");
+    expect(turnOnSending).toHaveBeenCalledOnce();
     await click("Save draft");
     expect(onDone).toHaveBeenCalledWith("draft");
+  });
+
+  it("names the missing answer before the sending switch, which cannot fix it", () => {
+    render({
+      snapshot: snapshot({ sendingEnabled: false }),
+      draft: draftOf({ text: "" }),
+      turnOnSending: async () => undefined,
+    });
+    expect(reasonOf("Publish")).toBe("Write the post or attach media.");
+    expect(button("Turn on sending")).toBeUndefined();
+  });
+
+  it("says why sending could not be turned on", async () => {
+    render({
+      snapshot: snapshot({ sendingEnabled: false }),
+      turnOnSending: async () => {
+        throw new Error("The Host refused.");
+      },
+    });
+    await click("Turn on sending");
+    await expectTechnicalDetails("Sending could not be turned on.", "The Host refused.");
   });
 
   it("blocks both actions while the Host is offline and sends nothing", async () => {
     render({ shell: { hostOnline: false, unreachable: false, aiStopped: false } });
     expect(button("Publish")?.disabled).toBe(true);
     expect(button("Save draft")?.disabled).toBe(true);
-    expect(reasonOf("Publish")).toContain("Scheduling is offline");
+    expect(reasonOf("Publish")).toContain("Bycoda cannot reach this computer.");
     await click("Publish");
     expect(request).not.toHaveBeenCalled();
   });
@@ -412,12 +441,8 @@ describe("closed gates", () => {
   it("blocks publishing and saving when a chosen account is gone", async () => {
     render({ draft: draftOf({ accountIds: ["x1", "gone"] }) });
     expect(button("Publish")?.disabled).toBe(true);
-    expect(reasonOf("Publish")).toBe(
-      "This account is no longer available. Uncheck it to continue.",
-    );
-    expect(reasonOf("Save draft")).toBe(
-      "This account is no longer available. Uncheck it to continue.",
-    );
+    expect(reasonOf("Publish")).toBe("A chosen account is no longer available.");
+    expect(reasonOf("Save draft")).toBe("A chosen account is no longer available.");
     await click("Save draft");
     expect(request).not.toHaveBeenCalled();
   });
@@ -430,14 +455,96 @@ describe("closed gates", () => {
 
 describe("repeating posts", () => {
   const repeat = { every: "custom" as const, minMinutes: 60, maxMinutes: 120, totalPosts: 5 };
+  const page = { ...account, id: "fb", platform: "facebook", accountType: "page" };
+  const facebook = (sendingEnabled = true) =>
+    snapshot({ accounts: [page], capabilities: { fb: [available] }, sendingEnabled });
+  const config = { id: "program", revision: 1 };
+  const detail = (status: string, accountId = "fb") => ({
+    program: { ...config, approval: { steps: ["text", "publish"] } },
+    occurrences: [
+      { id: "first", programRevision: 1, revision: 1, targets: [{ accountId, status }] },
+    ],
+  });
+  /** The Host's first post, which its own model starts to write. */
+  const firstPostOnHost = (accountId = "fb") => {
+    handlers["rules.access"] = () => [];
+    handlers["programs.configure"] = () => config;
+    handlers["programs.generate"] = () => detail("generating", accountId);
+    for (const step of ["status", "edit", "approve"])
+      handlers[`programs.${step}`] = () => detail("review", accountId);
+  };
 
-  it("saves a paused program instead of publishing, and never creates a campaign", async () => {
-    render({ draft: draftOf({ repeat }) });
+  it("saves a repeating post turned off, even while sending is off, and creates no campaign", async () => {
+    firstPostOnHost();
+    render({ snapshot: facebook(false), draft: draftOf({ accountIds: ["fb"], repeat }) });
     expect(button("Publish")).toBeUndefined();
     expect(button("Save draft")).toBeUndefined();
-    await click("Save as paused program");
-    expect(actions()).toEqual(["programs.configure"]);
-    expect(onDone).toHaveBeenCalledWith("program");
+    expect(button("Save and turn on")?.disabled).toBe(true);
+    await click("Save turned off");
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith("program", "program"));
+    // The exact post is stored, and neither approved nor turned on.
+    expect(actions()).toEqual(
+      ["configure", "generate", "pause", "status", "edit"].map((step) => `programs.${step}`),
+    );
+  });
+
+  it("saves and turns on in one step with the owner's exact post", async () => {
+    firstPostOnHost();
+    render({ snapshot: facebook(), draft: draftOf({ accountIds: ["fb"], repeat }) });
+    await click("Save and turn on");
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith("repeating"));
+    expect(actions()).toEqual([
+      "programs.configure",
+      "programs.generate",
+      "programs.pause",
+      "programs.status",
+      "programs.edit",
+      "rules.access",
+      "programs.approve",
+      "programs.activate",
+    ]);
+    const activation = {
+      id: config.id,
+      expectedRevision: config.revision,
+      expectedOccurrenceId: "first",
+      expectedOccurrenceRevision: 1,
+      confirm: true,
+    };
+    expect(request).toHaveBeenCalledWith("rules.access", {
+      action: "programs.activate",
+      input: activation,
+    });
+    expect(request).toHaveBeenLastCalledWith("programs.activate", activation);
+    expect(request).toHaveBeenCalledWith(
+      "programs.edit",
+      expect.objectContaining({ variant: expect.objectContaining({ text: "Hello" }) }),
+    );
+  });
+
+  it.each([
+    ["Save and turn on", "The repeating post could not be turned on."],
+    ["Save turned off", "The repeating post could not be saved."],
+  ])(
+    "keeps the saved post on the draft when %s fails, so a retry revises it",
+    async (name, title) => {
+      handlers["programs.configure"] = () => config;
+      handlers["programs.generate"] = () => {
+        throw new Error("Choose a text model.");
+      };
+      render({ snapshot: facebook(), draft: draftOf({ accountIds: ["fb"], repeat }) });
+      await click(name);
+      await expectTechnicalDetails(title, "Choose a text model.");
+      const change = onDraft.mock.lastCall![0] as (draft: ContentDraft) => ContentDraft;
+      expect(change(draftOf()).program).toEqual(config);
+      expect(onDone).not.toHaveBeenCalled();
+    },
+  );
+
+  it("offers the account choice for X, which refuses the same post twice", async () => {
+    render({ draft: draftOf({ repeat }) });
+    expect(reasonOf("Save and turn on")).toContain("Remove X to repeat this post.");
+    await click("Show");
+    expect(fields.props!.picking).toBe(true);
   });
 
   it("carries supported YouTube declarations from the editor to the paused program", async () => {
@@ -463,7 +570,8 @@ describe("repeating posts", () => {
         ],
       }),
     });
-    await click("Save as paused program");
+    firstPostOnHost("yt");
+    await click("Save turned off");
     expect(request).toHaveBeenCalledWith("programs.configure", {
       config: expect.objectContaining({
         youtube: {
@@ -475,13 +583,25 @@ describe("repeating posts", () => {
         },
       }),
     });
-    expect(onDone).toHaveBeenCalledWith("program");
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledWith("program", "program"));
+    // The category has no place in the program itself, so only the stored post keeps it.
+    expect(request).toHaveBeenCalledWith(
+      "programs.edit",
+      expect.objectContaining({
+        variant: expect.objectContaining({
+          youtube: expect.objectContaining({ categoryId: "22", title: "Upload" }),
+        }),
+      }),
+    );
   });
 
   it("blocks an invalid repeat with the reason", () => {
-    render({ draft: draftOf({ repeat: { ...repeat, maxMinutes: 30 } }) });
-    expect(button("Save as paused program")?.disabled).toBe(true);
-    expect(reasonOf("Save as paused program")).toBe(
+    render({
+      snapshot: facebook(),
+      draft: draftOf({ accountIds: ["fb"], repeat: { ...repeat, maxMinutes: 30 } }),
+    });
+    expect(button("Save turned off")?.disabled).toBe(true);
+    expect(reasonOf("Save turned off")).toBe(
       "Repeat: the longest interval must be at least the shortest.",
     );
   });
@@ -490,9 +610,12 @@ describe("repeating posts", () => {
     handlers["programs.configure"] = () => {
       throw new Error("Program limit reached.");
     };
-    render({ draft: draftOf({ repeat }) });
-    await click("Save as paused program");
-    await expectTechnicalDetails("Could not save the program.", "Program limit reached.");
+    render({ snapshot: facebook(), draft: draftOf({ accountIds: ["fb"], repeat }) });
+    await click("Save turned off");
+    await expectTechnicalDetails(
+      "The repeating post could not be saved.",
+      "Program limit reached.",
+    );
     expect(onDone).not.toHaveBeenCalled();
   });
 });
@@ -574,22 +697,19 @@ it("holds publishing while an attachment is in flight, then accepts its completi
   expect(request).not.toHaveBeenCalled();
 });
 
-it("shows a Project selector in All-projects mode for new posts and hides it when editing", async () => {
+it("shows a Project selector in All-projects mode for new posts and hides it when editing", () => {
   const onProjectChange = vi.fn();
   const hostProjects = [
     { id: "p1", name: "Acme Web" },
     { id: "p2", name: "Beta App" },
   ] as never;
   render({ projectId: "p1", projects: hostProjects, onProjectChange });
-  const trigger = document.body.querySelector<HTMLButtonElement>('button[aria-label^="Project:"]');
-  expect(trigger).not.toBeNull();
-  expect(trigger!.textContent).toContain("Acme Web");
-  await act(async () => trigger!.click());
-  const betaOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) =>
-    option.textContent?.includes("Beta App"),
-  );
-  expect(betaOption).toBeDefined();
-  await act(async () => betaOption!.click());
+  const select = fields.props!.project as ReactElement<{
+    value: string;
+    onValueChange: (id: string) => void;
+  }>;
+  expect(select.props.value).toBe("p1");
+  select.props.onValueChange("p2");
   expect(onProjectChange).toHaveBeenCalledWith("p2");
 
   // Editing an existing campaign does not expose the project switcher.
@@ -599,5 +719,13 @@ it("shows a Project selector in All-projects mode for new posts and hides it whe
     onProjectChange,
     draft: draftOf({ campaignId: "c1", revision: 1 }),
   });
-  expect(document.body.querySelector('button[aria-label^="Project:"]')).toBeNull();
+  expect(fields.props!.project).toBeUndefined();
+});
+
+it("asks for the first account instead of showing an empty form", () => {
+  render({ snapshot: snapshot({ accounts: [] }), draft: emptyDraft() });
+  expect(fields.props).toBeUndefined();
+  expect(button("Publish")).toBeUndefined();
+  act(() => button("Connect an account")!.click());
+  expect(onNavigate).toHaveBeenCalledWith("accounts", { connect: true });
 });

@@ -3,9 +3,10 @@ import { ClampText } from "../../../../shared/ui/ClampText";
 import { Text } from "../../../../shared/ui/Text";
 import { formatDate, t } from "../../../../shared/i18n";
 import { wallClockNow } from "../../../../shared/lib/time/wallClock";
+import { Button } from "../../../../shared/ui/Button";
 import { Divider } from "../../../../shared/ui/Divider";
 import { Surface } from "../../../../shared/ui/Surface";
-import { EmptyHint } from "../common/EmptyHint";
+import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { SocialAvatar } from "../common/SocialAvatar";
 import type {
   CampaignVariant,
@@ -35,6 +36,15 @@ export type PlatformPreviewsProps = {
   at?: number;
   policies?: SocialPolicies;
   problems: Problem[];
+  /**
+   * Set while the post is written: every chosen account keeps its card, and a card with answers
+   * still open leads the owner to the first of them.
+   */
+  onComplete?: (problem: Problem) => void;
+  /** An AI suggestion or its failure, on the card of the account it is for. */
+  suggestion?: (account: SocialAccount) => ReactNode;
+  /** What concerns every card, above them. */
+  children?: ReactNode;
 };
 
 /** Lines a platform shows before its own "more" link. Platforms not listed show the whole text. */
@@ -56,7 +66,7 @@ const MEDIA_FIRST: ReadonlySet<SocialPlatform> = new Set([
   "pinterest",
 ]);
 
-/** The post as each channel will show it, with its length and its problems. */
+/** The post as each account will show it, with its length and what it still needs. */
 export function PlatformPreviews({
   client,
   accounts,
@@ -65,14 +75,18 @@ export function PlatformPreviews({
   at,
   policies,
   problems,
+  onComplete,
+  suggestion,
+  children,
 }: PlatformPreviewsProps) {
   const variants = contentVariants({ draft, accounts, now: wallClockNow() });
   const shown = accounts.flatMap((account, index) =>
     !channel || account.id === channel ? [{ account, variant: variants[index]! }] : [],
   );
-  const filled = shown.filter(({ variant }) => hasPreview(variant));
+  const filled = onComplete ? shown : shown.filter(({ variant }) => hasPreview(variant));
   return (
     <section className="content-previews" aria-label={t("Previews")}>
+      {children}
       {filled.length ? (
         filled.map(({ account, variant }) => (
           <ChannelPreview
@@ -84,11 +98,15 @@ export function PlatformPreviews({
             at={at}
             policies={policies}
             problems={problems.filter((problem) => problem.accountId === account.id)}
+            onComplete={onComplete}
+            suggestion={suggestion?.(account)}
           />
         ))
       ) : (
-        <EmptyHint
-          message={
+        <EmptyState
+          size="inline"
+          kind="empty"
+          description={
             accounts.length
               ? t("Write the post or attach media to see it here.")
               : t("Choose an account to see its preview.")
@@ -146,6 +164,8 @@ function ChannelPreview({
   at: publishAt,
   policies,
   problems,
+  onComplete,
+  suggestion,
 }: {
   client?: SocialClient;
   account: SocialAccount;
@@ -154,6 +174,8 @@ function ChannelPreview({
   at?: number;
   policies?: SocialPolicies;
   problems: Problem[];
+  onComplete?: (problem: Problem) => void;
+  suggestion?: ReactNode;
 }) {
   const { text, link, media, x, reddit, linkedinFormat, firstComment } = variant;
   const reel = variant.facebook?.target === "reel";
@@ -164,7 +186,13 @@ function ChannelPreview({
   });
   const count = characterCount(account, text, link, { reel, hasMedia: media.length > 0 });
   const over = limit !== undefined && count > limit;
-  const at = publishAt || scheduledMs(draft);
+  const facebookAt =
+    variant.facebook && "scheduledPublishAt" in variant.facebook
+      ? variant.facebook.scheduledPublishAt
+      : undefined;
+  const at = publishAt || (facebookAt ?? scheduledMs(draft));
+  const open = problems.filter((problem) => problem.kind === "missing");
+  const broken = problems.filter((problem) => problem.kind === "wrong");
   const redditTarget = reddit?.subreddits?.[0];
   const title =
     variant.youtube?.title ||
@@ -183,14 +211,16 @@ function ChannelPreview({
             ? /^u_/i.test(redditTarget)
               ? `u/${redditTarget.slice(2)}`
               : `r/${redditTarget}`
-            : at !== undefined && Number.isFinite(at)
-              ? formatDate(at, {
-                  day: "numeric",
-                  month: "short",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })
-              : t("Now")}
+            : at === undefined
+              ? t("Now")
+              : Number.isFinite(at)
+                ? formatDate(at, {
+                    day: "numeric",
+                    month: "short",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })
+                : t("No time chosen")}
         </Text>
       </span>
     </header>
@@ -308,18 +338,38 @@ function ChannelPreview({
           </div>
         </>
       ) : null}
-      <Text
-        as="p"
-        size="caption"
-        tone={over ? "danger" : "muted"}
-        leading="inherit"
-        className="content-preview-count"
-      >
-        {limit !== undefined
-          ? t("{p0} of {p1} characters", { p0: count, p1: limit })
-          : t("{p0} characters", { p0: count })}
-      </Text>
-      {problems.length ? (
+      {count || !onComplete ? (
+        <Text
+          as="p"
+          size="caption"
+          tone={over ? "danger" : "muted"}
+          leading="inherit"
+          className="content-preview-count"
+        >
+          {limit !== undefined
+            ? t("{p0} of {p1} characters", { p0: count, p1: limit })
+            : t("{p0} characters", { p0: count })}
+        </Text>
+      ) : null}
+      {suggestion}
+      {open.length && onComplete ? (
+        <div className="content-preview-needs">
+          <Text as="p" size="secondary" tone="secondary" className="content-preview-text">
+            {t("Needs: {p0}", {
+              p0: [...new Set(open.map((problem) => problem.need ?? problem.text))].join(", "),
+            })}
+          </Text>
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={t("Complete {p0}", { p0: account.name })}
+            onClick={() => onComplete(open[0]!)}
+          >
+            {t("Complete")}
+          </Button>
+        </div>
+      ) : null}
+      {broken.length ? (
         <Text
           as="ul"
           size="caption"
@@ -327,7 +377,7 @@ function ChannelPreview({
           leading="inherit"
           className="content-preview-problems"
         >
-          {problems.map((problem) => (
+          {broken.map((problem) => (
             <li key={problem.text}>{problem.text}</li>
           ))}
         </Text>

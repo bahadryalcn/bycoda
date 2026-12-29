@@ -243,7 +243,7 @@ describe("email.accounts.remove", () => {
       await fixture.audience.putRecord("sequence", sequence.id, sequence);
       await expect(
         run("email.accounts.remove", OWNER, { accountId: saved.id }, { vault }),
-      ).rejects.toThrow("used by an outreach sequence");
+      ).rejects.toThrow("used by a message series");
       expect(await fixture.audience.getRecord("email-account", saved.id)).toEqual(saved);
       expect(values.size).toBe(1);
     },
@@ -306,6 +306,38 @@ it("tests saved credentials with a provider read even when outgoing messages are
 
 describe("email.send", () => {
   const account = emailAccount();
+  it("rechecks the sending switch after reading the credential", async () => {
+    const fake = fakeService({ audience: fixture.audience });
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    await fixture.audience.putRecord("email-account", account.id, account);
+    await fixture.audience.putPerson(
+      personFor("p1", "acc-x", "fan-1", "contact-1", {
+        emails: [{ address: "p1@example.org", source: "import", verified: true }],
+      }),
+    );
+    const { vault } = memoryVault();
+    vault.get = async () => {
+      fake.settings.sending = "false";
+      return JSON.stringify({ apiKey: "test-only" });
+    };
+    const ctx = {
+      service: fake.service,
+      store: fixture.audience,
+      now: () => NOW,
+      principal: OWNER,
+      emailSecrets: vault,
+    } as SocialActionContext;
+    await expect(
+      emailActions["email.send"].run(ctx, {
+        emailAccountId: account.id,
+        personId: "p1",
+        subject: "Hi",
+        body: "Body",
+      }),
+    ).rejects.toThrow("External sending is off");
+    expect(fetch).not.toHaveBeenCalled();
+  });
 
   it("sends nothing while external sending is off", async () => {
     await fixture.audience.putRecord("email-account", account.id, account);

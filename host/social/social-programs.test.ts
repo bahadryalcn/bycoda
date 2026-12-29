@@ -1,8 +1,10 @@
+import { activationSample } from "../../src/features/social/model/socialProgram";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { HostStore } from "../store";
+import { inspectAttachment } from "./social-media";
 import { SocialService, type SocialPrincipal } from "./social";
 import { platformRequirements } from "../../src/integrations/social/capabilities";
 import { browserScopes } from "../../src/integrations/social/browserCapabilities";
@@ -44,7 +46,7 @@ async function fixture(
       id,
       { send, poll: async () => ({ events: [] }) },
     ]),
-  ) as SocialAdapters;
+  ) as unknown as SocialAdapters;
   const tokens = new Map<string, any>();
   const service = new SocialService(
     store,
@@ -137,6 +139,9 @@ async function fixture(
     await call<SocialProgram>("programs.activate", {
       id: p.id,
       expectedRevision: p.revision,
+      ...activationSample(
+        (await detail(p)).occurrences.find((item) => item.programRevision === p.revision),
+      ),
       confirm: true,
     });
   const detail = async (p: SocialProgram) =>
@@ -158,6 +163,80 @@ async function fixture(
   };
 }
 describe("AI campaign programs through SocialService", () => {
+  it("grants publication only with approval of the current program revision", async () => {
+    const f = await fixture(async () => {
+      throw new Error("Unavailable");
+    });
+    const p = await f.create();
+    const target = { accountId: f.a.id, projectId: p.projectId };
+    await f.call("accounts.grants", { ...target, permissions: ["read"] });
+    const access = await f.call("rules.access", {
+      action: "programs.activate",
+      input: { id: p.id, expectedRevision: p.revision },
+    });
+    expect(access).toEqual([{ ...target, add: ["draft", "publish"] }]);
+    const activate = (expectedRevision: number) =>
+      f.call<SocialProgram>("programs.activate", {
+        id: p.id,
+        expectedRevision,
+        confirm: true,
+        access,
+      });
+    await expect(activate(p.revision - 1)).rejects.toThrow("revision");
+    expect((await f.service.account(f.a.id)).grants[p.projectId]).not.toContain("publish");
+    expect((await activate(p.revision)).enabled).toBe(true);
+    expect((await f.service.account(f.a.id)).grants[p.projectId]).toContain("publish");
+  });
+  it.each(["programs.reschedule", "programs.regenerate"])(
+    "checks the optional occurrence revision for %s before changing anything",
+    async (action) => {
+      const f = await fixture(async () => {
+        throw new Error("Unavailable");
+      });
+      const p = await f.create();
+      await f.call("programs.generate", { id: p.id });
+      await f.service.programs.idle();
+      const before = (await f.detail(p)).occurrences[0];
+      const input = {
+        id: p.id,
+        occurrenceId: before.id,
+        ...(action === "programs.reschedule"
+          ? { scheduledAt: f.clock.at + 3_600_000 }
+          : { accountId: f.a.id }),
+      };
+      await expect(
+        f.call(action, { ...input, expectedRevision: before.revision - 1 }),
+      ).rejects.toThrow("Occurrence changed");
+      expect((await f.detail(p)).occurrences[0]).toEqual(before);
+      const result = await f.call<ProgramDetail>(action, {
+        ...input,
+        expectedRevision: before.revision,
+      });
+      expect(result.occurrences[0].revision).toBeGreaterThan(before.revision);
+      await f.service.programs.idle();
+      const next = (await f.detail(p)).occurrences[0];
+      await expect(f.call(action, input)).resolves.toBeDefined();
+      await f.service.programs.idle();
+      expect((await f.detail(p)).occurrences[0].revision).toBeGreaterThan(next.revision);
+    },
+  );
+
+  it("inspects a large video in bounded chunks and rejects a stale read", async () => {
+    const f = await fixture();
+    const id = "0e5b5a11-c757-4e87-88a7-a2805102a256";
+    mkdirSync(join(f.directory, "media"), { recursive: true });
+    const path = join(f.directory, "media", id);
+    writeFileSync(path, Buffer.from("0000000c6674797069736f6d", "hex"));
+    const size = 64 * 1024 ** 2 + 1;
+    truncateSync(path, size);
+    const info = await inspectAttachment(f.directory, id, undefined, undefined);
+    expect(info).toMatchObject({ mime: "video/mp4", name: "attachment.mp4", size });
+    if (!info.version) throw Error("Missing version");
+    expect((await inspectAttachment(f.directory, id, 0, info.version)).length).toBe(1024 ** 2);
+    expect((await inspectAttachment(f.directory, id, size - 1, info.version)).length).toBe(1);
+    truncateSync(path, 32);
+    await expect(inspectAttachment(f.directory, id, 0, info.version)).rejects.toThrow("changed");
+  });
   it("refuses a video no post could send when the program is saved", async () => {
     const f = await fixture();
     const uploadId = "0e5b5a11-c757-4e87-88a7-a2805102a256";
@@ -359,7 +438,22 @@ describe("AI campaign programs through SocialService", () => {
     await f.service.programs.idle();
     const current = await f.detail(p);
     expect(current.program.generationCount).toBe(2);
-    expect(current.occurrences[0].targets[0].variant?.media[0].uploadId).toBeTruthy();
+    const uploadId = current.occurrences[0].targets[0].variant?.media[0].uploadId;
+    expect(uploadId).toBeTruthy();
+    await expect(f.call("programs.media-preview", { uploadId })).resolves.toEqual({
+      base64: png.toString("base64"),
+      mime: "image/png",
+    });
+    const occurrenceId = current.occurrences[0].id;
+    await expect(
+      f.call("programs.media-preview", { uploadId, occurrenceId }),
+    ).resolves.toMatchObject({ mime: "image/png", name: "attachment.png", size: png.length });
+    await expect(
+      f.call("programs.media-preview", {
+        uploadId: "00000000-0000-0000-0000-000000000000",
+        occurrenceId,
+      }),
+    ).rejects.toThrow("not attached");
   });
   it("prepares an Instagram browser program with a host upload and no public image URL", async () => {
     const png = Buffer.alloc(32);
@@ -871,7 +965,7 @@ it("rejects a stale activation after an acknowledged configuration replacement",
       config: { ...f.config, name: "Newer paused campaign" },
     });
     release();
-    await expect(activating).rejects.toThrow("Campaign was changed by another session");
+    await expect(activating).rejects.toThrow("Repeating post was changed by another session");
     expect((await f.detail(program)).program).toMatchObject({
       revision: updated.revision,
       name: "Newer paused campaign",
@@ -977,7 +1071,7 @@ it("rejects a held earlier edit after a newer program configuration acknowledges
     });
     expect(second.revision).toBe(program.revision + 1);
     release();
-    await expect(first).rejects.toThrow("Campaign was changed by another session");
+    await expect(first).rejects.toThrow("Repeating post was changed by another session");
     expect((await f.detail(program)).program.name).toBe("Newer acknowledged edit");
   } finally {
     release();

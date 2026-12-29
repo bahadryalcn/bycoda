@@ -1,3 +1,4 @@
+import { currentReplyDrafts } from "../../model/socialReply";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type { SocialClient } from "../../model/socialClient";
@@ -205,4 +206,52 @@ export function useInboxInvalidate(client: SocialClient) {
       predicate: (query) =>
         options.reference === true || !REFERENCE_PARTS.has(query.queryKey[scope.length]),
     });
+}
+
+/** Read bounded reply pages independently from the account and conversation caches. */
+export function usePendingReplies(
+  client: SocialClient,
+  projectId: string | undefined,
+  active: boolean,
+  refresh: boolean,
+) {
+  const queryKey = keyOf(client, "pending-replies", projectId);
+  const read = async (offset: number) => {
+    const { snapshot } = await client.sectionSnapshot({
+      section: "inbox",
+      projectId,
+      limit: 50,
+      filters: { drafts: { kind: "reply" } },
+      offsets: { drafts: offset },
+    });
+    if (!snapshot) throw new Error("Missing inbox section");
+    const page = snapshot.pages?.drafts;
+    const drafts = snapshot.drafts ?? [];
+    return {
+      drafts: currentReplyDrafts(drafts, snapshot.related?.currentReplyDraftIds),
+      next:
+        page && drafts.length && offset + drafts.length < page.total
+          ? offset + drafts.length
+          : undefined,
+    };
+  };
+  const query = useInfiniteQuery({
+    queryKey,
+    queryFn: ({ pageParam }) => read(pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (last) => last.next,
+    enabled: active,
+    refetchOnWindowFocus: false,
+  });
+  useFirstPageRefresh({
+    active: active && refresh,
+    queryKey,
+    intervalMs: INBOX_REFRESH_MS,
+    read: () => read(0),
+    merge: (data: NonNullable<typeof query.data>, first) => ({
+      pages: [first, ...data.pages.slice(1)],
+      pageParams: data.pageParams,
+    }),
+  });
+  return query;
 }

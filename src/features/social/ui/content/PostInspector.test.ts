@@ -10,11 +10,6 @@ import { PostInspector, type PostInspectorProps } from "./PostInspector";
 const openExternal = vi.hoisted(() => vi.fn(async (_url: string) => undefined));
 vi.mock("../../../../platform/tauri/openExternal", () => ({ openExternal }));
 
-const confirmDialog = vi.hoisted(() => vi.fn(async () => true));
-vi.mock("../../../../shared/ui/ConfirmDialog", () => ({
-  useConfirm: () => ({ confirm: confirmDialog, dialog: null }),
-}));
-
 let element: HTMLDivElement;
 let root: Root;
 
@@ -131,8 +126,6 @@ beforeEach(() => {
   document.body.append(element);
   root = createRoot(element);
   openExternal.mockClear();
-  confirmDialog.mockClear();
-  confirmDialog.mockResolvedValue(true);
 });
 
 afterEach(() => {
@@ -142,20 +135,20 @@ afterEach(() => {
 });
 
 describe("PostInspector", () => {
-  it("switches channel tabs, shows previews, per-channel error and opens lightbox on thumbnail click", () => {
-    renderInspector();
+  it("switches accounts, shows previews, per-channel error and opens lightbox on thumbnail click", () => {
+    renderInspector({ accountId: "x1" });
     expect(element.textContent).toContain("Autumn release");
     expect(element.textContent).toContain("Hello X followers");
-    expect(element.textContent).not.toContain("Publishing failed for this channel.");
+    expect(element.textContent).not.toContain("Publishing failed for this account.");
 
-    // Switch to the Instagram channel tab.
-    const igTab = [...element.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((tab) =>
-      tab.textContent?.includes("@studio_ig"),
+    // Switch to the Instagram account.
+    const igTab = [...element.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find(
+      (tab) => tab.textContent?.includes("@studio_ig"),
     );
     expect(igTab).toBeDefined();
     act(() => igTab!.click());
     expect(element.textContent).toContain("Hello Instagram community");
-    expect(element.textContent).toContain("Publishing failed for this channel.");
+    expect(element.textContent).toContain("Publishing failed for this account.");
 
     // Open ImageLightbox from thumbnail strip.
     const thumbButton = element.querySelector<HTMLButtonElement>('button[aria-label="Slide 1"]');
@@ -166,14 +159,15 @@ describe("PostInspector", () => {
 
   it("displays delivery targets with external links, details and chronological history timeline", () => {
     renderInspector();
-    expect(element.textContent).toContain("Targets & delivery");
-    expect(element.textContent).toContain("delivered");
+    expect(element.textContent).toContain("1 of 2 sent");
+    expect(element.textContent).toContain("Hello Instagram community");
+    expect(element.textContent).toContain("Delivered");
     expect(element.textContent).toContain("camp-42");
     expect(element.textContent).toContain("Acme Studio");
     expect(element.textContent).toContain("Post created");
     expect(element.textContent).toContain("Published");
     expect(element.textContent).toContain("Publishing failed");
-    expect(element.textContent).toContain("Delivery status: delivered");
+    expect(element.textContent).toContain("Delivery status: Delivered");
 
     const openPost = buttonWith("Open post");
     expect(openPost).toBeDefined();
@@ -279,9 +273,9 @@ describe("PostInspector", () => {
       ),
     );
     expect(element.textContent).toContain("The first comment was not sent.");
-    expect(!!buttonWith("Retry")).toBe(offered);
+    expect(!!buttonWith("Retry comment")).toBe(offered);
     if (!offered) return;
-    await act(async () => buttonWith("Retry")!.click());
+    await act(async () => buttonWith("Retry comment")!.click());
     expect(request).toHaveBeenCalledWith("jobs.retry", { id: "j-comment" });
     expect(props.onChanged).toHaveBeenCalledTimes(1);
   });
@@ -291,17 +285,16 @@ describe("PostInspector", () => {
       jobs: [makeJob({ status: "failed", dedupeKey: "campaign:camp-42:3:x1", error: "Timeout" })],
     });
     expect(buttonWith("Retry")).toBeUndefined();
-    expect(element.textContent).not.toContain("Publishing failed for this channel.");
+    expect(element.textContent).not.toContain("Publishing failed for this account.");
     expect(element.textContent).toContain("Publishing failed");
   });
 
   it("says why a queued post keeps its time", () => {
     const jobs = [makeJob({ status: "queued" })];
-    const reason = "A program already queued this post, so its time can't be changed.";
+    const reason = "A repeating post is already queued, so its time can't be changed.";
     renderInspector({ jobs, fixedTimeReason: reason });
-    const change = buttonWith("Change time")!;
-    expect(change.getAttribute("aria-disabled")).toBe("true");
-    expect(change.getAttribute("aria-description")).toBe(reason);
+    expect(buttonWith("Change time")).toBeUndefined();
+    expect(element.textContent).toContain(reason);
     renderInspector({ jobs });
     expect(buttonWith("Change time")).toBeUndefined();
   });
@@ -315,21 +308,86 @@ describe("PostInspector", () => {
     expect(props.onChanged).toHaveBeenCalledTimes(1);
   });
 
-  it("confirms and cancels queued jobs and supports Back and unlocked Edit post", async () => {
+  it("does not retry another account from a successful filtered preview", async () => {
+    const { request } = renderInspector({ accountId: "x1" });
+    expect(buttonWith("Retry")).toBeUndefined();
+    act(() =>
+      [...element.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")]
+        .find((b) => b.textContent?.includes("@studio_ig"))!
+        .click(),
+    );
+    await act(async () => buttonWith("Retry")!.click());
+    expect(request.mock.calls).toEqual([["jobs.retry", { id: "j-ig" }]]);
+  });
+
+  it("names a sent job that could not be cancelled and does not mark cancellation complete", async () => {
+    const { request } = renderInspector({ jobs: [makeJob({ status: "queued" })] });
+    request.mockResolvedValueOnce({ status: "succeeded" });
+    const menu = () =>
+      element.querySelector<HTMLButtonElement>('[aria-label="More actions"]')!.click();
+    const cancel = () =>
+      document.querySelector<HTMLElement>(
+        '[role="menuitem"][aria-label="Cancel scheduled post for @studio_x"]',
+      );
+    act(menu);
+    await act(async () => cancel()!.click());
+    expect(element.textContent).toContain("Already sent for @studio_x.");
+    act(menu);
+    expect(cancel()).not.toBeNull();
+  });
+  it("refreshes after a partial retry and skips targets already accepted", async () => {
+    const { request, props } = renderInspector({
+      jobs: [
+        makeJob({ id: "one", accountId: "x1", status: "failed" }),
+        makeJob({ id: "two", accountId: "ig1", status: "failed" }),
+      ],
+    });
+    request.mockResolvedValueOnce({}).mockRejectedValueOnce(new Error("network"));
+    act(() => element.querySelector<HTMLButtonElement>('[aria-label="More actions"]')!.click());
+    await act(async () =>
+      document
+        .querySelector<HTMLElement>(
+          '[role="menuitem"][aria-label="Retry failed posts for @studio_x, @studio_ig"]',
+        )!
+        .click(),
+    );
+    expect(props.onChanged).toHaveBeenCalledTimes(1);
+    expect(element.textContent).toContain("Could not retry publishing for @studio_ig.");
+    act(() =>
+      [...element.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")]
+        .find((b) => b.textContent?.includes("@studio_ig"))!
+        .click(),
+    );
+    await act(async () => buttonWith("Retry")!.click());
+    expect(request.mock.calls).toEqual([
+      ["jobs.retry", { id: "one" }],
+      ["jobs.retry", { id: "two" }],
+      ["jobs.retry", { id: "two" }],
+    ]);
+  });
+  it("hides editing for sent posts and explains how to enable it on drafts", () => {
+    renderInspector({ jobs: [makeJob({ status: "succeeded" })] });
+    expect(buttonWith("Edit post")).toBeUndefined();
+    renderInspector({ jobs: [], canEditProject: false });
+    expect(buttonWith("Edit post")?.getAttribute("aria-description")).toBe(
+      "Choose a project first.",
+    );
+  });
+
+  it("names and cancels queued jobs and supports Back and unlocked Edit post", async () => {
     const { props, request } = renderInspector({
       jobs: [makeJob({ id: "j-q", accountId: "x1", status: "queued" })],
     });
+    request.mockResolvedValueOnce({ status: "cancelled" });
     // Locked because a queued job exists.
-    const lockedEdit = buttonWith("Edit post");
-    expect(lockedEdit!.getAttribute("aria-disabled")).toBe("true");
+    expect(buttonWith("Edit post")).toBeUndefined();
 
     act(() => element.querySelector<HTMLButtonElement>('[aria-label="More actions"]')!.click());
     const cancel = document.querySelector<HTMLElement>(
-      '[role="menuitem"][aria-label="Cancel post"]',
+      '[role="menuitem"][aria-label="Cancel scheduled post for @studio_x"]',
     );
     expect(cancel).not.toBeNull();
     await act(async () => cancel!.click());
-    expect(confirmDialog).toHaveBeenCalledTimes(1);
     expect(request).toHaveBeenCalledWith("jobs.cancel", { id: "j-q" });
     expect(props.onChanged).toHaveBeenCalledTimes(1);
 

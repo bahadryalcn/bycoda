@@ -1,60 +1,121 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { RemoteMachine } from "../../../connections/model/protocol";
 import { useSocialWorkspace } from "./useSocialWorkspace";
-import { SocialShell, type SocialHeaderProps, type SocialShellProps } from "./SocialShell";
+import { withQueryClient } from "../../../../../tests/browser/support/queryTest";
+import type { SocialScreenProps } from "./screens";
+import {
+  SocialShell as RawSocialShell,
+  type SocialHeaderProps,
+  type SocialShellProps,
+} from "./SocialShell";
+import { getComposerDraft, setComposerDraft } from "../../../sessions/public/draftCache";
 import { remoteProjectFor } from "../../../connections/public/remoteProjects";
-import { requestSocialScreen } from "../../model/socialNavigation";
+import { requestSocialScreen, type SocialNotificationScreen } from "../../model/socialNavigation";
 
-// The screens, the first-run offer and the app header are stubbed: this test covers the shell.
+// The screens and the app header are stubbed: this test covers the shell.
 // Keep the real platform constants (IS_WIN and friends) that the settings chain reads at load.
 vi.mock("../../../../platform/tauri/platform", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../platform/tauri/platform")>()),
   IS_MAC: true,
 }));
-vi.mock("./SocialFirstRun", () => ({ SocialFirstRun: () => null }));
 vi.mock("../../../sessions/public/SessionDiscussionPanel", () => ({
-  SessionDiscussionPanel: ({ onOpen }: { onOpen(): Promise<string> }) =>
+  SessionDiscussionPanel: ({ onOpen, notice }: { onOpen(): Promise<string>; notice?: ReactNode }) =>
     createElement(
-      "button",
-      {
-        onClick: () => {
-          void onOpen();
+      "div",
+      { "data-chat": "" },
+      notice,
+      createElement(
+        "button",
+        {
+          onClick: () => {
+            void onOpen();
+          },
         },
-      },
-      "Open session fixture",
+        "Open session fixture",
+      ),
     ),
 }));
 vi.mock("./SocialChatLiveView", () => ({ SocialChatLiveView: () => null }));
 vi.mock("./useSocialWorkspace", () => ({ useSocialWorkspace: vi.fn() }));
 vi.mock("../../model/socialClient", () => ({ socialClient: vi.fn(() => ({})) }));
-vi.mock("../command/CommandScreen", () => ({
-  CommandScreen: () => createElement("div", { "data-screen": "command" }),
+vi.mock("../overview/OverviewScreen", async () => {
+  const { useSocialSetup } = await import("./SocialSetup");
+  return {
+    OverviewScreen: (props: SocialScreenProps) =>
+      createElement(
+        "div",
+        {
+          "data-screen": "overview",
+          "data-target": props.target ? JSON.stringify(props.target) : "",
+        },
+        useSocialSetup(props),
+        createElement(
+          "button",
+          { onClick: () => props.openChat?.("Plan this week") },
+          "Plan with AI",
+        ),
+      ),
+  };
+});
+vi.mock("../posts/PostsScreen", () => ({
+  PostsScreen: ({ target, thisComputer }: SocialScreenProps) =>
+    createElement(
+      "div",
+      { "data-screen": "posts", "data-target": target ? JSON.stringify(target) : "" },
+      thisComputer?.open
+        ? createElement(
+            "button",
+            { onClick: () => thisComputer.open!("accounts", { connect: true }) },
+            "Connect streaming account",
+          )
+        : null,
+    ),
 }));
-vi.mock("../content/ContentScreen", () => ({
-  ContentScreen: ({ target }: { target?: unknown }) =>
+vi.mock("../live/LiveScreen", () => ({
+  LiveScreen: () => createElement("div", { "data-screen": "live" }),
+}));
+vi.mock("../audience/AudienceScreen", () => ({
+  AudienceScreen: ({ target }: { target?: unknown }) =>
     createElement("div", {
-      "data-screen": "content",
+      "data-screen": "people",
       "data-target": target ? JSON.stringify(target) : "",
     }),
 }));
-vi.mock("../analytics/AnalyticsScreen", () => ({
-  AnalyticsScreen: () => createElement("div", { "data-screen": "analytics" }),
-}));
-vi.mock("../studio/StudioScreen", () => ({
-  StudioScreen: () => createElement("div", { "data-screen": "studio" }),
-}));
-vi.mock("../audience/AudienceScreen", () => ({
-  AudienceScreen: () => createElement("div", { "data-screen": "audience" }),
+vi.mock("../rules/RulesScreen", () => ({
+  RulesScreen: ({ target, onNavigate }: SocialScreenProps) =>
+    createElement(
+      "div",
+      { "data-screen": "rules", "data-target": target ? JSON.stringify(target) : "" },
+      createElement(
+        "button",
+        { onClick: () => onNavigate("posts", { draft: { projectIds: ["shop", "brand"] } }) },
+        "Edit repeating post",
+      ),
+    ),
 }));
 vi.mock("../inbox/InboxScreen", () => ({
-  InboxScreen: () => createElement("div", { "data-screen": "inbox" }),
+  InboxScreen: ({ target, onNavigate }: SocialScreenProps) =>
+    createElement(
+      "div",
+      { "data-screen": "inbox", "data-target": target ? JSON.stringify(target) : "" },
+      createElement(
+        "button",
+        { onClick: () => onNavigate("overview", { jobId: "j1", projectId: "shop" }) },
+        "Failed reply",
+      ),
+    ),
 }));
 vi.mock("../accounts/AccountsScreen", () => ({
-  AccountsScreen: () => createElement("div", { "data-screen": "accounts" }),
+  AccountsScreen: ({ target }: { target?: unknown }) =>
+    createElement("div", {
+      "data-screen": "accounts",
+      "data-target": target ? JSON.stringify(target) : "",
+    }),
 }));
+const SocialShell = withQueryClient(RawSocialShell);
 
 let element: HTMLDivElement, root: Root;
 const stop = vi.fn(async () => ({ aiStopped: true }));
@@ -67,12 +128,13 @@ const machines = [
 const selectWorkspace = vi.fn();
 const selectHost = vi.fn();
 const setAiStopped = vi.fn();
+const setSending = vi.fn(async () => {});
 const retry = vi.fn();
 
 type Workspace = ReturnType<typeof useSocialWorkspace>;
 
 function workspace(patch: Partial<Workspace> = {}): Workspace {
-  const shell = { hostOnline: true, unreachable: false, aiStopped: false };
+  const shell = { hostOnline: true, unreachable: false, aiStopped: false, sendingOn: true };
   return {
     machines,
     machineId: "m1",
@@ -81,10 +143,12 @@ function workspace(patch: Partial<Workspace> = {}): Workspace {
     client: client as unknown as Workspace["client"],
     shell,
     loaded: true,
+    checking: false,
     problem: "",
     selectWorkspace,
     selectHost,
     setAiStopped,
+    setSending,
     retry,
     shellFor: () => shell,
     projectFor: () => undefined,
@@ -123,15 +187,19 @@ function buttonWithText(text: string): HTMLButtonElement | undefined {
   );
 }
 
-function confirmButton(text: string): HTMLButtonElement | undefined {
-  const matches = [...document.querySelectorAll("button")].filter(
-    (button) => button.textContent?.trim() === text,
-  );
-  return matches.at(-1);
-}
+const statusButton = () => element.querySelector<HTMLButtonElement>("[data-social-status]");
+const switchNamed = (name: string) =>
+  document.querySelector<HTMLElement>(`[role="switch"][aria-label="${name}"]`);
 
 function panel(screen: string): HTMLElement | null {
   return element.querySelector(`[data-screen="${screen}"]`)?.parentElement ?? null;
+}
+
+/** The target a section holds. The computer on screen comes first, then the ones left before. */
+function shownTarget(screen: string, computer = 0): unknown {
+  const node = element.querySelectorAll(`[data-screen="${screen}"]`)[computer];
+  const text = node!.getAttribute("data-target");
+  return text ? JSON.parse(text) : undefined;
 }
 
 async function flush() {
@@ -141,7 +209,8 @@ async function flush() {
 }
 
 beforeEach(() => {
-  localStorage.removeItem("bycoda.social.chatOpen");
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.clear();
   element = document.createElement("div");
   document.body.append(element);
   root = createRoot(element);
@@ -150,6 +219,7 @@ beforeEach(() => {
   selectWorkspace.mockClear();
   selectHost.mockClear();
   setAiStopped.mockClear();
+  setSending.mockClear();
   retry.mockClear();
 });
 
@@ -170,22 +240,95 @@ it("routes a Host notification without replacing the current project selection",
 
 it("opens a post from a notification in all projects, whichever project is selected", () => {
   render({ projectId: "brand" });
-  act(() => requestSocialScreen("content", { campaignId: "c1", at: 5 }, "m1"));
+  act(() => requestSocialScreen("posts", { campaignId: "c1", at: 5 }, "m1"));
   expect(selectWorkspace).toHaveBeenCalledWith({ machineId: "m1" });
-  expect(panel("content")?.hidden).toBe(false);
+  expect(panel("posts")?.hidden).toBe(false);
+});
+
+it("opens a post from a notification that names no computer in all projects too", () => {
+  render({ projectId: "brand" });
+  act(() => requestSocialScreen("posts", { campaignId: "c1", at: 5 }));
+  expect(selectWorkspace).toHaveBeenCalledExactlyOnceWith({ machineId: "m1" });
+  expect(shownTarget("posts")).toEqual({ campaignId: "c1", at: 5 });
+});
+
+const TARGETS = [
+  ["overview", { view: "activity", jobId: "j1" }],
+  ["posts", { campaignId: "c1" }],
+  ["inbox", { threadId: "t1" }],
+  ["people", { listId: "l1" }],
+  ["rules", { ruleId: "r1" }],
+  ["accounts", { accountId: "a1" }],
+] as const;
+/** Every screen follows the same rule, also the ones no notification opens yet. */
+const openTarget = (screen: (typeof TARGETS)[number][0], target: unknown, machineId: string) =>
+  requestSocialScreen(screen as SocialNotificationScreen, target, machineId);
+
+it.each(TARGETS)("drops the target of %s when the project changes", (screen, target) => {
+  render({ projectId: "brand" });
+  act(() => openTarget(screen, target, "m1"));
+  expect(shownTarget(screen)).toEqual(target);
+  // Any other change of the workspace keeps it.
+  render({ projectId: "brand", loaded: false });
+  expect(shownTarget(screen)).toEqual(target);
+  render({ projectId: "shop" });
+  expect(panel(screen)?.hidden).toBe(false);
+  expect(shownTarget(screen)).toBeUndefined();
+  render({ projectId: "brand" });
+  expect(shownTarget(screen)).toBeUndefined();
+});
+
+it.each(TARGETS)("drops the target of %s when the computer changes", (screen, target) => {
+  render();
+  act(() => openTarget(screen, target, "m1"));
+  render({ machineId: "m2" });
+  render({ machineId: "m1" });
+  expect(panel(screen)?.hidden).toBe(false);
+  expect(shownTarget(screen)).toBeUndefined();
+});
+
+it.each(TARGETS)("keeps the target of %s when its own link changed the scope", (screen, target) => {
+  render({ projectId: "brand" });
+  act(() => {
+    vi.mocked(useSocialWorkspace).mockReturnValue(workspace({ projectId: "shop" }));
+    openTarget(screen, target, "m1");
+  });
+  expect(shownTarget(screen)).toEqual(target);
+  act(() => {
+    vi.mocked(useSocialWorkspace).mockReturnValue(workspace({ machineId: "m2" }));
+    openTarget(screen, target, "m2");
+  });
+  expect(shownTarget(screen)).toEqual(target);
+  expect(shownTarget(screen, 1)).toBeUndefined();
+});
+
+it("shows the project of a link's item first, unless the item is already in view", () => {
+  render({ projectId: "news" });
+  act(() => navButtons()[2]?.click());
+  act(() => buttonWithText("Failed reply")!.click());
+  expect(selectWorkspace).toHaveBeenLastCalledWith({ machineId: "m1", projectId: "shop" });
+  act(() => navButtons()[4]?.click());
+  act(() => buttonWithText("Edit repeating post")!.click());
+  expect(selectWorkspace).toHaveBeenCalledTimes(2);
+  expect(selectWorkspace).toHaveBeenLastCalledWith({ machineId: "m1", projectId: "shop" });
+  selectWorkspace.mockClear();
+  // The second project of the post is on screen, or no project narrows the lists.
+  for (const projectId of ["brand", undefined]) {
+    render({ projectId });
+    act(() => buttonWithText("Edit repeating post")!.click());
+  }
+  expect(selectWorkspace).not.toHaveBeenCalled();
 });
 
 it("shows the sections in order", () => {
   render();
   expect(navButtons().map((button) => button.textContent?.trim())).toEqual([
-    "Command",
-    "Content",
+    "Overview",
+    "Posts",
     "Inbox",
-    "Analytics",
-    "Audience",
-    "Studio",
-    "Live streaming",
-    "Accounts & Settings",
+    "People",
+    "Rules",
+    "Accounts",
   ]);
 });
 
@@ -203,12 +346,28 @@ it("names a local project without repeating the default computer in the scope pi
     projectId: "brand",
     projects: [{ id: "brand", name: "Demo project", cwd: "/work/brand" }],
   });
-  const header = element.querySelector("[data-header]");
-  expect(header?.textContent).toContain("Demo project");
-  expect(header?.textContent).not.toContain("This computer");
+  const row = element.querySelector(".social-shell-nav-actions");
+  expect(row?.textContent).toContain("Demo project");
+  expect(row?.textContent).not.toContain("This computer");
 });
 
-it("rejects a remote main-workspace folder as the local Host's all-projects fallback", async () => {
+it("keeps every control when the app's tool tabs own the header row", () => {
+  // The app renders its own tabs in the header and drops what the feature passes there.
+  render(
+    { projects: [{ id: "brand", name: "Demo project", cwd: "/work/brand" }], projectId: "brand" },
+    {
+      header: () => createElement("header"),
+      onOpenSession: vi.fn(async () => "s"),
+      onSessionMount: vi.fn(),
+    },
+  );
+  expect(element.textContent).toContain("Demo project");
+  expect(statusButton()?.textContent).toContain("Running");
+  expect(element.querySelector("[data-social-search-trigger]")).toBeTruthy();
+  expect(buttonWithText("Ask AI")).toBeTruthy();
+});
+
+it("asks which project the chat is for when Social was opened from no folder of this computer", async () => {
   const open = vi.fn(async (_scope: { cwd: string }) => "social-session");
   render(
     {
@@ -221,12 +380,53 @@ it("rejects a remote main-workspace folder as the local Host's all-projects fall
           environmentId: "local-env",
         },
       ] as RemoteMachine[],
+      projects: [{ id: "brand", name: "Demo project", cwd: "/work/brand" }],
     },
     { cwd: "remote://other-host/project", onOpenSession: open, onSessionMount: vi.fn() },
   );
-  await act(async () => buttonWithText("AI chat")!.click());
+  await act(async () => buttonWithText("Ask AI")!.click());
+  expect(buttonWithText("Open session fixture")).toBeUndefined();
+  const choice = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) =>
+    item.textContent?.includes("Demo project"),
+  );
+  await act(async () => choice!.click());
   await act(async () => buttonWithText("Open session fixture")!.click());
-  expect(open.mock.calls[0]?.[0]).toMatchObject({ cwd: "" });
+  expect(open.mock.calls[0]?.[0]).toMatchObject({ cwd: "/work/brand" });
+  // The chat's project does not narrow the lists.
+  expect(selectWorkspace).not.toHaveBeenCalled();
+});
+
+it("hands a screen's prompt to the chat unsent, and never replaces a message being written", async () => {
+  setComposerDraft("empty-chat", "");
+  setComposerDraft("busy-chat", "Half a thought");
+  const open = vi.fn(async () => "empty-chat");
+  const local = {
+    machineId: "local",
+    machines: [
+      {
+        id: "local",
+        name: "This computer (local sync)",
+        endpoint: "http://127.0.0.1:5500",
+        environmentId: "local-env",
+      },
+    ] as RemoteMachine[],
+  };
+  render(local, { onOpenSession: open, onSessionMount: vi.fn() });
+  await act(async () => buttonWithText("Plan with AI")!.click());
+  await act(async () => buttonWithText("Open session fixture")!.click());
+  expect(getComposerDraft("empty-chat")).toBe("Plan this week");
+  // Asking for the same thing again finds it ready; there is no other message to protect.
+  await act(async () => buttonWithText("Plan with AI")!.click());
+  await act(async () => buttonWithText("Open session fixture")!.click());
+  expect(element.textContent).not.toContain("Suggested text");
+  open.mockResolvedValue("busy-chat");
+  await act(async () => buttonWithText("Plan with AI")!.click());
+  await act(async () => buttonWithText("Open session fixture")!.click());
+  expect(getComposerDraft("busy-chat")).toBe("Half a thought");
+  // In a narrow window the chat covers the screens, so the notice belongs to the chat itself.
+  expect(element.querySelector("[data-chat]")?.textContent).toContain(
+    "Suggested text: Plan this week",
+  );
 });
 
 it("registers the selected remote project before opening its Social conversation", async () => {
@@ -249,7 +449,7 @@ it("registers the selected remote project before opening its Social conversation
     },
     { onOpenSession: open, onSessionMount: vi.fn() },
   );
-  await act(async () => buttonWithText("AI chat")!.click());
+  await act(async () => buttonWithText("Ask AI")!.click());
   await act(async () => buttonWithText("Open session fixture")!.click());
   expect(open).toHaveBeenCalledWith(
     expect.objectContaining({ cwd: "remote://remote-social-test/social-only" }),
@@ -263,17 +463,15 @@ it("marks the open section and keeps an opened section mounted but hidden", () =
   expect(inbox?.getAttribute("aria-selected")).toBe("true");
   expect(navButtons()[0]?.getAttribute("aria-selected")).toBe("false");
   expect(panel("inbox")?.hidden).toBe(false);
-  expect(panel("command")?.hidden).toBe(true);
+  expect(panel("overview")?.hidden).toBe(true);
   act(() => navButtons()[0]?.click());
   expect(panel("inbox")?.hidden).toBe(true);
-  expect(panel("command")?.hidden).toBe(false);
+  expect(panel("overview")?.hidden).toBe(false);
 });
 
 it("restores each computer's own section when the workspace changes back", () => {
   render();
-  const audienceIndex = navButtons().findIndex(
-    (button) => button.textContent?.trim() === "Audience",
-  );
+  const audienceIndex = navButtons().findIndex((button) => button.textContent?.trim() === "People");
   expect(audienceIndex).toBeGreaterThan(0);
   act(() => navButtons()[audienceIndex]?.click());
   render({ machineId: "m2" });
@@ -282,35 +480,183 @@ it("restores each computer's own section when the workspace changes back", () =>
   expect(navButtons()[audienceIndex]?.getAttribute("aria-selected")).toBe("true");
 });
 
-it("stops all AI only after the owner confirms, then records the new state", async () => {
+it("stops and resumes AI from the status control in one click, with no second question", async () => {
   render();
-  expect(buttonWithText("Stop all AI")).toBeUndefined();
-  act(() => buttonWithText("AI active")?.click());
-  await flush();
-  expect(stop).not.toHaveBeenCalled();
-  act(() => confirmButton("Stop all AI")?.click());
+  act(() => statusButton()?.click());
+  act(() => switchNamed("AI")?.click());
   await flush();
   expect(stop).toHaveBeenCalledTimes(1);
   expect(setAiStopped).toHaveBeenCalledWith(true);
-});
-
-it("offers Resume AI while AI is stopped and resumes only after confirmation", async () => {
-  render({ shell: { hostOnline: true, unreachable: false, aiStopped: true } });
-  expect(buttonWithText("AI stopped")).toBeTruthy();
-  act(() => buttonWithText("AI stopped")?.click());
-  await flush();
-  expect(resume).not.toHaveBeenCalled();
-  act(() => confirmButton("Resume AI")?.click());
+  render({ shell: { hostOnline: true, unreachable: false, aiStopped: true, sendingOn: true } });
+  expect(statusButton()?.textContent).toContain("AI stopped");
+  act(() => switchNamed("AI")?.click());
   await flush();
   expect(resume).toHaveBeenCalledTimes(1);
-  expect(setAiStopped).toHaveBeenCalledWith(false);
+  expect(setAiStopped).toHaveBeenLastCalledWith(false);
+});
+
+it("names the worst state first and switches sending from the same control", async () => {
+  render({ shell: { hostOnline: true, unreachable: false, aiStopped: true, sendingOn: false } });
+  expect(statusButton()?.textContent).toContain("Sending off");
+  act(() => statusButton()?.click());
+  expect(switchNamed("All sending")?.getAttribute("aria-checked")).toBe("false");
+  act(() => switchNamed("All sending")?.click());
+  await flush();
+  expect(setSending).toHaveBeenCalledExactlyOnceWith(true);
+  setSending.mockRejectedValueOnce(new Error("refused"));
+  act(() => switchNamed("All sending")?.click());
+  await flush();
+  expect(document.body.textContent).toContain("Sending could not be changed. Try again.");
+});
+
+it("stops sending at once while an AI change is still being saved, and the other way round", async () => {
+  const running = { hostOnline: true, unreachable: false, aiStopped: false, sendingOn: true };
+  render({ shell: running });
+  act(() => statusButton()?.click());
+  let finishAi!: (value: { aiStopped: boolean }) => void;
+  stop.mockImplementationOnce(() => new Promise((resolve) => (finishAi = resolve)));
+  await act(async () => switchNamed("AI")?.click());
+  await act(async () => switchNamed("All sending")?.click());
+  expect(setSending).toHaveBeenCalledExactlyOnceWith(false);
+  await act(async () => finishAi({ aiStopped: true }));
+
+  setSending.mockImplementationOnce(() => new Promise(() => {}));
+  await act(async () => switchNamed("All sending")?.click());
+  await act(async () => switchNamed("AI")?.click());
+  expect(stop).toHaveBeenCalledTimes(2);
+});
+
+it("says on the control itself that a stop failed after its panel was closed", async () => {
+  render();
+  act(() => statusButton()?.click());
+  let refuse!: (cause: Error) => void;
+  setSending.mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+  await act(async () => switchNamed("All sending")?.click());
+  act(() => statusButton()?.click());
+  expect(switchNamed("All sending")).toBeNull();
+  await act(async () => refuse(new Error("refused")));
+  expect(statusButton()?.textContent).toContain("Not saved");
+  act(() => statusButton()?.click());
+  expect(document.body.textContent).toContain("Sending could not be changed. Try again.");
+  // Read and closed: the control names the state again.
+  act(() => statusButton()?.click());
+  expect(statusButton()?.textContent).toContain("Running");
+});
+
+it("shows no switch position while the computer's facts are unknown", () => {
+  render({ checking: true });
+  expect(statusButton()?.textContent).toContain("Checking…");
+  act(() => statusButton()?.click());
+  expect(switchNamed("AI")).toBeNull();
+  expect(switchNamed("All sending")).toBeNull();
+});
+
+it("opens and names this computer when Live needs an account, whichever computer is selected", () => {
+  const here = {
+    id: "local",
+    name: "This computer (local sync)",
+    endpoint: "http://127.0.0.1:5500",
+    environmentId: "local-env",
+  } as RemoteMachine;
+  render({ machines: [...machines, here] });
+  act(() => navButtons()[1]?.click());
+  // Selecting the computer and opening the section on it is one step.
+  selectHost.mockImplementationOnce((machineId: string) =>
+    vi
+      .mocked(useSocialWorkspace)
+      .mockReturnValue(workspace({ machines: [...machines, here], machineId })),
+  );
+  act(() => buttonWithText("Connect streaming account")!.click());
+  expect(selectHost).toHaveBeenCalledExactlyOnceWith("local");
+  expect(panel("accounts")?.hidden).toBe(false);
+  expect(element.querySelector('[data-screen="accounts"]')?.getAttribute("data-target")).toBe(
+    JSON.stringify({ connect: true }),
+  );
+  expect(element.querySelector(".social-shell-nav-actions")?.textContent).toContain(
+    "This computer, All projects",
+  );
+  render();
+  expect(buttonWithText("Connect streaming account")).toBeUndefined();
+});
+
+it("marks a partial unread count and keeps the last counts when a read fails", async () => {
+  vi.useFakeTimers();
+  vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  const account = { id: "a1", platform: "x", platformId: "1", name: "Brand", connected: true };
+  const failing = new Set<string>();
+  const read = async (name: string, value: unknown) => {
+    if (failing.has(name)) throw new Error("offline");
+    return value;
+  };
+  const pollingClient = {
+    ai: { stop, resume },
+    sectionSnapshot: () =>
+      read("accounts", { snapshot: { accounts: [account], capabilities: {} } }),
+    request: (action: string) =>
+      action === "inbox.unified"
+        ? read(action, {
+            items: Array.from({ length: 100 }, (_, index) => ({ threadId: `t${index}` })),
+            unreadable: [],
+            next: "1|t99",
+          })
+        : read(action, { items: [{ accountId: "a1" }] }),
+  } as unknown as Workspace["client"];
+  const next = () => act(async () => void (await vi.advanceTimersByTimeAsync(30_000)));
+  const tabNamed = (id: string) => navButtons().find((button) => button.dataset.tabValue === id);
+  render({ client: pollingClient });
+  await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+  expect(tabNamed("inbox")?.outerHTML).toContain("100+ unread");
+  expect(tabNamed("accounts")?.outerHTML).toContain("1 needing attention");
+  for (const name of ["inbox.unified", "accounts", "browser.needsHuman.list"]) {
+    failing.clear();
+    failing.add(name);
+    await next();
+    expect(tabNamed("inbox")?.outerHTML).toContain("100+ unread");
+    expect(tabNamed("accounts")?.outerHTML).toContain("1 needing attention");
+  }
+});
+
+it("shows the setup steps until they are done, and not again when sending is turned off later", () => {
+  const off = { hostOnline: true, unreachable: false, aiStopped: false, sendingOn: false };
+  render({ shell: off, setup: { hasAccount: false, aiModelChosen: false } });
+  expect(element.textContent).toContain("Set up Social");
+  // Nothing works without an account, so that step cannot be put away.
+  expect(buttonWithText("Hide")).toBeUndefined();
+  act(() => buttonWithText("Connect")?.click());
+  expect(element.querySelector('[data-screen="accounts"]')?.getAttribute("data-target")).toBe(
+    JSON.stringify({ connect: true }),
+  );
+  act(() => navButtons()[0]?.click());
+  // An account that exists is signed in again instead of adding a second one.
+  render({
+    shell: off,
+    setup: {
+      hasAccount: false,
+      aiModelChosen: false,
+      signIn: { again: true, account: { id: "acc-1", name: "Brand X" } },
+    },
+  });
+  expect(element.textContent).toContain("Reconnect Brand X");
+  act(() => buttonWithText("Reconnect")?.click());
+  expect(element.querySelector('[data-screen="accounts"]')?.getAttribute("data-target")).toBe(
+    JSON.stringify({ accountId: "acc-1", accountSection: "connection" }),
+  );
+  act(() => navButtons()[0]?.click());
+  render({
+    shell: { ...off, sendingOn: true },
+    setup: { hasAccount: true, aiModelChosen: true },
+  });
+  expect(element.textContent).not.toContain("Set up Social");
+  render({ shell: off, setup: { hasAccount: true, aiModelChosen: true } });
+  expect(element.textContent).not.toContain("Set up Social");
 });
 
 it("warns when the Host is offline and offers a retry", () => {
   render({ shell: { hostOnline: false, unreachable: false, aiStopped: false }, loaded: true });
   expect(element.textContent).toContain("Scheduling is offline");
-  expect(element.textContent).not.toContain("AI active");
-  expect(buttonWithText("bycoda offline")?.getAttribute("aria-disabled")).toBe("true");
+  expect(statusButton()?.textContent).toContain("Offline");
+  act(() => statusButton()?.click());
+  expect(switchNamed("AI")?.hasAttribute("disabled")).toBe(true);
   act(() => buttonWithText("Try again")?.click());
   expect(retry).toHaveBeenCalledTimes(1);
 });
@@ -331,11 +677,10 @@ it("shows the connection error with a retry when no Host is available", () => {
   expect(retry).toHaveBeenCalledTimes(1);
 });
 
-it("blocks the AI status and says why when no Host client exists", () => {
-  render({ machineId: "", client: null });
-  const status = buttonWithText("AI active");
-  expect(status?.getAttribute("aria-disabled")).toBe("true");
-  expect(status?.getAttribute("aria-description")).toBe("Connect a computer running bycoda first.");
+it("still opens Live before any computer running bycoda is found", () => {
+  render({ machineId: "", client: null, problem: "No computer." });
+  act(() => navButtons()[1]?.click());
+  expect(element.querySelector('[data-screen="live"]')).toBeTruthy();
 });
 
 it("hands the app header the rail state and the close action", () => {
@@ -365,6 +710,22 @@ it("opens the quick-jump dialog from Search and Cmd/Ctrl+K, filters items, and n
               accountType: "member",
               scopes: [],
               accessApproved: true,
+              connected: true,
+              expiresAt: 1,
+              paused: false,
+              executorId: "m1",
+              grants: {},
+              createdAt: 1,
+            },
+            // Never connected: it is set aside and does not call for attention.
+            {
+              id: "acc-2",
+              platform: "x",
+              platformId: "",
+              name: "Unfinished X",
+              accountType: "member",
+              scopes: [],
+              accessApproved: false,
               connected: false,
               paused: false,
               executorId: "m1",
@@ -429,25 +790,57 @@ it("opens the quick-jump dialog from Search and Cmd/Ctrl+K, filters items, and n
   await flush();
 
   expect(document.querySelector("[data-social-command-dialog]")).toBeNull();
-  expect(panel("content")?.hidden).toBe(false);
-  expect(element.querySelector('[data-screen="content"]')?.getAttribute("data-target")).toBe(
+  expect(panel("posts")?.hidden).toBe(false);
+  expect(element.querySelector('[data-screen="posts"]')?.getAttribute("data-target")).toBe(
     JSON.stringify({ openNew: true }),
   );
 
-  // Open via Cmd/Ctrl+K and jump to Analytics.
+  // Open via Cmd/Ctrl+K and jump to a tab inside Posts.
   act(() => {
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }));
   });
   await flush();
   const reopened = document.querySelector("[data-social-command-dialog]");
   expect(reopened).toBeTruthy();
-  const analyticsRow = [...reopened!.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("View Analytics"),
+  const resultsRow = [...reopened!.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Results"),
   );
-  expect(analyticsRow).toBeTruthy();
-  act(() => analyticsRow?.click());
+  act(() => resultsRow?.click());
   await flush();
-  expect(panel("analytics")?.hidden).toBe(false);
+  expect(element.querySelector('[data-screen="posts"]')?.getAttribute("data-target")).toBe(
+    JSON.stringify({ view: "results" }),
+  );
+});
+
+it("says when the quick jump could not read accounts, retries, and follows the arrow keys", async () => {
+  let offline = true;
+  const sectionSnapshot = vi.fn(async () => {
+    if (offline) throw new Error("unreachable");
+    return { cursor: "c", unchanged: false, snapshot: { accounts: [], campaigns: [] } };
+  });
+  render({ client: { ai: { stop, resume }, sectionSnapshot } as unknown as Workspace["client"] });
+  act(() => element.querySelector<HTMLButtonElement>("[data-social-search-trigger]")!.click());
+  await flush();
+  const dialog = document.querySelector("[data-social-command-dialog]")!;
+  const missing = "Accounts and posts could not be read, so they may be missing here.";
+  expect(dialog.textContent).toContain(missing);
+  const input = dialog.querySelector("input")!;
+  const activeRow = () => document.getElementById(input.getAttribute("aria-activedescendant")!);
+  expect(activeRow()?.textContent).toBe("Overview");
+  // Up from the first row wraps to the last one, and the field names it for a screen reader.
+  act(() => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+  });
+  expect(activeRow()?.textContent).toBe("Connect account");
+  expect(activeRow()?.getAttribute("aria-selected")).toBe("true");
+  offline = false;
+  await act(async () =>
+    [...dialog.querySelectorAll("button")]
+      .find((button) => /try again|retry/i.test(button.textContent ?? ""))!
+      .click(),
+  );
+  await flush();
+  expect(dialog.textContent).not.toContain(missing);
 });
 
 it("refreshes navigation badges periodically in the foreground and stops timers cleanly on unmount", async () => {
@@ -455,7 +848,7 @@ it("refreshes navigation badges periodically in the foreground and stops timers 
   vi.spyOn(document, "hidden", "get").mockReturnValue(false);
 
   let unreadCount = 1;
-  let connected = true;
+  let expiresAt: number | undefined;
   const sectionSnapshot = vi.fn(async ({ section }: { section: string }) => {
     if (section !== "accounts") return { cursor: "c0", unchanged: false, snapshot: {} };
     return {
@@ -471,7 +864,8 @@ it("refreshes navigation badges periodically in the foreground and stops timers 
             accountType: "member",
             scopes: [],
             accessApproved: true,
-            connected,
+            connected: true,
+            expiresAt,
             paused: false,
             executorId: "m1",
             grants: {},
@@ -511,7 +905,7 @@ it("refreshes navigation badges periodically in the foreground and stops timers 
 
   // Foreground poll refreshes live badge counts every 30s.
   unreadCount = 3;
-  connected = false;
+  expiresAt = 1;
   await act(async () => {
     await vi.advanceTimersByTimeAsync(30_000);
   });

@@ -1,5 +1,4 @@
 import type { SocialPerson } from "../../../src/features/social/model/audience";
-import type { SequenceEnrollment } from "../../../src/features/social/model/outreach";
 import type { SocialAccount, SocialContact } from "../../../src/features/social/model/social";
 import type { SocialInbound } from "../../../src/integrations/social/adapter";
 import { DEFAULT_THRESHOLD, type DecisionService } from "../../decision-models/decision-types";
@@ -45,40 +44,11 @@ async function closeEnrollments(
   ctx: InboundContext,
   personId: string,
   status: "replied" | "suppressed",
+  eventAt?: number,
 ): Promise<string[]> {
-  // shortcut: scans every sequence and its enrollments; upgrade: index enrollments by person.
-  const moved: string[] = [];
-  let sequenceCursor: string | undefined;
-  do {
-    const sequences = await ctx.store.listRecords("sequence", {
-      cursor: sequenceCursor,
-      limit: 200,
-    });
-    for (const sequence of sequences.items) {
-      let enrollmentCursor: string | undefined;
-      do {
-        const page = await ctx.store.listEnrollments({
-          sequenceId: sequence.id,
-          cursor: enrollmentCursor,
-          limit: 200,
-        });
-        for (const enrollment of page.items) {
-          if (enrollment.personId !== personId || enrollment.status !== "active") continue;
-          const closed: SequenceEnrollment = {
-            ...enrollment,
-            status,
-            nextAt: undefined,
-            updatedAt: ctx.now,
-          };
-          await ctx.store.putEnrollment(closed);
-          await countStat(ctx.store, sequence.id, status === "replied" ? "replied" : "optedOut");
-          moved.push(sequence.id);
-        }
-        enrollmentCursor = page.next;
-      } while (enrollmentCursor);
-    }
-    sequenceCursor = sequences.next;
-  } while (sequenceCursor);
+  const moved = await ctx.store.closeRecipient(personId, status, ctx.now, eventAt);
+  for (const id of moved)
+    await countStat(ctx.store, id, status === "replied" ? "replied" : "optedOut");
   return moved;
 }
 
@@ -135,8 +105,13 @@ async function optOutPerson(
     await ctx.store.putPerson({ ...person, stage: "opted_out", updatedAt: ctx.now });
 }
 
-async function markReplied(ctx: InboundContext, person: SocialPerson, text: string): Promise<void> {
-  const moved = await closeEnrollments(ctx, person.id, "replied");
+async function markReplied(
+  ctx: InboundContext,
+  person: SocialPerson,
+  text: string,
+  eventAt: number,
+): Promise<void> {
+  const moved = await closeEnrollments(ctx, person.id, "replied", eventAt);
   if (person.stage === "new" || person.stage === "contacted")
     await ctx.store.putPerson({ ...person, stage: "replied", updatedAt: ctx.now });
   if (!moved.length || !ctx.decisions) return;
@@ -156,12 +131,15 @@ export async function onInbound(
   contacts: SocialContact[],
 ): Promise<void> {
   for (const event of events) {
-    const contact = contacts.find((item) => item.id === event.contactId);
+    // An event names its sender by the platform's id; `contact.id` is this Host's own record id.
+    const contact = contacts.find(
+      (item) => item.accountId === account.id && item.platformId === event.contactId,
+    );
     if (!contact) continue;
     const person = await ctx.store.findPersonByHandle(account.id, contact.platformId);
     if (!person) continue;
     if (event.optedOut || isOptOutText(event.text))
       await optOutPerson(ctx, person, account, contact);
-    else await markReplied(ctx, person, event.text);
+    else await markReplied(ctx, person, event.text, event.at);
   }
 }

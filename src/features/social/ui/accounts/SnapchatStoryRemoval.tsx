@@ -3,7 +3,6 @@ import { useState } from "react";
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
-import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
 import { Text } from "../../../../shared/ui/Text";
 import { TextField } from "../../../../shared/ui/TextField";
@@ -56,7 +55,7 @@ export function SnapchatStoryRemoval({
     }
   };
   return (
-    <Disclosure summary={t("Delete Public Story")} variant="row">
+    <>
       <div className="social-sc-stack">
         <Text as="p" size="secondary" tone="muted">
           {t(
@@ -96,6 +95,6 @@ export function SnapchatStoryRemoval({
         ) : null}
       </div>
       {target ? confirmation.renderDialog(request(target)) : null}
-    </Disclosure>
+    </>
   );
 }

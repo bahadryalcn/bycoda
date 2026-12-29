@@ -52,11 +52,11 @@ function renderDialog(mock: ClientMock, overrides: Partial<FindPeopleDialogProps
 }
 
 describe("FindPeopleDialog", () => {
-  it("cannot run without a connected account and says where to connect one", async () => {
+  it("cannot run without a connected account and says so", async () => {
     renderDialog(clientMock(), { accounts: [] });
     await flush();
     expect(buttonByText("Find people")?.disabled).toBe(true);
-    expect(bodyText()).toContain("Connect an account in Accounts & Settings first.");
+    expect(bodyText()).toContain("Connect an account first.");
   });
 
   it("collects the comments on all recent posts into the first static list by default", async () => {
@@ -128,12 +128,34 @@ describe("FindPeopleDialog", () => {
     const mock = clientMock();
     renderDialog(mock, { accounts: [ACCOUNT, second] });
     await flush();
-    pickOption("Account", "Instagram, Studio");
+    pickOption("Account", "Studio (Instagram)");
     clickButton("Find people");
     await flush();
     expect(mock.audience.collect).toHaveBeenCalledWith(
       expect.objectContaining({ source: expect.objectContaining({ accountId: "acc2" }) }),
     );
+  });
+
+  it("warns up front when the selected account cannot collect people", async () => {
+    renderDialog(clientMock(), {
+      capabilities: {
+        acc1: [
+          {
+            operation: "audience.collect",
+            status: "unsupported",
+            reasonCode: "api.not_supported",
+            reason: "This platform is publish-only.",
+            scopes: [],
+            source: "",
+          },
+        ],
+      },
+    });
+    await flush();
+    expect(bodyText()).toContain(
+      "Finding people is not available for this account right now. Not available yet",
+    );
+    expect(bodyText()).not.toContain("This platform is publish-only.");
   });
 
   it("refuses a maximum outside 1 to 500 and names the range", async () => {

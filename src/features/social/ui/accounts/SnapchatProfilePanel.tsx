@@ -8,7 +8,6 @@ import type {
 import { formatNumber, t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
-import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { DescriptionItem, DescriptionList } from "../../../../shared/ui/DescriptionList";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { FileField } from "../../../../shared/ui/FileField";
@@ -21,10 +20,9 @@ import { TextareaField } from "../../../../shared/ui/TextareaField";
 import { TextField } from "../../../../shared/ui/TextField";
 import type { Capability, SocialAccount } from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
+import { capabilityReasonText } from "../common/capabilityText";
 import { useAccountWrite } from "./useAccountWrite";
 import "./platform/snapchat.css";
-import { SnapchatReviews } from "./SnapchatReviews";
-import { SnapchatStoryRemoval } from "./SnapchatStoryRemoval";
 
 type Props = {
   client: SocialClient;
@@ -69,14 +67,14 @@ export function SnapchatProfilePanel({
   const [profile, setProfile] = useState<SnapchatProfileState>();
   const [draft, setDraft] = useState<Partial<Record<Field, string>>>({});
   const [avatar, setAvatar] = useState<{ file: File; uploadId?: string }>();
-  const [status, setStatus] = useState<SnapchatMonetizationStatus>();
+
   const [checkBeforeSaving, setCheckBeforeSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const { failureTitle, details, is, write } = useAccountWrite(
     t("The profile could not be verified. Read the profile again before saving."),
   );
   const confirmation = useConfirm();
-  const busy = is("read") || is("write") || is("monetization");
+  const busy = is("read") || is("write");
   const capability = capabilities.find((item) => item.operation === "profile.read");
   const connectionBlocked =
     !account.connected ||
@@ -88,7 +86,9 @@ export function SnapchatProfilePanel({
     : !onThisComputer
       ? t("Open this account on the computer it is connected to.")
       : connectionBlocked
-        ? capability?.reason || t("Connection needed")
+        ? capability
+          ? capabilityReasonText(capability)
+          : t("Connection needed")
         : accountBlockedReason(false);
   const hasProfile = profile?.hasPublicProfile === true;
   const read = () =>
@@ -161,195 +161,199 @@ export function SnapchatProfilePanel({
   };
   return (
     <>
-      <Disclosure summary={t("Snapchat Public Profile")} variant="row">
-        <div className="social-sc-stack">
-          <div className="social-sc-toolbar">
-            <Button
-              size="sm"
-              variant={profile ? "secondary" : "primary"}
-              disabled={blocked || busy}
-              disabledReason={blockedReason}
-              loading={is("read")}
-              onClick={() => void read().catch(() => undefined)}
-            >
-              {t("Read profile")}
-            </Button>
-            {browser ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={blocked || busy}
-                disabledReason={blockedReason}
-                loading={is("monetization")}
-                onClick={() =>
-                  void write("monetization", async () =>
-                    setStatus(await client.snapchatMonetization(account.id)),
-                  ).catch(() => undefined)
-                }
-              >
-                {t("Snapchat monetization status")}
-              </Button>
-            ) : null}
-          </div>
-          {!profile && !is("read") && !connectionBlocked ? (
-            <Text as="p" size="secondary" tone="muted">
-              {t("Read the profile to see it and edit it here.")}
-            </Text>
-          ) : null}
-          {failureTitle ? <InlineError details={details}>{failureTitle}</InlineError> : null}
-          {saved ? <InlineMessage tone="success">{t("Changes saved.")}</InlineMessage> : null}
-          {status ? (
-            <Surface variant="inset" padding="sm" className="social-sc-group">
-              <Text as="p">
-                {t("Snapchat monetization status")}: {monetizationText(status.status)}
-              </Text>
-              {status.dailyRewardsEligible !== undefined ? (
-                <Text as="p">
-                  {t("Daily rewards")}:{" "}
-                  {monetizationText(status.dailyRewardsEligible ? "eligible" : "ineligible")}
-                </Text>
-              ) : null}
-            </Surface>
-          ) : null}
-          {connectionBlocked ? (
-            <InlineMessage tone="warning">
-              {account.paused && browser
-                ? t("Paused")
-                : capability?.reason || t("Connection needed")}
-            </InlineMessage>
-          ) : null}
-          {checkBeforeSaving ? (
-            <InlineMessage tone="warning">
-              {t("The profile could not be verified. Read the profile again before saving.")}
-            </InlineMessage>
-          ) : null}
-          {profile && !hasProfile ? (
-            <EmptyState context="panel" size="inline" title={t("No Public Profile yet.")} />
-          ) : null}
-          {!browser ? (
-            <>
-              {profile && hasProfile ? (
-                <DescriptionList size="sm">
-                  {fields
-                    .filter((field) => profile[field])
-                    .map((field) => (
-                      <DescriptionItem key={field} term={labels[field]()}>
-                        {profile[field]}
-                      </DescriptionItem>
-                    ))}
-                  {"username" in profile && typeof profile.username === "string" ? (
-                    <DescriptionItem term={t("Username")}>{profile.username}</DescriptionItem>
-                  ) : null}
-                  {"subscribers" in profile && typeof profile.subscribers === "number" ? (
-                    <DescriptionItem term={t("Subscribers")}>
-                      {formatNumber(profile.subscribers)}
-                    </DescriptionItem>
-                  ) : null}
-                </DescriptionList>
-              ) : null}
-              <Text as="p" size="secondary" tone="muted">
-                {t("Edit the profile using a connected Snapchat browser account.")}
-              </Text>
-            </>
-          ) : profile && canEdit ? (
-            <>
-              <div className="social-sc-group">
-                <div className="social-card-head">
-                  <SectionLabel variant="inline" size="secondary" as="h4">
-                    {t("Profile details")}
-                  </SectionLabel>
-                  {!hasProfile ? (
-                    <InfoPopover className="shrink-0">
-                      {t("Add the rest of the profile after it is created.")}
-                    </InfoPopover>
-                  ) : null}
-                </div>
-                <TextField
-                  label={labels.name()}
-                  value={current("name")}
-                  disabled={blocked || busy}
-                  onChange={(event) => setDraft({ ...draft, name: event.currentTarget.value })}
-                />
-                {hasProfile ? (
-                  <>
-                    <TextareaField
-                      label={labels.bio()}
-                      value={current("bio")}
-                      disabled={blocked || busy}
-                      onChange={(event) => setDraft({ ...draft, bio: event.currentTarget.value })}
-                    />
-                    <div className="social-sc-grid">
-                      {(["website", "category"] as const).map((field) => (
-                        <TextField
-                          key={field}
-                          label={labels[field]()}
-                          value={current(field)}
-                          disabled={blocked || busy}
-                          onChange={(event) =>
-                            setDraft({
-                              ...draft,
-                              [field]: event.currentTarget.value,
-                            })
-                          }
-                        />
-                      ))}
-                    </div>
-                    <FileField
-                      label={t("Profile picture")}
-                      accept="image/jpeg,image/png"
-                      disabled={blocked || busy}
-                      description={avatar?.file.name}
-                      onFiles={([file]) => {
-                        if (file && ["image/jpeg", "image/png"].includes(file.type))
-                          setAvatar({ file });
-                      }}
-                    />
-                  </>
-                ) : null}
-              </div>
-              <div className="social-sc-actions">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  loading={is("write")}
-                  disabled={blocked || busy || !canSave}
-                  disabledReason={
-                    blocked || busy
-                      ? blockedReason
-                      : checkBeforeSaving
-                        ? t("Read the profile again before saving.")
-                        : t("No changes to save.")
-                  }
-                  onClick={() => void confirmation.confirm(confirmRequest).catch(() => undefined)}
-                >
-                  {hasProfile ? t("Save changes") : t("Create Public Profile")}
-                </Button>
-                {avatar ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => setAvatar(undefined)}
-                  >
-                    {t("Remove {p0}", { p0: avatar.file.name })}
-                  </Button>
-                ) : null}
-              </div>
-            </>
-          ) : null}
-          {browser && account.accountType === "public_profile" ? (
-            <SnapchatStoryRemoval client={client} account={account} disabled={blocked || busy} />
-          ) : null}
+      <div className="social-sc-stack">
+        <div className="social-sc-toolbar">
+          <Button
+            size="sm"
+            variant={profile ? "secondary" : "primary"}
+            disabled={blocked || busy}
+            disabledReason={blockedReason}
+            loading={is("read")}
+            onClick={() => void read().catch(() => undefined)}
+          >
+            {t("Read profile")}
+          </Button>
         </div>
-      </Disclosure>
-      <SnapchatReviews
-        client={client}
-        accountId={account.id}
-        accountName={account.name}
-        disabled={disabled}
-        canApprove={!blocked && !account.paused}
-      />
+        {!profile && !is("read") && !connectionBlocked ? (
+          <Text as="p" size="secondary" tone="muted">
+            {t("Read the profile to see it and edit it here.")}
+          </Text>
+        ) : null}
+        {failureTitle ? <InlineError details={details}>{failureTitle}</InlineError> : null}
+        {saved ? <InlineMessage tone="success">{t("Changes saved.")}</InlineMessage> : null}
+        {connectionBlocked ? (
+          <InlineMessage tone="warning">
+            {account.paused && browser
+              ? t("Paused")
+              : capability
+                ? capabilityReasonText(capability)
+                : t("Connection needed")}
+          </InlineMessage>
+        ) : null}
+        {checkBeforeSaving ? (
+          <InlineMessage tone="warning">
+            {t("The profile could not be verified. Read the profile again before saving.")}
+          </InlineMessage>
+        ) : null}
+        {profile && !hasProfile ? (
+          <EmptyState context="panel" size="inline" title={t("No Public Profile yet.")} />
+        ) : null}
+        {!browser ? (
+          <>
+            {profile && hasProfile ? (
+              <DescriptionList size="sm">
+                {fields
+                  .filter((field) => profile[field])
+                  .map((field) => (
+                    <DescriptionItem key={field} term={labels[field]()}>
+                      {profile[field]}
+                    </DescriptionItem>
+                  ))}
+                {"username" in profile && typeof profile.username === "string" ? (
+                  <DescriptionItem term={t("Username")}>{profile.username}</DescriptionItem>
+                ) : null}
+                {"subscribers" in profile && typeof profile.subscribers === "number" ? (
+                  <DescriptionItem term={t("Subscribers")}>
+                    {formatNumber(profile.subscribers)}
+                  </DescriptionItem>
+                ) : null}
+              </DescriptionList>
+            ) : null}
+            <Text as="p" size="secondary" tone="muted">
+              {t("Edit the profile using a connected Snapchat browser account.")}
+            </Text>
+          </>
+        ) : profile && canEdit ? (
+          <>
+            <div className="social-sc-group">
+              <div className="social-card-head">
+                <SectionLabel variant="inline" size="secondary" as="h4">
+                  {t("Profile details")}
+                </SectionLabel>
+                {!hasProfile ? (
+                  <InfoPopover className="shrink-0">
+                    {t("Add the rest of the profile after it is created.")}
+                  </InfoPopover>
+                ) : null}
+              </div>
+              <TextField
+                label={labels.name()}
+                value={current("name")}
+                disabled={blocked || busy}
+                onChange={(event) => setDraft({ ...draft, name: event.currentTarget.value })}
+              />
+              {hasProfile ? (
+                <>
+                  <TextareaField
+                    label={labels.bio()}
+                    value={current("bio")}
+                    disabled={blocked || busy}
+                    onChange={(event) => setDraft({ ...draft, bio: event.currentTarget.value })}
+                  />
+                  <div className="social-sc-grid">
+                    {(["website", "category"] as const).map((field) => (
+                      <TextField
+                        key={field}
+                        label={labels[field]()}
+                        value={current(field)}
+                        disabled={blocked || busy}
+                        onChange={(event) =>
+                          setDraft({
+                            ...draft,
+                            [field]: event.currentTarget.value,
+                          })
+                        }
+                      />
+                    ))}
+                  </div>
+                  <FileField
+                    label={t("Profile picture")}
+                    accept="image/jpeg,image/png"
+                    disabled={blocked || busy}
+                    description={avatar?.file.name}
+                    onFiles={([file]) => {
+                      if (file && ["image/jpeg", "image/png"].includes(file.type))
+                        setAvatar({ file });
+                    }}
+                  />
+                </>
+              ) : null}
+            </div>
+            <div className="social-sc-actions">
+              <Button
+                variant="primary"
+                size="sm"
+                loading={is("write")}
+                disabled={blocked || busy || !canSave}
+                disabledReason={
+                  blocked || busy
+                    ? blockedReason
+                    : checkBeforeSaving
+                      ? t("Read the profile again before saving.")
+                      : t("No changes to save.")
+                }
+                onClick={() => void confirmation.confirm(confirmRequest).catch(() => undefined)}
+              >
+                {hasProfile ? t("Save changes") : t("Create Public Profile")}
+              </Button>
+              {avatar ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => setAvatar(undefined)}
+                >
+                  {t("Remove {p0}", { p0: avatar.file.name })}
+                </Button>
+              ) : null}
+            </div>
+          </>
+        ) : null}
+      </div>
       {confirmation.renderDialog(confirmRequest)}
     </>
+  );
+}
+
+export function SnapchatMonetization({
+  account,
+  client,
+  disabled,
+}: Pick<Props, "account" | "client" | "disabled">) {
+  const [status, setStatus] = useState<SnapchatMonetizationStatus>();
+  const { failureTitle, details, is, write } = useAccountWrite(t("Could not load this view."));
+  if (account.connection !== "browser") return null;
+  const blocked = disabled || account.paused || !account.connected || !account.accessApproved;
+  return (
+    <div className="social-sc-stack">
+      <Button
+        size="sm"
+        variant="secondary"
+        disabled={blocked}
+        disabledReason={accountBlockedReason(blocked)}
+        loading={is("monetization")}
+        onClick={() =>
+          void write("monetization", async () =>
+            setStatus(await client.snapchatMonetization(account.id)),
+          ).catch(() => undefined)
+        }
+      >
+        {t("Snapchat monetization status")}
+      </Button>
+      {failureTitle ? <InlineError details={details}>{failureTitle}</InlineError> : null}
+      {status ? (
+        <Surface variant="inset" padding="sm" className="social-sc-group">
+          <Text as="p">
+            {t("Snapchat monetization status")}: {monetizationText(status.status)}
+          </Text>
+          {status.dailyRewardsEligible !== undefined ? (
+            <Text as="p">
+              {t("Daily rewards")}:{" "}
+              {monetizationText(status.dailyRewardsEligible ? "eligible" : "ineligible")}
+            </Text>
+          ) : null}
+        </Surface>
+      ) : null}
+    </div>
   );
 }

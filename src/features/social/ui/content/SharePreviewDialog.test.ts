@@ -121,6 +121,18 @@ it("says who can see the post, creates a link and shows its address until it is 
   expect(button("Revoke")).toBeUndefined();
 });
 
+it("keeps the first address when a second link fails", async () => {
+  let attempt = 0;
+  await open(() => {
+    if (attempt++) throw new Error("Failed");
+    return { link: link(), url: ADDRESS };
+  }).show();
+  await press("Create link");
+  await press("Create another link");
+  expect(address()).toBeDefined();
+  expect(text()).toContain("Could not create the link.");
+});
+
 it("stays open while the link is being created", async () => {
   let answer!: (value: unknown) => void;
   const onClose = vi.fn();
@@ -181,6 +193,7 @@ it("lists closed links without an action, and the feedback with name, decision a
     until: feedback[0]!.at,
   });
   expect(text()).toContain("Shows an earlier version");
+  expect(text()).toContain("Earlier version 1");
   expect(text()).toContain("Expired");
   expect(
     [...document.querySelectorAll("button")].filter((b) => b.textContent === "Revoke"),

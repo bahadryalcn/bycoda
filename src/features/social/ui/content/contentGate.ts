@@ -5,8 +5,10 @@ import type { SocialShellState } from "../shell/screens";
 import type { Problem } from "./contentRules";
 
 export type PublishGate = ActionGate & {
-  /** Where the owner fixes a closed gate, when it is not in this editor. */
-  fix?: "accounts";
+  /** The answer that opens the gate, so the editor can lead the owner to it. */
+  problem?: Problem;
+  /** Everything else is ready: only the sending switch of this computer is off. */
+  sendingOff?: true;
 };
 
 export type GateInput = {
@@ -23,34 +25,34 @@ function closed(reason: string): ActionGate {
   return { disabled: true, disabledReason: reason };
 }
 
-/** Shared checks for every save: loaded data, a project, a reachable Host, not locked, not busy. */
+/** Shared checks for every save: a reachable Host, not locked, loaded data, a project, not busy. */
 function commonGate(input: GateInput): ActionGate | undefined {
+  if (!input.shell.hostOnline || input.shell.unreachable)
+    return closed(t("Bycoda cannot reach this computer. Your post stays here."));
   if (input.locked) return closed(input.locked);
   if (!input.snapshot) return closed(t("Loading accounts…"));
   if (!input.projectId) return closed(t("Choose a project first."));
-  if (!input.shell.hostOnline || input.shell.unreachable)
-    return closed(
-      t("Scheduling is offline. Scheduled posts and replies wait until the Host is back."),
-    );
   if (input.busy) return closed(input.busyReason ?? t("Publishing…"));
   return undefined;
 }
 
-/** The one publish action: every problem is shown and the first one is the reason. */
-export function publishGate(
-  input: GateInput & { problems: Problem[]; prepareOnly?: boolean },
-): PublishGate {
+/** Both flags let content out only together, so either one closes sending. */
+export function sendingIsOff(snapshot: Pick<SocialSnapshot, "sendingEnabled" | "stopped">) {
+  return !snapshot.sendingEnabled || !!snapshot.stopped;
+}
+
+/**
+ * The one publish action. The first problem is the reason; a closed draft gate has the same one,
+ * because the problems start with what a draft needs too. Sending comes last, so the owner turns
+ * it on for a post that is ready.
+ */
+export function publishGate(input: GateInput & { problems: Problem[] }): PublishGate {
   const common = commonGate(input);
   if (common) return common;
-  if (!input.prepareOnly && !input.snapshot!.sendingEnabled)
-    return {
-      disabled: true,
-      disabledReason: t("Sending is off. Turn it on in Accounts & Settings."),
-      fix: "accounts",
-    };
-  const problem = input.problems[0];
-  if (problem)
-    return problem.fix ? { ...closed(problem.text), fix: problem.fix } : closed(problem.text);
+  const [problem] = input.problems;
+  if (problem) return { ...closed(problem.text), problem };
+  if (sendingIsOff(input.snapshot!))
+    return { ...closed(t("Sending is off on this computer.")), sendingOff: true };
   return { disabled: false };
 }
 
@@ -61,8 +63,7 @@ export function draftGate(
   const common = commonGate(input);
   if (common) return common;
   if (!input.hasAccounts) return closed(t("Choose at least one account."));
-  if (input.hasMissingAccounts)
-    return closed(t("This account is no longer available. Uncheck it to continue."));
+  if (input.hasMissingAccounts) return closed(t("A chosen account is no longer available."));
   if (!input.hasContent) return closed(t("Write the post or attach media."));
   return { disabled: false };
 }

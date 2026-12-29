@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { t } from "../../../../../shared/i18n";
 import { Button } from "../../../../../shared/ui/Button";
+import { Disclosure } from "../../../../../shared/ui/Disclosure";
 import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
 import { InfoPopover } from "../../../../../shared/ui/InfoPopover";
 import { InlineError } from "../../../../../shared/ui/InlineError";
 import { PasswordField } from "../../../../../shared/ui/PasswordField";
+import { Text } from "../../../../../shared/ui/Text";
 import { TextField } from "../../../../../shared/ui/TextField";
 import type { SocialAccount } from "../../../model/social";
 import type { SocialClient } from "../../../model/socialClient";
@@ -13,16 +15,24 @@ import { useAccountWrite } from "../useAccountWrite";
 
 export type BlueskyConnectProps = {
   client: SocialClient;
-  account: SocialAccount;
+  account: Pick<SocialAccount, "connected" | "serviceUrl">;
+  /** The account to sign in. It may create the record first, when the form is used to add one. */
+  prepare(): Promise<string>;
   disabled: boolean;
-  onConnected(): void;
+  onConnected(accountId: string): void;
 };
 
 /**
  * Signs in to Bluesky with a handle and an app password. The password goes to the Host's
  * credential store and is cleared here as soon as the connection worked.
  */
-export function BlueskyConnect({ client, account, disabled, onConnected }: BlueskyConnectProps) {
+export function BlueskyConnect({
+  client,
+  account,
+  prepare,
+  disabled,
+  onConnected,
+}: BlueskyConnectProps) {
   const [handle, setHandle] = useState("");
   const [appPassword, setAppPassword] = useState("");
   const [service, setService] = useState(account.serviceUrl ?? "");
@@ -34,16 +44,17 @@ export function BlueskyConnect({ client, account, disabled, onConnected }: Blues
   const connect = async () => {
     if (disabled || busy || incomplete) return;
     const result = await write("connect:bluesky", async () => {
-      await client.blueskyConnect(account.id, {
+      const accountId = await prepare();
+      await client.blueskyConnect(accountId, {
         handle: handle.trim(),
         appPassword: appPassword.trim(),
         ...(service.trim() ? { service: service.trim() } : {}),
       });
-      return true;
+      return accountId;
     });
     if (!result) return;
     setAppPassword("");
-    onConnected();
+    onConnected(result);
   };
   return (
     <form
@@ -71,15 +82,29 @@ export function BlueskyConnect({ client, account, disabled, onConnected }: Blues
           value={appPassword}
           onChange={(event) => setAppPassword(event.currentTarget.value)}
         />
-        <TextField
-          label={t("Server address (optional)")}
-          placeholder="https://bsky.social"
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={300}
-          value={service}
-          onChange={(event) => setService(event.currentTarget.value)}
-        />
+        <Disclosure
+          summary={
+            <span className="social-detail-topic">
+              {t("Server")}
+              <Text as="span" size="caption" tone="muted" truncate>
+                {service.trim() || "https://bsky.social"}
+              </Text>
+            </span>
+          }
+          summaryLabel={t("Server")}
+          variant="row"
+          size="sm"
+        >
+          <TextField
+            label={t("Server address (optional)")}
+            placeholder="https://bsky.social"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={300}
+            value={service}
+            onChange={(event) => setService(event.currentTarget.value)}
+          />
+        </Disclosure>
         <div className="flex items-center gap-1">
           <Button
             type="submit"

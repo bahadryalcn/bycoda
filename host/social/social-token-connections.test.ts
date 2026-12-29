@@ -543,7 +543,7 @@ it("dispatches an approved channel photo with no caption and does not treat empt
       projectIds: [f.project.id],
       variants: [{ ...variant, media: [] }],
     }),
-  ).rejects.toThrow("campaign text");
+  ).rejects.toThrow("post text");
   const campaign = (await f.social.call(owner, "campaigns.create", {
     name: "Photo only",
     projectIds: [f.project.id],

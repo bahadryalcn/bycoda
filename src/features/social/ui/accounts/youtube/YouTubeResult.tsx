@@ -1,4 +1,5 @@
 import { t, formatDate, formatNumber } from "../../../../../shared/i18n";
+import { Text } from "../../../../../shared/ui/Text";
 import { Button } from "../../../../../shared/ui/Button";
 import { DescriptionItem, DescriptionList } from "../../../../../shared/ui/DescriptionList";
 import { Disclosure } from "../../../../../shared/ui/Disclosure";
@@ -14,7 +15,7 @@ export function asYoutubeRecord(value: unknown): Record<string, unknown> | undef
     : undefined;
 }
 
-function label(key: string): string {
+function label(key: string, patchAction?: unknown): string {
   switch (key) {
     case "action":
       return t("Action");
@@ -32,6 +33,9 @@ function label(key: string): string {
     case "moderationStatus":
       return t("Status");
     case "description":
+      if (patchAction === "youtube.channel.update") return t("Channel description");
+      if (patchAction === "youtube.playlist.update") return t("Playlist description");
+      if (patchAction === "youtube.video.update") return t("Video description");
       return t("Description");
     case "channelId":
     case "authorChannelId":
@@ -288,7 +292,11 @@ function cell(value: unknown, key?: string): string {
     return key === "createdAt" ? formatDate(new Date(value)) : formatNumber(value);
   if (typeof value === "boolean") return value ? t("Yes") : t("No");
   if (typeof value === "string")
-    return /^\d{4}-\d{2}-\d{2}T/.test(value) ? formatDate(new Date(value)) : value;
+    return key &&
+      ["publishedAt", "createdAt", "scheduledStartTime", "publishAt"].includes(key) &&
+      Number.isFinite(Date.parse(value))
+      ? formatDate(new Date(value), { dateStyle: "medium", timeStyle: "long" })
+      : value;
   if (Array.isArray(value) && value.every((item) => typeof item === "string"))
     return value.join(", ");
   return "";
@@ -305,12 +313,46 @@ const hiddenKeys = new Set([
   "costs",
 ]);
 
-export function YouTubeFacts({ data }: { data: Record<string, unknown> }) {
+function clearLabel(action: unknown, key: string) {
+  if (key === "description") {
+    if (action === "youtube.channel.update") return t("Remove channel description");
+    if (action === "youtube.playlist.update") return t("Remove playlist description");
+    if (action === "youtube.video.update") return t("Remove video description");
+  }
+  if (key === "keywords") return t("Remove all keywords");
+  if (key === "links") return t("Remove all links");
+  if (key === "tags") return t("Remove all tags");
+  if (key === "publishAt") return t("Remove scheduled publication");
+  return t("Clear this value");
+}
+export function YouTubeFacts({
+  data,
+  patchAction,
+}: {
+  data: Record<string, unknown>;
+  patchAction?: unknown;
+}) {
   return (
     <DescriptionList size="sm">
       {Object.entries(data)
         .filter(([key]) => !hiddenKeys.has(key))
         .map(([key, value]) => {
+          if (
+            patchAction &&
+            (value === "" || value === null || (Array.isArray(value) && !value.length))
+          )
+            return (
+              <DescriptionItem
+                key={key}
+                term={
+                  <Text size="caption" weight="medium" tone="primary">
+                    {clearLabel(patchAction, key)}
+                  </Text>
+                }
+              >
+                {null}
+              </DescriptionItem>
+            );
           const nested = asYoutubeRecord(value);
           const entries = Array.isArray(value)
             ? value.map(asYoutubeRecord).filter((item) => item !== undefined)
@@ -318,7 +360,10 @@ export function YouTubeFacts({ data }: { data: Record<string, unknown> }) {
           if (nested)
             return (
               <DescriptionItem key={key} term={label(key)}>
-                <YouTubeFacts data={nested} />
+                <YouTubeFacts
+                  data={nested}
+                  patchAction={key === "patch" ? data.action : undefined}
+                />
               </DescriptionItem>
             );
           if (entries.length)
@@ -329,10 +374,28 @@ export function YouTubeFacts({ data }: { data: Record<string, unknown> }) {
                 ))}
               </DescriptionItem>
             );
+          if (Array.isArray(value) && value.every((item) => typeof item === "string"))
+            return (
+              <DescriptionItem key={key} term={label(key)}>
+                <ol className="list-decimal ps-4">
+                  {value.map((item, index) => (
+                    <li className="whitespace-pre-wrap" key={index}>
+                      {item}
+                    </li>
+                  ))}
+                </ol>
+              </DescriptionItem>
+            );
           const display = cell(value, key);
           return display === "" ? null : (
-            <DescriptionItem key={key} term={label(key)}>
-              {display}
+            <DescriptionItem key={key} term={label(key, patchAction)}>
+              <span className="whitespace-pre-wrap">
+                {patchAction && (key === "description" || key === "keywords") ? (
+                  <>“{display}”</>
+                ) : (
+                  display
+                )}
+              </span>
             </DescriptionItem>
           );
         })}

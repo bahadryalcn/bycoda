@@ -210,6 +210,19 @@ describe("follow-up rules", () => {
     expect(f.enqueue.mock.calls.map(([input]) => input.parentJobId)).toEqual(["job-1"]);
   });
 
+  it("prepares a disabled rule without access and checks activation and enabled saves", async () => {
+    const f = await metricFixture();
+    f.accounts[0] = youtubeAccount({ grants: {} });
+    const rule = await save(f);
+    expect(rule.enabled).toBe(false);
+    expect(f.accounts[0].grants).toEqual({});
+    await expect(setEnabled(f, rule.id, true)).rejects.toThrow("RULE_ACCESS_CHANGED");
+    f.accounts[0] = youtubeAccount();
+    await setEnabled(f, rule.id, true);
+    f.accounts[0] = youtubeAccount({ grants: { p1: ["read", "publish"] } });
+    await expect(save(f, { id: rule.id })).rejects.toThrow("publication and comment permission");
+  });
+
   it("refuses a rule the account can never carry out", async () => {
     const f = await metricFixture({
       accounts: [
@@ -222,15 +235,31 @@ describe("follow-up rules", () => {
     await expect(save(f, { metric: "reach" })).rejects.toThrow("does not report reach");
     await expect(save(f, { accountId: "web" })).rejects.toThrow("no official post metrics");
     await expect(save(f, { accountId: "read-only" })).rejects.toThrow("Reconnect this account");
-    await expect(save(f, { projectId: "p2" })).rejects.toThrow(
-      "publication and comment permission",
-    );
     f.adapter.repostOwnPost = async () => {
       throw new SocialPlatformError("unknown");
     };
     expect((await save(f, { action: { kind: "repost" } })).action).toEqual({ kind: "repost" });
   });
 
+  it("rolls back partial follow-up access on refusal", async () => {
+    const f = await fixture();
+    const account = await f.account();
+    const target = { accountId: account.id, projectId: f.a.id };
+    const rule = await f.call<BoostRule>("boosts.save", { ...settings, ...target });
+    await f.call("accounts.grants", { ...target, permissions: ["read"] });
+    const enable = (add: string[]) =>
+      f.call<BoostRule>("boosts.setEnabled", {
+        id: rule.id,
+        enabled: true,
+        expectedUpdatedAt: rule.updatedAt,
+        confirm: "ENABLE_AUTOMATIC_FOLLOW_UPS",
+        access: [{ ...target, add }],
+      });
+    await expect(enable(["publish"])).rejects.toThrow("RULE_ACCESS_CHANGED");
+    expect((await f.social.account(account.id)).grants[f.a.id]).toEqual(["read"]);
+    expect((await enable(["publish", "comment"])).enabled).toBe(true);
+    expect((await f.social.account(account.id)).grants[f.a.id]).toContain("publish");
+  });
   it("measures a post and queues one comment through the real service", async () => {
     const f = await fixture();
     const account = await f.account("x");

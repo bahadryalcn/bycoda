@@ -1,8 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatNumber, t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { DescriptionItem, DescriptionList } from "../../../../shared/ui/DescriptionList";
-import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { EmptyState } from "../../../../shared/ui/EmptyState";
 import { FieldGroup } from "../../../../shared/ui/FieldGroup";
 import { InlineError } from "../../../../shared/ui/InlineError";
@@ -23,22 +22,39 @@ export function LinkedInAnalytics({
   disabled: boolean;
 }) {
   const [selection, setSelection] = useState("posts");
-  const [result, setResult] = useState<{ kind: string; data: LinkedInAnalyticsResult }>();
+  const [result, setResult] = useState<{
+    accountId: string;
+    kind: string;
+    data: LinkedInAnalyticsResult;
+  }>();
   const { failureTitle, details, is, write } = useAccountWrite(t("Could not load analytics."));
+  const requestSeq = useRef(0);
   const browser = account.connection === "browser";
-  if (browser && account.accountType !== "member") return null;
   const kind = browser ? "profile" : selection;
-  const data = result?.kind === kind ? result.data : undefined;
-  const load = () =>
-    write("analytics", async () => {
-      const data = browser
-        ? await client.linkedInProfileAnalytics(account.id)
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Discards late LinkedIn analytics responses after an account, client, view change or unmount.
+  useEffect(() => {
+    requestSeq.current += 1;
+    return () => {
+      requestSeq.current += 1;
+    };
+  }, [account.id, client, kind]);
+  if (browser && account.accountType !== "member") return null;
+  const data = result?.accountId === account.id && result?.kind === kind ? result.data : undefined;
+  const load = () => {
+    const seq = ++requestSeq.current;
+    const targetAccountId = account.id;
+    const targetKind = kind;
+    return write("analytics", async () => {
+      const next = browser
+        ? await client.linkedInProfileAnalytics(targetAccountId)
         : await client.request<LinkedInAnalyticsResult>("linkedin.analytics", {
-            accountId: account.id,
-            kind,
+            accountId: targetAccountId,
+            kind: targetKind,
           });
-      setResult({ kind, data });
+      if (requestSeq.current !== seq) return;
+      setResult({ accountId: targetAccountId, kind: targetKind, data: next });
     });
+  };
   const names: Record<string, string> = {
     impressions: t("Impressions"),
     membersReached: t("Members reached"),
@@ -62,7 +78,7 @@ export function LinkedInAnalytics({
     profileAppearances: t("Profile appearances"),
   };
   return (
-    <Disclosure summary={t("Analytics")} variant="row">
+    <>
       <div className="social-li-stack">
         <div className="social-li-toolbar">
           {browser ? null : (
@@ -86,7 +102,7 @@ export function LinkedInAnalytics({
             </FieldGroup>
           )}
           <Button
-            variant={data ? "secondary" : "primary"}
+            variant="secondary"
             size="sm"
             disabled={disabled}
             disabledReason={t("Wait until this computer is online.")}
@@ -115,6 +131,6 @@ export function LinkedInAnalytics({
           </DescriptionList>
         ) : null}
       </div>
-    </Disclosure>
+    </>
   );
 }

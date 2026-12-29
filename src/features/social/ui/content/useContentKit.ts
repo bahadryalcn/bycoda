@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { queryOptions, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { t } from "../../../../shared/i18n";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
 import type {
@@ -55,6 +55,23 @@ export const nextSlotsKey = (client: SocialClient) =>
   [...socialQueryScope(client), "kit", "slots.next"] as const;
 
 /** The next free posting times the chosen accounts share, never from an earlier read. */
+export function nextSlotsQuery(
+  client: SocialClient,
+  projectId: string | undefined,
+  accountIds: string[],
+) {
+  return queryOptions({
+    queryKey: [...nextSlotsKey(client), projectId ?? "", accountIds],
+    queryFn: async () => {
+      const result = await client.request<SlotsNextResult>("slots.next", { accountIds, count: 3 });
+      return records<SlotsNextResult["slots"][number]>(result?.slots);
+    },
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+}
+
 export function useNextSlots(
   client: SocialClient,
   projectId: string | undefined,
@@ -62,15 +79,8 @@ export function useNextSlots(
   active: boolean,
 ) {
   return useQuery({
-    queryKey: [...nextSlotsKey(client), projectId ?? "", accountIds],
-    queryFn: async () => {
-      const result = await client.request<SlotsNextResult>("slots.next", { accountIds, count: 3 });
-      return records<SlotsNextResult["slots"][number]>(result?.slots);
-    },
+    ...nextSlotsQuery(client, projectId, accountIds),
     enabled: active && accountIds.length > 0,
-    staleTime: 0,
-    gcTime: 0,
-    retry: false,
   });
 }
 

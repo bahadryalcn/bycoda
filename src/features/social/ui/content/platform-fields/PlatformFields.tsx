@@ -1,10 +1,9 @@
 import type { SocialAccount, SocialJob, TikTokCreatorInfo } from "../../../model/social";
 import type { ContentMedia, PlatformDraft } from "../contentDraft";
 import type { PinterestBoardsState } from "../usePinterestBoards";
-import { AltTextFields } from "./AltTextFields";
 import { FacebookReelFields } from "./FacebookReelFields";
-import { LinkedInFields } from "./LinkedInFields";
 import { FacebookVideoFields } from "./FacebookVideoFields";
+import { LinkedInFields } from "./LinkedInFields";
 import { MetaFields } from "./MetaFields";
 import { PinterestFields } from "./PinterestFields";
 import { RedditFields } from "./RedditFields";
@@ -17,6 +16,8 @@ export type PlatformFieldProps = {
   account: SocialAccount;
   value: PlatformDraft;
   media: ContentMedia[];
+  /** What this account will publish as its text. */
+  text: string;
   /** Publishing is not available for this account, or the editor is locked. */
   disabled: boolean;
   creator?: TikTokCreatorInfo;
@@ -26,11 +27,10 @@ export type PlatformFieldProps = {
   onChange: (next: PlatformDraft) => void;
 };
 
-/** Whether an account has platform options, so the editor shows a section only when there is something in it. */
-export function hasPlatformFields(account: SocialAccount, media: ContentMedia[]): boolean {
+/** Whether an account has platform options, so its tab shows a section only when there is something in it. */
+export function hasPlatformFields(account: SocialAccount): boolean {
   switch (account.platform) {
     case "x":
-    case "instagram":
     case "facebook":
     case "tiktok":
     case "youtube":
@@ -38,9 +38,8 @@ export function hasPlatformFields(account: SocialAccount, media: ContentMedia[])
     case "snapchat":
     case "pinterest":
       return true;
-    case "threads":
-    case "bluesky":
-      return media.some((item) => item.media.kind === "image");
+    case "instagram":
+      return account.connection !== "browser";
     case "linkedin":
       return account.connection === "oauth";
     default:
@@ -75,15 +74,7 @@ export function PlatformFields(props: PlatformFieldProps) {
     case "snapchat":
       return <SnapchatFields {...props} />;
     case "pinterest":
-      return (
-        <>
-          <PinterestFields {...props} />
-          <AltTextFields {...props} />
-        </>
-      );
-    case "threads":
-    case "bluesky":
-      return <AltTextFields {...props} />;
+      return <PinterestFields {...props} />;
     case "linkedin":
       return props.account.connection === "oauth" ? <LinkedInFields {...props} /> : null;
     default:

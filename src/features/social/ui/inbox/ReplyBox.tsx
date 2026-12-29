@@ -1,30 +1,31 @@
 import { redactDiagnosticText } from "@bycoda/account-contracts";
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { FACEBOOK_PRIVATE_REPLY_WINDOW_MS } from "../../../../integrations/social/adapters/facebook-engagement";
 import { t } from "../../../../shared/i18n";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
+import { useReplyReview } from "./ReplyReview";
 import { Button, type ButtonProps } from "../../../../shared/ui/Button";
 import { Checkbox } from "../../../../shared/ui/Checkbox";
 import { FileField } from "../../../../shared/ui/FileField";
 import { WandSparkles } from "../../../../shared/ui/icons";
 import { PromptField } from "../../../../shared/ui/PromptField";
-import { Modal } from "../../../../shared/ui/Modal";
+import { Disclosure } from "../../../../shared/ui/Disclosure";
+import { Text } from "../../../../shared/ui/Text";
+import type { SocialScreenProps } from "../shell/screens";
 import { Select } from "../../../../shared/ui/Select";
 import { TextField } from "../../../../shared/ui/TextField";
-import type { ActionGate } from "../common/DisabledReason";
 import {
   INSTAGRAM_DIRECT_FILE_ACCEPT,
   isInstagramDirectMediaKind,
 } from "../../../../integrations/social/adapters/instagram-direct-media";
-import type { SocialMedia, SocialThread } from "../../model/social";
+import type { SocialDraft, SocialMedia, SocialPlatform, SocialThread } from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
 import { socialQueryScope } from "../../model/socialQuery";
 import { inboxApi } from "./inboxApi";
 import { canEditAfterReceipt, createInboxReplyOperation } from "./inboxReplyOperation";
 import { inboxReplyState, type ReplyDraft } from "./inboxReplyState";
 import { replyBlockedText } from "./inboxModel";
-import { ActivityHistory } from "../accounts/ActivityHistory";
 import { FacebookCommentActions } from "./FacebookCommentActions";
 import {
   useInboxAccounts,
@@ -41,7 +42,16 @@ const MAX_FACTS = 20;
  * Reply editor for one conversation. The Host decides whether a reply is allowed (replyOptions);
  * a blocked reply shows its reason next to the disabled Send button. AI text lands in the editor.
  */
-type ReplyBoxProps = { client: SocialClient; thread: SocialThread };
+type ReplyBoxProps = {
+  client: SocialClient;
+  thread: SocialThread;
+  pendingDraft?: SocialDraft;
+  onDismiss?: (id: string) => void;
+  onNavigate?: SocialScreenProps["onNavigate"];
+  accountName?: string;
+  recipient?: string;
+  platform?: SocialPlatform;
+};
 
 export function ReplyBox(props: ReplyBoxProps) {
   return (
@@ -52,7 +62,17 @@ export function ReplyBox(props: ReplyBoxProps) {
   );
 }
 
-function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
+function ThreadReplyBox({
+  client,
+  thread,
+  pendingDraft,
+  onDismiss,
+  onNavigate,
+  accountName,
+  recipient,
+  platform,
+}: ReplyBoxProps) {
+  const editor = useRef<HTMLTextAreaElement>(null);
   const api = inboxApi(client);
   const options = useInboxReplyOptions(client, thread.id);
   const projectFacts = useInboxProjectFacts(client, thread.projectId);
@@ -60,26 +80,71 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
   const state = inboxReplyState(client, thread.id);
   // `summary` is the stored translated sentence; the Host text stays in `errorDetail`.
   const {
-    draft,
+    draft: local,
     busy,
     error: summary,
     errorDetail,
     queued,
     operation,
   } = useSyncExternalStore(state.subscribe, state.snapshot);
+  const review = useReplyReview(
+    client,
+    operation
+      ? t("This reply was already started. Edit or retry it first.")
+      : busy
+        ? t("Working…")
+        : options.data?.canReply
+          ? undefined
+          : ((options.data && replyBlockedText(options.data)) ??
+            t("Checking whether this conversation can take a reply.")),
+    (sent, job) => {
+      onDismiss?.(sent.id);
+      state.update({
+        queued:
+          job?.status === "queued" || job?.status === "running" || job?.status === "succeeded",
+      });
+      if (job?.status === "review" || job?.status === "failed" || job?.status === "cancelled")
+        onNavigate?.("overview", {
+          view: "activity",
+          jobId: job.id,
+          projectId: thread.projectId,
+        });
+      void invalidate().catch(() => undefined);
+    },
+    { surface: "thread", threadId: thread.id, projectId: thread.projectId, onNavigate },
+  );
   const receipt = operation?.job;
   const terminalReceipt = canEditAfterReceipt(receipt?.status);
+  const ready =
+    pendingDraft &&
+    pendingDraft.threadId === thread.id &&
+    pendingDraft.accountId === thread.accountId &&
+    pendingDraft.projectId === thread.projectId &&
+    pendingDraft.contactId === thread.contactId &&
+    (!pendingDraft.inboundEventId ||
+      thread.events.filter((event) => event.direction === "inbound").pop()?.id ===
+        pendingDraft.inboundEventId) &&
+    !local.text &&
+    !local.instagramAttachment &&
+    !local.instagramPrivateReply &&
+    !local.facebookPrivateReply &&
+    !operation
+      ? pendingDraft
+      : undefined;
+  const draft: ReplyDraft = ready ? { text: ready.text, factIds: ready.factIds } : local;
   const { text } = draft;
   const attachment = draft.instagramAttachment;
   const hasAttachment = !!attachment?.url.trim() || !!attachment?.file;
   const hasContent = !!text.trim() || hasAttachment;
   const uploading = !!attachment?.file && busy === "send" && !operation;
-  const changeDraft = (next: ReplyDraft) => state.update({ draft: next });
+  const changeDraft = (next: ReplyDraft) => {
+    if (ready) onDismiss?.(ready.id);
+    state.update({ draft: next, queued: false });
+  };
   const setBusy = (busy: "" | "suggest" | "send") => state.update({ busy });
   const setError = (error: string, errorDetail = "") => state.update({ error, errorDetail });
   const setQueued = (queued: boolean) => state.update({ queued });
   const confirmation = useConfirm();
-  const [activityOpen, setActivityOpen] = useState(false);
   const [openedAt] = useState(Date.now);
   const accounts = useInboxAccounts(client, false);
   const facebookCapabilities =
@@ -115,7 +180,7 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
     : facts.length === 0
       ? t("Add verified facts for this project first.")
       : undefined;
-  const suggestGate: ActionGate = operation
+  const suggestGate: Pick<ButtonProps, "disabled" | "disabledReason"> = operation
     ? { disabled: true, disabledReason: t("Resolve the pending reply before changing its draft.") }
     : aiPrerequisite
       ? { disabled: true, disabledReason: aiPrerequisite }
@@ -123,20 +188,23 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
         ? { disabled: true, disabledReason: t("Working…") }
         : { disabled: false };
 
-  const sendGate: Pick<ButtonProps, "disabled" | "disabledReason"> = replyOptionsUnavailable
-    ? { disabled: true }
-    : blockedReason
-      ? { disabled: true, disabledReason: blockedReason }
-      : busy
-        ? { disabled: true, disabledReason: busy === "send" ? t("Sending…") : t("Working…") }
-        : !hasContent
-          ? { disabled: true, disabledReason: t("Write a reply first.") }
-          : text.trim() && hasAttachment
-            ? {
-                disabled: true,
-                disabledReason: t("Send Instagram attachments separately from text."),
-              }
-            : { disabled: false };
+  const privateReply = !!draft.facebookPrivateReply;
+  const privateBlocked = privateReply && !canPrivateReply && !resuming;
+  const sendGate: Pick<ButtonProps, "disabled" | "disabledReason"> =
+    operation?.conflict || replyOptionsUnavailable || privateBlocked || !!ready?.reviewReason
+      ? { disabled: true }
+      : blockedReason && !privateReply
+        ? { disabled: true }
+        : busy
+          ? { disabled: true, disabledReason: busy === "send" ? t("Sending…") : t("Working…") }
+          : !hasContent
+            ? { disabled: true, disabledReason: t("Write a reply first.") }
+            : text.trim() && hasAttachment
+              ? {
+                  disabled: true,
+                  disabledReason: t("Send Instagram attachments separately from text."),
+                }
+              : { disabled: false };
 
   const suggest = async () => {
     if (state.snapshot().busy || state.snapshot().operation) return;
@@ -175,26 +243,16 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
       .catch(() => undefined);
   };
 
-  const send = async (privateReply = false) => {
+  const send = async () => {
     const current = state.snapshot();
     if (
       current.busy ||
       !hasContent ||
-      (sendGate.disabled && !privateReply && !current.operation?.sendAttempted) ||
+      (sendGate.disabled && !current.operation?.sendAttempted) ||
       (blockedReason &&
         !privateReply &&
         !current.operation?.facebookDraft &&
         !current.operation?.sendAttempted)
-    )
-      return;
-    if (
-      privateReply &&
-      !current.operation &&
-      !(await confirmation.confirm({
-        title: t("Send private reply"),
-        message: current.draft.text.trim(),
-        confirmLabel: t("Send"),
-      }))
     )
       return;
     setBusy("send");
@@ -203,7 +261,7 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
     let attempt = current.operation;
     try {
       if (!attempt) {
-        const selected = current.draft.instagramAttachment;
+        const selected = draft.instagramAttachment;
         let media: SocialMedia[] | undefined;
         if (selected?.file) {
           const result = await client.uploadInstagramAttachment(
@@ -217,16 +275,17 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
         }
         const input = {
           threadId: thread.id,
-          text: current.draft.text.trim(),
-          factIds: current.draft.factIds,
-          ...(current.draft.instagramPrivateReply ? { instagramPrivateReply: true as const } : {}),
+          text: draft.text.trim(),
+          factIds: draft.factIds,
+          ...(draft.instagramPrivateReply ? { instagramPrivateReply: true as const } : {}),
           ...(media ? { media } : {}),
         };
         attempt = createInboxReplyOperation(
           input,
           privateReply ? { action: "facebook.privateReplyDraft", input } : undefined,
         );
-        state.update({ operation: attempt });
+
+        state.update({ operation: attempt, draft });
       }
       await api.sendReply(attempt);
       if (canEditAfterReceipt(attempt.job?.status) || attempt.job?.status === "review") {
@@ -242,6 +301,7 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
         );
       });
     } catch (cause) {
+      if (attempt?.conflict) return;
       setError(
         attempt?.sendAttempted
           ? t(
@@ -255,9 +315,42 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
     }
   };
 
-  // A disabled action's reason lives in its own tooltip and accessible description, said once.
   return (
     <div className="inbox-reply">
+      {canModerate && <FacebookCommentActions key={thread.id} client={client} thread={thread} />}
+      {accountName && (
+        <Text size="caption" tone="secondary">
+          {thread.kind === "comment" && !privateReply && !draft.instagramPrivateReply
+            ? t("Public reply as {p0}", { p0: accountName })
+            : t("Private reply from {p0}", { p0: accountName })}
+        </Text>
+      )}
+      {ready && (
+        <div className="social-tag-line">
+          <Text size="secondary">
+            {ready.reviewReason ? redactDiagnosticText(ready.reviewReason) : t("Draft ready")}
+          </Text>
+          <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => onDismiss?.(ready.id)}>
+            {t("Dismiss")}
+          </Button>
+        </div>
+      )}
+      {(canPrivateReply || privateReply) && (
+        <Checkbox
+          label={t("Send private reply")}
+          size="secondary"
+          checked={privateReply}
+          disabled={!!busy || !!operation}
+          disabledReason={
+            operation
+              ? t("This reply was already started. Edit or retry it first.")
+              : t("Wait for the current action to finish.")
+          }
+          onChange={(event) =>
+            changeDraft({ ...draft, facebookPrivateReply: event.target.checked })
+          }
+        />
+      )}
       {options.data?.instagram?.privateReply || draft.instagramPrivateReply ? (
         <Checkbox
           size="secondary"
@@ -278,88 +371,90 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
         />
       ) : null}
       {options.data?.instagram?.attachment || attachment ? (
-        <div className="social-tag-line">
-          <Select
-            label={t("Instagram attachment")}
-            disabled={!!busy || !!operation}
-            value={attachment?.kind ?? ""}
-            options={[
-              { value: "", label: t("None") },
-              { value: "image", label: t("Image") },
-              { value: "video", label: t("Video") },
-              { value: "audio", label: t("Audio") },
-              { value: "document", label: t("PDF") },
-            ]}
-            onValueChange={(kind) =>
-              changeDraft({
-                ...draft,
-                instagramAttachment: isInstagramDirectMediaKind(kind)
-                  ? { kind, url: attachment?.url ?? "" }
-                  : undefined,
-              })
-            }
-          />
-          {attachment ? (
-            <TextField
-              label={t("Instagram attachment URL")}
-              type="url"
-              value={attachment.url}
+        <Disclosure
+          variant="plain"
+          summary={attachment?.file?.name || attachment?.url || t("Instagram attachment")}
+        >
+          <div className="social-tag-line">
+            <Select
+              label={t("Instagram attachment")}
               disabled={!!busy || !!operation}
-              onChange={(event) =>
+              value={attachment?.kind ?? ""}
+              options={[
+                { value: "", label: t("None") },
+                { value: "image", label: t("Image") },
+                { value: "video", label: t("Video") },
+                { value: "audio", label: t("Audio") },
+                { value: "document", label: t("PDF") },
+              ]}
+              onValueChange={(kind) =>
                 changeDraft({
                   ...draft,
-                  instagramAttachment: { kind: attachment.kind, url: event.target.value },
+                  instagramAttachment: isInstagramDirectMediaKind(kind)
+                    ? { kind, url: attachment?.url ?? "" }
+                    : undefined,
                 })
               }
             />
-          ) : null}
-          {attachment && (options.data?.instagram?.localAttachment || attachment.file) ? (
-            <FileField
-              label={t("Local file")}
-              accept={INSTAGRAM_DIRECT_FILE_ACCEPT[attachment.kind]}
-              disabled={!!busy || !!operation}
-              hint={attachment.file?.name}
-              onFiles={([file]) =>
-                changeDraft({
-                  ...draft,
-                  instagramAttachment: { kind: attachment.kind, url: "", file },
-                })
-              }
-            />
-          ) : null}
-          {attachment && !options.data?.instagram?.localAttachment && !attachment.file ? (
-            <InlineMessage tone="info" live="off">
-              {t("Local files require a public HTTPS media origin on this Host.")}
-            </InlineMessage>
-          ) : null}
-        </div>
+            {attachment ? (
+              <TextField
+                label={t("Instagram attachment URL")}
+                type="url"
+                value={attachment.url}
+                disabled={!!busy || !!operation}
+                onChange={(event) =>
+                  changeDraft({
+                    ...draft,
+                    instagramAttachment: { kind: attachment.kind, url: event.target.value },
+                  })
+                }
+              />
+            ) : null}
+            {attachment && (options.data?.instagram?.localAttachment || attachment.file) ? (
+              <FileField
+                label={t("Local file")}
+                accept={INSTAGRAM_DIRECT_FILE_ACCEPT[attachment.kind]}
+                disabled={!!busy || !!operation}
+                hint={attachment.file?.name}
+                onFiles={([file]) =>
+                  changeDraft({
+                    ...draft,
+                    instagramAttachment: { kind: attachment.kind, url: "", file },
+                  })
+                }
+              />
+            ) : null}
+            {attachment && !options.data?.instagram?.localAttachment && !attachment.file ? (
+              <InlineMessage tone="info" live="off">
+                {t("Local files require a public HTTPS media origin on this Host.")}
+              </InlineMessage>
+            ) : null}
+          </div>
+        </Disclosure>
       ) : null}
-      {canModerate ? (
-        <FacebookCommentActions key={thread.id} client={client} thread={thread} />
-      ) : null}
+      {privateBlocked && (
+        <InlineMessage tone="warning">
+          {t("Private replies are no longer available.")}
+        </InlineMessage>
+      )}
+      {blockedReason && !privateReply && <InlineMessage tone="info">{blockedReason}</InlineMessage>}
       <PromptField
+        ref={editor}
         label={t("Reply")}
         minRows={3}
         maxRows={10}
         value={text}
-        disabled={(!!blocked && !canPrivateReply) || busy !== "" || !!operation}
+        disabled={
+          (!!blocked && !canPrivateReply && !ready?.reviewReason && !text) ||
+          busy !== "" ||
+          !!operation
+        }
         placeholder={t("Write a reply")}
         onChange={(event) => {
           changeDraft({ ...draft, text: event.target.value, factIds: [] });
         }}
         toolbarTrailing={
           <>
-            {canPrivateReply && !operation ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={busy !== "" || !text.trim()}
-                disabledReason={!text.trim() ? t("Write a reply first.") : undefined}
-                onClick={() => void send(true).catch(() => undefined)}
-              >
-                {t("Send private reply")}
-              </Button>
-            ) : null}
             <Button
               variant="ghost"
               size="sm"
@@ -374,12 +469,40 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
             <Button
               variant="primary"
               size="sm"
-              onClick={() => void send().catch(() => undefined)}
+              onClick={() =>
+                ready
+                  ? void review.open({
+                      draft: ready,
+                      recipient,
+                      platform,
+                      onEdit: () => requestAnimationFrame(() => editor.current?.focus()),
+                      accountName: accountName ?? t("Unknown account"),
+                    })
+                  : void send().catch(() => undefined)
+              }
+              aria-label={
+                ready && !ready.reviewReason
+                  ? t("Review · {p0}", {
+                      p0: [
+                        accountName ?? t("Unknown account"),
+                        recipient ?? t("Unknown recipient"),
+                      ].join(" · "),
+                    })
+                  : undefined
+              }
               loading={busy === "send"}
               loadingLabel={uploading ? t("Uploading…") : t("Sending…")}
               {...sendGate}
             >
-              {operation && !busy ? t("Retry same reply") : t("Send")}
+              {ready && !ready.reviewReason
+                ? t("Review")
+                : operation && !busy
+                  ? receipt?.status === "review"
+                    ? t("Check reply status")
+                    : t("Retry same reply")
+                  : privateReply || draft.instagramPrivateReply
+                    ? t("Send privately")
+                    : t("Send")}
             </Button>
           </>
         }
@@ -396,11 +519,50 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
           {t("Could not load reply options.")}
         </InlineError>
       ) : null}
+      {operation?.conflict ? (
+        <InlineError
+          action={
+            onNavigate
+              ? {
+                  label:
+                    operation.conflict.status === "cancelled" ||
+                    operation.conflict.status === "failed"
+                      ? t("Activity history")
+                      : t("View other reply"),
+                  onClick: () =>
+                    onNavigate("overview", {
+                      view: "activity",
+                      jobId: operation.conflict?.id,
+                      projectId: thread.projectId,
+                    }),
+                }
+              : undefined
+          }
+        >
+          {operation.conflict.status === "cancelled"
+            ? t("Reply cancelled.")
+            : operation.conflict.status === "failed"
+              ? t("Reply failed.")
+              : t("Another reply was sent for this message. Your text was kept.")}
+        </InlineError>
+      ) : null}
       {summary ? <InlineError details={errorDetail || undefined}>{summary}</InlineError> : null}
       {!summary && (terminalReceipt || receipt?.status === "review") ? (
         <InlineError
           details={receipt?.error ? redactDiagnosticText(receipt.error) : undefined}
-          action={{ label: t("Activity history"), onClick: () => setActivityOpen(true) }}
+          action={
+            onNavigate
+              ? {
+                  label: t("Activity history"),
+                  onClick: () =>
+                    onNavigate("overview", {
+                      view: "activity",
+                      jobId: receipt?.id,
+                      projectId: thread.projectId,
+                    }),
+                }
+              : undefined
+          }
         >
           {receipt?.status === "failed"
             ? t("Reply failed.")
@@ -409,14 +571,14 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
               : t("Reply requires review in Activity. Its original draft has been kept.")}
         </InlineError>
       ) : null}
-      {operation && (!operation.sendAttempted || terminalReceipt) && !busy ? (
+      {operation && (!operation.sendAttempted || terminalReceipt || operation.conflict) && !busy ? (
         <Button
           variant="link"
           layout="text"
           onClick={() => {
             const current = state.snapshot();
             if (current.busy || current.operation !== operation) return;
-            if (!operation.sendAttempted) {
+            if (!operation.sendAttempted || operation.conflict) {
               state.update({ operation: undefined, error: "", errorDetail: "" });
               return;
             }
@@ -448,15 +610,7 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
         </Button>
       ) : null}
       {queued ? <InlineMessage tone="success">{t("Reply queued.")}</InlineMessage> : null}
-      {activityOpen ? (
-        <Modal title={t("Activity history")} onClose={() => setActivityOpen(false)}>
-          <ActivityHistory
-            client={client}
-            accounts={accounts.data?.accounts ?? []}
-            projectId={thread.projectId}
-          />
-        </Modal>
-      ) : null}
+      {review.dialog}
       {confirmation.dialog}
     </div>
   );

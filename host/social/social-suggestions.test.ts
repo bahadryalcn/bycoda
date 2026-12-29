@@ -278,7 +278,7 @@ describe("plans.suggest", () => {
     // Unknown, paused and other-account campaigns cannot be requested.
     for (const id of ["missing", paused.id, foreign.id])
       await expect(s.call("plans.suggest", { ...base, campaignIds: [id] })).rejects.toThrow(
-        "Choose only active campaigns",
+        "Choose only active posts",
       );
     expect(generator).toHaveBeenCalledTimes(2);
   });
@@ -298,10 +298,10 @@ describe("plans.suggest", () => {
     await expect(s.call("plans.suggest", { ...base, provider: "codex" })).rejects.toThrow(
       "identity fields",
     );
-    await expect(s.call("plans.suggest", base)).rejects.toThrow("active campaign");
+    await expect(s.call("plans.suggest", base)).rejects.toThrow("active post");
     await s.campaign([account], "Launch", "Text");
     await expect(s.call("plans.suggest", base)).rejects.toThrow(
-      "Choose an available text agent in the Social settings first.",
+      "Choose a text model in Rules > What AI may do first.",
     );
     expect(generator).not.toHaveBeenCalled();
   });
@@ -322,7 +322,7 @@ describe("plans.suggest", () => {
         answerOf({ name: "N", campaignIds: [approved.id], schedule: SCHEDULE, extra: 1 }),
         "unexpected",
       ],
-      [answerOf({ name: "N", campaignIds: [], schedule: SCHEDULE }), "no campaigns"],
+      [answerOf({ name: "N", campaignIds: [], schedule: SCHEDULE }), "no posts"],
       [
         answerOf({ name: "N", campaignIds: [foreign.id], schedule: SCHEDULE }),
         "outside the eligible pool",
@@ -495,6 +495,7 @@ describe("rules.simplify", () => {
       proposals: [
         {
           ruleId: rule.id,
+          ruleVersion: rule.version,
           ruleName: "Release and price",
           proposed: {
             name: "Release answers",
@@ -547,6 +548,25 @@ describe("rules.simplify", () => {
     );
   });
 
+  it("refuses a stale proposal when the rule changes during review", async () => {
+    const generator = vi.fn<SocialTextGenerator>(async () => "{}");
+    const { s, account, rule } = await ruleWorld(generator);
+    generator.mockResolvedValueOnce(answerOf({ proposals: [proposalOf(rule)] }));
+    const result = await s.call<RuleSimplifySuggestion>("rules.simplify", {
+      accountId: account.id,
+      projectId: s.project.id,
+    });
+    const proposed = result.proposals[0];
+    expect(proposed.ruleVersion).toBeDefined();
+    await s.call("automations.pause", { id: rule.id });
+    await expect(
+      s.call("automations.update", {
+        ...proposed.proposed,
+        id: rule.id,
+        expectedVersion: proposed.ruleVersion,
+      }),
+    ).rejects.toThrow("changed");
+  });
   it("drops every widening proposal into unchanged instead of clamping it", async () => {
     const generator = vi.fn<SocialTextGenerator>(async () => "{}");
     const { s, account, rule } = await ruleWorld(generator);
@@ -692,7 +712,7 @@ describe("rules.simplify", () => {
     expect(await s.persisted()).toEqual(before);
     await s.call("policy.save", { policies: { global: {}, platforms: {} } });
     await expect(s.call("rules.simplify", input)).rejects.toThrow(
-      "Choose an available text agent in the Social settings first.",
+      "Choose a text model in Rules > What AI may do first.",
     );
     expect(rule.id).toBeTruthy();
   });
@@ -910,7 +930,7 @@ describe("facts.suggest", () => {
     expect(await s.persisted()).toEqual(before);
     await s.call("policy.save", { policies: { global: {}, platforms: {} } });
     await expect(s.call("facts.suggest", input)).rejects.toThrow(
-      "Choose an available text agent in the Social settings first.",
+      "Choose a text model in Rules > What AI may do first.",
     );
   });
 
@@ -1155,9 +1175,7 @@ describe("contacts.suggestTags", () => {
     }
     expect(await s.persisted()).toEqual(before);
     await s.call("policy.save", { policies: { global: {}, platforms: {} } });
-    await expect(call({})).rejects.toThrow(
-      "Choose an available text agent in the Social settings first.",
-    );
+    await expect(call({})).rejects.toThrow("Choose a text model in Rules > What AI may do first.");
   });
 
   it("caps labels per contact at five and at the 30-label contact limit", async () => {

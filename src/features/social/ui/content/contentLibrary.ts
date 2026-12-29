@@ -12,11 +12,13 @@ export type LibraryPickRules = {
 
 const identity = (media: ContentMedia["media"]) => media.uploadId ?? media.url;
 
+export const isAttached = (item: LibraryItem, media: ContentMedia[]) =>
+  media.some((other) => identity(other.media) === identity(item.media));
+
 /** Why a library item cannot join this post: the same limits the file and address fields keep. */
 export function libraryPickProblem(item: LibraryItem, rules: LibraryPickRules): string | undefined {
   const { media, allowDocument, allowTikTokPhotoUrls, publicMedia } = rules;
-  if (media.some((other) => identity(other.media) === identity(item.media)))
-    return t("Already attached.");
+  if (isAttached(item, media)) return t("Already attached.");
   if (publicMedia && media.length >= INSTAGRAM_CAROUSEL_MAX)
     return t("One post takes up to 20 images and videos.");
   if (item.media.kind === "document" && !allowDocument)

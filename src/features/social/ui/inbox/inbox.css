@@ -16,8 +16,9 @@
 }
 .inbox-screen {
   gap: 0.75rem;
-  container-type: inline-size;
-  height: 100%;
+  container: pane-header / inline-size;
+  flex: 1 1 0;
+  min-height: 0;
 }
 .inbox-toolbar,
 .inbox-row-top,
@@ -32,11 +33,25 @@
   gap: 0.375rem;
   min-width: 0;
 }
+.inbox-type-picker {
+  display: none;
+}
+.inbox-type-tabs {
+  min-inline-size: 0;
+}
+@container (max-width: 43rem) {
+  .inbox-type-tabs {
+    display: none;
+  }
+  .inbox-type-picker {
+    display: flex;
+  }
+}
 .inbox-toolbar {
   gap: 0.5rem;
 }
 .inbox-search {
-  flex: 1 1 14rem;
+  flex: 1 1 8rem;
   min-width: 0;
   max-width: 28rem;
 }
@@ -67,7 +82,8 @@
 }
 .inbox-body {
   display: grid;
-  grid-template-columns: minmax(14rem, 20rem) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: var(--inbox-list-width) auto minmax(0, 1fr);
   gap: var(--space-3);
   min-height: 0;
   flex: 1 1 auto;
@@ -85,7 +101,7 @@
   gap: 0.5rem;
 }
 .inbox-detail {
-  padding-inline-start: var(--space-3);
+  overflow-y: auto;
 }
 .inbox-list,
 .inbox-row-body,
@@ -135,7 +151,10 @@
   gap: 0.75rem;
 }
 .inbox-conversation {
-  height: 100%;
+  flex: 1 1 auto;
+}
+.inbox-conversation > :not(.inbox-timeline, .inbox-timeline-empty) {
+  flex-shrink: 0;
 }
 .inbox-conversation-head {
   justify-content: space-between;
@@ -147,6 +166,7 @@
   inline-size: 8rem;
 }
 .inbox-timeline {
+  min-block-size: 6rem;
   overflow-y: auto;
 }
 .inbox-timeline-empty {
@@ -160,33 +180,37 @@
 .inbox-reply {
   gap: 0.375rem;
 }
+.inbox-body[data-single] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.inbox-body[data-single] > [role="separator"],
+.inbox-body[data-single] .inbox-detail,
+.inbox-back {
+  display: none;
+}
 @container (max-width: 48rem) {
   .inbox-body {
     display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-    overflow-y: auto;
   }
-  .inbox-column {
-    flex: none;
-    max-height: 45dvh;
-    overflow-y: auto;
+  .inbox-body > [role="separator"],
+  .inbox-body[data-detail] .inbox-column,
+  .inbox-body:not([data-detail]) .inbox-detail {
+    display: none;
   }
+  .inbox-column,
   .inbox-detail {
-    flex: none;
-    --surface-frame-stacked: 1;
-    padding-block-start: var(--space-3);
-    padding-inline-start: 0;
+    flex: 1 1 auto;
   }
-  .inbox-timeline-empty {
-    flex: none;
-    justify-content: flex-start;
+  .inbox-back {
+    display: flex;
   }
 }
-.inbox-new-chat {
-  max-width: 28rem;
-  padding-block: 0.5rem;
+@container (max-width: 35rem) {
+  .inbox-search {
+    flex: 1 1 3rem;
+  }
 }
+
 .inbox-group-header {
   padding-block-start: var(--space-2);
   padding-inline: var(--space-1);

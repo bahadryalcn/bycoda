@@ -51,7 +51,17 @@ describe("socialClient request ids", () => {
     expect("requestId" in payload).toBe(false);
   });
 
+  it("reads a comment destination by draft ID without creating a write receipt", async () => {
+    await socialClient("m1").comments.destination("draft-1");
+    expect(lastSocialPayload()).toEqual({
+      action: "comments.destination",
+      input: { draftId: "draft-1" },
+    });
+  });
+
   it("keeps the legacy read-only actions without a requestId", async () => {
+    await socialClient("m1").request("jobs.forDraft", { draftId: "d" });
+    expect("requestId" in lastSocialPayload()).toBe(false);
     await socialClient("m1").request("thread.page", { threadId: "t1" });
     expect("requestId" in lastSocialPayload()).toBe(false);
   });

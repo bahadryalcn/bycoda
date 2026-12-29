@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SocialScreenProps } from "../shell/screens";
 import type { ContentEditorProps } from "./ContentEditor";
 import { ContentScreen } from "./ContentScreen";
+import { emptyDraft } from "./contentDraft";
 
 // The editor has its own tests. Here it is a stub that exposes what the screen hands it.
 const editor: { props?: ContentEditorProps } = {};
@@ -105,6 +106,11 @@ function typeInEditor(value: string) {
 
 function openSavedPost() {
   act(() => buttonWith("List")!.click());
+  const direct = buttonWith("Edit post");
+  if (direct) {
+    act(() => direct.click());
+    return;
+  }
   act(() =>
     [...element.querySelectorAll<HTMLButtonElement>(".content-row")]
       .find((row) => row.textContent?.includes("Launch week"))!
@@ -185,6 +191,64 @@ describe("opening the editor", () => {
   });
 });
 
+/** What Rules sends to edit a repeating post. */
+const repeatingTarget = () => ({
+  view: "calendar",
+  draft: { ...emptyDraft(), text: "Weekly tip", program: { id: "g1", revision: 2 } },
+});
+
+describe("a post sent by another section", () => {
+  it("starts with Repeat when Rules asks for it, also once the accounts arrive", () => {
+    state.data = { ...state.data, snapshot: undefined, loading: true };
+    const screen = props({ target: { view: "calendar", openNew: true, repeat: true } });
+    render(screen);
+    expect(draft().repeat.every).toBe("week");
+    state.data = { ...state.data, snapshot: snapshot(), loading: false };
+    render({ ...screen });
+    expect(editorOpen()).toBe(true);
+    expect(draft()).toMatchObject({ text: "", repeat: { every: "week" } });
+    // The next plain New post does not inherit it.
+    render({ ...screen, target: { openNew: true } });
+    expect(draft().repeat.every).toBe("off");
+  });
+
+  it("says why Repeat did not open while another post is unsaved", () => {
+    const screen = props();
+    render(screen);
+    act(() => buttonWith("New post")!.click());
+    typeInEditor("Half-written idea");
+    render({ ...screen, target: { openNew: true, repeat: true } });
+    expect(editorOpen()).toBe(false);
+    expect(text()).toContain("Finish the post you are writing first, or discard it.");
+  });
+
+  it("opens once, and not again after it was closed", () => {
+    const target = repeatingTarget();
+    const screen = props({ target });
+    render(screen);
+    expect(draft()).toMatchObject({ text: "Weekly tip", program: { id: "g1", revision: 2 } });
+    act(() => editor.props!.onClose());
+    render({ ...screen });
+    expect(editorOpen()).toBe(false);
+    render({ ...screen, target: undefined });
+    expect(editorOpen()).toBe(false);
+    // Asking again is a new target object.
+    render({ ...screen, target: repeatingTarget() });
+    expect(draft().text).toBe("Weekly tip");
+    expect(editorOpen()).toBe(true);
+  });
+
+  it("is not replaced by the defaults of a new post that still waits for the accounts", () => {
+    state.data = { ...state.data, snapshot: undefined, loading: true };
+    const screen = props({ target: { openNew: true } });
+    render(screen);
+    render({ ...screen, target: repeatingTarget() });
+    state.data = { ...state.data, snapshot: snapshot(), loading: false };
+    render({ ...screen, target: undefined });
+    expect(draft()).toMatchObject({ text: "Weekly tip", program: { id: "g1", revision: 2 } });
+  });
+});
+
 describe("unsaved drafts are not lost", () => {
   it("keeps words typed into a new post when the editor is closed and opened again", () => {
     render();
@@ -224,6 +288,20 @@ describe("unsaved drafts are not lost", () => {
     expect(draft().text).toBe("Half-written idea");
   });
 
+  it("keeps an unsaved post when another section sends a post to edit, and says why", () => {
+    const screen = props();
+    render(screen);
+    act(() => buttonWith("New post")!.click());
+    typeInEditor("Half-written idea");
+    // The editor is still open: its sheet would cover the reason, so it steps aside.
+    render({ ...screen, target: repeatingTarget() });
+    expect(editorOpen()).toBe(false);
+    expect(text()).toContain("Finish the post you are writing first, or discard it.");
+    act(() => buttonWith("Resume draft")!.click());
+    expect(draft().text).toBe("Half-written idea");
+    expect(draft().program).toBeUndefined();
+  });
+
   it("forgets a saved post when it is closed, so the next New post is empty", () => {
     render();
     openSavedPost();
@@ -235,18 +313,12 @@ describe("unsaved drafts are not lost", () => {
 });
 
 describe("posts that were already scheduled", () => {
-  it("locks a post that has jobs and says why", () => {
+  it("hides editing for a scheduled post", () => {
     state.data = { snapshot: snapshot([job]), programs: [], loading: false, refetch };
     render();
     openSavedPost();
-    // Clicking a scheduled post opens PostInspector with Edit post disabled and explaining why.
     expect(editorOpen()).toBe(false);
-    const edit = buttonWith("Edit post");
-    expect(edit).toBeDefined();
-    expect(edit!.getAttribute("aria-disabled")).toBe("true");
-    expect(edit!.getAttribute("aria-description")).toBe(
-      "This post was already scheduled or sent, so it can't be edited here.",
-    );
+    expect(buttonWith("Edit post")).toBeUndefined();
   });
 
   it("leaves a draft with no jobs editable", () => {
@@ -268,7 +340,8 @@ describe("after the editor finishes", () => {
     ["published", "Posts are being published. Follow the results in this calendar."],
     ["scheduled", "Posts scheduled. Follow the results in this calendar."],
     ["draft", "Draft saved."],
-    ["program", "Repeating program saved as paused. Review it before it starts."],
+    ["program", "Repeating post saved as paused. Review it before it starts."],
+    ["repeating", "Repeating post turned on."],
   ] as const)(
     "closes the editor, clears the draft, reloads and says what happened (%s)",
     (outcome, message) => {

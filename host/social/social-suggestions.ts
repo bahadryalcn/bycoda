@@ -1,3 +1,4 @@
+import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import type {
   PublicFact,
   SocialAgent,
@@ -29,7 +30,7 @@ import { parsePublishingSchedule } from "./social-schedule";
  * before the owner sees it.
  */
 
-export const SUGGESTION_NO_AGENT = "Choose an available text agent in the Social settings first.";
+export const SUGGESTION_NO_AGENT = "Choose a text model in Rules > What AI may do first.";
 export const SUGGESTION_GENERATION_FAILED =
   "AI generation failed or stopped. Check the selected agent/model on this host; no fallback provider was used.";
 export const SUGGESTION_MAX_OUTPUT = 30000;
@@ -65,8 +66,7 @@ function dedupeFolded(values: string[]): string[] {
   });
 }
 const collapse = (value: string) => value.replace(/\s+/g, " ").trim();
-const clip = (value: string, maximum: number) =>
-  value.length > maximum ? `${value.slice(0, maximum - 1)}…` : value;
+const clip = truncateGraphemes;
 
 function unusable(what: string, reason?: string): Error {
   return new Error(
@@ -165,10 +165,10 @@ export function planSuggestionPrompt(input: {
 }): string {
   return [
     'Propose ONE paused publishing plan for the owner to review. You have no authority to publish, approve, activate, use tools, read files, fetch secrets or contact anyone. Return JSON only: {"name":"...","campaignIds":["..."],"schedule":{"timeZone":"IANA zone","startTime":"HH:mm","endTime":"HH:mm","minIntervalMinutes":60,"maxIntervalMinutes":180},"rationale":"...","excluded":[{"campaignId":"...","reason":"..."}],"questions":["..."]}.',
-    "campaignIds is the ordered publishing sequence: use only ids from the eligible campaigns, each at most once, at least one. Every schedule value must be explicit: minIntervalMinutes and maxIntervalMinutes are whole minutes from 1 to 10080 (maximum at least minimum); an equal startTime and endTime means all day. List every eligible campaign you leave out in excluded with a short reason, and put anything the data does not answer in questions instead of guessing. Do not duplicate the existing plans.",
+    "campaignIds is the publishing order: use only ids from the eligible posts, each at most once, at least one. Every schedule value must be explicit: minIntervalMinutes and maxIntervalMinutes are whole minutes from 1 to 10080 (maximum at least minimum); an equal startTime and endTime means all day. List every eligible post you leave out in excluded with a short reason, and put anything the data does not answer in questions instead of guessing. Do not duplicate the existing plans.",
     `Context: ${JSON.stringify({ platform: input.platform, defaultTimeZone: input.defaultTimeZone, existingPlans: input.existingPlans })}`,
     DATA_RULE,
-    `Eligible campaigns (owner-authored; approved=false means the owner has not approved the exact content yet): ${JSON.stringify(input.pool)}`,
+    `Eligible posts (owner-authored; approved=false means the owner has not approved the exact content yet): ${JSON.stringify(input.pool)}`,
     `Owner instructions: ${JSON.stringify(input.instructions ?? "")}`,
   ].join("\n");
 }
@@ -196,12 +196,12 @@ export function validatePlanAnswer(
   if (!name) throw unusable(what, "the plan name is missing or too long");
   const eligible = new Set(eligibleIds);
   if (!Array.isArray(answer.campaignIds) || !answer.campaignIds.length)
-    throw unusable(what, "it chose no campaigns");
+    throw unusable(what, "it chose no posts");
   const campaignIds: string[] = [];
   for (const raw of answer.campaignIds) {
     if (typeof raw !== "string" || !eligible.has(raw))
-      throw unusable(what, "it chose a campaign outside the eligible pool");
-    if (campaignIds.includes(raw)) throw unusable(what, "it chose a campaign twice");
+      throw unusable(what, "it chose a post outside the eligible pool");
+    if (campaignIds.includes(raw)) throw unusable(what, "it chose a post twice");
     campaignIds.push(raw);
   }
   let schedule: SocialPublishingSchedule;
@@ -401,6 +401,7 @@ function narrowRule(rule: SocialRule, raw: unknown, facts: PublicFact[]): Propos
   return {
     proposal: {
       ruleId: rule.id,
+      ruleVersion: rule.version ?? 0,
       ruleName: rule.name,
       proposed,
       changes,

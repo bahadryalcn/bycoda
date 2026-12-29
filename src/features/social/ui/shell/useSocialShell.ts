@@ -9,14 +9,33 @@ export type ShellPanelState = {
   visited: SocialScreenId[];
 };
 
-export const START_PANEL: ShellPanelState = { screen: "command", visited: ["command"] };
+export const START_PANEL: ShellPanelState = { screen: "overview", visited: ["overview"] };
+
+type Panels = Record<string, ShellPanelState>;
+
+/** Every panel without its target, except the ones a navigation made since `before`. */
+function withoutOldTargets(panels: Panels, before: Panels): Panels {
+  return Object.fromEntries(
+    Object.entries(panels).map(([id, panel]) => [
+      id,
+      panel === before[id] ? { ...panel, target: undefined } : panel,
+    ]),
+  );
+}
 
 /**
  * Section state for every Host. Each computer keeps its own section, so switching the workspace
- * and coming back restores where that computer was.
+ * and coming back restores where that computer was. A target names an item of the computer and
+ * project it was opened in, so changing either drops it, unless the same navigation changed them.
  */
-export function useSocialShell(machineId: string) {
-  const [panels, setPanels] = useState<Record<string, ShellPanelState>>({});
+export function useSocialShell(machineId: string, projectId?: string) {
+  const [panels, setPanels] = useState<Panels>({});
+  const [seen, setSeen] = useState({ machineId, projectId, panels });
+  if (seen.machineId !== machineId || seen.projectId !== projectId) {
+    const kept = withoutOldTargets(panels, seen.panels);
+    setPanels(kept);
+    setSeen({ machineId, projectId, panels: kept });
+  } else if (seen.panels !== panels) setSeen({ ...seen, panels });
   const current = panels[machineId] ?? START_PANEL;
   const navigate = useCallback(
     (screen: SocialScreenId, target?: unknown, hostId = machineId) =>

@@ -34,12 +34,12 @@ export async function deleteCollection(
         ...uses.rules.map((rule) => ({
           key: `rule-${rule.id}`,
           tone: "warning" as const,
-          content: t("Capture rule {p0} adds people to this list.", { p0: rule.name }),
+          content: t("Rule {p0} adds people to this list.", { p0: rule.name }),
         })),
         ...uses.sequences.map((sequence) => ({
           key: `sequence-${sequence.id}`,
           tone: "warning" as const,
-          content: t("Sequence {p0} sends to this list.", { p0: sequence.name }),
+          content: t("Message series {p0} sends to this list.", { p0: sequence.name }),
         })),
       ],
     });
@@ -47,7 +47,7 @@ export async function deleteCollection(
   }
   const segment = collectionKind(list) === "segment";
   const ok = await confirm({
-    title: segment ? t("Delete this segment?") : t("Delete this list?"),
+    title: segment ? t("Delete this smart list?") : t("Delete this list?"),
     message: t("Delete {p0}?", { p0: name }),
     confirmLabel: t("Delete"),
     pendingLabel: t("Deleting…"),
@@ -55,7 +55,7 @@ export async function deleteCollection(
     consequences: [
       segment
         ? t("Only the saved conditions are removed. No person is deleted.")
-        : t("The people in it are not deleted. They stay in your audience and in other lists."),
+        : t("The people in it are not deleted. They stay in People and in other lists."),
     ],
     onConfirm: async () => {
       await client.lists.delete(list.id);

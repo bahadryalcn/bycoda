@@ -14,22 +14,34 @@ creates a blank vault; repair storage or restore the correct key before retrying
 
 ## Screens
 
-The Social workspace has eight sections in navigation order. The shell bar keeps the AI stop
-control, connection/project filters (including `All projects`), and `Cmd/Ctrl+K` Quick Jump
-visible across them.
+The Social workspace has six sections. The bar above them holds the computer and project picker
+(`All projects` by default), one status control, `Cmd/Ctrl+K` search and **Ask AI**. The status
+control shows the worst state first (Offline, Sending off, AI stopped, Running) and holds the
+switches for external sending and AI. How the owner uses each screen is in the
+[Social Media guide](../guides/social-media.md).
 
-| Screen              | Purpose                                                                                                                                                                                                                                    |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Command             | Control Room overview: AI command bar, clickable KPIs, Next posts, Accounts health, "Waiting for you" items needing the owner (browser checkpoints, approvals), activity feed.                                                             |
-| Content             | All-projects support, multi-channel calendar/list, full 2-column Post Inspector, Published view, and repeating programs, drag to reschedule, share a preview.                                                                              |
-| Inbox               | Unified conversations and comments (`All` / `Comments` / `Messages` / `Mentions`), flat or `By post` grouping with comment post context, and the unified `Automations` view, including follow-up rules.                                    |
-| Analytics           | 7-, 30-, and 90-day delivery and live platform metrics, daily trend, platform breakdown, and posts table, stored history and best times.                                                                                                   |
-| Audience            | People, lists, segments, capture rules, sequences and enrollments, the person panel (handles, interactions, consent record, delete and export), and import.                                                                                |
-| Studio              | Clips from long videos, then the Google AI creative generation workspace.                                                                                                                                                                  |
-| Live streaming      | OBS setup, going live on Social accounts, and TikTok LIVE intake for this computer; see [Live streaming](../guides/live-stream.md).                                                                                                        |
-| Accounts & Settings | Connections, account type and driver, per-account permissions, the autonomy policy, the browser section (visibility, live view, NEEDS_HUMAN), and the AI model settings; posting times, account sets, signatures, media library and feeds. |
+| Screen   | Purpose                                                                                                                                                                |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Overview | Items that need the owner (approvals, account requests, browser checkpoints, uncertain sends), next posts, setup steps and the activity history.                       |
+| Posts    | Calendar (week, month, list) with the editor and post details; Results; Library (media, Google AI, clips, signatures, account sets); [Live](../guides/live-stream.md). |
+| Inbox    | Comments, messages and mentions from every account, flat or by post, with replies.                                                                                     |
+| People   | People, lists, smart lists, the person panel (handles, interactions, consent record, delete and export) and import.                                                    |
+| Rules    | Reply rules, collect rules, message series, repeating posts, feeds and follow-up rules; **What AI may do** holds levels, limits, hours, project access and AI models.  |
+| Accounts | Connections and email senders. An account's page holds its posting times, connection and platform tools.                                                               |
 
-When the browser queue cannot refresh, Command shows the failure with a retry if the last list was empty.
+The screens use plain words for stored names. Actions, ids and records keep the stored names:
+
+| On screen                         | Stored name                                       |
+| --------------------------------- | ------------------------------------------------- |
+| Only prepares, Asks me, By itself | autonomy level `suggest`, `approve`, `autonomous` |
+| Answer people                     | reply rule, `automations.*`                       |
+| Collect people                    | `captureRules.*`                                  |
+| Message series                    | `sequences.*`, `enrollments.list`                 |
+| Repeating post                    | `programs.*`                                      |
+| Follow up a post                  | `boosts.*`                                        |
+| Smart list                        | list with `kind: "dynamic"`                       |
+
+When the browser queue cannot refresh, Overview shows the failure with a retry if the last list was empty.
 
 Screen state is retained across navigation. Drafts, forms and per-conversation reply
 text are independent. Switching hosts clears that host's private data. A failed refresh
@@ -38,7 +50,7 @@ keeps the last data and shows a retry action.
 AI activity uses **Completed** when an action finishes, including draft creation.
 **Sent** remains the delivery status for successfully sent jobs.
 
-The Accounts activity list merges sent jobs and AI actions newest first. It reads jobs 20 at a
+The activity on Overview merges sent jobs and AI actions newest first. It reads jobs 20 at a
 time (`workspace.snapshot` section `history`, `offsets.jobs`) and AI actions by `ai.actions.list`
 cursor, both with the selected project and the principal's readable accounts. **Load more**
 reads the next page of each source that still has rows; entries older than what an unfinished
@@ -46,7 +58,8 @@ source has loaded wait, so a later page never lands out of order.
 
 ### Social conversation panel
 
-**AI chat** opens a resizable conversation beside the workspace. At narrow widths it
+**Ask AI** opens a resizable conversation beside the workspace. Screens can prefill a
+sentence, which is never sent by itself and never replaces an unsent message. At narrow widths it
 uses a sheet. It renders the existing session transcript and composer, including
 model/account options, approvals, send, queue, steer and stop. Repository and worktree
 controls are hidden. Closing the panel preserves its conversation and unsent draft.
@@ -69,13 +82,10 @@ The decision-model suggestion dismisses immediately on **Set up** or **Not now**
 Dismissal belongs to the selected Host; cancelling setup does not bring it back.
 A configured decision model suppresses the suggestion as well.
 
-In **Accounts & Settings**, model selection uses the selected Host's catalog and
+In **Rules > What AI may do**, model selection uses the selected Host's catalog and
 provider accounts. The saved selection includes supported model options such as
 effort and the chosen provider account. Platform overrides show the effective model
-when they inherit the all-accounts choice. Account details group capabilities by
-state and keep permissions, autonomy and browser settings in expandable sections.
-An empty reply-rule list explains the disabled review action once. If the Host is
-offline, its connection requirement remains visible alongside the empty state.
+when they inherit the all-accounts choice.
 
 ## Account modes and driver selection
 
@@ -94,7 +104,7 @@ Every operation chooses a driver with these rules:
    whose API result is uncertain is never retried through the browser, and vice versa.
 4. Paid API products are never selected automatically.
 
-Audience collection follows the same rule. It uses the API where one exists. Where no
+Collecting people follows the same rule. It uses the API where one exists. Where no
 API exists, browser collection is on by default for public data, rate-limited, and can
 be turned off per account.
 
@@ -126,7 +136,7 @@ continue to apply.
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | X         | OAuth posts, text plus up to four JPEG/PNG images or one MP4, replies, delete, mentions and comments on own posts, profile read, metrics, rate-limit pause. DM read and reply with DM scopes. Likes/reposts are adapter functions without an operation row.                                                                                       | Posts, images or one video, mentions and saved-post comments, legacy web DM text, owner profile and follow controls.                                                                                                                                                                                                                                                                                                                                    | Quote posts and polls (no model field, not reachable), encrypted Chat, DM attachments, search-based discovery on the API (product tier dependent).                                                                                                                          |
 | Instagram | Professional account: HTTPS or uploaded (needs a public media address) image, feed Reel, Story (eligible Business account), mixed carousel up to four assets, owned-media comments and replies, comment moderation requests, insights and mentions, text inbox replies in the supported window.                                                   | Image, carousel or one video publishing, saved-post comments and replies, recognized existing-thread text replies, profile, post edit and delete, Highlights, new-DM composer, earnings panel, Live Producer.                                                                                                                                                                                                                                           | Cold or new DMs (platform forbidden), DM attachments on the browser path, hashtag discovery. AI queues post, profile, Highlight and DM draft changes with `instagram.management.request` and reads earnings with `instagram.earnings.read`. The owner approves each change. |
-| Facebook  | Managed Page text/link, up to four HTTPS photos, video, Reels from an uploaded MP4 with durable verification, Stories, native scheduling, comments (hide, delete, like), Messenger text replies in the response window, insights, earnings estimates, Live. AI queues Page, post, moderation and Live changes with `facebook.management.request`. | Personal or Page actor, text and media publishing, saved-post comments, recognized existing-thread Messenger replies. A browser-connected Page cannot choose Story in Content: a button opens the Facebook Story composer and the owner switches to the Page there.                                                                                                                                                                                     | Page post edit through the host, Groups, cold Messenger conversations.                                                                                                                                                                                                      |
+| Facebook  | Managed Page text/link, up to four HTTPS photos, video, Reels from an uploaded MP4 with durable verification, Stories, native scheduling, comments (hide, delete, like), Messenger text replies in the response window, insights, earnings estimates, Live. AI queues Page, post, moderation and Live changes with `facebook.management.request`. | Personal or Page actor, text and media publishing, saved-post comments, recognized existing-thread Messenger replies. A browser-connected Page cannot choose Story in the post editor: a button opens the Facebook Story composer and the owner switches to the Page there.                                                                                                                                                                             | Page post edit through the host, Groups, cold Messenger conversations.                                                                                                                                                                                                      |
 | LinkedIn  | Member and Page posts with text, images, PDF, MP4, polls and article links. Known-post management, comment actions and scoped analytics.                                                                                                                                                                                                          | Verified member or Page publishing and comments, personal chats, mentions and account setup.                                                                                                                                                                                                                                                                                                                                                            | Native newsletters, Page messaging, InMail and stream start require provider-side workflows.                                                                                                                                                                                |
 | YouTube   | Resumable video and Shorts upload, video metadata, thumbnails, playlists, comments and moderation, subscriptions, channel branding, Analytics and eligible earnings, Live and Super Chats. AI queues channel update and video, playlist, comment and Community deletes with `youtube.changes.request`; the owner approves in Review.              | Studio upload, first-page video and Short lookup, owner-confirmed video deletion with a receipt and fresh read, comments and replies, likes and hearts, Community text/image/poll posts, channel profile fields and Earn status.                                                                                                                                                                                                                        | Platform verification and eligibility (Google verifies sensitive Analytics scopes). General DMs unavailable. See the YouTube section for scope, quota and file limits.                                                                                                      |
 | TikTok    | Direct Post and inbox upload, Display profile and metrics, and approved Business comments, mentions and reporting.                                                                                                                                                                                                                                | Studio publishing and post management, comments, visible DM previews and sending, profile and privacy, audience, insights, earnings and LIVE setup/replies. AI queues follow, comment like, hide, pin and reply, LIVE reply, profile update, privacy update and post delete with `tiktok.changes.request`; the owner approves in TikTok changes. A comment reply on a non-Business browser account opens the TikTok Studio comments page for the owner. | Stories, public keyword/hashtag search, native scheduling (the Host scheduler publishes), comment delete and mobile-only controls. Browser and Business availability depend on account eligibility.                                                                         |
@@ -292,7 +302,7 @@ connected professional accounts. Select the permissions for each operation
 when connecting or reconnecting. App Review, account eligibility and actual
 permission grants still determine availability.
 
-- Content supports HTTPS or [uploaded](#uploaded-media-for-instagram-and-threads) images,
+- The post editor supports HTTPS or [uploaded](#uploaded-media-for-instagram-and-threads) images,
   feed Reels, carousels of up to 20 items and
   single-item Stories for eligible Business accounts. The Host schedules each
   publication and persists container and submission state. Available metadata
@@ -356,7 +366,7 @@ permission grants still determine availability.
   video**, and capture the URL and key when Instagram displays the two fields.
   The Host saves both in its OS-backed vault. The private window is excluded
   from browser tracking and live view. The owner can start or end the broadcast
-  on a recognized Producer screen. Select the account in **Live streaming** to send
+  on a recognized Producer screen. Select the account in **Posts > Live** to send
   the feed from OBS. Inbox receives signed Live comments, and eligible comment replies
   follow the existing review queue. Meta permits private replies to Live
   comments during the broadcast.
@@ -406,7 +416,7 @@ permission grants still determine availability.
 - LinkedIn Live credentials come from the owner's scheduled event in Live Studio.
   The Host stores the destination in credential storage. `linkedin.live.status` returns
   the event ID and custody state to authorized callers. Select the account in
-  **Live streaming** to send the feed from OBS, then use Live Studio to put the event
+  **Posts > Live** to send the feed from OBS, then use Live Studio to put the event
   on air or end it.
 - With an approved OAuth Page connection, the owner can load Live event comments by event
   ID. Enable **LinkedIn Live comments** in the OAuth permissions to request `r_events`
@@ -708,9 +718,9 @@ list. Partial friend results indicate that more entries may exist.
   requires an author-deletion tombstone on the same permalink. A submission with
   an unconfirmed outcome remains in review across Host restarts.
 
-## Audience, lists and capture rules
+## People, lists and collect rules
 
-The Audience screen manages people, not just rows. A **person** groups one or more
+The People screen manages people, not just rows. A **person** groups one or more
 platform handles, email addresses and interaction history. A **handle** belongs to one
 account and platform. People are merged by suggestion first: same handle, linked profile
 or email. The owner decided that automatic merge is allowed only on an exact email match. Similar
@@ -719,15 +729,18 @@ names never merge people.
 - **Lists** are owner-named sets of people. Adding or removing members is a list operation,
   not a consent operation. `lists.addMembers` reports `added` and `skipped` counts.
   `lists.removeMembers` reports `removed`. Both accept up to 500 people per action.
-  Audience uses these counts for list and sequence membership feedback.
-- **Segments** are saved filters over people fields and interactions. They do not infer
-  sensitive traits. `people.list` accepts an optional `search` name criterion (up to 200
-  characters). The Host combines it with the saved segment or supplied filter before
-  applying the page cursor. Older Hosts require an update to search within a segment that
-  already has a saved name criterion.
-- **Capture rules** (`captureRules.*`) collect people from public sources, for example
-  keyword search or a post's commenters, into lists. Rules can be enabled or disabled.
-  Browser capture covers public data only, as the owner decided.
+  The People screen uses these counts for list and series membership feedback.
+- **Smart lists** (`kind: "dynamic"`) are saved filters over people fields and interactions.
+  They do not infer sensitive traits and take no members by hand. `people.list` accepts an
+  optional `search` name criterion (up to 200 characters). The Host combines it with the saved
+  or supplied filter before applying the page cursor. Older Hosts require an update to search
+  within a smart list that already has a saved name criterion.
+- **Collect rules** (`captureRules.*`) add people from a source, for example a post's
+  commenters, message senders or a keyword search, to a list (`kind: "static"`). A rule can also
+  tag them or enroll them in a series. It counts only events after it was turned on. Turning it
+  on needs the `audience` level `autonomous` on the account; turning it off needs no level.
+  `audience.collect` does the same once, up to a `limit`. Browser collection covers public data
+  only, as the owner decided.
 - **Import** (`audience.import`) is owner-only. Imported labels never grant consent and never
   alter opt-outs. A file is at most 5 MiB decoded and 5000 contacts. A spreadsheet reads only its
   first sheet, in a worker thread, within 20,000 rows by 200 columns and a bounded expanded
@@ -744,10 +757,18 @@ email and comments are allowed for any person who is not suppressed, when the ac
 autonomy level for the action allows it. There is no per-contact consent gate. Consent
 records remain informational data that the owner can read and edit.
 
-- **Sequences** are ordered steps (message, email, comment) with waits between them.
-  Enrollments hold the state for each person. `sequences.start`, `sequences.pause` and
-  `sequences.stats` manage them. Each send step goes through the same gates as any other send.
-  Unexpected errors before a step advances delay that enrollment by 1, 2, 4 and 8 minutes.
+- **Series** (`sequences.*`) are 1 to 10 ordered steps (message, email, comment) with waits
+  between them. Enrollments hold the state for each person, and a reply ends that person's
+  enrollment. Each send step goes through the same gates as any other send, also when the owner
+  started the series: `outreach` and the level of the step's own channel must allow it, and a step
+  whose level does not allow it waits.
+- **Start, resume, pause, delete.** `sequences.start` turns a series on and enrolls the people who
+  are in its list and not enrolled yet, also when the series was only paused.
+  `sequences.resume` continues the people already enrolled and adds nobody; it is owner-only.
+  Pause a series before editing it. Changing its list ends the enrollments from the old list.
+  `sequences.delete` works on a running series, ends its enrollments, and is refused while a
+  collect rule enrolls people in it.
+- **Errors.** Unexpected errors before a step advances delay that enrollment by 1, 2, 4 and 8 minutes.
   A fifth consecutive error marks the enrollment failed. Other due enrollments can proceed.
 - **Pacing** limits how fast a sequence advances per account and channel. Pacing does not
   override platform limits or daily limits.
@@ -791,6 +812,20 @@ As you type, search shows matching loaded conversations in the current account a
 filter while the Host checks the complete inbox. Saving a tag updates loaded rows from the
 Host's receipt. Text searches refresh to include conversations that gained or lost a match.
 
+**Replies.** One inbound message gets one answer.
+
+- `replies.send` returns the job with `conflict`. It is `true` when a different draft already
+  answered the same message; nothing new is queued and the caller's draft stays.
+- The owner approves the full text and destination. The Host stores the approval together with the
+  cancelled sends it saw, so an older approval can never send after a later cancellation.
+- To send again after a send was cancelled before dispatch, approve the draft again and pass
+  `retryApprovedAt` (the draft's `approvedAt`) with a new `requestId`. The Host refuses it when the
+  approval is newer, when a send already exists or when another cancellation came in between.
+- `jobs.forDraft` (`draftId`) returns every job for that message and reply type, including jobs of
+  earlier drafts. `comments.destination` (`draftId`) returns the post a comment draft goes to, with
+  the author, text, media and link when the Host knows them. Both are owner-only reads for the
+  app's review and are not session tools.
+
 - `inbox.unified` lists threads across accounts. `inbox.timeline` reads one person's events across channels a page at a time: the newest 200, then older pages by the returned `next` cursor (`<at>|<eventId>`, the same format as `inbox.unified`), until `next` is absent at the start of the conversation. `inbox.setStatus` changes the status and tags. Each field is optional and an unsent one keeps the stored value: the screen sends only the status, or `addTags`/`removeTags` for one tag, never the list snapshot, and the Host merges in one store transaction after the conversation-visibility check. `tags` still replaces the whole list and cannot be combined with the tag deltas. `inbox.replyOptions` lists allowed reply
   types for the thread.
 - **Auto-refresh is on by default.** Only an explicitly stored "false" turns it off. The
@@ -798,32 +833,38 @@ Host's receipt. Text searches refresh to include conversations that gained or lo
   account polls every 60 seconds, a browser-session account every 5 minutes and an account
   with a live webhook every 15 minutes; overrides never go below 60 seconds. Every
   platform's cursor is durable, so a restart resumes from the last read item. The Inbox and
-  Content screens refresh by re-reading only their newest page and merging it into the pages
+  Posts screens refresh by re-reading only their newest page and merging it into the pages
   already loaded; rows deleted far down a long list disappear on the next full reload
   (for example, Check now).
 - Polling is bounded. Each platform reads a fixed page per cycle, and backlog continues
   on the next cycle. Coverage is reported per channel. A partial or blocked channel never
   reports an empty inbox.
 - Inbound text is untrusted data. It cannot change grants, autonomy, suppression or secrets.
-- **Rules.** A keyword rule sends one verified answer from the project profile. A rule with
+- **Reply rules** (`automations.*`). A keyword rule sends one verified answer from the project profile. A rule with
   `replyTo: "all"` answers every message or comment: the rule's AI agent writes the reply from the
   profile, the rule's `instructions` and the last 12 entries of the conversation, without tools.
   It needs an AI agent and allows up to 1,000 replies a day, 15 to one person in an hour. An
   exact keyword answer goes first. Legal threats, passwords, tokens and attempts to change the
   instructions, a stop word, an opt-out or a reached limit leave the message to a person.
+  A rule can be saved turned off without project access. Access is checked when it is turned on:
+  the project needs `draft`, and `reply` for automatic answers. An update saves the rule turned off.
 - When several projects can read an account, a new conversation goes to the only one that may
   reply. With more than one, the owner assigns it.
 
 ## Autonomy policy
 
-Each account has an autonomy policy. It sets one level per action. The actions are
-`publish`, `reply`, `comment`, `message`, `email`, `outreach`, `audience` and `contacts`.
+Each account has an autonomy policy, shown as **Rules > What AI may do**. It sets one level per
+action. The actions are `publish`, `reply`, `comment`, `message`, `email`, `outreach`, `audience`
+and `contacts`.
 
-| Level               | Meaning                                                                                         |
-| ------------------- | ----------------------------------------------------------------------------------------------- |
-| `suggest` (default) | AI proposes the item. The owner acts. Nothing is queued for sending.                            |
-| `approve`           | AI queues the item. The owner approves each item before it is sent.                             |
-| `autonomous`        | AI sends without per-item approval, within the limits below. Only the owner can set this level. |
+| Level               | On screen     | Meaning                                                                                         |
+| ------------------- | ------------- | ----------------------------------------------------------------------------------------------- |
+| `suggest` (default) | Only prepares | AI proposes the item. The owner acts. Nothing is queued for sending.                            |
+| `approve`           | Asks me       | AI queues the item. The owner approves each item before it is sent.                             |
+| `autonomous`        | By itself     | AI sends without per-item approval, within the limits below. Only the owner can set this level. |
+
+`email`, `outreach`, `audience` and `contacts` have no review queue, so for them `approve` acts
+like `suggest` and the screen does not offer it.
 
 Default daily limits per account and action (from `DEFAULT_AUTONOMY`): publish 10,
 reply 100, comment 50, message 50, email 100, outreach 200, audience 2000, contacts 2000.
@@ -843,7 +884,10 @@ lowered level stops it. These checks always apply, at every level:
 
 The owner principal never uses the autonomy path. Owner actions follow the owner's
 normal approval flow. `autonomy.get` is available to AI and read-only. `autonomy.set` is
-owner-only.
+owner-only. `accounts.changeAccess` is the owner's one-step change from the screen: for one account
+and one project it adds or removes permissions and changes at most one level, in one transaction,
+so a level is never saved without the access it needs. It asks for `confirm: "ENABLE_AUTONOMY"`
+when a level becomes `autonomous`. Lowering a level leaves the project's permissions as they are.
 
 Decisions behind this policy: [decision provenance](../../.agents/skills/feature-social-media/references/decisions.md).
 
@@ -870,7 +914,7 @@ Otherwise the job becomes NEEDS_HUMAN.
 
 **NEEDS_HUMAN.** A captcha, a verification step, a suspicious-login screen, a login prompt
 or an unexpected screen stops automation for that account. The job waits as NEEDS_HUMAN
-and the owner is notified. The Command screen lists these items with a live view and an
+and the owner is notified. Overview lists these items with a live view and an
 "I'm done" action. The desktop also alerts the owner (see "Owner notifications" below).
 Automation never clicks, types or solves a captcha,
 verification or suspicious-login screen. The decision layer treats these states as
@@ -969,17 +1013,16 @@ logo and Instagram bio and profile photo use the same owner profile transport.
 Unsupported fields are rejected. A partial or uncertain update requires inspection and is
 never repeated automatically.
 
-## Content, repeats and AI programs
+## Posts, repeats and AI programs
 
-The Content screen holds drafts and approved content. Each piece of content has exact text,
+The Posts screen holds drafts and approved content. Each piece of content has exact text,
 media, links and per-account variants. Editing content invalidates its approval. Queued or
 dispatched content is not edited in place.
 
-- **Repeat** (on the Content editor) schedules recurring publication of approved content.
-  Interval, fixed-time and weekday schedules use IANA time zones. Each approved variant is
+- **Repeat** (in the post editor) saves a program that publishes the same text to every
+  account on a schedule. Schedules use IANA time zones. Each approved variant is
   published once per occurrence. A finite pool stops when exhausted and never invents new
-  content. The former standalone publishing plans and program screen are folded into this
-  control.
+  content. Repeating posts are listed in **Rules**.
 - **AI programs** generate content from a topic brief, verified public facts and brand
   voice, then schedule it. See [AI campaign programs](social-programs.md).
 - Under the Publish autonomy level, a program's occurrences can dispatch without per-item
@@ -1066,13 +1109,13 @@ read. Records live in the audience store.
 
 When a project's social work needs a platform account the project does not have, the AI calls the `accounts.request` tool (`projectId`, `platform`, optional `accountType`, `reason`, optional suggested name and username). The tool only asks the owner: it creates nothing on any platform and has no external effect, so it is not an autonomy action. The Host validates that the caller owns the project, that the platform has a browser route and a supported browser account type, and that the project has no connected account for the platform granted to it. An open request for the same project, platform and account type is returned instead of a duplicate. Records are stored as `account-request` rows in the audience store with status `pending`, `approved`, `dismissed` or `fulfilled`.
 
-The owner-only methods `accounts.requests.list`, `accounts.requests.approve` and `accounts.requests.dismiss` are never tools. `approve` takes `id`, `mode` (`create` or `signin`) and an optional `name`. It creates the browser account through `accounts.create`, grants the requesting project `read` and `draft`, records the `accountId` and returns it; the Social Command screen then opens the existing signup window (`create`) or starts the existing browser sign-in (`signin`). Approval grants no send authority. A request becomes `fulfilled` when `accounts.requests.list` finds its account connected.
+The owner-only methods `accounts.requests.list`, `accounts.requests.approve` and `accounts.requests.dismiss` are never tools. `approve` takes `id`, `mode` (`create` or `signin`) and an optional `name`. It creates the browser account through `accounts.create`, grants the requesting project `read` and `draft`, records the `accountId` and returns it; Overview then opens the existing signup window (`create`) or starts the existing browser sign-in (`signin`). Approval grants no send authority. A request becomes `fulfilled` when `accounts.requests.list` finds its account connected.
 
 ## Owner notifications
 
 Items that wait for the owner reach the owner through the existing notification model, whether or not the Social screen is open. Four kinds: a new pending project account request, a job or account in NEEDS_HUMAN, a connected, unpaused account that needs a new sign-in, and unread feedback on a shared preview link (`previewLinks.unread`; opening the post's share dialog marks it read). A sign-in is signalled by `expiresAt <= now`, which the Host sets when a poll or send fails with an expired session; API accounts count only 15 minutes after the expiry, so the Host's due-refresh sweep has had its chance, and browser accounts count at once. The item id carries the expiry value, so a later expiry notifies again and a reconnect clears the item.
 
-**Desktop.** The lead workspace window reads `accounts.requests.list`, `browser.needsHuman.list` and the accounts snapshot from the Social authority Host (this computer when none is set) about once a minute, announces each item id once and remembers announced ids on this computer (`bycoda.notifications.social.announced.v1`, newest 300), so a poll or a restart never repeats one. An announcement follows the "Needs your input" event setting, the master switch, the per-project "Agent approvals and questions" mute and the unfocused-window rule: it adds a Notifications history entry (muted projects excepted), sends one desktop banner per poll (a summary when several are new) and adds to the taskbar and Dock count while the item waits. A waiting browser task or an account belongs to every project it is granted to; it is muted only when all of them are muted. A locked project is logged with the masked wording and never bannered or counted. Clicking opens Social on Command, or on Accounts focused on that account for a sign-in.
+**Desktop.** The lead workspace window reads `accounts.requests.list`, `browser.needsHuman.list` and the accounts snapshot from the Social authority Host (this computer when none is set) about once a minute, announces each item id once and remembers announced ids on this computer (`bycoda.notifications.social.announced.v1`, newest 300), so a poll or a restart never repeats one. An announcement follows the "Needs your input" event setting, the master switch, the per-project "Agent approvals and questions" mute and the unfocused-window rule: it adds a Notifications history entry (muted projects excepted), sends one desktop banner per poll (a summary when several are new) and adds to the taskbar and Dock count while the item waits. A waiting browser task or an account belongs to every project it is granted to; it is muted only when all of them are muted. A locked project is logged with the masked wording and never bannered or counted. Clicking opens Social on Overview, or on Accounts focused on that account for a sign-in.
 
 **Privacy.** Text names the platform and the reason only, never the project, the account name or the AI's request text. A feedback notice also quotes the shortened reply, written by the visitor, after the app's own wording.
 
@@ -1115,6 +1158,21 @@ accounts.directory    owner.operations        owner.read             owner.run
 Platform tools (YouTube, TikTok, Snapchat, LinkedIn, Facebook, Instagram and X) are listed in
 their sections above and in `src/features/social/model/socialTools.ts`.
 
+Main jobs and their actions. "Asks" means that the owner answers one `owner.run` question, unless
+the account's level already lets AI act by itself:
+
+| Job                       | Actions                                                                                                | Owner                                                                             |
+| ------------------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| Connection status         | `accounts.directory`, `accounts.list`, `capabilities.get`, `browser.needsHuman.list`, `ai.summary`     | Signs in                                                                          |
+| Plan and schedule a post  | `slots.next`, `campaigns.create`, `campaigns.preview`, `campaigns.schedule`                            | Asks: `campaigns.approveReviewed`, `campaigns.scheduleReviewed`                   |
+| Repeat a post             | `programs.configure`, `programs.generate`, `.status`                                                   | Asks: `programs.activate`                                                         |
+| Answer                    | `inbox.unified`, `thread.read`, `replies.draft`, `replies.send`                                        | Asks: `drafts.approve`                                                            |
+| Reply rule                | `automations.create`, `automations.pause`; `owner.read` `automations.list`                             | Asks: `automations.activate`, `.update`, `.delete`                                |
+| Collect people            | `lists.save`, `audience.collect`, `captureRules.save`, `.setEnabled`, `.delete`                        | Level `audience` at `autonomous`; no one-time approval exists                     |
+| Message series            | `sequences.save`, `sequences.start`, `sequences.pause`, `sequences.stats`                              | Levels `outreach` and the step's channel at `autonomous`; `sequences.delete` asks |
+| Feeds and follow-up rules | `feeds.list`; follow-up rules cannot be listed by an agent                                             | Asks: `feeds.save`, `boosts.save`, `boosts.setEnabled`                            |
+| Results                   | `jobs.status`, `campaigns.status`, `metrics.history`, `metrics.bestTimes`, the platform insights tools | None                                                                              |
+
 Rules for every tool:
 
 - A tool cannot exceed the account's autonomy level, suppression, limits, working hours,
@@ -1129,6 +1187,13 @@ Rules for every tool:
   undo when one exists. `ai.actions.list` reads the log. `ai.actions.undo` reverts an undoable
   action.
 - `ai.stop` is available to any principal. `ai.resume` is owner-only.
+- Rules and series carry a `version`. `automations.*`, `captureRules.*` and `sequences.*` writes on
+  the Host accept an optional `expectedVersion` and refuse a record that changed since. `owner.run`
+  adds it from the record the owner reviewed for `automations.activate`, `.update`, `.delete` and
+  `sequences.delete`. The direct tools do not take it.
+- These have no agent path: `sequences.resume`, `accounts.changeAccess` (use `accounts.grants` and
+  `autonomy.set` in one `owner.run`), `jobs.forDraft`, `comments.destination` and the
+  `retryApprovedAt` field of `replies.send`.
 - `owner.run` takes 1 to 10 owner operations (`owner.operations` lists them): project links and
   permissions, autonomy, sending, reply and follow-up rules, program activation, approvals and
   platform changes that wait for review. The owner answers one dialog in the app that shows the
@@ -1147,7 +1212,7 @@ Rules for every tool:
 - `previewLinks.create` returns its address once. The stored receipt leaves it out.
 - Sign-in, credentials and captchas are not available through `owner.run`.
 - These four tools also work in the global Assistant Room, without an account or a project.
-- Plans from `ai.command` cannot use the `owner.*` tools. They are stored and run through their own plan operations. A step that
+- The editor's **Write with AI** uses `ai.command`. Its plans cannot use the `owner.*` tools, and a step that
   needs approval runs only after owner approval.
 
 The native and headless backends provide a memory-only session credential to the agent
@@ -1273,7 +1338,7 @@ Facebook browser replies require the exact post and parent comment. Messenger
 uses an existing conversation with the verified participants and thread ID.
 The Host checks the destination again immediately before submitting either send.
 
-A browser-connected Page owner can delete an exact post from **Accounts and Settings**
+A browser-connected Page owner can delete an exact post from **Accounts**
 by providing its direct Facebook permalink. The Host checks the current Page actor,
 the post's author, and the owner's action approval before the final click. The
 operation needs a deletion acknowledgement and an unavailable view on the same

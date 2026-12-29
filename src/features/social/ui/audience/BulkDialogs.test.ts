@@ -77,7 +77,7 @@ describe("BulkDialog list", () => {
       });
       await flush();
       expect(bodyText()).toContain("Select up to 500 people for this action.");
-      const label = action === "list" ? "Add to list" : "Add to sequence";
+      const label = action === "list" ? "Add to list" : "Add to series";
       expect(buttonByText(label)?.getAttribute("aria-disabled")).toBe("true");
       clickButton(label);
       expect(mock.lists.addMembers).not.toHaveBeenCalled();
@@ -92,11 +92,11 @@ describe("BulkDialog list", () => {
     expect(buttonByText("Add to list")?.disabled).toBe(false);
   });
 
-  it("explains that a list must be chosen when no static list exists", async () => {
+  it("explains that a list must be created when no static list exists", async () => {
     renderDialog(clientMock(), { lists: [SEGMENT_LIST] });
     await flush();
     expect(buttonByText("Add to list")?.getAttribute("aria-disabled")).toBe("true");
-    expect(bodyText()).toContain("Choose a list.");
+    expect(bodyText()).toContain("No lists yet.");
   });
 
   it("calls onDone after the action so the table can reload, and switches the footer to Done", async () => {
@@ -239,8 +239,8 @@ describe("BulkDialog failure report", () => {
   });
 });
 
-describe("BulkDialog sequence", () => {
-  it("says the sequence runs for its own list and adds the people to that list", async () => {
+describe("BulkDialog series", () => {
+  it("says the series runs for its own list and adds the people to that list", async () => {
     const mock = clientMock({
       sequences: { ...clientMock().sequences, list: vi.fn(async () => ({ items: [sequence] })) },
     });
@@ -248,13 +248,13 @@ describe("BulkDialog sequence", () => {
     await flush();
     act(() => document.querySelector<HTMLButtonElement>('button[aria-label="Help"]')!.click());
     expect(bodyText()).toContain("so the selected people are added to that list");
-    pickOption("Sequence", "Spring follow-up");
-    clickButton("Add to sequence");
+    pickOption("Message series", "Spring follow-up");
+    clickButton("Add to series");
     await flush();
     expect(mock.lists.addMembers).toHaveBeenCalledWith({ listId: "l9", personIds: ["p1", "p2"] });
   });
 
-  it("shows the Host error when the sequences cannot be loaded", async () => {
+  it("shows the Host error when the series cannot be loaded", async () => {
     const mock = clientMock({
       sequences: {
         ...clientMock().sequences,
@@ -265,16 +265,16 @@ describe("BulkDialog sequence", () => {
     });
     renderDialog(mock, { action: "sequence" });
     await flush();
-    expect(bodyText()).toContain("Could not read sequences.");
+    expect(bodyText()).toContain("Could not read message series.");
     expect(bodyText()).not.toContain("Sequences are unavailable.");
     act(() =>
       document
         .querySelector<HTMLButtonElement>(
-          'button[aria-label="Details: Could not read sequences."]',
+          'button[aria-label="Details: Could not read message series."]',
         )!
         .click(),
     );
     expect(bodyText()).toContain("Sequences are unavailable.");
-    expect(buttonByText("Add to sequence")?.getAttribute("aria-disabled")).toBe("true");
+    expect(buttonByText("Add to series")?.getAttribute("aria-disabled")).toBe("true");
   });
 });

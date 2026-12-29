@@ -1,13 +1,13 @@
 import { formatNumber, t } from "../../../../../shared/i18n";
 import { Button } from "../../../../../shared/ui/Button";
 import { Checkbox } from "../../../../../shared/ui/Checkbox";
-import { Disclosure } from "../../../../../shared/ui/Disclosure";
 import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
 import { NumberField } from "../../../../../shared/ui/NumberField";
 import { Select } from "../../../../../shared/ui/Select";
 import { TextField } from "../../../../../shared/ui/TextField";
 import { Text } from "../../../../../shared/ui/Text";
 import type { ContentMedia, InstagramDraft, InstagramTagDraft } from "../contentDraft";
+import { MoreOptions } from "./OptionParts";
 import type { PlatformFieldProps } from "./PlatformFields";
 
 function InstagramTags({
@@ -135,6 +135,15 @@ export function InstagramFields({ account, media, value, disabled, onChange }: P
   const story = options.format === "story";
   const change = (next: Partial<InstagramDraft>) =>
     onChange({ ...value, instagram: { ...options, ...next } });
+  const tags = (
+    <InstagramTags
+      media={media}
+      story={story}
+      tags={options.userTags ?? []}
+      disabled={disabled}
+      onChange={(userTags) => change({ userTags })}
+    />
+  );
   return (
     <FieldGroup legend={t("Instagram publishing")} hideLegend disabled={disabled}>
       <Select
@@ -158,34 +167,25 @@ export function InstagramFields({ account, media, value, disabled, onChange }: P
             "Caption, link, collaborators, location and alt text apply only to feed posts and Reels.",
           )}
         </Text>
-      ) : (
-        <>
-          {media
-            .filter((item) => item.media.kind === "image")
-            .map((item) => (
-              <TextField
-                key={item.localId}
-                label={t("Alt text for {p0}", { p0: item.name })}
-                value={options.altText?.[item.localId] ?? item.media.alt ?? ""}
-                maxLength={1000}
-                onChange={(event) =>
-                  change({
-                    altText: { ...options.altText, [item.localId]: event.target.value },
-                  })
-                }
-              />
-            ))}
-        </>
-      )}
-      <Checkbox
-        size="body"
-        checked={options.isAiGenerated ?? false}
-        label={t("Label as AI-generated")}
-        onChange={(event) => change({ isAiGenerated: event.target.checked })}
-      />
-      {story ? null : (
-        <Disclosure summary={t("More Instagram options")} variant="row" size="sm">
-          <div className="content-platform-more">
+      ) : null}
+      <MoreOptions
+        used={
+          !!(
+            options.isAiGenerated ||
+            options.collaborators?.length ||
+            options.locationId ||
+            options.userTags?.length
+          )
+        }
+      >
+        <Checkbox
+          size="body"
+          checked={options.isAiGenerated ?? false}
+          label={t("Label as AI-generated")}
+          onChange={(event) => change({ isAiGenerated: event.target.checked })}
+        />
+        {story ? null : (
+          <>
             <TextField
               label={t("Instagram collaborators")}
               description={t("Enter up to three usernames, separated by commas.")}
@@ -205,25 +205,10 @@ export function InstagramFields({ account, media, value, disabled, onChange }: P
               value={options.locationId ?? ""}
               onChange={(event) => change({ locationId: event.target.value || undefined })}
             />
-            <InstagramTags
-              media={media}
-              story={story}
-              tags={options.userTags ?? []}
-              disabled={disabled}
-              onChange={(userTags) => change({ userTags })}
-            />
-          </div>
-        </Disclosure>
-      )}
-      {story ? (
-        <InstagramTags
-          media={media}
-          story={story}
-          tags={options.userTags ?? []}
-          disabled={disabled}
-          onChange={(userTags) => change({ userTags })}
-        />
-      ) : null}
+          </>
+        )}
+        {tags}
+      </MoreOptions>
     </FieldGroup>
   );
 }

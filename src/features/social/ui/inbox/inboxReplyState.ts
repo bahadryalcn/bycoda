@@ -6,6 +6,7 @@ export type ReplyDraft = {
   text: string;
   factIds: string[];
   instagramPrivateReply?: true;
+  facebookPrivateReply?: boolean;
   instagramAttachment?: { kind: InstagramDirectMediaKind; url: string; file?: File };
 };
 type ReplyState = {

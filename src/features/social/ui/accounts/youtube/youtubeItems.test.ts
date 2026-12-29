@@ -185,6 +185,25 @@ describe("YouTube section structure", () => {
     ]);
   });
 
+  it("keeps monetary reports separate from performance and quota requests", () => {
+    expect(youtubeViews("analytics").map((row) => row.value)).toEqual([
+      "analytics",
+      "earnings",
+      "quota",
+    ]);
+    expect(youtubeViews("analytics", true)).toEqual([]);
+    const [performance] = youtubeViewForms("analytics", false, "analytics");
+    expect(
+      performance?.fields?.find((field) => field.key === "kind")?.choices?.map((row) => row.value),
+    ).toEqual(["overview", "daily", "traffic"]);
+    const [earnings] = youtubeViewForms("analytics", false, "earnings");
+    expect(earnings?.fixed).toEqual({ kind: "earnings" });
+    expect(earnings?.fields?.some((field) => field.key === "kind")).toBe(false);
+    expect(youtubeViewForms("analytics", false, "quota").map((form) => form.action)).toEqual([
+      "youtube.quota.status",
+    ]);
+  });
+
   it("opens reads and reports on their first choice but makes writes choose", () => {
     const [list] = youtubeForms("subscriptions", false);
     expect(withDefaults(list!, {}).direction).toBe("outgoing");

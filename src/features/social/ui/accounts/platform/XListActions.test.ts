@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SocialAccount } from "../../../model/social";
 import type { SocialClient } from "../../../model/socialClient";
 import { XListActions } from "./XListActions";
+import { XPostActions } from "./XPostActions";
 
 const account = {
   id: "x1",
@@ -37,6 +38,20 @@ function button(label: string) {
   if (!found) throw new Error(`Missing button ${label}.`);
   return found;
 }
+
+it.each(["browser", "oauth"] as const)("does not preselect deletion for %s posts", (connection) => {
+  act(() =>
+    root.render(
+      createElement(XPostActions, {
+        account: { ...account, connection, xApiProduct: "enterprise" },
+        client: {} as SocialClient,
+        disabled: false,
+      }),
+    ),
+  );
+  expect(element.textContent).not.toContain("Delete post");
+  expect(element.textContent).toContain("Choose an action");
+});
 
 it("loads later pages of owned lists and of list members", async () => {
   const request = vi.fn(async (_action: string, input: Record<string, unknown>) => {

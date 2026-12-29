@@ -65,7 +65,7 @@ describe("deleting a list that other work uses", () => {
     await saveList(f.ctx(OWNER), { id: "team", name: "Team", kind: "static" });
     await saveRule(f.ctx(OWNER), ruleInput());
     await expect(deleteList(f.ctx(OWNER), { id: "team" })).rejects.toThrow(
-      'The capture rule "Commenters of post" adds people to this list.',
+      'The collect rule "Commenters of post" adds people to this list.',
     );
     expect(await f.store.getList("team")).toBeDefined();
     await deleteRule(f.ctx(OWNER), { id: "rule-1" });
@@ -77,7 +77,7 @@ describe("deleting a list that other work uses", () => {
     await saveList(f.ctx(OWNER), { id: "team", name: "Team", kind: "static" });
     await f.store.putRecord("sequence", "seq-1", sequence({ status: "active" }));
     await expect(deleteList(f.ctx(OWNER), { id: "team" })).rejects.toThrow(
-      'The sequence "Welcome" sends to this list.',
+      'The message series "Welcome" sends to this list.',
     );
     expect(await f.store.getList("team")).toBeDefined();
   });
@@ -112,7 +112,7 @@ describe("capture rules", () => {
     await saveList(f.ctx(OWNER), { id: "team", name: "Team", kind: "static" });
     await expect(
       saveRule(f.ctx(OWNER), ruleInput({ action: { kind: "enroll", sequenceId: "missing" } })),
-    ).rejects.toThrow("Sequence not found.");
+    ).rejects.toThrow("Message series not found.");
   });
 
   it("lets a non-owner switch a rule off, but not on, without autonomy", async () => {

@@ -37,8 +37,6 @@ vi.mock("./useContentData", () => ({
   }),
 }));
 
-const LOCK_TEXT = "This post was already scheduled or sent, so it can't be edited here.";
-
 let element: HTMLDivElement;
 let root: Root;
 
@@ -117,7 +115,7 @@ function editor() {
 }
 
 function inspectorEditButton() {
-  return [...element.querySelectorAll<HTMLButtonElement>("button")].find(
+  return [...element.querySelectorAll<HTMLButtonElement>(".content-inspector button")].find(
     (button) => button.textContent?.trim() === "Edit post",
   );
 }
@@ -142,11 +140,7 @@ describe("ContentScreen edit lock", () => {
       load([job("j1", "c1", status)]);
       render();
       openFromList("Launch week");
-      const edit = inspectorEditButton();
-      expect(edit).toBeDefined();
-      expect(edit!.getAttribute("aria-disabled")).toBe("true");
-      expect(edit!.getAttribute("aria-description")).toBe(LOCK_TEXT);
-      act(() => edit!.click());
+      expect(inspectorEditButton()).toBeUndefined();
       expect(editor()).toBeUndefined();
     },
   );
@@ -169,16 +163,14 @@ describe("ContentScreen edit lock", () => {
     load([job("j1", "c1", "failed"), job("j2", "c1", "queued")]);
     render();
     openFromList("Launch week");
-    const edit = inspectorEditButton();
-    expect(edit).toBeDefined();
-    expect(edit!.getAttribute("aria-disabled")).toBe("true");
-    expect(edit!.getAttribute("aria-description")).toBe(LOCK_TEXT);
+    expect(inspectorEditButton()).toBeUndefined();
   });
 
   it("opens a saved post without jobs for editing", () => {
     load([job("j1", "c1", "queued")]);
     render();
     openFromList("Draft only");
+    act(() => inspectorEditButton()!.click());
     expect(editor()).toEqual({ locked: "", campaign: "c2" });
   });
 
@@ -204,9 +196,6 @@ describe("ContentScreen edit lock", () => {
     render();
     act(() => element.querySelector<HTMLButtonElement>(".content-entry")!.click());
     expect(element.querySelector(".content-inspector")).not.toBeNull();
-    const edit = inspectorEditButton();
-    expect(edit).toBeDefined();
-    expect(edit!.getAttribute("aria-disabled")).toBe("true");
-    expect(edit!.getAttribute("aria-description")).toBe(LOCK_TEXT);
+    expect(inspectorEditButton()).toBeUndefined();
   });
 });

@@ -110,6 +110,42 @@ it("refuses when the reviewed rule changed while the owner was reading", async (
   expect((await rules())[0].enabled).toBe(false);
 });
 
+it("shows the exact list and steps and refuses a changed series deletion", async () => {
+  const { s, ask, run } = await chat();
+  const account = await s.account();
+  const list = await s.call<{ id: string }>("lists.save", {
+    name: "Reviewed list",
+    kind: "static",
+    projectIds: [s.a.id],
+  });
+  const fields = {
+    name: "Hello",
+    listId: list.id,
+    steps: [
+      {
+        id: "one",
+        channel: "dm",
+        accountId: account.id,
+        delayHours: 1,
+        template: "Reviewed step",
+        personalize: false,
+      },
+    ],
+    pacing: { perHour: 1, perDay: 2, warmupDays: 0 },
+  };
+  const saved = await s.call<{ id: string }>("sequences.save", fields);
+  ask.mockImplementationOnce(async () => {
+    await s.call("sequences.save", { ...fields, id: saved.id, name: "Other" });
+    return true;
+  });
+  await expect(
+    run([{ action: "sequences.delete", input: { sequenceId: saved.id } }]),
+  ).rejects.toThrow("changed during approval");
+  const preview = JSON.stringify(ask.mock.calls[0][1].fields);
+  expect(preview).toContain("Reviewed list");
+  expect(preview).toContain("Reviewed step");
+  expect(await s.social.audience.getRecord("sequence", saved.id)).toMatchObject({ name: "Other" });
+});
 it("stops at the first failure and says which operation failed", async () => {
   const { s, run } = await chat();
   const account = await s.account();

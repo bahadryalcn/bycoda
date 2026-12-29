@@ -1,0 +1,76 @@
+.social-tool-index,
+.social-tool-group {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+}
+
+.social-tool-index {
+  max-inline-size: 48rem;
+  overflow-wrap: anywhere;
+}
+
+.social-tool-group + .social-tool-group {
+  margin-block-start: var(--space-3);
+}
+
+.social-tool-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-1);
+}
+
+.social-tool-list span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.social-tool-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.social-tool-rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.social-tool-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  padding-block: var(--space-3);
+}
+
+.social-tool-row:first-child {
+  padding-block-start: 0;
+}
+
+.social-tool-row:last-child > [data-orientation] {
+  display: none;
+}
+
+.social-tool-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.social-tool-row-text {
+  overflow-wrap: anywhere;
+}
+
+.social-tool-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}

@@ -61,13 +61,13 @@ function fakeClient(
     handlers?: Record<string, Handler>;
   } = {},
 ) {
-  const draft = { id: "draft-1", threadId: "t1", text: "Hello", factIds: [] };
+  const draft = { id: "draft-1", accountId: "a1", threadId: "t1", text: "Hello", factIds: [] };
   const calls: { action: string; input?: Record<string, unknown> }[] = [];
   const handlers: Record<string, Handler> = {
     "inbox.replyOptions": () => options.replyOptions ?? { canReply: true },
     "replies.draft": () => draft,
-    "drafts.approve": () => ({}),
-    "replies.send": () => ({}),
+    "drafts.approve": () => ({ ...draft, approvedAt: 123 }),
+    "replies.send": () => ({ id: "j1", draftId: draft.id, accountId: "a1", status: "queued" }),
     "inbox.setStatus": () => ({}),
     "replies.suggest": () => ({ text: "It is free.", factIds: ["f1"] }),
     ...options.handlers,
@@ -190,6 +190,7 @@ it("keeps the chosen Instagram PDF after an upload failure and queues only the r
     .mockResolvedValueOnce({ uploadId: "attachment-1" });
   fake.client.uploadInstagramAttachment = upload;
   await mount(fake.client);
+  await act(async () => element.querySelector("summary")!.click());
   await click(button("None"));
   const option = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]')).find(
     (item) => item.textContent?.trim() === "PDF",
@@ -252,7 +253,7 @@ it("blocks the reply box with the Host reason and never sends while a reply is n
   await mount(fake.client);
   expect(editor().disabled).toBe(true);
   expect(off(button("Send"))).toBe(true);
-  expect(button("Send").getAttribute("aria-description")).toBe(
+  expect(element.textContent).toContain(
     "This conversation requires a template. Template replies are unavailable here.",
   );
   await click(button("Send"));
@@ -402,9 +403,7 @@ it("explains why Send is off while checking reply options and recovers a failed 
   await mount(pending.client);
   await type("Thanks");
   expect(off(button("Send"))).toBe(true);
-  expect(button("Send").getAttribute("aria-description")).toBe(
-    "Checking whether this conversation can take a reply.",
-  );
+  expect(element.textContent).toContain("Checking whether this conversation can take a reply.");
 
   const failing = fakeClient({
     handlers: {
@@ -541,7 +540,9 @@ it("retains uncertain operation through unmount and retries its exact draft and 
         }
         return { id: "job-1", status: "queued" };
       },
-      "jobs.status": () => ({ jobs: [{ id: "job-1", draftId: "draft-1", status: "queued" }] }),
+      "jobs.forDraft": () => ({
+        jobs: [{ id: "job-1", draftId: "draft-1", accountId: "a1", status: "queued" }],
+      }),
     },
   });
   await mount(fake.client);
@@ -579,7 +580,7 @@ it("keeps an in-flight operation across remount and reflects completion without 
   expect(off(button("Sending…"))).toBe(true);
   expect(editor().value).toBe("Pending through remount");
   await act(async () => {
-    finish({ id: "j1", status: "queued" });
+    finish({ id: "j1", accountId: "a1", draftId: "draft-1", status: "queued" });
   });
   await flush();
   expect(editor().value).toBe("");
@@ -616,8 +617,8 @@ it("allows editing a genuinely refused preparation and preserves its text", asyn
 it("keeps a refused job for review without claiming it queued or enabling another draft", async () => {
   const fake = fakeClient({
     handlers: {
-      "replies.send": () => ({ id: "j1", draftId: "draft-1", status: "review" }),
-      "jobs.status": () => ({ id: "j1", draftId: "draft-1", status: "review" }),
+      "replies.send": () => ({ id: "j1", draftId: "draft-1", accountId: "a1", status: "review" }),
+      "jobs.status": () => ({ id: "j1", draftId: "draft-1", accountId: "a1", status: "review" }),
     },
   });
   await mount(fake.client);
@@ -627,7 +628,7 @@ it("keeps a refused job for review without claiming it queued or enabling anothe
   expect(element.textContent).not.toContain("Reply queued.");
   expect(editor().value).toBe("Needs owner review");
   expect(editor().disabled).toBe(true);
-  await click(button("Retry same reply"));
+  await click(button("Check reply status"));
   expect(fake.writes().filter((call) => call.action === "replies.send")).toHaveLength(1);
   expect(fake.calls.find((call) => call.action === "jobs.status")?.input).toEqual({ id: "j1" });
 });
@@ -637,18 +638,46 @@ it.each(["failed", "cancelled", "review"] as const)(
   async (status) => {
     const fake = fakeClient({
       handlers: {
-        "replies.send": () => ({ id: "j1", draftId: "draft-1", status }),
-        "jobs.status": () => ({ id: "j1", draftId: "draft-1", status: "cancelled" }),
+        "replies.send": () => ({ id: "j1", draftId: "draft-1", accountId: "a1", status }),
+        "jobs.status": () => ({
+          id: "j1",
+          draftId: "draft-1",
+          accountId: "a1",
+          status: "cancelled",
+        }),
       },
     });
     await mount(fake.client);
     await type("Keep these words");
     await click(button("Send"));
     expect(editor().disabled).toBe(true);
-    if (status === "review") await click(button("Retry same reply"));
+    if (status === "review") await click(button("Check reply status"));
     await click(button("Edit reply"));
     expect(editor().disabled).toBe(false);
     expect(editor().value).toBe("Keep these words");
     expect(fake.writes().filter((call) => call.action === "replies.send")).toHaveLength(1);
   },
 );
+
+it("preserves the losing text when a different reply wins", async () => {
+  const fake = fakeClient({
+    handlers: {
+      "replies.send": () => ({
+        id: "other",
+        draftId: "other",
+        accountId: "a1",
+        status: "queued",
+        conflict: true,
+      }),
+    },
+  });
+  await mount(fake.client);
+  await type("Please keep these words");
+  await click(button("Send"));
+  expect(editor().value).toBe("Please keep these words");
+  expect(element.textContent).toContain("Another reply was sent");
+  expect(element.textContent).not.toContain("Reply queued.");
+  expect(fake.writes().map((c) => c.action)).not.toContain("inbox.setStatus");
+  await click(button("Edit reply"));
+  expect(editor().disabled).toBe(false);
+});

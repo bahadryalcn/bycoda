@@ -15,6 +15,7 @@ import {
 } from "../../../shared/model/host-contracts/studio";
 import { StatusBadge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
+import { Disclosure } from "../../../shared/ui/Disclosure";
 import {
   BookOpen,
   Brain,
@@ -678,308 +679,332 @@ export function StudioSettingsSection({
         </Group>
       )}
 
-      <section className="studio-col" aria-label={t("Google AI Surfaces")}>
-        <SectionLabel as="h3" count={availableSurfaceCount}>
-          {t("Google AI Surfaces")}
-        </SectionLabel>
-        <ul className="studio-grid">
-          {STUDIO_SURFACE_IDS.map((surfaceId) => {
-            const surfaceEnabled = settings.surfaces[surfaceId];
-            const live = surfaceStatusById.get(surfaceId);
-            const label = surfaceLabel(surfaceId);
-            const Icon = SURFACE_ICONS[surfaceId];
-            const surfaceActive = settings.enabled && surfaceEnabled;
-            const unavailableReason = surfaceActive && live && !live.available ? live.reason : "";
-            const surfaceSaving = savingIndicator(`surface:${surfaceId}`);
-            return (
-              <li key={surfaceId}>
-                <Surface variant="card" padding="md" radius="card">
-                  <div className={surfaceActive ? "studio-col" : "studio-col studio-dim"}>
-                    <div className="studio-row">
-                      <div className="studio-row">
-                        <div>
-                          <Surface
-                            variant="inset"
-                            tone={surfaceActive && live?.available ? "accent" : "neutral"}
-                            padding="sm"
-                            radius="row"
-                          >
-                            <Icon className="icon-sm" aria-hidden />
-                          </Surface>
+      <Disclosure
+        variant="card"
+        summary={
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-(--space-2)">
+            <span>{t("Google AI settings")}</span>
+            <Text as="span" size="caption" tone="muted">
+              {t("{p0} of {p1} surfaces available", {
+                p0: formatNumber(availableSurfaceCount),
+                p1: formatNumber(STUDIO_SURFACE_IDS.length),
+              })}
+            </Text>
+          </span>
+        }
+      >
+        <div className="studio-col pt-(--space-2)">
+          <section className="studio-col" aria-label={t("Google AI Surfaces")}>
+            <SectionLabel as="h3" count={availableSurfaceCount}>
+              {t("Google AI Surfaces")}
+            </SectionLabel>
+            <ul className="studio-grid">
+              {STUDIO_SURFACE_IDS.map((surfaceId) => {
+                const surfaceEnabled = settings.surfaces[surfaceId];
+                const live = surfaceStatusById.get(surfaceId);
+                const label = surfaceLabel(surfaceId);
+                const Icon = SURFACE_ICONS[surfaceId];
+                const surfaceActive = settings.enabled && surfaceEnabled;
+                const unavailableReason =
+                  surfaceActive && live && !live.available ? live.reason : "";
+                const surfaceSaving = savingIndicator(`surface:${surfaceId}`);
+                return (
+                  <li key={surfaceId}>
+                    <Surface variant="card" padding="md" radius="card">
+                      <div className={surfaceActive ? "studio-col" : "studio-col studio-dim"}>
+                        <div className="studio-row">
+                          <div className="studio-row">
+                            <div>
+                              <Surface
+                                variant="inset"
+                                tone={surfaceActive && live?.available ? "accent" : "neutral"}
+                                padding="sm"
+                                radius="row"
+                              >
+                                <Icon className="icon-sm" aria-hidden />
+                              </Surface>
+                            </div>
+                            <Text size="secondary" weight="medium">
+                              {label}
+                            </Text>
+                          </div>
+                          <Toggle
+                            label={label}
+                            on={surfaceEnabled}
+                            disabled={busy || !settings.enabled}
+                            onChange={(next) =>
+                              void patchSettings(
+                                { surfaces: { [surfaceId]: next } },
+                                `surface:${surfaceId}`,
+                              )
+                            }
+                          />
                         </div>
-                        <Text size="secondary" weight="medium">
-                          {label}
-                        </Text>
-                      </div>
-                      <Toggle
-                        label={label}
-                        on={surfaceEnabled}
-                        disabled={busy || !settings.enabled}
-                        onChange={(next) =>
-                          void patchSettings(
-                            { surfaces: { [surfaceId]: next } },
-                            `surface:${surfaceId}`,
-                          )
-                        }
-                      />
-                    </div>
-                    {surfaceActive || surfaceSaving ? (
-                      <div className="studio-row">
-                        {surfaceActive ? (
-                          live?.available ? (
-                            <StatusBadge status="done" size="xs">
-                              {t("Available")}
-                            </StatusBadge>
-                          ) : (
-                            <StatusBadge status="warning" size="xs">
-                              {t("Unavailable")}
-                            </StatusBadge>
-                          )
+                        {surfaceActive || surfaceSaving ? (
+                          <div className="studio-row">
+                            {surfaceActive ? (
+                              live?.available ? (
+                                <StatusBadge status="done" size="xs">
+                                  {t("Available")}
+                                </StatusBadge>
+                              ) : (
+                                <StatusBadge status="warning" size="xs">
+                                  {t("Unavailable")}
+                                </StatusBadge>
+                              )
+                            ) : null}
+                            {surfaceSaving}
+                          </div>
                         ) : null}
-                        {surfaceSaving}
+                        {unavailableReason ? (
+                          <Text size="caption" tone="secondary">
+                            {unavailableReason}
+                          </Text>
+                        ) : null}
                       </div>
-                    ) : null}
-                    {unavailableReason ? (
-                      <Text size="caption" tone="secondary">
-                        {unavailableReason}
-                      </Text>
-                    ) : null}
-                  </div>
-                </Surface>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
+                    </Surface>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
 
-      <div className="studio-grid">
-        <Group title={t("Google browser profile")} layout="full">
-          <Row id="studio-tier" label={t("Subscription tier")} dependsOn={settings.enabled}>
-            {savingIndicator("tier")}
-            <Select
-              label={t("Subscription tier")}
-              hideLabel
-              value={settings.tier}
-              disabled={busy}
-              options={[
-                { value: "google_ai_ultra", label: t("Google AI Ultra") },
-                { value: "google_ai_pro", label: t("Google AI Pro") },
-                { value: "google_ai_plus", label: t("Google AI Plus") },
-                { value: "free", label: t("Free") },
-              ]}
-              onChange={(value) => void patchSettings({ tier: value as StudioTier }, "tier")}
-            />
-          </Row>
-          <Row
-            id="studio-profile"
-            label={t("Google browser profile")}
-            dependsOn={settings.enabled}
-            controlWidth="wide"
-          >
-            {savingIndicator("profileId")}
-            <div className="studio-row">
-              <Select
+          <div className="studio-grid">
+            <Group title={t("Google browser profile")} layout="full">
+              <Row id="studio-tier" label={t("Subscription tier")} dependsOn={settings.enabled}>
+                {savingIndicator("tier")}
+                <Select
+                  label={t("Subscription tier")}
+                  hideLabel
+                  value={settings.tier}
+                  disabled={busy}
+                  options={[
+                    { value: "google_ai_ultra", label: t("Google AI Ultra") },
+                    { value: "google_ai_pro", label: t("Google AI Pro") },
+                    { value: "google_ai_plus", label: t("Google AI Plus") },
+                    { value: "free", label: t("Free") },
+                  ]}
+                  onChange={(value) => void patchSettings({ tier: value as StudioTier }, "tier")}
+                />
+              </Row>
+              <Row
+                id="studio-profile"
                 label={t("Google browser profile")}
-                hideLabel
-                value={settings.profileId ?? "none"}
-                disabled={busy || busySignIn}
-                options={profileOptions}
-                onChange={(value) =>
-                  void patchSettings({ profileId: value === "none" ? null : value }, "profileId")
-                }
-              />
-            </div>
-          </Row>
-          <Row
-            id="studio-browser-mode"
-            label={t("Browser session mode")}
-            dependsOn={settings.enabled}
-          >
-            {savingIndicator("browserMode")}
-            <Select
-              label={t("Browser session mode")}
-              hideLabel
-              value={settings.browserMode}
-              disabled={busy}
-              options={[
-                { value: "persistent", label: t("Persistent isolated profile") },
-                { value: "snapshot", label: t("Imported snapshot") },
-                { value: "existing-chrome", label: t("Existing Chrome background tab") },
-              ]}
-              onChange={(value) =>
-                void patchSettings({ browserMode: value as StudioBrowserMode }, "browserMode")
-              }
-            />
-          </Row>
-          <Row
-            id="studio-browser-visibility"
-            label={t("Browser visibility")}
-            dependsOn={settings.enabled}
-          >
-            {savingIndicator("visibility")}
-            <Select
-              label={t("Browser visibility")}
-              hideLabel
-              value={settings.visibility}
-              disabled={busy}
-              options={[
-                { value: "hidden", label: t("Background (hidden)") },
-                { value: "visible", label: t("Visible") },
-              ]}
-              onChange={(value) =>
-                void patchSettings({ visibility: value as StudioBrowserVisibility }, "visibility")
-              }
-            />
-          </Row>
-          <Row
-            id="studio-allow-desktop"
-            label={t("Allow desktop control")}
-            dependsOn={settings.enabled}
-            descriptionVisible
-            description={t(
-              "Keep off to run Studio in the background browser without touching your mouse or keyboard.",
-            )}
-          >
-            {savingIndicator("allowDesktop")}
-            <Toggle
-              label={t("Allow desktop control")}
-              on={settings.allowDesktop}
-              disabled={busy}
-              onChange={(next) => void patchSettings({ allowDesktop: next }, "allowDesktop")}
-            />
-          </Row>
-        </Group>
+                dependsOn={settings.enabled}
+                controlWidth="wide"
+              >
+                {savingIndicator("profileId")}
+                <div className="studio-row">
+                  <Select
+                    label={t("Google browser profile")}
+                    hideLabel
+                    value={settings.profileId ?? "none"}
+                    disabled={busy || busySignIn}
+                    options={profileOptions}
+                    onChange={(value) =>
+                      void patchSettings(
+                        { profileId: value === "none" ? null : value },
+                        "profileId",
+                      )
+                    }
+                  />
+                </div>
+              </Row>
+              <Row
+                id="studio-browser-mode"
+                label={t("Browser session mode")}
+                dependsOn={settings.enabled}
+              >
+                {savingIndicator("browserMode")}
+                <Select
+                  label={t("Browser session mode")}
+                  hideLabel
+                  value={settings.browserMode}
+                  disabled={busy}
+                  options={[
+                    { value: "persistent", label: t("Persistent isolated profile") },
+                    { value: "snapshot", label: t("Imported snapshot") },
+                    { value: "existing-chrome", label: t("Existing Chrome background tab") },
+                  ]}
+                  onChange={(value) =>
+                    void patchSettings({ browserMode: value as StudioBrowserMode }, "browserMode")
+                  }
+                />
+              </Row>
+              <Row
+                id="studio-browser-visibility"
+                label={t("Browser visibility")}
+                dependsOn={settings.enabled}
+              >
+                {savingIndicator("visibility")}
+                <Select
+                  label={t("Browser visibility")}
+                  hideLabel
+                  value={settings.visibility}
+                  disabled={busy}
+                  options={[
+                    { value: "hidden", label: t("Background (hidden)") },
+                    { value: "visible", label: t("Visible") },
+                  ]}
+                  onChange={(value) =>
+                    void patchSettings(
+                      { visibility: value as StudioBrowserVisibility },
+                      "visibility",
+                    )
+                  }
+                />
+              </Row>
+              <Row
+                id="studio-allow-desktop"
+                label={t("Allow desktop control")}
+                dependsOn={settings.enabled}
+                descriptionVisible
+                description={t(
+                  "Keep off to run Studio in the background browser without touching your mouse or keyboard.",
+                )}
+              >
+                {savingIndicator("allowDesktop")}
+                <Toggle
+                  label={t("Allow desktop control")}
+                  on={settings.allowDesktop}
+                  disabled={busy}
+                  onChange={(next) => void patchSettings({ allowDesktop: next }, "allowDesktop")}
+                />
+              </Row>
+            </Group>
 
-        <Group title={t("Credits & Guardrails")} layout="full">
-          <Row
-            id="studio-max-credits-per-job"
-            label={t("Max Flow credits per job")}
-            dependsOn={settings.enabled}
-            descriptionVisible
-            description={t("Set to 0 for no per-job limit.")}
-          >
-            {savingIndicator("maxCreditsPerJob")}
-            <NumberField
-              label={t("Max Flow credits per job")}
-              hideLabel
-              min={0}
-              max={MAX_CREDITS_PER_JOB}
-              step={10}
-              value={budgetDrafts.perJob}
-              error={budgetDrafts.perJobError}
-              disabled={busy}
-              onChange={(event) => {
-                const nextValue = event.target.value;
-                setBudgetDrafts((current) => ({
-                  ...current,
-                  perJob: nextValue,
-                  perJobDirty: true,
-                  perJobError: undefined,
-                }));
-              }}
-              onBlur={() => {
-                if (budgetDrafts.perJobDirty) commitBudgetLimit("perJob");
-              }}
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Enter" &&
-                  !event.nativeEvent.isComposing &&
-                  event.keyCode !== 229
-                ) {
-                  event.preventDefault();
-                  commitBudgetLimit("perJob");
-                }
-              }}
-            />
-          </Row>
-          <Row
-            id="studio-max-credits-per-day"
-            label={t("Max Flow credits per day")}
-            dependsOn={settings.enabled}
-            descriptionVisible
-            description={t("Set to 0 for no daily limit.")}
-          >
-            {savingIndicator("maxCreditsPerDay")}
-            <NumberField
-              label={t("Max Flow credits per day")}
-              hideLabel
-              min={0}
-              max={MAX_CREDITS_PER_DAY}
-              step={50}
-              value={budgetDrafts.perDay}
-              error={budgetDrafts.perDayError}
-              disabled={busy}
-              onChange={(event) => {
-                const nextValue = event.target.value;
-                setBudgetDrafts((current) => ({
-                  ...current,
-                  perDay: nextValue,
-                  perDayDirty: true,
-                  perDayError: undefined,
-                }));
-              }}
-              onBlur={() => {
-                if (budgetDrafts.perDayDirty) commitBudgetLimit("perDay");
-              }}
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Enter" &&
-                  !event.nativeEvent.isComposing &&
-                  event.keyCode !== 229
-                ) {
-                  event.preventDefault();
-                  commitBudgetLimit("perDay");
-                }
-              }}
-            />
-          </Row>
-          <Row
-            id="studio-draft-first-360p"
-            label={t("Draft videos at 360p first")}
-            dependsOn={settings.enabled}
-          >
-            {savingIndicator("draftFirst360p")}
-            <Toggle
-              label={t("Draft videos at 360p first")}
-              on={settings.budget.draftFirst360p}
-              disabled={busy}
-              onChange={(next) =>
-                void patchSettings({ budget: { draftFirst360p: next } }, "draftFirst360p")
-              }
-            />
-          </Row>
-          <Row
-            id="studio-prefer-api-tts"
-            label={t("Prefer Gemini API for TTS")}
-            dependsOn={settings.enabled}
-          >
-            {savingIndicator("preferApiForTts")}
-            <Toggle
-              label={t("Prefer Gemini API for TTS")}
-              on={settings.api.preferApiForTts}
-              disabled={busy}
-              onChange={(next) =>
-                void patchSettings({ api: { preferApiForTts: next } }, "preferApiForTts")
-              }
-            />
-          </Row>
-          <Row
-            id="studio-prefer-api-media"
-            label={t("Prefer Gemini API for music and video")}
-            dependsOn={settings.enabled}
-          >
-            {savingIndicator("preferApiForMedia")}
-            <Toggle
-              label={t("Prefer Gemini API for music and video")}
-              on={settings.api.preferApiForMedia}
-              disabled={busy}
-              onChange={(next) =>
-                void patchSettings({ api: { preferApiForMedia: next } }, "preferApiForMedia")
-              }
-            />
-          </Row>
-        </Group>
-      </div>
+            <Group title={t("Credits & Guardrails")} layout="full">
+              <Row
+                id="studio-max-credits-per-job"
+                label={t("Max Flow credits per job")}
+                dependsOn={settings.enabled}
+                descriptionVisible
+                description={t("Set to 0 for no per-job limit.")}
+              >
+                {savingIndicator("maxCreditsPerJob")}
+                <NumberField
+                  label={t("Max Flow credits per job")}
+                  hideLabel
+                  min={0}
+                  max={MAX_CREDITS_PER_JOB}
+                  step={10}
+                  value={budgetDrafts.perJob}
+                  error={budgetDrafts.perJobError}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const nextValue = event.target.value;
+                    setBudgetDrafts((current) => ({
+                      ...current,
+                      perJob: nextValue,
+                      perJobDirty: true,
+                      perJobError: undefined,
+                    }));
+                  }}
+                  onBlur={() => {
+                    if (budgetDrafts.perJobDirty) commitBudgetLimit("perJob");
+                  }}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === "Enter" &&
+                      !event.nativeEvent.isComposing &&
+                      event.keyCode !== 229
+                    ) {
+                      event.preventDefault();
+                      commitBudgetLimit("perJob");
+                    }
+                  }}
+                />
+              </Row>
+              <Row
+                id="studio-max-credits-per-day"
+                label={t("Max Flow credits per day")}
+                dependsOn={settings.enabled}
+                descriptionVisible
+                description={t("Set to 0 for no daily limit.")}
+              >
+                {savingIndicator("maxCreditsPerDay")}
+                <NumberField
+                  label={t("Max Flow credits per day")}
+                  hideLabel
+                  min={0}
+                  max={MAX_CREDITS_PER_DAY}
+                  step={50}
+                  value={budgetDrafts.perDay}
+                  error={budgetDrafts.perDayError}
+                  disabled={busy}
+                  onChange={(event) => {
+                    const nextValue = event.target.value;
+                    setBudgetDrafts((current) => ({
+                      ...current,
+                      perDay: nextValue,
+                      perDayDirty: true,
+                      perDayError: undefined,
+                    }));
+                  }}
+                  onBlur={() => {
+                    if (budgetDrafts.perDayDirty) commitBudgetLimit("perDay");
+                  }}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === "Enter" &&
+                      !event.nativeEvent.isComposing &&
+                      event.keyCode !== 229
+                    ) {
+                      event.preventDefault();
+                      commitBudgetLimit("perDay");
+                    }
+                  }}
+                />
+              </Row>
+              <Row
+                id="studio-draft-first-360p"
+                label={t("Draft videos at 360p first")}
+                dependsOn={settings.enabled}
+              >
+                {savingIndicator("draftFirst360p")}
+                <Toggle
+                  label={t("Draft videos at 360p first")}
+                  on={settings.budget.draftFirst360p}
+                  disabled={busy}
+                  onChange={(next) =>
+                    void patchSettings({ budget: { draftFirst360p: next } }, "draftFirst360p")
+                  }
+                />
+              </Row>
+              <Row
+                id="studio-prefer-api-tts"
+                label={t("Prefer Gemini API for TTS")}
+                dependsOn={settings.enabled}
+              >
+                {savingIndicator("preferApiForTts")}
+                <Toggle
+                  label={t("Prefer Gemini API for TTS")}
+                  on={settings.api.preferApiForTts}
+                  disabled={busy}
+                  onChange={(next) =>
+                    void patchSettings({ api: { preferApiForTts: next } }, "preferApiForTts")
+                  }
+                />
+              </Row>
+              <Row
+                id="studio-prefer-api-media"
+                label={t("Prefer Gemini API for music and video")}
+                dependsOn={settings.enabled}
+              >
+                {savingIndicator("preferApiForMedia")}
+                <Toggle
+                  label={t("Prefer Gemini API for music and video")}
+                  on={settings.api.preferApiForMedia}
+                  disabled={busy}
+                  onChange={(next) =>
+                    void patchSettings({ api: { preferApiForMedia: next } }, "preferApiForMedia")
+                  }
+                />
+              </Row>
+            </Group>
+          </div>
+        </div>
+      </Disclosure>
     </div>
   );
 }

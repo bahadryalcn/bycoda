@@ -36,7 +36,15 @@ function props(
   platform: SocialAccount["platform"],
   patch: Partial<PlatformFieldProps> = {},
 ): PlatformFieldProps {
-  return { account: account(platform), value: {}, media: [], disabled: false, onChange, ...patch };
+  return {
+    account: account(platform),
+    value: {},
+    media: [],
+    text: "",
+    disabled: false,
+    onChange,
+    ...patch,
+  };
 }
 
 function render(node: ReactNode) {
@@ -51,11 +59,15 @@ function setInput(input: HTMLInputElement, value: string) {
   });
 }
 
-function setSelect(select: HTMLSelectElement, value: string) {
-  act(() => {
-    select.value = value;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
-  });
+/** Opens the shared select with this label and returns its choices. */
+function openChoices(label: string) {
+  act(() => element.querySelector<HTMLButtonElement>(`button[aria-label^="${label}:"]`)!.click());
+  return [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+}
+
+function choose(label: string, choice: string) {
+  const option = openChoices(label).find((item) => item.textContent?.trim() === choice);
+  act(() => option!.click());
 }
 
 function tikTokPrivacy() {
@@ -121,7 +133,7 @@ describe("MetaFields", () => {
     expect(element.textContent).toContain("Label as AI-generated");
   });
 
-  it("edits image alternative text and starts a tag bound to the only attachment", () => {
+  it("starts a tag bound to the only attachment", () => {
     const media: ContentMedia[] = [
       {
         localId: "cover",
@@ -130,10 +142,6 @@ describe("MetaFields", () => {
       },
     ];
     render(createElement(MetaFields, props("instagram", { media })));
-    setInput(textInput("Alt text for cover.jpg")!, "A yellow kite.");
-    expect(onChange).toHaveBeenLastCalledWith({
-      instagram: { altText: { cover: "A yellow kite." } },
-    });
     const add = [...element.querySelectorAll("button")].find(
       (node) => node.textContent === "Add Instagram tag",
     )!;
@@ -145,33 +153,28 @@ describe("MetaFields", () => {
 
   it("defaults Facebook to a Page post and offers explicit API formats", () => {
     render(createElement(MetaFields, props("facebook")));
-    const destination = element.querySelector("select")!;
-    expect(destination.value).toBe("feed");
-    expect([...destination.options].map((option) => option.value)).toEqual([
-      "feed",
-      "reel",
-      "video",
-      "story",
+    const choices = openChoices("Facebook destination");
+    expect(choices.map((option) => option.textContent?.trim())).toEqual([
+      "Page post",
+      "Reel",
+      "Video",
+      "Story",
     ]);
+    expect(choices[0]!.getAttribute("aria-selected")).toBe("true");
   });
 
-  it("switches to Reel and back while keeping the entered frame rate", () => {
+  it.each([
+    ["feed", "Reel", "reel"],
+    ["reel", "Page post", "feed"],
+  ] as const)("switches from %s to %s while keeping the entered frame rate", (from, label, to) => {
     render(
       createElement(
         MetaFields,
-        props("facebook", { value: { facebook: { target: "feed", frameRate: 30 } } }),
+        props("facebook", { value: { facebook: { target: from, frameRate: 30 } } }),
       ),
     );
-    setSelect(element.querySelector("select")!, "reel");
-    expect(onChange).toHaveBeenLastCalledWith({ facebook: { target: "reel", frameRate: 30 } });
-    render(
-      createElement(
-        MetaFields,
-        props("facebook", { value: { facebook: { target: "reel", frameRate: 30 } } }),
-      ),
-    );
-    setSelect(element.querySelector("select")!, "feed");
-    expect(onChange).toHaveBeenLastCalledWith({ facebook: { target: "feed", frameRate: 30 } });
+    choose("Facebook destination", label);
+    expect(onChange).toHaveBeenLastCalledWith({ facebook: { target: to, frameRate: 30 } });
   });
 
   it("disables the destination when the editor is locked", () => {
@@ -197,11 +200,10 @@ describe("FacebookReelFields", () => {
     expect(element.textContent).toContain("Attach one 9:16 video to continue.");
   });
 
-  it("marks the frame rate invalid when empty or below 23 and valid from 23", () => {
+  it("asks for the frame rate and marks one below 23 as wrong", () => {
     const rate = () => element.querySelector<HTMLInputElement>('input[type="number"]')!;
     render(createElement(FacebookReelFields, props("facebook")));
-    expect(rate().getAttribute("aria-invalid")).toBe("true");
-    expect(element.textContent).toContain("Enter the frame rate, at least 23 fps.");
+    expect(rate().getAttribute("aria-invalid")).toBeNull();
     render(
       createElement(
         FacebookReelFields,
@@ -209,6 +211,7 @@ describe("FacebookReelFields", () => {
       ),
     );
     expect(rate().getAttribute("aria-invalid")).toBe("true");
+    expect(element.textContent).toContain("Enter the frame rate, at least 23 fps.");
     render(
       createElement(
         FacebookReelFields,
@@ -323,7 +326,6 @@ describe("YouTubeFields", () => {
     );
     expect(element.textContent).toContain("6 of 100 characters");
     expect(element.querySelector('button[aria-label="Privacy: Choose privacy"]')).not.toBeNull();
-    expect(checkbox("Made for kids")!.checked).toBe(false);
   });
 
   it("writes title, privacy and the kids and synthetic-media answers into the YouTube draft", () => {
@@ -337,8 +339,6 @@ describe("YouTubeFields", () => {
         .click(),
     );
     expect(onChange).toHaveBeenLastCalledWith({ youtube: { privacy: "unlisted" } });
-    act(() => checkbox("Made for kids")!.click());
-    expect(onChange).toHaveBeenLastCalledWith({ youtube: { madeForKids: true } });
     act(() => checkbox("Contains altered or synthetic content")!.click());
     expect(onChange).toHaveBeenLastCalledWith({ youtube: { containsSyntheticMedia: true } });
   });
@@ -390,7 +390,7 @@ describe("PlatformFields", () => {
     expect(textInput("Poll")?.type).toBe("checkbox");
     expect(element.textContent).toContain("Add thread post");
     const more = [...element.querySelectorAll("summary")].find(
-      (node) => node.textContent?.trim() === "More X options",
+      (node) => node.textContent?.trim() === "More options",
     );
     expect(more).toBeDefined();
     expect(textInput("Quote post ID")).toBeDefined();
@@ -405,7 +405,7 @@ describe("PlatformFields", () => {
   });
 
   it("renders nothing for a platform without options", () => {
-    render(createElement(PlatformFields, props("linkedin")));
+    render(createElement(PlatformFields, props("bluesky")));
     expect(element.innerHTML).toBe("");
   });
 });

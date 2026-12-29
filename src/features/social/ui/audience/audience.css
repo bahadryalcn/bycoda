@@ -2,9 +2,11 @@
 .audience-screen {
   container-type: inline-size;
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 0.75rem;
   min-width: 0;
+  min-height: 0;
 }
 
 .audience-toolbar {
@@ -16,33 +18,55 @@
   max-inline-size: 80rem;
 }
 
-.audience-layout {
-  display: grid;
-  grid-template-columns: minmax(10rem, 13rem) minmax(0, 1fr);
-  gap: 1rem;
-  align-items: start;
+.audience-toolbar-filters,
+.audience-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.audience-toolbar-filters {
+  flex: 1 1 18rem;
+  flex-wrap: nowrap;
+}
+
+.audience-toolbar-actions {
+  flex-wrap: wrap;
+}
+
+.audience-search {
+  flex: 1 1 5rem;
+  max-inline-size: 20rem;
+  min-width: 4.5rem;
+}
+
+.audience-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
   max-inline-size: 80rem;
 }
 
-/* Below ~52rem of screen width the lists column narrows; below 42rem it stacks above the table. */
-@container (max-width: 52rem) {
-  .audience-layout {
-    grid-template-columns: minmax(9rem, 11rem) minmax(0, 1fr);
-    gap: 0.75rem;
-  }
-}
-
-@container (max-width: 42rem) {
-  .audience-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.audience-sidebar,
-.audience-main {
+.audience-field-with-info {
   display: flex;
-  flex-direction: column;
+  align-items: flex-end;
   gap: 0.5rem;
+  min-width: 0;
+}
+
+.audience-grow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.audience-tags-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-inline-size: 14rem;
   min-width: 0;
 }
 
@@ -78,15 +102,7 @@
   margin: 0;
 }
 
-.audience-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.audience-nowrap,
-.audience-badges,
-.audience-badges > * {
+.audience-nowrap {
   white-space: nowrap;
 }
 
@@ -106,6 +122,7 @@
 .audience-person-text {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   min-width: 0;
 }
 
@@ -137,94 +154,8 @@
   justify-content: space-between;
 }
 
-/* Thin framed list with hairline row dividers (capture rules, sequences). */
-.audience-section {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  min-width: 0;
-}
-
-.audience-frame {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  min-width: 0;
-}
-
-.audience-rule,
-.audience-seq {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.625rem 0.75rem;
-  min-width: 0;
-}
-
-.audience-rule-text {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 0.125rem;
-  min-width: 0;
-}
-
-/* A sequence row: details on the left, Start/Pause and Edit on the right; stacked in narrow panes. */
-.audience-seq {
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-}
-
-.audience-seq-main {
-  display: flex;
-  flex: 1 1 16rem;
-  flex-direction: column;
-  gap: 0.25rem;
-  min-width: 0;
-}
-
-.audience-seq-actions {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.audience-seq-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  min-width: 0;
-}
-
-/* Step channels joined by a thin line: DM, comment, email. */
-.audience-chain {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.audience-chain > li {
-  display: inline-flex;
-  align-items: center;
-}
-
-.audience-badges {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem;
-}
-
-.audience-panel-body {
+.audience-panel-body,
+.audience-panel-more {
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
@@ -239,26 +170,6 @@
 
 .audience-panel-section + .audience-panel-section {
   padding-top: 1rem;
-}
-
-.audience-pipeline {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* Collection rows: the name button takes the row, the actions menu sits at its end. */
-.audience-collection-row {
-  min-width: 0;
-}
-
-.audience-collection-main {
-  flex: 1 1 auto;
-  justify-content: flex-start;
-  min-width: 0;
 }
 
 .audience-collection-head {
@@ -283,34 +194,11 @@
   margin-inline-start: auto;
 }
 
-/* A platform glyph beside its name inside a checkbox label. */
-.audience-choice {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.375rem;
-}
-
-/* Two or three short fields share a row and wrap when the dialog is narrow. */
-.audience-pair,
-.audience-triple {
+/* Two short fields share a row and wrap when the dialog is narrow. */
+.audience-pair {
   display: grid;
   gap: 0.75rem;
   min-width: 0;
   inline-size: 100%;
-}
-
-.audience-pair {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-}
-
-.audience-triple {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
-}
-
-/* Keep short rule and sequence rows readable in wide workspaces. */
-.audience-section,
-.audience-frame,
-.audience-stats {
-  inline-size: 100%;
-  max-inline-size: 56rem;
 }

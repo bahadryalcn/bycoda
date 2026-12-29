@@ -16,7 +16,7 @@ import { useAccountWrite } from "../useAccountWrite";
 import type { TikTokPanelProps } from "./TikTokAccountTools";
 import type { TikTokChange } from "./TikTokChanges";
 import { TikTokPostSelect } from "./TikTokPostSelect";
-import { TikTokRow, TikTokRows } from "./TikTokRows";
+import { ToolRow, ToolRows } from "./ToolRows";
 import "./tiktok.css";
 
 const TIKTOK_STUDIO_COMMENTS = "https://www.tiktok.com/tiktokstudio/comments";
@@ -330,24 +330,24 @@ export function TikTokReadouts({
       {result &&
         "posts" in result &&
         (result.posts.length ? (
-          <TikTokRows>
+          <ToolRows>
             {result.posts.map((post) => (
-              <TikTokRow
+              <ToolRow
                 key={post.id}
                 title={post.text || post.id}
                 meta={postMetrics(result.metrics[post.id] ?? {})}
               />
             ))}
-          </TikTokRows>
+          </ToolRows>
         ) : (
           empty
         ))}
       {result &&
         "people" in result &&
         (result.people.length ? (
-          <TikTokRows>
+          <ToolRows>
             {result.people.map((person) => (
-              <TikTokRow key={person.platformId} title={person.name} meta={`@${person.username}`}>
+              <ToolRow key={person.platformId} title={person.name} meta={`@${person.username}`}>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -362,9 +362,9 @@ export function TikTokReadouts({
                 >
                   {relationship === "followers" ? t("Follow") : t("Unfollow")}
                 </Button>
-              </TikTokRow>
+              </ToolRow>
             ))}
-          </TikTokRows>
+          </ToolRows>
         ) : (
           empty
         ))}
@@ -372,9 +372,9 @@ export function TikTokReadouts({
         <>
           {result.coverage?.some(({ status }) => status === "partial") && partial}
           {result.events.length ? (
-            <TikTokRows>
+            <ToolRows>
               {result.events.map((event) => (
-                <TikTokRow
+                <ToolRow
                   key={event.eventId}
                   title={event.contactName}
                   meta={format.formatDate(event.at, {
@@ -386,9 +386,9 @@ export function TikTokReadouts({
                   {view === "comments" &&
                     event.postId &&
                     commentAction(event.postId, event.threadId, event.contactId, "comment.like")}
-                </TikTokRow>
+                </ToolRow>
               ))}
-            </TikTokRows>
+            </ToolRows>
           ) : (
             empty
           )}
@@ -398,9 +398,9 @@ export function TikTokReadouts({
         <>
           {result.next !== undefined && partial}
           {result.comments.length ? (
-            <TikTokRows>
+            <ToolRows>
               {result.comments.map((comment) => (
-                <TikTokRow
+                <ToolRow
                   key={comment.id}
                   title={comment.author ?? comment.username ?? comment.id}
                   body={comment.text}
@@ -417,9 +417,9 @@ export function TikTokReadouts({
                         )}
                       </span>
                     ))}
-                </TikTokRow>
+                </ToolRow>
               ))}
-            </TikTokRows>
+            </ToolRows>
           ) : (
             empty
           )}

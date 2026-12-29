@@ -26,22 +26,50 @@ const BADGES: Record<ClipJob["status"], BadgeStatus> = {
   cancelled: "queued",
 };
 
+function translateClipError(raw: string, t: ReturnType<typeof useT>): string {
+  const cleaned = kitErrorText(raw);
+  switch (cleaned) {
+    case "The video has no sound.":
+      return t("This video has no sound, so clips could not be chosen.");
+    case "FFmpeg was not found.":
+      return t("FFmpeg was not found.");
+    case "10 clip jobs are waiting.":
+      return t("10 clip jobs are waiting.");
+    default:
+      return cleaned;
+  }
+}
+
 /** Running and recent clip jobs with what each one made. */
 export function ClipJobList({
   client,
   clips,
   onOpenLibrary,
+  openLibraryLabel,
+  mode = "all",
+  title,
 }: {
   client: SocialClient;
   clips: ReturnType<typeof useClipJobs>;
   onOpenLibrary: () => void;
+  openLibraryLabel?: string;
+  /** Split active jobs above the form and finished jobs below it. */
+  mode?: "all" | "active" | "finished";
+  title?: string;
 }) {
   const t = useT();
   const pending = useSocialPending();
   const [all, setAll] = useState(false);
   const [cancelProblem, setCancelProblem] = useState<string>();
-  const { data: jobs = [], error, refetch } = clips.jobs;
-  if (!jobs.length && !error) return null;
+  const { data: allJobs = [], error, refetch } = clips.jobs;
+  const jobs =
+    mode === "active"
+      ? allJobs.filter(clipJobActive)
+      : mode === "finished"
+        ? allJobs.filter((job) => !clipJobActive(job))
+        : allJobs;
+  const showError = Boolean(error) && mode !== "active";
+  if (!jobs.length && !showError) return null;
 
   const cancel = (id: string) =>
     void pending
@@ -55,21 +83,14 @@ export function ClipJobList({
 
   return (
     <Group
-      title={t("Clip jobs")}
+      title={title ?? t("Clip jobs")}
       layout="full"
-      action={
-        jobs.some((job) => job.clips.length) ? (
-          <Button size="sm" variant="ghost" onClick={onOpenLibrary}>
-            {t("Open library")}
-          </Button>
-        ) : undefined
-      }
       feedback={
         cancelProblem ? (
           <SettingsFeedback state="error" details={cancelProblem}>
             {t("The job could not be cancelled.")}
           </SettingsFeedback>
-        ) : error ? (
+        ) : showError ? (
           <SettingsFeedback
             state="error"
             details={kitErrorText(error)}
@@ -85,6 +106,8 @@ export function ClipJobList({
           key={job.id}
           job={job}
           cancelling={pending.is(job.id)}
+          openLibraryLabel={openLibraryLabel ?? t("Open in Media")}
+          onOpenLibrary={onOpenLibrary}
           onCancel={() => cancel(job.id)}
         />
       ))}
@@ -100,10 +123,14 @@ export function ClipJobList({
 function ClipJobRow({
   job,
   cancelling,
+  openLibraryLabel,
+  onOpenLibrary,
   onCancel,
 }: {
   job: ClipJob;
   cancelling: boolean;
+  openLibraryLabel: string;
+  onOpenLibrary: () => void;
   onCancel: () => void;
 }) {
   const t = useT();
@@ -150,7 +177,7 @@ function ClipJobRow({
                 value={job.status === "queued" ? undefined : job.progress}
               />
             ) : null}
-            {job.error ? <InlineError>{kitErrorText(job.error)}</InlineError> : null}
+            {job.error ? <InlineError>{translateClipError(job.error, t)}</InlineError> : null}
             {fallback ? (
               <InlineMessage tone="warning" live="off">
                 {fallbackLabels[fallback]}
@@ -180,6 +207,11 @@ function ClipJobRow({
       <StatusBadge status={BADGES[job.status]} size="xs">
         {statusLabels[job.status]}
       </StatusBadge>
+      {!active && job.clips.length > 0 ? (
+        <Button size="sm" variant="ghost" onClick={onOpenLibrary}>
+          {openLibraryLabel}
+        </Button>
+      ) : null}
       {active ? (
         <Button size="sm" variant="ghost" tone="danger" loading={cancelling} onClick={onCancel}>
           {t("Cancel")}

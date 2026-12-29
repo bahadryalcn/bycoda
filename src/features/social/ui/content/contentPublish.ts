@@ -1,6 +1,14 @@
+import { activationSample } from "../../model/socialProgram";
+import { neededAccess, writeRule, isChanged } from "../../model/ruleForms";
+import type { RuleAccess } from "../../model/socialActions";
 import type { SocialClient } from "../../model/socialClient";
 import type { CampaignVariant, Capability, SocialCampaign, SocialMedia } from "../../model/social";
-import { defaultProgram, type ProgramConfig } from "../../model/socialProgram";
+import {
+  defaultProgram,
+  type ProgramConfig,
+  type ProgramDetail,
+  type SocialProgram,
+} from "../../model/socialProgram";
 import type { RepeatDraft } from "./contentDraft";
 import { repeatSchedule } from "./contentRepeat";
 
@@ -59,7 +67,7 @@ export async function publishCampaign(
     { id: campaign.id },
   );
   if (preview.campaign?.id !== campaign.id || preview.campaign.revision !== campaign.revision)
-    throw new Error("Campaign preview changed. Review the current campaign before approving.");
+    throw new Error("Post preview changed. Review the current post before approving.");
   const accounts = new Set(input.variants.map((variant) => variant.accountId));
   if (
     !Array.isArray(preview.targets) ||
@@ -89,10 +97,10 @@ export async function publishCampaign(
   return { campaign, blocked: [], scheduled: true };
 }
 
-/**
- * Saves a repeating program as paused. The Host keeps it paused until the owner activates it in
- * the program review, so repeating never starts from this screen.
- */
+/** The saved repeating post: the Host accepts later steps for exactly this revision. */
+export type SavedRepeat = { id: string; revision: number };
+
+/** Saves a repeating post turned off. `program` revises the one an earlier attempt saved. */
 export function saveRepeatProgram(
   client: PublishClient,
   input: {
@@ -107,8 +115,9 @@ export function saveRepeatProgram(
     youtube?: ProgramConfig["youtube"];
     startsAt: number;
     language: string;
+    program?: SavedRepeat;
   },
-): Promise<unknown> {
+): Promise<SavedRepeat> {
   const base = defaultProgram(input.projectId, input.startsAt);
   const youtube = input.youtube;
   const declarations = youtube && {
@@ -142,5 +151,141 @@ export function saveRepeatProgram(
     totalPosts: input.repeat.totalPosts,
     schedule: repeatSchedule(base.schedule, input.repeat, input.startsAt),
   };
-  return client.request("programs.configure", { config });
+  const { program } = input;
+  return client.request<SocialProgram>("programs.configure", {
+    config,
+    ...(program ? { id: program.id, expectedRevision: program.revision } : {}),
+  });
+}
+
+const DRAFT_STOP_ATTEMPTS = 40;
+const DRAFT_STOP_REFUSALS = 5;
+const DRAFT_STOP_MS = 250;
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** The first post of exactly this revision; its content is what the Host repeats. */
+function firstPost({ program, occurrences, firstSample }: ProgramDetail, revision: number) {
+  const first =
+    firstSample ?? occurrences.find((occurrence) => occurrence.programRevision === revision);
+  if (program.revision !== revision || !first || first.programRevision !== revision)
+    throw new Error("The repeating post changed. Open it again.");
+  return first;
+}
+
+/**
+ * Stores the owner's exact content, with every platform option, as the first post of a saved
+ * repeating post. The settings of the post itself hold only its text and files. The Host would
+ * let AI write that first post, so its draft is stopped and replaced. This approves nothing and
+ * turns nothing on.
+ */
+export async function storeRepeatPost(
+  client: PublishClient,
+  program: SavedRepeat,
+  variants: CampaignVariant[],
+  delay = wait,
+): Promise<ProgramDetail> {
+  const { id, revision } = program;
+  let detail = await client.request<ProgramDetail>("programs.generate", { id });
+  firstPost(detail, revision);
+  let refusals = 0;
+  for (let attempt = 0; ; attempt += 1) {
+    // Stopping again also catches a draft that began for the next account in the meantime.
+    try {
+      await client.request("programs.pause", { id });
+    } catch (error) {
+      // The Host refuses while its own draft writes to the same record.
+      refusals += 1;
+      if (refusals > DRAFT_STOP_REFUSALS) throw error;
+      await delay(DRAFT_STOP_MS);
+      continue;
+    }
+    detail = await client.request<ProgramDetail>("programs.status", { id });
+    const { targets } = firstPost(detail, revision);
+    if (!targets.some((target) => target.status === "generating")) break;
+    if (attempt >= DRAFT_STOP_ATTEMPTS) throw new Error("The Host is still preparing a draft.");
+    await delay(DRAFT_STOP_MS);
+  }
+  for (const { accountId } of firstPost(detail, revision).targets) {
+    const variant = variants.find((item) => item.accountId === accountId);
+    if (!variant) throw new Error("The repeating post has another account than this one.");
+    const first = firstPost(detail, revision);
+    detail = await client.request<ProgramDetail>("programs.edit", {
+      id,
+      occurrenceId: first.id,
+      accountId,
+      expectedRevision: first.revision,
+      variant,
+    });
+  }
+  firstPost(detail, revision);
+  return detail;
+}
+
+type ConfirmAccess = (access: readonly RuleAccess[]) => Promise<boolean>;
+
+export const repeatRevisionChanged = (error: unknown) =>
+  /The first sample changed|Repeating post was changed|Review and confirm the exact repeating post revision|Occurrence belongs to another repeating post revision|The repeating post changed\. Open it again/.test(
+    String(error),
+  );
+
+export const repeatChanged = (error: unknown) => isChanged(error) || repeatRevisionChanged(error);
+
+/** The Host validates this exact set again in the transaction that turns the post on. */
+export async function activateRepeatProgram(
+  client: PublishClient,
+  program: SavedRepeat,
+  confirmAccess: ConfirmAccess,
+  sample?: ProgramDetail["firstSample"],
+  approveSample?: () => Promise<void>,
+): Promise<boolean> {
+  const action = "programs.activate";
+  const input = {
+    id: program.id,
+    expectedRevision: program.revision,
+    ...activationSample(sample),
+    confirm: true,
+  };
+  const access = await neededAccess(client.request, { action, input }, []);
+  if (access.length && !(await confirmAccess(access))) return false;
+  await approveSample?.();
+  await writeRule(client.request, action, input, { access });
+  return true;
+}
+
+/**
+ * Turns a saved repeating post on in the owner's one step: stores the owner's exact content,
+ * approves exactly that and activates it. Nothing AI wrote is ever approved here.
+ */
+export async function startRepeatProgram(
+  client: PublishClient,
+  program: SavedRepeat,
+  variants: CampaignVariant[],
+  {
+    delay = wait,
+    confirmAccess = async () => false,
+  }: { delay?: typeof wait; confirmAccess?: ConfirmAccess } = {},
+): Promise<boolean> {
+  const { id, revision } = program;
+  let detail = await storeRepeatPost(client, program, variants, delay);
+  return activateRepeatProgram(
+    client,
+    program,
+    confirmAccess,
+    firstPost(detail, revision),
+    async () => {
+      for (const { accountId } of firstPost(detail, revision).targets) {
+        const first = firstPost(detail, revision);
+        detail = await client.request<ProgramDetail>("programs.approve", {
+          id,
+          occurrenceId: first.id,
+          accountId,
+          expectedRevision: first.revision,
+          steps: detail.program.approval.steps,
+          confirm: true,
+        });
+      }
+      firstPost(detail, revision);
+    },
+  );
 }

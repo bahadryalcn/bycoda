@@ -3,19 +3,30 @@ import { surfaceCaptureRules, surfaceSequences } from "./social-surface-data";
 import { InstagramSurface } from "./instagram-surface";
 import { snapchatFixtureAccounts, snapchatFixtureResult } from "./snapchat-data";
 import { publishingFixture, publishingResult, seedPublishing } from "./publishing-data";
+import { isRulesAction, rulesFixture, rulesResult, seedRules } from "./rules-data";
 import { createRoot } from "react-dom/client";
 import {
   LOCAL_MODEL_SOURCE,
   ModelSourceContext,
   type ModelSource,
 } from "../../../src/features/sessions/ui/modelSource";
-import { useState } from "react";
-import { useLocale } from "../../../src/shared/i18n";
-import { ToolPanel } from "../../../src/app/shell/ToolNavigation";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { setLanguagePreference, useLocale } from "../../../src/shared/i18n";
+import { ToolNavigationContext, ToolPanel } from "../../../src/app/shell/ToolNavigation";
+import type { PanelSessionPortal } from "../../../src/features/sessions/public/SessionDiscussionPanel";
+import {
+  getComposerDraft,
+  setComposerDraft,
+} from "../../../src/features/sessions/public/draftCache";
+import { offerComposerIntake } from "../../../src/features/sessions/model/composerIntake";
 // The app surface supplies the header chrome the Social shell requires.
 import { SocialView } from "../../../src/app/workspace/surfaces/SocialSurface";
-import { ContentMediaField } from "../../../src/features/social/ui/content/ContentMediaField";
-import type { ContentMedia } from "../../../src/features/social/ui/content/contentDraft";
+import { emptyDraft } from "../../../src/features/social/ui/content/contentDraft";
+import { EditorComposer } from "../../../src/features/social/ui/content/EditorComposer";
+// XMediaFixture renders the composer without the surrounding ContentEditor.
+import "../../../src/features/social/ui/content/editor.css";
+import { useComposerMedia } from "../../../src/features/social/ui/content/useComposerMedia";
 import { useSocialMediaEditor } from "../../../src/features/social/hooks/useSocialMediaEditor";
 import type { SocialClient } from "../../../src/features/social/model/socialClient";
 import type {
@@ -52,11 +63,16 @@ import type { SocialAccountRequest } from "../../../src/features/social/model/ac
 import type { SocialList } from "../../../src/features/social/model/audience";
 import type { EmailAccount } from "../../../src/features/social/model/outreach";
 import "../../../src/styles/index.css";
-import type { SocialProgram } from "../../../src/features/social/model/socialProgram";
+import type {
+  SocialOccurrence,
+  SocialProgram,
+} from "../../../src/features/social/model/socialProgram";
 const programFixture = new URLSearchParams(location.search).has("programs");
+const repeatAccess = new URLSearchParams(location.search).has("repeat-access");
 const snapchatUiFixture = new URLSearchParams(location.search).has("snapchat-ui");
 const telegramChannelFixture = new URLSearchParams(location.search).has("telegram-channel");
 const programRecords: SocialProgram[] = [];
+const programPosts: SocialOccurrence[] = [];
 const browserWorkflows: import("../../../src/features/social/model/socialBrowser").SocialBrowserWorkflow[] =
   [];
 
@@ -194,6 +210,7 @@ const snapshot: SocialSnapshot = {
 };
 // Capabilities come from the shared capability map, so every entry carries its reason code.
 snapshot.capabilities = { x: accountCapabilities(snapshot.accounts[0]) };
+if (rulesFixture) seedRules(snapshot);
 if (new URLSearchParams(location.search).has("x-paid-fixture")) {
   const x = snapshot.accounts[0];
   Object.assign(x, {
@@ -583,6 +600,11 @@ if (fixtureTikTokBrowser || new URLSearchParams(location.search).has("tiktok")) 
   );
 }
 let projects = [{ id: "demo", cwd: "/demo", name: "Demo project" }];
+// `?two-projects`: the second account belongs to two projects, so new access needs a choice.
+if (new URLSearchParams(location.search).has("two-projects")) {
+  projects.push({ id: "blog", cwd: "/blog", name: "Blog" });
+  snapshot.accounts[1].grants.blog = ["read"];
+}
 let workflowWrites = false;
 const emailAccounts: EmailAccount[] = new URLSearchParams(location.search).has("saved-email")
   ? [
@@ -710,8 +732,25 @@ const shellWrites: Record<string, (input: Record<string, unknown>) => unknown> =
       },
     ],
   }),
-  "ai.stop": () => ({ aiStopped: true }),
-  "ai.resume": () => ({ aiStopped: false }),
+  "ai.stop": () => {
+    snapshot.aiStopped = true;
+    return { aiStopped: true };
+  },
+  "ai.resume": () => {
+    snapshot.aiStopped = false;
+    return { aiStopped: false };
+  },
+  "execution.enable": () => {
+    snapshot.sendingEnabled = true;
+    return { enabled: true };
+  },
+  "execution.stop": (input) => {
+    // `?stop-fails`: the computer refuses to stop sending.
+    if (input.stopped && new URLSearchParams(location.search).has("stop-fails"))
+      throw new Error("The database is locked.");
+    snapshot.stopped = input.stopped === true;
+    return { stopped: snapshot.stopped };
+  },
   "lists.save": (input) => {
     const list: SocialList = {
       id: `fixture-list-${audienceLists.length + 1}`,
@@ -726,6 +765,15 @@ const shellWrites: Record<string, (input: Record<string, unknown>) => unknown> =
   "inbox.settings": (input) => {
     snapshot.pollingEnabled = input.autoRefresh === true;
     return { autoRefresh: snapshot.pollingEnabled, intervals: {} };
+  },
+  "policy.saveReviewed": (input) => {
+    if (input.confirm !== "UPDATE_SOCIAL_POLICY")
+      throw new Error("Confirm the reviewed social policy change.");
+    const current = snapshot.policies ?? { global: {}, platforms: {} };
+    if (JSON.stringify(input.expectedPolicies) !== JSON.stringify(current))
+      throw new Error("Social policy changed. Review the latest settings before saving.");
+    snapshot.policies = structuredClone(input.policies as SocialSnapshot["policies"]);
+    return structuredClone(snapshot.policies);
   },
 };
 const extraPerson = {
@@ -766,7 +814,19 @@ const shellReads: Record<string, (input: Record<string, unknown>) => unknown> = 
   "browser.needsHuman.list": () => {
     if (new URLSearchParams(location.search).has("extra-error"))
       throw new Error("Fixture read failure");
-    return { items: [] };
+    return {
+      items: new URLSearchParams(location.search).has("account-states")
+        ? [
+            {
+              id: "waiting-page",
+              accountId: "state-waiting",
+              platform: "instagram",
+              reason: "verification",
+              at: Date.now() - 120_000,
+            },
+          ]
+        : [],
+    };
   },
   "browser.recipeSuggestions.list": () => ({ items: [] }),
   "calendar.window": () => ({ drafts: [], occurrences: [] }),
@@ -795,6 +855,11 @@ const shellReads: Record<string, (input: Record<string, unknown>) => unknown> = 
   "sequences.stats": () => ({ sent: 0, replied: 0, positive: 0, optedOut: 0, failed: 0 }),
   "enrollments.list": () => ({ items: [] }),
   "email.accounts.list": () => ({ items: structuredClone(emailAccounts) }),
+  "accounts.list": () => structuredClone(snapshot.accounts),
+  "accounts.changeAccess": () => {
+    // An older Host: the screen then writes the access and the level one after the other.
+    throw new Error("Unsupported social operation.");
+  },
   "suppressions.list": () => ({ items: [] }),
   "inbox.unified": () => ({
     items:
@@ -1615,6 +1680,12 @@ Object.assign(window, {
     unregisterCallback: () => {},
     invoke: async (command: string, args: Record<string, unknown> = {}) => {
       calls.push({ command, args });
+      if (new URLSearchParams(location.search).has("held-review")) {
+        if (command === "begin_remote_file_copy") return "test-copy";
+        if (command === "finish_remote_file_copy") return "/fixture/attachment.mp4";
+        if (command === "append_remote_file_copy" || command === "open_path_with_default_app")
+          return;
+      }
       if (
         command === "local_host_connect" &&
         new URLSearchParams(location.search).has("live-stream")
@@ -1627,18 +1698,28 @@ Object.assign(window, {
           providers: [],
           capabilities: ["liveStream.v1"],
         };
-      if (command === "remote_machines")
-        return [
-          {
-            id: "fixture",
-            name: "Demo host",
-            endpoint: "http://127.0.0.1:1",
-            localHost: true,
-            environmentId: "fixture",
-            providers: [],
-            capabilities: [],
-          },
-        ];
+      if (command === "remote_machines") {
+        const here = {
+          id: "fixture",
+          name: "Demo host",
+          endpoint: "http://127.0.0.1:1",
+          localHost: true,
+          environmentId: "fixture",
+          providers: [],
+          capabilities: [],
+        };
+        const studio = {
+          ...here,
+          id: "studio",
+          name: "Studio",
+          endpoint: "https://studio.test",
+          localHost: false,
+          environmentId: "studio",
+        };
+        // `?hosts=remote`: only another computer is connected. `?hosts=both`: this one as well.
+        const hosts = new URLSearchParams(location.search).get("hosts");
+        return hosts === "remote" ? [studio] : hosts === "both" ? [here, studio] : [here];
+      }
       if (command === "plugin:event|listen") return 1;
       if (command === "social_authority_status") return null;
       if (command === "remote_request") {
@@ -2296,6 +2377,61 @@ Object.assign(window, {
             return { status: "done" };
           if (params.action === "youtube.community.delete")
             return { status: "done", result: { id: params.input?.postId, deleted: true } };
+          if (new URLSearchParams(location.search).has("youtube-banner-review")) {
+            if (params.action === "youtube.operations.list")
+              return {
+                items:
+                  params.input?.accountId === "youtube-api"
+                    ? [
+                        {
+                          id: "owner-banner",
+                          accountId: "youtube-api",
+                          action: "youtube.channel.update",
+                          status: "awaiting_approval",
+                          input: {
+                            accountId: "youtube-api",
+                            patch: {
+                              country: "TR",
+                              description: "",
+                              keywords: "",
+                              bannerUploadId: "winter-banner",
+                            },
+                          },
+                        },
+                      ]
+                    : [],
+              };
+            if (params.action === "youtube.operation.approve") return { status: "done" };
+            if (
+              params.action === "programs.media-preview" &&
+              params.input?.youtubeOperationId === "owner-banner" &&
+              params.input?.accountId === "youtube-api" &&
+              params.input?.uploadId === "winter-banner"
+            ) {
+              const canvas = document.createElement("canvas");
+              canvas.width = 640;
+              canvas.height = 180;
+              const draw = canvas.getContext("2d")!;
+              draw.fillStyle = "#173a44";
+              draw.fillRect(0, 0, 640, 180);
+              draw.fillStyle = "#74ccbd";
+              draw.beginPath();
+              draw.arc(531, 89, 132, 0, 2 * Math.PI);
+              draw.fill();
+              draw.fillStyle = "#f9c882";
+              draw.beginPath();
+              draw.arc(512, 68, 48, 0, 2 * Math.PI);
+              draw.fill();
+              draw.fillStyle = "#effafa";
+              draw.font = "bold 36px sans-serif";
+              draw.fillText("Winter Workshop", 30, 98);
+              const data = canvas.toDataURL().split(",")[1]!,
+                size = atob(data).length;
+              return params.input.offset === 0
+                ? { offset: 0, length: size, data }
+                : { mime: "image/png", size, name: "attachment.png", version: "banner-v1" };
+            }
+          }
           if (params.action === "youtube.operations.list")
             return {
               items: [
@@ -2587,6 +2723,8 @@ Object.assign(window, {
             const result = publishingResult(snapshot, params.action, params.input);
             if (result !== undefined) return result;
           }
+          if (isRulesAction(params.action))
+            return rulesResult(snapshot, params.action, params.input);
           // Publishing kit reads: every list starts empty and each account uses the built-in times.
           if (["sets.list", "signatures.list", "feeds.list", "boosts.list"].includes(params.action))
             return [];
@@ -2827,6 +2965,8 @@ Object.assign(window, {
               verified: false,
             };
           }
+          if (repeatAccess && params.action === "rules.access")
+            return [{ accountId: "multi-facebook", projectId: "demo", add: ["draft", "publish"] }];
           if (programFixture && params.action.startsWith("programs.")) {
             const input = params.input ?? {};
             if (params.action === "programs.list") return structuredClone(programRecords);
@@ -2893,8 +3033,58 @@ Object.assign(window, {
             if (params.action === "programs.status")
               return {
                 program: structuredClone(programRecords.find((p) => p.id === input.id)),
-                occurrences: [],
+                occurrences: structuredClone(
+                  programPosts.filter(({ programId }) => programId === input.id),
+                ),
               };
+            // Fixture only: the Host's first post, before its text agent wrote anything.
+            if (params.action === "programs.generate") {
+              const program = programRecords.find((p) => p.id === input.id)!;
+              const at = program.schedule.startsAt;
+              const post: SocialOccurrence = {
+                id: `${program.id}:0`,
+                programId: program.id,
+                programRevision: program.revision,
+                sequence: 0,
+                scheduledAt: at,
+                originalAt: at,
+                revision: 1,
+                targets: program.accountIds.map((accountId) => ({
+                  accountId,
+                  platform: snapshot.accounts.find(({ id }) => id === accountId)!.platform,
+                  status: "pending",
+                  approvals: {},
+                  generation: { attempts: 0, transitions: [] },
+                })),
+              };
+              programPosts.splice(0, programPosts.length, post);
+              return structuredClone({ program, occurrences: [post] });
+            }
+            if (params.action === "programs.pause")
+              return structuredClone(programRecords.find((p) => p.id === input.id));
+            if (repeatAccess && params.action === "programs.activate") {
+              const program = programRecords.find((p) => p.id === input.id)!;
+              program.enabled = true;
+              return structuredClone(program);
+            }
+            if (
+              params.action === "programs.edit" ||
+              (repeatAccess && params.action === "programs.approve")
+            ) {
+              const post = programPosts.find(({ id }) => id === input.occurrenceId)!;
+              if (input.expectedRevision !== post.revision)
+                throw new Error("Content was changed by another session.");
+              const target = post.targets.find(({ accountId }) => accountId === input.accountId)!;
+              if (params.action === "programs.edit") {
+                target.variant = input.variant as SocialOccurrence["targets"][number]["variant"];
+                target.status = "review";
+                post.revision += 1;
+              } else target.status = "ready";
+              return structuredClone({
+                program: programRecords.find((p) => p.id === input.id),
+                occurrences: [post],
+              });
+            }
             if (params.action === "programs.preview-schedule")
               return { dates: [Date.now() + 86400000] };
           }
@@ -3306,43 +3496,145 @@ if (new URLSearchParams(location.search).has("instagram-surface")) {
   document.body.style.height = "auto";
   document.body.style.overflow = "visible";
 }
+// `?lang=en` shows another interface language; without it the browser's own language is used.
+const fixtureLanguage = new URLSearchParams(location.search).get("lang");
+if (fixtureLanguage)
+  void setLanguagePreference(fixtureLanguage as "en").catch((error: unknown) =>
+    console.warn("Fixture language", error),
+  );
+// `?theme=light` shows the light theme, for captures.
+document.documentElement.classList.toggle(
+  "theme-light",
+  new URLSearchParams(location.search).get("theme") === "light",
+);
+// `?signed-out`: the only account was connected before and needs a new sign-in.
+if (new URLSearchParams(location.search).has("signed-out")) snapshot.accounts[0].platformId = "x-1";
+// `?no-accounts` is the first start: nothing is connected, written, received or asked for.
+if (new URLSearchParams(location.search).has("no-accounts")) {
+  snapshot.accounts = [];
+  snapshot.capabilities = {};
+  snapshot.campaigns = [];
+  snapshot.contacts = [];
+  snapshot.threads = [];
+  snapshot.rules = [];
+  snapshot.jobs = [];
+  snapshot.drafts = [];
+  snapshot.publishingPlans = [];
+  aiActions.length = 0;
+}
+/** Stands in for the app's conversation: one message field that keeps its draft like the real one. */
+function FixtureChat({ sessionId }: { sessionId: string }) {
+  const [text, setText] = useState(() => getComposerDraft(sessionId) ?? "");
+  const change = (next: string) => {
+    setText(next);
+    setComposerDraft(sessionId, next);
+  };
+  useEffect(() =>
+    offerComposerIntake(sessionId, (offered) => {
+      if (text) return false;
+      change(offered);
+      return true;
+    }),
+  );
+  return (
+    <textarea
+      aria-label="Fixture message"
+      className="m-3 min-h-24 rounded border border-content/20 bg-transparent p-2"
+      value={text}
+      onChange={(event) => change(event.target.value)}
+    />
+  );
+}
+/** The app always shows Social with a tool selected, so the app's tool tabs own the header row. */
+const fixtureNavigation = {
+  active: "social" as const,
+  cwd: "/demo",
+  notesEnabled: true,
+  onSelect: () => {},
+};
 function SocialFixture() {
   const [shown, setShown] = useState(true);
+  const [chat, setChat] = useState<PanelSessionPortal | null>(null);
   Object.assign(window, { socialFixtureShow: setShown });
   if (new URLSearchParams(location.search).has("x-media")) return <XMediaFixture />;
   const instagramSurface = new URLSearchParams(location.search).get("instagram-surface");
   if (instagramSurface) return <InstagramSurface surface={instagramSurface} />;
   return (
-    <div className="flex h-screen min-w-0 flex-col">
-      <ToolPanel active={shown}>
-        <SocialView cwd="/demo" besideRail onClose={() => setShown(false)} />
-      </ToolPanel>
-      {shown ? null : <div data-other-tool>Diğer araç</div>}
-    </div>
+    <ToolNavigationContext.Provider value={fixtureNavigation}>
+      <div className="flex h-full min-w-0 flex-col">
+        <ToolPanel active={shown}>
+          <SocialView
+            cwd="/demo"
+            besideRail
+            onClose={() => setShown(false)}
+            onOpenSession={async (scope) => `fixture-chat:${scope.key}`}
+            onSessionMount={setChat}
+          />
+        </ToolPanel>
+        {chat ? createPortal(<FixtureChat sessionId={chat.sessionId} />, chat.host) : null}
+        {shown ? null : <div data-other-tool>Diğer araç</div>}
+      </div>
+    </ToolNavigationContext.Provider>
   );
 }
 function XMediaFixture() {
   // Re-render once the Turkish catalog finishes loading; the field reads t() at render.
   useLocale();
-  const [media, setMedia] = useState<ContentMedia[]>([]);
-  const client = {
-    upload: async () => ({ uploadId: `synthetic-image-${crypto.randomUUID()}` }),
-    uploadVideo: async (_file: File, progress?: (percent: number) => void) => {
-      progress?.(100);
-      return { uploadId: `synthetic-video-${crypto.randomUUID()}` };
-    },
-  } as unknown as SocialClient;
+  const [draft, setDraft] = useState(emptyDraft);
+  const add = useRef<HTMLButtonElement>(null);
+  const ai = useRef<HTMLButtonElement>(null);
+  const [client] = useState(
+    () =>
+      ({
+        upload: async () => ({ uploadId: `synthetic-image-${crypto.randomUUID()}` }),
+        uploadVideo: async (_file: File, progress?: (percent: number) => void) => {
+          progress?.(100);
+          return { uploadId: `synthetic-video-${crypto.randomUUID()}` };
+        },
+      }) as unknown as SocialClient,
+  );
   const editor = useSocialMediaEditor(client);
+  // An upload-capable account that publishes image descriptions.
+  const account: SocialSnapshot["accounts"][number] = {
+    ...snapshot.accounts[0],
+    id: "bluesky",
+    platform: "bluesky",
+    connected: true,
+    accessApproved: true,
+  };
+  const media = useComposerMedia({
+    client,
+    editor,
+    accounts: [account],
+    snapshot: {
+      ...snapshot,
+      accounts: [account],
+      capabilities: { [account.id]: [{ operation: "media", status: "available", reasonCode: "" }] },
+    },
+    draft,
+    onDraft: setDraft,
+    anchor: add,
+  });
   return (
     <main className="bycoda-arc">
-      <ContentMediaField
-        client={client}
-        editor={editor}
+      <EditorComposer
+        text={draft.text}
+        onText={(text) => setDraft((current) => ({ ...current, text }))}
+        readOnly={false}
         media={media}
-        disabled={false}
-        onChange={setMedia}
+        extras={[]}
+        onExtra={() => {}}
+        signatures={[]}
+        onSignature={() => {}}
+        ai={[]}
+        onAi={() => {}}
+        addRef={add}
+        aiRef={ai}
       />
-      <output aria-label="Eklerin türleri">{media.map((item) => item.media.kind).join(",")}</output>
+      {media.layer}
+      <output aria-label="Eklerin türleri">
+        {draft.media.map((item) => item.media.kind).join(",")}
+      </output>
     </main>
   );
 }
@@ -3445,6 +3737,10 @@ if (new URLSearchParams(location.search).has("composer-multi")) {
   snapshot.capabilities = Object.fromEntries(
     snapshot.accounts.map((account) => [account.id, accountCapabilities(account)]),
   );
+  if (repeatAccess)
+    snapshot.accounts.find((account) => account.id === "multi-facebook")!.grants = {
+      demo: ["read"],
+    };
   // Fixture only: every selected platform can publish, so the composer shows all five at once.
   for (const account of snapshot.accounts)
     snapshot.capabilities[account.id] = [
@@ -3459,6 +3755,44 @@ if (new URLSearchParams(location.search).has("composer-multi")) {
       },
     ];
   snapshot.sendingEnabled = true;
+}
+// ?account-states: one account in each state the Accounts screen tells apart; opt-in only.
+if (new URLSearchParams(location.search).has("account-states")) {
+  const base = snapshot.accounts[0]!;
+  const states = [
+    ["state-paused", "linkedin", "Bycoda Sayfası", { accountType: "organization", paused: true }],
+    ["state-healthy", "x", "@bycoda", { xApiProduct: "pay-per-use" }],
+    ["state-expired", "facebook", "Bycoda Facebook", { accountType: "page", expiresAt: 1 }],
+    ["state-waiting", "instagram", "bycoda.studio", { connection: "browser" }],
+  ] as const;
+  // `&bundled-permission`: the Page lacks one permission its Insights only come together with.
+  const bundled = new URLSearchParams(location.search).has("bundled-permission")
+    ? { scopes: ["pages_manage_posts", "publish_video", "read_insights"] }
+    : {};
+  for (const [id, platform, name, patch] of states)
+    snapshot.accounts.push({
+      ...base,
+      id,
+      platform,
+      platformId: `${id}-1`,
+      name,
+      connection: "oauth",
+      connected: true,
+      accessApproved: true,
+      xApiProduct: undefined,
+      scopes: [
+        ...new Set(
+          Object.values(
+            platformRequirements(platform, "accountType" in patch ? patch.accountType : "member"),
+          ).flatMap((item) => item?.scopes ?? []),
+        ),
+      ],
+      ...patch,
+      ...(id === "state-expired" ? bundled : {}),
+    } as SocialSnapshot["accounts"][number]);
+  snapshot.capabilities = Object.fromEntries(
+    snapshot.accounts.map((account) => [account.id, accountCapabilities(account)]),
+  );
 }
 // ?activity-rich: a filled ActivityHistory (jobs in every state plus AI actions); opt-in only.
 if (new URLSearchParams(location.search).has("activity-rich")) {

@@ -29,6 +29,7 @@ export type SocialServiceInternals = Pick<
   | "programs"
   | "project"
   | "put"
+  | "replaceRule"
   | "recordWhatsAppDelivery"
   | "sendDraft"
   | "setSetting"

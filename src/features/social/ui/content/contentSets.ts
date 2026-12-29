@@ -3,9 +3,10 @@ import type { ContentDraft, PlatformDraft } from "./contentDraft";
 import { chooseSignature } from "./contentSignature";
 
 /**
- * The options a set may hold. Text the owner types for one post (titles, polls, threads, tags,
- * alt text), publish times and the TikTok consent belong to the post, so a set neither stores nor
- * replaces them.
+ * The options a set may hold, because the owner saves and picks a set on purpose; a new post
+ * starts with fewer (`contentDefaults.ts`). Text the owner types for one post (titles, polls,
+ * threads, tags, alt text), publish times and the TikTok consent belong to the post, so a set
+ * neither stores nor replaces them.
  */
 const SET_FIELDS = {
   youtube: ["privacy", "madeForKids", "containsSyntheticMedia", "format", "categoryId"],
@@ -27,7 +28,9 @@ const SET_FIELDS = {
   x: ["communityId"],
   reddit: ["subreddit", "flair"],
   pinterest: ["boardId", "boardName"],
-} as const satisfies Partial<Record<keyof PlatformDraft, readonly string[]>>;
+} as const satisfies OptionFields;
+
+export type OptionFields = Partial<Record<keyof PlatformDraft, readonly string[]>>;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
@@ -36,17 +39,17 @@ const isSetValue = (value: unknown) =>
   ["string", "number", "boolean"].includes(typeof value) ||
   (Array.isArray(value) && value.every((item) => typeof item === "string"));
 
-/** Keeps the reusable options of one account; anything else, or a malformed value, is dropped. */
-export function setOptions(value: unknown): PlatformDraft {
+/** Keeps the listed options of one account; anything else, or a malformed value, is dropped. */
+export function setOptions(value: unknown, kept: OptionFields = SET_FIELDS): PlatformDraft {
   if (!isRecord(value)) return {};
   const result: Record<string, Record<string, unknown>> = {};
-  for (const [platform, fields] of Object.entries(SET_FIELDS)) {
+  for (const [platform, fields] of Object.entries(kept)) {
     const options = value[platform];
     if (!isRecord(options)) continue;
-    const kept = Object.fromEntries(
+    const own = Object.fromEntries(
       fields.flatMap((field) => (isSetValue(options[field]) ? [[field, options[field]]] : [])),
     );
-    if (Object.keys(kept).length) result[platform] = kept;
+    if (Object.keys(own).length) result[platform] = own;
   }
   return result as PlatformDraft;
 }
@@ -71,7 +74,7 @@ export function setFromDraft(draft: ContentDraft): Pick<PostSet, "accountIds" | 
  */
 export function applySet(
   draft: ContentDraft,
-  set: PostSet,
+  set: Pick<PostSet, "accountIds" | "platform" | "signatureId">,
   known: ReadonlySet<string>,
   signatures: PostSignature[],
 ): ContentDraft {

@@ -6,6 +6,13 @@ import type { ProgramDetail } from "../../model/socialProgram";
 import { saveCampaign } from "./contentPublish";
 import { isCurrentJob, type CalendarEntry, type FixedTime } from "./calendarModel";
 
+export const occurrenceConflict = (cause: unknown) =>
+  cause instanceof Error &&
+  (cause.message.includes("Occurrence changed.") ||
+    cause.message.includes("Occurrence belongs to another repeating post revision.") ||
+    cause.message.includes("Occurrence belongs to another campaign revision.") ||
+    cause.message.includes("Content was changed by another session."));
+
 type MoveClient = Pick<SocialClient, "request">;
 
 /** What gets another time, and the time of each part before the move. */
@@ -16,7 +23,14 @@ export type MoveSubject =
       campaign: SocialCampaign;
       targets: { accountId: string; at: number }[];
     }
-  | { kind: "occurrence"; programId: string; occurrenceId: string; at: number };
+  | {
+      kind: "occurrence";
+      programId: string;
+      occurrenceId: string;
+      revision: number;
+      accountIds: string[];
+      at: number;
+    };
 
 export type MoveResult = {
   /** The time the Host accepted. A program may snap it to the next allowed slot. */
@@ -25,7 +39,7 @@ export type MoveResult = {
   needsApproval: boolean;
   /** Earliest time the post had before the move. */
   previousAt: number;
-  revert: () => Promise<void>;
+  revert: () => Promise<number>;
 };
 
 export function moveKey(subject: MoveSubject): string {
@@ -36,7 +50,7 @@ export function moveKey(subject: MoveSubject): string {
 export function fixedTimeReason(fixed: FixedTime): string {
   switch (fixed) {
     case "program":
-      return t("A program already queued this post, so its time can't be changed.");
+      return t("A repeating post is already queued, so its time can't be changed.");
     case "plan":
       return t("A publishing plan sets the time of this post, so it can't be changed here.");
     case "sent":
@@ -60,17 +74,27 @@ export function campaignMove(
   campaign: SocialCampaign,
   jobs: SocialJob[],
   locked: boolean,
+  accountId?: string,
 ): MoveSubject | undefined {
-  const queued = queuedTargets(jobs, campaign.id);
+  const queued = queuedTargets(jobs, campaign.id).filter(
+    (target) => !accountId || target.accountId === accountId,
+  );
   if (queued.length) return { kind: "queued", campaign, targets: queued };
-  if (locked || jobs.some((job) => isCurrentJob(campaign, job))) return undefined;
+  if (
+    (accountId && !campaign.variants.some((v) => v.accountId === accountId)) ||
+    locked ||
+    jobs.some((job) => isCurrentJob(campaign, job))
+  )
+    return undefined;
   return {
     kind: "draft",
     campaign,
-    targets: campaign.variants.map(({ accountId, scheduledAt }) => ({
-      accountId,
-      at: scheduledAt,
-    })),
+    targets: campaign.variants
+      .filter((v) => !accountId || v.accountId === accountId)
+      .map(({ accountId, scheduledAt }) => ({
+        accountId,
+        at: scheduledAt,
+      })),
   };
 }
 
@@ -81,11 +105,13 @@ export function entryMove(
   jobs: SocialJob[],
 ): MoveSubject | undefined {
   if (entry.kind === "occurrence")
-    return entry.occurrenceId
+    return entry.occurrenceId && entry.revision !== undefined
       ? {
           kind: "occurrence",
           programId: entry.programId,
           occurrenceId: entry.occurrenceId,
+          revision: entry.revision,
+          accountIds: entry.accountIds,
           at: entry.at,
         }
       : undefined;
@@ -101,7 +127,7 @@ export function entryMove(
             ({ accountId }) =>
               !jobs.some((job) => job.accountId === accountId && isCurrentJob(campaign, job)),
           )
-  ).filter(sameTime);
+  ).filter((target) => sameTime(target) && entry.accountIds.includes(target.accountId));
   return targets.length
     ? { kind: entry.kind === "post" ? "queued" : "draft", campaign, targets }
     : undefined;
@@ -127,14 +153,27 @@ async function moveOccurrence(
   subject: Extract<MoveSubject, { kind: "occurrence" }>,
   at: number,
 ) {
-  const detail = await client.request<ProgramDetail>("programs.reschedule", {
+  const detail = await client.request<
+    ProgramDetail & { movedOccurrence?: { id: string; revision: number; scheduledAt: number } }
+  >("programs.reschedule", {
     id: subject.programId,
     occurrenceId: subject.occurrenceId,
+    expectedRevision: subject.revision,
     scheduledAt: at,
   });
+  const moved =
+    detail.movedOccurrence ?? detail.occurrences.find((item) => item.id === subject.occurrenceId);
+  if (
+    !moved ||
+    moved.id !== subject.occurrenceId ||
+    !Number.isSafeInteger(moved.revision) ||
+    !Number.isFinite(moved.scheduledAt)
+  )
+    throw new Error("Occurrence changed. Review the current post.");
   const { mode, steps } = detail.program.approval;
   return {
-    at: detail.occurrences.find((item) => item.id === subject.occurrenceId)?.scheduledAt ?? at,
+    at: moved.scheduledAt,
+    revision: moved.revision,
     needsApproval: mode === "semi" && (steps.includes("schedule") || steps.includes("publish")),
   };
 }
@@ -146,11 +185,13 @@ export async function movePost(
   at: number,
 ): Promise<MoveResult> {
   if (subject.kind === "occurrence") {
+    const moved = await moveOccurrence(client, subject, at);
     return {
-      ...(await moveOccurrence(client, subject, at)),
+      ...moved,
       previousAt: subject.at,
       revert: async () => {
-        await moveOccurrence(client, subject, subject.at);
+        return (await moveOccurrence(client, { ...subject, revision: moved.revision }, subject.at))
+          .at;
       },
     };
   }
@@ -173,6 +214,7 @@ export async function movePost(
             targets.filter((target) => target.at === time).map((target) => target.accountId),
             time,
           );
+        return previousAt;
       },
     };
   }
@@ -196,6 +238,7 @@ export async function movePost(
     previousAt,
     revert: async () => {
       await save(saved, campaign.variants);
+      return previousAt;
     },
   };
 }

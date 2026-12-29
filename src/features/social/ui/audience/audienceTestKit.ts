@@ -215,9 +215,11 @@ export function fieldByLabel(
 /** Items of an open DropdownMenu are buttons with a menuitem role and the label as aria-label. */
 export function menuItem(label: string): HTMLButtonElement | undefined {
   return (
-    Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
-      (item) => item.getAttribute("aria-label") === label,
-    ) ?? undefined
+    Array.from(
+      document.querySelectorAll<HTMLButtonElement>(
+        '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]',
+      ),
+    ).find((item) => item.getAttribute("aria-label") === label) ?? undefined
   );
 }
 
@@ -270,6 +272,28 @@ export function pickOption(label: string, optionText: string): void {
   );
   if (!option) throw new Error(`No option "${optionText}" for "${label}"`);
   act(() => option.click());
+}
+
+/** Toggles one or more options inside a multi-select SearchableSelect, then closes the popup. */
+export function toggleSearchableOptions(label: string, ...optionTexts: string[]): void {
+  const trigger = fieldByLabel(label) as unknown as HTMLButtonElement;
+  act(() => trigger.click());
+  for (const optionText of optionTexts) {
+    const option = Array.from(document.querySelectorAll<HTMLElement>('[role="option"]')).find(
+      (item) => item.textContent?.trim() === optionText,
+    );
+    if (!option) throw new Error(`No option "${optionText}" for "${label}"`);
+    act(() => option.click());
+  }
+  act(() => trigger.click());
+}
+
+/** Opens the toolbar ListPicker menu and clicks an entry by its accessible name. */
+export function pickList(name: string): void {
+  const trigger = document.querySelector<HTMLButtonElement>('button[aria-label^="List: "]');
+  if (!trigger) throw new Error("No ListPicker trigger");
+  act(() => trigger.click());
+  clickMenuItem(name);
 }
 
 /** The options a shared Select offers: opens the trigger the label points at, reads the real options, closes it again. */

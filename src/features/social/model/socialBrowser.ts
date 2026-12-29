@@ -1,4 +1,3 @@
-import { t } from "../../../shared/i18n/core";
 import type { SocialPlatform } from "./social";
 export type XProfilePatch = {
   name?: string;
@@ -187,39 +186,6 @@ export type SocialBrowserState = {
   available: boolean;
   reason: string;
   workflows: SocialBrowserWorkflow[];
-};
-export const SOCIAL_BROWSER_LABELS: Record<SocialBrowserIntent, string> = {
-  get login() {
-    return t("Log in");
-  },
-  get signup() {
-    return t("Sign up");
-  },
-  get inbox() {
-    return t("Open inbox");
-  },
-  get publish() {
-    return t("Open publishing screen");
-  },
-  get comments() {
-    return t("Open comments");
-  },
-  // Instagram owner-assisted workflows.
-  get "instagram-professional"() {
-    return t("Switch to professional account");
-  },
-  get "instagram-profile"() {
-    return t("Open Instagram profile settings");
-  },
-  get "instagram-highlights"() {
-    return t("Manage Instagram Highlights");
-  },
-  get "instagram-monetization"() {
-    return t("Open Instagram monetization");
-  },
-  get "instagram-live"() {
-    return t("Open Instagram Live Producer");
-  },
 };
 
 type Site = {

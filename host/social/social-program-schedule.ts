@@ -39,7 +39,7 @@ export function parseProgramSchedule(raw: unknown): ProgramSchedule {
     s.startsAt < 0 ||
     (s.endsAt !== undefined && (!Number.isSafeInteger(s.endsAt) || s.endsAt <= s.startsAt))
   )
-    throw new Error("Invalid campaign dates.");
+    throw new Error("Invalid repeating post dates.");
   if (
     !Array.isArray(s.days) ||
     !s.days.length ||

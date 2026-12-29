@@ -10,13 +10,13 @@ import { Heading } from "../../../../shared/ui/Heading";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
 import { useFormFooter } from "../../../../shared/ui/FormFooter";
 import { Modal, ModalActions } from "../../../../shared/ui/Modal";
-import { SOCIAL_PLATFORM_NAMES, type SocialAccount } from "../../model/social";
+import type { SocialAccount } from "../../model/social";
 import type { SocialList } from "../../model/audience";
 import type { ImportResult } from "../../model/socialActions";
 import type { SocialClient } from "../../model/socialClient";
 import { Select } from "../../../../shared/ui/Select";
 import { PlatformIcon } from "../common/PlatformIcon";
-import { errorMessage } from "./audienceModel";
+import { accountOptionLabel, errorMessage } from "./audienceModel";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
 import type { HostProject } from "../../../connections/public/protocol";
 import {
@@ -59,10 +59,11 @@ export type ImportDialogProps = {
   client: SocialClient;
   accounts: readonly SocialAccount[];
   lists: readonly SocialList[];
-  /** The project the Audience screen shows; the default for an account granted to several. */
+  /** The project the People screen shows; the default for an account granted to several. */
   projectId?: string;
   /** The Host's projects, to name the granted ones; an unknown one shows its id. */
   projects?: readonly HostProject[];
+  onOpenAccounts?: () => void;
   onClose: () => void;
   onImported: (result: ImportResult) => void;
 };
@@ -91,6 +92,7 @@ export function ImportDialog({
   lists,
   projectId,
   projects = [],
+  onOpenAccounts,
   onClose,
   onImported,
 }: ImportDialogProps) {
@@ -123,20 +125,23 @@ export function ImportDialog({
         ? projectId
         : "";
 
-  const reason = !table
-    ? t("Choose a file first.")
-    : !accountId
-      ? t("Choose the account the people belong to.")
-      : sharedAccount && !project
-        ? t("Choose a project first.")
-        : missingRequired.length
-          ? t("Match the {p0} and {p1} columns.", {
-              p0: fieldLabel("platformId"),
-              p1: fieldLabel("name"),
-            })
-          : ready === 0
-            ? t("No row can be imported. Fix the rows listed below.")
-            : undefined;
+  const noAccounts = accounts.length === 0;
+  const reason = noAccounts
+    ? t("Connect an account first.")
+    : !table
+      ? t("Choose a file first.")
+      : !accountId
+        ? t("Choose the account the people belong to.")
+        : sharedAccount && !project
+          ? t("Choose a project first.")
+          : missingRequired.length
+            ? t("Match the {p0} and {p1} columns.", {
+                p0: fieldLabel("platformId"),
+                p1: fieldLabel("name"),
+              })
+            : ready === 0
+              ? t("No row can be imported. Fix the rows listed below.")
+              : undefined;
 
   async function chooseFile(file: File | undefined) {
     if (!file) return;
@@ -235,10 +240,27 @@ export function ImportDialog({
       }
     >
       <div className="audience-stack">
+        {noAccounts ? (
+          <InlineMessage tone="warning">
+            {t("Connect an account before importing people.")}{" "}
+            {onOpenAccounts ? (
+              <Button
+                variant="link"
+                size="sm"
+                onClick={() => {
+                  onClose();
+                  onOpenAccounts();
+                }}
+              >
+                {t("Connect account")}
+              </Button>
+            ) : null}
+          </InlineMessage>
+        ) : null}
         <FileField
           label={t("File")}
           accept=".csv,.xlsx,.json,text/csv,application/json"
-          disabled={reading || importing}
+          disabled={noAccounts || reading || importing}
           onFiles={(files) =>
             void chooseFile(files[0]).catch((err: unknown) => setFileError(errorMessage(err)))
           }
@@ -274,7 +296,7 @@ export function ImportDialog({
                 ...accounts.map((account) => ({
                   value: account.id,
                   icon: <PlatformIcon platform={account.platform} />,
-                  label: `${SOCIAL_PLATFORM_NAMES[account.platform]}, ${account.name}`,
+                  label: accountOptionLabel(account),
                 })),
               ]}
               onValueChange={setAccountId}

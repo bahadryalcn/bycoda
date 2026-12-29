@@ -1,3 +1,19 @@
+import { ruleAccess, applyRuleAccess } from "./rules/rule-access";
+import { checkStep, checkOutreachJob, finishOutreachJob } from "./outreach/outreach-authority";
+import { migrateRuleVersions } from "./store/social-rule-store";
+import { changeAccountAccess, parsePermissions } from "./autonomy/account-access";
+import { commentDestination } from "./inbox/comment-destination";
+import { mergeRuleFacts, waitingAnswers, invalidateAnswers } from "./rules/rule-writes";
+import {
+  replyChoices,
+  cancelledBeforeSend,
+  checkReplyAttempt,
+  draftDestination,
+  checkReviewedCancellations,
+  draftJobReview,
+  rememberReplacement,
+  recordReplyApproval,
+} from "./inbox/reply-recovery";
 import { SocialPeerUnavailable } from "./social-peer-errors";
 import {
   SocialAudienceStore,
@@ -101,6 +117,7 @@ import type { AiAction } from "../../src/features/social/model/autonomy";
 import type { OutreachChannel } from "../../src/features/social/model/outreach";
 import { eraseSocialContact, optOutContact, upsertSocialContact } from "./contacts/social-contacts";
 import { suggestSocialContactTags } from "./contacts/social-contact-tags";
+import { checkVersion, matchesRule, assertRuleAuthority } from "./rules/rule-authority";
 import { generateQueuedDraftOnce, ingestEvents } from "./rules/social-ingest";
 import { pollFailureDelayMs, pollOwnedAccount } from "./inbox/social-polling";
 import { receiveWebhook } from "./inbox/social-webhooks";
@@ -191,9 +208,11 @@ import {
 import type { SocialCredentialStore, SocialCredential } from "./social-credentials";
 import {
   assertPublishableVideos,
+  inspectAttachment,
   SOCIAL_BUFFERED_VIDEO_BYTES,
   SocialVideoUploads,
 } from "./social-media";
+import { publishPayload, youtubeFiles } from "../../src/features/social/model/publishPayload";
 import { youtubeDiskUpload } from "./youtube/youtube-upload-source";
 import { mergeDelivery, type WhatsAppReceipt } from "./social-delivery";
 import {
@@ -252,6 +271,14 @@ import {
 } from "./social-images";
 export type SocialPrincipal = {
   kind: "owner" | "session" | "external" | "assistant-thread";
+  /** Host-only snapshot of the single provider page reviewed by the owner. */
+  reviewedCollection?: {
+    page: {
+      people: import("../../src/integrations/social/audience-types").CollectedPerson[];
+      next?: string;
+    };
+    projectIds: string[];
+  };
   threadId?: string;
   assistantAccountId?: string;
   assistantGrantVersion?: string;
@@ -291,7 +318,6 @@ type SocialReadScope = {
   accountById: Map<string, SocialAccount>;
   allowedAccountIds: Set<string>;
 };
-const permissions: SocialPermission[] = ["read", "draft", "publish", "reply", "message", "comment"];
 /** One durable host service for owner UI, session MCP, CLI and signed events.
  * Adapter calls cannot mutate policy. Inbound text never becomes a tool request.
  * JSON records use the host's SQLite connection and transactions; no UI/session timers. */
@@ -317,6 +343,10 @@ const SOCIAL_READ_ACTIONS = new Set([
   "contacts.history",
   "contacts.search",
   "jobs.status",
+  "jobs.forDraft",
+  "comments.destination",
+  "automations.waiting",
+  "rules.access",
   "snapshot",
   "workspace.snapshot",
 ]);
@@ -824,10 +854,10 @@ export class SocialService implements SocialServiceApi {
                 !(account.platform === "facebook" && variant.media.length > 0) &&
                 !(mediaOnlyPlatform(account) && variant.media.length > 0)
               )
-                throw new Error("Enter campaign text.");
+                throw new Error("Enter post text.");
               this.parseMedia(variant.media, publicMediaAccount(account));
               if (facebookNativeScheduleAt(variant.facebook) !== undefined)
-                throw new Error("Facebook scheduling is supported for one-off campaigns only.");
+                throw new Error("Facebook scheduling is available for one-time posts only.");
               if (variant.link) url(variant.link, "link");
               validatePublishingText(account, variant);
               const unsupported = contentIssue(account, { kind: "publish", payload: variant });
@@ -939,10 +969,16 @@ export class SocialService implements SocialServiceApi {
         await store.db.exec(`
       CREATE INDEX IF NOT EXISTS social_records_account_project
         ON social_records(kind,json_extract(value,'$.accountId'),json_extract(value,'$.projectId'));
+      CREATE INDEX IF NOT EXISTS social_instagram_pending_account
+        ON social_records(json_extract(value,'$.accountId'),id DESC)
+        WHERE kind='instagram-moderation' AND json_extract(value,'$.status') IN ('pending','attempting','uncertain');
       CREATE INDEX IF NOT EXISTS social_records_inbound_order
         ON social_records(kind,json_extract(value,'$.lastInboundAt') DESC,id DESC);
       CREATE INDEX IF NOT EXISTS social_drafts_generation_rule_created
         ON social_records(json_extract(value,'$.generation.ruleId'),json_extract(value,'$.createdAt'))
+        WHERE kind='draft';
+      CREATE INDEX IF NOT EXISTS social_drafts_destination
+        ON social_records(json_extract(value,'$.threadId'),json_extract(value,'$.inboundEventId'))
         WHERE kind='draft';
       CREATE INDEX IF NOT EXISTS social_jobs_created_order
         ON social_jobs(json_extract(value,'$.createdAt') DESC,scheduled_at DESC,id DESC);
@@ -987,6 +1023,7 @@ export class SocialService implements SocialServiceApi {
       await audience.initialize();
       try {
         await migrateAudience(audience);
+        await migrateRuleVersions(store, audience, this.now());
       } catch (error) {
         const message = sanitizeSocialError(error);
         console.error("Social audience migration failed; Social did not start:", message);
@@ -1267,7 +1304,10 @@ export class SocialService implements SocialServiceApi {
     };
     if (!(await current())) throw new Error("Verified assistant thread identity required.");
     const source = { roomThreadId: threadId };
-    return await callOwnerTool(this, source, action, input, requestId, current);
+    return await callOwnerTool(this, source, action, input, requestId, current, {
+      store: this.audience,
+      now: this.now,
+    });
   }
   /** SocialServiceApi: stored contact and thread without a principal check; callers authorize. */
   async contact(id: string): Promise<SocialContact | undefined> {
@@ -1288,7 +1328,7 @@ export class SocialService implements SocialServiceApi {
   private async campaign(principal: SocialPrincipal, id: string): Promise<SocialCampaign> {
     const campaign = await this.get<SocialCampaign>("campaign", id);
     if (principal.kind !== "owner" && !campaign.projectIds.includes(principal.projectId!))
-      throw new Error("Campaign is not shared with this project.");
+      throw new Error("Post is not shared with this project.");
     for (const variant of campaign.variants)
       await this.access(principal, variant.accountId, "read");
     return campaign;
@@ -1391,6 +1431,7 @@ export class SocialService implements SocialServiceApi {
           job.scheduledAt,
           JSON.stringify(job),
         );
+      if (job.outreach) await finishOutreachJob(this.audience, job, this.now());
       // The platform result is stored whatever happens to the follow-up work.
       await recordPublishOutcome(this, job, previous).catch((error: unknown) =>
         console.error("Social follow-up of a post failed:", sanitizeSocialError(error)),
@@ -1505,7 +1546,7 @@ export class SocialService implements SocialServiceApi {
       .get(key);
     if (!row) return;
     const previous = await this.job(String(row.id));
-    if (previous.status !== "cancelled" || previous.dispatchedAt !== undefined) return previous;
+    if (!cancelledBeforeSend(previous)) return previous;
     // A send cancelled before dispatch has no external outcome to deduplicate.
     // Retain its history while allowing an explicitly approved replacement.
     previous.dedupeKey = `cancelled:${previous.id}`;
@@ -2152,6 +2193,54 @@ export class SocialService implements SocialServiceApi {
     }
     if (action === "programs.media-preview") {
       this.owner(p);
+      if (input.youtubeOperationId !== undefined || input.draftId !== undefined) {
+        const accountId = str(input.accountId, "account");
+        const id = str(input.uploadId, "media upload");
+        const account = await this.access(p, accountId, "read");
+        const fields = ["uploadId", "accountId", "offset", "version"];
+        if (input.draftId !== undefined) {
+          exact(input, [...fields, "draftId"]);
+          const draft = await this.get<SocialDraft>("draft", str(input.draftId, "draft"));
+          const file = draft.media?.find((item) => item.uploadId === id);
+          if (draft.accountId !== accountId || !file)
+            throw new Error("File is not attached to this draft.");
+          if (draft.projectId) await this.project(p, draft.projectId);
+          return await inspectAttachment(
+            this.directory,
+            id,
+            input.offset,
+            input.version,
+            file.kind,
+          );
+        }
+        exact(input, [...fields, "youtubeOperationId"]);
+        const operation = await this.audience.getRecord(
+          "youtube-operation",
+          str(input.youtubeOperationId, "YouTube operation"),
+        );
+        if (
+          !operation ||
+          operation.status !== "awaiting_approval" ||
+          operation.accountId !== accountId ||
+          operation.channelId !== account.platformId ||
+          !youtubeFiles(operation.input).some(({ item }) => item.uploadId === id)
+        )
+          throw new Error("File is not attached to this YouTube operation.");
+        return await inspectAttachment(this.directory, id, input.offset, input.version);
+      }
+      if (input.campaignId !== undefined || input.occurrenceId !== undefined) {
+        const id = str(input.uploadId, "media upload");
+        if (input.campaignId !== undefined) {
+          exact(input, ["uploadId", "campaignId", "offset", "version"]);
+          const campaign = await this.campaign(p, str(input.campaignId, "post"));
+          if (!campaign.variants.some((v) => v.media.some((file) => file.uploadId === id)))
+            throw new Error("File is not attached to this post.");
+        } else {
+          exact(input, ["uploadId", "occurrenceId", "offset", "version"]);
+          await this.programs.assertReviewAttachment(p, str(input.occurrenceId, "occurrence"), id);
+        }
+        return await inspectAttachment(this.directory, id, input.offset, input.version);
+      }
       exact(input, ["uploadId"]);
       const bytes = await this.readMedia(str(input.uploadId, "media upload"));
       if (
@@ -2173,8 +2262,20 @@ export class SocialService implements SocialServiceApi {
     if (action.startsWith("programs.")) {
       if (!this.isTool(action)) this.owner(p);
       if (!PROGRAM_OPERATION_FIELDS[action])
-        throw new Error("Unsupported campaign program operation.");
+        throw new Error("Unsupported repeating post operation.");
       exact(input, PROGRAM_OPERATION_FIELDS[action]);
+      if (action === "programs.activate") {
+        this.owner(p);
+        const { access, ...fields } = input;
+        return this.programs.call(p, action, fields, (program) =>
+          applyRuleAccess(
+            { service: this, principal: p, store: this.audience },
+            action,
+            { ...fields, access },
+            program,
+          ),
+        );
+      }
       return await this.programs.call(p, action, input);
     }
     switch (action) {
@@ -2305,15 +2406,14 @@ export class SocialService implements SocialServiceApi {
           });
         });
       }
+      case "accounts.changeAccess":
+        return changeAccountAccess(this, p, input);
       case "accounts.grants": {
         this.owner(p);
         const account = await this.access(p, str(input.accountId, "account"), "read");
         const projectId = str(input.projectId, "project");
         await this.store.project(projectId);
-        const allowed = array(input.permissions, "permissions", 6);
-        if (allowed.some((value) => !permissions.includes(value as SocialPermission)))
-          throw new Error("Invalid social permission.");
-        account.grants[projectId] = allowed as SocialPermission[];
+        account.grants[projectId] = parsePermissions(input.permissions);
         return await this.put("account", account.id, account);
       }
       case "accounts.assistantGrant": {
@@ -2450,7 +2550,7 @@ export class SocialService implements SocialServiceApi {
       case "campaigns.create":
         return await this.createCampaign(p, input);
       case "campaigns.preview": {
-        const campaign = await this.campaign(p, str(input.id, "campaign"));
+        const campaign = await this.campaign(p, str(input.id, "post"));
         return {
           campaign,
           targets: await mapAsync(campaign.variants, async (variant) => {
@@ -2485,12 +2585,10 @@ export class SocialService implements SocialServiceApi {
           !Number.isSafeInteger(input.expectedRevision) ||
           input.expectedRevision < 1
         )
-          throw new Error("Invalid expected campaign revision.");
-        const campaign = await this.campaign(p, str(input.id, "campaign"));
+          throw new Error("Invalid expected post revision.");
+        const campaign = await this.campaign(p, str(input.id, "post"));
         if (input.expectedRevision !== campaign.revision)
-          throw new Error(
-            "Campaign preview changed. Review the current campaign before approving.",
-          );
+          throw new Error("Post preview changed. Review the current post before approving.");
         // Compare and sign the same accessible snapshot synchronously: no policy lookup
         // or other await may let another client replace the reviewed revision here.
         await this.approve(p, campaign.id, campaign);
@@ -2498,28 +2596,28 @@ export class SocialService implements SocialServiceApi {
       }
       case "campaigns.approve": {
         this.owner(p);
-        const campaign = await this.campaign(p, str(input.id, "campaign"));
+        const campaign = await this.campaign(p, str(input.id, "post"));
         await this.approve(p, campaign.id, campaign);
         return campaign;
       }
       case "campaigns.schedule":
-        return await this.scheduleCampaign(p, str(input.id, "campaign"), operationId);
+        return await this.scheduleCampaign(p, str(input.id, "post"), operationId);
       case "campaigns.scheduleReviewed": {
         this.owner(p);
         exact(input, ["id", "expectedRevision"]);
-        const expectedRevision = finite(input.expectedRevision, "expected campaign revision", 1);
+        const expectedRevision = finite(input.expectedRevision, "expected post revision", 1);
         if (!Number.isSafeInteger(expectedRevision))
-          throw new Error("Invalid expected campaign revision.");
+          throw new Error("Invalid expected post revision.");
         return await this.scheduleCampaign(
           p,
-          str(input.id, "campaign"),
+          str(input.id, "post"),
           operationId,
           undefined,
           expectedRevision,
         );
       }
       case "campaigns.status": {
-        const campaign = await this.campaign(p, str(input.id, "campaign"));
+        const campaign = await this.campaign(p, str(input.id, "post"));
         if (input.page === true)
           return {
             campaign,
@@ -2540,7 +2638,7 @@ export class SocialService implements SocialServiceApi {
       }
       case "campaigns.pause": {
         this.owner(p);
-        const campaign = await this.campaign(p, str(input.id, "campaign"));
+        const campaign = await this.campaign(p, str(input.id, "post"));
         campaign.paused = input.paused !== false;
         return await this.put("campaign", campaign.id, campaign);
       }
@@ -2636,12 +2734,12 @@ export class SocialService implements SocialServiceApi {
       }
       case "drafts.approve": {
         this.owner(p);
-        exact(input, ["id", "reviewedDraft"]);
+        exact(input, ["id", "reviewedDraft", "reviewedCancellations"]);
         return await this.transaction(async () => {
           const draft = await this.get<SocialDraft>("draft", str(input.id, "draft"));
           await this.access(p, draft.accountId, "read");
           // Compare the entire preview, including recipient and conversation context.
-          // This synchronous check and approval have no await at which an edit can interleave.
+          // Keep the review, cancellation baseline and approval in one transaction.
           if (!input.reviewedDraft || !isDeepStrictEqual(input.reviewedDraft, draft))
             throw new Error(
               "Draft preview changed or is missing. Refresh and review the full draft before approving.",
@@ -2650,7 +2748,12 @@ export class SocialService implements SocialServiceApi {
             throw new Error("Review and replace this draft before approving it.");
           if (draft.generation && draft.generation.status !== "completed")
             throw new Error("Wait for AI generation or replace this draft before approving it.");
-          draft.approvedAt = this.now();
+          if (input.reviewedCancellations !== undefined)
+            await checkReviewedCancellations(this.store, draft, input.reviewedCancellations);
+          draft.approvedAt =
+            draft.kind === "reply"
+              ? await recordReplyApproval(this.store, draft, this.now())
+              : this.now();
           await this.put("draft", draft.id, draft);
           await this.approve(p, draft.id, draft);
           return draft;
@@ -2665,7 +2768,18 @@ export class SocialService implements SocialServiceApi {
             return result;
           });
         return await this.updateDraft(p, input);
-      case "replies.send":
+      case "replies.send": {
+        const id = str(input.id, "draft");
+        const job = await this.sendDraft(
+          p,
+          id,
+          "replies",
+          operationId,
+          undefined,
+          input.retryApprovedAt,
+        );
+        return { ...job, conflict: job.draftId !== id };
+      }
       case "messages.send":
       case "comments.send":
         return await this.sendDraft(p, str(input.id, "draft"), action.split(".")[0], operationId);
@@ -2728,38 +2842,111 @@ export class SocialService implements SocialServiceApi {
         };
         return await this.put("segment", segment.id, segment);
       }
+      case "rules.access": {
+        this.owner(p);
+        exact(input, ["action", "input"]);
+        const name = str(input.action, "operation", 100);
+        if (!input.input || typeof input.input !== "object" || Array.isArray(input.input))
+          throw new Error("Invalid rule input.");
+        const fields = input.input as Record<string, unknown>;
+        return this.transaction(async () =>
+          ruleAccess(
+            { service: this, principal: p, store: this.audience },
+            name,
+            fields,
+            name === "programs.activate"
+              ? await this.programs.activationTarget(fields.id)
+              : undefined,
+          ),
+        );
+      }
+      case "automations.waiting":
+        return waitingAnswers(this, p, input);
       case "automations.create":
-        return await this.createRule(p, input);
+        if (input.access !== undefined || input.profileFacts !== undefined)
+          return this.writeRuleExtras(p, action, input, operationId);
+        return this.transaction(() => this.createRule(p, input));
+      case "automations.update": {
+        this.owner(p);
+        if (input.access !== undefined || input.profileFacts !== undefined)
+          return this.writeRuleExtras(p, action, input, operationId);
+        const { id, expectedVersion, ...fields } = input;
+        const previous = await this.get<SocialRule>("rule", str(id, "automation"));
+        checkVersion(previous, expectedVersion);
+        return this.transaction(() => this.createRule(p, fields, previous));
+      }
+      case "automations.delete": {
+        this.owner(p);
+        exact(input, ["id", "expectedVersion"]);
+        const id = str(input.id, "automation");
+        return this.transaction(async () => {
+          if (input.expectedVersion !== undefined)
+            checkVersion(await this.get<SocialRule>("rule", id), input.expectedVersion);
+          const removed = await this.store.db
+            .prepare("DELETE FROM social_records WHERE kind='rule' AND id=?")
+            .run(id);
+          if (Number(removed.changes)) await invalidateAnswers(this, id);
+          this.wake();
+          return { deleted: Number(removed.changes) > 0 };
+        });
+      }
       case "automations.pause": {
         const rule = await this.get<SocialRule>("rule", str(input.id, "automation"));
         await this.project(p, rule.projectId);
         await this.access(p, rule.accountId, "draft");
         rule.enabled = false;
         rule.pausedReason = "Paused by user/session.";
-        return await this.put("rule", rule.id, rule);
+        return await this.replaceRule(rule, input.expectedVersion);
       }
       case "automations.activate": {
         this.owner(p);
-        const rule = await this.get<SocialRule>("rule", str(input.id, "automation"));
-        const account = await this.access(p, rule.accountId, "read");
-        await this.project(p, rule.projectId);
-        if (!account.grants[rule.projectId]?.includes("draft"))
-          throw new Error("Grant this project's draft permission before activating the rule.");
-        for (const answer of rule.answers) {
-          const fact = (await this.facts([rule.projectId], [answer.factId]))[0];
-          if (!rule.topics.includes(fact.topic))
-            throw new Error("Answer topic is outside the rule. Update the rule first.");
-        }
-        if (rule.mode === "automatic" && input.confirm !== "ENABLE_AUTOMATIC_REPLIES")
-          throw new Error("Explicit automatic-send authorization required.");
-        if (rule.mode === "automatic" && !account.grants[rule.projectId]?.includes("reply"))
-          throw new Error("Grant this project's reply permission before enabling automatic sends.");
-        if (rule.replyTo === "all" && !(await this.policy(account, rule)).agent)
-          throw new Error("Choose an AI agent for this rule or in the Social settings first.");
-        rule.enabled = true;
-        rule.activatedAt = this.now();
-        delete rule.pausedReason;
-        return await this.put("rule", rule.id, rule);
+        const before = await this.get<SocialRule>("rule", str(input.id, "automation"));
+        // Resolve the agent before acquiring the write lock. A concurrent rule edit invalidates this result.
+        const hasAgent =
+          before.replyTo !== "all" ||
+          !!(await this.policy(await this.account(before.accountId), before)).agent;
+        return this.transaction(async () => {
+          const rule = await this.get<SocialRule>("rule", before.id);
+          checkVersion(rule, before.version ?? 0);
+          await applyRuleAccess(
+            { service: this, principal: p, store: this.audience },
+            action,
+            input,
+          );
+          const account = await this.access(p, rule.accountId, "read");
+          await this.project(p, rule.projectId);
+          if (!account.grants[rule.projectId]?.includes("draft"))
+            throw new Error("Grant this project's draft permission before activating the rule.");
+          for (const answer of rule.answers) {
+            const fact = (await this.facts([rule.projectId], [answer.factId]))[0];
+            if (!rule.topics.includes(fact.topic))
+              throw new Error("Answer topic is outside the rule. Update the rule first.");
+          }
+          if (rule.mode === "automatic" && input.confirm !== "ENABLE_AUTOMATIC_REPLIES")
+            throw new Error("Explicit automatic-send authorization required.");
+          if (rule.mode === "automatic" && !account.grants[rule.projectId]?.includes("reply"))
+            throw new Error(
+              "Grant this project's reply permission before enabling automatic sends.",
+            );
+          if (!hasAgent)
+            throw new Error(
+              "Choose an AI agent for this rule or select a text model in Rules > What AI may do.",
+            );
+          rule.enabled = true;
+          rule.activatedAt = this.now();
+          delete rule.pausedReason;
+          return await this.replaceRule(rule, input.expectedVersion);
+        });
+      }
+      case "comments.destination":
+        return commentDestination(this, p, input);
+      case "jobs.forDraft": {
+        this.owner(p);
+        exact(input, ["draftId"]);
+        const draft = await this.get<SocialDraft>("draft", str(input.draftId, "draft"));
+        await this.access(p, draft.accountId, "read");
+        if (draft.projectId) await this.project(p, draft.projectId);
+        return draftJobReview(this.store, draft);
       }
       case "jobs.status": {
         if (input.id) {
@@ -3456,10 +3643,13 @@ export class SocialService implements SocialServiceApi {
       (snapshot.publishingPlans ?? []).flatMap((plan) => [plan.pendingJobId, plan.lastJobId]),
     );
     if (snapshot.drafts.length) {
+      if (owner && section === "inbox") {
+        Object.assign(snapshot.related!, await replyChoices(this.store, snapshot.drafts));
+      }
       const filter = await criteria("jobs", "r", false);
       const rows = await this.store.db
         .prepare(`SELECT value FROM (
-        SELECT r.value,ROW_NUMBER() OVER (PARTITION BY json_extract(r.value,'$.draftId') ORDER BY r.rowid DESC) AS position
+        SELECT r.value,ROW_NUMBER() OVER (PARTITION BY json_extract(r.value,'$.draftId') ORDER BY json_extract(r.value,'$.createdAt') DESC,r.id DESC) AS position
         FROM social_jobs_all r WHERE ${filter.sql} AND r.status!='cancelled'
         AND json_extract(r.value,'$.draftId') IN (SELECT value FROM json_each(?))
       ) WHERE position=1`)
@@ -3612,7 +3802,7 @@ export class SocialService implements SocialServiceApi {
         plan.lastJobId = job.id;
         // Keep cancelled history, but permit an explicitly approved replacement.
         delete plan.pendingJobId;
-      } else if (job.status === "cancelled" && job.dispatchedAt === undefined) {
+      } else if (cancelledBeforeSend(job)) {
         plan.lastJobId = job.id;
         delete plan.pendingJobId;
       }
@@ -3666,13 +3856,12 @@ export class SocialService implements SocialServiceApi {
     await this.access(p, accountId, "read");
     const projectId = str(input.projectId, "project");
     await this.project(p, projectId);
-    const campaignIds = array(input.campaignIds, "campaign pool");
-    if (!campaignIds.length)
-      throw new Error("Select at least one campaign for the publishing pool.");
+    const campaignIds = array(input.campaignIds, "post pool");
+    if (!campaignIds.length) throw new Error("Select at least one post for the publishing pool.");
     const campaigns = await mapAsync(campaignIds, async (campaignId) => {
       const campaign = await this.campaign(p, campaignId);
       if (!this.fitsPublishingPool(campaign, projectId, accountId))
-        throw new Error("Every pool campaign must include the selected project and account.");
+        throw new Error("Every post in the plan must include the selected project and account.");
       return { campaignId, revision: campaign.revision };
     });
     const previousJob = previous?.pendingJobId ? await this.job(previous.pendingJobId) : undefined;
@@ -3714,7 +3903,7 @@ export class SocialService implements SocialServiceApi {
               : {}),
           }
         : {}),
-      pausedReason: "Review the campaign pool and explicitly activate this plan.",
+      pausedReason: "Review the posts and activate this plan.",
       createdAt: previous?.createdAt ?? this.now(),
     };
     await this.transaction(async () => {
@@ -3746,21 +3935,21 @@ export class SocialService implements SocialServiceApi {
     const projectId = str(input.projectId, "project");
     await this.project(p, projectId);
     const instructions = suggestionInstructions(input.instructions);
-    const narrowed = input.campaignIds === undefined ? [] : array(input.campaignIds, "campaigns");
+    const narrowed = input.campaignIds === undefined ? [] : array(input.campaignIds, "posts");
     const eligible = (await this.list<SocialCampaign>("campaign")).filter(
       (campaign) => !campaign.paused && this.fitsPublishingPool(campaign, projectId, accountId),
     );
     if (narrowed.some((id) => !eligible.some((campaign) => campaign.id === id)))
-      throw new Error("Choose only active campaigns that include this project and account.");
+      throw new Error("Choose only active posts that include this project and account.");
     const pool = narrowed.length
       ? eligible.filter((campaign) => narrowed.includes(campaign.id))
       : eligible;
     if (!pool.length)
       throw new Error(
-        "Create an active campaign for this project and account before asking for a plan.",
+        "Create an active post for this project and account before asking for a plan.",
       );
     if (pool.length > PLAN_POOL_MAX)
-      throw new Error(`Choose at most ${PLAN_POOL_MAX} campaigns for the plan suggestion.`);
+      throw new Error(`Choose at most ${PLAN_POOL_MAX} posts for the plan suggestion.`);
     const policy = await this.policy(account);
     const model = requireTextAgent(policy.agent, this.generateText);
     const approved = new Set(await this.approvedCampaignIds(pool));
@@ -3923,13 +4112,13 @@ export class SocialService implements SocialServiceApi {
         !campaign.projectIds.includes(plan.projectId) ||
         (!(await this.approved(campaign.id, campaign)) && !autonomousPublish)
       )
-        throw new Error(
-          "Campaign pool approval changed. Review each exact campaign and update the plan.",
-        );
+        throw new Error("Post approval changed. Review each post and update the plan.");
       for (const projectId of campaign.projectIds) {
         await this.store.project(projectId);
         if (!account.grants[projectId]?.includes("publish"))
-          throw new Error("Every campaign project needs publication permission for this account.");
+          throw new Error(
+            "Every project on this post needs publication permission for this account.",
+          );
       }
       await this.assertLength(
         account,
@@ -3938,7 +4127,7 @@ export class SocialService implements SocialServiceApi {
       );
       if (variant.media.length) this.capability(account, "media");
       if (facebookNativeScheduleAt(variant.facebook) !== undefined)
-        throw new Error("Facebook scheduling is supported for one-off campaigns only.");
+        throw new Error("Facebook scheduling is available for one-time posts only.");
       const unsupported = contentIssue(account, { kind: "publish", payload: variant });
       if (unsupported) throw new Error(unsupported);
       this.assertFirstComment(account, variant, campaign.projectIds);
@@ -3959,7 +4148,7 @@ export class SocialService implements SocialServiceApi {
         "Explicit owner activation of this exact reviewed plan revision is required.",
       );
     if (plan.nextIndex >= plan.campaigns.length)
-      throw new Error("Publishing pool is complete. Create a plan with new approved campaigns.");
+      throw new Error("Publishing pool is complete. Create a plan with new approved posts.");
     const account = await this.get<SocialAccount>("account", plan.accountId);
     plan.authorization = {
       actorId: p.actorId,
@@ -3985,7 +4174,7 @@ export class SocialService implements SocialServiceApi {
       );
       if (existing && existing.id !== plan.pendingJobId)
         throw new Error(
-          "A pool campaign is already scheduled or dispatched. Choose new unpublished campaigns.",
+          "A post in the plan is already scheduled or dispatched. Choose new unpublished posts.",
         );
       if (existing && ["running", "review", "failed", "succeeded"].includes(existing.status))
         throw new Error("Resolve the existing publication outcome before reactivating this plan.");
@@ -4019,7 +4208,7 @@ export class SocialService implements SocialServiceApi {
             plan.enabled = false;
             plan.completedAt = this.now();
             plan.pausedReason =
-              "All approved pool campaigns were published. Add new content to a new plan.";
+              "All approved posts in the plan were published. Add new content to a new plan.";
             delete plan.nextRunAt;
           } else if (plan.enabled)
             plan.nextRunAt = nextPublishingRun(
@@ -4070,7 +4259,7 @@ export class SocialService implements SocialServiceApi {
         if (previous) {
           await this.pausePublishingPlan(
             plan,
-            "A pool campaign was scheduled elsewhere. Review the plan to avoid a duplicate publication.",
+            "A post in the plan was scheduled elsewhere. Review the plan to avoid a duplicate publication.",
           );
           return;
         }
@@ -4090,20 +4279,7 @@ export class SocialService implements SocialServiceApi {
           provider: plan.authorization!.provider,
           actorId: plan.authorization!.actorId,
           kind: "publish",
-          payload: {
-            text: variant.text,
-            media: variant.media,
-            link: variant.link,
-            youtube: variant.youtube,
-            tiktok: variant.tiktok,
-            snapchat: variant.snapchat,
-            facebook: variant.facebook,
-            instagram: variant.instagram,
-            ...(variant.x ? { x: variant.x } : {}),
-            linkedinFormat: variant.linkedinFormat,
-            ...(variant.reddit ? { reddit: variant.reddit } : {}),
-            ...(variant.pinterest ? { pinterest: variant.pinterest } : {}),
-          },
+          payload: publishPayload(variant),
           ...approvalJobFields(automated, this.now()),
           attempts: 0,
           createdAt: this.now(),
@@ -4131,11 +4307,11 @@ export class SocialService implements SocialServiceApi {
     if (!projectIds.length) throw new Error("Select at least one project.");
     await forEachAsync(projectIds, async (id) => await this.store.project(id));
     if (p.kind !== "owner" && !projectIds.includes(p.projectId!))
-      throw new Error("Campaign must include the calling project.");
+      throw new Error("Post must include the calling project.");
     if (!Array.isArray(input.variants) || !input.variants.length || input.variants.length > 30)
       throw new Error("Select 1–30 social targets.");
     const variants: CampaignVariant[] = await mapAsync(input.variants, async (raw) => {
-      if (!raw || typeof raw !== "object") throw new Error("Invalid campaign variant.");
+      if (!raw || typeof raw !== "object") throw new Error("Invalid post variant.");
       const value = raw as Record<string, unknown>;
       exact(value, [
         "accountId",
@@ -4159,7 +4335,7 @@ export class SocialService implements SocialServiceApi {
       const account = await this.access(p, accountId, "draft");
       for (const projectId of projectIds)
         if (!account.grants[projectId]?.includes("draft"))
-          throw new Error("Every campaign project needs draft access to each target account.");
+          throw new Error("Every project on this post needs draft access to each target account.");
       const factIds = array(value.factIds ?? [], "verified facts");
       await this.facts(projectIds, factIds);
       await this.assertLength(
@@ -4351,7 +4527,7 @@ export class SocialService implements SocialServiceApi {
             !value.text.trim()) ||
           (telegramChannelMedia && typeof value.text === "string" && !value.text.trim())
             ? ""
-            : str(value.text, "campaign text"),
+            : str(value.text, "post text"),
         media,
         ...(value.link ? { link: url(value.link, "link") } : {}),
         ...(firstComment === undefined ? {} : { firstComment }),
@@ -4370,10 +4546,10 @@ export class SocialService implements SocialServiceApi {
     });
     if (new Set(variants.map((variant) => variant.accountId)).size !== variants.length)
       throw new Error("One variant per account is required.");
-    const previous = input.id ? await this.campaign(p, str(input.id, "campaign")) : undefined;
+    const previous = input.id ? await this.campaign(p, str(input.id, "post")) : undefined;
     if (previous && input.expectedRevision !== previous.revision)
       throw new Error(
-        "Campaign changed in another client. Reopen it before saving; your edits have not been saved.",
+        "Post changed in another client. Your edits have not been saved. Reopen the post before saving.",
       );
     if (
       previous &&
@@ -4383,11 +4559,11 @@ export class SocialService implements SocialServiceApi {
       ))
     )
       throw new Error(
-        "A scheduled campaign is immutable. Create a new campaign for another announcement.",
+        "Scheduled posts cannot be edited. Create a new post for another announcement.",
       );
     const campaign: SocialCampaign = {
       id: previous?.id ?? randomUUID(),
-      name: str(input.name, "campaign name", 200),
+      name: str(input.name, "post name", 200),
       projectIds,
       variants,
       revision: (previous?.revision ?? 0) + 1,
@@ -4421,7 +4597,7 @@ export class SocialService implements SocialServiceApi {
     const issue = firstCommentIssue(account, variant);
     if (issue) throw new Error(issue);
     if (projectIds.some((id) => !account.grants[id]?.includes("comment")))
-      throw new Error("Every campaign project needs comment permission for the first comment.");
+      throw new Error("Every project on this post needs comment permission for the first comment.");
   }
   private parseMedia(
     raw: unknown,
@@ -4486,7 +4662,7 @@ export class SocialService implements SocialServiceApi {
     expectedRevision?: number,
   ): Promise<SocialJob[]> {
     const campaign = await this.campaign(p, id);
-    const changed = "Campaign changed. Review the current campaign before scheduling.";
+    const changed = "Post changed. Review the current post before scheduling.";
     if (expectedRevision !== undefined && campaign.revision !== expectedRevision)
       throw new Error(changed);
     // A program occurrence already holds its autonomy decision; owner-approved campaigns skip it.
@@ -4508,7 +4684,7 @@ export class SocialService implements SocialServiceApi {
         )
       )
         throw new Error(
-          "This campaign is reserved by an active publishing plan. Pause that plan before one-off scheduling.",
+          "This post is reserved by an active publishing plan. Pause that plan before one-off scheduling.",
         );
       const account = await this.access(p, variant.accountId, "publish");
       await this.assertLength(
@@ -4554,20 +4730,7 @@ export class SocialService implements SocialServiceApi {
           actorId: p.actorId,
           campaignId: campaign.id,
           kind: "publish",
-          payload: {
-            text: variant.text,
-            media: variant.media,
-            link: variant.link,
-            youtube: variant.youtube,
-            tiktok: variant.tiktok,
-            snapchat: variant.snapchat,
-            facebook: variant.facebook,
-            instagram: variant.instagram,
-            ...(variant.x ? { x: variant.x } : {}),
-            linkedinFormat: variant.linkedinFormat,
-            ...(variant.reddit ? { reddit: variant.reddit } : {}),
-            ...(variant.pinterest ? { pinterest: variant.pinterest } : {}),
-          },
+          payload: publishPayload(variant),
           ...approvalJobFields(decision, variant.scheduledAt),
           attempts: 0,
           createdAt: this.now(),
@@ -4690,6 +4853,11 @@ export class SocialService implements SocialServiceApi {
         : "comment",
       draft.text,
     );
+    if (draft.kind === "reply")
+      return this.transaction(async () => {
+        await rememberReplacement(this.store, draft);
+        return this.put("draft", draft.id, draft);
+      });
     return await this.put("draft", draft.id, draft);
   }
   /** One AI reply suggestion for the owner's editor; nothing is saved, approved or sent. */
@@ -4713,7 +4881,7 @@ export class SocialService implements SocialServiceApi {
     if (!incoming?.text.trim()) throw new Error("This conversation has no incoming message.");
     const policy = await this.policy(account);
     if (!policy.agent || !this.generateText)
-      throw new Error("Choose an available text agent in the Social settings first.");
+      throw new Error("Choose a text model in Rules > What AI may do first.");
     const kind = thread.kind === "message" ? "message" : "comment";
     const prompt = socialReplySuggestionPrompt({
       policy,
@@ -4853,6 +5021,8 @@ export class SocialService implements SocialServiceApi {
     draft.factIds = factIds;
     delete draft.generation;
     delete draft.ruleId;
+    // An explicit replacement is the owner’s text. Keep provenance only for attribution.
+    delete draft.ruleVersion;
     delete draft.approvedAt;
     if (thread?.reviewReason && !(!draft.projectId && thread.reviewReason === UNASSIGNED_REVIEW))
       draft.reviewReason = thread.reviewReason;
@@ -5129,6 +5299,8 @@ export class SocialService implements SocialServiceApi {
     id: string,
     plural: string,
     operationId: string,
+    outreach?: SocialJob["outreach"],
+    retryApprovedAt?: unknown,
   ): Promise<SocialJob> {
     const draft = await this.get<SocialDraft>("draft", id);
     const kind = plural === "replies" ? "reply" : plural === "messages" ? "message" : "comment";
@@ -5180,14 +5352,30 @@ export class SocialService implements SocialServiceApi {
       thread,
     );
     return await this.transaction(async () => {
+      await assertRuleAuthority(this, draft);
+      const jobId = randomUUID();
+      if (outreach) {
+        const { current } = await checkStep(this.audience, outreach);
+        if (
+          !(await this.audience.updateEnrollmentIfCurrent(current, {
+            ...current,
+            lastJobId: jobId,
+          }))
+        )
+          throw new Error("Outreach changed before queueing.");
+      }
       // Different drafts/sessions targeting the same inbound event share one lock/key.
-      const key = thread
-        ? `${instagramPrivateReply ? "instagram-private" : draft.facebookPrivateReply ? "facebook-private-reply" : "reply"}:${thread.id}:${thread.events.filter((event) => event.direction === "inbound").at(-1)?.id}`
-        : `draft:${draft.id}`;
+      const key = draftDestination(draft);
+      if (kind === "reply") {
+        if (!isDeepStrictEqual(draft, await this.get<SocialDraft>("draft", id)))
+          throw new Error("Reply approval changed. Review the draft again.");
+        await checkReplyAttempt(this.store, draft, retryApprovedAt, () => this.approved(id, draft));
+      }
       const previous = await this.queuedJob(key);
       if (previous) return previous;
       return await this.writeJob({
-        id: randomUUID(),
+        id: jobId,
+        ...(outreach ? { outreach } : {}),
         operationId,
         dedupeKey: key,
         accountId: account.id,
@@ -5260,9 +5448,59 @@ export class SocialService implements SocialServiceApi {
       async () => await this.writeJob(requeueJobForHuman(await this.job(jobId), this.now())),
     );
   }
+  /** Activation can await policy reads. Commit only against the exact row those reads used. */
+  private writeRuleExtras(
+    p: SocialPrincipal,
+    action: string,
+    input: Record<string, unknown>,
+    operationId: string,
+  ): Promise<unknown> {
+    this.owner(p);
+    const { access, profileFacts, ...fields } = input;
+    return this.transaction(async () => {
+      if (action !== "automations.create")
+        checkVersion(
+          await this.get<SocialRule>("rule", str(fields.id, "automation")),
+          fields.expectedVersion,
+        );
+      await applyRuleAccess({ service: this, principal: p, store: this.audience }, action, {
+        ...fields,
+        access,
+      });
+      if (profileFacts !== undefined) {
+        const profile = await mergeRuleFacts(
+          this,
+          p,
+          str(fields.projectId, "project"),
+          profileFacts,
+        );
+        if (profile) await this.dispatch(p, "profiles.save", profile, operationId);
+      }
+      return this.dispatch(p, action, fields, operationId);
+    });
+  }
+  async replaceRule(rule: SocialRule, expectedVersion?: unknown): Promise<SocialRule> {
+    checkVersion(rule, expectedVersion);
+    const version = rule.version ?? 0;
+    const saved = { ...rule, version: version + 1 };
+    return this.transaction(async () => {
+      const result = await this.store.db
+        .prepare(
+          "UPDATE social_records SET value=? WHERE kind='rule' AND id=? AND COALESCE(json_extract(value,'$.version'),0)=?",
+        )
+        .run(JSON.stringify(saved), rule.id, version);
+      if (!Number(result.changes))
+        throw new Error("This rule changed or was deleted. Refresh and review it again.");
+      await invalidateAnswers(this, rule.id);
+      this.wake();
+      return saved;
+    });
+  }
+  /** Creates a rule, or replaces `previous` and keeps its id. Either way it is saved turned off. */
   private async createRule(
     p: SocialPrincipal,
     input: Record<string, unknown>,
+    previous?: SocialRule,
   ): Promise<SocialRule> {
     exact(input, [
       "name",
@@ -5287,13 +5525,7 @@ export class SocialService implements SocialServiceApi {
       !["message", "comment"].includes(String(input.trigger))
     )
       throw new Error("Invalid automation mode/trigger.");
-    if (input.mode === "automatic") {
-      this.owner(p);
-      if (
-        !(await this.get<SocialAccount>("account", accountId)).grants[projectId]?.includes("reply")
-      )
-        throw new Error("Grant this project's reply permission before enabling automatic sends.");
-    }
+    if (input.mode === "automatic") this.owner(p);
     if (input.replyTo !== undefined && input.replyTo !== "all")
       throw new Error("Invalid reply scope.");
     const all = input.replyTo === "all";
@@ -5311,6 +5543,8 @@ export class SocialService implements SocialServiceApi {
       const item = raw as Record<string, unknown>;
       const factId = str(item.factId, "verified fact", 200);
       const fact = (await this.facts([projectId], [factId]))[0];
+      if (item.expectedText !== undefined && item.expectedText !== fact.text)
+        throw new Error("This fact changed. Review the current project knowledge.");
       if (!topics.includes(fact.topic)) throw new Error("Answer topic is outside the rule.");
       return {
         keyword: str(item.keyword, "trigger phrase", 100).toLocaleLowerCase(),
@@ -5320,7 +5554,7 @@ export class SocialService implements SocialServiceApi {
     const dailyLimit = finite(input.dailyLimit, "daily limit", 1, all ? 1000 : 100);
     if (!Number.isInteger(dailyLimit)) throw new Error("Daily limit must be a whole number.");
     const rule: SocialRule = {
-      id: randomUUID(),
+      id: previous?.id ?? randomUUID(),
       name: str(input.name, "rule name", 200),
       accountId,
       projectId,
@@ -5332,19 +5566,24 @@ export class SocialService implements SocialServiceApi {
       answers,
       ...(input.agent ? { agent: parseSocialAgent(input.agent) } : {}),
       enabled: false,
+      ...(previous ? { updatedAt: this.now() } : {}),
     };
     if (all) {
       rule.replyTo = "all";
       if (input.instructions !== undefined)
         rule.instructions = str(input.instructions, "reply instructions", 4000);
     }
-    return await this.put("rule", rule.id, rule);
+    return previous
+      ? this.replaceRule({ ...rule, version: previous.version })
+      : this.put("rule", rule.id, { ...rule, version: 1 });
   }
   private async ruleAllows(draft: SocialDraft): Promise<boolean> {
     if (!draft.ruleId || draft.kind !== "reply" || !draft.threadId || draft.reviewReason)
       return false;
-    const rule = await this.get<SocialRule>("rule", draft.ruleId);
+    const rule = (await this.list<SocialRule>("rule")).find((item) => item.id === draft.ruleId);
     const thread = await this.get<SocialThread>("thread", draft.threadId);
+    // A reply prepared before the rule was edited followed the old rule.
+    if (!rule || !matchesRule(draft, rule)) return false;
     const active =
       rule.enabled &&
       !!rule.activatedAt &&
@@ -6562,19 +6801,19 @@ export class SocialService implements SocialServiceApi {
               job.approval?.kind === "autonomy",
             );
           const campaign = await this.get<SocialCampaign>("campaign", job.campaignId);
-          if (campaign.paused) throw new Error("Campaign was paused before dispatch.");
+          if (campaign.paused) throw new Error("Post was paused before dispatch.");
           for (const projectId of new Set([...job.projectIds, ...campaign.projectIds])) {
             await this.store.project(projectId);
             if (!currentAccount.grants[projectId]?.includes("publish"))
               throw new Error(
-                "Every campaign project needs publication permission for this account.",
+                "Every project on this post needs publication permission for this account.",
               );
           }
           if (
             (job.approval?.kind !== "autonomy" && !(await this.approved(campaign.id, campaign))) ||
             job.dedupeKey !== `campaign:${campaign.id}:${campaign.revision}:${job.accountId}`
           )
-            throw new Error("Campaign approval changed. Review the current preview.");
+            throw new Error("Post approval changed. Review the current preview.");
         }
         // Revalidate original session authorization and project ACL at execution time.
         if (job.sessionId) {
@@ -6627,7 +6866,8 @@ export class SocialService implements SocialServiceApi {
             (!draft.projectId || !currentAccount.grants[draft.projectId]?.includes("reply"))
           )
             throw new Error("Project reply permission was revoked.");
-          if (draft.ruleId && !(await this.ruleAllows(draft)))
+          await assertRuleAuthority(this, draft);
+          if (job.ruleId !== draft.ruleId || (draft.ruleId && !(await this.ruleAllows(draft))))
             throw new Error("Automatic rule was paused or changed.");
           if (draft.ruleId) {
             const rule = await this.get<SocialRule>("rule", draft.ruleId);
@@ -6683,6 +6923,7 @@ export class SocialService implements SocialServiceApi {
           if (currentAccount.platform === "instagram")
             await assertInstagramPublicationTargets(this, currentAccount.id, job.payload.instagram);
         }
+        await checkOutreachJob(this.audience, job);
       };
       if (job.sessionId) await this.verifyPeer?.(job.sessionId);
       await check();
@@ -6724,6 +6965,9 @@ export class SocialService implements SocialServiceApi {
       await this.transaction(async () => {
         if (!isDeepStrictEqual(await this.job(id), job))
           throw new Error("Job changed before dispatch.");
+        await checkOutreachJob(this.audience, job);
+        if (job.draftId)
+          await assertRuleAuthority(this, await this.get<SocialDraft>("draft", job.draftId));
         await chargeAutonomy(this, job);
         job.dispatchedAt = this.now();
         await this.writeJob(job);

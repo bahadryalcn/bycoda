@@ -1,3 +1,4 @@
+import { matchesRule, assertRuleAuthority } from "./rule-authority";
 import { randomUUID } from "node:crypto";
 import type {
   PublicFact,
@@ -17,7 +18,8 @@ import type { SocialServiceInternals } from "../core/social-internals";
 import type { SocialIngestOptions } from "../core/social-service-api";
 import { finite, hash, sanitizeSocialError, str, UNASSIGNED_REVIEW } from "../core/social-helpers";
 import { enqueueAutomationEvent } from "../../automations/event-outbox";
-import { linkInboundToPeople } from "../audience/audience-ingest";
+import { inboundOrigin, linkInboundToPeople } from "../audience/audience-ingest";
+import { ensurePerson } from "../audience/audience-person";
 import { onInbound } from "../outreach/outreach-ingest";
 
 // A bare "stop" or "opt out" only counts as the whole message ("Stop by our booth" is not one);
@@ -173,7 +175,12 @@ export async function ingestEvents(
   return count;
 }
 
-/** Audience and outreach hooks run after the inbound record commits. Failures are logged, never thrown into ingest. */
+/**
+ * Audience and outreach hooks run after the inbound record commits. Failures are logged, never
+ * thrown into ingest. The order matters: the person must exist before a first message can opt them
+ * out, and collect rules run last, so they skip that person and a new enrollment is not ended by
+ * the message that caused it.
+ */
 async function runInboundHooks(
   s: SocialServiceInternals,
   account: SocialAccount,
@@ -182,21 +189,20 @@ async function runInboundHooks(
   options?: SocialIngestOptions,
 ): Promise<void> {
   const ctx = { store: s.audience, now: s.now(), decisions: s.decisionModels };
-  await Promise.all([
-    linkInboundToPeople(ctx, account, [event], [contact]).catch((error) =>
-      console.error(
-        "Social people linking failed; inbound event kept:",
-        sanitizeSocialError(error),
-      ),
-    ),
-    !options?.draftOnly &&
-      onInbound(ctx, account, [event], [contact]).catch((error) =>
-        console.error(
-          "Social outreach inbound hook failed; inbound event kept:",
-          sanitizeSocialError(error),
-        ),
-      ),
-  ]);
+  let collect = !options?.draftOnly;
+  try {
+    await ensurePerson(s.audience, account, contact, inboundOrigin(event.kind), ctx.now);
+    await onInbound(ctx, account, [event], [contact]);
+  } catch (error) {
+    collect = false;
+    console.error(
+      "Social outreach inbound hook failed; inbound event kept:",
+      sanitizeSocialError(error),
+    );
+  }
+  await linkInboundToPeople({ ...ctx, collect }, account, [event], [contact]).catch((error) =>
+    console.error("Social people linking failed; inbound event kept:", sanitizeSocialError(error)),
+  );
 }
 
 async function applyInboundRules(
@@ -239,7 +245,7 @@ async function applyInboundRules(
     if (rule.stopWords.some((word) => lower.includes(word.toLocaleLowerCase()))) {
       rule.enabled = false;
       rule.pausedReason = "A configured stop condition matched.";
-      await s.put("rule", rule.id, rule);
+      Object.assign(rule, await s.replaceRule(rule));
       reason = rule.pausedReason;
     }
     const day = Math.floor(s.now() / 86_400_000) * 86_400_000;
@@ -260,7 +266,7 @@ async function applyInboundRules(
           "Verified answer is missing or outside the allowed topics. Update the rule before reactivating it.";
         rule.enabled = false;
         rule.pausedReason = reason;
-        await s.put("rule", rule.id, rule);
+        Object.assign(rule, await s.replaceRule(rule));
       }
     }
     const account = await s.get<SocialAccount>("account", rule.accountId);
@@ -306,6 +312,8 @@ async function applyInboundRules(
       text: reason || !fact ? "Human review required." : fact.text,
       factIds: reason || !fact ? [] : [fact.id],
       createdAt: s.now(),
+      sourceRuleId: rule.id,
+      ruleVersion: rule.version ?? 0,
       ruleId: rule.mode === "automatic" && !reason ? rule.id : undefined,
       ...(reason ? { reviewReason: reason } : {}),
     };
@@ -343,7 +351,10 @@ async function applyInboundRules(
       draft.reviewReason =
         "Selected AI agent is preparing this reply. Sending is blocked until validation.";
     }
-    await s.put("draft", draft.id, draft);
+    await s.transaction(async () => {
+      if (draft.ruleId || draft.generation) await assertRuleAuthority(s, draft);
+      await s.put("draft", draft.id, draft);
+    });
     if (draft.generation) continue;
     if (rule.mode === "automatic" && !reason) {
       // Internal principal carries exact project/account; never derived from event instructions.
@@ -383,11 +394,12 @@ export async function generateQueuedDraftOnce(s: SocialServiceInternals): Promis
   const controller = new AbortController();
   s.generationControllers.set(draft.id, controller);
   const check = async () => {
-    const rule = await s.get<SocialRule>("rule", generation.ruleId);
+    const rule = (await s.list<SocialRule>("rule")).find((item) => item.id === generation.ruleId);
     const thread = await s.get<SocialThread>("thread", draft.threadId!);
     const account = await s.get<SocialAccount>("account", draft.accountId);
     if (
-      !rule.enabled ||
+      !rule?.enabled ||
+      !matchesRule(draft, rule) ||
       account.paused ||
       (await s.setting("stopped")) === "true" ||
       account.executorId !== s.store.environmentId ||
@@ -413,7 +425,10 @@ export async function generateQueuedDraftOnce(s: SocialServiceInternals): Promis
         "The selected agent's isolated text runner is unavailable on this host. No other provider was substituted.",
       );
     generation.status = "running";
-    await s.put("draft", draft.id, draft);
+    await s.transaction(async () => {
+      await assertRuleAuthority(s, draft);
+      await s.put("draft", draft.id, draft);
+    });
     const timer = setTimeout(() => controller.abort(), 90000);
     let output: string;
     try {
@@ -467,9 +482,12 @@ export async function generateQueuedDraftOnce(s: SocialServiceInternals): Promis
         ))
     )
       throw new Error("AI rewrote the verified answer. Human approval is required before sending.");
-    generation.status = "completed";
-    delete draft.reviewReason;
-    await s.put("draft", draft.id, draft);
+    await s.transaction(async () => {
+      await assertRuleAuthority(s, draft);
+      generation.status = "completed";
+      delete draft.reviewReason;
+      await s.put("draft", draft.id, draft);
+    });
     if (rule.mode === "automatic") {
       const principal: SocialPrincipal = {
         kind: "owner",

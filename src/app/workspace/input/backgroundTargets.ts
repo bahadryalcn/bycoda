@@ -38,7 +38,7 @@ export function backgroundTargetAction(
   const openSocial = (accountId?: string, machineId?: string) => {
     window.dispatchEvent(new CustomEvent(SOCIAL_PANEL_EVENT, { detail: { cwd: "" } }));
     requestSocialScreen(
-      accountId ? "accounts" : "command",
+      accountId ? "accounts" : "overview",
       accountId ? { accountId } : undefined,
       machineId,
     );
@@ -72,7 +72,7 @@ export function backgroundTargetAction(
       const campaignId = decodeURIComponent(post);
       return () => {
         window.dispatchEvent(new CustomEvent(SOCIAL_PANEL_EVENT, { detail: { cwd: "" } }));
-        requestSocialScreen("content", { campaignId, at: Number(at) }, machineId);
+        requestSocialScreen("posts", { campaignId, at: Number(at) }, machineId);
       };
     } catch {
       return null;
@@ -104,7 +104,7 @@ export function backgroundTargetAction(
     case "": // Rust assistant banners carry no session.
       return openAssistant;
     case BACKGROUND_NOTIFICATION_TARGETS.social:
-      // Command lists the waiting account requests and browser tasks.
+      // Overview lists the waiting account requests and browser tasks.
       return () => openSocial();
     case BACKGROUND_NOTIFICATION_TARGETS.account:
       return () => actions.openSettings("account");

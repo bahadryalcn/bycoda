@@ -33,7 +33,7 @@ export function operationText(operation: SocialOperation): string {
     case "analytics":
       return t("Analytics");
     case "audience.collect":
-      return t("Audience collection");
+      return t("Collecting people");
     case "profile.read":
       return t("Profile reading");
     // X capabilities.
@@ -109,6 +109,8 @@ export function capabilityReasonText(row: CapabilityRow): string {
   const code = row.reasonCode;
   if (code === "api.ready" || code === "browser.ready") return t("Ready");
   if (code === "x.api.paid_product") return t("Paid X API disabled");
+  // The account is connected or can be; the platform just never allowed this one operation.
+  if (row.status === "pending" && code.endsWith(".api_required")) return t("Permission needed");
   if (needsConnection(row)) return t("Connection needed");
   if (code === "unsupported.platform") return t("Not available on this platform");
   if (code === "unsupported.not_yet") return t("Not available yet");

@@ -16,6 +16,10 @@ import { socialQueryScope } from "../../model/socialQuery";
 export type LiveBrowserPanelProps = {
   client: SocialClient;
   accountId: string;
+  /** Optional display title for the window header (e.g. account name). */
+  accountName?: string;
+  /** Omit the inner heading and Close button when hosted inside a Sheet that already supplies them. */
+  hideHeader?: boolean;
   /** Closing the panel only hides the view. The browser keeps running. */
   onClose(): void;
 };
@@ -26,7 +30,13 @@ export function LiveBrowserPanel(props: LiveBrowserPanelProps) {
   return <BrowserWindow key={JSON.stringify([scope, props.accountId])} {...props} />;
 }
 
-function BrowserWindow({ client, accountId, onClose }: LiveBrowserPanelProps) {
+function BrowserWindow({
+  client,
+  accountId,
+  accountName,
+  hideHeader = false,
+  onClose,
+}: LiveBrowserPanelProps) {
   const { frame, status, details, retry, markError } = useLiveBrowserView(client, accountId);
   const frameUrl = useImageObjectUrl(
     frame ? { mime: "image/jpeg", base64: frame.jpegBase64 } : undefined,
@@ -90,12 +100,14 @@ function BrowserWindow({ client, accountId, onClose }: LiveBrowserPanelProps) {
 
   return (
     <section aria-label={t("Live browser view")} className="flex min-w-0 flex-col gap-3">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <Heading size="item">{t("Browser window")}</Heading>
-        <Button variant="ghost" size="sm" onClick={onClose}>
-          {t("Close view")}
-        </Button>
-      </header>
+      {hideHeader ? null : (
+        <header className="flex flex-wrap items-center justify-between gap-2">
+          <Heading size="item">{accountName ?? t("Browser window")}</Heading>
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            {t("Close view")}
+          </Button>
+        </header>
+      )}
       {status === "error" ? (
         <InlineError id={statusId} details={details} retry={{ onRetry: retry }}>
           {t("The live view is unavailable.")}
@@ -165,6 +177,28 @@ function BrowserWindow({ client, accountId, onClose }: LiveBrowserPanelProps) {
             onClick={() => sendInput({ type: "key", key: "Tab" })}
           >
             {t("Press Tab")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={!canInteract}
+            disabledReason={busyReason}
+            aria-describedby={interactionStatusId}
+            onClick={() => sendInput({ type: "key", key: "Backspace" })}
+          >
+            {t("Backspace")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={!canInteract}
+            disabledReason={busyReason}
+            aria-describedby={interactionStatusId}
+            onClick={() => sendInput({ type: "key", key: "Escape" })}
+          >
+            {t("Escape")}
           </Button>
         </div>
       </form>

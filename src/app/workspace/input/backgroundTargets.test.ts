@@ -75,7 +75,7 @@ it("opens the post a feedback notification names and ignores a broken target", a
   const model = await import("../../../features/social/model/socialNavigation");
   backgroundTargetAction("background:social-post:host%3A1:c1:1800000000000", actions())?.();
   expect(model.takeSocialScreenRequest()).toEqual({
-    screen: "content",
+    screen: "posts",
     target: { campaignId: "c1", at: 1_800_000_000_000 },
     machineId: "host:1",
   });
@@ -83,7 +83,7 @@ it("opens the post a feedback notification names and ignores a broken target", a
     expect(backgroundTargetAction(`background:social-post:${broken}`, actions())).toBeNull();
 });
 
-it("opens the Social panel without a project and shows its Command screen", async () => {
+it("opens the Social panel without a project and shows its Overview", async () => {
   const panel = vi.fn((event: Event) => (event as CustomEvent<{ cwd: string }>).detail.cwd);
   const screen = vi.fn();
   window.addEventListener("bycoda:open-social-panel", panel);
@@ -93,5 +93,5 @@ it("opens the Social panel without a project and shows its Command screen", asyn
   expect(screen).toHaveBeenCalled();
   const { takeSocialScreenRequest } =
     await import("../../../features/social/model/socialNavigation");
-  expect(takeSocialScreenRequest()).toEqual({ screen: "command", target: undefined });
+  expect(takeSocialScreenRequest()).toEqual({ screen: "overview", target: undefined });
 });

@@ -54,7 +54,7 @@ it("reveals external selection, container resize and enlarged tab text without s
   const selected = element.querySelector('[aria-selected="true"]')!;
   act(() => resize.listeners.get(selected)?.());
   expect(nav.scrollLeft).toBe(480);
-  act(() => root.render(createElement(SocialNav, { active: "command", onSelect })));
+  act(() => root.render(createElement(SocialNav, { active: "overview", onSelect })));
   expect(nav.scrollLeft).toBe(0);
   expect(window.scrollY).toBe(0);
   expect(onSelect).not.toHaveBeenCalled();

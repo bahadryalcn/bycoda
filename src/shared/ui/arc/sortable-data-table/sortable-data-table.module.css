@@ -391,6 +391,10 @@
   .table:not(.staticTable) thead {
     display: block;
   }
+  /* Hide the header strip in card mode when there is neither a select-all box nor any sort control. */
+  .table:not(.staticTable):not([data-selectable]):not([data-has-sortable]) thead {
+    display: none;
+  }
   /* The header becomes a strip of sort controls, so sorting stays one tap away on a phone. */
   .table:not(.staticTable) thead tr {
     display: flex;
@@ -405,12 +409,19 @@
     display: none;
   }
   .table:not(.staticTable) th {
+    --cell-base: transparent;
+    --cell-fill: transparent;
     display: block;
     flex: none;
     height: auto;
     border: 0;
     padding: 0;
     background: transparent;
+    transition: color var(--duration-standard) var(--ease-standard);
+  }
+  /* Non-sortable column labels have no aligned column in stacked card rows. */
+  .table:not(.staticTable) th[data-key]:not([data-sortable]) {
+    display: none;
   }
   /* Select all stays pinned while the sort controls scroll beneath it. */
   .table:not(.staticTable) th.selectCell {
@@ -498,6 +509,8 @@
     border-bottom: 0;
   }
   .table:not(.staticTable) td {
+    --cell-base: transparent;
+    --cell-fill: transparent;
     order: 2;
     display: block;
     min-width: 0;
@@ -508,6 +521,7 @@
     color: var(--text-secondary);
     font-size: var(--text-xs);
     text-align: left;
+    transition: color var(--duration-standard) var(--ease-standard);
   }
   .table:not(.staticTable)[data-selectable] td[data-primary]:not([data-sortable]) {
     padding-left: 0;
@@ -573,7 +587,8 @@
     .table:not(.staticTable) tbody tr:hover {
       --row-fill: var(--ui-surface-hover);
     }
-    .table:not(.staticTable)[data-selectable] tbody tr[data-selected]:hover {
+    .table:not(.staticTable)[data-selectable] tbody tr[data-selected]:hover,
+    .table:not(.staticTable) tbody tr[data-active]:hover {
       --row-fill: var(--ui-surface-selected);
     }
     .table:not(.staticTable) tbody tr:hover td {

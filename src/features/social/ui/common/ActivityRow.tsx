@@ -35,19 +35,20 @@ type StatusTone = "accent" | "info" | "success" | "warning" | "danger" | "neutra
 
 function statusTone(status: StatusTextStatus): StatusTone {
   switch (status) {
-    case "succeeded":
-    case "completed":
-      return "success";
     case "failed":
       return "danger";
     case "review":
+    case "blocked":
     case "delivery":
     case "needs_human":
       return "warning";
-    case "queued":
-      return "info";
     case "running":
       return "accent";
+    // Resting states (completed, sent, scheduled, cancelled, undone) stay quiet on the canvas.
+    case "succeeded":
+    case "completed":
+    case "queued":
+    case "undone":
     case "cancelled":
       return "neutral";
   }

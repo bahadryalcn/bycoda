@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { SkeletonBar } from "../../../../shared/ui/Skeleton";
 import { Text } from "../../../../shared/ui/Text";
@@ -68,6 +68,18 @@ export function ContentCalendar({
   // Minute-floored clock: "today" moves to the new day at local midnight while the calendar stays open.
   const now = useMinuteNow();
   const month = new Date(anchor).getMonth();
+  const grid = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sync the stacked calendar scroll position with the selected date without moving the workbench.
+  useLayoutEffect(
+    function revealSelectedDay() {
+      const list = grid.current;
+      const day = list?.querySelector<HTMLElement>("[data-anchor]");
+      if (!list || !day || loading || list.scrollHeight <= list.clientHeight) return;
+      list.scrollTop =
+        day.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
+    },
+    [anchor, view, loading],
+  );
   return (
     <div
       {...surfaceAttributes(
@@ -91,7 +103,7 @@ export function ContentCalendar({
           ))}
         </Text>
       ) : null}
-      <div className="content-calendar-grid" role="list">
+      <div ref={grid} className="content-calendar-grid" role="list">
         {days.map((day, index) => {
           const key = dayKey(day);
           const dayEntries = byDay.get(key) ?? [];
@@ -125,6 +137,7 @@ export function ContentCalendar({
               role="listitem"
               {...dayDrag}
               {...daySurface}
+              data-anchor={key === dayKey(anchor) || undefined}
               data-today={today || undefined}
               data-outside={outside || undefined}
               data-drop-target={isDropTarget || undefined}

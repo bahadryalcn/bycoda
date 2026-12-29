@@ -7,6 +7,7 @@ import { Checkbox } from "../../../../../shared/ui/Checkbox";
 import { Select } from "../../../../../shared/ui/Select";
 import { TextField } from "../../../../../shared/ui/TextField";
 import type { TikTokVideoOptions } from "../../../model/social";
+import { AnswerField, MoreOptions } from "./OptionParts";
 import type { PlatformFieldProps } from "./PlatformFields";
 
 const PRIVACY_LABELS: Record<string, () => string> = {
@@ -48,6 +49,11 @@ export function TikTokFields({
     { key: "allowDuet", label: t("Allow duets"), blocked: creator?.duetDisabled },
     { key: "allowStitch", label: t("Allow stitches"), blocked: creator?.stitchDisabled },
   ];
+  const declarations: { key: "brandContent" | "brandOrganic" | "isAigc"; label: string }[] = [
+    { key: "brandContent", label: t("Branded content (paid partnership)") },
+    { key: "brandOrganic", label: t("Promotes my own brand or business") },
+    { key: "isAigc", label: t("Contains AI-generated content") },
+  ];
   return (
     <FieldGroup legend={t("TikTok")} hideLegend disabled={disabled}>
       <Select
@@ -86,22 +92,41 @@ export function TikTokFields({
       ) : null}
       {!inbox && creator ? (
         <>
-          <Select
-            label={photo ? t("Who can see this post") : t("Who can see this video")}
-            value={options.privacy ?? ""}
-            options={[
-              {
-                value: "",
-                label: photo
-                  ? t("Choose who can see this post")
-                  : t("Choose who can see this video"),
-                disabled: true,
-              },
-              ...creator.privacyOptions.map((code) => ({ value: code, label: privacyLabel(code) })),
-            ]}
-            disabled={disabled}
-            onValueChange={(next) => change({ privacy: next })}
-          />
+          <AnswerField field="privacy">
+            <Select
+              label={photo ? t("Who can see this post") : t("Who can see this video")}
+              value={options.privacy ?? ""}
+              options={[
+                {
+                  value: "",
+                  label: photo
+                    ? t("Choose who can see this post")
+                    : t("Choose who can see this video"),
+                  disabled: true,
+                },
+                ...creator.privacyOptions.map((code) => ({
+                  value: code,
+                  label: privacyLabel(code),
+                })),
+              ]}
+              disabled={disabled}
+              onValueChange={(next) => change({ privacy: next })}
+            />
+          </AnswerField>
+          <AnswerField field="consent">
+            <Checkbox
+              checked={options.consent === true}
+              onChange={(event) => change({ consent: event.target.checked })}
+              label={
+                photo
+                  ? t("I confirm the consent needed to post these photos to TikTok.")
+                  : t("I confirm the consent needed to post this video to TikTok.")
+              }
+              size="body"
+              leading="inherit"
+              className="content-check"
+            />
+          </AnswerField>
           {interactions
             .filter((item) => !photo || item.key === "allowComment")
             .map((item) => (
@@ -126,53 +151,28 @@ export function TikTokFields({
                 className="content-check"
               />
             ))}
-          <Checkbox
-            checked={options.brandContent === true}
-            onChange={(event) => change({ brandContent: event.target.checked })}
-            label={t("Branded content (paid partnership)")}
-            size="body"
-            leading="inherit"
-            className="content-check"
-          />
-          <Checkbox
-            checked={options.brandOrganic === true}
-            onChange={(event) => change({ brandOrganic: event.target.checked })}
-            label={t("Promotes my own brand or business")}
-            size="body"
-            leading="inherit"
-            className="content-check"
-          />
-          <Checkbox
-            checked={options.isAigc === true}
-            onChange={(event) => change({ isAigc: event.target.checked })}
-            label={t("Contains AI-generated content")}
-            size="body"
-            leading="inherit"
-            className="content-check"
-          />
-          <Checkbox
-            checked={options.consent === true}
-            onChange={(event) => change({ consent: event.target.checked })}
-            label={
-              photo
-                ? t("I confirm the consent needed to post these photos to TikTok.")
-                : t("I confirm the consent needed to post this video to TikTok.")
-            }
-            size="body"
-            leading="inherit"
-            className="content-check"
-          />
         </>
       ) : null}
-      {photo ? (
-        <>
-          <TextField
-            label={t("TikTok photo title")}
-            value={options.photoTitle ?? ""}
-            onChange={(event) => change({ photoTitle: event.target.value })}
-            maxLength={90}
-          />
-          {photos.length ? (
+      {photo || (!inbox && creator) ? (
+        <MoreOptions
+          used={
+            !!(
+              options.brandContent ||
+              options.brandOrganic ||
+              options.isAigc ||
+              (photo && (options.photoTitle || options.photoCoverIndex || options.autoAddMusic))
+            )
+          }
+        >
+          {photo ? (
+            <TextField
+              label={t("TikTok photo title")}
+              value={options.photoTitle ?? ""}
+              onChange={(event) => change({ photoTitle: event.target.value })}
+              maxLength={90}
+            />
+          ) : null}
+          {photo && photos.length ? (
             <Select
               label={t("TikTok cover photo")}
               value={String(options.photoCoverIndex ?? 0)}
@@ -184,7 +184,20 @@ export function TikTokFields({
               onValueChange={(next) => change({ photoCoverIndex: Number(next) })}
             />
           ) : null}
-          {!inbox ? (
+          {!inbox && creator
+            ? declarations.map(({ key, label }) => (
+                <Checkbox
+                  key={key}
+                  checked={options[key] === true}
+                  onChange={(event) => change({ [key]: event.target.checked })}
+                  label={label}
+                  size="body"
+                  leading="inherit"
+                  className="content-check"
+                />
+              ))
+            : null}
+          {photo && !inbox ? (
             <Checkbox
               checked={options.autoAddMusic === true}
               onChange={(event) => change({ autoAddMusic: event.target.checked })}
@@ -194,7 +207,7 @@ export function TikTokFields({
               className="content-check"
             />
           ) : null}
-        </>
+        </MoreOptions>
       ) : null}
     </FieldGroup>
   );

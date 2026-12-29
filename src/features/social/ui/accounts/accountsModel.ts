@@ -1,50 +1,54 @@
 /**
- * Pure helpers for the Accounts & Settings screen: health, labels, validated numbers and the
- * autonomy form. React-free so they can be tested without rendering.
+ * Pure helpers for the Accounts screen: health, labels, validated numbers and working hours.
+ * React-free so they can be tested without rendering.
  */
-import { t } from "../../../../shared/i18n";
+import { formatDate, formatNumber, t } from "../../../../shared/i18n";
 import { dateTimeFormat } from "../../../../shared/lib/intl";
-import type { AutonomyAction, AutonomyLevel, AutonomyPolicy } from "../../model/autonomy";
+import { formatValue } from "../../../../shared/ui/date-time/values";
+import type { AutonomyLevel, AutonomyPolicy } from "../../model/autonomy";
 import { SOCIAL_PLATFORM_NAMES, type Capability, type SocialAccount } from "../../model/social";
-import type { HealthStatus } from "../common/HealthDot";
-import type { SocialAccountsTarget } from "../shell/screens";
 
-export const AUTONOMY_ACTIONS: readonly AutonomyAction[] = [
-  "publish",
-  "reply",
-  "comment",
-  "message",
-  "email",
-  "outreach",
-  "audience",
-  "contacts",
-];
+export type AccountHealth = { status: "ok" | "warn" | "error"; text: string };
 
-export const AUTONOMY_LEVELS: readonly AutonomyLevel[] = ["suggest", "approve", "autonomous"];
-
-export type AccountHealth = { status: HealthStatus; text: string };
-
-/**
- * Health of one account as one dot. Expired access or an expired capability is an error; a
- * connection still being set up, a recognized screen that needs the owner, or a pending capability
- * is a warning; everything else is ok.
- */
-export function accountHealth(input: {
+export type AccountHealthInput = {
   account: SocialAccount;
-  capabilities: readonly Pick<Capability, "status">[];
+  capabilities: readonly (Pick<Capability, "status"> & Partial<Pick<Capability, "reasonCode">>)[];
+  /** Undefined while the waiting list is unread or unreadable: unknown is not a problem. */
   needsHuman: boolean | undefined;
   now: number;
-}): AccountHealth {
+};
+
+/**
+ * Health of one account as one dot. Expired access is an error; no connection, a page that waits
+ * for the owner, or a connection that may do nothing at all is a warning; everything else is ok.
+ * A single missing permission is information, not a problem: Facebook, Instagram and X always
+ * report their webhook as pending, and a publish-only connection has every other operation pending.
+ */
+export function accountHealth(input: AccountHealthInput): AccountHealth {
   const { account, capabilities, needsHuman, now } = input;
   const expired = account.connected && account.expiresAt !== undefined && account.expiresAt < now;
   if (expired || capabilities.some((row) => row.status === "expired"))
     return { status: "error", text: t("Connection needed") };
-  if (!account.connected) return { status: "warn", text: t("Connection needed") };
-  if (needsHuman === undefined) return { status: "warn", text: t("Connection status unknown") };
   if (needsHuman) return { status: "warn", text: t("Waiting for you") };
-  if (capabilities.some((row) => row.status === "pending"))
-    return { status: "warn", text: t("Checking…") };
+  if (!account.connected) return { status: "warn", text: t("Not connected") };
+  if (
+    capabilities.some((row) => row.status === "pending") &&
+    !capabilities.some((row) => row.status === "available")
+  )
+    return { status: "warn", text: t("Permission needed") };
+  // The connection itself is fine as last verified; only the waiting list could not be read.
+  if (needsHuman === undefined) return { status: "ok", text: t("Connection status unknown") };
   return { status: "ok", text: t("Connected") };
+}
+
+/**
+ * The one rule for "this account needs the owner", shared by the navigation badge, the account list
+ * and the Overview. An account that was never connected, or whose connection was removed, is set
+ * aside instead: only a page left open for the owner makes it count.
+ */
+export function accountNeedsYou(input: AccountHealthInput): boolean {
+  if (!input.account.connected) return input.needsHuman === true;
+  return accountHealth(input).status !== "ok";
 }
 
 /** API, Browser or Token. An account without a connection value uses the official API (OAuth). */
@@ -52,30 +56,6 @@ export function accountModeText(account: SocialAccount): string {
   if (account.connection === "browser") return t("Browser");
   if (account.connection === "token") return t("Token");
   return t("API");
-}
-
-/** Count of projects that hold at least one permission grant for this account. */
-export function accountProjectCount(account: SocialAccount): number {
-  return Object.values(account.grants).filter((permissions) => permissions.length > 0).length;
-}
-
-export type AccountsHealthFilter = NonNullable<SocialAccountsTarget["filter"]>;
-
-export function matchesAccountFilter(
-  account: SocialAccount,
-  health: AccountHealth,
-  filter: AccountsHealthFilter,
-): boolean {
-  switch (filter) {
-    case "all":
-      return true;
-    case "attention":
-      return health.status !== "ok";
-    case "connected":
-      return health.status === "ok" && !account.paused;
-    case "paused":
-      return account.paused;
-  }
 }
 
 export function matchesAccountQuery(account: SocialAccount, query: string): boolean {
@@ -104,36 +84,63 @@ export function capabilitySummary(
   return parts.join(", ");
 }
 
+/** One plain sentence for why an account needs its owner; undefined when it does not. */
+export function accountProblemText(input: AccountHealthInput): string | undefined {
+  const { account, capabilities, needsHuman } = input;
+  const platform = SOCIAL_PLATFORM_NAMES[account.platform];
+  if (needsHuman) return t("{p0} waits for you in the browser", { p0: platform });
+  if (!account.connected)
+    return account.platformId ? t("The connection was removed") : t("Not signed in yet");
+  const { status } = accountHealth(input);
+  if (status === "ok") return undefined;
+  if (status === "error") return t("Signed out of {p0}", { p0: platform });
+  if (capabilities.some((row) => row.reasonCode === "x.api.paid_product"))
+    return t("X API billing is off");
+  return t("{p0} has not allowed anything for this account yet", { p0: platform });
+}
+
+/**
+ * The capabilities that say something about this account: what works, what is missing, and what
+ * another way of connecting would open. Operations the platform never has are left out.
+ */
+export function platformCapabilities<T extends Pick<Capability, "reasonCode">>(
+  capabilities: readonly T[],
+): T[] {
+  return capabilities.filter(
+    (row) => row.reasonCode !== "unsupported.platform" && row.reasonCode !== "unsupported.not_yet",
+  );
+}
+
+/** "Posts: Asks me · Answers: Only prepares" from the two levels people ask about first. */
+export function aiLevelsSummary(levels: AutonomyPolicy["levels"]): string {
+  return levels.publish === levels.reply
+    ? t("Posts and answers: {p0}", { p0: levelText(levels.publish) })
+    : t("Posts: {p0} · Answers: {p1}", {
+        p0: levelText(levels.publish),
+        p1: levelText(levels.reply),
+      });
+}
+
+/** A stored "09:00" exactly as the time field of the posting times editor shows it. */
+export const clockText = (time: string) => formatValue(time, "time", formatDate);
+
+/** "Every day 9:00 AM, 1:00 PM" when all times share their days, otherwise how many a week. */
+export function postingTimesSummary(slots: readonly { days: number[]; time: string }[]): string {
+  if (!slots.length) return t("No posting times");
+  if (slots.every((slot) => new Set(slot.days).size === 7))
+    return t("Every day {p0}", { p0: slots.map((slot) => clockText(slot.time)).join(", ") });
+  const count = slots.reduce((sum, slot) => sum + slot.days.length, 0);
+  return count === 1 ? t("Once a week") : t("{p0} times a week", { p0: formatNumber(count) });
+}
+
 export function levelText(level: AutonomyLevel): string {
   switch (level) {
     case "suggest":
-      return t("Suggest only");
+      return t("Only prepares");
     case "approve":
-      return t("Approve each");
+      return t("Asks me");
     case "autonomous":
-      return t("Autonomous");
-  }
-}
-
-/** Short action name for a row in the autonomy table. */
-export function autonomyLabel(action: AutonomyAction): string {
-  switch (action) {
-    case "publish":
-      return t("Publishing");
-    case "reply":
-      return t("Replies");
-    case "comment":
-      return t("Comments");
-    case "message":
-      return t("Direct messages");
-    case "email":
-      return t("Email");
-    case "outreach":
-      return t("Outreach");
-    case "audience":
-      return t("Audience collection");
-    case "contacts":
-      return t("Contact updates");
+      return t("By itself");
   }
 }
 
@@ -200,23 +207,6 @@ export function workingHoursError(hours: {
   if (!TIME.test(hours.start) || !TIME.test(hours.end))
     return t("Use 24-hour times such as 09:00.");
   return undefined;
-}
-
-export function hasAutonomousLevel(
-  levels: Partial<Record<AutonomyAction, AutonomyLevel>>,
-): boolean {
-  return AUTONOMY_ACTIONS.some((action) => levels[action] === "autonomous");
-}
-
-/** The fields the Host accepts for `autonomy.set`. Version and owner fields are never sent. */
-export type AutonomyInput = Pick<AutonomyPolicy, "levels" | "limits" | "workingHours">;
-
-export function autonomyInputFrom(policy: AutonomyPolicy): AutonomyInput {
-  return {
-    levels: { ...policy.levels },
-    limits: { ...policy.limits },
-    ...(policy.workingHours ? { workingHours: { ...policy.workingHours } } : {}),
-  };
 }
 
 /** Local time zone for a new working-hours block, with a safe fallback. */

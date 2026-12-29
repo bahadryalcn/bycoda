@@ -1,5 +1,33 @@
 .social-shell,
 .social-shell-host,
+.social-posts,
+.social-posts-view {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.social-posts {
+  gap: var(--space-3);
+}
+.social-posts-view[hidden],
+.social-posts-actions[hidden],
+.social-posts-actions:empty {
+  display: none;
+}
+.social-posts-bar,
+.social-posts-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.social-posts-actions {
+  flex: 1 1 auto;
+  justify-content: flex-end;
+}
 .social-shell-panel {
   display: flex;
   flex-direction: column;
@@ -19,16 +47,14 @@
 }
 .social-shell-navigation {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--ui-space-1) var(--space-2);
   min-inline-size: 0;
+  padding-block-end: var(--ui-space-1);
 }
-.social-shell-workspace {
-  min-width: 12rem;
-  max-width: 28rem;
-  flex: 1 1 14rem;
-}
+
 .social-shell-nav {
   display: flex;
   align-items: center;
@@ -37,9 +63,15 @@
 }
 .social-shell-nav-actions {
   display: inline-flex;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  min-width: 0;
+  margin-inline-start: auto;
 }
+
 .social-shell-host[hidden],
 .social-shell-panel[hidden] {
   display: none;
@@ -47,20 +79,7 @@
 .social-command-list {
   max-height: min(26rem, 60dvh);
 }
-@container social-shell (max-width: 56rem) {
-  .social-shell-navigation {
-    flex-wrap: wrap;
-    row-gap: var(--ui-space-1);
-  }
-  .social-shell-nav {
-    flex: 1 1 100%;
-    inline-size: 100%;
-  }
-  .social-shell-nav-actions {
-    margin-inline-start: auto;
-    padding-block-end: var(--ui-space-1);
-  }
-}
+
 @media (max-width: 40rem) {
   .social-shell {
     padding: 0.5rem 1rem;

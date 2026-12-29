@@ -90,3 +90,19 @@ Owner decision, 2026-12-27, source: owner chat (translated):
 > "Apart from signing in, everything should be doable. I do not even want to open the social media screen. Projects and social accounts have to be matchable. My social bots have to answer and manage everything by themselves."
 
 Recorded decision: conversations propose owner-only operations through `owner.run`, and the owner answers once in the app. A reply rule can answer every message with AI-written text; turning it on is the permission for its replies. The owner added the same day (translated): "uploading media, previews, exporting and so on should be possible too"; these run through `owner.run` as well.
+
+## Six sections a person can understand
+
+Owner decision, 2026-12-28, source: owner chat with screenshots of the Social screens (translated):
+
+> "The social media screens are very bad, confusing, unmanageable. I am making all of it manageable by AI, but I also want a structure that is easy for a human to understand and manage. Have subagents review every section, dialog, accordion and sheet; rebuild from scratch where needed; make a todo list; then have subagents fix that list."
+
+Recorded decision, derived from that request while planning the rebuild:
+
+- Six sections in this order: Overview, Posts, Inbox, People, Rules, Accounts. There is no settings section, and results, library and live belong to Posts.
+- One entry to AI, the chat ("Ask AI"). A screen may prefill its text and never sends it.
+- One status control shows the worst state first and holds the two switches, for sending and for AI. Neither asks for confirmation. This replaces the sending switch in Social settings named above.
+- One home per setting. What AI may do, project access and AI models are in Rules; another screen shows the value and links there.
+- Plain words on every screen: Only prepares, Asks me, By itself; rule, collect people, message series, repeating post, smart list, account. Stored ids do not change.
+- All projects is the default, and a new post then shows its project.
+- A message series the owner starts still obeys the account's level. A waiting series says why and offers the change.

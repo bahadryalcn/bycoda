@@ -18,16 +18,19 @@ export function useStoredMetrics(input: {
   client: SocialClient;
   projectId?: string;
   accountId: string;
+  /** Account queried for Best times; falls back to `accountId` when omitted. */
+  bestTimesAccountId?: string;
   range: AnalyticsRange;
   now: number;
   active: boolean;
 }) {
-  const { client, projectId, accountId, range, now, active } = input;
+  const { client, projectId, accountId, bestTimesAccountId, range, now, active } = input;
   const queryClient = useQueryClient();
   const enabled = active && typeof client.request === "function";
   const { currentStart, currentEnd } = rangeBounds(range, now);
   const from = currentStart - BASELINE_LOOKBACK_DAYS * DAY_MS;
   const scope = socialQueryScope(client);
+  const effectiveBestTimesAccountId = bestTimesAccountId ?? accountId;
 
   const history = useQuery({
     queryKey: [...scope, "kit", "metrics.history", projectId ?? "", accountId, from, currentEnd],
@@ -43,9 +46,12 @@ export function useStoredMetrics(input: {
     retry: false,
   });
   const bestTimes = useQuery({
-    queryKey: [...scope, "kit", "metrics.bestTimes", accountId],
-    queryFn: () => client.request<BestTimesResult>("metrics.bestTimes", { accountId }),
-    enabled: enabled && Boolean(accountId),
+    queryKey: [...scope, "kit", "metrics.bestTimes", effectiveBestTimesAccountId],
+    queryFn: () =>
+      client.request<BestTimesResult>("metrics.bestTimes", {
+        accountId: effectiveBestTimesAccountId,
+      }),
+    enabled: enabled && Boolean(effectiveBestTimesAccountId),
     staleTime: 60_000,
     retry: false,
   });

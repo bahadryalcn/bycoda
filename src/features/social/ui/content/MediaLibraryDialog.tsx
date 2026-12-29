@@ -13,7 +13,12 @@ import type { SocialMedia } from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
 import type { SocialMediaEditor } from "../../model/socialMediaEditor";
 import type { ContentMedia } from "./contentDraft";
-import { libraryPickProblem, mediaFromLibrary, type LibraryPickRules } from "./contentLibrary";
+import {
+  isAttached,
+  libraryPickProblem,
+  mediaFromLibrary,
+  type LibraryPickRules,
+} from "./contentLibrary";
 import { MediaThumb } from "./MediaThumb";
 import { kitErrorText, useMediaLibrary } from "./useContentKit";
 
@@ -104,8 +109,10 @@ export function MediaLibraryDialog({
         {items.length ? (
           <ul className="content-library-grid">
             {items.map((item) => {
-              const problem =
-                libraryPickProblem(item, rules) ??
+              const attached = isAttached(item, rules.media);
+              const problem = libraryPickProblem(item, rules);
+              const closed =
+                problem ??
                 (attaching && !pending.is(item.id)
                   ? t("Wait for the current action to finish.")
                   : undefined);
@@ -117,15 +124,27 @@ export function MediaLibraryDialog({
                     size="sm"
                     className="content-library-item"
                     aria-label={t("Attach {p0}", { p0: item.name })}
+                    aria-pressed={attached}
                     loading={pending.is(item.id)}
-                    disabled={!!problem}
-                    disabledReason={problem}
+                    disabled={!!closed}
+                    disabledReason={closed}
+                    data-blocked={problem && !attached ? "" : undefined}
                     onClick={() => pick(item)}
                   >
                     <MediaThumb client={client} media={item.media} />
                     <Text size="secondary" truncate>
                       {item.name}
                     </Text>
+                    {/* Seen without hovering: what is in the post already, and why a file cannot be. */}
+                    {attached ? (
+                      <Text size="caption" tone="success">
+                        {t("Attached (media)")}
+                      </Text>
+                    ) : problem ? (
+                      <Text size="caption" tone="muted">
+                        {problem}
+                      </Text>
+                    ) : null}
                   </Button>
                 </li>
               );

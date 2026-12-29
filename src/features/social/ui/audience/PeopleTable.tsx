@@ -1,9 +1,9 @@
 import { Text } from "../../../../shared/ui/Text";
 import { useMemo } from "react";
 import { formatNumber, t } from "../../../../shared/i18n";
-import { SocialStatusDot } from "../common/SocialStatusDot";
 import { InfoPopover } from "../../../../shared/ui/InfoPopover";
-import { ListBullet } from "../../../../shared/ui/icons";
+import { StatusDot } from "../../../../shared/ui/StatusDot";
+import { StatusText } from "../../../../shared/ui/StatusText";
 import { Timestamp } from "../../../../shared/ui/Timestamp";
 import { Button } from "../../../../shared/ui/Button";
 import { CollectionFooter } from "../../../../shared/ui/ContinuousList";
@@ -11,7 +11,7 @@ import { InlineError } from "../../../../shared/ui/InlineError";
 import { SortableDataTable, type DataColumn } from "../../../../shared/ui/SortableDataTable";
 import { OverflowTooltip } from "../../../../shared/ui/Tooltip";
 import type { SocialPerson } from "../../model/audience";
-import { stageLabel, stageTone } from "./audienceModel";
+import { stageLabel, stageStatusTone, stageTone, visibleTags } from "./audienceModel";
 import { PlatformMarks } from "../common/PlatformIcon";
 import { SocialAvatar } from "../common/SocialAvatar";
 import "./audience.css";
@@ -48,7 +48,6 @@ type PersonRow = {
   id: string;
   name: string;
   stage: string;
-  score: number;
   updatedAt: number;
   person: SocialPerson;
 };
@@ -82,27 +81,35 @@ function AccountsCell({ person }: { person: SocialPerson }) {
   return platforms.length ? <PlatformMarks platforms={platforms} size="xs" /> : "–";
 }
 
-/** The score as a number only; the person panel is where a score is read in detail. */
-function ScoreCell({ person }: { person: SocialPerson }) {
-  return person.score ? (
-    <span className="audience-score" aria-label={t("Interest score")}>
-      {formatNumber(person.score.value)}
-    </span>
-  ) : (
-    "–"
-  );
-}
-
 function TagsCell({ person }: { person: SocialPerson }) {
-  return person.tags.length ? (
-    <InfoPopover label={t("Tags")} icon={<ListBullet className="icon-sm" aria-hidden />}>
-      <ul>
-        {person.tags.map((tag) => (
-          <li key={tag}>{tag}</li>
-        ))}
-      </ul>
-    </InfoPopover>
-  ) : null;
+  if (!person.tags.length) return "–";
+  const { shown, hidden } = visibleTags(person.tags, 2);
+  const inline = shown.join(", ");
+  return (
+    <span className="audience-tags-cell">
+      <OverflowTooltip label={inline}>
+        <Text size="caption" tone="secondary" leading="inherit" truncate>
+          {inline}
+        </Text>
+      </OverflowTooltip>
+      {hidden > 0 ? (
+        <InfoPopover
+          label={t("All tags")}
+          icon={
+            <Text size="caption" tone="muted" leading="inherit" className="audience-nowrap">
+              +{formatNumber(hidden)}
+            </Text>
+          }
+        >
+          <ul className="audience-list">
+            {person.tags.map((tag) => (
+              <li key={tag}>{tag}</li>
+            ))}
+          </ul>
+        </InfoPopover>
+      ) : null}
+    </span>
+  );
 }
 
 /**
@@ -113,7 +120,7 @@ const HOST_ORDER = { key: "", direction: "asc" } as const;
 
 /**
  * Compact people table. Rows open the person panel; checkboxes select for bulk actions.
- * Name, Status, Score and Updated sort once every page is loaded. Until then the headers are
+ * Name, Status and Updated sort once every page is loaded. Until then the headers are
  * not sortable and the Host order is shown.
  */
 // shortcut: sorting waits for the last page; move the sort key into the people.list keyset cursor to sort across pages.
@@ -135,7 +142,6 @@ export function PeopleTable({
         id: person.id,
         name: person.name,
         stage: stageLabel(person.stage),
-        score: person.score?.value ?? 0,
         updatedAt: person.updatedAt,
         person,
       })),
@@ -164,20 +170,13 @@ export function PeopleTable({
         sortable: !hasMore,
         label: t("Status"),
         render: (_, row) => (
-          <SocialStatusDot
-            tone={stageTone(row.person.stage)}
-            label={stageLabel(row.person.stage)}
-          />
+          <StatusText
+            tone={stageStatusTone(row.person.stage)}
+            icon={<StatusDot tone={stageTone(row.person.stage)} />}
+          >
+            {stageLabel(row.person.stage)}
+          </StatusText>
         ),
-      },
-      {
-        key: "score",
-        sizing: "content",
-        sortable: !hasMore,
-        label: t("Score"),
-        numeric: true,
-        hideBelow: "md",
-        render: (_, row) => <ScoreCell person={row.person} />,
       },
       {
         key: "tags",

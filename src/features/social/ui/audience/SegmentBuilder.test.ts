@@ -1,16 +1,21 @@
 // @vitest-environment happy-dom
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { HostProject } from "../../../connections/public/protocol";
 import { SegmentBuilder } from "./SegmentBuilder";
 import {
   asClient,
   bodyText,
   buttonByText,
+  clickButton,
   isBlocked,
   clientMock,
+  fieldByLabel,
   flush,
   mountHost,
+  pickOption,
   setFieldValue,
+  toggleSearchableOptions,
   type ClientMock,
   type MountedHost,
 } from "./audienceTestKit";
@@ -25,13 +30,6 @@ afterEach(() => {
   host.unmount();
 });
 
-function checkboxLabelled(text: string): HTMLInputElement | undefined {
-  const label = Array.from(document.querySelectorAll("label")).find(
-    (item) => item.textContent?.trim() === text,
-  );
-  return label?.querySelector("input[type=checkbox]") ?? undefined;
-}
-
 describe("SegmentBuilder", () => {
   it("keeps Save disabled until there is a name and at least one condition", async () => {
     const mock: ClientMock = clientMock();
@@ -43,31 +41,29 @@ describe("SegmentBuilder", () => {
       }),
     );
     await flush();
-    expect(isBlocked(buttonByText("Save segment"))).toBe(true);
-    expect(bodyText()).toContain("Enter a name for the segment.");
+    expect(isBlocked(buttonByText("Save smart list"))).toBe(true);
+    expect(bodyText()).toContain("Enter a name for the smart list.");
 
-    setFieldValue(document.querySelector("input")!, "Turkish buyers");
+    setFieldValue(fieldByLabel("Smart list name"), "Turkish buyers");
     await flush();
-    expect(isBlocked(buttonByText("Save segment"))).toBe(true);
+    expect(isBlocked(buttonByText("Save smart list"))).toBe(true);
     expect(bodyText()).toContain("Add at least one condition.");
   });
 
-  it("saves a dynamic list that carries the chosen filter", async () => {
+  it("saves a dynamic smart list that carries the chosen filter", async () => {
     const mock: ClientMock = clientMock();
     const onSaved = vi.fn();
     const onClose = vi.fn();
     host.render(createElement(SegmentBuilder, { client: asClient(mock), onClose, onSaved }));
     await flush();
 
-    setFieldValue(document.querySelector("input")!, "X buyers");
-    const platform = checkboxLabelled("X");
-    expect(platform).toBeTruthy();
-    platform!.click();
+    setFieldValue(fieldByLabel("Smart list name"), "X buyers");
+    toggleSearchableOptions("Accounts on", "X");
     await flush();
 
-    const save = buttonByText("Save segment");
+    const save = buttonByText("Save smart list");
     expect(save?.disabled).toBe(false);
-    save!.click();
+    clickButton("Save smart list");
     await flush();
 
     expect(mock.lists.save).toHaveBeenCalledWith({
@@ -78,5 +74,36 @@ describe("SegmentBuilder", () => {
     });
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("requires a visible Project choice when All projects is active and uses the open project otherwise", async () => {
+    const mock = clientMock();
+    const projects = [
+      { id: "p1", name: "Alpha" },
+      { id: "p2", name: "Beta" },
+    ] as HostProject[];
+    host.render(
+      createElement(SegmentBuilder, {
+        client: asClient(mock),
+        projects,
+        initialFilter: { platforms: ["x"] },
+        onClose: vi.fn(),
+        onSaved: vi.fn(),
+      }),
+    );
+    await flush();
+    setFieldValue(fieldByLabel("Smart list name"), "X leads");
+    expect(isBlocked(buttonByText("Save smart list"))).toBe(true);
+    expect(bodyText()).toContain("Choose a project.");
+
+    pickOption("Project", "Alpha");
+    clickButton("Save smart list");
+    await flush();
+    expect(mock.lists.save).toHaveBeenCalledWith({
+      name: "X leads",
+      kind: "dynamic",
+      filter: { platforms: ["x"] },
+      projectIds: ["p1"],
+    });
   });
 });

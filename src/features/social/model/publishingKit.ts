@@ -19,13 +19,6 @@ export type PostingSlots = {
 };
 export const DEFAULT_POSTING_TIMES = ["09:00", "13:00", "18:00"] as const;
 export type SlotsSaveInput = { accountId: string; timeZone: string; slots: PostingSlot[] };
-export type SlotsNextInput = {
-  accountIds: string[];
-  /** Search starts here; absent means now. */
-  after?: number;
-  /** 1 to 20, default 1. */
-  count?: number;
-};
 /** `shared` is false when the accounts have no common time and the first account's time is used. */
 export type SlotsNextResult = { slots: { at: number; shared: boolean }[] };
 
@@ -69,13 +62,6 @@ export type LibraryItem = {
   tags: string[];
   createdAt: number;
 };
-export type LibraryListInput = {
-  projectId?: string;
-  kind?: SocialMedia["kind"];
-  query?: string;
-  cursor?: string;
-  limit?: number;
-};
 export type LibraryListResult = { items: LibraryItem[]; next?: string };
 export type LibraryAddInput = Pick<LibraryItem, "name" | "media"> &
   Partial<
@@ -106,7 +92,9 @@ export type SocialFeedSaveInput = Pick<
   SocialFeed,
   "name" | "url" | "projectId" | "accountIds" | "mode" | "template"
 > &
-  Partial<Pick<SocialFeed, "id" | "instructions" | "signatureId" | "enabled">>;
+  Partial<Pick<SocialFeed, "id" | "instructions" | "signatureId" | "enabled">> & {
+    access?: readonly import("./socialActions").RuleAccess[];
+  };
 export type FeedItem = { id: string; title: string; summary: string; link?: string; at?: number };
 export type FeedPreviewResult = { title: string; items: FeedItem[] };
 export type FeedCheckResult = { created: number; feed: SocialFeed };
@@ -117,13 +105,6 @@ export type MetricSample = {
   accountId: string;
   at: number;
 } & Partial<Record<PostMetric, number>>;
-export type MetricsHistoryInput = {
-  projectId?: string;
-  accountId?: string;
-  jobId?: string;
-  from: number;
-  to: number;
-};
 export type MetricsHistoryResult = {
   samples: MetricSample[];
   /** When the Host first stored a sample; absent before the first one. */
@@ -173,14 +154,6 @@ export type BoostRuleSaveInput = Pick<
   "name" | "projectId" | "accountId" | "metric" | "threshold" | "action" | "windowDays"
 > &
   Partial<Pick<BoostRule, "id">>;
-/** Enabling authorizes automatic sends, so it needs the explicit confirmation. */
-export type BoostSetEnabledInput = {
-  id: string;
-  enabled: boolean;
-  confirm?: "ENABLE_AUTOMATIC_FOLLOW_UPS";
-  /** Required to enable: `updatedAt` of the rule the owner reviewed. */
-  expectedUpdatedAt?: number;
-};
 
 /** Moves every still-queued target of a post. Approved content stays approved. */
 export type CampaignRescheduleInput = {
@@ -198,6 +171,8 @@ export type CalendarOccurrence = {
   projectId: string;
   programName: string;
   occurrenceId?: string;
+  /** Absent for projected slots and older Hosts. */
+  revision?: number;
   at: number;
   accountIds: string[];
   platforms: SocialPlatform[];

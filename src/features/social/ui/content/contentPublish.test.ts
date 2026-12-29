@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { draftFromAiPlan } from "./contentAi";
-import { publishCampaign, saveRepeatProgram } from "./contentPublish";
+import { publishCampaign, saveRepeatProgram, startRepeatProgram } from "./contentPublish";
 
 const variants = [{ accountId: "x1", text: "Hi", media: [], scheduledAt: 1, factIds: [] }];
 
@@ -113,6 +113,41 @@ describe("saveRepeatProgram", () => {
         startsAt: 1000,
       },
     });
+  });
+});
+
+describe("startRepeatProgram", () => {
+  const start = (refusals: number) => {
+    let refused = 0;
+    const detail = {
+      program: { revision: 1, approval: { steps: [] } },
+      occurrences: [{ id: "o", programRevision: 1, revision: 1, targets: [{ accountId: "a" }] }],
+    };
+    const request = vi.fn(async (action: string) => {
+      if (action === "rules.access") return [];
+      if (action === "programs.pause" && refused < refusals) {
+        refused += 1;
+        throw new Error("Campaign was changed by another session.");
+      }
+      return detail;
+    });
+    const variants = [{ accountId: "a", text: "Hi", media: [], scheduledAt: 1, factIds: [] }];
+    const done = startRepeatProgram({ request } as never, { id: "p", revision: 1 }, variants, {
+      delay: async () => undefined,
+    });
+    return { request, done };
+  };
+
+  it("stops the draft again when the Host refused because it was writing it", async () => {
+    const { request, done } = start(2);
+    await done;
+    expect(request).toHaveBeenLastCalledWith("programs.activate", expect.anything());
+  });
+
+  it("gives up on a Host that keeps refusing, and turns nothing on", async () => {
+    const { request, done } = start(Infinity);
+    await expect(done).rejects.toThrow("Campaign was changed");
+    expect(request).not.toHaveBeenCalledWith("programs.activate", expect.anything());
   });
 });
 

@@ -92,17 +92,22 @@ function composerStore(client: SocialClient, key: string) {
 /** Loads a proposed message into the composer; the owner still reviews and queues it there. */
 export function prefillInstagramDirect(
   client: SocialClient,
-  account: Pick<SocialAccount, "id" | "platformId" | "executorId">,
-  input: { handle: string; text: string },
+  account: Pick<SocialAccount, "id" | "platformId" | "executorId" | "grants">,
+  input: { handle: string; text: string; projectId?: string },
 ) {
+  const granted = input.projectId
+    ? account.grants[input.projectId]?.includes("message")
+    : Object.values(account.grants).some((permissions) => permissions.includes("message"));
+  if (!granted) return false;
   const store = composerStore(
     client,
     JSON.stringify([account.id, account.platformId, account.executorId]),
   );
   const current = store.read();
   if (current.pending || current.attempt?.sendAttempted) return false;
+  if (current.input.text || (current.input.handle && current.feedback !== "queued")) return false;
   store.update({
-    input: { ...current.input, ...input },
+    input: { ...current.input, ...input, projectId: input.projectId ?? current.input.projectId },
     attempt: undefined,
     feedback: undefined,
     failureTitle: undefined,

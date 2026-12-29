@@ -1,5 +1,6 @@
 import { redactDiagnosticText } from "@bycoda/account-contracts";
-import { useState } from "react";
+import { openExternal } from "../../../../platform/tauri/openExternal";
+import { useRef, useState } from "react";
 import { useMinuteNow } from "../../../../shared/hooks/useMinuteNow";
 import { formatDate, t } from "../../../../shared/i18n";
 import { wallClockNow } from "../../../../shared/lib/time/wallClock";
@@ -13,12 +14,13 @@ import { Skeleton } from "../../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../../shared/ui/SkeletonList";
 import { Text } from "../../../../shared/ui/Text";
 import { useSocialMediaEditor } from "../../hooks/useSocialMediaEditor";
+import { accountName } from "../../model/socialAttention";
 import type { SocialCampaign, SocialJob } from "../../model/social";
 import { localDateTimeInput } from "../../model/socialProgramForm";
 import { socialQueryScope } from "../../model/socialQuery";
 import { DisabledReason, gateProps, type ActionGate } from "../common/DisabledReason";
-import { EmptyHint } from "../common/EmptyHint";
-import type { SocialContentTarget, SocialScreenProps } from "../shell/screens";
+import { EmptyState } from "../../../../shared/ui/EmptyState";
+import type { SocialPostsTarget, SocialScreenProps } from "../shell/screens";
 import { AccountFilter } from "./AccountFilter";
 import {
   calendarEntries,
@@ -38,16 +40,24 @@ import {
 } from "./calendarModel";
 import { ChangeTimeDialog } from "./ChangeTimeDialog";
 import { ContentCalendar } from "./ContentCalendar";
-import { draftFromCampaign, emptyDraft, type ContentDraft } from "./contentDraft";
+import {
+  DEFAULT_REPEAT,
+  draftFromCampaign,
+  emptyDraft,
+  repeats,
+  type ContentDraft,
+} from "./contentDraft";
 import { duplicateDraft } from "./contentDuplicate";
+import { newPostDraft } from "./contentDefaults";
 import { ContentEditor, type EditorOutcome } from "./ContentEditor";
 import { postHasLockingJob } from "./contentGate";
 import { ContentList, type ContentListStatus } from "./ContentList";
 import { ContentProgramReview } from "./ContentProgramReview";
 import { OfflineRiskNotice } from "./OfflineRiskNotice";
+import { CampaignApproval, isHeldPost } from "./CampaignApproval";
 import { PostInspector } from "./PostInspector";
 import { campaignMove, entryMove, fixedTimeReason, type MoveSubject } from "./postMoves";
-import { PublishedPostsView } from "./PublishedPostsView";
+import { PostsActions } from "../posts/PostsActions";
 import { useContentData } from "./useContentData";
 import { useContentDraft } from "./useContentDraft";
 import { moveTimeLabel, usePostMoves } from "./usePostMoves";
@@ -57,7 +67,8 @@ const OUTCOME_TEXT: Record<EditorOutcome, () => string> = {
   published: () => t("Posts are being published. Follow the results in this calendar."),
   scheduled: () => t("Posts scheduled. Follow the results in this calendar."),
   draft: () => t("Draft saved."),
-  program: () => t("Repeating program saved as paused. Review it before it starts."),
+  program: () => t("Repeating post saved as paused. Review it before it starts."),
+  repeating: () => t("Repeating post turned on."),
 };
 
 type ContentView = {
@@ -74,25 +85,41 @@ type TimeRequest = {
   subject: MoveSubject;
   at?: number;
   reason?: string;
+  proposedAt?: number;
   /** The calendar chip that moves; absent for the inspected post. */
   chipId?: string;
 };
 
-function parseContentTarget(target: unknown): SocialContentTarget | undefined {
+type ContentTarget = Pick<
+  SocialPostsTarget,
+  "campaignId" | "review" | "at" | "openNew" | "repeat" | "accountId" | "draft"
+> & {
+  view?: SocialPostsTarget["calendar"];
+};
+
+function parseContentTarget(target: unknown): ContentTarget | undefined {
   if (!target || typeof target !== "object") return undefined;
   const candidate = target as Record<string, unknown>;
   const campaignId = typeof candidate.campaignId === "string" ? candidate.campaignId : undefined;
   const openNew = candidate.openNew === true ? true : undefined;
+  const repeat = candidate.repeat === true ? true : undefined;
   const view =
-    candidate.view === "week" ||
-    candidate.view === "month" ||
-    candidate.view === "list" ||
-    candidate.view === "published"
-      ? candidate.view
+    candidate.calendar === "week" || candidate.calendar === "month" || candidate.calendar === "list"
+      ? candidate.calendar
       : undefined;
-  if (!campaignId && !openNew && !view) return undefined;
+  const accountId = typeof candidate.accountId === "string" ? candidate.accountId : undefined;
   const at = typeof candidate.at === "number" ? candidate.at : undefined;
-  return { campaignId, at, openNew, view };
+  const draft = candidate.draft as ContentDraft | undefined;
+  return {
+    campaignId,
+    review: candidate.review === true ? true : undefined,
+    at,
+    openNew,
+    repeat,
+    view,
+    accountId,
+    draft,
+  };
 }
 
 function mergeJobs(primary: SocialJob[], secondary: SocialJob[]): SocialJob[] {
@@ -104,7 +131,7 @@ function mergeJobs(primary: SocialJob[], secondary: SocialJob[]): SocialJob[] {
   return [...seen.values()];
 }
 
-/** Content: calendar, list, published receipts, post inspector and one editor for new and saved posts. */
+/** Content: calendar, list, post inspector and one editor for new and saved posts. */
 export function ContentScreen({
   client,
   projectId,
@@ -113,21 +140,32 @@ export function ContentScreen({
   active,
   target,
   onNavigate,
+  openChat,
+  turnOnSending,
 }: SocialScreenProps) {
   const confirmation = useConfirm();
   const reviewScope = JSON.stringify([...socialQueryScope(client), projectId ?? ""]);
-  const [programReview, setProgramReview] = useState<{ scope: string; id: string }>();
+  const [programReview, setProgramReview] = useState<{
+    scope: string;
+    id: string;
+    occurrenceId?: string;
+  }>();
   const reviewId = programReview?.scope === reviewScope ? programReview.id : undefined;
   // The campaign is kept as opened, so a move out of the loaded days does not blank the inspector.
   const [inspected, setInspected] = useState<{
     scope: string;
     id: string;
     campaign?: SocialCampaign;
+    review?: boolean;
+    sourceId?: string;
   }>();
+  const restorePost = useRef<string | undefined>(undefined);
   const inspectedId = inspected?.scope === reviewScope ? inspected.id : undefined;
   const [timeRequest, setTimeRequest] = useState<TimeRequest>();
   const [pickedProject, setPickedProject] = useState<{ scope: string; id: string }>();
   const [seenTarget, setSeenTarget] = useState<unknown>();
+  // A new post opened before the accounts were read gets its defaults once they are.
+  const [awaitsDefaults, setAwaitsDefaults] = useState<ContentDraft>();
   const editor = useSocialMediaEditor(client);
   const [initialView] = useState<ContentView>(() => ({
     view: "week",
@@ -153,25 +191,63 @@ export function ContentScreen({
   const canCreatePost = Boolean(projectId) || hasProjects;
 
   const parsedTarget = parseContentTarget(target);
+  /** The open editor would cover the reason; the unsaved post stays, with Resume and Discard. */
+  const keepUnsaved = () => {
+    setOpen(false);
+    setNotice({
+      tone: "warning",
+      text: t("Finish the post you are writing first, or discard it."),
+    });
+  };
   if (target !== seenTarget) {
     setSeenTarget(target);
-    if (parsedTarget?.view) {
-      updateView({ view: parsedTarget.view });
-    } else if (parsedTarget?.at !== undefined) {
-      updateView({ view: "week", anchor: parsedTarget.at });
+    if (parsedTarget) {
+      updateView({
+        ...(parsedTarget.view
+          ? { view: parsedTarget.view }
+          : parsedTarget.at !== undefined
+            ? { view: "week" as const }
+            : {}),
+        ...(parsedTarget.at !== undefined ? { anchor: parsedTarget.at } : {}),
+        ...(parsedTarget.accountId !== undefined || parsedTarget.campaignId
+          ? { accountFilter: parsedTarget.accountId ?? "" }
+          : {}),
+      });
     }
     if (parsedTarget?.campaignId) {
-      setInspected({ scope: reviewScope, id: parsedTarget.campaignId });
-    } else if (parsedTarget?.view) {
+      setInspected({
+        scope: reviewScope,
+        id: parsedTarget.campaignId,
+        review: parsedTarget.review,
+      });
+    } else if (parsedTarget) {
       setInspected(undefined);
     }
     if (parsedTarget?.openNew) {
       if (canCreatePost) {
-        setNotice(undefined);
-        if (!dirty) workspace.loadDraft(emptyDraft());
-        setOpen(true);
+        if (dirty && parsedTarget.repeat && !repeats(draft)) keepUnsaved();
+        else {
+          setNotice(undefined);
+          if (!dirty) {
+            const started: ContentDraft = parsedTarget.repeat
+              ? { ...emptyDraft(), repeat: { ...DEFAULT_REPEAT, every: "week" } }
+              : emptyDraft();
+            workspace.loadDraft(started);
+            setAwaitsDefaults(started);
+          }
+          setOpen(true);
+        }
       } else {
         setNotice({ tone: "warning", text: t("Choose a project first.") });
+      }
+    }
+    if (parsedTarget?.draft) {
+      if (dirty) keepUnsaved();
+      else {
+        setNotice(undefined);
+        setAwaitsDefaults(undefined);
+        workspace.loadDraft(parsedTarget.draft);
+        setOpen(true);
       }
     }
   }
@@ -190,7 +266,20 @@ export function ContentScreen({
   );
   const moves = usePostMoves(client, reviewScope, data.refetch);
   const snapshot = data.snapshot;
-  const accounts = snapshot?.accounts ?? [];
+  const validPickedProject =
+    pickedProject?.scope === reviewScope &&
+    projects?.some((project) => project.id === pickedProject.id)
+      ? pickedProject.id
+      : undefined;
+  const newPostProject = projectId ?? validPickedProject ?? projects?.[0]?.id;
+  // A target taken in this pass may replace the waiting post, so the defaults wait for the next one.
+  if (awaitsDefaults && snapshot && target === seenTarget) {
+    setAwaitsDefaults(undefined);
+    if (open && !dirty && !draft.campaignId)
+      workspace.loadDraft(newPostDraft(snapshot, newPostProject, awaitsDefaults));
+  }
+  const listedAccounts = snapshot?.accounts;
+  const accounts = listedAccounts ?? [];
   const accountFilter = accounts.some((account) => account.id === selectedAccount)
     ? selectedAccount
     : "";
@@ -205,8 +294,25 @@ export function ContentScreen({
     );
   const entries = entriesForAccount(
     [
-      ...calendarEntries(data.scheduledJobs, accounts, allCampaigns, now),
-      ...plannedEntries(data.plannedDrafts, data.plannedOccurrences, allJobs, accounts),
+      ...calendarEntries(
+        accountFilter
+          ? data.scheduledJobs.filter((job) => job.accountId === accountFilter)
+          : data.scheduledJobs,
+        accounts,
+        allCampaigns,
+        now,
+      ),
+      ...plannedEntries(
+        accountFilter
+          ? data.plannedDrafts.map((post) => ({
+              ...post,
+              variants: post.variants.filter((v) => v.accountId === accountFilter),
+            }))
+          : data.plannedDrafts,
+        data.plannedOccurrences,
+        allJobs,
+        accounts,
+      ),
     ],
     accountFilter,
   )
@@ -253,7 +359,11 @@ export function ContentScreen({
     moves.dismiss();
     if (!dirty) {
       workspace.loadDraft(
-        day === undefined ? emptyDraft() : { ...emptyDraft(), when: "later", scheduledAt },
+        newPostDraft(
+          snapshot,
+          newPostProject,
+          day === undefined ? emptyDraft() : { ...emptyDraft(), when: "later", scheduledAt },
+        ),
       );
     }
     setOpen(true);
@@ -315,7 +425,7 @@ export function ContentScreen({
     if (!canMove(subject)) return;
     setTimeRequest({
       scope: reviewScope,
-      name: entry.text,
+      name: entry.title ?? entry.text,
       subject,
       at: entry.at,
       chipId: entry.id,
@@ -325,27 +435,44 @@ export function ContentScreen({
     const subject = chipMove(entry);
     if (!canMove(subject)) return;
     const at = sameTimeOnDay(entry.at, day);
-    if (at > wallClockNow()) {
+    if (at > wallClockNow() && !(entry.kind === "occurrence" && entry.accountIds.length > 1)) {
       moves.move(subject, at, { chipId: entry.id });
       return;
     }
     setTimeRequest({
       scope: reviewScope,
-      name: entry.text,
+      name: entry.title ?? entry.text,
       subject,
-      reason: t("{p0} has already passed. Choose another time.", { p0: moveTimeLabel(at) }),
+      at: entry.at,
+      reason:
+        at <= wallClockNow()
+          ? t("{p0} has already passed. Choose another time.", { p0: moveTimeLabel(at) })
+          : undefined,
+      proposedAt: at > wallClockNow() ? at : undefined,
       chipId: entry.id,
     });
   };
-  const openInspector = (campaignId: string) => {
+  const openInspector = (campaignId: string, sourceId = campaignId) => {
     moves.dismiss();
-    setInspected({ scope: reviewScope, id: campaignId, campaign: findCampaign(campaignId) });
+    setInspected({
+      scope: reviewScope,
+      id: campaignId,
+      sourceId,
+      review: allJobs.some((job) => isHeldPost(job, campaignId)) || undefined,
+      campaign: findCampaign(campaignId),
+    });
   };
   const openEntry = (entry: CalendarEntry) => {
-    if (entry.kind === "occurrence") setProgramReview({ scope: reviewScope, id: entry.programId });
-    else openInspector(entry.campaignId);
+    if (entry.kind === "occurrence")
+      setProgramReview({
+        scope: reviewScope,
+        id: entry.programId,
+        occurrenceId: entry.occurrenceId,
+      });
+    else openInspector(entry.campaignId, entry.id);
   };
   const closeInspector = () => {
+    restorePost.current = inspected?.sourceId ?? inspectedId;
     setInspected(undefined);
   };
   const discard = async () => {
@@ -372,24 +499,34 @@ export function ContentScreen({
       revision: identity.revision,
       projectIds: identity.projectIds,
     }));
-  const done = (outcome: EditorOutcome) => {
+  const done = (outcome: EditorOutcome, savedProgramId?: string) => {
     workspace.reset();
-    if (outcome === "program") updateView({ view: "list" });
+    if (savedProgramId) setProgramReview({ scope: reviewScope, id: savedProgramId });
+    else if (outcome === "program") onNavigate("rules", { kind: "repeat" });
     setNotice({ tone: "success", text: OUTCOME_TEXT[outcome]() });
     void data.refetch();
   };
 
-  const hasNoPosts = !!snapshot && snapshot.campaigns.length === 0;
-  const loading = data.loading || (hasNoPosts && data.programsLoading);
-  const isEmpty = hasNoPosts && data.programs.length === 0 && !loading && !data.programsError;
-  const youtubeAccounts = accounts.filter(
-    (account) =>
-      account.platform === "youtube" && account.connected && account.connection !== "browser",
-  );
-  const hasSnapchatAccount = accounts.some((account) => account.platform === "snapchat");
-  const showViewSwitcher = !isEmpty || hasSnapchatAccount || view === "published";
-  const youtubeAccount =
-    youtubeAccounts.find((account) => account.id === accountFilter) ?? youtubeAccounts[0];
+  const hasNoPosts =
+    !!snapshot &&
+    snapshot.campaigns.length === 0 &&
+    !allJobs.some((job) => job.kind === "publish" && !job.followUp && job.campaignId) &&
+    !data.plannedDrafts.length &&
+    !data.plannedOccurrences.length;
+  const loading =
+    data.loading ||
+    (hasNoPosts && (data.programsLoading || data.scheduledLoading || data.plannedLoading));
+  const isEmpty =
+    hasNoPosts &&
+    data.programs.length === 0 &&
+    !loading &&
+    !data.programsError &&
+    !data.plannedError &&
+    !data.scheduledError &&
+    !data.refreshError &&
+    !data.hasMore;
+  const disconnected = !accounts.some((a) => a.connected);
+  const showViewSwitcher = !isEmpty && !data.error;
   const days = view === "week" ? weekDays(anchor) : monthCells(anchor);
   const calendarPlaceholder = isCalendarView ? (
     <ContentCalendar view={view} anchor={anchor} loading />
@@ -409,7 +546,7 @@ export function ContentScreen({
     },
     {
       cause: data.programsError,
-      title: t("Could not load repeating programs."),
+      title: t("Could not load repeating posts."),
       retry: data.retryPrograms,
     },
     {
@@ -419,21 +556,45 @@ export function ContentScreen({
     },
     {
       cause: isCalendarView ? data.plannedError : undefined,
-      title: t("Could not load drafts and program posts."),
+      title: t("Could not load drafts and repeating posts."),
       retry: data.retryPlanned,
     },
   ];
 
   const loadedCampaign = inspectedId ? findCampaign(inspectedId) : undefined;
   const inspectedCampaign = loadedCampaign ?? (inspectedId ? inspected?.campaign : undefined);
+  const receipt =
+    inspectedId && !inspectedCampaign
+      ? allJobs.find(
+          (job) =>
+            job.campaignId === inspectedId &&
+            job.kind === "publish" &&
+            !job.followUp &&
+            job.status === "succeeded" &&
+            (!accountFilter || job.accountId === accountFilter) &&
+            /^https?:\/\//i.test(job.url ?? ""),
+        )?.url
+      : undefined;
+  const reviewing =
+    inspectedId && (inspected?.review ?? allJobs.some((job) => isHeldPost(job, inspectedId)));
   const findingPost =
-    !!inspectedId && !inspectedCampaign && (data.scheduledLoading || data.plannedLoading);
+    !!inspectedId &&
+    !reviewing &&
+    !inspectedCampaign &&
+    (data.scheduledLoading || data.plannedLoading);
   // Only a loaded post moves: the kept copy may have an old revision.
   const inspectedFixed =
-    loadedCampaign && fixedTime(allJobs.filter((job) => job.campaignId === loadedCampaign.id));
+    loadedCampaign &&
+    fixedTime(
+      allJobs.filter(
+        (job) =>
+          job.campaignId === loadedCampaign.id &&
+          (!accountFilter || job.accountId === accountFilter),
+      ),
+    );
   const inspectedMove =
     loadedCampaign && !inspectedFixed
-      ? campaignMove(loadedCampaign, allJobs, isLocked(loadedCampaign.id))
+      ? campaignMove(loadedCampaign, allJobs, isLocked(loadedCampaign.id), accountFilter)
       : undefined;
   const changeInspectedTime = () => {
     if (!canMove(inspectedMove) || inspectedMove.kind === "occurrence") return;
@@ -446,60 +607,83 @@ export function ContentScreen({
   };
   const showingInspector = Boolean(inspectedId) && !data.error && !loading;
   const showingCalendar = isCalendarView && !showingInspector && !!snapshot && !isEmpty;
-  const validPickedProject =
-    pickedProject?.scope === reviewScope &&
-    projects?.some((project) => project.id === pickedProject.id)
-      ? pickedProject.id
-      : undefined;
   // A resumed draft keeps its own projects: its campaign may no longer be among the loaded posts.
   const editorProjectId =
     projectId ?? draft.projectIds?.[0] ?? validPickedProject ?? projects?.[0]?.id;
 
+  const list = (
+    <ContentList
+      campaigns={snapshot?.campaigns ?? []}
+      jobs={snapshot?.jobs ?? []}
+      campaignStates={snapshot?.campaignStates}
+      accounts={listedAccounts}
+      projects={!projectId ? projectNameMap : undefined}
+      accountFilter={accountFilter}
+      statusFilter={statusFilter}
+      onAccountFilter={(accountFilter) => {
+        closeInspector();
+        updateView({ accountFilter });
+      }}
+      onStatusFilter={(statusFilter) => {
+        closeInspector();
+        updateView({ statusFilter });
+      }}
+      onOpen={openInspector}
+      selectedId={inspectedId}
+      more={data.hasMore}
+      unavailable={!!data.refreshError}
+      onRepeats={
+        data.programs.length
+          ? () => onNavigate("rules", { kind: "repeat", accountId: accountFilter || undefined })
+          : undefined
+      }
+      onEdit={(id) => {
+        const campaign = findCampaign(id);
+        if (campaign) openCampaign(campaign);
+      }}
+      onDuplicate={canCreatePost ? duplicateById : undefined}
+    />
+  );
   return (
-    <section className="content-screen">
-      {!showingInspector && (showViewSwitcher || youtubeAccount) ? (
-        <div className="content-toolbar">
-          {showViewSwitcher && !data.error ? (
-            <SegmentedControl
-              label={t("View")}
-              selectionRole="radio"
-              value={view}
-              options={[
-                { value: "week", label: t("Week") },
-                { value: "month", label: t("Month") },
-                { value: "list", label: t("List") },
-                { value: "published", label: t("Published") },
-              ]}
-              onValueChange={(value) => updateView({ view: value as CalendarView })}
-            />
-          ) : null}
-          {!isEmpty && !data.error && isCalendarView ? (
-            <div className="content-range">
-              <Button
-                variant="ghost"
-                size="sm"
-                iconOnly
-                label={t("Previous")}
-                onClick={() => shift(-1)}
-              >
-                <ChevronLeft className="icon-sm rtl:-scale-x-100" aria-hidden />
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => updateView({ anchor: Date.now() })}>
-                {t("Today")}
-              </Button>
-              <Button variant="ghost" size="sm" iconOnly label={t("Next")} onClick={() => shift(1)}>
-                <ChevronRight className="icon-sm rtl:-scale-x-100" aria-hidden />
-              </Button>
-              <Text
-                size="secondary"
-                tone="secondary"
-                leading="inherit"
-                className="content-range-label"
-              >
-                {rangeLabel}
-              </Text>
-            </div>
-          ) : null}
+    <section
+      className="content-screen"
+      tabIndex={-1}
+      ref={(section) => {
+        if (
+          !section ||
+          showingInspector ||
+          !restorePost.current ||
+          loading ||
+          data.scheduledLoading ||
+          data.plannedLoading
+        )
+          return;
+        const source = [...section.querySelectorAll<HTMLButtonElement>("[data-post-id]")].find(
+          (button) => button.dataset.postId === restorePost.current,
+        );
+        restorePost.current = undefined;
+        (
+          source ??
+          section.querySelector<HTMLElement>(
+            ".content-range-label, .content-list-filters button",
+          ) ??
+          section
+        ).focus();
+      }}
+    >
+      {!showingInspector && showViewSwitcher ? (
+        <PostsActions>
+          <SegmentedControl
+            label={t("View")}
+            selectionRole="radio"
+            value={view}
+            options={[
+              { value: "week", label: t("Week") },
+              { value: "month", label: t("Month") },
+              { value: "list", label: t("List") },
+            ]}
+            onValueChange={(value) => updateView({ view: value as CalendarView })}
+          />
           {showingCalendar && accounts.length > 1 ? (
             <AccountFilter
               accounts={accounts}
@@ -507,28 +691,65 @@ export function ContentScreen({
               onChange={(accountFilter) => updateView({ accountFilter })}
             />
           ) : null}
+          <DisabledReason
+            variant="primary"
+            size="sm"
+            startIcon={<Plus className="icon-sm" aria-hidden />}
+            onClick={() => openNew()}
+            {...gateProps(newGate)}
+          >
+            {t("New post")}
+          </DisabledReason>
+        </PostsActions>
+      ) : null}
+      {showingCalendar ? (
+        <div className="content-toolbar">
+          <div className="content-range">
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly
+              label={t("Previous")}
+              onClick={() => shift(-1)}
+            >
+              <ChevronLeft className="icon-sm rtl:-scale-x-100" aria-hidden />
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => updateView({ anchor: Date.now() })}>
+              {t("Today")}
+            </Button>
+            <Button variant="ghost" size="sm" iconOnly label={t("Next")} onClick={() => shift(1)}>
+              <ChevronRight className="icon-sm rtl:-scale-x-100" aria-hidden />
+            </Button>
+            <Text
+              size="secondary"
+              tone="secondary"
+              leading="inherit"
+              className="content-range-label"
+              tabIndex={-1}
+            >
+              {rangeLabel}
+            </Text>
+          </div>
           <span className="content-toolbar-primary">
-            {youtubeAccount && view !== "published" ? (
+            {data.programs.length ? (
               <Button
-                variant="secondary"
+                variant="ghost"
                 size="sm"
                 onClick={() =>
-                  onNavigate("accounts", { accountId: youtubeAccount.id, youtubeSection: "videos" })
+                  onNavigate("rules", { kind: "repeat", accountId: accountFilter || undefined })
                 }
               >
-                {t("Videos and playlists")}
+                {t("Repeating posts")}
               </Button>
             ) : null}
-            {!isEmpty || view === "published" ? (
-              <DisabledReason
-                variant="primary"
+            {openChat ? (
+              <Button
+                variant="ghost"
                 size="sm"
-                startIcon={<Plus className="icon-sm" aria-hidden />}
-                onClick={() => openNew()}
-                {...gateProps(newGate)}
+                onClick={() => openChat(t("Plan this week's posts"))}
               >
-                {t("New post")}
-              </DisabledReason>
+                {t("Plan with AI")}
+              </Button>
             ) : null}
           </span>
         </div>
@@ -551,13 +772,17 @@ export function ContentScreen({
       {showingCalendar && data.plannedUnsupported ? (
         <InlineMessage tone="neutral" live="off">
           {t(
-            "Drafts and program posts are not shown. The app and this computer's Host need to be updated together.",
+            "Drafts and repeating posts are not shown. The app and this computer's Host need to be updated together.",
           )}
         </InlineMessage>
       ) : null}
       {showingCalendar && data.upcomingJobs ? (
         <OfflineRiskNotice
-          jobs={data.upcomingJobs}
+          jobs={
+            accountFilter
+              ? data.upcomingJobs.filter((job) => job.accountId === accountFilter)
+              : data.upcomingJobs
+          }
           accounts={accounts}
           executorId={snapshot.executorId}
           onOpenAccounts={() => onNavigate("accounts")}
@@ -615,91 +840,126 @@ export function ContentScreen({
           }
         />
       ) : showingInspector ? (
-        inspectedCampaign ? (
-          <PostInspector
-            key={inspectedCampaign.id}
+        reviewing && inspectedId ? (
+          <CampaignApproval
+            key={JSON.stringify([reviewScope, inspectedId])}
+            id={inspectedId}
             client={client}
-            campaign={inspectedCampaign}
-            jobs={allJobs}
-            accounts={accounts}
-            capabilities={snapshot?.capabilities}
-            policies={snapshot?.policies}
-            hostState={snapshot?.campaignStates?.[inspectedCampaign.id]}
-            hostLock={snapshot?.campaignLocks?.[inspectedCampaign.id]}
-            projects={projectNameMap}
-            shellState={shellState}
-            canEditProject={Boolean(projectId ?? inspectedCampaign.projectIds[0])}
+            accounts={listedAccounts}
+            offline={!shellState.hostOnline || shellState.unreachable}
             onBack={closeInspector}
-            onEdit={openCampaign}
-            onDuplicate={duplicate}
-            onChangeTime={inspectedMove && changeInspectedTime}
-            fixedTimeReason={inspectedFixed && fixedTimeReason(inspectedFixed)}
-            onChanged={() => void data.refetch()}
+            onChanged={data.refetch}
+            onDetails={
+              inspectedCampaign
+                ? () => setInspected((current) => current && { ...current, review: false })
+                : undefined
+            }
           />
+        ) : inspectedCampaign ? (
+          <div className={view === "list" ? "content-split" : undefined}>
+            {view === "list" ? list : null}
+            <PostInspector
+              accountId={accountFilter}
+              onReviewJob={(jobId) => {
+                if (
+                  allJobs.some((job) => job.id === jobId && isHeldPost(job, inspectedCampaign.id))
+                )
+                  setInspected((current) => current && { ...current, review: true });
+                else onNavigate("overview", { view: "activity", jobId });
+              }}
+              key={JSON.stringify([reviewScope, inspectedCampaign.id, accountFilter])}
+              client={client}
+              campaign={inspectedCampaign}
+              jobs={allJobs}
+              accounts={accounts}
+              capabilities={snapshot?.capabilities}
+              policies={snapshot?.policies}
+              hostState={snapshot?.campaignStates?.[inspectedCampaign.id]}
+              hostLock={snapshot?.campaignLocks?.[inspectedCampaign.id]}
+              projects={projectNameMap}
+              shellState={shellState}
+              canEditProject={Boolean(projectId ?? inspectedCampaign.projectIds[0])}
+              onBack={closeInspector}
+              onEdit={openCampaign}
+              onDuplicate={duplicate}
+              onChangeTime={inspectedMove && changeInspectedTime}
+              fixedTimeReason={inspectedFixed && fixedTimeReason(inspectedFixed)}
+              onChanged={data.refetch}
+            />
+          </div>
         ) : (
           <div className="content-inspector">
-            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-3">
-              <Button
-                variant="ghost"
-                size="sm"
-                startIcon={<ArrowLeft className="icon-sm rtl:-scale-x-100" aria-hidden />}
-                onClick={closeInspector}
-              >
-                {t("Back")}
-              </Button>
-            </div>
-            <EmptyHint
+            {data.hasMore || receipt ? (
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-3">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  startIcon={<ArrowLeft className="icon-sm rtl:-scale-x-100" aria-hidden />}
+                  onClick={closeInspector}
+                >
+                  {t("Back")}
+                </Button>
+                {data.hasMore && receipt ? (
+                  <Button
+                    variant="link"
+                    onClick={() => void openExternal(receipt).catch(() => undefined)}
+                  >
+                    {t("Open post")}
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+            <EmptyState
+              context="page"
               illustration="inbox-empty"
-              title={t("Post not found")}
-              message={t("This post is not in the loaded posts for this view.")}
+              title={t("Post details unavailable")}
+              description={t("This post is not in the loaded posts for this view.")}
+              action={
+                data.hasMore
+                  ? { label: t("Load more"), onClick: data.loadMore, disabled: data.loadingMore }
+                  : receipt
+                    ? {
+                        label: t("Open post"),
+                        onClick: () => void openExternal(receipt).catch(() => undefined),
+                      }
+                    : { label: t("Back"), onClick: closeInspector }
+              }
             />
           </div>
         )
-      ) : view === "published" && snapshot ? (
-        <PublishedPostsView
-          client={client}
-          snapshot={snapshot}
-          projectId={projectId}
-          projects={!projectId ? projectNameMap : undefined}
-          shellState={shellState}
-          active={active}
-          onInspect={openInspector}
-          onNavigate={onNavigate}
-        />
       ) : isEmpty ? (
-        <EmptyHint
-          illustration="inbox-empty"
-          title={t("No posts yet")}
-          message={t("Create a post or let AI plan the week, then schedule or publish it.")}
-          action={{ label: t("New post"), onClick: () => openNew(), ...newGate }}
-          fillWithAi={{
-            onClick: () => onNavigate("command", { prompt: t("Plan this week's posts") }),
-          }}
-        />
+        dirty ? null : disconnected ? (
+          <EmptyState
+            context="page"
+            illustration="inbox-empty"
+            title={
+              accounts.length
+                ? t("Reconnect an account to publish")
+                : t("Connect an account to publish")
+            }
+            action={{
+              label: accounts.length ? t("Reconnect") : t("Connect account"),
+              onClick: () =>
+                onNavigate(
+                  "accounts",
+                  accounts.length
+                    ? { accountId: accounts[0]?.id, accountSection: "connection" }
+                    : { connect: true },
+                ),
+            }}
+          />
+        ) : (
+          <EmptyState
+            context="page"
+            illustration="inbox-empty"
+            title={t("No posts yet")}
+            action={{ label: t("New post"), onClick: () => openNew(), disabled: newGate.disabled }}
+          />
+        )
       ) : (
         <>
           {view === "list" ? (
-            <ContentList
-              campaigns={snapshot?.campaigns ?? []}
-              jobs={snapshot?.jobs ?? []}
-              campaignStates={snapshot?.campaignStates}
-              accounts={accounts}
-              programs={data.programs}
-              projects={!projectId ? projectNameMap : undefined}
-              accountFilter={accountFilter}
-              statusFilter={statusFilter}
-              onAccountFilter={(accountFilter) => updateView({ accountFilter })}
-              onStatusFilter={(statusFilter) => updateView({ statusFilter })}
-              onReviewProgram={(program) =>
-                setProgramReview({ scope: reviewScope, id: program.id })
-              }
-              onOpen={(campaignId) => {
-                const campaign = findCampaign(campaignId);
-                if (campaign) openCampaign(campaign);
-              }}
-              onInspect={openInspector}
-              onDuplicate={canCreatePost ? duplicateById : undefined}
-            />
+            list
           ) : data.scheduledLoading ? (
             <Skeleton delay={false} label={t("Loading…")} placeholder={calendarPlaceholder} />
           ) : data.scheduledUnavailable ? null : (
@@ -716,8 +976,9 @@ export function ContentScreen({
           )}
         </>
       )}
-      {/* Older pages only matter to the list and published views; the calendar already holds everything scheduled in its days. */}
-      {!showingInspector && (view === "list" || view === "published") && data.moreError ? (
+      {/* Older pages only matter to the list; the calendar already holds everything scheduled in its days. */}
+      {((!showingInspector && view === "list") || (showingInspector && !inspectedCampaign)) &&
+      data.moreError ? (
         <InlineError
           details={redactDiagnosticText(data.moreError)}
           retry={{ onRetry: data.loadMore, label: t("Try again") }}
@@ -726,7 +987,7 @@ export function ContentScreen({
         </InlineError>
       ) : (
         <CollectionFooter
-          hasMore={!showingInspector && (view === "list" || view === "published") && data.hasMore}
+          hasMore={!showingInspector && view === "list" && data.hasMore}
           loading={data.loadingMore}
           onLoadMore={data.loadMore}
         />
@@ -738,10 +999,24 @@ export function ContentScreen({
           editor={editor}
           snapshot={snapshot}
           projectId={editorProjectId}
-          projects={!projectId ? projects : undefined}
+          projects={projects}
+          onRefresh={data.refetch}
           onProjectChange={
-            !projectId && !draft.campaignId
-              ? (nextId) => setPickedProject({ scope: reviewScope, id: nextId })
+            !projectId && !draft.campaignId && !draft.program
+              ? (nextId) => {
+                  setPickedProject({ scope: reviewScope, id: nextId });
+                  // An untouched new post takes the accounts of the project it moves to.
+                  const { when, scheduledAt, repeat } = draft;
+                  if (!dirty)
+                    workspace.loadDraft(
+                      newPostDraft(snapshot, nextId, {
+                        ...emptyDraft(),
+                        when,
+                        scheduledAt,
+                        repeat,
+                      }),
+                    );
+                }
               : undefined
           }
           shell={shellState}
@@ -758,11 +1033,23 @@ export function ContentScreen({
           onDone={done}
           onClose={close}
           onNavigate={onNavigate}
+          turnOnSending={turnOnSending}
         />
       ) : null}
       {timeRequest?.scope === reviewScope && active ? (
         <ChangeTimeDialog
           name={timeRequest.name}
+          proposedAt={timeRequest.proposedAt}
+          targets={(timeRequest.subject.kind === "occurrence"
+            ? timeRequest.subject.accountIds.map((accountId) => ({
+                accountId,
+                at: timeRequest.at ?? 0,
+              }))
+            : timeRequest.subject.targets
+          ).map((target) => ({
+            name: accountName(listedAccounts, target.accountId) ?? t("Unknown account"),
+            at: target.at,
+          }))}
           at={timeRequest.at}
           reason={timeRequest.reason}
           onSubmit={(at) =>
@@ -781,10 +1068,13 @@ export function ContentScreen({
         <ContentProgramReview
           key={`${reviewScope}:${reviewId}`}
           id={reviewId}
+          occurrenceId={programReview?.occurrenceId}
           client={client}
-          accounts={accounts}
+          accounts={listedAccounts}
+          projects={projects}
           available={shellState.hostOnline && !shellState.unreachable}
           onChange={() => void data.refetch()}
+          onEdit={openDraft}
           onClose={() =>
             setProgramReview((current) =>
               current?.scope === reviewScope && current.id === reviewId ? undefined : current,

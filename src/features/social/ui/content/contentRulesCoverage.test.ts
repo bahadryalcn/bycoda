@@ -134,9 +134,11 @@ describe("character limits", () => {
     expect(problems.map((problem) => problem.accountId)).toEqual(["x1", "l1"]);
   });
 
-  it("starts an account problem with the platform and the account name", () => {
+  it("keeps the account's name out of the sentence, so each place can name it once", () => {
     const problems = draftProblems(input({ text: "a".repeat(6) }, [x], limit(5)));
-    expect(problems[0]!.text.startsWith("X, Studio: ")).toBe(true);
+    expect(problems).toMatchObject([
+      { accountId: "x1", text: "Content for this account can be at most 5 characters." },
+    ]);
   });
 });
 
@@ -157,10 +159,10 @@ describe("links and times", () => {
   });
 
   it("needs a usable time for a later post", () => {
-    for (const scheduledAt of ["", "not-a-date"])
-      expect(texts(draftProblems(input({ when: "later", scheduledAt }, [x])))).toEqual([
-        "Pick a valid time.",
-      ]);
+    const timed = (scheduledAt: string) =>
+      texts(draftProblems(input({ when: "later", scheduledAt }, [x])));
+    expect(timed("")).toEqual(["Choose a date and time."]);
+    expect(timed("not-a-date")).toEqual(["Pick a valid time."]);
   });
 
   it("accepts a future time and rejects the current minute and the past", () => {
@@ -180,14 +182,15 @@ describe("links and times", () => {
 
 describe("repeat", () => {
   it("accepts equal gaps and rejects a missing count or a zero gap", () => {
+    const page = account({ id: "fb1", platform: "facebook" });
     const repeat = (minMinutes: number, maxMinutes: number, totalPosts: number) => ({
       repeat: { every: "custom" as const, minMinutes, maxMinutes, totalPosts },
     });
-    expect(draftProblems(input(repeat(60, 60, 5), [x]))).toEqual([]);
-    expect(texts(draftProblems(input(repeat(60, 120, 0), [x])))).toEqual([
+    expect(draftProblems(input(repeat(60, 60, 5), [page]))).toEqual([]);
+    expect(texts(draftProblems(input(repeat(60, 120, 0), [page])))).toEqual([
       "Repeat: enter how many posts to make.",
     ]);
-    expect(texts(draftProblems(input(repeat(0, 120, 3), [x])))).toEqual([
+    expect(texts(draftProblems(input(repeat(0, 120, 3), [page])))).toEqual([
       "Repeat: the longest interval must be at least the shortest.",
     ]);
   });
@@ -201,16 +204,14 @@ describe("repeat", () => {
 describe("account access", () => {
   it("names a selected account that lost project access", () => {
     const noAccess = account({ id: "x1", platform: "x", grants: {} });
-    expect(texts(draftProblems(input({}, [noAccess])))).toEqual([
-      "X, Studio: No access to this project. Grant it in Accounts & Settings.",
-    ]);
+    expect(texts(draftProblems(input({}, [noAccess])))).toEqual(["No access to this project."]);
   });
 
   it("says a selected account needs a new connection when its publish capability expired", () => {
     const problems = draftProblems(
       input({}, [x], undefined, { x1: [capability("expired", "api.token_expired")] }),
     );
-    expect(texts(problems)).toEqual(["X, Studio: Connection needed"]);
+    expect(texts(problems)).toEqual(["Connection needed"]);
   });
 
   it("reports an account problem next to a platform problem of another account", () => {

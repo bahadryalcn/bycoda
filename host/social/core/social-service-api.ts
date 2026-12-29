@@ -111,6 +111,7 @@ export interface SocialServiceApi {
     id: string,
     plural: string,
     operationId: string,
+    outreach?: SocialJob["outreach"],
   ): Promise<SocialJob>;
   upsertContact(p: SocialPrincipal, input: Record<string, unknown>): Promise<SocialContact>;
   optOut(contact: SocialContact): Promise<SocialContact>;

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { applyRuleAccess } from "../rules/rule-access";
 import {
   POST_METRICS,
   type BoostRule,
@@ -16,6 +17,7 @@ import { exact, finite, sanitizeSocialError, str } from "../core/social-helpers"
 import type { SocialServiceApi } from "../core/social-service-api";
 import type { MetricCheck, SocialAudienceStore } from "../store/social-audience-store";
 import { publishedAt } from "../execution/public-time";
+import { assertFollowUpAccess } from "../execution/own-post-follow-up";
 import {
   accountActive,
   canReadMetrics,
@@ -63,10 +65,6 @@ function ruleIssue(
   if (!metrics.length) return "This account has no official post metrics, so a rule cannot run.";
   if (!metrics.includes(rule.metric))
     return `This platform does not report ${rule.metric}. Choose one of: ${metrics.join(", ")}.`;
-  // The same grants the queue checks again before a follow-up leaves the Host.
-  const grants = account.grants[rule.projectId] ?? [];
-  if (!grants.includes("publish") || !grants.includes("comment"))
-    return "The project needs publication and comment permission for this account.";
   if (rule.action.kind === "repost")
     return canRepost(service, account)
       ? undefined
@@ -118,7 +116,7 @@ const settingsOf = (rule: RuleSettings) =>
     rule.windowDays,
   ]);
 
-async function assertRunnable(ctx: SocialActionContext, rule: RuleSettings): Promise<void> {
+async function validateSettings(ctx: SocialActionContext, rule: RuleSettings): Promise<void> {
   const account = await ctx.service.access(ctx.principal, rule.accountId, "read");
   const issue = ruleIssue(ctx.service, account, rule);
   if (issue) throw new Error(issue);
@@ -171,7 +169,7 @@ export const boostActions: SocialActionModule = {
         action: parseAction(input.action),
         windowDays: whole(input.windowDays, "window", 1, 30),
       };
-      await assertRunnable(ctx, settings);
+      await validateSettings(ctx, settings);
       return ctx.store.transaction(async () => {
         const now = ctx.now();
         if (input.id === undefined) {
@@ -188,7 +186,11 @@ export const boostActions: SocialActionModule = {
           });
         }
         const { lastError: _stale, ...current } = await ruleOf(ctx, input.id);
-        if (settingsOf(current) === settingsOf(settings)) return ruleOf(ctx, input.id);
+        if (settingsOf(current) === settingsOf(settings)) {
+          if (current.enabled)
+            assertFollowUpAccess(await ctx.service.account(current.accountId), current.projectId);
+          return ruleOf(ctx, input.id);
+        }
         // The owner confirmed the previous rule, not this one.
         return ctx.store.putRecord("boost-rule", current.id, {
           ...current,
@@ -204,18 +206,23 @@ export const boostActions: SocialActionModule = {
     readOnly: false,
     ownerOnly: true,
     async run(ctx, input): Promise<BoostRule> {
-      exact(input, ["id", "enabled", "confirm", "expectedUpdatedAt"]);
+      exact(input, ["id", "enabled", "confirm", "expectedUpdatedAt", "access"]);
       const { enabled } = input;
       if (typeof enabled !== "boolean") throw new Error("Choose whether the rule is on.");
       if (enabled && input.confirm !== CONFIRM_ENABLE)
         throw new Error("Confirm automatic follow-ups before turning this rule on.");
       const rule = await ruleOf(ctx, input.id);
-      if (enabled) await assertRunnable(ctx, rule);
+      if (enabled) await validateSettings(ctx, rule);
       return ctx.store.transaction(async () => {
         const { lastError: _stale, ...current } = await ruleOf(ctx, rule.id);
         // The confirmation covers the rule the owner saw, not one another window saved since.
         if (enabled && current.updatedAt !== input.expectedUpdatedAt)
           throw new Error("The rule changed. Review it again before turning it on.");
+        await applyRuleAccess(ctx, "boosts.setEnabled", input);
+        if (enabled) {
+          await ctx.service.project(ctx.principal, current.projectId);
+          assertFollowUpAccess(await ctx.service.account(current.accountId), current.projectId);
+        }
         return ctx.store.putRecord("boost-rule", current.id, {
           ...current,
           enabled,
@@ -294,6 +301,7 @@ async function runRule(ctx: PublishingBackgroundContext, rule: BoostRule): Promi
   const { service, store } = ctx;
   const account = await service.account(rule.accountId);
   if (!accountActive(account, ctx.executorId)) return;
+  assertFollowUpAccess(account, rule.projectId);
   const issue = ruleIssue(service, account, rule);
   if (issue) throw new Error(issue);
   let left = MAX_FIRINGS_PER_DAY - (await store.boostFiringsSince(rule.id, ctx.now() - DAY));

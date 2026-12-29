@@ -40,6 +40,7 @@ function fakeClient(
   options: {
     handlers?: Record<string, Handler>;
     pollingEnabled?: boolean;
+    drafts?: unknown[];
     accounts?: ReturnType<typeof account>[];
     capabilities?: Record<string, { operation: string; status: string }[]>;
   } = {},
@@ -63,6 +64,7 @@ function fakeClient(
     "inbox.replyOptions": () => ({ canReply: true }),
     "inbox.settings": (input) => ({ autoRefresh: input?.autoRefresh, intervals: {} }),
     "inbox.sync": () => ({}),
+    "jobs.forDraft": () => ({ jobs: [] }),
     "inbox.setStatus": () => ({}),
     ...options.handlers,
   };
@@ -80,6 +82,7 @@ function fakeClient(
     cursor: "c",
     unchanged: false,
     snapshot: {
+      drafts: options.drafts ?? [],
       accounts: options.accounts ?? [account("a1", "Main X")],
       capabilities: options.capabilities ?? {},
       pollingEnabled: options.pollingEnabled ?? true,
@@ -136,7 +139,23 @@ const button = (label: string) =>
   Array.from(element.querySelectorAll<HTMLButtonElement>("button")).find(
     (candidate) => candidate.textContent?.trim() === label,
   );
-const toggle = () => element.querySelector<HTMLButtonElement>('[role="switch"]')!;
+async function pickType(name: string) {
+  const trigger = element.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!;
+  await act(async () => trigger.click());
+  const option = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
+    (el) => el.textContent?.trim() === name,
+  )!;
+  await act(async () => option.click());
+  await flush();
+}
+const toggle = () => document.querySelector<HTMLButtonElement>('[role="menuitemcheckbox"]')!;
+async function openOptions() {
+  if (!toggle())
+    await act(async () =>
+      element.querySelector<HTMLButtonElement>('button[aria-label="Inbox options"]')!.click(),
+    );
+  await flush();
+}
 
 it("lists conversations from every account and opens the first one without sending anything", async () => {
   const fake = fakeClient();
@@ -150,6 +169,30 @@ it("lists conversations from every account and opens the first one without sendi
   expect(fake.of("thread.read").map((call) => call.input)).toEqual([{ id: "t1" }]);
   expect(element.querySelector(".inbox-reply textarea")).not.toBeNull();
   expect(fake.calls.filter((call) => REPLY_WRITES.includes(call.action))).toEqual([]);
+});
+
+it("hides the previous reply when a type filter excludes its conversation", async () => {
+  const fake = fakeClient();
+  await mount(fake.client);
+  await mount(fake.client, { target: { kind: "comment" } });
+  expect(element.querySelector(".inbox-reply")).toBeNull();
+  expect(fake.of("replies.send")).toHaveLength(0);
+});
+
+it("keeps the next page reachable when the first page contains no comments", async () => {
+  const fake = fakeClient({
+    handlers: {
+      "inbox.unified": (input) =>
+        input?.cursor
+          ? { items: [item("c", "Comment author", { kind: "comment" })], unreadable: [] }
+          : { items: [item("m", "Message author")], unreadable: [], next: "older" },
+    },
+  });
+  await mount(fake.client, { target: { kind: "comment" } });
+  expect(button("Load more")).toBeDefined();
+  await act(async () => button("Load more")!.click());
+  await flush();
+  expect(rows()[0].textContent).toContain("Comment author");
 });
 
 it("opens the conversation named by the navigation target", async () => {
@@ -183,6 +226,7 @@ it("reads the accounts section once, never the full workspace, while conversatio
   expect(fake.client.snapshot).not.toHaveBeenCalled();
   expect(vi.mocked(fake.client.sectionSnapshot).mock.calls.map((call) => call[0])).toEqual([
     { section: "accounts", limit: 1 },
+    expect.objectContaining({ section: "inbox", limit: 50 }),
   ]);
 });
 
@@ -216,13 +260,13 @@ it("applies the Host's saved tags without refetching the list, conversation or a
   expect(fake.of("thread.read")).toHaveLength(1);
   expect(fake.of("inbox.replyOptions")).toHaveLength(1);
   expect(element.querySelector('[aria-label="Remove other-window"]')).not.toBeNull();
-  expect(sectionReads()).toBe(1);
+  expect(sectionReads()).toBe(2);
   await act(async () => {
     focusManager.setFocused(false);
     focusManager.setFocused(true);
   });
   await flush();
-  expect(sectionReads()).toBe(1);
+  expect(sectionReads()).toBe(2);
 });
 
 it("reloads the accounts read after Check now because connection state can change", async () => {
@@ -230,7 +274,11 @@ it("reloads the accounts read after Check now because connection state can chang
   await mount(fake.client);
   await act(async () => button("Check now")!.click());
   await flush();
-  expect(vi.mocked(fake.client.sectionSnapshot)).toHaveBeenCalledTimes(2);
+  expect(
+    vi
+      .mocked(fake.client.sectionSnapshot)
+      .mock.calls.filter(([query]) => query.section === "accounts"),
+  ).toHaveLength(2);
 });
 
 it("rechecks a tag search when a saved change removes its last matching conversation", async () => {
@@ -265,6 +313,9 @@ it("rechecks a tag search when a saved change removes its last matching conversa
   expect(fake.of("inbox.unified")).toHaveLength(3);
   expect(rows()).toHaveLength(0);
   expect(element.textContent).toContain("No conversations match these filters.");
+  expect(element.querySelector(".inbox-detail")).toBeNull();
+  await act(async () => button("Clear filters")!.click());
+  await flush();
   expect(element.querySelector(".inbox-detail")?.textContent).toContain("Ana");
   expect(element.querySelector(".inbox-detail textarea")).not.toBeNull();
 });
@@ -317,6 +368,7 @@ it("does not load the list while the screen is retained but hidden", async () =>
 it("shows the auto-refresh state and saves a change through the Host", async () => {
   const fake = fakeClient({ pollingEnabled: true });
   await mount(fake.client);
+  await openOptions();
   expect(toggle().getAttribute("aria-checked")).toBe("true");
   await act(async () => toggle().click());
   await flush();
@@ -326,6 +378,7 @@ it("shows the auto-refresh state and saves a change through the Host", async () 
 it("shows auto-refresh as off without a subtitle sentence", async () => {
   const fake = fakeClient({ pollingEnabled: false });
   await mount(fake.client);
+  await openOptions();
   expect(toggle().getAttribute("aria-checked")).toBe("false");
   expect(element.textContent).not.toContain("checked automatically");
 });
@@ -340,11 +393,13 @@ it("reports a failed auto-refresh change instead of pretending it was saved", as
     },
   });
   await mount(fake.client);
+  await openOptions();
   await act(async () => toggle().click());
   await flush();
   expect(element.querySelector('[role="alert"]')?.textContent).toContain(
     "Could not change auto-refresh. Try again.",
   );
+  await openOptions();
   expect(toggle().getAttribute("aria-checked")).toBe("true");
 });
 
@@ -376,12 +431,10 @@ it("counts failed account checks instead of hiding them", async () => {
   await act(async () => button("Check now")!.click());
   await flush();
   expect(fake.of("inbox.sync")).toHaveLength(2);
-  expect(element.querySelector('[role="alert"]')?.textContent).toContain(
-    "Some accounts could not be checked. Open an account to see why.",
-  );
+  expect(element.querySelector('[role="alert"]')?.textContent).toContain("Could not check Main X.");
 });
 
-it("sends the search text to the Host and explains an empty filtered result with reset and toolbar refresh", async () => {
+it("sends the search text to the Host and explains an empty filtered result with reset and restores toolbar refresh", async () => {
   const fake = fakeClient({
     handlers: {
       "inbox.unified": (input) => {
@@ -407,6 +460,9 @@ it("sends the search text to the Host and explains an empty filtered result with
   expect(last.input).toMatchObject({ filter: { query: "zzz" } });
   expect(element.textContent).toContain("No conversations match these filters.");
   expect(button("Clear filters")).toBeDefined();
+  expect(element.querySelector(".inbox-toolbar input")).toBeNull();
+  await act(async () => button("Clear filters")!.click());
+  await flush();
   expect(button("Check now")!.closest(".inbox-toolbar")).not.toBeNull();
 });
 
@@ -523,15 +579,18 @@ it("routes an account-free inbox to account setup without syncing", async () => 
   });
   const onNavigate = vi.fn();
   await mount(fake.client, { onNavigate });
-  expect(button("Add account")).toBeDefined();
-  await act(async () => button("Add account")!.click());
-  expect(onNavigate).toHaveBeenCalledWith("accounts");
+  expect(button("Connect account")).toBeDefined();
+  await act(async () => button("Connect account")!.click());
+  expect(onNavigate).toHaveBeenCalledWith("accounts", { connect: true });
+  expect(element.querySelector(".inbox-toolbar")).toBeNull();
+  expect(element.textContent).not.toContain("Select a conversation");
   expect(fake.of("inbox.sync")).toEqual([]);
 });
 
 it("reloads Host auto-refresh settings after returning from account settings", async () => {
   const fake = fakeClient({ pollingEnabled: true });
   await mount(fake.client);
+  await openOptions();
   expect(toggle().getAttribute("aria-checked")).toBe("true");
   await mount(fake.client, { active: false });
   vi.mocked(fake.client.sectionSnapshot).mockResolvedValue({
@@ -544,6 +603,7 @@ it("reloads Host auto-refresh settings after returning from account settings", a
     },
   } as never);
   await mount(fake.client, { active: true });
+  await openOptions();
   expect(toggle().getAttribute("aria-checked")).toBe("false");
 });
 
@@ -649,7 +709,7 @@ it("shows the empty prompt instead of a stale conversation when the list empties
   await refresh();
   expect(rows()).toHaveLength(0);
   expect(element.querySelector(".inbox-reply textarea")).toBeNull();
-  expect(element.textContent).toContain("Choose a conversation to read and reply.");
+  expect(element.textContent).toContain("No conversations yet");
 });
 
 it("keeps a navigation target the first page has not listed yet", async () => {
@@ -680,12 +740,9 @@ it("filters loaded conversations by Comments and Messages tabs without changing 
   expect(fake.of("inbox.unified")[0].input).toEqual({ filter: {}, limit: 50 });
   expect(rows()).toHaveLength(3);
 
-  const tab = (value: string) =>
-    element.querySelector<HTMLButtonElement>(`[role="tab"][data-tab-value="${value}"]`)!;
-  expect(tab("comment").textContent).toContain("2");
-  expect(tab("message").textContent).toContain("1");
-
-  await act(async () => tab("comment").click());
+  await act(async () =>
+    element.querySelector<HTMLButtonElement>('[role="tab"][data-tab-value="comment"]')!.click(),
+  );
   await flush();
   expect(rows().map((row) => row.textContent)).toEqual([
     expect.stringContaining("Ana"),
@@ -693,26 +750,41 @@ it("filters loaded conversations by Comments and Messages tabs without changing 
   ]);
   expect(fake.of("inbox.unified")).toHaveLength(1);
 
-  await act(async () => tab("message").click());
+  await pickType("Messages");
   await flush();
   expect(rows().map((row) => row.textContent)).toEqual([expect.stringContaining("Bo")]);
 });
 
-it("groups conversations by post title in By post mode", async () => {
+it("groups conversations by post id in By post mode", async () => {
   const fake = fakeClient({
     handlers: {
       "inbox.unified": () => ({
         items: [
-          item("t1", "Spring launch", { kind: "comment", person: { id: "p1", name: "Ana" } }),
-          item("t2", "Pricing Q&A", { kind: "comment", person: { id: "p2", name: "Bo" } }),
-          item("t3", "Spring launch", { kind: "comment", person: { id: "p3", name: "Cy" } }),
+          item("t1", "Spring launch", {
+            platformPostId: "spring",
+            kind: "comment",
+            person: { id: "p1", name: "Ana" },
+          }),
+          item("t2", "Pricing Q&A", {
+            platformPostId: "pricing",
+            kind: "comment",
+            person: { id: "p2", name: "Bo" },
+          }),
+          item("t3", "Spring launch", {
+            platformPostId: "spring",
+            kind: "comment",
+            person: { id: "p3", name: "Cy" },
+          }),
         ],
         unreadable: [],
       }),
     },
   });
   await mount(fake.client);
-  const byPost = element.querySelector<HTMLButtonElement>('[role="radio"][data-value="by_post"]')!;
+  await act(async () =>
+    element.querySelector<HTMLButtonElement>('button[aria-label="Filter conversations"]')!.click(),
+  );
+  const byPost = document.querySelector<HTMLButtonElement>('[role="menuitemcheckbox"]')!;
   await act(async () => byPost.click());
   await flush();
 
@@ -720,8 +792,8 @@ it("groups conversations by post title in By post mode", async () => {
     node.textContent?.trim(),
   );
   expect(headers).toEqual([
-    expect.stringContaining("Spring launch"),
-    expect.stringContaining("Pricing Q&A"),
+    expect.stringContaining("Post spring"),
+    expect.stringContaining("Post pricing"),
   ]);
   expect(rows().map((row) => row.textContent)).toEqual([
     expect.stringContaining("Ana"),
@@ -730,50 +802,15 @@ it("groups conversations by post title in By post mode", async () => {
   ]);
 });
 
-it("opens Automations only on click or target and does not fetch rules on default inbox mount", async () => {
-  const fake = fakeClient({
-    handlers: {
-      "captureRules.list": () => ({ items: [] }),
-    },
-  });
-  await mount(fake.client);
-  expect(fake.of("captureRules.list")).toEqual([]);
+it("consumes account and type targets without loading rules", async () => {
+  const fake = fakeClient();
+  await mount(fake.client, { target: { accountId: "a1", kind: "comment" } });
+  expect(fake.of("inbox.unified")[0].input).toMatchObject({ filter: { accountId: "a1" } });
+  expect(fake.of("captureRules.list")).toHaveLength(0);
   expect(
-    vi.mocked(fake.client.sectionSnapshot).mock.calls.some((call) => call[0]?.section === "rules"),
+    vi.mocked(fake.client.sectionSnapshot).mock.calls.some(([q]) => q.section === "rules"),
   ).toBe(false);
-
-  await act(async () => button("Automations")!.click());
-  await flush();
-  expect(fake.of("captureRules.list")).toHaveLength(1);
-  expect(
-    vi.mocked(fake.client.sectionSnapshot).mock.calls.some((call) => call[0]?.section === "rules"),
-  ).toBe(true);
-  expect(element.textContent).toContain("Back to inbox");
-
-  await act(async () => button("Back to inbox")!.click());
-  await flush();
-  expect(rows()).toHaveLength(2);
-});
-
-it("honors view and kind navigation targets", async () => {
-  const fake = fakeClient({
-    handlers: {
-      "inbox.unified": () => ({
-        items: [
-          item("t1", "Direct note", { kind: "message", person: { id: "p1", name: "Ana" } }),
-          item("t2", "Launch post", { kind: "comment", person: { id: "p2", name: "Bo" } }),
-        ],
-        unreadable: [],
-      }),
-      "captureRules.list": () => ({ items: [] }),
-    },
-  });
-  await mount(fake.client, { target: { view: "automations" } });
-  expect(element.textContent).toContain("Back to inbox");
-  expect(fake.of("captureRules.list")).toHaveLength(1);
-
-  await mount(fake.client, { target: { view: "inbox", kind: "comment" } });
-  expect(rows().map((row) => row.textContent)).toEqual([expect.stringContaining("Bo")]);
+  expect(rows()).toHaveLength(0);
 });
 
 it("loads Instagram, Facebook, and TikTok mentions lazily only on the Mentions tab", async () => {
@@ -842,12 +879,7 @@ it("loads Instagram, Facebook, and TikTok mentions lazily only on the Mentions t
   expect(fake.of("facebook.mentions.list")).toEqual([]);
   expect(fake.of("tiktok.mentions.list")).toEqual([]);
 
-  // Switching to Mentions tab fetches mentions for eligible accounts only.
-  const mentionTab = element.querySelector<HTMLButtonElement>(
-    '[role="tab"][data-tab-value="mention"]',
-  )!;
-  await act(async () => mentionTab.click());
-  await flush();
+  await pickType("Mentions");
 
   expect(fake.of("instagram.mentions").map((call) => call.input)).toEqual([{ accountId: "ig1" }]);
   expect(fake.of("facebook.mentions.list").map((call) => call.input)).toEqual([
@@ -901,4 +933,206 @@ it("shows partial mention failures alongside loaded mentions and an empty state 
   await mount(emptyFake.client, { target: { kind: "mention" } });
   expect(element.textContent).toContain("No mention sources connected");
   expect(emptyFake.of("instagram.mentions")).toEqual([]);
+});
+
+const waitingReply = {
+  id: "draft1",
+  kind: "reply",
+  accountId: "a1",
+  contactId: "c1",
+  threadId: "t1",
+  text: "For Ana",
+  factIds: [],
+  createdAt: 1,
+  generation: { status: "completed" },
+};
+it("reviews the exact waiting reply without creating a copy or sending on open", async () => {
+  const fake = fakeClient({
+    drafts: [waitingReply],
+    handlers: {
+      "drafts.read": () => waitingReply,
+      "drafts.approve": () => ({ ...waitingReply, approvedAt: 42 }),
+      "replies.send": () => ({ id: "job", draftId: "draft1", accountId: "a1", status: "queued" }),
+    },
+  });
+  await mount(fake.client);
+  expect(rows()[0].textContent).toContain("Draft ready");
+  expect(element.querySelector("textarea")?.value).toBe("For Ana");
+  expect(fake.of("drafts.approve")).toHaveLength(0);
+  await act(async () => button("Review")!.click());
+  await flush();
+  expect(fake.of("drafts.approve")).toHaveLength(0);
+  const edit = [...document.querySelectorAll("button")].find(
+    (b) => b.textContent === "Edit in Inbox",
+  );
+  expect(edit).toBeDefined();
+  await act(async () => edit!.click());
+  await flush();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(element.querySelector("textarea")?.value).toBe("For Ana");
+  await act(async () => button("Review")!.click());
+  await flush();
+  await act(async () =>
+    [...document.querySelectorAll("button")]
+      .find((b) => b.textContent === "Approve and send")!
+      .click(),
+  );
+  await flush();
+  expect(fake.of("drafts.approve")[0].input).toEqual({
+    id: "draft1",
+    reviewedDraft: waitingReply,
+    reviewedCancellations: [],
+  });
+  expect(fake.of("replies.draft")).toHaveLength(0);
+  expect(fake.of("replies.send")).toHaveLength(1);
+  expect(rows()[0].textContent).not.toContain("Draft ready");
+});
+it("opens a draft flagged by Overview as editable text without approving it", async () => {
+  const fake = fakeClient({
+    drafts: [{ ...waitingReply, generation: undefined, reviewReason: "Check the wording." }],
+  });
+  await mount(fake.client);
+  expect(element.querySelector("textarea")?.value).toBe("For Ana");
+  expect(element.textContent).toContain("Check the wording.");
+  expect(rows()[0].textContent).not.toContain("Draft ready");
+  await act(async () => button("Send")!.click());
+  expect(fake.of("drafts.approve")).toHaveLength(0);
+  expect(fake.of("replies.draft")).toHaveLength(0);
+});
+it("dismisses a waiting draft without approval or restoring it on refresh", async () => {
+  const fake = fakeClient({
+    drafts: [
+      waitingReply,
+      { ...waitingReply, id: "running", threadId: "t2", generation: { status: "running" } },
+    ],
+  });
+  await mount(fake.client);
+  await act(async () => button("Dismiss")!.click());
+  await refresh();
+  expect(element.querySelector("textarea")?.value).toBe("");
+  expect(element.textContent).not.toContain("Draft ready");
+  expect(fake.of("drafts.approve")).toHaveLength(0);
+});
+
+it("keeps the draft visible and offers only closing when the Host lacks job review", async () => {
+  const fake = fakeClient({
+    drafts: [waitingReply],
+    handlers: {
+      "drafts.read": () => waitingReply,
+      "jobs.forDraft": () => {
+        throw Error("Unsupported social operation.");
+      },
+    },
+  });
+  await mount(fake.client);
+  await act(async () => button("Review")!.click());
+  await flush();
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("Update bycoda on this computer to approve this draft.");
+  expect(dialog.textContent).toContain(waitingReply.text);
+  expect(dialog.textContent).not.toContain("Approve and send");
+  await act(async () =>
+    [...dialog.querySelectorAll("button")].find((b) => b.textContent === "Close")!.click(),
+  );
+  await flush();
+  expect(element.querySelector("textarea")?.value).toBe(waitingReply.text);
+  expect(fake.of("drafts.approve")).toHaveLength(0);
+});
+
+it("discloses an earlier cancellation and blocks another one arriving before approval", async () => {
+  let cancelled = ["cancelled1"];
+  const fake = fakeClient({
+    drafts: [waitingReply],
+    handlers: {
+      "drafts.read": () => waitingReply,
+      "jobs.forDraft": () => ({
+        jobs: cancelled.map((id) => ({ id, status: "cancelled", accountId: "a1" })),
+        canReplaceCancelled: true,
+      }),
+    },
+  });
+  await mount(fake.client);
+  await act(async () => button("Review")!.click());
+  await flush();
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("An earlier reply was cancelled before it was sent.");
+  cancelled = [...cancelled, "cancelled2"];
+  await act(async () =>
+    [...dialog.querySelectorAll("button")]
+      .find((b) => b.textContent === "Approve and send")!
+      .click(),
+  );
+  await flush();
+  expect(fake.of("drafts.approve")).toHaveLength(0);
+  expect(dialog.textContent).toContain("Review it again");
+});
+
+it("keeps the same send after a reviewed reply loses its receipt and the conversation remounts", async () => {
+  let requests = 0;
+  const fake = fakeClient({
+    drafts: [waitingReply],
+    handlers: {
+      "drafts.read": () => waitingReply,
+      "drafts.approve": () => ({ ...waitingReply, approvedAt: 42 }),
+      "jobs.status": () => ({ jobs: [], page: { offset: 0, limit: 100, total: 0 } }),
+      "replies.send": () => {
+        if (!requests++) throw Error("offline");
+        return { id: "sent", draftId: "draft1", accountId: "a1", status: "queued" };
+      },
+    },
+  });
+  await mount(fake.client);
+  await act(async () => button("Review")!.click());
+  await act(async () =>
+    [...document.querySelectorAll("button")]
+      .find((b) => b.textContent === "Approve and send")!
+      .click(),
+  );
+  expect(document.body.textContent).toContain("Approved, sending unconfirmed");
+  await act(async () => rows()[1].click());
+  await flush();
+  await act(async () => rows()[0].click());
+  await flush();
+  expect(element.textContent).toContain("Approved, sending unconfirmed");
+  await act(async () => button("Approved, sending unconfirmed")!.click());
+  await act(async () =>
+    [...document.querySelectorAll("button")]
+      .find((b) => b.textContent === "Retry same reply")!
+      .click(),
+  );
+  expect(fake.of("drafts.approve")).toHaveLength(1);
+  expect(fake.of("replies.send")).toHaveLength(2);
+});
+
+it("protects the owner's typed reply when an AI draft arrives on refresh", async () => {
+  const drafts: unknown[] = [];
+  const fake = fakeClient({ drafts });
+  await mount(fake.client);
+  const field = element.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(
+      field,
+      "My answer",
+    );
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  drafts.push(waitingReply);
+  await refresh();
+  expect(field.value).toBe("My answer");
+  expect(fake.of("drafts.approve")).toHaveLength(0);
+});
+
+it("does not offer another account's draft or one from a previous inbound message", async () => {
+  const fake = fakeClient({
+    drafts: [
+      { ...waitingReply, accountId: "other" },
+      { ...waitingReply, id: "old", inboundEventId: "e-old", threadId: "t2" },
+    ],
+  });
+  await mount(fake.client);
+  expect(element.querySelector("textarea")?.value).toBe("");
+  await act(async () => rows()[1].click());
+  await flush();
+  expect(element.querySelector("textarea")?.value).toBe("");
+  expect(fake.of("drafts.approve")).toHaveLength(0);
 });

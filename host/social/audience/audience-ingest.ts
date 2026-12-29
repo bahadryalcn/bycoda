@@ -11,7 +11,16 @@ import {
 } from "./audience-rules";
 import type { SocialAudienceStore } from "../store/social-audience-store";
 
-type IngestContext = RuleContext & { store: SocialAudienceStore; decisions?: DecisionService };
+type IngestContext = RuleContext & {
+  collect?: boolean;
+  store: SocialAudienceStore;
+  decisions?: DecisionService;
+};
+
+/** How a person who wrote to or commented on this account became known. */
+export function inboundOrigin(kind: SocialInbound["kind"]): PersonOrigin {
+  return { source: kind === "message" ? "dm" : "comment", basis: "inbound" };
+}
 
 /**
  * Links inbound senders to people. Called once per inbound event after it commits. Each event
@@ -25,14 +34,21 @@ export async function linkInboundToPeople(
   events: SocialInbound[],
   contacts: SocialContact[],
 ): Promise<void> {
-  const rules = await enabledRulesFor(ctx.store, account.id);
-  const byContact = new Map(contacts.map((contact) => [contact.id, contact]));
+  const rules = ctx.collect === false ? [] : await enabledRulesFor(ctx.store, account.id);
   for (const event of events) {
-    const contact = byContact.get(event.contactId);
+    // An event names its sender by the platform's id; `contact.id` is this Host's own record id.
+    const contact = contacts.find(
+      (item) => item.accountId === account.id && item.platformId === event.contactId,
+    );
     if (!contact) continue;
     const isMessage = event.kind === "message";
-    const origin: PersonOrigin = { source: isMessage ? "dm" : "comment", basis: "inbound" };
-    let { person } = await ensurePerson(ctx.store, account, contact, origin, ctx.now);
+    let { person } = await ensurePerson(
+      ctx.store,
+      account,
+      contact,
+      inboundOrigin(event.kind),
+      ctx.now,
+    );
     if (isMessage && (person.stage === "new" || person.stage === "contacted"))
       person = await ctx.store.putPerson({ ...person, stage: "replied", updatedAt: ctx.now });
     await ctx.store.addInteraction({
@@ -49,9 +65,22 @@ export async function linkInboundToPeople(
     const kind = inboundRuleKind(event.kind);
     if (!kind || (await identityBlocked(ctx.store, person.handles, person.id))) continue;
     for (const rule of rules) {
-      if (rule.source.kind !== kind) continue;
+      if (rule.source.kind !== kind || !(event.at > (rule.activatedAt ?? rule.createdAt))) continue;
+      if (rule.source.kind === "own_post_comments" && rule.source.postRef) {
+        const post = await ctx.store.resolveCapturePost(account.id, rule.source.postRef);
+        if (!post || event.postId !== post) continue;
+      }
       if (!(await ruleMatches(rule, contact, event.text, ctx.decisions))) continue;
-      person = await applyRule(ctx, rule, person);
+      person = await ctx.store.transaction(async () => {
+        const current = await ctx.store.getRecord("capture-rule", rule.id);
+        if (
+          !current?.enabled ||
+          current.version !== rule.version ||
+          (await identityBlocked(ctx.store, person.handles, person.id))
+        )
+          return person;
+        return applyRule(ctx, current, person, event.at);
+      });
     }
   }
 }

@@ -15,6 +15,8 @@ export type SequenceStep = {
 };
 
 export type Sequence = {
+  version?: number;
+  activatedAt?: number;
   id: string;
   name: string;
   listId: string;
@@ -37,6 +39,20 @@ export type SequenceEnrollment = {
   unexpectedFailures?: number;
   variantId?: string;
   lastJobId?: string;
+  joinedAt?: number;
+  /** Cleared durably immediately before the provider may receive this email. */
+  emailPreparing?: true;
+  /** A failed enrollment with a review ID is held for an explicit owner decision. */
+  reviewId?: string;
+  reviewVersion?: number;
+  reviewStepId?: string;
+  reviewMessage?: string;
+  reviewState?: "pending" | "uncertain" | "missing";
+  reviewPersonalize?: boolean;
+  /** Exact outbound email between provider handoff and settlement. */
+  dispatchMessage?: string;
+  reviewReason?: string;
+  deliveryUncertain?: boolean;
   updatedAt: number;
 };
 

@@ -60,6 +60,15 @@ function fixture() {
 }
 
 describe("inbox.unified", () => {
+  it("keeps the original post identity for comments and omits missing post IDs", async () => {
+    const data = fixture();
+    data.threads[1].platformPostId = "original-post";
+    const { ctx } = inboxContext(data);
+    const page = await unifiedInbox(ctx, {});
+    expect(page.items[0].platformPostId).toBe("original-post");
+    expect(page.items[1]).not.toHaveProperty("platformPostId");
+  });
+
   it("merges comments and messages from every account into one newest-first list", async () => {
     const { ctx } = inboxContext(fixture());
     const page = await unifiedInbox(ctx, {});

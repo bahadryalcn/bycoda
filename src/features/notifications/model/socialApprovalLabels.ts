@@ -1,0 +1,136 @@
+type Translate = (key: string) => string;
+
+// Only fixed Host vocabulary goes through the catalog. Preserve labels from newer Hosts.
+const labels = new Map<string, (t: Translate) => string>([
+  [
+    "Add matches to the series while it is running.",
+    (t) => t("Add matches to the series while it is running."),
+  ],
+  [
+    "The series is paused. Matches join the list only. Start the series to include them. Resuming skips them.",
+    (t) =>
+      t(
+        "The series is paused. Matches join the list only. Start the series to include them. Resuming skips them.",
+      ),
+  ],
+  [
+    "Matches join the list only. Start the series to include them.",
+    (t) => t("Matches join the list only. Start the series to include them."),
+  ],
+  ["Review Social changes", (t) => t("Review Social changes")],
+  ["Save a list", (t) => t("Save a list")],
+  ["Add people to a list", (t) => t("Add people to a list")],
+  ["Collect people once", (t) => t("Collect people once")],
+  ["Save a collect rule", (t) => t("Save a collect rule")],
+  ["Delete a collect rule", (t) => t("Delete a collect rule")],
+  ["Turn on a collect rule", (t) => t("Turn on a collect rule")],
+  ["Turn off a collect rule", (t) => t("Turn off a collect rule")],
+  ["Save a message series", (t) => t("Save a message series")],
+  ["Start a message series", (t) => t("Start a message series")],
+  ["Resume a message series", (t) => t("Resume a message series")],
+  ["Message series", (t) => t("Message series")],
+  ["Collect rule", (t) => t("Collect rule")],
+  ["Project", (t) => t("Project")],
+  ["Account", (t) => t("Account")],
+  ["List", (t) => t("List")],
+  ["Membership", (t) => t("Membership")],
+  ["Matches a filter", (t) => t("Matches a filter")],
+  ["Added by hand or by rules", (t) => t("Added by hand or by rules")],
+  ["Tags", (t) => t("Tags")],
+  ["Language", (t) => t("Language")],
+  ["Platforms", (t) => t("Platforms")],
+  ["Stages", (t) => t("Stages")],
+  ["Minimum score", (t) => t("Minimum score")],
+  ["Search", (t) => t("Search (noun)")],
+  ["Sources", (t) => t("Sources")],
+  ["Source", (t) => t("Source")],
+  ["Handle", (t) => t("Handle")],
+  ["Post", (t) => t("Post")],
+  ["One selected post", (t) => t("One selected post")],
+  ["Keywords", (t) => t("Keywords")],
+  ["Minimum followers", (t) => t("Minimum followers")],
+  ["Sentiment", (t) => t("Sentiment")],
+  ["positive", (t) => t("positive")],
+  ["neutral", (t) => t("neutral")],
+  ["negative", (t) => t("negative")],
+  ["Apply tag", (t) => t("Apply tag")],
+  ["When", (t) => t("When")],
+  ["Stop collecting and remove this rule", (t) => t("Stop collecting and remove this rule")],
+  [
+    "Future matches only. Nobody is added now.",
+    (t) => t("Future matches only. Nobody is added now."),
+  ],
+  ["Off until you turn it on", (t) => t("Off until you turn it on")],
+  ["Next action", (t) => t("Next action")],
+  ["Add matches to the message series", (t) => t("Add matches to the message series")],
+  ["People collected", (t) => t("People collected")],
+  ["Comments", (t) => t("Comments")],
+  ["Before", (t) => t("Before")],
+  ["Added", (t) => t("Added")],
+  ["Removed", (t) => t("Removed")],
+  ["After", (t) => t("After")],
+  ["Sending", (t) => t("Sending (rule)")],
+  ["No messages sent on save", (t) => t("No messages sent on save")],
+  ["Recipients", (t) => t("Recipients")],
+  ["Enrollment", (t) => t("Enrollment")],
+  ["Existing recipients only", (t) => t("Existing recipients only")],
+  ["Excluded", (t) => t("Excluded")],
+  ["Existing recipients", (t) => t("Existing recipients")],
+  ["Stop their remaining messages", (t) => t("Stop their remaining messages")],
+  ["Hourly limit", (t) => t("Hourly limit")],
+  ["Daily limit", (t) => t("Daily limit")],
+  ["Warm-up days", (t) => t("Warm-up days")],
+  ["Collected", (t) => t("Collected")],
+  ["Joining", (t) => t("Joining")],
+  ["Continuing", (t) => t("Continuing")],
+  ["Leaving", (t) => t("Leaving")],
+  ["Read account activity", (t) => t("Read account activity")],
+  ["Create drafts", (t) => t("Create drafts")],
+  ["Post comments", (t) => t("Post comments")],
+  ["Send messages", (t) => t("Send messages")],
+  ["Comments on your posts", (t) => t("Comments on your posts")],
+  ["Likes on your posts", (t) => t("Likes on your posts")],
+  ["Shares of your posts", (t) => t("Shares of your posts")],
+  ["Mentions", (t) => t("Mentions")],
+  ["Direct messages", (t) => t("Direct messages")],
+  ["Followers", (t) => t("Followers")],
+  ["Keyword search", (t) => t("Keyword search")],
+  ["Hashtag search", (t) => t("Hashtag search")],
+  ["Comments on another account", (t) => t("Comments on another account")],
+  ["Application operation", (t) => t("Application operation")],
+  ["new", (t) => t("New")],
+  ["contacted", (t) => t("Contacted")],
+  ["replied", (t) => t("Replied")],
+  ["interested", (t) => t("Interested")],
+  ["customer", (t) => t("Customer")],
+  ["closed", (t) => t("Closed")],
+  ["opted out", (t) => t("Opted out")],
+  ["comment", (t) => t("Comment")],
+  ["like", (t) => t("Like")],
+  ["share", (t) => t("Share (noun)")],
+  ["quote", (t) => t("Quote")],
+  ["mention", (t) => t("Mention")],
+  ["dm", (t) => t("Direct message")],
+  ["follower", (t) => t("Follower")],
+  ["search", (t) => t("Search match")],
+  ["import", (t) => t("Imported")],
+  ["email", (t) => t("Email")],
+  ["reply", (t) => t("Reply")],
+]);
+
+export function socialApprovalLabel(t: Translate, label: string): string {
+  return labels.get(label)?.(t) ?? label;
+}
+
+export function socialApprovalFact(
+  t: Translate,
+  fact: { label: string; value: string; translate?: boolean },
+): string {
+  // Only these two fields contain comma-separated enum values. Names, tags and queries are verbatim.
+  if (fact.label === "Stages" || fact.label === "Sources")
+    return fact.value
+      .split(", ")
+      .map((value) => socialApprovalLabel(t, value))
+      .join(", ");
+  return fact.translate ? socialApprovalLabel(t, fact.value) : fact.value;
+}

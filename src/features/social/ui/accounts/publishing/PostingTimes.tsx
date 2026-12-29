@@ -1,12 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { formatNumber, getLocale, t } from "../../../../../shared/i18n";
-import { Badge } from "../../../../../shared/ui/Badge";
 import { Button } from "../../../../../shared/ui/Button";
-import { Checkbox } from "../../../../../shared/ui/Checkbox";
 import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
-import { FieldGroup } from "../../../../../shared/ui/FieldGroup";
 import { Heading } from "../../../../../shared/ui/Heading";
 import { Plus, Trash2 } from "../../../../../shared/ui/icons";
 import { InfoTooltip } from "../../../../../shared/ui/InfoPopover";
@@ -15,7 +12,6 @@ import { LoadingText } from "../../../../../shared/ui/LoadingText";
 import { SearchableSelect } from "../../../../../shared/ui/SearchableSelect";
 import { Skeleton } from "../../../../../shared/ui/Skeleton";
 import { SkeletonList } from "../../../../../shared/ui/SkeletonList";
-import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { Text } from "../../../../../shared/ui/Text";
 import { TimePicker } from "../../../../../shared/ui/TimePicker";
 import type { BestTimesResult, PostingSlots } from "../../../model/publishingKit";
@@ -71,10 +67,7 @@ export function PostingTimes({ client, account, disabled }: PostingTimesProps) {
   const saved = times.data;
   if (!saved)
     return (
-      <section
-        {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "social-card")}
-        aria-label={t("Posting times")}
-      >
+      <section className="social-stack social-sign-in" aria-label={t("Posting times")}>
         {times.isError ? (
           <InlineError
             details={kitErrorText(times.error)}
@@ -137,10 +130,7 @@ export function PostingTimes({ client, account, disabled }: PostingTimesProps) {
       .catch(() => undefined);
 
   return (
-    <section
-      {...surfaceAttributes({ frame: "pane", edge: "block-start" }, "social-card")}
-      aria-label={t("Posting times")}
-    >
+    <section className="social-stack social-sign-in" aria-label={t("Posting times")}>
       {times.isError ? (
         <InlineError
           details={kitErrorText(times.error)}
@@ -149,26 +139,10 @@ export function PostingTimes({ client, account, disabled }: PostingTimesProps) {
           {t("The posting times could not be read.")}
         </InlineError>
       ) : null}
-      <div className="social-field-row">
-        <SearchableSelect
-          label={t("Time zone")}
-          value={draft.timeZone}
-          disabled={locked}
-          disabledReason={lockedReason}
-          options={timeZoneChoices(draft.timeZone).map((zone) => ({
-            value: zone,
-            label: zone.replace(/_/g, " "),
-            keywords: zone,
-          }))}
-          onChange={(timeZone) => change({ ...draft, timeZone })}
-          searchLocale={getLocale()}
-        />
-        {saved.isDefault && !edit ? <Badge size="sm">{t("Default times")}</Badge> : null}
-      </div>
       {draft.rows.length ? (
         <ul className="flex min-w-0 flex-col gap-(--space-2)" aria-label={t("Posting times")}>
           {draft.rows.map((row) => (
-            <li key={row.id} className="flex min-w-0 flex-wrap items-center gap-(--space-3)">
+            <li key={row.id} className="flex min-w-0 flex-wrap items-center gap-(--space-2)">
               <TimePicker
                 label={t("Time")}
                 hideLabel
@@ -177,29 +151,34 @@ export function PostingTimes({ client, account, disabled }: PostingTimesProps) {
                 disabled={locked}
                 onChange={(time) => changeRow(row.id, { time })}
               />
-              <FieldGroup
-                legend={t("Days for {p0}", { p0: row.time || t("Time") })}
-                hideLegend
-                layout="row"
+              <div
+                role="group"
+                aria-label={t("Days for {p0}", { p0: row.time || t("Time") })}
+                className="flex min-w-0 flex-wrap items-center gap-(--space-1)"
               >
-                {isoWeekdays(getLocale()).map(({ day, label }) => (
-                  <Checkbox
-                    key={day}
-                    label={label}
-                    checked={row.days.includes(day)}
-                    disabled={locked}
-                    disabledReason={lockedReason}
-                    onChange={(event) =>
-                      changeRow(row.id, {
-                        days: event.target.checked
-                          ? [...row.days, day]
-                          : row.days.filter((item) => item !== day),
-                      })
-                    }
-                    className="social-check"
-                  />
-                ))}
-              </FieldGroup>
+                {isoWeekdays(getLocale()).map(({ day, label }) => {
+                  const selected = row.days.includes(day);
+                  return (
+                    <Button
+                      key={day}
+                      size="xs"
+                      variant={selected ? "secondary" : "ghost"}
+                      aria-pressed={selected}
+                      disabled={locked}
+                      disabledReason={lockedReason}
+                      onClick={() =>
+                        changeRow(row.id, {
+                          days: selected
+                            ? row.days.filter((item) => item !== day)
+                            : [...row.days, day],
+                        })
+                      }
+                    >
+                      {label}
+                    </Button>
+                  );
+                })}
+              </div>
               <Button
                 variant="ghost"
                 size="sm"
@@ -221,16 +200,6 @@ export function PostingTimes({ client, account, disabled }: PostingTimesProps) {
       )}
       <div className="social-field-row">
         <Button
-          variant="primary"
-          size="sm"
-          loading={is("slots")}
-          disabled={disabled || !changed}
-          disabledReason={disabled ? accountBlockedReason(true) : undefined}
-          onClick={save}
-        >
-          {t("Save posting times")}
-        </Button>
-        <Button
           variant="secondary"
           size="sm"
           startIcon={<Plus className="icon-sm" aria-hidden />}
@@ -251,6 +220,33 @@ export function PostingTimes({ client, account, disabled }: PostingTimesProps) {
         >
           {t("Add time")}
         </Button>
+      </div>
+      <div className="social-field-row">
+        <SearchableSelect
+          label={t("Time zone")}
+          value={draft.timeZone}
+          disabled={locked}
+          disabledReason={lockedReason}
+          options={timeZoneChoices(draft.timeZone).map((zone) => ({
+            value: zone,
+            label: zone.replace(/_/g, " "),
+            keywords: zone,
+          }))}
+          onChange={(timeZone) => change({ ...draft, timeZone })}
+          searchLocale={getLocale()}
+        />
+      </div>
+      <div className="social-tag-line">
+        <Button
+          variant="secondary"
+          size="sm"
+          loading={is("slots")}
+          disabled={disabled || !changed}
+          disabledReason={disabled ? accountBlockedReason(true) : undefined}
+          onClick={save}
+        >
+          {t("Save posting times")}
+        </Button>
         {edit ? (
           <Button
             variant="ghost"
@@ -265,17 +261,18 @@ export function PostingTimes({ client, account, disabled }: PostingTimesProps) {
             {t("Discard changes")}
           </Button>
         ) : null}
-        {saved.isDefault ? null : (
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={locked}
-            disabledReason={lockedReason}
-            onClick={reset}
-          >
-            {t("Use defaults")}
-          </Button>
-        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={locked || saved.isDefault}
+          disabledReason={
+            lockedReason ??
+            (saved.isDefault ? t("This account uses the default times.") : undefined)
+          }
+          onClick={reset}
+        >
+          {t("Use defaults")}
+        </Button>
       </div>
       {formMessage ? <InlineError>{formMessage}</InlineError> : null}
       {failureTitle ? <InlineError details={details}>{failureTitle}</InlineError> : null}
@@ -321,6 +318,15 @@ function BestTimes({
               p0: formatNumber(MAX_POSTING_TIMES),
             })
           : undefined;
+  if (result && !result.enough) {
+    return (
+      <Text as="p" size="caption" tone="muted">
+        {[t("Best times"), missingPostsText(Math.max(1, result.minimumPosts - result.posts))].join(
+          " · ",
+        )}
+      </Text>
+    );
+  }
   return (
     <div className="social-stack">
       <span className="social-detail-topic">
@@ -340,11 +346,6 @@ function BestTimes({
         </InlineError>
       ) : null}
       {best.isPending ? <LoadingText>{t("Loading…")}</LoadingText> : null}
-      {result && !result.enough ? (
-        <Text as="p" size="secondary" tone="muted">
-          {missingPostsText(Math.max(1, result.minimumPosts - result.posts))}
-        </Text>
-      ) : null}
       {result?.enough && !result.times.length ? (
         <EmptyState size="inline" description={t("No hour stands out yet.")} />
       ) : null}

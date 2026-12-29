@@ -5,10 +5,10 @@
       "feature-css-lines": 16
     },
     "src/app/shell/Sidebar.module.css": {
-      "feature-css-lines": 62
+      "feature-css-lines": 65
     },
     "src/app/shell/SidebarAccountFooter.module.css": {
-      "feature-css-lines": 66
+      "feature-css-lines": 65
     },
     "src/app/shell/projectRailRow.css": {
       "feature-css-lines": 205
@@ -17,10 +17,10 @@
       "feature-css-lines": 104
     },
     "src/app/shell/sessionList.css": {
-      "feature-css-lines": 84
+      "feature-css-lines": 95
     },
     "src/app/shell/toolNavigation.css": {
-      "feature-css-lines": 66
+      "feature-css-lines": 70
     },
     "src/features/account/ui/account.module.css": {
       "feature-css-lines": 74
@@ -29,22 +29,22 @@
       "feature-css-lines": 30
     },
     "src/features/account/ui/accountSections.module.css": {
-      "feature-css-lines": 13
+      "feature-css-lines": 14
     },
     "src/features/assistant/ui/AssistantAvatar.module.css": {
       "feature-css-lines": 20
     },
     "src/features/assistant/ui/AssistantBriefingCard.module.css": {
-      "feature-css-lines": 77
+      "feature-css-lines": 78
     },
     "src/features/assistant/ui/AssistantHistory.module.css": {
-      "feature-css-lines": 68
+      "feature-css-lines": 92
     },
     "src/features/assistant/ui/AssistantKeepAwakeStatus.module.css": {
       "feature-css-lines": 3
     },
     "src/features/assistant/ui/AssistantMemoryPanel.module.css": {
-      "feature-css-lines": 119
+      "feature-css-lines": 131
     },
     "src/features/assistant/ui/AssistantNoteCard.module.css": {
       "feature-css-lines": 16
@@ -62,7 +62,7 @@
       "feature-css-lines": 57
     },
     "src/features/assistant/ui/AssistantSessions.module.css": {
-      "feature-css-lines": 168
+      "feature-css-lines": 189
     },
     "src/features/assistant/ui/AssistantSettings.module.css": {
       "feature-css-lines": 40
@@ -83,25 +83,28 @@
       "feature-css-lines": 11
     },
     "src/features/assistant/ui/room/Conversation.module.css": {
-      "feature-css-lines": 209
+      "feature-css-lines": 198
     },
     "src/features/assistant/ui/room/Jobs.module.css": {
-      "feature-css-lines": 247
+      "feature-css-lines": 259
     },
     "src/features/assistant/ui/room/NotesTab.module.css": {
-      "feature-css-lines": 145
+      "feature-css-lines": 151
     },
     "src/features/assistant/ui/room/RoomShell.module.css": {
-      "feature-css-lines": 122
+      "feature-css-lines": 162
     },
     "src/features/assistant/ui/room/RoomTabs.module.css": {
       "feature-css-lines": 40
     },
     "src/features/assistant/ui/room/TodayTab.module.css": {
-      "feature-css-lines": 98
+      "feature-css-lines": 170
     },
     "src/features/assistant/ui/room/TrashPanel.module.css": {
       "feature-css-lines": 36
+    },
+    "src/features/assistant/ui/settings/connections/connections.module.css": {
+      "feature-css-lines": 63
     },
     "src/features/assistant/ui/settings/costUsage.module.css": {
       "feature-css-lines": 24
@@ -125,28 +128,34 @@
       "feature-css-lines": 16
     },
     "src/features/connections/ui/ServersView.css": {
-      "feature-css-lines": 33
+      "feature-css-lines": 44
+    },
+    "src/features/connections/ui/SessionWorkStrip.css": {
+      "feature-css-lines": 16
     },
     "src/features/connections/ui/connections-settings.css": {
-      "feature-css-lines": 46
+      "feature-css-lines": 9
     },
     "src/features/connections/ui/external-tunnels.css": {
-      "feature-css-lines": 69
+      "feature-css-lines": 96
+    },
+    "src/features/connections/ui/network/connect-modal.css": {
+      "feature-css-lines": 8
     },
     "src/features/connections/ui/network/network-view.css": {
-      "feature-css-lines": 549
+      "feature-css-lines": 154
     },
     "src/features/connections/ui/phone-pairing.css": {
-      "feature-css-lines": 33
+      "feature-css-lines": 27
     },
     "src/features/crews/ui/MemberAvatar.css": {
       "feature-css-lines": 32
     },
     "src/features/decision-models/ui/decisionModels.css": {
-      "feature-css-lines": 32
+      "feature-css-lines": 55
     },
     "src/features/devices/DevicePanel.css": {
-      "feature-css-lines": 386
+      "feature-css-lines": 396
     },
     "src/features/files/editor/editorBlame.css": {
       "feature-css-lines": 17
@@ -170,13 +179,13 @@
       "feature-css-lines": 61
     },
     "src/features/group-lock/ui/GroupPrivacy.css": {
-      "feature-css-lines": 50
+      "feature-css-lines": 53
     },
     "src/features/host-tools/BrowserPanel.css": {
-      "feature-css-lines": 315
+      "feature-css-lines": 311
     },
     "src/features/host-tools/DesktopControlSettings.module.css": {
-      "feature-css-lines": 45
+      "feature-css-lines": 3
     },
     "src/features/host-tools/DesktopControlStrip.module.css": {
       "feature-css-lines": 40
@@ -185,16 +194,16 @@
       "feature-css-lines": 70
     },
     "src/features/host-tools/dev-servers.css": {
-      "feature-css-lines": 212
+      "feature-css-lines": 194
     },
     "src/features/host-tools/diagnostics-panel.css": {
-      "feature-css-lines": 121
+      "feature-css-lines": 117
     },
     "src/features/host-tools/host-tools.css": {
-      "feature-css-lines": 382
+      "feature-css-lines": 326
     },
     "src/features/host-tools/runtime-logs.css": {
-      "feature-css-lines": 516
+      "feature-css-lines": 348
     },
     "src/features/host-tools/tools-workspace.css": {
       "feature-css-lines": 192
@@ -212,46 +221,46 @@
       "feature-css-lines": 38
     },
     "src/features/notes/ui/note-editor.css": {
-      "feature-css-lines": 48
+      "feature-css-lines": 51
     },
     "src/features/notes/ui/notes.css": {
-      "feature-css-lines": 324
+      "feature-css-lines": 338
     },
     "src/features/notes/ui/sessionNotes.css": {
       "feature-css-lines": 69
     },
     "src/features/notifications/ui/ProjectNotificationSettings.css": {
-      "feature-css-lines": 79
+      "feature-css-lines": 86
     },
     "src/features/onboarding/ui/featureHighlights.css": {
       "feature-css-lines": 12
     },
     "src/features/onboarding/ui/guideHub.css": {
-      "feature-css-lines": 175
+      "feature-css-lines": 179
     },
     "src/features/onboarding/ui/onboarding.css": {
-      "feature-css-lines": 469
+      "feature-css-lines": 433
     },
     "src/features/onboarding/ui/usageGuide.css": {
       "feature-css-lines": 177
     },
     "src/features/permissions/ui/PermissionRow.module.css": {
-      "feature-css-lines": 9
+      "feature-css-lines": 52
     },
     "src/features/search/ui/search.css": {
-      "feature-css-lines": 95
+      "feature-css-lines": 110
     },
     "src/features/sessions/ui/AssistantManagedBadge.module.css": {
       "feature-css-lines": 7
     },
     "src/features/sessions/ui/AttachmentChip.module.css": {
-      "feature-css-lines": 93
+      "feature-css-lines": 129
     },
     "src/features/sessions/ui/AttachmentTokenText.module.css": {
-      "feature-css-lines": 32
+      "feature-css-lines": 34
     },
     "src/features/sessions/ui/BycodaSession.css": {
-      "feature-css-lines": 129
+      "feature-css-lines": 144
     },
     "src/features/sessions/ui/ChatCitationText.module.css": {
       "feature-css-lines": 73
@@ -267,9 +276,6 @@
     },
     "src/features/sessions/ui/ComposerInlineEditor.module.css": {
       "feature-css-lines": 42
-    },
-    "src/features/sessions/ui/ComposerTips.css": {
-      "feature-css-lines": 54
     },
     "src/features/sessions/ui/CrewScene.css": {
       "feature-css-lines": 140
@@ -293,13 +299,13 @@
       "feature-css-lines": 164
     },
     "src/features/sessions/ui/SubagentRow.module.css": {
-      "feature-css-lines": 317
+      "feature-css-lines": 268
     },
     "src/features/sessions/ui/SubagentSheet.module.css": {
       "feature-css-lines": 27
     },
     "src/features/sessions/ui/SubagentTabView.module.css": {
-      "feature-css-lines": 23
+      "feature-css-lines": 3
     },
     "src/features/sessions/ui/TerminalResult.module.css": {
       "feature-css-lines": 37
@@ -310,8 +316,11 @@
     "src/features/sessions/ui/TranscriptSelectionMenu.module.css": {
       "feature-css-lines": 34
     },
+    "src/features/sessions/ui/TranscriptSkeleton.module.css": {
+      "feature-css-lines": 13
+    },
     "src/features/sessions/ui/TranslationResultDialog.module.css": {
-      "feature-css-lines": 91
+      "feature-css-lines": 77
     },
     "src/features/sessions/ui/WorkItemMentionChip.module.css": {
       "feature-css-lines": 29
@@ -320,13 +329,13 @@
       "feature-css-lines": 36
     },
     "src/features/sessions/ui/chat-controls.css": {
-      "feature-css-lines": 432
+      "feature-css-lines": 442
     },
     "src/features/sessions/ui/crewClassicColor.css": {
       "feature-css-lines": 19
     },
     "src/features/sessions/ui/notification-sheet.css": {
-      "feature-css-lines": 165
+      "feature-css-lines": 169
     },
     "src/features/sessions/ui/session-notes-layout.css": {
       "feature-css-lines": 58
@@ -341,34 +350,34 @@
       "feature-css-lines": 13
     },
     "src/features/settings/ui/BycodaSettings.css": {
-      "feature-css-lines": 191
+      "feature-css-lines": 187
     },
     "src/features/settings/ui/ChatSettings.css": {
       "feature-css-lines": 52
     },
     "src/features/settings/ui/ExternalMcpAccess.module.css": {
-      "feature-css-lines": 57
+      "feature-css-lines": 73
     },
     "src/features/settings/ui/GeneralSettings.css": {
       "feature-css-lines": 4
     },
     "src/features/settings/ui/InboxSettings.css": {
-      "feature-css-lines": 65
+      "feature-css-lines": 85
     },
     "src/features/settings/ui/LiveBackgroundCanvas.css": {
       "feature-css-lines": 29
     },
     "src/features/settings/ui/McpSettings.module.css": {
-      "feature-css-lines": 39
+      "feature-css-lines": 80
     },
     "src/features/settings/ui/NotificationsSettings.css": {
       "feature-css-lines": 19
     },
     "src/features/settings/ui/ProviderDefaults.css": {
-      "feature-css-lines": 29
+      "feature-css-lines": 36
     },
     "src/features/settings/ui/ProviderSettings.css": {
-      "feature-css-lines": 338
+      "feature-css-lines": 345
     },
     "src/features/settings/ui/SettingsCollection.css": {
       "feature-css-lines": 117
@@ -377,10 +386,10 @@
       "feature-css-lines": 84
     },
     "src/features/settings/ui/ShortcutSettings.module.css": {
-      "feature-css-lines": 103
+      "feature-css-lines": 93
     },
     "src/features/settings/ui/TerminalSettings.css": {
-      "feature-css-lines": 86
+      "feature-css-lines": 89
     },
     "src/features/settings/ui/WorkspaceSettings.css": {
       "feature-css-lines": 5
@@ -410,7 +419,7 @@
       "feature-css-lines": 57
     },
     "src/features/settings/ui/appearance/controls/InterfaceSections.css": {
-      "feature-css-lines": 42
+      "feature-css-lines": 44
     },
     "src/features/settings/ui/appearance/controls/LayerStack.module.css": {
       "feature-css-lines": 103
@@ -419,7 +428,7 @@
       "feature-css-lines": 36
     },
     "src/features/settings/ui/appearance/controls/ThemeControls.css": {
-      "feature-css-lines": 218
+      "feature-css-lines": 194
     },
     "src/features/settings/ui/appearance/controls/TranscriptPreview.module.css": {
       "feature-css-lines": 152
@@ -434,31 +443,34 @@
       "feature-css-lines": 54
     },
     "src/features/settings/ui/integrations/IntegrationsSettings.css": {
-      "feature-css-lines": 114
+      "feature-css-lines": 108
     },
     "src/features/settings/ui/policies.css": {
       "feature-css-lines": 21
     },
     "src/features/skills/ui/RecommendedSkills.module.css": {
-      "feature-css-lines": 82
+      "feature-css-lines": 79
     },
     "src/features/skills/ui/SkillsPage.module.css": {
-      "feature-css-lines": 322
+      "feature-css-lines": 352
     },
     "src/features/social/ui/accounts/accounts.css": {
-      "feature-css-lines": 242
+      "feature-css-lines": 152
     },
     "src/features/social/ui/accounts/platform/facebook.css": {
       "feature-css-lines": 71
     },
     "src/features/social/ui/accounts/platform/instagram.css": {
-      "feature-css-lines": 83
+      "feature-css-lines": 62
     },
     "src/features/social/ui/accounts/platform/snapchat.css": {
       "feature-css-lines": 66
     },
     "src/features/social/ui/accounts/platform/tiktok.css": {
-      "feature-css-lines": 81
+      "feature-css-lines": 44
+    },
+    "src/features/social/ui/accounts/platform/tools.css": {
+      "feature-css-lines": 76
     },
     "src/features/social/ui/accounts/platform/x.css": {
       "feature-css-lines": 81
@@ -467,40 +479,40 @@
       "feature-css-lines": 74
     },
     "src/features/social/ui/audience/audience.css": {
-      "feature-css-lines": 320
+      "feature-css-lines": 204
     },
     "src/features/social/ui/browser/needs-human.css": {
       "feature-css-lines": 44
     },
-    "src/features/social/ui/command/account-requests.css": {
-      "feature-css-lines": 40
-    },
-    "src/features/social/ui/command/command.css": {
-      "feature-css-lines": 171
-    },
     "src/features/social/ui/common/activity-row.css": {
-      "feature-css-lines": 55
+      "feature-css-lines": 47
     },
     "src/features/social/ui/common/common.css": {
-      "feature-css-lines": 150
+      "feature-css-lines": 140
     },
     "src/features/social/ui/content/content.css": {
-      "feature-css-lines": 407
+      "feature-css-lines": 419
+    },
+    "src/features/social/ui/content/editor.css": {
+      "feature-css-lines": 204
     },
     "src/features/social/ui/inbox/inbox.css": {
-      "feature-css-lines": 238
+      "feature-css-lines": 217
     },
     "src/features/social/ui/linkedin/linkedin.css": {
       "feature-css-lines": 84
+    },
+    "src/features/social/ui/overview/overview.css": {
+      "feature-css-lines": 96
     },
     "src/features/social/ui/shell/social-shell.css": {
       "feature-css-lines": 87
     },
     "src/features/source-control/ui/CheckoutHeader.module.css": {
-      "feature-css-lines": 154
+      "feature-css-lines": 167
     },
     "src/features/source-control/ui/GitGraphLayout.module.css": {
-      "feature-css-lines": 24
+      "feature-css-lines": 19
     },
     "src/features/source-control/ui/GitGraphList.module.css": {
       "feature-css-lines": 66
@@ -509,13 +521,16 @@
       "feature-css-lines": 7
     },
     "src/features/source-control/ui/WorktreesPage.module.css": {
-      "feature-css-lines": 94
+      "feature-css-lines": 92
     },
     "src/features/source-control/ui/conflict-layout.css": {
       "feature-css-lines": 250
     },
+    "src/features/studio/ui/studio.css": {
+      "feature-css-lines": 30
+    },
     "src/features/tasks/ui/sprints.css": {
-      "feature-css-lines": 199
+      "feature-css-lines": 188
     },
     "src/features/tasks/ui/task-board.css": {
       "feature-css-lines": 160
@@ -527,19 +542,19 @@
       "feature-css-lines": 161
     },
     "src/features/tasks/ui/task-form.css": {
-      "feature-css-lines": 149
+      "feature-css-lines": 140
     },
     "src/features/tasks/ui/task-ops.css": {
-      "feature-css-lines": 75
+      "feature-css-lines": 53
     },
     "src/features/tasks/ui/tasks-shell.css": {
-      "feature-css-lines": 178
+      "feature-css-lines": 163
     },
     "src/features/tasks/ui/tasks.css": {
       "feature-css-lines": 86
     },
     "src/features/terminal/ui/TerminalTools.module.css": {
-      "feature-css-lines": 81
+      "feature-css-lines": 87
     },
     "src/features/terminal/ui/terminal.css": {
       "feature-css-lines": 104
@@ -548,25 +563,25 @@
       "feature-css-lines": 65
     },
     "src/features/usage/ui/UsageAnalytics.css": {
-      "feature-css-lines": 429
+      "feature-css-lines": 437
     },
     "src/features/usage/ui/UsagePage.css": {
       "feature-css-lines": 199
     },
     "src/features/usage/ui/UsageVisualizations.css": {
-      "feature-css-lines": 59
+      "feature-css-lines": 67
     },
     "src/features/voice/ui/DictationButton.module.css": {
       "feature-css-lines": 43
     },
     "src/features/voice/ui/VoiceCompanion.module.css": {
-      "feature-css-lines": 352
+      "feature-css-lines": 354
     },
     "src/features/voice/ui/VoiceJobReview.module.css": {
       "feature-css-lines": 6
     },
     "src/features/voice/ui/VoiceOverlayWindow.module.css": {
-      "feature-css-lines": 109
+      "feature-css-lines": 116
     },
     "src/features/voice/ui/VoiceSettings.module.css": {
       "feature-css-lines": 20
@@ -575,22 +590,22 @@
       "feature-css-lines": 12
     },
     "src/features/voice/ui/VoiceToolActivityPanel.module.css": {
-      "feature-css-lines": 52
+      "feature-css-lines": 36
     },
     "src/features/voice/ui/VoiceVisualizer.module.css": {
       "feature-css-lines": 128
     },
     "src/features/voice/ui/companion/VoiceCompanionParts.module.css": {
-      "feature-css-lines": 301
+      "feature-css-lines": 318
     },
     "src/features/voice/ui/companion/VoiceCore.module.css": {
-      "feature-css-lines": 109
+      "feature-css-lines": 97
     },
     "src/features/workspaces/ui/WorkspaceManagedRow.module.css": {
       "feature-css-lines": 63
     },
     "src/features/workspaces/ui/WorkspacePolicySettings.module.css": {
-      "feature-css-lines": 35
+      "feature-css-lines": 84
     },
     "src/shared/ui/ActionHost.tsx": {
       "shared-components": 4,

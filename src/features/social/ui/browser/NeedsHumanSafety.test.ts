@@ -218,10 +218,10 @@ it("opens the live view for the chosen account only, without resolving or sendin
     waiting("n2", "verification", "acc-two"),
   ]);
   await mount(client);
-  expect(element.querySelector('section[aria-label="Live browser view"]')).toBeNull();
+  expect(document.body.querySelector('section[aria-label="Live browser view"]')).toBeNull();
   await act(async () => buttons("Open live view")[1]!.click());
   await settle();
-  expect(element.querySelector('section[aria-label="Live browser view"]')).not.toBeNull();
+  expect(document.body.querySelector('section[aria-label="Live browser view"]')).not.toBeNull();
   // #1067 starts the chosen account without a frame cursor.
   expect(browserViewFrame).toHaveBeenCalledWith("acc-two", undefined);
   expect(browserViewFrame.mock.calls.map(([accountId]) => accountId)).not.toContain("acc-one");
@@ -236,9 +236,11 @@ it("stops requesting frames once the owner closes the live view and leaves the i
   await mount(client);
   await act(async () => buttons("Open live view")[0]!.click());
   await settle();
-  await act(async () => buttons("Close view")[0]!.click());
+  const close = document.body.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
+  expect(close).not.toBeNull();
+  await act(async () => close!.click());
   await settle();
-  expect(element.querySelector('section[aria-label="Live browser view"]')).toBeNull();
+  expect(document.body.querySelector('section[aria-label="Live browser view"]')).toBeNull();
   const frames = browserViewFrame.mock.calls.length;
   await advance(5_000);
   expect(browserViewFrame.mock.calls.length).toBe(frames);

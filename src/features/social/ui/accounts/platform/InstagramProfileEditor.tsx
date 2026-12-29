@@ -1,3 +1,4 @@
+import { ChangeDetails } from "./ChangeDetails";
 import { useState } from "react";
 import { t } from "../../../../../shared/i18n";
 import { Button } from "../../../../../shared/ui/Button";
@@ -36,6 +37,7 @@ export function InstagramProfileEditor({
     for (const key of ["name", "username", "website", "bio"] as const)
       if (draft[key] !== stored[key]) patch[key] = draft[key] ?? "";
   }
+  const dirty = !!avatar || Object.keys(patch).length > 0;
   const read = () => {
     void write("read", async () => {
       const result = await client.browserProfileRead(accountId);
@@ -49,6 +51,7 @@ export function InstagramProfileEditor({
     void confirm({
       title: t("Save Instagram profile"),
       message: t("Apply this change on Instagram?"),
+      details: <ChangeDetails values={{ ...patch, avatar: avatar?.name }} />,
       confirmLabel: t("Save"),
       danger: false,
     })
@@ -79,9 +82,7 @@ export function InstagramProfileEditor({
           variant="secondary"
           size="sm"
           loading={is("read")}
-          disabled={
-            is("read") || (Boolean(draft) && (Boolean(avatar) || Object.keys(patch).length > 0))
-          }
+          disabled={is("read") || dirty}
           disabledReason={
             is("read")
               ? t("Wait for the current operation to finish")
@@ -131,16 +132,31 @@ export function InstagramProfileEditor({
               variant="primary"
               size="sm"
               loading={is("save")}
-              disabled={!avatar && !Object.keys(patch).length}
+              disabled={!dirty}
               disabledReason={t("No changes to save.")}
               onClick={save}
             >
               {t("Save Instagram profile")}
             </Button>
+            {dirty ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setDraft(stored);
+                  setAvatar(undefined);
+                  setSaved(false);
+                }}
+              >
+                {t("Discard changes")}
+              </Button>
+            ) : null}
           </div>
         </>
       ) : null}
-      {saved ? <InlineMessage tone="success">{t("Instagram updated.")}</InlineMessage> : null}
+      {saved && !dirty ? (
+        <InlineMessage tone="success">{t("Instagram updated.")}</InlineMessage>
+      ) : null}
       {failureTitle ? <InlineError details={details}>{failureTitle}</InlineError> : null}
       {dialog}
     </FieldGroup>

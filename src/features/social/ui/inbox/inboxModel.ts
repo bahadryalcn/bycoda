@@ -63,6 +63,9 @@ export function unreadableText(account: UnreadableAccount, accountName: string):
 
 /** One message of a conversation, as the view draws it. */
 export type MessageLine = {
+  accountId?: string;
+  kind?: "message" | "comment" | "interaction";
+  platform?: string;
   id: string;
   at: number;
   direction: "inbound" | "outbound";
@@ -81,17 +84,20 @@ export type InboxPostGroup = {
   items: InboxItem[];
 };
 
-/** Groups inbox conversations by post title while preserving first-seen order. */
+/** Never use sender names as post identities. Older Hosts and DMs stay flat. */
 export function groupInboxItemsByPost(items: readonly InboxItem[]): InboxPostGroup[] {
   const groups: InboxPostGroup[] = [];
   const byKey = new Map<string, InboxPostGroup>();
   for (const item of items) {
-    const title = item.title.trim() || t("Untitled");
-    const normalized = title.toLocaleLowerCase();
-    let group = byKey.get(normalized);
+    if (item.kind !== "comment" || !item.platformPostId) {
+      groups.push({ key: item.threadId, title: "", items: [item] });
+      continue;
+    }
+    const key = JSON.stringify([item.accountId, item.platformPostId]);
+    let group = byKey.get(key);
     if (!group) {
-      group = { key: `post:${groups.length}:${normalized}`, title, items: [] };
-      byKey.set(normalized, group);
+      group = { key, title: t("Post {p0}", { p0: item.platformPostId }), items: [] };
+      byKey.set(key, group);
       groups.push(group);
     }
     group.items.push(item);

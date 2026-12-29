@@ -1,3 +1,4 @@
+import { t } from "../../../../shared/i18n";
 import type {
   CampaignVariant,
   PinterestPublishOptions,
@@ -30,6 +31,11 @@ export type ContentMedia = {
   localId: string;
   name: string;
   media: SocialMedia;
+  /**
+   * The owner's description of an image, for every account that publishes one. It stays out of
+   * `media.alt`, because some formats refuse media that carries it.
+   */
+  alt?: string;
   probe?: MediaProbe;
   /** Large attachments require disk streaming through the YouTube API. */
   youtubeApiOnly?: true;
@@ -92,6 +98,11 @@ export type ContentDraft = {
   /** Set when the draft was loaded from a saved campaign; saving then revises it. */
   campaignId?: string;
   revision?: number;
+  /**
+   * Set when this repeating post is already saved on the Host; saving then revises that one.
+   * `sent` counts its posts the Host is done with, so only a higher number leaves one to send.
+   */
+  program?: { id: string; revision: number; sent?: number };
   /** Every project of the saved campaign. Saving keeps them all; a new post has none yet. */
   projectIds?: string[];
   saved?: {
@@ -197,7 +208,7 @@ export function draftName(draft: ContentDraft): string {
     item.trim(),
   );
   const firstLine = text?.trim().split("\n")[0]?.trim() ?? "";
-  return firstLine ? Array.from(firstLine).slice(0, 60).join("") : "Post";
+  return firstLine ? Array.from(firstLine).slice(0, 60).join("") : t("Post");
 }
 
 /**
@@ -302,6 +313,57 @@ function savedTexts(
 /** Platforms whose alternative text is written per account in the platform options. */
 export const altTextAccount = ({ platform }: Pick<SocialAccount, "platform">): boolean =>
   platform === "threads" || platform === "bluesky" || platform === "pinterest";
+
+/** The chosen accounts that publish a description with an image, a Story aside. */
+export function altTextAccounts(draft: ContentDraft, accounts: SocialAccount[]): SocialAccount[] {
+  return accounts.filter(
+    (account) =>
+      altTextAccount(account) ||
+      (account.platform === "instagram" &&
+        account.connection !== "browser" &&
+        draft.platform[account.id]?.instagram?.format !== "story"),
+  );
+}
+
+/** The description of one image. Saved posts keep it per account, so the first one found shows. */
+export function altTextOf(
+  draft: ContentDraft,
+  accounts: SocialAccount[],
+  item: ContentMedia,
+): string {
+  if (item.alt !== undefined) return item.alt;
+  for (const { id } of altTextAccounts(draft, accounts)) {
+    const options = draft.platform[id];
+    const own = options?.instagram?.altText?.[item.localId] ?? options?.altText?.[item.localId];
+    if (own) return own;
+  }
+  return item.media.alt ?? "";
+}
+
+/** Writes one description for every account, in place of any an account had of its own. */
+export function setAltText(draft: ContentDraft, localId: string, text: string): ContentDraft {
+  const without = (texts: Record<string, string> | undefined) => {
+    if (!texts || !(localId in texts)) return texts;
+    const { [localId]: _replaced, ...rest } = texts;
+    return rest;
+  };
+  return {
+    ...draft,
+    media: draft.media.map((item) => (item.localId === localId ? { ...item, alt: text } : item)),
+    platform: Object.fromEntries(
+      Object.entries(draft.platform).map(([id, options]) => [
+        id,
+        {
+          ...options,
+          ...(options.altText ? { altText: without(options.altText) } : {}),
+          ...(options.instagram?.altText
+            ? { instagram: { ...options.instagram, altText: without(options.instagram.altText) } }
+            : {}),
+        },
+      ]),
+    ),
+  };
+}
 
 /** Maps a saved campaign to an editable draft. Media keeps its upload identity and metadata. */
 export function draftFromCampaign(

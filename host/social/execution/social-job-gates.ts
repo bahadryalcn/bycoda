@@ -218,7 +218,7 @@ export async function campaignDecisions(
       }),
     );
   if (!decisions.size || [...decisions.values()].some((item) => item.mode === "suggest"))
-    throw new Error("Owner must approve this exact campaign preview first.");
+    throw new Error("Owner must approve this exact post preview first.");
   return decisions;
 }
 

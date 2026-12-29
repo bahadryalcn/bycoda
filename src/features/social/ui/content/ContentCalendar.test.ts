@@ -71,7 +71,7 @@ it("names the reason in the menu of a post whose time a program sets", () => {
       (node) => node.textContent?.includes("Change time"),
     )!;
     expect(item.disabled).toBe(true);
-    expect(item.textContent).toContain("A program already queued this post");
+    expect(item.textContent).toContain("A repeating post is already queued");
     act(() => item.click());
     expect(onChangeTime).not.toHaveBeenCalled();
   } finally {

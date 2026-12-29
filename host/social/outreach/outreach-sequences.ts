@@ -1,3 +1,5 @@
+import { emailAddressFor } from "../email/email-message";
+import { isSuppressed } from "../autonomy/suppression";
 import { createHash, randomUUID } from "node:crypto";
 import type { SocialList, SocialPerson } from "../../../src/features/social/model/audience";
 import type {
@@ -6,7 +8,7 @@ import type {
   SequenceStep,
 } from "../../../src/features/social/model/outreach";
 import type { SocialServiceApi } from "../core/social-service-api";
-import { finite, str } from "../core/social-helpers";
+import { exact, finite, str } from "../core/social-helpers";
 import type { SocialPrincipal } from "../social";
 import type { SocialAudienceStore } from "../store/social-audience-store";
 import { channelInput, HOUR_MS, splitEmailTemplate } from "./outreach-input";
@@ -38,19 +40,22 @@ export async function parseSequence(
   },
 ): Promise<Sequence> {
   const { store, service, principal, existing } = deps;
-  if (existing?.status === "active") throw new Error("Pause the sequence before editing it.");
+  if (existing?.status === "active") throw new Error("Pause the message series before editing it.");
   const name = str(input.name, "name", 120);
-  const listId = str(input.listId, "audience list", 200);
-  if (!(await store.getList(listId))) throw new Error("Audience list not found.");
+  const listId = str(input.listId, "list", 200);
+  if (!(await store.getList(listId))) throw new Error("List not found.");
   if (!Array.isArray(input.steps) || input.steps.length < 1 || input.steps.length > MAX_STEPS)
     throw new Error(`Add 1-${MAX_STEPS} steps.`);
   const steps: SequenceStep[] = [];
   for (const raw of input.steps as unknown[])
     steps.push(await parseStep(raw, { store, service, principal }));
+  if (new Set(steps.map((step) => step.id)).size !== steps.length)
+    throw new Error("Each message needs a unique step ID.");
   const pacing = input.pacing;
   if (!pacing || typeof pacing !== "object" || Array.isArray(pacing))
     throw new Error("Invalid pacing.");
   const record = pacing as Record<string, unknown>;
+  exact(record, ["perHour", "perDay", "warmupDays"]);
   const parsedPacing = {
     perHour: integer(record.perHour, "hourly limit", 1, 500),
     perDay: integer(record.perDay, "daily limit", 1, 5000),
@@ -59,10 +64,11 @@ export async function parseSequence(
   // Only start (not save) moves a sequence to "active"; save may choose draft or paused.
   const requested = input.status as string | undefined;
   if (requested !== undefined && requested !== "draft" && requested !== "paused")
-    throw new Error("A sequence is saved as draft or paused; start it to run.");
+    throw new Error("Save the message series as a draft or pause it. Start it separately.");
   const status: Sequence["status"] =
     requested === "paused" || requested === "draft" ? requested : (existing?.status ?? "draft");
   return {
+    version: (existing?.version ?? 0) + 1,
     id: existing?.id ?? randomUUID(),
     name,
     listId,
@@ -98,6 +104,7 @@ async function parseStep(
   const { store, service, principal } = deps;
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid step.");
   const step = raw as Record<string, unknown>;
+  exact(step, ["id", "accountId", "channel", "delayHours", "template", "variants", "personalize"]);
   const channel: OutreachChannel = channelInput(step.channel);
   const template = str(step.template, "message template", 4000);
   if (channel === "email") splitEmailTemplate(template);
@@ -133,6 +140,7 @@ function parseVariants(raw: unknown[]): { id: string; text: string }[] {
   const ids = new Set<string>();
   return raw.map((item) => {
     const variant = (item ?? {}) as Record<string, unknown>;
+    exact(variant, ["id", "text"]);
     const id = str(variant.id, "variant id", 60);
     if (ids.has(id)) throw new Error("Variant ids must be unique.");
     ids.add(id);
@@ -141,7 +149,7 @@ function parseVariants(raw: unknown[]): { id: string; text: string }[] {
 }
 
 /** Members of a static list (membership table) or a dynamic list (its filter), one page at a time. */
-async function memberPage(
+export async function memberPage(
   store: SocialAudienceStore,
   list: SocialList,
   cursor?: string,
@@ -166,7 +174,6 @@ export async function enrollMembers(
   sequence: Sequence,
   list: SocialList,
 ): Promise<number> {
-  const first = sequence.steps[0];
   let cursor: string | undefined;
   let enrolled = 0;
   let scanned = 0;
@@ -174,27 +181,58 @@ export async function enrollMembers(
     const page = await memberPage(deps.store, list, cursor);
     for (const personId of page.ids) {
       if (++scanned > MAX_ENROLL_SCAN) return enrolled;
-      if (await deps.store.findEnrollment(sequence.id, personId)) continue;
-      const id = enrollmentId(sequence.id, personId);
-      const blocked = (await deps.store.findSuppressions({ personId })).some(
-        (row) => row.channel === "all",
-      );
-      await deps.store.putEnrollment({
-        id,
-        sequenceId: sequence.id,
-        personId,
-        stepIndex: 0,
-        status: blocked ? "suppressed" : "active",
-        ...(blocked ? {} : { nextAt: deps.now + first.delayHours * HOUR_MS }),
-        updatedAt: deps.now,
-      });
-      enrolled++;
+      if (await enrollPerson(deps, sequence, personId)) enrolled++;
     }
     cursor = page.next;
   } while (cursor);
   return enrolled;
 }
 
+/** The same first-step suppression decision is used for the preview and actual enrollment. */
+export async function enrollmentBlocked(
+  store: SocialAudienceStore,
+  person: SocialPerson,
+  first: SequenceStep,
+) {
+  const handle = person.handles.find((row) => row.accountId === first.accountId);
+  return (
+    person.stage === "opted_out" ||
+    person.commercialConsent?.iys === "rejected" ||
+    (await isSuppressed(
+      { audience: store },
+      {
+        personId: person.id,
+        ...(first.channel === "email" ? { email: emailAddressFor(person) } : {}),
+        ...(handle ? { platform: handle.platform, platformId: handle.platformId } : {}),
+      },
+      first.channel,
+    ))
+  );
+}
+/** Both capture and explicit start enter here inside the caller's transaction. */
+export async function enrollPerson(
+  { store, now }: { store: SocialAudienceStore; now: number },
+  sequence: Sequence,
+  personId: string,
+) {
+  if (await store.findEnrollment(sequence.id, personId)) return false;
+  const first = sequence.steps[0];
+  if (!first) return false;
+  const person = await store.getPerson(personId);
+  if (!person) return false;
+  const blocked = await enrollmentBlocked(store, person, first);
+  await store.putEnrollment({
+    id: enrollmentId(sequence.id, personId),
+    sequenceId: sequence.id,
+    personId,
+    stepIndex: 0,
+    joinedAt: now,
+    status: blocked ? "suppressed" : "active",
+    ...(blocked ? {} : { nextAt: now + first.delayHours * HOUR_MS }),
+    updatedAt: now,
+  });
+  return true;
+}
 /** Records the first start time (warm-up anchor). Pause and resume keep the original anchor. */
 export async function recordStart(
   store: SocialAudienceStore,

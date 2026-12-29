@@ -1,37 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { SocialAccount, SocialDraft, SocialJob, SocialSnapshot } from "./social";
-import { buildAttention, type AttentionSources } from "./socialAttention";
+import type { SocialAccount, SocialDraft, SocialJob, SocialThread } from "./social";
+import {
+  buildNeedsYou,
+  canApproveReplyDraft,
+  isPendingReplyDraft,
+  knownJobErrorReason,
+  recoverableReply,
+} from "./socialAttention";
 
-const base = (patch: Partial<SocialSnapshot> = {}): SocialSnapshot => ({
-  executorId: "host",
-  hostOnline: true,
-  sendingEnabled: true,
-  stopped: false,
-  pollingEnabled: false,
-  accounts: [],
-  campaigns: [],
-  contacts: [],
-  threads: [],
-  segments: [],
-  rules: [],
-  jobs: [],
-  drafts: [],
-  profiles: [],
-  capabilities: {},
-  ...patch,
-});
-const ready = (patch: Partial<SocialSnapshot> = {}) => ({
-  status: "ready" as const,
-  data: base(patch),
-});
-const sources = (patch: Partial<AttentionSources> = {}): AttentionSources => ({
-  campaigns: ready(),
-  inbox: ready(),
-  plans: ready(),
-  history: ready(),
-  programs: { status: "unsupported" },
-  ...patch,
-});
 const account = (id: string, patch: Partial<SocialAccount> = {}): SocialAccount => ({
   id,
   platform: "x",
@@ -79,125 +55,244 @@ const draft = (id: string, patch: Partial<SocialDraft> = {}): SocialDraft => ({
   ...patch,
 });
 
-describe("buildAttention", () => {
-  it("never reports a failed or loading read as an all-clear and names it as unavailable", () => {
-    const result = buildAttention({
-      base: base({ accounts: [account("a")] }),
-      sources: sources({
-        history: { status: "error", message: "Host unreachable" },
-        inbox: { status: "loading" },
-      }),
-      now: 1_000_000,
+describe("buildNeedsYou", () => {
+  const checkAccount = ({ account: acc }: { account: SocialAccount }) =>
+    !acc.connected
+      ? { needsYou: false, status: "warn" as const, text: "Not connected" }
+      : acc.expiresAt !== undefined && acc.expiresAt < 10_000
+        ? { needsYou: true, status: "error" as const, text: "Connection needed" }
+        : { needsYou: false, status: "ok" as const, text: "Connected" };
+
+  it("requires a successful send on the other channel of the exact comment to recover after an outbound event", () => {
+    const answer = draft("private", {
+      threadId: "t",
+      inboundEventId: "in",
+      approvedAt: 2,
+      instagramPrivateReply: true,
     });
-    expect(result.items).toEqual([]);
-    expect(result.unavailable).toEqual([
-      { source: "history", state: "error", message: "Host unreachable" },
-      { source: "inbox", state: "loading" },
-    ]);
+    const thread: SocialThread = {
+      id: "t",
+      accountId: "a",
+      projectId: "project",
+      contactId: "c",
+      platformThreadId: "comment",
+      kind: "comment",
+      lastInboundAt: 1,
+      events: [{ id: "op", direction: "outbound", platformId: "post", text: "Hi", at: 3 }],
+    };
+    const sent = job("op", "succeeded", { kind: "reply", dedupeKey: "reply:t:in" });
+    expect(recoverableReply(answer, thread, [], [sent])).toBe(true);
+    for (const mismatch of [
+      { operationId: "different" },
+      { accountId: "other" },
+      { dedupeKey: "reply:t:old" },
+      { dedupeKey: "instagram-private:t:in" },
+      { status: "review" as const },
+    ]) {
+      expect(recoverableReply(answer, thread, [], [{ ...sent, ...mismatch }])).toBe(false);
+    }
+    expect(
+      recoverableReply(
+        answer,
+        thread,
+        [],
+        [sent, job("uncertain", "review", { dedupeKey: "instagram-private:t:in" })],
+      ),
+    ).toBe(false);
   });
 
-  it("separates connection, platform access, pause and project access for accounts", () => {
-    const result = buildAttention({
-      base: base({
-        accounts: [
-          account("a", { connected: false }),
-          account("b", { accessApproved: false }),
-          account("c", { paused: true }),
-          account("d", { grants: {} }),
-        ],
-      }),
-      sources: sources(),
-      now: 1,
-    });
-    expect(result.items.map((item) => item.id).sort()).toEqual([
-      "accounts-awaiting-access",
-      "accounts-disconnected",
-      "accounts-no-project",
-      "accounts-paused",
-    ]);
-  });
-
-  it("leads with failed and unverified sends and keeps the do-not-resend warning", () => {
-    const result = buildAttention({
-      base: base({ accounts: [account("a")] }),
-      sources: sources({
-        history: ready({
-          jobs: [
-            job("1", "failed", { error: "Rate limited" }),
-            job("2", "failed", { error: "Rate limited" }),
-            job("3", "review"),
-          ],
+  it("never infers a held draft from identical text", () => {
+    const result = buildNeedsYou({
+      accounts: [account("a")],
+      capabilities: {},
+      needsHuman: [],
+      needsHumanKnown: true,
+      accountRequests: [],
+      checkAccount,
+      jobs: [
+        job("lost", "review", {
+          accountId: "a",
+          kind: "reply",
+          reviewReason: "awaiting_approval",
+          payload: { text: "Hi", media: [] },
         }),
-      }),
-      now: 1,
+      ],
+      drafts: ["one", "two"].map((id) => draft(id, { threadId: id, factIds: ["fact"] })),
     });
-    expect(result.items[0]).toMatchObject({
-      id: "jobs-problem",
-      tone: "danger",
-      count: 3,
-      target: "Activity",
+    expect(result.items.find((item) => item.kind === "held_job")).not.toHaveProperty("draft");
+    expect(result.items.filter((item) => item.kind === "reply_draft")).toHaveLength(2);
+  });
+
+  it("collects browser checks, failed/uncertain sends, held posts, reply drafts, requests and expired accounts in urgency order", () => {
+    const result = buildNeedsYou({
+      accounts: [
+        account("a", { name: "Studio X", expiresAt: 5 }),
+        account("b", { name: "Browser IG", platform: "instagram" }),
+      ],
+      capabilities: {},
+      jobs: [
+        job("j-fail", "failed", {
+          accountId: "a",
+          error: "Platform rejected the request. Check content and account access.",
+        }),
+        job("j-uncertain", "review", { accountId: "a", reviewReason: "retry_exhausted" }),
+        job("j-held", "review", {
+          accountId: "a",
+          campaignId: "c1",
+          reviewReason: "awaiting_approval",
+        }),
+        job("j-held-reply", "review", {
+          accountId: "a",
+          kind: "reply",
+          draftId: "d-held",
+          reviewReason: "awaiting_approval",
+        }),
+        job("j-ok", "succeeded", { accountId: "a" }),
+      ],
+      drafts: [
+        draft("d-held", {
+          accountId: "a",
+          threadId: "t1",
+          factIds: ["f1"],
+          text: "Covered by held job",
+        }),
+        draft("d-open", {
+          accountId: "a",
+          threadId: "t2",
+          factIds: ["f1"],
+          text: "Here is our pricing page.",
+        }),
+        draft("d-done", { accountId: "a", threadId: "t3", factIds: ["f1"], approvedAt: 100 }),
+      ],
+      needsHuman: [
+        {
+          id: "nh-1",
+          accountId: "b",
+          platform: "instagram",
+          reason: "challenge",
+          at: 500,
+        },
+      ],
+      needsHumanKnown: true,
+      accountRequests: [
+        {
+          id: "req-1",
+          projectId: "p1",
+          platform: "linkedin",
+          accountType: "organization",
+          reason: "Need a company page",
+          requestedBy: { provider: "codex", actorId: "s1" },
+          status: "pending",
+          createdAt: 400,
+          updatedAt: 400,
+        },
+        {
+          id: "req-2",
+          projectId: "p1",
+          platform: "x",
+          accountType: "member",
+          reason: "Already done",
+          requestedBy: { provider: "codex", actorId: "s1" },
+          status: "approved",
+          createdAt: 300,
+          updatedAt: 300,
+        },
+      ],
+      platformRequests: [
+        {
+          id: "pr-1",
+          accountId: "a",
+          platform: "facebook",
+          source: "facebook",
+          summary: "Update page bio",
+          at: 450,
+        },
+      ],
+      checkAccount,
+      now: 10_000,
     });
-    expect(result.items[0].detail).toContain("Do not resend");
-    expect(result.failures).toEqual([
-      { reason: "Rate limited", count: 2, accounts: ["Account a"] },
+
+    // Every item is a rendered row: 1 browser check, 1 failed, 1 uncertain, 2 held jobs,
+    // 1 unapproved draft (d-held deduplicated!), 1 pending account request, 1 platform request,
+    // 1 expired account (account b skipped because it already has browser_check).
+    expect(result.items.map((item) => item.id)).toEqual([
+      "human:nh-1",
+      "failed:j-fail",
+      "uncertain:j-uncertain",
+      "held:j-held",
+      "held:j-held-reply",
+      "draft:d-open",
+      "platform:facebook:a:pr-1",
+      "request:req-1",
+      "account:a",
     ]);
-  });
-
-  it("lists upcoming queued posts in time order from real jobs only", () => {
-    const result = buildAttention({
-      base: base({ accounts: [account("a")] }),
-      sources: sources({
-        history: ready({
-          jobs: [
-            job("late", "queued", { scheduledAt: 5_000_000 }),
-            job("soon", "queued", { scheduledAt: 2_000_000 }),
-            job("old", "queued", { scheduledAt: 1 }),
-          ],
-        }),
-      }),
-      now: 1_000_000,
-    });
-    expect(result.upcoming.map((item) => item.id)).toEqual(["job:soon", "job:late"]);
-  });
-
-  it("counts reply drafts awaiting approval and unscheduled content", () => {
-    const result = buildAttention({
-      base: base({ accounts: [account("a")] }),
-      sources: sources({
-        inbox: ready({ drafts: [draft("d1"), draft("d2", { approvedAt: 2 })] }),
-        campaigns: ready({
-          campaigns: [
-            {
-              id: "c1",
-              name: "Launch",
-              projectIds: ["project"],
-              variants: [],
-              revision: 1,
-              paused: false,
-              createdAt: 1,
-            },
-          ],
-        }),
-      }),
-      now: 1,
-    });
-    expect(result.items.map((item) => [item.id, item.count])).toEqual(
-      expect.arrayContaining([
-        ["drafts-waiting", 1],
-        ["campaigns-draft", 1],
-      ]),
+    const heldReply = result.items.find((item) => item.id === "held:j-held-reply");
+    expect(heldReply?.kind === "held_job" && heldReply.draft?.id).toBe("d-held");
+    const failedSend = result.items.find((item) => item.id === "failed:j-fail");
+    expect(failedSend?.kind === "failed_send" && failedSend.reason).toBe(
+      "The platform rejected the send. Check the content and account access.",
     );
   });
 
-  it("reports the offline Host and a stopped queue", () => {
-    const result = buildAttention({
-      base: base({ hostOnline: false, stopped: true, accounts: [account("a")] }),
-      sources: sources(),
-      now: 1,
-    });
-    expect(result.items.map((item) => item.id)).toEqual(
-      expect.arrayContaining(["host-offline", "sending-paused"]),
+  it("translates known Host job errors and keeps unknown raw provider text off the row", () => {
+    expect(knownJobErrorReason("Platform rate limit reached.")).toBe(
+      "Platform rate limit reached. Try again later.",
     );
-    expect(result.items.find((item) => item.id === "sending-paused")?.target).toBe("Sending");
+    expect(knownJobErrorReason("Rate limited")).toBeUndefined();
+    expect(knownJobErrorReason('HTTP 429 {"code":"rate_limit"}')).toBeUndefined();
+    const result = buildNeedsYou({
+      accounts: [account("a")],
+      capabilities: {},
+      jobs: [job("j-raw", "failed", { error: 'HTTP 429 {"code":"rate_limit"}' })],
+      drafts: [],
+      needsHuman: [],
+      needsHumanKnown: true,
+      accountRequests: [],
+      checkAccount,
+      now: 10_000,
+    });
+    const failed = result.items[0];
+    expect(failed?.kind === "failed_send" && failed.reason).toBe("The send failed.");
+  });
+
+  it("matches Inbox eligibility for ready, already sent, dismissed, and review-gated reply drafts", () => {
+    const readyDraft = draft("d-ready", {
+      accountId: "a",
+      threadId: "t1",
+      inboundEventId: "ev-1",
+      text: "Annual billing saves 20%.",
+    });
+    const sentDraft = draft("d-sent", {
+      accountId: "a",
+      threadId: "t2",
+      inboundEventId: "ev-2",
+      text: "Already sent via job.",
+    });
+    const dismissedDraft = draft("d-dismissed", {
+      accountId: "a",
+      threadId: "t3",
+      inboundEventId: "ev-3",
+      text: "Dismissed by owner.",
+    });
+    const needsEditDraft = draft("d-review", {
+      accountId: "a",
+      threadId: "t4",
+      inboundEventId: "ev-4",
+      reviewReason: "Verify price before sending.",
+      text: "Check this draft.",
+    });
+    const opts = {
+      projectId: "project",
+      dismissed: new Set(["d-dismissed"]),
+      jobs: [job("j-sent", "succeeded", { draftId: "d-sent", kind: "reply" })],
+    };
+
+    expect(isPendingReplyDraft(readyDraft, opts)).toBe(true);
+    expect(canApproveReplyDraft(readyDraft, opts)).toBe(true);
+    expect(isPendingReplyDraft(sentDraft, opts)).toBe(false);
+    expect(isPendingReplyDraft(dismissedDraft, opts)).toBe(false);
+    // A draft with reviewReason still surfaces in Needs you / Inbox, but cannot be approved directly.
+    expect(isPendingReplyDraft(needsEditDraft, opts)).toBe(true);
+    expect(canApproveReplyDraft(needsEditDraft, opts)).toBe(false);
   });
 });

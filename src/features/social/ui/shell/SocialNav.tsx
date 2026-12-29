@@ -1,47 +1,39 @@
 import { t } from "../../../../shared/i18n";
 import { TabStrip } from "../../../../shared/ui/Tabs";
 import {
-  CircleDot,
+  CalendarDays,
+  Home,
   Inbox,
   Link,
   MessageMultiple,
-  Share,
-  Palette,
-  UsageIcon,
   Zap,
   type IconComponent,
 } from "../../../../shared/ui/icons";
 import { SOCIAL_SCREEN_IDS, type SocialScreenId } from "./screens";
 
 export const SCREEN_ICONS: Record<SocialScreenId, IconComponent> = {
-  command: Zap,
-  content: Share,
+  overview: Home,
+  posts: CalendarDays,
   inbox: Inbox,
-  analytics: UsageIcon,
-  audience: MessageMultiple,
-  studio: Palette,
-  live: CircleDot,
+  people: MessageMultiple,
+  rules: Zap,
   accounts: Link,
 };
 
 export function screenLabel(screen: SocialScreenId): string {
   switch (screen) {
-    case "command":
-      return t("Command");
-    case "content":
-      return t("Content");
+    case "overview":
+      return t("Overview");
+    case "posts":
+      return t("Posts");
     case "inbox":
       return t("Inbox");
-    case "analytics":
-      return t("Analytics");
-    case "audience":
-      return t("Audience");
-    case "studio":
-      return t("Studio");
-    case "live":
-      return t("Live streaming");
+    case "people":
+      return t("People");
+    case "rules":
+      return t("Rules");
     case "accounts":
-      return t("Accounts & Settings");
+      return t("Accounts");
   }
 }
 
@@ -57,10 +49,13 @@ export function SocialNav({
   active,
   onSelect,
   badges,
+  compact = false,
 }: {
   active: SocialScreenId;
   onSelect: (screen: SocialScreenId) => void;
   badges?: SocialNavBadges;
+  /** Labels only: they carry the meaning, and the row's other controls need the space. */
+  compact?: boolean;
 }) {
   return (
     <nav className="social-shell-nav">
@@ -77,7 +72,7 @@ export function SocialNav({
           return {
             value: screen,
             label: screenLabel(screen),
-            icon: <Icon className="icon-sm" aria-hidden />,
+            icon: compact ? undefined : <Icon className="icon-sm" aria-hidden />,
             count,
             countLabel: count !== undefined ? badge?.countLabel : undefined,
           };

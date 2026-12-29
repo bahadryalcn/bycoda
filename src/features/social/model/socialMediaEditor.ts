@@ -181,22 +181,3 @@ export async function uploadForSocialEditor(
     throw new Error("Social media editor changed.");
   return upload;
 }
-
-/** Collect only persisted upload references; external URLs remain untouched. */
-export function socialMediaIds(value: unknown): string[] {
-  const found = new Set<string>();
-  const visit = (item: unknown): void => {
-    if (!item || typeof item !== "object") return;
-    if (Array.isArray(item)) {
-      item.forEach(visit);
-      return;
-    }
-    for (const [key, child] of Object.entries(item)) {
-      if (key === "uploadId" && typeof child === "string" && /^[a-f0-9-]{36}$/.test(child))
-        found.add(child);
-      else visit(child);
-    }
-  };
-  visit(value);
-  return [...found];
-}

@@ -95,7 +95,7 @@ export async function requirePerson(ctx: SocialActionContext, id: string): Promi
 export function assertListVisible(ctx: SocialActionContext, list: { projectIds: string[] }): void {
   if (ctx.principal.kind === "owner") return;
   if (!ctx.principal.projectId || !list.projectIds.includes(ctx.principal.projectId))
-    throw new Error("Private audience data belongs to another project.");
+    throw new Error("Private contact information belongs to another project.");
 }
 
 export function accountIdsOf(person: SocialPerson): string[] {

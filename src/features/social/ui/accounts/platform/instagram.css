@@ -1,4 +1,3 @@
-/* Instagram tools: a section strip over panels that read first, then act. Semantic tokens only. */
 .instagram-tools {
   display: flex;
   flex-direction: column;
@@ -39,26 +38,6 @@
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.instagram-row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-inline-size: 0;
-  padding-block: var(--space-3);
-}
-
-.instagram-row:first-child {
-  padding-block-start: 0;
-}
-
-.instagram-row:last-child > [data-orientation] {
-  display: none;
-}
-
-.instagram-row-text {
-  overflow-wrap: anywhere;
 }
 
 .instagram-actions {
