@@ -115,6 +115,37 @@ export async function queueTakeover(
   });
 }
 
+export function blockedTask(
+  task: HostTask,
+  reason: BlockReason,
+  now: number,
+  retainReviewer = false,
+): HostTask {
+  const error = reason.error ?? reason.message;
+  let stop = buildTaskStop(reason, now);
+  const stopped = {
+    ...task,
+    status: "blocked" as const,
+    error,
+    stop,
+    wait: undefined,
+    reviewer: retainReviewer ? task.reviewer : undefined,
+    completedAt: now,
+    updatedAt: now,
+  };
+  // The owner can hand a verification failure to an independent AI, or must change the
+  // instructions once automatic correction is spent; the stop names that next step.
+  if (
+    stop.code === "run_failed" ||
+    stop.code === "repair_exhausted" ||
+    stop.code === "input_required"
+  ) {
+    if (canTakeOverBlockedTask(stopped)) stop = { ...stop, nextAction: "takeover" };
+    else if (taskRequiresInstructions(stopped)) stop = { ...stop, nextAction: "provide_input" };
+  }
+  return { ...stopped, stop };
+}
+
 export async function block(
   context: TaskContext,
   task: HostTask,
@@ -143,29 +174,7 @@ export async function block(
       task = { ...task, workspaceActivityId: undefined };
     }
   }
-  const error = reason.error ?? reason.message;
-  let stop = buildTaskStop(reason, now);
-  const stopped = {
-    ...task,
-    status: "blocked" as const,
-    error,
-    stop,
-    wait: undefined,
-    reviewer: retainReviewer ? task.reviewer : undefined,
-    completedAt: now,
-    updatedAt: now,
-  };
-  // The owner can hand a verification failure to an independent AI, or must change the
-  // instructions once automatic correction is spent; the stop names that next step.
-  if (
-    stop.code === "run_failed" ||
-    stop.code === "repair_exhausted" ||
-    stop.code === "input_required"
-  ) {
-    if (canTakeOverBlockedTask(stopped)) stop = { ...stop, nextAction: "takeover" };
-    else if (taskRequiresInstructions(stopped)) stop = { ...stop, nextAction: "provide_input" };
-  }
-  return await context.write({ ...stopped, stop });
+  return await context.write(blockedTask(task, reason, now, retainReviewer));
 }
 
 export async function repairOrBlock(

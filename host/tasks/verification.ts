@@ -8,7 +8,9 @@ import {
   runOutcomeStop,
   sameWait,
   taskWaitDue,
+  type BlockReason,
 } from "./stop-reasons";
+import { blockedTask } from "./recovery";
 import { buildTaskStop, taskNeedsInput } from "../../src/shared/model/host-contracts/task-stop";
 import { deferredAssistantTurn } from "../assistant/core/assistant-turn-policy";
 import {
@@ -169,49 +171,100 @@ export async function recoverEpicReview(
 
 export async function settleCrew(context: TaskContext, task: HostTask, now: number): Promise<void> {
   if (!context.crewRunner) return;
+  const expected = await context.taskValue(task.id);
+  const admitted = await context.unchangedTask(task.id, expected);
+  if (
+    !admitted ||
+    admitted.status !== "running" ||
+    admitted.crewExecutionId !== task.crewExecutionId
+  )
+    return;
+  const matchesExecution = (current: HostTask | undefined): current is HostTask =>
+    Boolean(
+      current &&
+      current.status === "running" &&
+      current.crewExecutionId === admitted.crewExecutionId,
+    );
+  const writeIfUnchanged = (next: (current: HostTask) => HostTask) =>
+    context.transaction(async () => {
+      const fresh = await context.unchangedTask(task.id, expected);
+      if (!matchesExecution(fresh)) return undefined;
+      return await context.write(next(fresh));
+    });
+  const blockIfUnchanged = async (reason: BlockReason) => {
+    const blocked = await context.transaction(async () => {
+      const fresh = await context.unchangedTask(task.id, expected);
+      if (!matchesExecution(fresh)) return undefined;
+      const saved = await context.write(blockedTask(fresh, reason, now));
+      return { saved, value: await context.taskValue(task.id) };
+    });
+    if (!blocked) return;
+    const { saved, value } = blocked;
+    if (
+      saved.workspaceActivityId &&
+      context.managed &&
+      !context.jobs.has(saved.id) &&
+      !(await hasShellPhysicalOwner(context.store, "task", saved.id))
+    ) {
+      const run = saved.reviewer ?? saved;
+      if (
+        (
+          await sessionRunState(
+            context.store,
+            { ...run, startedAt: run.startedAt ?? saved.createdAt },
+            0,
+            now,
+          )
+        ).state === "finished"
+      ) {
+        await context.stopWorkspaceActivity(saved);
+        await context.transaction(async () => {
+          const latest = await context.unchangedTask(saved.id, value);
+          if (latest?.workspaceActivityId === saved.workspaceActivityId)
+            await context.write({ ...latest, workspaceActivityId: undefined });
+        });
+      }
+    }
+  };
+  let verifying: HostTask | undefined;
   try {
-    const run = await context.crewRunner.state(task);
+    const run = await context.crewRunner.state(admitted);
     if (run.status === "finished") {
-      await context.verify(
-        await context.write({
-          ...task,
-          status: "verifying",
-          updatedAt: now,
-          stop: undefined,
-          error: undefined,
-          verification: undefined,
-        }),
-      );
-    } else if (await context.budgetReason(task)) {
-      await context.crewRunner.stop(task);
-      const latest = await context.find(task.id);
-      if (latest?.status === "running" && latest.crewExecutionId === task.crewExecutionId)
-        await context.block(
-          latest,
-          {
-            code: "budget_exhausted",
-            phase: "crew",
-            message: "The crew task exceeded its time limit.",
-          },
-          now,
-        );
+      verifying = await writeIfUnchanged((fresh) => ({
+        ...fresh,
+        status: "verifying",
+        updatedAt: now,
+        stop: undefined,
+        error: undefined,
+        verification: undefined,
+      }));
+    } else if (await context.budgetReason(admitted)) {
+      if (!matchesExecution(await context.unchangedTask(task.id, expected))) return;
+      await context.crewRunner.stop(admitted);
+      await blockIfUnchanged({
+        code: "budget_exhausted",
+        phase: "crew",
+        message: "The crew task exceeded its time limit.",
+      });
     } else {
       const needsInput = run.status === "paused" || !!run.error;
-      if (taskNeedsInput(task) !== needsInput || task.error !== run.error)
-        await context.write({
-          ...task,
+      if (taskNeedsInput(admitted) !== needsInput || admitted.error !== run.error)
+        await writeIfUnchanged((fresh) => ({
+          ...fresh,
           stop: needsInput ? inputStop("crew", now) : undefined,
           error: run.error,
           updatedAt: now,
-        });
+        }));
     }
   } catch (error) {
-    await context.block(
-      task,
-      { code: "run_failed", phase: "crew", message: errorMessage(error) },
-      now,
-    );
+    await blockIfUnchanged({
+      code: "run_failed",
+      phase: "crew",
+      message: errorMessage(error),
+    });
+    return;
   }
+  if (verifying) await context.verify(verifying);
 }
 
 export async function settle(context: TaskContext, task: HostTask, now: number): Promise<void> {
