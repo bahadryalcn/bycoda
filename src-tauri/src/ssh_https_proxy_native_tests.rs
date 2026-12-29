@@ -255,9 +255,17 @@ fn owned_https_verification_basic_duplex_halfclose_and_cancel() {
     server_thread.join().unwrap();
     state.stop();
 
-    for (host, config) in [
-        ("localhost", verified_tls_config()),
-        ("127.0.0.1", certificates.client()),
+    for (host, config, expected_failure) in [
+        (
+            "localhost",
+            verified_tls_config(),
+            HttpProxyFailure::TlsTrust,
+        ),
+        (
+            "127.0.0.1",
+            certificates.client(),
+            HttpProxyFailure::TlsTrust,
+        ),
     ] {
         let (port, receive, server_thread) = server(certificates.server(), false);
         let state = new_state(true);
@@ -274,7 +282,7 @@ fn owned_https_verification_basic_duplex_halfclose_and_cancel() {
             &state,
             config,
         );
-        assert!(result.is_err());
+        assert_eq!(result.err(), Some(expected_failure));
         assert!(
             state.credentials.lock().unwrap().is_some(),
             "no Basic consumed before TLS verification"
@@ -423,5 +431,47 @@ fn unfinished_tls_handshake_has_one_absolute_deadline() {
     );
     assert!(matches!(result, Err(HttpProxyFailure::Timeout)));
     assert!(started.elapsed() < Duration::from_secs(1));
+    state.stop();
+}
+
+#[test]
+fn tls_error_classification_separates_trust_and_handshake_failures() {
+    assert_eq!(
+        classify_tls_error(&ureq::rustls::Error::InvalidCertificate(
+            ureq::rustls::CertificateError::UnknownIssuer,
+        )),
+        HttpProxyFailure::TlsTrust
+    );
+    assert_eq!(
+        classify_tls_error(&ureq::rustls::Error::InvalidCertificate(
+            ureq::rustls::CertificateError::NotValidForName,
+        )),
+        HttpProxyFailure::TlsTrust
+    );
+    assert_eq!(
+        classify_tls_error(&ureq::rustls::Error::InappropriateHandshakeMessage {
+            expect_types: vec![],
+            got_type: ureq::rustls::HandshakeType::ClientHello,
+        }),
+        HttpProxyFailure::TlsHandshake
+    );
+}
+
+#[test]
+fn immediate_eof_during_tls_handshake_reports_unexpected_eof() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let socket = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let (peer, _) = listener.accept().unwrap();
+    drop(peer);
+    let state = new_state(false);
+    state.track(&socket).unwrap();
+    let result = tls_upstream(
+        socket,
+        "localhost",
+        verified_tls_config(),
+        Instant::now() + Duration::from_secs(2),
+        &state,
+    );
+    assert!(matches!(result, Err(HttpProxyFailure::UnexpectedEof)));
     state.stop();
 }
