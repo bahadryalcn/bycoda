@@ -108,9 +108,11 @@ export function createHostModelRoutingService(ports: {
         // A failed read (undefined) never replaces a known catalog.
         if (!value) return;
         const models = { ...value.models };
-        // Nor does a list that is only being read again.
+        // Preserve populated lists when a provider is omitted or still being read again.
+        for (const [provider, list] of Object.entries(lastKnown.value?.models ?? {}))
+          if (list?.length && !(provider in models)) models[provider] = list;
         for (const provider of value.pending ?? [])
-          if (!models[provider]?.length && lastKnown.value?.models[provider])
+          if (!models[provider]?.length && lastKnown.value?.models[provider]?.length)
             models[provider] = lastKnown.value.models[provider];
         Object.assign(lastKnown, { value: { ...value, models }, at: monotonicNow() });
         for (const provider of providers) awaited.add(provider);
@@ -123,10 +125,7 @@ export function createHostModelRoutingService(ports: {
   };
   const readCatalog = async (entries: ModelRoutingDraft["entries"], fresh: boolean) => {
     const providers = [...new Set(entries.map((entry) => entry.harness))].sort();
-    const missing = providers.filter(
-      (provider) =>
-        lastKnown.value?.pending?.includes(provider) && !lastKnown.value.models[provider]?.length,
-    );
+    const missing = providers.filter((provider) => !lastKnown.value?.models[provider]?.length);
     const usable =
       !fresh && !!lastKnown.value && missing.every((provider) => awaited.has(provider));
     if (

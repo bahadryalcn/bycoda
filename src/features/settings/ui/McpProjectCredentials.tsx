@@ -19,6 +19,7 @@ export function McpProjectCredentials({
   projectName,
   kind,
   configured,
+  merge = false,
   jiraToken = false,
   request,
   onClose,
@@ -29,6 +30,7 @@ export function McpProjectCredentials({
   projectName?: string;
   kind: "http" | "stdio";
   configured: boolean;
+  merge?: boolean;
   jiraToken?: boolean;
   request: NonNullable<McpHub["projectCredentials"]>;
   onClose: () => void;
@@ -68,7 +70,8 @@ export function McpProjectCredentials({
     setRunning(values ? "set" : "clear");
     setErrorTitle("");
     try {
-      await request(values ? "set" : "clear", name, values);
+      if (values) await request("set", name, values, merge ? { merge: true } : undefined);
+      else await request("clear", name, undefined);
       onClose();
     } catch {
       // Credential RPC failures can include submitted values. Keep this feedback safe to disclose.
@@ -103,10 +106,10 @@ export function McpProjectCredentials({
     <Modal
       title={
         projectName
-          ? configured
+          ? configured && !merge
             ? t("Replace project credentials")
             : t("Set project credentials")
-          : configured
+          : configured && !merge
             ? t("Manage credentials")
             : t("Set credentials")
       }
@@ -180,7 +183,13 @@ export function McpProjectCredentials({
                     "These values apply to bycoda sessions for this project on this computer. They are stored by the Host.",
                   )
                 : "",
-              configured ? t("Saved values stay hidden. Saving replaces all of them.") : "",
+              configured
+                ? merge
+                  ? t(
+                      "Saved values stay hidden. New values are added and matching names are updated.",
+                    )
+                  : t("Saved values stay hidden. Saving replaces all of them.")
+                : "",
             ]
               .filter(Boolean)
               .join(" ")}

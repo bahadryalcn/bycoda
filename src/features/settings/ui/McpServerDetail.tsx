@@ -1,6 +1,6 @@
 import { MetaLine } from "../../../shared/ui/MetaLine";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { t, useFormat } from "../../../shared/i18n";
+import { t, useFormat, useT } from "../../../shared/i18n";
 import { Badge, type BadgeTone } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
@@ -16,6 +16,7 @@ import { CopyButton } from "../../../shared/ui/CopyButton";
 import { revealPath } from "../../../platform/tauri/fs";
 import {
   canSignInMcp,
+  formatMcpImportNotice,
   MCP_PROVIDER_LABELS,
   scopeLabel,
   type ManagedMcpIdentity,
@@ -197,9 +198,11 @@ export function McpServerDetail({
         : hub.saving || hub.busy || hub.signingIn
           ? t("Wait for the current MCP operation to finish.")
           : undefined);
+  const translate = useT();
   const [fileError, setFileError] = useState("");
-  const [credentialsOpen, setCredentialsOpen] = useState(
-    repairCredentials && !stale && (!globalOnly || managed?.scope === "user"),
+  const [importNotice, setImportNotice] = useState("");
+  const [credentialsOpen, setCredentialsOpen] = useState<"replace" | "merge" | false>(
+    repairCredentials && !stale && (!globalOnly || managed?.scope === "user") ? "merge" : false,
   );
   const [callbackUrl, setCallbackUrl] = useState("");
   const [completingCallback, setCompletingCallback] = useState(false);
@@ -296,9 +299,16 @@ export function McpServerDetail({
       changingManaged.current = true;
       setManagedBusy("import");
       setFileError("");
+      setImportNotice("");
       try {
         const result = await hub.importServer(globalOnly ? "user" : "project", hubEntry.name);
-        if (result.needsSignIn) void hub.signIn(result.hubName);
+        const notice = formatMcpImportNotice(mcpEntryLabel(entry), result, translate);
+        if (notice) setImportNotice(notice);
+        if (result.needsCredentials) {
+          if (credentialRequest) setCredentialsOpen("merge");
+        } else if (result.needsSignIn) {
+          void hub.signIn(result.hubName);
+        }
       } catch (cause) {
         setFileError(errorText(cause));
       } finally {
@@ -391,6 +401,7 @@ export function McpServerDetail({
               secondaryAction={{ label: t("Dismiss"), onClick: () => setFileError("") }}
             />
           ) : null}
+          {importNotice ? <InlineMessage tone="warning">{importNotice}</InlineMessage> : null}
           {hubEntry ? <MemoryStopNotice name={hubEntry.name} loading={hub.loading} /> : null}
           {hubEntry && !hubEntry.gatewayClient && hub.checkConnection ? (
             <McpConnectionCheck
@@ -541,7 +552,7 @@ export function McpServerDetail({
                       staleReason ??
                       (managed?.enabled === false ? t("Enable this server first.") : undefined)
                     }
-                    onClick={() => setCredentialsOpen(true)}
+                    onClick={() => setCredentialsOpen("replace")}
                   >
                     {credentialConfigured ? t("Manage credentials") : t("Set credentials")}
                   </Button>
@@ -849,6 +860,7 @@ export function McpServerDetail({
           projectName={globalOnly ? undefined : projectName(cwd)}
           kind={hubEntry.kind}
           configured={credentialConfigured}
+          merge={credentialsOpen === "merge"}
           jiraToken={
             !!lastCheck && "failed" in lastCheck && lastCheck.credentialName === "JIRA_API_TOKEN"
           }

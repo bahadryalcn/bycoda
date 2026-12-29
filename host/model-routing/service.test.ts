@@ -13,6 +13,7 @@ import {
 import { createModelRoutingDomainService } from "../domains/model-routing/service";
 import { HostStore } from "../store";
 import { createModelRoutingService, resolveModelChoice } from "./service";
+import type { ModelRoutingSignals } from "./selector";
 import { readModelRouting } from "./storage";
 import { createHostModelRoutingService } from "./runtime";
 import { handleModelRoutingRpc } from "../server/rpc-model-routing";
@@ -190,6 +191,74 @@ it("fixed run-start resolution does not read real signals", async () => {
   expect(
     await resolveModelChoice(service, { role: "task.worker", choice: { kind: "default" }, fixed }),
   ).toMatchObject({ ok: false, reason: "notConfigured" });
+});
+it("falls back to the model order when a fixed role target belongs to a disabled provider", async () => {
+  const disabledTarget = { harness: "claude" as const, model: "claude:x", modelSettings: {} };
+  const signals = vi.fn<() => Promise<ModelRoutingSignals>>(async () => ({
+    available: (entry) => entry.harness !== "claude",
+    signedIn: () => true,
+    accountKind: () => undefined,
+    quota: () => ({ unknown: true as const }),
+    providerOff: (harness) => harness === "claude",
+  }));
+  const service = createModelRoutingService({
+    store,
+    accounts: async () => ({}),
+    catalog: async () => ({ models: { claude: [{ id: "claude:x" }], codex: [{ id: "x" }] } }),
+    signals,
+    now: () => 123,
+  });
+  const next = draft();
+  next.entries = [
+    { id: "a", harness: "claude", model: "claude:x", modelSettings: {}, unknownLimit: "use" },
+    { id: "b", harness: "codex", model: "x", modelSettings: {}, unknownLimit: "use" },
+  ];
+  next.roles["task.worker"] = { kind: "fixed", target: disabledTarget };
+  await service.save(0, next);
+
+  expect(await service.resolve({ role: "task.worker" })).toMatchObject({
+    ok: true,
+    source: { kind: "order", entryId: "b" },
+    target: { harness: "codex", model: "x" },
+  });
+  expect(
+    await resolveModelChoice(service, { role: "task.worker", choice: { kind: "default" } }),
+  ).toMatchObject({
+    ok: true,
+    source: { kind: "order", entryId: "b" },
+    target: { harness: "codex", model: "x" },
+  });
+
+  signals.mockClear();
+  expect(
+    await service.resolve({
+      role: "task.worker",
+      choice: { kind: "fixed" },
+      fixed: disabledTarget,
+    }),
+  ).toMatchObject({
+    ok: true,
+    source: { kind: "fixed" },
+    target: disabledTarget,
+  });
+  expect(signals).not.toHaveBeenCalled();
+
+  const enabledTarget = { harness: "codex" as const, model: "x", modelSettings: {} };
+  const exhausted = structuredClone(next);
+  exhausted.roles["task.worker"] = { kind: "fixed", target: enabledTarget };
+  await service.save(1, exhausted);
+  signals.mockResolvedValueOnce({
+    available: () => true,
+    signedIn: () => true,
+    accountKind: () => undefined,
+    quota: () => ({ leftPercent: 0 }),
+    providerOff: () => false,
+  });
+  expect(await service.resolve({ role: "task.worker" })).toMatchObject({
+    ok: true,
+    source: { kind: "fixed" },
+    target: enabledTarget,
+  });
 });
 it("domain authorizes reads, rejects unauthorized save, and rechecks before persistence", async () => {
   const { domain } = setup();

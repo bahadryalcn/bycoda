@@ -290,6 +290,69 @@ it("run start waits only for the providers in the list", async () => {
   expect(catalog.mock.calls.at(-1)?.[0]).toEqual(["codex", "hermes"]);
 });
 
+it("refreshes and waits when a newly added provider was absent or empty outside pending", async () => {
+  for (const initialModels of [
+    { codex: [{ id: "codex:x" }] },
+    { codex: [{ id: "codex:x" }], hermes: [] },
+  ] as Record<string, { id: string }[]>[]) {
+    let recovered = false;
+    let holdSecondRouting: PromiseWithResolvers<void> | undefined;
+    const catalog = vi.fn(async (waitFor?: readonly string[]) => {
+      if (!waitFor) {
+        return {
+          models: recovered
+            ? { codex: [{ id: "codex:x" }], hermes: [{ id: "hermes:x" }] }
+            : initialModels,
+        };
+      }
+      if (waitFor.includes("hermes")) {
+        holdSecondRouting = Promise.withResolvers<void>();
+        await holdSecondRouting.promise;
+        return {
+          models: { codex: [{ id: "codex:x" }], hermes: [{ id: "hermes:x" }] },
+        };
+      }
+      return { models: initialModels };
+    });
+    createHostModelRoutingService({
+      store: {} as never,
+      catalog,
+      command: async () => "cli",
+      readLimits: vi.fn(),
+    });
+    const ports = vi.mocked(createModelRoutingService).mock.calls.at(-1)![0] as ModelRoutingPorts;
+    const entry = (harness: "codex" | "hermes") => ({
+      id: harness,
+      harness,
+      model: `${harness}:x`,
+      modelSettings: {},
+      unknownLimit: "use" as const,
+    });
+    const codexOnly = { ...EMPTY_MODEL_ROUTING, entries: [entry("codex")] };
+    expect((await ports.signals(codexOnly)).available(entry("codex"))).toBe(true);
+
+    // A save validates against live data where B has recovered, without updating run-start cache.
+    recovered = true;
+    expect(await ports.catalog()).toMatchObject({
+      models: { hermes: [{ id: "hermes:x" }] },
+    });
+
+    // Within 30 s, resolving A+B waits for the routing catalog refresh and makes B eligible at once.
+    const both = { ...EMPTY_MODEL_ROUTING, entries: [entry("codex"), entry("hermes")] };
+    let settled = false;
+    const resolution = ports.signals(both).then((signals) => {
+      settled = true;
+      return signals;
+    });
+    await vi.waitFor(() => expect(holdSecondRouting).toBeDefined());
+    expect(settled).toBe(false);
+    holdSecondRouting!.resolve();
+    const signals = await resolution;
+    expect(signals.available(entry("codex"))).toBe(true);
+    expect(signals.available(entry("hermes"))).toBe(true);
+  }
+});
+
 it("uses the other entries while a listed provider still reads its models, and waits for it once", async () => {
   vi.useFakeTimers();
   try {

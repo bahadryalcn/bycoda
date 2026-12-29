@@ -200,13 +200,15 @@ export function UsageFooter({
   const antigravity = useRateLimitQuery("antigravity", agyAccountId, wantAntigravity);
   const claude = claudeAccountAvailable
     ? cachedClaude
-    : unavailableRateLimits("claude", "This conversation uses a removed account");
+    : unavailableRateLimits("claude", t("This conversation uses a removed account"));
 
-  const refresh = useCallback((provider: RateLimitProvider, accountId = "default") => {
-    // A refresh for another account or provider set must not join this one.
+  const refresh = useCallback(async (provider: RateLimitProvider, accountId = "default") => {
+    // A refresh for another account or provider set waits behind unrelated work instead of joining it.
     const key = JSON.stringify([provider, accountId]);
-    if (inflight.current && (inflightKey.current === null || inflightKey.current === key))
-      return inflight.current;
+    while (inflight.current) {
+      if (inflightKey.current === key) return inflight.current;
+      await inflight.current;
+    }
     setRefreshing(true);
     const run = loadRateLimits(provider, accountId, true)
       .then(
@@ -252,7 +254,7 @@ export function UsageFooter({
             : consumeCodexRateLimitResetCredit(creditId, accountId));
           await loadRateLimits(provider, accountId, true);
         } catch (error) {
-          const message = error instanceof Error ? error.message : "Could not use this reset";
+          const message = error instanceof Error ? error.message : t("Could not use this reset");
           setCachedRateLimits(
             provider,
             accountId,
@@ -261,51 +263,67 @@ export function UsageFooter({
           throw error;
         }
       })();
+      let stored: Promise<void> | null = null;
       const tracked = operation.finally(() => {
-        inflight.current = null;
-        setRefreshing(false);
+        if (inflight.current === stored) {
+          inflight.current = null;
+          inflightKey.current = null;
+          setRefreshing(false);
+        }
       });
-      inflight.current = tracked.catch(() => undefined);
+      stored = tracked.catch(() => undefined);
+      inflight.current = stored;
+      inflightKey.current = null;
       await tracked;
       return outcome!;
     },
-    [],
+    [t],
   );
 
-  const reconnectProvider = useCallback(async (provider: RateLimitProvider, accountId: string) => {
-    while (inflight.current) await inflight.current;
-    setRefreshing(true);
-    const operation = (async () => {
-      try {
-        await (accountId === "default"
-          ? loginHarness(provider)
-          : loginHarness(provider, accountId, undefined, { createProfile: true }));
-        clearCachedRateLimits(provider, accountId);
-        const value = await loadRateLimits(provider, accountId, true);
-        if (providerAccountSignedOut(value)) {
-          throw new Error(
-            value.error || `${HARNESS_TITLE[provider]} sign-in could not be verified`,
+  const reconnectProvider = useCallback(
+    async (provider: RateLimitProvider, accountId: string) => {
+      while (inflight.current) await inflight.current;
+      setRefreshing(true);
+      const operation = (async () => {
+        try {
+          await (accountId === "default"
+            ? loginHarness(provider)
+            : loginHarness(provider, accountId, undefined, { createProfile: true }));
+          clearCachedRateLimits(provider, accountId);
+          const value = await loadRateLimits(provider, accountId, true);
+          if (providerAccountSignedOut(value)) {
+            throw new Error(
+              value.error ||
+                t("{p0} sign-in could not be verified.", { p0: HARNESS_TITLE[provider] }),
+            );
+          }
+        } catch (error) {
+          const message = providerAccountErrorText(error, "signIn");
+          setCachedRateLimits(
+            provider,
+            accountId,
+            errorRateLimits(provider, message, getCachedRateLimits(provider, accountId)),
           );
+          throw error;
+        } finally {
+          refreshProviderAccountChoices();
         }
-      } catch (error) {
-        const message = providerAccountErrorText(error, "signIn");
-        setCachedRateLimits(
-          provider,
-          accountId,
-          errorRateLimits(provider, message, getCachedRateLimits(provider, accountId)),
-        );
-        throw error;
-      } finally {
-        refreshProviderAccountChoices();
-      }
-    })();
-    const tracked = operation.finally(() => {
-      inflight.current = null;
-      setRefreshing(false);
-    });
-    inflight.current = tracked.catch(() => undefined);
-    await tracked;
-  }, []);
+      })();
+      let stored: Promise<void> | null = null;
+      const tracked = operation.finally(() => {
+        if (inflight.current === stored) {
+          inflight.current = null;
+          inflightKey.current = null;
+          setRefreshing(false);
+        }
+      });
+      stored = tracked.catch(() => undefined);
+      inflight.current = stored;
+      inflightKey.current = null;
+      await tracked;
+    },
+    [t],
+  );
 
   const reconnectClaude = useCallback(
     () => reconnectProvider("claude", claudeAccountId),

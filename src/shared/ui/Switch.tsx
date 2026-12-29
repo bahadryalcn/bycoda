@@ -25,6 +25,7 @@ export function Switch({
   type = "button",
   busy = false,
   onClick,
+  onCheckedChange,
   padding,
   appearance,
   style,
@@ -37,6 +38,9 @@ export function Switch({
       type={type}
       aria-busy={busy || props["aria-busy"]}
       aria-disabled={busy || props["aria-disabled"]}
+      onCheckedChange={(checked) => {
+        if (!busy) onCheckedChange?.(checked);
+      }}
       onClick={(event) => {
         if (busy) event.preventDefault();
         else onClick?.(event);

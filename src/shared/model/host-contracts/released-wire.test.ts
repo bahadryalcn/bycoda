@@ -24,6 +24,11 @@ const approved: { method: string; reason: string }[] = [
     reason:
       "Adds optional AgentModel.fastVariant to CatalogModelSchema; no Host discovery adapter emits fastVariant on models.list, so installed clients receive the same wire payload.",
   },
+  {
+    method: "decisionModels.sources.list",
+    reason:
+      "Adds optional managedInstall only when the caller explicitly sends includeManaged: true (gated on decisionModels.ownership.v1); older clients send {} and receive the frozen shape.",
+  },
 ];
 
 type Manifest = {

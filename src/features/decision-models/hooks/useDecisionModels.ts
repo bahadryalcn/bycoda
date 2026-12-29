@@ -31,6 +31,10 @@ export function useDecisionModels(client: DecisionModelsClient) {
   const alive = useRef(true);
   const scanFlight = useRef<Promise<void> | null>(null);
   const scanGeneration = useRef(0);
+  const scopeChangePending = useRef(false);
+  const ownershipCheck = useRef<{ client: DecisionModelsClient; promise: Promise<boolean> } | null>(
+    null,
+  );
 
   useEffect(() => {
     alive.current = true;
@@ -54,21 +58,27 @@ export function useDecisionModels(client: DecisionModelsClient) {
     }
   }, []);
 
-  const reloadSources = useCallback(
-    () =>
-      client.sources.list({}).then(
-        (result) => {
-          if (alive.current) {
-            setSources(result.sources);
-            setSourcesError(null);
-          }
-        },
-        (error: unknown) => {
-          if (alive.current) setSourcesError(error);
-        },
-      ),
-    [client],
-  );
+  const reloadSources = useCallback(async () => {
+    try {
+      let includeManaged = false;
+      if (typeof client.sources.ownershipSupported === "function") {
+        if (ownershipCheck.current?.client !== client) {
+          ownershipCheck.current = {
+            client,
+            promise: client.sources.ownershipSupported().catch(() => false),
+          };
+        }
+        includeManaged = await ownershipCheck.current.promise;
+      }
+      const result = await client.sources.list(includeManaged ? { includeManaged: true } : {});
+      if (alive.current) {
+        setSources(result.sources);
+        setSourcesError(null);
+      }
+    } catch (error: unknown) {
+      if (alive.current) setSourcesError(error);
+    }
+  }, [client]);
 
   const reloadRouting = useCallback(async () => {
     setRoutingError(null);
@@ -83,30 +93,38 @@ export function useDecisionModels(client: DecisionModelsClient) {
     }
   }, [client, track]);
 
-  const scan = useCallback(() => {
-    if (scanFlight.current) return scanFlight.current;
-    scanGeneration.current++;
-    setScanning(true);
-    setScanError(null);
-    const operation = (async () => {
-      try {
-        const result = await client.discovery.scan({});
-        if (alive.current) {
-          setFound((previous) =>
-            result.incomplete && result.found.length === 0 ? previous : result.found,
-          );
-          setScanIncomplete(result.incomplete ?? false);
+  const scan = useCallback(
+    (options?: { scopeChanged?: boolean }) => {
+      if (options?.scopeChanged) scopeChangePending.current = true;
+      if (scanFlight.current) return scanFlight.current;
+      scanGeneration.current++;
+      setScanning(true);
+      setScanError(null);
+      const operation = (async () => {
+        try {
+          const result = await client.discovery.scan({});
+          const keepSameScope = !scopeChangePending.current;
+          scopeChangePending.current = false;
+          if (alive.current) {
+            setFound((previous) =>
+              keepSameScope && result.incomplete && result.found.length === 0
+                ? previous
+                : result.found,
+            );
+            setScanIncomplete(result.incomplete ?? false);
+          }
+        } catch (error: unknown) {
+          if (alive.current) setScanError(error);
+        } finally {
+          scanFlight.current = null;
+          if (alive.current) setScanning(false);
         }
-      } catch (error: unknown) {
-        if (alive.current) setScanError(error);
-      } finally {
-        scanFlight.current = null;
-        if (alive.current) setScanning(false);
-      }
-    })();
-    scanFlight.current = operation;
-    return operation;
-  }, [client]);
+      })();
+      scanFlight.current = operation;
+      return operation;
+    },
+    [client],
+  );
 
   const cancelScan = useCallback(async () => {
     if (!scanFlight.current) return;
@@ -130,6 +148,7 @@ export function useDecisionModels(client: DecisionModelsClient) {
   }, [client, track]);
 
   useEffect(() => {
+    scopeChangePending.current = false;
     const cachedGeneration = scanGeneration.current;
     void reloadSources().catch(() => undefined);
     void reloadRouting();

@@ -931,4 +931,190 @@ describe("MCP hub describe budget and warm-up", () => {
     const withSecret = await hub.oauthServerRefWithSecrets(def!);
     expect(withSecret.oauthClient?.clientSecret).toBe("super-secret-value");
   });
+
+  it("reports incomplete HTTP header transfers without leaking values and keeps OAuth off when credentials are missing", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bycoda-mcp-import-partial-"));
+    dirs.push(dir);
+    const claudeConfig = join(dir, ".claude.json");
+    writeFileSync(
+      claudeConfig,
+      JSON.stringify({
+        mcpServers: {
+          templated: {
+            type: "http",
+            url: "https://api.example.test/mcp",
+            headers: {
+              "X-Tenant": "acme-tenant-secret",
+              Authorization: "Bearer ${API_TOKEN}",
+            },
+          },
+          reservedOnly: {
+            type: "http",
+            url: "https://reserved.example.test/mcp",
+            headers: {
+              Accept: "application/json",
+            },
+          },
+          reservedMixed: {
+            type: "http",
+            url: "https://mixed.example.test/mcp",
+            headers: {
+              "X-Tenant": "mixed-tenant",
+              Accept: "application/json",
+            },
+          },
+          vaultFail: {
+            type: "http",
+            url: "https://fail.example.test/mcp",
+            headers: {
+              Authorization: "Bearer top-secret-token",
+            },
+          },
+        },
+      }),
+    );
+    const vault = new Map<string, string>();
+    let failWrites = false;
+    const secretStore = {
+      get: async (ref: string) => vault.get(ref),
+      set: async (ref: string, value: string) => {
+        if (failWrites) throw new Error("vault locked");
+        vault.set(ref, value);
+      },
+      delete: async (ref: string) => void vault.delete(ref),
+    };
+    const open = () =>
+      new McpHub({
+        dataDir: dir,
+        files: {
+          claudeConfig,
+          pluginsDir: join(dir, "no-plugins"),
+          codexConfig: join(dir, "no-codex.toml"),
+        },
+        accountDirs: async () => ({ claude: [], codex: [] }),
+        adoptedValues: secretStore,
+        projectCredentialValues: secretStore,
+      });
+
+    const hub = open();
+    const templated = (await hub.manageServer(
+      { action: "import", name: "templated" },
+      undefined,
+      async () => {},
+    )) as {
+      hubName: string;
+      needsSignIn: boolean;
+      needsCredentials?: boolean;
+      warnings?: { setting: string; name?: string; reason: string }[];
+    };
+    expect(templated.needsSignIn).toBe(false);
+    expect(templated.needsCredentials).toBe(true);
+    expect(templated.warnings).toEqual([
+      { setting: "header", name: "Authorization", reason: "templated" },
+    ]);
+    expect(JSON.stringify(templated)).not.toContain("acme-tenant-secret");
+    expect(JSON.stringify(templated)).not.toContain("${API_TOKEN}");
+
+    // Completing missing Authorization after import merges case-insensitively on the Host without dropping X-Tenant.
+    const mergedResult = await hub.setProjectCredentials(
+      undefined,
+      templated.hubName,
+      { Authorization: "completed-secret" },
+      { merge: true },
+    );
+    expect(mergedResult).toEqual({ kind: "http", configured: true });
+    expect(JSON.stringify(mergedResult)).not.toContain("acme-tenant-secret");
+    expect(JSON.stringify(mergedResult)).not.toContain("completed-secret");
+
+    const reopenedAfterComplete = open();
+    const templatedDef = (await reopenedAfterComplete.inventory(undefined, true)).find(
+      (item) => item.managed?.name === "templated",
+    );
+    expect(templatedDef).toBeDefined();
+    expect(
+      await reopenedAfterComplete.projectCredentialsFor(undefined, templatedDef!),
+    ).toMatchObject({
+      values: {
+        "x-tenant": "acme-tenant-secret",
+        authorization: "Bearer completed-secret",
+      },
+    });
+
+    // Case-insensitive merge updates matching header name while preserving the other header.
+    await reopenedAfterComplete.setProjectCredentials(
+      undefined,
+      templated.hubName,
+      { "x-tenant": "updated-tenant" },
+      { merge: true },
+    );
+    const reopenedAfterUpdate = open();
+    expect(await reopenedAfterUpdate.projectCredentialsFor(undefined, templatedDef!)).toMatchObject(
+      {
+        values: {
+          "x-tenant": "updated-tenant",
+          authorization: "Bearer completed-secret",
+        },
+      },
+    );
+
+    // Explicit removal still clears all saved headers.
+    await reopenedAfterUpdate.clearProjectCredentials(undefined, templated.hubName);
+    expect(await open().projectCredentialsFor(undefined, templatedDef!)).toBeUndefined();
+
+    const reservedOnly = (await hub.manageServer(
+      { action: "import", name: "reservedOnly" },
+      undefined,
+      async () => {},
+    )) as {
+      needsSignIn: boolean;
+      needsCredentials?: boolean;
+      warnings?: { setting: string; name?: string; reason: string }[];
+    };
+    expect(reservedOnly.needsSignIn).toBe(true);
+    expect(reservedOnly.needsCredentials).toBeUndefined();
+    expect(reservedOnly.warnings).toEqual([
+      { setting: "header", name: "Accept", reason: "reserved" },
+    ]);
+    expect(JSON.stringify(reservedOnly)).not.toContain("application/json");
+
+    const reservedMixed = (await hub.manageServer(
+      { action: "import", name: "reservedMixed" },
+      undefined,
+      async () => {},
+    )) as {
+      needsSignIn: boolean;
+      needsCredentials?: boolean;
+      warnings?: { setting: string; name?: string; reason: string }[];
+    };
+    expect(reservedMixed.needsSignIn).toBe(false);
+    expect(reservedMixed.needsCredentials).toBeUndefined();
+    expect(reservedMixed.warnings).toEqual([
+      { setting: "header", name: "Accept", reason: "reserved" },
+    ]);
+    const reopened = open();
+    const mixedDef = (await reopened.inventory(undefined, true)).find(
+      (item) => item.managed?.name === "reservedMixed",
+    );
+    expect(mixedDef).toBeDefined();
+    expect(await reopened.projectCredentialsFor(undefined, mixedDef!)).toMatchObject({
+      values: { "x-tenant": "mixed-tenant" },
+    });
+
+    failWrites = true;
+    const failed = (await hub.manageServer(
+      { action: "import", name: "vaultFail" },
+      undefined,
+      async () => {},
+    )) as {
+      needsSignIn: boolean;
+      needsCredentials?: boolean;
+      warnings?: { setting: string; name?: string; reason: string }[];
+    };
+    expect(failed.needsSignIn).toBe(false);
+    expect(failed.needsCredentials).toBe(true);
+    expect(failed.warnings).toEqual([
+      { setting: "header", name: "Authorization", reason: "storageFailed" },
+    ]);
+    expect(JSON.stringify(failed)).not.toContain("top-secret-token");
+  });
 });

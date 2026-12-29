@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { z } from "zod";
 import type { SecretValueStore } from "../../secrets/secret-store";
 import { readStateFile, writeFileAtomic } from "../../storage/atomic-write";
@@ -47,6 +47,13 @@ const config = z.union([
   z.strictObject({
     command: z.string().trim().min(1).max(4096),
     args: z.array(z.string().max(8192)).max(128).optional(),
+    cwd: z
+      .string()
+      .trim()
+      .min(1)
+      .max(4096)
+      .refine((value) => isAbsolute(value) && !["\0", "\r", "\n"].some((ch) => value.includes(ch)))
+      .optional(),
     type: z.literal("stdio").optional(),
   }),
 ]);

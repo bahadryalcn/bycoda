@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { ManagedMcpServers } from "./managed-servers";
 import { osSecretValues, type SecretValueStore } from "../../secrets/secret-store";
 import { McpOAuth, type OAuthServerRef } from "./oauth/manager";
@@ -26,6 +26,7 @@ import {
 } from "./policy";
 import {
   osProjectMcpCredentialValues,
+  partitionImportCredentials,
   projectMcpAccount,
   ProjectMcpCredentials,
 } from "./project-credentials";
@@ -33,6 +34,7 @@ import { HubMemoryWatch } from "./rss";
 import {
   inventoryFiles,
   placeholdersResolve,
+  sameProjectPath,
   type AccountDirs,
   type InventoryFiles,
 } from "./inventory-sources";
@@ -283,7 +285,11 @@ export class McpHub {
             : {
                 command: item.config.command,
                 args: item.config.args,
-                ...(scope === "project" ? { cwd } : {}),
+                ...(item.config.cwd
+                  ? { cwd: item.config.cwd }
+                  : scope === "project"
+                    ? { cwd }
+                    : {}),
               }),
         };
       });
@@ -391,6 +397,35 @@ export class McpHub {
     const base = (cleaned || "server").slice(0, 34);
     let candidate = base;
     for (let n = 2; used.has(candidate); n++) candidate = `${base}-${n}`;
+    const warnings: {
+      setting: "header" | "env" | "cwd";
+      name?: string;
+      reason:
+        | "templated"
+        | "empty"
+        | "reserved"
+        | "invalid"
+        | "storageFailed"
+        | "insecureEndpoint"
+        | "unsupportedCwd";
+    }[] = [];
+    let customCwd: string | undefined;
+    if (def.kind === "stdio" && def.cwd) {
+      const trimmedCwd = def.cwd.trim();
+      const matchesScopeCwd = Boolean(cwd && sameProjectPath(trimmedCwd, cwd));
+      if (!matchesScopeCwd) {
+        if (
+          trimmedCwd.length > 0 &&
+          trimmedCwd.length <= 4096 &&
+          isAbsolute(trimmedCwd) &&
+          !["\0", "\r", "\n"].some((ch) => trimmedCwd.includes(ch))
+        ) {
+          customCwd = trimmedCwd;
+        } else {
+          warnings.push({ setting: "cwd", reason: "unsupportedCwd" });
+        }
+      }
+    }
     const config =
       def.kind === "http"
         ? { type: (def.transport ?? "http") as "http" | "sse", url: def.url! }
@@ -398,6 +433,7 @@ export class McpHub {
             type: "stdio" as const,
             command: def.command!,
             ...(def.args?.length ? { args: def.args } : {}),
+            ...(customCwd ? { cwd: customCwd } : {}),
           };
     const saved = (await this.managed.call(
       { action: "add", name: candidate, config },
@@ -409,18 +445,36 @@ export class McpHub {
     const effective = after.find((item) => item.profile?.id === saved.id);
     // Preserve static headers/env from the discovered definition inside the encrypted Host vault.
     let credentialsSaved = false;
+    let needsCredentials = false;
     const rawValues = def.kind === "http" ? def.headers : def.env;
-    if (effective && rawValues && Object.keys(rawValues).length > 0) {
-      const literalEntries = Object.entries(rawValues).filter(
-        ([, value]) => value.length > 0 && !/\$\{[^}]+\}|\{env:[^}]+\}/.test(value),
-      );
-      if (literalEntries.length > 0) {
-        try {
-          await this.projectCredentials.set(cwd, effective, Object.fromEntries(literalEntries));
-          credentialsSaved = true;
-          this.resetPublications();
-        } catch {
-          // Non-storable or reserved headers stay out of the vault; owner can set credentials manually.
+    const settingKind = def.kind === "http" ? "header" : "env";
+    if (rawValues && Object.keys(rawValues).length > 0) {
+      const { storable, skipped } = partitionImportCredentials(def.kind, rawValues, def.url);
+      for (const item of skipped) {
+        warnings.push({
+          setting: settingKind,
+          ...(item.name ? { name: item.name } : {}),
+          reason: item.reason,
+        });
+        if (item.reason === "templated" || item.reason === "empty") needsCredentials = true;
+      }
+      const storableKeys = Object.keys(storable);
+      if (storableKeys.length > 0) {
+        if (!effective) {
+          for (const key of storableKeys)
+            warnings.push({ setting: settingKind, name: key, reason: "storageFailed" });
+          needsCredentials = true;
+        } else {
+          try {
+            await this.projectCredentials.set(cwd, effective, storable);
+            credentialsSaved = true;
+            this.resetPublications();
+          } catch {
+            // Non-storable or vault errors stay out of the vault; report safe names so the owner can finish setup.
+            for (const key of storableKeys)
+              warnings.push({ setting: settingKind, name: key, reason: "storageFailed" });
+            needsCredentials = true;
+          }
         }
       }
     }
@@ -435,7 +489,9 @@ export class McpHub {
       ...saved,
       hubName,
       kind: def.kind,
-      needsSignIn: def.kind === "http" && !hasCredentials && !signedIn,
+      needsSignIn: def.kind === "http" && !hasCredentials && !signedIn && !needsCredentials,
+      ...(needsCredentials ? { needsCredentials: true } : {}),
+      ...(warnings.length ? { warnings } : {}),
     };
   }
 
@@ -505,9 +561,14 @@ export class McpHub {
     };
   }
 
-  async setProjectCredentials(cwd: string | undefined, name: string, values: unknown) {
+  async setProjectCredentials(
+    cwd: string | undefined,
+    name: string,
+    values: unknown,
+    options?: { merge?: boolean },
+  ) {
     const definition = await this.credentialTarget(cwd, name);
-    await this.projectCredentials.set(cwd, definition, values);
+    await this.projectCredentials.set(cwd, definition, values, options);
     this.resetPublications();
     return { kind: definition.kind, configured: true };
   }
