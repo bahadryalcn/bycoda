@@ -3,6 +3,7 @@
 //!
 //! The documents are untrusted, so they stay outside Tauri's webview manager, which would add the
 //! application IPC and the local-file asset protocol to every webview it creates.
+#![cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))] // -- no native page on Linux; the commands only refuse there.
 
 mod address;
 #[cfg(windows)]
