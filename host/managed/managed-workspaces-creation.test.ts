@@ -826,6 +826,129 @@ it("rollback cleans an initializing checkout with missing tracked files but pres
   expect(readFileSync(addedFile, "utf8")).toBe("keep me\n");
 });
 
+it("recovers an interrupted initializing checkout without an index and with stale index.lock, while keeping user files or edits", async () => {
+  const f = await fixture();
+  const extra = makeRepo(f.parent, "extra-interrupted");
+  for (const repo of [f.cwd, extra]) {
+    writeFileSync(join(repo, ".gitignore"), "*.log\n");
+    writeFileSync(join(repo, "alpha.txt"), "alpha-committed-content\n");
+    writeFileSync(join(repo, "beta.txt"), "beta-committed-content-long-line\n");
+    mkdirSync(join(repo, "nested"), { recursive: true });
+    writeFileSync(join(repo, "nested", "gamma.txt"), "gamma-committed\n");
+    gitAt(repo, "add", ".");
+    gitAt(repo, "commit", "-qm", "more files");
+  }
+
+  const worktreeAdminDir = (wtPath: string) => {
+    const pointer = readFileSync(join(wtPath, ".git"), "utf8").trim();
+    const match = /^gitdir:\s*(.+)$/i.exec(pointer);
+    if (!match) throw new Error(`Unexpected .git file in ${wtPath}: ${pointer}`);
+    return match[1].trim();
+  };
+
+  /** Reproduces a killed `git worktree add`: missing index, stale index.lock, initializing lock, partial files. */
+  const simulateInterruptedCheckout = (repo: string, wtPath: string) => {
+    const admin = worktreeAdminDir(wtPath);
+    rmSync(join(admin, "index"), { force: true });
+    writeFileSync(join(admin, "index.lock"), "stale lock");
+    gitAt(repo, "worktree", "lock", "--reason", "initializing", wtPath);
+    // Keep alpha.txt and .gitignore; remove the rest as if checkout stopped partway through.
+    rmSync(join(wtPath, "source.txt"), { force: true });
+    rmSync(join(wtPath, "nested"), { recursive: true, force: true });
+    return admin;
+  };
+
+  // (a) + (b) Primary killed mid-checkout: no index, stale index.lock, initializing lock, missing
+  //     files, and one 0-byte partly written file. Retry by prepare succeeds and leaves no index.lock.
+  const save = f.store.saveWorkspaceReceipt.bind(f.store);
+  const crashPrimary = vi
+    .spyOn(f.store, "saveWorkspaceReceipt")
+    .mockImplementation(async (scope, ...rest) => {
+      if (scope === "workspace.materialized") throw new Error("host killed mid-primary");
+      return save(scope, ...rest);
+    });
+  await expect(f.registry.prepare({ ...f.request, repositories: [extra] })).rejects.toThrow(
+    "host killed mid-primary",
+  );
+  crashPrimary.mockRestore();
+
+  const [primary] = await f.store.managedWorkspaces();
+  simulateInterruptedCheckout(f.cwd, primary.path);
+  writeFileSync(join(primary.path, "beta.txt"), "");
+
+  // Now fail right after the sibling worktree is created so we can interrupt the sibling too.
+  const crashSibling = vi
+    .spyOn(f.store, "saveWorkspaceReceipt")
+    .mockImplementation(async (scope, ...rest) => {
+      if (scope === "workspace.prepare.result") throw new Error("host killed mid-sibling");
+      return save(scope, ...rest);
+    });
+  await expect(f.registry.prepare({ ...f.request, repositories: [extra] })).rejects.toThrow(
+    "host killed mid-sibling",
+  );
+  crashSibling.mockRestore();
+
+  // Primary retry succeeded cleanly even with missing index, stale index.lock and empty beta.txt.
+  expect(readFileSync(join(primary.path, "alpha.txt"), "utf8")).toBe("alpha-committed-content\n");
+  expect(readFileSync(join(primary.path, "beta.txt"), "utf8")).toBe(
+    "beta-committed-content-long-line\n",
+  );
+  expect(readFileSync(join(primary.path, "nested", "gamma.txt"), "utf8")).toBe("gamma-committed\n");
+  expect(gitAt(primary.path, "status", "--porcelain")).toBe("");
+  expect(existsSync(join(worktreeAdminDir(primary.path), "index.lock"))).toBe(false);
+
+  // Now interrupt the sibling with missing index, stale index.lock, initializing lock and a strict
+  // prefix partial write of beta.txt, then retry prepare again.
+  const [operationId] = await f.store.uncommittedSiblingOperations();
+  const [sibling] = await f.store.workspaceSiblings({ operationId });
+  simulateInterruptedCheckout(extra, sibling.path);
+  writeFileSync(join(sibling.path, "beta.txt"), "beta-committed");
+
+  const retried = await f.registry.prepare({ ...f.request, repositories: [extra] });
+  expect(retried.workspace.path).toBe(primary.path);
+  expect(retried.extraWorktrees?.[extra]).toBe(sibling.path);
+  for (const wt of [primary.path, sibling.path]) {
+    expect(readFileSync(join(wt, "alpha.txt"), "utf8")).toBe("alpha-committed-content\n");
+    expect(readFileSync(join(wt, "beta.txt"), "utf8")).toBe("beta-committed-content-long-line\n");
+    expect(readFileSync(join(wt, "nested", "gamma.txt"), "utf8")).toBe("gamma-committed\n");
+    expect(gitAt(wt, "status", "--porcelain")).toBe("");
+    expect(existsSync(join(worktreeAdminDir(wt), "index.lock"))).toBe(false);
+  }
+  expect(gitAt(f.cwd, "worktree", "list", "--porcelain")).not.toContain("locked");
+  expect(gitAt(extra, "worktree", "list", "--porcelain")).not.toContain("locked");
+
+  // (c) An interrupted checkout with an added user file, an ignored user file, or a user-edited
+  //     committed file must be preserved (never force-removed).
+  const base = gitAt(extra, "rev-parse", "HEAD");
+  for (const scenario of ["added-file", "ignored-file", "edited-file"] as const) {
+    const wtPath = join(f.parent, `wt-keep-${scenario}`);
+    const record = { repository: extra, path: wtPath, branch: `by/keep-${scenario}`, base };
+    gitAt(extra, "worktree", "add", "-b", record.branch, wtPath);
+    simulateInterruptedCheckout(extra, wtPath);
+    let protectedFile: string;
+    let expectedContent: string;
+    if (scenario === "added-file") {
+      protectedFile = join(wtPath, "user-note.txt");
+      expectedContent = "user added\n";
+      writeFileSync(protectedFile, expectedContent);
+    } else if (scenario === "ignored-file") {
+      protectedFile = join(wtPath, "user-notes.log");
+      expectedContent = "ignored user file\n";
+      writeFileSync(protectedFile, expectedContent);
+    } else {
+      protectedFile = join(wtPath, "alpha.txt");
+      expectedContent = "alpha-edited-by-user\n";
+      writeFileSync(protectedFile, expectedContent);
+    }
+    await expect(rollbackExtraWorktree(record)).rejects.toThrow("uncommitted");
+    await expect(createExtraWorktree({ ...record, journal: [record] })).rejects.toThrow(
+      "uncommitted",
+    );
+    expect(existsSync(protectedFile)).toBe(true);
+    expect(readFileSync(protectedFile, "utf8")).toBe(expectedContent);
+  }
+});
+
 it("rename follows into the sibling rows so the workspace stays removable", async () => {
   const f = await fixture();
   const extra = makeRepo(f.parent, "extra");

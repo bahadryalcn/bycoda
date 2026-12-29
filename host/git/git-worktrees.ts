@@ -7,6 +7,7 @@ import {
   cp,
   lstat,
   mkdir,
+  mkdtemp,
   open,
   readFile,
   readdir,
@@ -16,6 +17,7 @@ import {
   rm,
   stat,
 } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import type { WorktreeRemovalReview } from "../../src/features/source-control/model/worktrees";
@@ -1279,20 +1281,88 @@ async function clearBrokenCheckout(repository: string, path: string, expectedBra
   }
 }
 
+const INITIALIZING_STATUS_MAX_BUFFER = 16 * 1024 * 1024;
+
 /**
- * Whether `git status --porcelain=v1 -z -uall` shows only missing tracked files (what a cancelled
- * `git worktree add` leaves before checkout finishes), with no modified, staged or untracked files.
+ * Compares an `initializing` worktree directly against its HEAD commit using a temporary index so
+ * neither the missing/locked worktree index nor any files on disk are touched. Allows only missing
+ * tracked files (` D`), files identical to HEAD, and at most one partly written file (` M`) whose
+ * on-disk bytes are empty or a strict prefix of what `git cat-file --filters` would check out.
  */
-function onlyMissingTrackedFiles(porcelainZ: string): boolean {
-  if (!porcelainZ) return true;
-  const entries = porcelainZ.split("\0").filter((entry) => entry.length > 0);
-  return entries.every((entry) => entry.startsWith(" D ") || entry.startsWith("D  "));
+async function isCleanInitializingCheckout(worktreePath: string): Promise<boolean> {
+  const headCommit = await creationRevision(worktreePath, "HEAD");
+  if (!headCommit || !/^[0-9a-f]{40,64}$/i.test(headCommit)) {
+    const entries = await readdir(worktreePath).catch(() => null);
+    return entries !== null && entries.length === 0;
+  }
+  let tempDir: string | undefined;
+  try {
+    tempDir = await mkdtemp(join(tmpdir(), "bycoda-wt-index-"));
+    const tempEnv = { ...process.env, ...gitEnv, GIT_INDEX_FILE: join(tempDir, "index") };
+    await hostGitExec.exec("git", ["read-tree", headCommit], {
+      cwd: worktreePath,
+      windowsHide: true,
+      env: tempEnv,
+      timeout: 60_000,
+      maxBuffer: 1024 * 1024,
+    });
+    const status = await hostGitExec.exec(
+      "git",
+      ["status", "--porcelain=v1", "-z", "-uall", "--ignored"],
+      {
+        cwd: worktreePath,
+        windowsHide: true,
+        env: tempEnv,
+        timeout: 60_000,
+        maxBuffer: INITIALIZING_STATUS_MAX_BUFFER,
+      },
+    );
+    const modifiedPaths: string[] = [];
+    for (const entry of status.stdout.split("\0")) {
+      if (!entry) continue;
+      if (entry.startsWith(" D ")) continue;
+      if (entry.startsWith(" M ")) {
+        modifiedPaths.push(entry.slice(3));
+        continue;
+      }
+      return false;
+    }
+    if (modifiedPaths.length === 0) return true;
+    if (modifiedPaths.length > 1) return false;
+    const relPath = modifiedPaths[0];
+    const filePath = join(worktreePath, relPath);
+    const info = await lstat(filePath);
+    if (!info.isFile() || info.isSymbolicLink()) return false;
+    const diskBytes = await readFile(filePath);
+    const expected = await hostGitExec.exec(
+      "git",
+      ["cat-file", "--filters", `${headCommit}:${relPath}`],
+      {
+        cwd: worktreePath,
+        windowsHide: true,
+        env: tempEnv,
+        encoding: "buffer",
+        timeout: 30_000,
+        maxBuffer: Math.max(INITIALIZING_STATUS_MAX_BUFFER, diskBytes.length + 1024 * 1024),
+      },
+    );
+    const expectedBytes = expected.stdout;
+    return (
+      diskBytes.length < expectedBytes.length &&
+      expectedBytes.subarray(0, diskBytes.length).equals(diskBytes)
+    );
+  } catch {
+    return false;
+  } finally {
+    if (tempDir) await rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+  }
 }
 
 /**
  * Forced removal is only for a checkout a killed `worktree add` left locked (`initializing`) and
- * holding no files the checkout did not write (missing tracked files are fine; modified, staged
- * or untracked files are not). User-locked or dirty checkouts are never destroyed.
+ * holding no files the checkout did not write (missing tracked files and at most one truncated
+ * prefix file are fine; edited, staged, untracked or ignored user files are not). User-locked or
+ * dirty checkouts are never destroyed.
  */
 async function removeOwnedWorktree(
   repository: string,
@@ -1306,6 +1376,14 @@ async function removeOwnedWorktree(
     }
     return;
   }
+  if (registered.locked) {
+    if (registered.lockReason !== "initializing")
+      throw new Error(`Worktree is locked and was kept: ${registered.path}`);
+    if (!(await isCleanInitializingCheckout(registered.path)))
+      throw new Error(`Worktree has uncommitted changes and was kept: ${registered.path}`);
+    await creationGit(repository, ["worktree", "remove", "-f", "-f", "--", registered.path]);
+    return;
+  }
   const status = await creationGit(registered.path, [
     "status",
     "--porcelain=v1",
@@ -1315,20 +1393,6 @@ async function removeOwnedWorktree(
     ({ stdout }) => ({ ok: true as const, stdout }),
     () => ({ ok: false as const, stdout: "" }),
   );
-  if (registered.locked) {
-    if (registered.lockReason !== "initializing")
-      throw new Error(`Worktree is locked and was kept: ${registered.path}`);
-    if (status.ok) {
-      if (!onlyMissingTrackedFiles(status.stdout))
-        throw new Error(`Worktree has uncommitted changes and was kept: ${registered.path}`);
-    } else {
-      const entries = await readdir(registered.path).catch(() => null);
-      if (!entries || entries.length > 0)
-        throw new Error(`Worktree has uncommitted changes and was kept: ${registered.path}`);
-    }
-    await creationGit(repository, ["worktree", "remove", "-f", "-f", "--", registered.path]);
-    return;
-  }
   if (!status.ok || status.stdout.length > 0)
     throw new Error(`Worktree has uncommitted changes and was kept: ${registered.path}`);
   await creationGit(repository, ["worktree", "remove", "--", registered.path]);
