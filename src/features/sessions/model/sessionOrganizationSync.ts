@@ -73,6 +73,7 @@ export function useSessionOrganizationSync(cwd: string, copies: string) {
     groupLayout(cwd, copies ? copies.split("\n") : []);
     let disposed = false;
     let refreshing = false;
+    let pendingReturnRefresh = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     function clearTimer() {
       if (timer === undefined) return;
@@ -90,6 +91,7 @@ export function useSessionOrganizationSync(cwd: string, copies: string) {
     async function refresh() {
       if (disposed || refreshing || document.hidden) return;
       refreshing = true;
+      pendingReturnRefresh = false;
       clearTimer();
       try {
         await refreshSessionLayout(cwd);
@@ -97,12 +99,22 @@ export function useSessionOrganizationSync(cwd: string, copies: string) {
         // Keep the last confirmed cache. Edits report their own failures.
       } finally {
         refreshing = false;
-        schedule();
+        if (pendingReturnRefresh && !disposed && !document.hidden) {
+          pendingReturnRefresh = false;
+          void refresh();
+        } else {
+          schedule();
+        }
       }
     }
     function onVisibilityChange() {
       if (document.hidden) {
+        pendingReturnRefresh = false;
         clearTimer();
+        return;
+      }
+      if (refreshing) {
+        pendingReturnRefresh = true;
         return;
       }
       void refresh();
