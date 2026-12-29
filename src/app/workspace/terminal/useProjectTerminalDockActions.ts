@@ -165,7 +165,11 @@ export function useProjectTerminalDockActions(deps: ProjectTerminalDockActionDep
       };
       // The last terminal takes the panel with it, so it asks even when idle.
       const last = dock?.pane.files.length === 1;
-      void confirmCloseTerminal(file, { last, remoteRuns: dock?.remoteRuns })
+      void confirmCloseTerminal(file, {
+        last,
+        remoteRuns: dock?.remoteRuns,
+        hostShells: dock?.hostShells,
+      })
         .then(async (ok) => {
           if (ok && (await settleRemoteRun(dock?.remoteRuns?.[fileId]))) finishClose();
         })
@@ -199,7 +203,7 @@ export function useProjectTerminalDockActions(deps: ProjectTerminalDockActionDep
         );
       };
 
-      void confirmCloseTerminals(closingFiles, undefined, dock.remoteRuns)
+      void confirmCloseTerminals(closingFiles, undefined, dock.remoteRuns, dock.hostShells)
         .then(async (ok) => {
           if (!ok) return;
           const resolved = await Promise.all(

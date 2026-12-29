@@ -143,6 +143,8 @@ export class ExternalTunnels {
   private owned = new Map<string, OwnedTunnelProcess>();
   /** Records still preparing their CLI. They are stoppable but own no process yet. */
   private pending = new Map<string, PendingInstall>();
+  /** In-memory leases per active tunnel so concurrent share windows only release their own hold. */
+  private readonly holders = new Map<string, Set<string>>();
   private installTail: Promise<unknown> = Promise.resolve();
   private queue: Promise<unknown> = Promise.resolve();
   private initialization?: Promise<void>;
@@ -201,8 +203,25 @@ export class ExternalTunnels {
     return run;
   }
 
+  private parseHolder(value: unknown): string | undefined {
+    if (value === undefined) return undefined;
+    if (typeof value !== "string" || !value.length || value.length > 128 || /\s/.test(value))
+      throw new TunnelError("invalid-target");
+    return value;
+  }
+
+  private addHolder(id: string, holder: string): void {
+    let set = this.holders.get(id);
+    if (!set) {
+      set = new Set();
+      this.holders.set(id, set);
+    }
+    set.add(holder);
+  }
+
   private cancelPending(record: ExternalTunnel, install: PendingInstall): void {
     this.pending.delete(record.id);
+    this.holders.delete(record.id);
     install.abort.abort();
     record.state = "stopped";
     delete record.issue;
@@ -605,14 +624,14 @@ export class ExternalTunnels {
   async start(input: Record<string, unknown> | TunnelStart): Promise<ExternalTunnel> {
     const begun = await this.serialized(() => this.begin(input));
     if (!begun.install) return begun.record;
-    const { record, install } = begun;
+    const { record, install, holder } = begun;
     let program: string | undefined;
     try {
       program = await this.installCli(install.abort.signal);
     } catch {
       // A failed or cancelled download leaves no program; finish decides which it was.
     }
-    return this.serialized(() => this.finish(record, install, program));
+    return this.serialized(() => this.finish(record, install, program, holder));
   }
 
   /** Lane turn two: launch only if this exact preparation is still the live one. */
@@ -620,6 +639,7 @@ export class ExternalTunnels {
     record: ExternalTunnel,
     install: PendingInstall,
     program: string | undefined,
+    holder?: string,
   ): Promise<ExternalTunnel> {
     // Stopped or closed during the download: the stopper already recorded the outcome.
     if (this.pending.get(record.id) !== install) return { ...record };
@@ -628,13 +648,15 @@ export class ExternalTunnels {
       return { ...record };
     }
     this.pending.delete(record.id);
-    return this.launchRecord(record, program);
+    const launched = await this.launchRecord(record, program);
+    return holder && this.active(record.id) ? { ...launched, leased: true } : launched;
   }
 
   private async failRecord(
     record: ExternalTunnel,
     issue: ExternalTunnel["issue"],
   ): Promise<ExternalTunnel> {
+    this.holders.delete(record.id);
     record.state = "error";
     record.issue = issue;
     await this.persist();
@@ -643,7 +665,7 @@ export class ExternalTunnels {
 
   private async begin(
     input: Record<string, unknown> | TunnelStart,
-  ): Promise<{ record: ExternalTunnel; install?: PendingInstall }> {
+  ): Promise<{ record: ExternalTunnel; install?: PendingInstall; holder?: string }> {
     await this.initialize();
     if (this.closing) throw new TunnelError("process-error");
     if (
@@ -653,6 +675,8 @@ export class ExternalTunnels {
       throw new TunnelError("invalid-target");
     const provider = input.provider as TunnelProvider;
     const target = input.target as TunnelStart["target"];
+    const holder = this.parseHolder(input.holder);
+    const lease = holder ?? "manual";
     // Funnel publishes this Host only; a dev server is never put on the internet through it.
     if (provider === "tailscale" && target !== "host") throw new TunnelError("invalid-target");
     if (input.automatic !== undefined) {
@@ -683,7 +707,12 @@ export class ExternalTunnels {
         record.target === target &&
         record.localUrl === localUrl,
     );
-    if (existing) return { record: { ...existing } };
+    if (existing) {
+      this.addHolder(existing.id, lease);
+      return {
+        record: { ...existing, reused: true, ...(holder ? { leased: true } : {}) },
+      };
+    }
     if (this.owned.size + this.pending.size >= MAX_ACTIVE) throw new TunnelError("process-error");
     const record: ExternalTunnel = {
       id: randomUUID(),
@@ -699,6 +728,7 @@ export class ExternalTunnels {
       this.records.splice(removable, 1);
     }
     this.records.push(record);
+    this.addHolder(record.id, lease);
     let program: string | undefined;
     try {
       program = await this.dependencies.executable(provider);
@@ -709,9 +739,16 @@ export class ExternalTunnels {
       // Release the lane: status and stop must not wait for the download.
       const install: PendingInstall = { abort: new AbortController() };
       this.pending.set(record.id, install);
-      return { record, install };
+      return {
+        record: holder ? { ...record, leased: true } : record,
+        install,
+        holder,
+      };
     }
-    return { record: await this.launchRecord(record, program) };
+    const launched = await this.launchRecord(record, program);
+    return {
+      record: holder && this.active(record.id) ? { ...launched, leased: true } : launched,
+    };
   }
 
   /** Lane work shared by both start turns: credential, origin probe, config, launch. */
@@ -809,6 +846,7 @@ export class ExternalTunnels {
         });
     } else if (event.type === "exit") {
       this.owned.delete(id);
+      this.holders.delete(id);
       delete record.publicUrl;
       if (record.state === "stopping" || record.issue === "stop-failed") {
         record.state = "stopped";
@@ -843,11 +881,29 @@ export class ExternalTunnels {
       }
       const record = this.records.find((entry) => entry.id === input.id);
       if (!record) throw new TunnelError("invalid-target");
+      const holder = this.parseHolder(input.holder);
+      if (holder) {
+        const holders = this.holders.get(record.id);
+        holders?.delete(holder);
+        if (holders && holders.size > 0) return { ...record, retained: true };
+        this.holders.delete(record.id);
+      } else {
+        this.holders.delete(record.id);
+      }
       const reopened = this.reopens(record);
+      const hasOtherActive = this.records.some(
+        (entry) =>
+          entry.id !== record.id &&
+          entry.provider === record.provider &&
+          entry.target === "host" &&
+          this.active(entry.id) &&
+          (this.holders.get(entry.id)?.size ?? 0) > 0,
+      );
       if (
         keepsOpen(record.provider) &&
         record.target === "host" &&
-        this.automatic[record.provider].enabled
+        this.automatic[record.provider].enabled &&
+        (!holder || !hasOtherActive)
       )
         await this.setAutomatic(record.provider, false);
       const preparing = this.pending.get(record.id);
@@ -911,6 +967,7 @@ export class ExternalTunnels {
           record.issue = "stop-failed";
         }
       }
+      this.holders.clear();
       if (this.initialized) await this.persist();
     });
   }

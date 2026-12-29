@@ -203,3 +203,120 @@ it("counts and names the other computers an app update also updates", async () =
   ]);
   expect(container.textContent).toContain("continue on their own afterwards");
 });
+
+it("warns on app discovery rejection without claiming idle, even with busy desktop sessions", async () => {
+  vi.mocked(readUpdateImpact).mockRejectedValueOnce(new Error("discovery failed"));
+  await act(async () => root.render(createElement(UpdateImpact, { target: "app" })));
+  expect(container.textContent).toContain("Computer activity could not be checked.");
+  expect(container.textContent).toContain("Unverified activity may also be interrupted.");
+  expect(container.textContent).toContain("Unknown");
+  expect(container.textContent).not.toContain("Idle");
+
+  // With busy desktop sessions and default auto-continue, keep the count AND the warning.
+  const local = { id: "desktop", busy: true } as ReturnType<typeof getSessions>[number];
+  vi.mocked(getSessions).mockReturnValue([local]);
+  const listener = vi.mocked(subscribeSessionCommits).mock.lastCall?.[0];
+  await act(async () => listener?.([], [local], false));
+  expect(container.textContent).toContain("1 running");
+  expect(container.textContent).toContain("Computer activity could not be checked.");
+  expect(container.textContent).toContain("Unverified activity may also be interrupted.");
+
+  // Recovery to verified idle returns to the compact empty state.
+  vi.mocked(getSessions).mockReturnValue([]);
+  vi.mocked(readUpdateImpact).mockResolvedValueOnce([
+    { id: "local", name: "Work PC", local: true, affected: true, running: 0, desktopRunning: 0 },
+  ]);
+  await act(async () => {
+    listener?.([local], [], false);
+    await vi.advanceTimersByTimeAsync(10_000);
+  });
+  expect(container.textContent).toBe("");
+});
+
+it("warns on unknown local-only app activity with and without busy desktop sessions, then clears on recovery", async () => {
+  vi.mocked(readUpdateImpact)
+    .mockResolvedValueOnce([
+      {
+        id: "this-computer",
+        name: "",
+        local: true,
+        affected: true,
+        running: null,
+        desktopRunning: null,
+      },
+    ])
+    .mockResolvedValueOnce([
+      { id: "this-computer", name: "", local: true, affected: true, running: 0, desktopRunning: 0 },
+    ]);
+  await act(async () => root.render(createElement(UpdateImpact, { target: "app" })));
+  expect(container.textContent).toContain("Computer activity could not be checked.");
+  expect(container.textContent).toContain("Unknown");
+  expect(container.textContent).not.toContain("Idle");
+
+  const local = { id: "desktop", busy: true } as ReturnType<typeof getSessions>[number];
+  vi.mocked(getSessions).mockReturnValue([local]);
+  const listener = vi.mocked(subscribeSessionCommits).mock.lastCall?.[0];
+  await act(async () => listener?.([], [local], false));
+  expect(container.textContent).toContain("1 running");
+  expect(container.textContent).toContain("Computer activity could not be checked.");
+
+  vi.mocked(getSessions).mockReturnValue([]);
+  await act(async () => {
+    listener?.([local], [], false);
+    await vi.advanceTimersByTimeAsync(10_000);
+  });
+  expect(container.textContent).toBe("");
+});
+
+it("keeps app impact unknown when a remote machine answers before the delayed local check after a discovery error", async () => {
+  let resolveRefresh!: (rows: Awaited<ReturnType<typeof readUpdateImpact>>) => void;
+  let emitMachine:
+    | ((row: Awaited<ReturnType<typeof readUpdateImpact>>[number]) => void)
+    | undefined;
+  vi.mocked(readUpdateImpact)
+    .mockRejectedValueOnce(new Error("discovery failed"))
+    .mockImplementationOnce(async (_target, onMachine) => {
+      emitMachine = onMachine;
+      return new Promise((resolve) => {
+        resolveRefresh = resolve;
+      });
+    });
+
+  await act(async () => root.render(createElement(UpdateImpact, { target: "app" })));
+  expect(container.textContent).toContain("Computer activity could not be checked.");
+  expect(container.textContent).toContain("Unknown");
+  expect(container.textContent).not.toContain("Idle");
+
+  // Trigger the scheduled refresh; the remote machine answers before the local check completes.
+  await act(async () => vi.advanceTimersByTimeAsync(10_000));
+  const remoteRow = {
+    id: "remote",
+    name: "Studio Mac",
+    local: false,
+    affected: false,
+    running: 1,
+    desktopRunning: 1,
+  };
+  await act(async () => emitMachine?.(remoteRow));
+  expect(container.textContent).toContain("Studio Mac");
+  expect(container.textContent).toContain("Computer activity could not be checked.");
+  expect(container.textContent).toContain("Unknown");
+  expect(container.textContent).not.toContain("Idle");
+
+  // Once the delayed local reply arrives, the unknown warning clears and verified Idle is shown.
+  const localRow = {
+    id: "local",
+    name: "Work PC",
+    local: true,
+    affected: true,
+    running: 0,
+    desktopRunning: 0,
+  };
+  await act(async () => {
+    emitMachine?.(localRow);
+    resolveRefresh([localRow, remoteRow]);
+  });
+  expect(container.textContent).not.toContain("Computer activity could not be checked.");
+  expect(container.textContent).not.toContain("Unknown");
+  expect(container.textContent).toContain("Idle");
+});

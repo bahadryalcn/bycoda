@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setConnectionErrorGate } from "../../../shared/ui/connectionErrorGate";
 import type { Block } from "../model/session";
 import { SubagentSheet } from "./SubagentSheet";
 
@@ -71,12 +72,24 @@ it("loads automatically on open, shows pending state, keeps the saved summary an
   });
   expect(host.textContent).toContain("Could not load the full output.");
   expect(host.textContent).toContain("Saved preview");
+  expect(button("Details")).toBeDefined();
+  await act(async () => button("Details").click());
+  expect(document.body.textContent).toContain("Read unavailable");
+  // Even while central feedback owns connection errors, Retry remains accessible.
+  try {
+    await act(async () => setConnectionErrorGate(() => true));
+    expect(host.textContent).not.toContain("Could not load the full output.");
+    expect(button("Retry")).toBeDefined();
+  } finally {
+    await act(async () => setConnectionErrorGate(null));
+  }
   await act(async () => button("Retry").click());
   expect(load.mock.calls).toEqual([
     ["remote-command", 9],
     ["remote-command", 9],
   ]);
   expect(host.textContent).not.toContain("Could not load the full output.");
+  expect(button("Details")).toBeUndefined();
 });
 
 it("ignores an older revision's completion while a newer revision needs retry", async () => {
@@ -94,6 +107,9 @@ it("ignores an older revision's completion while a newer revision needs retry", 
   expect(load).toHaveBeenCalledWith("remote-command", 9);
   await render(10);
   expect(host.textContent).toContain("Could not load the full output.");
+  expect(button("Details")).toBeDefined();
+  await act(async () => button("Details").click());
+  expect(document.body.textContent).toContain("New revision unavailable");
   await act(async () => finish());
   expect(host.textContent).toContain("Could not load the full output.");
   await act(async () => button("Retry").click());
@@ -103,4 +119,5 @@ it("ignores an older revision's completion while a newer revision needs retry", 
     ["remote-command", 10],
   ]);
   expect(host.textContent).not.toContain("Could not load the full output.");
+  expect(button("Details")).toBeUndefined();
 });

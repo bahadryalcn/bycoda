@@ -3,6 +3,7 @@ import { act, createElement, StrictMode, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import type { ITerminalOptions } from "@xterm/xterm";
+import { getLanguagePreference, setLanguagePreference } from "../../../shared/i18n";
 
 const pty = vi.hoisted(() => ({
   spawnPty: vi.fn(async () => {}),
@@ -1082,6 +1083,39 @@ it.each(["terminal input is backed up", "disconnected"])(
   },
 );
 
+it("localizes terminal startup refusal details in non-English locales", async () => {
+  const previous = getLanguagePreference();
+  await act(async () => setLanguagePreference("tr"));
+  const { host, root } = setup();
+  try {
+    await act(async () =>
+      root.render(
+        createElement(TerminalView, {
+          id: "tr-refused",
+          cwd: "/repo",
+          active: true,
+          canStart: () => false,
+        }),
+      ),
+    );
+    const details = Array.from(host.querySelectorAll("button")).find(
+      (button) => button.textContent === "Ayrıntılar",
+    );
+    expect(details).toBeDefined();
+    await act(async () => details!.click());
+    expect(document.body.textContent).toContain(
+      "İncelenen terminal kaynağı değişti veya özel hâle geldi",
+    );
+    expect(document.body.textContent).not.toContain(
+      "Reviewed terminal source changed or became private",
+    );
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    await act(async () => setLanguagePreference(previous));
+  }
+});
+
 it("waits for global event readiness before direct SSH spawn", async () => {
   const { host, root } = setup();
   let ready!: () => void;
@@ -1279,5 +1313,48 @@ it("does not hold a different terminal behind another one's teardown", async () 
       root.unmount();
     });
     host.remove();
+  }
+});
+
+it("explains exited terminal menu actions as closed instead of waiting for startup", async () => {
+  const { host, root } = setup();
+  const dockToolbarTarget = document.createElement("div");
+  document.body.append(dockToolbarTarget);
+  let onExit: ((code: number | null) => void) | undefined;
+  pty.subscribePty.mockImplementationOnce((...args: unknown[]) => {
+    onExit = args[2] as (code: number | null) => void;
+    return () => {};
+  });
+  try {
+    await act(async () => {
+      root.render(
+        createElement(TerminalView, {
+          id: "exit-menu-test",
+          cwd: "/tmp",
+          active: true,
+          dockToolbarTarget,
+        }),
+      );
+    });
+    await act(async () => {
+      onExit?.(0);
+    });
+    const opener = dockToolbarTarget.querySelector<HTMLButtonElement>(
+      'button[aria-label="Terminal pane actions"]',
+    )!;
+    expect(opener).not.toBeNull();
+    await act(async () => opener.click());
+    const suggestions = document.querySelector<HTMLButtonElement>(
+      '[role="menuitem"][aria-label="Command suggestions"]',
+    )!;
+    expect(suggestions).not.toBeNull();
+    expect(suggestions.getAttribute("aria-disabled")).toBe("true");
+    expect(suggestions.getAttribute("aria-description")).toBe("Terminal is closed.");
+  } finally {
+    await act(async () => {
+      root.unmount();
+    });
+    host.remove();
+    dockToolbarTarget.remove();
   }
 });

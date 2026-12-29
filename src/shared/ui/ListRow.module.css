@@ -91,6 +91,9 @@
   opacity: var(--ui-disabled-opacity, 0.5);
   cursor: default;
 }
+.row[aria-disabled="true"]:is([data-highlighted="true"], :focus-visible) {
+  background: var(--ui-surface-hover);
+}
 
 /* Slots. Leading icon 16, check 14, trailing shortcut / count / chevron. */
 .icon,

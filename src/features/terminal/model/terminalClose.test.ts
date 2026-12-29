@@ -38,6 +38,24 @@ describe("confirmCloseTerminal", () => {
     expect(confirmInApp).toHaveBeenCalledTimes(1);
   });
 
+  it("treats a Host shell as unknown before local PTY lookup", async () => {
+    const file = newTerminalFile("remote://host/repo", "remote-shell");
+    getPtyStatus.mockRejectedValue("Terminal is not running");
+    confirmInApp.mockResolvedValue(false);
+    await expect(
+      confirmCloseTerminal(file, {
+        hostShells: { [file.id]: { projectCwd: "remote://host/repo" } },
+      }),
+    ).resolves.toBe(false);
+    expect(getPtyStatus).not.toHaveBeenCalled();
+    expect(confirmInApp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining("Closing the terminal may stop running work"),
+        tone: "danger",
+      }),
+    );
+  });
+
   it("prompts when a process is running", async () => {
     const file = newTerminalFile("/repo", "agent-terminal");
     getPtyStatus.mockResolvedValue({ foreground: "npm" });
@@ -133,6 +151,26 @@ describe("confirmCloseTerminals", () => {
       expect.objectContaining({
         message:
           "These terminals may still have running processes:\n• unknown (process status unknown)\n• build (cargo)\n\nClosing them stops the work running in them.",
+      }),
+    );
+  });
+
+  it("includes Host shells as unknown in batch confirmation even without a local PTY", async () => {
+    const host = newTerminalFile("remote://host/repo", "remote-shell");
+    const idle = newTerminalFile("/repo", "idle");
+    getPtyStatus.mockImplementation(async (id: string) => {
+      if (id === idle.id) return { foreground: null, supported: true };
+      throw new Error("Terminal is not running");
+    });
+    confirmInApp.mockResolvedValue(false);
+    await expect(
+      confirmCloseTerminals([host, idle], undefined, undefined, new Set([host.id])),
+    ).resolves.toBe(false);
+    expect(getPtyStatus).toHaveBeenCalledExactlyOnceWith(idle.id);
+    expect(confirmInApp).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining("remote-shell"),
+        tone: "danger",
       }),
     );
   });

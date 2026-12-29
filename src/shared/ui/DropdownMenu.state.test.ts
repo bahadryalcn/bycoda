@@ -96,3 +96,56 @@ it("highlight=state handles keys from the opening button before the menu takes f
   trigger.remove();
   vi.unstubAllGlobals();
 });
+
+it("highlight=state inspects explained disabled rows while still skipping unexplained ones and blocking activation", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const trigger = document.createElement("button");
+  container.before(trigger);
+  trigger.focus();
+  const root = createRoot(container);
+  const onPick = vi.fn();
+  const explainedItems = [
+    { kind: "item" as const, id: "one", label: "One" },
+    { kind: "item" as const, id: "two", label: "Two", disabled: true },
+    {
+      kind: "item" as const,
+      id: "why",
+      label: "Why",
+      disabled: true,
+      disabledReason: "Turn on feature first.",
+    },
+    { kind: "item" as const, id: "three", label: "Three" },
+  ];
+  await act(async () =>
+    root.render(
+      createElement(DropdownMenu, {
+        anchor: trigger,
+        label: "Menu",
+        items: explainedItems,
+        highlight: "state",
+        onPick,
+        onClose: vi.fn(),
+      }),
+    ),
+  );
+  const menu = () => container.querySelector<HTMLElement>('[role="menu"]')!;
+  const row = (label: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((entry) =>
+      entry.textContent?.includes(label),
+    )!;
+  expect(menu().getAttribute("aria-activedescendant")).toBe(row("One").id);
+  // Skips unexplained "Two", lands on explained "Why" and reveals its reason.
+  await press(trigger, "ArrowDown");
+  expect(menu().getAttribute("aria-activedescendant")).toBe(row("Why").id);
+  expect(row("Why").getAttribute("aria-disabled")).toBe("true");
+  expect(container.textContent).toContain("Turn on feature first.");
+  await press(trigger, "Enter");
+  await press(trigger, " ");
+  expect(onPick).not.toHaveBeenCalled();
+  await act(async () => root.unmount());
+  container.remove();
+  trigger.remove();
+  vi.unstubAllGlobals();
+});
