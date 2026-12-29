@@ -186,8 +186,10 @@ export class ManagedMcpServers {
   private writes = Promise.resolve();
   private readonly cleanupFile: string;
   private pendingLoaded = false;
+  private cleanupUnreadable = false;
   private readonly pendingDeletes = new Set<string>();
   private readonly restoreFailed = new Set<string>();
+  private readonly diskPendingDeletes = new Set<string>();
   constructor(
     private readonly directory: string,
     private readonly secrets?: SecretValueStore,
@@ -195,21 +197,57 @@ export class ManagedMcpServers {
     this.cleanupFile = join(this.directory, "pending-secret-cleanup.json");
   }
 
-  private async loadPendingCleanup(): Promise<void> {
-    if (this.pendingLoaded) return;
+  private async loadPendingCleanup(forceReload = false): Promise<void> {
+    if (this.pendingLoaded && !forceReload && !this.cleanupUnreadable) return;
     this.pendingLoaded = true;
-    const result = await readStateFile(this.cleanupFile, parsePendingCleanup, {
-      quarantine: false,
-    }).catch(() => undefined);
-    if (result?.status === "ok") {
-      for (const ref of result.value.deletes) this.pendingDeletes.add(ref);
-      for (const ref of result.value.restoreFailed ?? []) this.restoreFailed.add(ref);
+    try {
+      const result = await readStateFile(this.cleanupFile, parsePendingCleanup, {
+        quarantine: false,
+      });
+      if (result.status === "ok") {
+        this.cleanupUnreadable = false;
+        this.diskPendingDeletes.clear();
+        for (const ref of result.value.deletes) {
+          this.pendingDeletes.add(ref);
+          this.diskPendingDeletes.add(ref);
+        }
+        for (const ref of result.value.restoreFailed ?? []) this.restoreFailed.add(ref);
+      } else if (result.status === "missing") {
+        this.cleanupUnreadable = false;
+        this.diskPendingDeletes.clear();
+      } else {
+        this.cleanupUnreadable = true;
+        console.warn(
+          "Pending MCP OAuth client secret cleanup record on disk is corrupt or unreadable.",
+        );
+      }
+    } catch (error) {
+      this.cleanupUnreadable = true;
+      console.warn(
+        "Failed to read pending MCP OAuth client secret cleanup record:",
+        error instanceof Error ? error.message : String(error),
+      );
     }
   }
 
-  private async savePendingCleanup(): Promise<void> {
+  private async savePendingCleanup(options?: { throwOnError?: boolean }): Promise<void> {
     if (!this.pendingDeletes.size && !this.restoreFailed.size) {
-      await unlink(this.cleanupFile).catch(() => undefined);
+      try {
+        await unlink(this.cleanupFile);
+        this.diskPendingDeletes.clear();
+        this.cleanupUnreadable = false;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") {
+          this.diskPendingDeletes.clear();
+          this.cleanupUnreadable = false;
+          return;
+        }
+        console.warn(
+          "Failed to remove pending MCP OAuth client secret cleanup record:",
+          error instanceof Error ? error.message : String(error),
+        );
+        if (options?.throwOnError) throw error;
+      }
       return;
     }
     const payload: PendingSecretCleanup = {
@@ -220,15 +258,52 @@ export class ManagedMcpServers {
     try {
       await mkdir(dirname(this.cleanupFile), { recursive: true, mode: 0o700 });
       await writeFileAtomic(this.cleanupFile, JSON.stringify(payload), { mode: 0o600 });
-    } catch {
-      // Keep the in-memory set; next successful write persists or clears it.
+      this.diskPendingDeletes.clear();
+      for (const ref of this.pendingDeletes) this.diskPendingDeletes.add(ref);
+      this.cleanupUnreadable = false;
+    } catch (error) {
+      if (error instanceof AtomicWritePublishedError) {
+        this.diskPendingDeletes.clear();
+        for (const ref of this.pendingDeletes) this.diskPendingDeletes.add(ref);
+        this.cleanupUnreadable = false;
+        console.warn(
+          "Pending MCP OAuth client secret cleanup record published with post-rename warning:",
+          error.message,
+        );
+        return;
+      }
+      console.warn(
+        "Failed to persist pending MCP OAuth client secret cleanup record:",
+        error instanceof Error ? error.message : String(error),
+      );
+      if (options?.throwOnError) throw error;
     }
   }
 
   private async clearPendingRef(ref: string): Promise<void> {
     await this.loadPendingCleanup();
-    const changed = this.pendingDeletes.delete(ref) || this.restoreFailed.delete(ref);
-    if (changed) await this.savePendingCleanup();
+    if (this.cleanupUnreadable) {
+      await this.loadPendingCleanup(true);
+      if (this.cleanupUnreadable)
+        throw new Error(
+          "Cannot save MCP OAuth client secret while pending secret cleanup record on disk is unreadable; retry shortly.",
+        );
+    }
+    const hadDelete = this.pendingDeletes.has(ref);
+    const hadRestore = this.restoreFailed.has(ref);
+    if (!hadDelete && !hadRestore && !this.diskPendingDeletes.has(ref)) return;
+    this.pendingDeletes.delete(ref);
+    this.restoreFailed.delete(ref);
+    try {
+      await this.savePendingCleanup({ throwOnError: true });
+    } catch (error) {
+      if (hadDelete) this.pendingDeletes.add(ref);
+      if (hadRestore) this.restoreFailed.add(ref);
+      throw new Error(
+        "Cannot save MCP OAuth client secret until pending secret cleanup is cancelled on disk; retry shortly.",
+        { cause: error },
+      );
+    }
   }
 
   private async deleteSecretRecoverable(ref: string, id: string): Promise<void> {
@@ -278,7 +353,10 @@ export class ManagedMcpServers {
   private async drainPendingDeletes(): Promise<void> {
     if (!this.secrets) return;
     await this.loadPendingCleanup();
-    if (!this.pendingDeletes.size) return;
+    if (!this.pendingDeletes.size) {
+      if (!this.restoreFailed.size && this.diskPendingDeletes.size) await this.savePendingCleanup();
+      return;
+    }
     let changed = false;
     for (const ref of [...this.pendingDeletes]) {
       try {
@@ -290,7 +368,11 @@ export class ManagedMcpServers {
         // Keep queued on disk for the next operation or restart.
       }
     }
-    if (changed) await this.savePendingCleanup();
+    if (
+      changed ||
+      (!this.pendingDeletes.size && !this.restoreFailed.size && this.diskPendingDeletes.size)
+    )
+      await this.savePendingCleanup();
   }
 
   async clientSecret(id: string): Promise<string | undefined> {
@@ -314,7 +396,10 @@ export class ManagedMcpServers {
   }
 
   async list(cwd?: string) {
-    if (this.secrets && (!this.pendingLoaded || this.pendingDeletes.size > 0)) {
+    if (
+      this.secrets &&
+      (!this.pendingLoaded || this.pendingDeletes.size > 0 || this.diskPendingDeletes.size > 0)
+    ) {
       const drain = this.writes.then(() => this.drainPendingDeletes());
       this.writes = drain.then(
         () => undefined,

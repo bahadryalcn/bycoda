@@ -21,6 +21,20 @@ import { AtomicWritePublishedError, writeFileAtomic } from "../../../storage/ato
 const atomicMock = vi.hoisted(() => ({
   realWrite: undefined as typeof writeFileAtomic | undefined,
 }));
+const fsHooks = vi.hoisted(() => ({
+  unlinkErrorFor: undefined as undefined | ((target: string) => Error | undefined),
+}));
+vi.mock("node:fs/promises", async (original) => {
+  const actual = await original<typeof import("node:fs/promises")>();
+  return {
+    ...actual,
+    unlink: async (...args: Parameters<typeof actual.unlink>) => {
+      const error = fsHooks.unlinkErrorFor?.(String(args[0]));
+      if (error) throw error;
+      return actual.unlink(...args);
+    },
+  };
+});
 vi.mock("../../../storage/atomic-write", async (original) => {
   const actual = await original<typeof import("../../../storage/atomic-write")>();
   atomicMock.realWrite = actual.writeFileAtomic;
@@ -31,6 +45,7 @@ const dirs: string[] = [];
 const servers: Server[] = [];
 const closers: (() => void)[] = [];
 afterEach(async () => {
+  fsHooks.unlinkErrorFor = undefined;
   if (atomicMock.realWrite) vi.mocked(writeFileAtomic).mockImplementation(atomicMock.realWrite);
   closers.splice(0).forEach((close) => close());
   await Promise.all(servers.splice(0).map((s) => new Promise((r) => s.close(r))));
@@ -1263,5 +1278,58 @@ describe("OAuthStore publication consistency and capacity", () => {
     const restarted = new OAuthStore(dir, values);
     expect(await restarted.entries()).toEqual([]);
     expect(vault.has(vaultKey)).toBe(false);
+  });
+
+  it("refuses to reuse a key while its pending-delete record cannot be unlinked, and preserves the new sign-in across restart once cancelled", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bycoda-oauth-unlink-fail-"));
+    dirs.push(dir);
+    const vault = new Map<string, string>();
+    let failDeletes = false;
+    const values = {
+      get: async (ref: string) => vault.get(ref),
+      set: async (ref: string, value: string) => {
+        vault.set(ref, value);
+      },
+      delete: async (ref: string) => {
+        if (failDeletes) throw new Error("vault delete failed");
+        vault.delete(ref);
+      },
+    };
+    const store = new OAuthStore(dir, values);
+    const id = credentialId("linear", "https://mcp.example/mcp");
+    const vaultKey = `mcp-oauth:${id}`;
+    const cleanupFile = join(dir, "mcp-hub", "oauth", "pending-cleanup.json");
+
+    await store.put(sampleEntry(id, { expiresAt: 2_000_000 }), sampleCred("acc-old", "ref-old"));
+    failDeletes = true;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await store.remove(id);
+      // Vault delete recovers, but unlinking pending-cleanup.json fails.
+      failDeletes = false;
+      fsHooks.unlinkErrorFor = (target) =>
+        target.endsWith("pending-cleanup.json")
+          ? Object.assign(new Error("unlink EACCES"), { code: "EACCES" })
+          : undefined;
+      await expect(
+        store.put(sampleEntry(id, { expiresAt: 3_000_000 }), sampleCred("acc-new", "ref-new")),
+      ).rejects.toThrow(/cleanup/i);
+    } finally {
+      warn.mockRestore();
+    }
+    expect(vault.get(vaultKey)).toBeUndefined();
+    expect(readFileSync(cleanupFile, "utf8")).toContain(vaultKey);
+
+    // Once unlink works again, signing in cancels the cleanup record durably and survives restart.
+    fsHooks.unlinkErrorFor = undefined;
+    const restarted = new OAuthStore(dir, values);
+    await restarted.put(
+      sampleEntry(id, { expiresAt: 3_000_000 }),
+      sampleCred("acc-new", "ref-new"),
+    );
+
+    const afterRestart = new OAuthStore(dir, values);
+    expect(await afterRestart.entries()).toHaveLength(1);
+    expect(JSON.parse(vault.get(vaultKey)!).tokens.accessToken).toBe("acc-new");
   });
 });
