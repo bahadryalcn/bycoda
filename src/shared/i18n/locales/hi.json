@@ -6780,6 +6780,7 @@
   "Saving recovery copy…": "पुनर्प्राप्ति प्रति सहेजी जा रही है…",
   "Saved as new note": "नए नोट के रूप में सहेजा गया",
   "Edit the unadmitted text before retrying.": "पुनः प्रयास करने से पहले अस्वीकृत पाठ संपादित करें।",
+  "Resolve the conflict before retrying.": "पुनः प्रयास करने से पहले टकराव हल करें।",
   "{p0} of {p1} notes were not updated.": "{p1} में से {p0} नोट्स अपडेट नहीं हुए।",
   "{p0} notes have unsaved edits in the editor and were left unchanged.": "{p0} नोट्स में एडिटर के बिना सहेजे संपादन हैं और उन्हें अपरिवर्तित रखा गया।",
   "This note has no content to add to chat.": "चैट में जोड़ने के लिए इस नोट में कोई सामग्री नहीं है।",

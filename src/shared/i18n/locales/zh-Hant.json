@@ -7442,6 +7442,7 @@
   "Saving recovery copy…": "正在儲存恢復副本…",
   "Saved as new note": "已另存為新筆記",
   "Edit the unadmitted text before retrying.": "重試前請先編輯未接收的文字。",
+  "Resolve the conflict before retrying.": "重試前請先解決衝突。",
   "Document": "文件",
   "Read document": "閱讀文件",
   "Insert": "插入",

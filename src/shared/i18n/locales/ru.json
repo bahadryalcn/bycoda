@@ -6879,6 +6879,7 @@
   "Saving recovery copy…": "Сохранение резервной копии…",
   "Saved as new note": "Сохранено как новая заметка",
   "Edit the unadmitted text before retrying.": "Отредактируйте непринятый текст перед повторной попыткой.",
+  "Resolve the conflict before retrying.": "Устраните конфликт перед повторной попыткой.",
   "Document": "Документ",
   "Read document": "Читать документ",
   "Insert": "Вставить",
