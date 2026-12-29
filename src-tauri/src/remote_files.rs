@@ -668,6 +668,25 @@ fn publish_manifest_atomic(directory: &Path, bytes: &[u8]) -> Result<(), String>
     Ok(())
 }
 
+fn ensure_active_transfer(
+    id: &str,
+    transfer_arc: &Arc<Mutex<CopyTransfer>>,
+    transfer: &CopyTransfer,
+) -> Result<(), String> {
+    if transfer.complete {
+        return Err("File download is no longer active".into());
+    }
+    let active = transfers()
+        .lock()
+        .map_err(|_| "File transfers are unavailable")?
+        .get(id)
+        .is_some_and(|current| Arc::ptr_eq(current, transfer_arc));
+    if !active {
+        return Err("File download is no longer active".into());
+    }
+    Ok(())
+}
+
 fn finish_with(
     id: &str,
     authorize: impl FnOnce(&Path, &Path) -> Result<(), String>,
@@ -682,6 +701,7 @@ fn finish_with(
     let mut transfer = transfer_arc
         .lock()
         .map_err(|_| "File transfers are unavailable")?;
+    ensure_active_transfer(id, &transfer_arc, &transfer)?;
     transfer.touched = Instant::now();
     if transfer.received != transfer.expected {
         return Err("File download is incomplete".into());
@@ -695,6 +715,7 @@ fn finish_with(
     // before reading it and before external apps open the committed copy.
     transfer.file.take();
     authorize(&transfer.path, &transfer.base)?;
+    ensure_active_transfer(id, &transfer_arc, &transfer)?;
     let manifest = CopyManifest {
         source: transfer.source.clone(),
         name: transfer
@@ -729,6 +750,15 @@ fn finish_with(
     Ok(path)
 }
 
+fn cancel(id: &str) -> Result<(), String> {
+    let removed = transfers()
+        .lock()
+        .map_err(|_| "File transfers are unavailable")?
+        .remove(id);
+    drop(removed);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn finish_remote_file_copy(app: AppHandle, id: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -749,16 +779,9 @@ pub async fn finish_remote_file_copy(app: AppHandle, id: String) -> Result<Strin
 
 #[tauri::command]
 pub async fn cancel_remote_file_copy(id: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let removed = transfers()
-            .lock()
-            .map_err(|_| "File transfers are unavailable")?
-            .remove(&id);
-        drop(removed);
-        Ok(())
-    })
-    .await
-    .map_err(|error| error.to_string())?
+    tauri::async_runtime::spawn_blocking(move || cancel(&id))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 /// Grant the asset protocol only after the existing native file-access decision.
@@ -794,6 +817,8 @@ pub async fn prepare_local_file(
 mod tests {
     use super::*;
 
+    static TEST_TRANSFERS: Mutex<()> = Mutex::new(());
+
     #[test]
     fn filenames_are_portable_and_cannot_escape_the_copy_directory() {
         assert_eq!(safe_name("/tmp/../résumé.mp4"), "résumé.mp4");
@@ -804,6 +829,7 @@ mod tests {
 
     #[test]
     fn transfer_rejects_out_of_order_and_oversized_chunks_and_cleans_partial_files() {
+        let _serial = TEST_TRANSFERS.lock().unwrap_or_else(|e| e.into_inner());
         let base = std::env::temp_dir().join(format!("bycoda-copy-test-{}", uuid::Uuid::new_v4()));
         let id = begin(&base, "video.mp4", 3, "remote://mac/video.mp4:version").unwrap();
         let path = transfers().lock().unwrap()[&id]
@@ -822,6 +848,7 @@ mod tests {
 
     #[test]
     fn cached_copies_match_the_source_version_and_preserve_user_edits() {
+        let _serial = TEST_TRANSFERS.lock().unwrap_or_else(|e| e.into_inner());
         let base = std::env::temp_dir().join(format!("bycoda-copy-test-{}", uuid::Uuid::new_v4()));
         let key = "remote://mac/report.pdf:version-one";
         let id = begin(&base, "report.pdf", 3, key).unwrap();
@@ -952,6 +979,7 @@ mod tests {
 
     #[test]
     fn sweep_removes_expired_copies_and_old_interrupted_transfers_only() {
+        let _serial = TEST_TRANSFERS.lock().unwrap_or_else(|e| e.into_inner());
         let (base, root) = scratch();
         let expired = stored(&root, "old", 10, Duration::from_secs(31 * 24 * HOURS));
         let kept = stored(&root, "kept", 10, Duration::from_secs(2 * HOURS));
@@ -975,6 +1003,7 @@ mod tests {
 
     #[test]
     fn finish_retains_transfer_for_same_id_retry_and_early_finish_allows_remaining_append() {
+        let _serial = TEST_TRANSFERS.lock().unwrap_or_else(|e| e.into_inner());
         let base = std::env::temp_dir().join(format!("bycoda-copy-retry-{}", uuid::Uuid::new_v4()));
         let key = "remote://mac/archive.bin:v1";
         let id = begin(&base, "archive.bin", 6, key).unwrap();
@@ -1010,6 +1039,111 @@ mod tests {
             cached(&base, key).unwrap().as_deref(),
             Some(Path::new(&committed))
         );
+
+        std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn concurrent_finish_publishes_once_and_cancel_invalidates_waiting_finish() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Barrier;
+
+        let _serial = TEST_TRANSFERS.lock().unwrap_or_else(|e| e.into_inner());
+        let base =
+            std::env::temp_dir().join(format!("bycoda-copy-concurrent-{}", uuid::Uuid::new_v4()));
+        let key1 = "remote://mac/concurrent.bin:v1";
+        let id1 = begin(&base, "concurrent.bin", 3, key1).unwrap();
+        append(&id1, 0, "YWJj").unwrap();
+
+        let published = Arc::new(AtomicUsize::new(0));
+        let entered = Arc::new(Barrier::new(2));
+        let release = Arc::new(Barrier::new(2));
+        let id1_first = id1.clone();
+        let pub_first = published.clone();
+        let entered_first = entered.clone();
+        let release_first = release.clone();
+        let first = std::thread::spawn(move || {
+            finish_with(
+                &id1_first,
+                |_, _| {
+                    entered_first.wait();
+                    release_first.wait();
+                    Ok(())
+                },
+                |dir, bytes| {
+                    pub_first.fetch_add(1, Ordering::SeqCst);
+                    publish_manifest_atomic(dir, bytes)
+                },
+            )
+        });
+
+        // Wait until first holds the transfer lock, then start second so both share the Arc.
+        entered.wait();
+        let arc_probe = transfers().lock().unwrap().get(&id1).cloned().unwrap();
+        let id1_second = id1.clone();
+        let pub_second = published.clone();
+        let second = std::thread::spawn(move || {
+            finish_with(
+                &id1_second,
+                |_, _| Ok(()),
+                |dir, bytes| {
+                    pub_second.fetch_add(1, Ordering::SeqCst);
+                    publish_manifest_atomic(dir, bytes)
+                },
+            )
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        // Strong count reaches 4: map + arc_probe + first + second waiting on the transfer lock.
+        while Arc::strong_count(&arc_probe) < 4 {
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        drop(arc_probe);
+        release.wait();
+
+        let first_result = first.join().unwrap();
+        let second_result = second.join().unwrap();
+        assert!(first_result.is_ok(), "{first_result:?}");
+        assert_eq!(
+            second_result.unwrap_err(),
+            "File download is no longer active"
+        );
+        assert_eq!(published.load(Ordering::SeqCst), 1);
+
+        // Cancel invalidates a waiting finish call before it can authorize or publish.
+        let key2 = "remote://mac/cancelled.bin:v1";
+        let id2 = begin(&base, "cancelled.bin", 3, key2).unwrap();
+        append(&id2, 0, "ZGVm").unwrap();
+        let arc2 = transfers().lock().unwrap().get(&id2).cloned().unwrap();
+        let guard2 = arc2.lock().unwrap();
+        let pub_cancel = Arc::new(AtomicUsize::new(0));
+        let pub_cancel_worker = pub_cancel.clone();
+        let id2_worker = id2.clone();
+        let waiting = std::thread::spawn(move || {
+            finish_with(
+                &id2_worker,
+                |_, _| Ok(()),
+                |dir, bytes| {
+                    pub_cancel_worker.fetch_add(1, Ordering::SeqCst);
+                    publish_manifest_atomic(dir, bytes)
+                },
+            )
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        // Strong count reaches 3: map + arc2 + waiting thread blocked on guard2.
+        while Arc::strong_count(&arc2) < 3 {
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        cancel(&id2).unwrap();
+        drop(guard2);
+        drop(arc2);
+        assert_eq!(
+            waiting.join().unwrap().unwrap_err(),
+            "File download is no longer active"
+        );
+        assert_eq!(pub_cancel.load(Ordering::SeqCst), 0);
+        assert!(cached(&base, key2).unwrap().is_none());
 
         std::fs::remove_dir_all(base).unwrap();
     }
