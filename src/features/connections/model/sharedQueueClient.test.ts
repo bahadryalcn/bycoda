@@ -1099,6 +1099,41 @@ describe("drain lease", () => {
     expect((await host.queues.get("chat")).drain?.epoch).toBe(lease.epoch);
   });
 
+  it("tracks and renews an active non-holder edit and releases it when the editor closes", async () => {
+    const host = leasedHost();
+    const holder = host.client("desktop:holder");
+    await holder.initialize();
+    holder.update((queue) => enqueueRemoteMessage(queue, waitingRow("a")));
+    await holder.sync();
+    expect(holder.canDrain()).toBe(true);
+    expect(holder.editRenewAt()).toBeUndefined();
+
+    const editor = host.client("desktop:editor");
+    await editor.initialize();
+    expect(editor.heldLease()).toBeUndefined();
+    editor.update((queue) => ({ ...queue, editingId: "a" }));
+    await editor.sync();
+    expect(editor.editRenewAt()).toBeDefined();
+    expect(holder.editRenewAt()).toBeUndefined();
+
+    // Editor sync halfway through renews its edit while holder's lease keeps running.
+    host.clock.at += QUEUE_LEASE_TTL_MS / 2;
+    vi.advanceTimersByTime(QUEUE_LEASE_TTL_MS / 2);
+    expect(await host.queues.renew("chat", "desktop:holder", 1)).not.toBeNull();
+    await editor.sync();
+    host.clock.at += QUEUE_LEASE_TTL_MS / 2 + 1_000;
+    vi.advanceTimersByTime(QUEUE_LEASE_TTL_MS / 2 + 1_000);
+    expect(await host.queues.renew("chat", "desktop:holder", 1)).not.toBeNull();
+    expect((await host.queues.reapStale("chat")).editingId).toBe("a");
+
+    // Closing the non-holder editor window releases its edit without dropping holder's drain lease.
+    await editor.releaseLease();
+    const afterRelease = await host.queues.get("chat");
+    expect(afterRelease.editingId).toBeUndefined();
+    expect(afterRelease.drain?.holder).toBe("desktop:holder");
+    expect(editor.editRenewAt()).toBeUndefined();
+  });
+
   it("passes the host's extra bookkeeping along without tripping over it", async () => {
     const host = leasedHost();
     const plain = host.client("desktop:win");

@@ -911,20 +911,37 @@ export function useSharedLocalQueues(
       if (retryTimer !== undefined) clearTimeout(retryTimer);
       leaseTimer = retryTimer = undefined;
       let leaseAt: number | undefined;
+      const leaseWatch = new Set<string>();
       let failed = preparationFailed;
       for (const id of owned) {
         const client = localQueues.get(id)?.client;
         if (!client) continue;
         const end = client.foreignLeaseEnds();
-        if (end !== undefined) leaseAt = Math.min(leaseAt ?? end, end);
+        if (end !== undefined) {
+          leaseAt = Math.min(leaseAt ?? end, end);
+          leaseWatch.add(id);
+        }
+        const editAt = client.editRenewAt();
+        if (editAt !== undefined) {
+          leaseAt = Math.min(leaseAt ?? editAt, editAt);
+          leaseWatch.add(id);
+        }
         if (client.snapshot().error) failed = true;
       }
       if (leaseAt !== undefined)
         leaseTimer = setTimeout(
           () => {
-            for (const id of owned) {
-              const end = localQueues.get(id)?.client.foreignLeaseEnds();
-              if (end === undefined || end - Date.now() < 1_000) woken.add(id);
+            for (const id of leaseWatch) {
+              const client = localQueues.get(id)?.client;
+              if (!client) continue;
+              const end = client.foreignLeaseEnds();
+              const editAt = client.editRenewAt();
+              if (
+                (end === undefined && editAt === undefined) ||
+                (end !== undefined && end - Date.now() < 1_000) ||
+                (editAt !== undefined && editAt - Date.now() < 1_000)
+              )
+                woken.add(id);
             }
             void tick();
           },

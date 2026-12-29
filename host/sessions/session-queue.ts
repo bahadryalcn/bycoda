@@ -74,6 +74,8 @@ export const CLAIM_LEGACY_GRACE_MS = 60000;
  * time to spare; long enough that a fast heartbeat does not write per beat.
  */
 export const QUEUE_RENEW_AFTER_MS = 15000;
+/** An active queue edit expires this long after its editor stops renewing it. */
+export const QUEUE_EDIT_TTL_MS = QUEUE_LEASE_TTL_MS;
 /** The claimant of a parked steer the host promotes itself. */
 export const HOST_STEER_CLIENT = "host:steer";
 /** Fields the host keeps beyond the shared shape; clients that do not know them ignore them. */
@@ -115,6 +117,8 @@ type StoredQueue = SharedQueue & {
   steeredRows?: string[];
   /** Client that set `editingId`, Host-only so a closing or expired window does not strand it. */
   editingClientId?: string;
+  /** When `editingId` expires if its editor stops renewing; Host-only, never sent on the wire. */
+  editingExpiresAt?: number;
 };
 const runOnlyRows = (queue: SharedQueue): string[] => (queue as StoredQueue).steerRunOnly ?? [];
 const agentRows = (queue: SharedQueue): string[] => (queue as StoredQueue).agentRows ?? [];
@@ -249,12 +253,15 @@ export class SessionQueues {
       // A claimed one waits for `reconcileSteerClaims` to learn what its block says.
       const marked = queue.steerWhenReady !== undefined || runOnlyRows(queue).length > 0;
       const staleEdit =
-        queue.editingId !== undefined || (queue as StoredQueue).editingClientId !== undefined;
+        queue.editingId !== undefined ||
+        (queue as StoredQueue).editingClientId !== undefined ||
+        (queue as StoredQueue).editingExpiresAt !== undefined;
       if (!owned && queue.status !== "restored" && !marked && !staleEdit) continue;
       delete queue.steerWhenReady;
       // No UI edit dialog survives a Host restart.
       delete queue.editingId;
       delete (queue as StoredQueue).editingClientId;
+      delete (queue as StoredQueue).editingExpiresAt;
       // One that was given up on while it was being written may have been sent: it stays held,
       // as an agent's text, exactly as `settleParked` leaves it.
       const held = runOnlyRows(queue).filter((rowId) =>
@@ -292,7 +299,7 @@ export class SessionQueues {
         .prepare("SELECT session_id, payload FROM session_queues")
         .all()) {
         const queue = JSON.parse(String(row.payload)) as SharedQueue;
-        if (queue.claim || (queue.messages.length && queue.status === "active"))
+        if (queue.claim || queue.editingId || (queue.messages.length && queue.status === "active"))
           ids.push(String(row.session_id));
       }
       return ids;
@@ -322,15 +329,30 @@ export class SessionQueues {
       return ids;
     });
   }
-  /** The next moment after now that `queue` needs a look: its lease ends or its claim is reapable. */
+  /** The next moment after now that `queue` needs a look: its lease ends, its claim is reapable, or an edit expires. */
   private schedule(id: string, queue: SharedQueue): void {
     const times: number[] = [];
     if (this.live(queue) && queue.messages.length) times.push(queue.drain!.expiresAt);
     const deadline = this.claimDeadline(queue);
     if (deadline !== undefined && Number.isFinite(deadline)) times.push(deadline);
+    const editDeadline = this.editDeadline(queue);
+    if (editDeadline !== undefined && Number.isFinite(editDeadline)) times.push(editDeadline);
     const next = Math.min(...times.filter((at) => at > this.now()));
     if (Number.isFinite(next)) this.leases.set(id, next);
     else this.leases.delete(id);
+  }
+  /** From when an active edit may be reaped if its editor stops renewing. */
+  private editDeadline(queue: SharedQueue): number | undefined {
+    if (!queue.editingId) return undefined;
+    const stored = queue as StoredQueue;
+    if (stored.editingExpiresAt !== undefined) return stored.editingExpiresAt;
+    if (stored.editingClientId && queue.drain?.holder === stored.editingClientId)
+      return this.live(queue) ? queue.drain.expiresAt : 0;
+    return undefined;
+  }
+  private editStale(queue: SharedQueue): boolean {
+    const deadline = this.editDeadline(queue);
+    return deadline !== undefined && this.now() >= deadline;
   }
   /** Whether the claim's sender holds the lease it claimed under. */
   private holds(queue: SharedQueue, claim: StoredClaim): boolean {
@@ -359,6 +381,7 @@ export class SessionQueues {
       steeredRows: _steeredRows,
       completionParts: _completionParts,
       editingClientId: _editingClientId,
+      editingExpiresAt: _editingExpiresAt,
       ...shared
     } = queue as StoredQueue;
     if (aware) return { ...shared, leased: true, hostTime: this.now() };
@@ -381,13 +404,19 @@ export class SessionQueues {
     },
   ): Promise<SharedQueue> {
     if (action === "get" && params.leaseAware === true) {
-      return this.view(await this.get(id), true);
+      const queue = await this.get(id);
+      if (queue.editingId && queue.editingClientId === clientId && !this.editStale(queue))
+        await this.renewEdit(id, clientId);
+      return this.view(queue, true);
     }
     return this.db.scope(async () => {
       await this.ready;
       const aware = params.leaseAware === true;
       const epoch = Number.isSafeInteger(params.epoch) ? Number(params.epoch) : undefined;
-      if (!aware) await this.renew(id, clientId);
+      if (!aware) {
+        await this.renew(id, clientId);
+        await this.renewEdit(id, clientId);
+      }
       let queue: SharedQueue;
       if (action === "get") queue = await this.get(id);
       else if (action === "lease") {
@@ -421,6 +450,12 @@ export class SessionQueues {
           params.takeOwnership === true && !aware ? clientId : undefined,
           clientId,
         );
+        if (
+          queue.editingId &&
+          (queue as StoredQueue).editingClientId === clientId &&
+          !this.editStale(queue)
+        )
+          await this.renewEdit(id, clientId);
         // Mobile now asks the home host to drain. Give back only the legacy lease
         // this exact client acquired with an older queue action, never another
         // sender's authority or a row whose delivery is already in flight.
@@ -552,7 +587,10 @@ export class SessionQueues {
     // Nothing left to send: nobody needs to hold the queue.
     if (!next.messages.length && next.drain && next.drain.expiresAt > 0)
       next.drain = { ...next.drain, expiresAt: 0 };
-    if (!next.editingId) delete (next as StoredQueue).editingClientId;
+    if (!next.editingId) {
+      delete (next as StoredQueue).editingClientId;
+      delete (next as StoredQueue).editingExpiresAt;
+    }
     await this.db
       .prepare(
         "INSERT INTO session_queues VALUES (?, ?) ON CONFLICT(session_id) DO UPDATE SET payload=excluded.payload",
@@ -583,16 +621,16 @@ export class SessionQueues {
       await this.ready;
       const queue = await this.get(id);
       const drain = queue.drain;
-      if (
-        drain &&
+      const releaseDrain =
+        !!drain &&
         drain.holder === holder &&
         (epoch === undefined || drain.epoch === epoch) &&
-        this.live(queue)
-      ) {
-        const clearEdit = (queue as StoredQueue).editingClientId === holder;
+        this.live(queue);
+      const clearEdit = !!queue.editingId && (queue as StoredQueue).editingClientId === holder;
+      if (releaseDrain || clearEdit) {
         await this.save(id, {
           ...queue,
-          drain: { ...drain, expiresAt: 0 },
+          ...(releaseDrain ? { drain: { ...drain, expiresAt: 0 } } : {}),
           ...(clearEdit ? { editingId: undefined } : {}),
         });
       }
@@ -611,9 +649,7 @@ export class SessionQueues {
       const claim = queue.claim;
       const staleClaim =
         !!claim && (claim.token === uncertainToken || this.now() >= this.claimDeadline(queue)!);
-      const editor = (queue as StoredQueue).editingClientId;
-      const staleEdit =
-        !!queue.editingId && !!editor && queue.drain?.holder === editor && !this.live(queue);
+      const staleEdit = this.editStale(queue);
       if (!staleClaim && !staleEdit) return queue;
       if (!staleClaim) return await this.save(id, { ...queue, editingId: undefined });
       return await this.save(id, {
@@ -680,13 +716,45 @@ export class SessionQueues {
         !this.live(queue)
       )
         return null;
-      if (drain.expiresAt - this.now() >= QUEUE_LEASE_TTL_MS - QUEUE_RENEW_AFTER_MS) return drain;
-      const renewed = { ...drain, expiresAt: this.now() + QUEUE_LEASE_TTL_MS };
+      const renewDrain = drain.expiresAt - this.now() < QUEUE_LEASE_TTL_MS - QUEUE_RENEW_AFTER_MS;
+      const ownsEdit =
+        !!queue.editingId && queue.editingClientId === holder && !this.editStale(queue);
+      const renewOwnEdit =
+        ownsEdit &&
+        (queue.editingExpiresAt === undefined ||
+          queue.editingExpiresAt - this.now() < QUEUE_EDIT_TTL_MS - QUEUE_RENEW_AFTER_MS);
+      if (!renewDrain && !renewOwnEdit) return drain;
+      const renewed = renewDrain ? { ...drain, expiresAt: this.now() + QUEUE_LEASE_TTL_MS } : drain;
+      const next: StoredQueue = {
+        ...queue,
+        drain: renewed,
+        ...(renewOwnEdit ? { editingExpiresAt: this.now() + QUEUE_EDIT_TTL_MS } : {}),
+      };
       await this.db
         .prepare("UPDATE session_queues SET payload=? WHERE session_id=?")
-        .run(JSON.stringify({ ...queue, drain: renewed }), id);
-      this.schedule(id, { ...queue, drain: renewed });
+        .run(JSON.stringify(next), id);
+      this.schedule(id, next);
       return renewed;
+    });
+  }
+  /** Extends a live edit owned by `clientId` once `QUEUE_RENEW_AFTER_MS` of it is used. */
+  async renewEdit(id: string, clientId: string): Promise<boolean> {
+    return this.db.scope(async () => {
+      await this.ready;
+      const queue = await this.get(id);
+      if (!queue.editingId || queue.editingClientId !== clientId || this.editStale(queue))
+        return false;
+      if (
+        queue.editingExpiresAt !== undefined &&
+        queue.editingExpiresAt - this.now() >= QUEUE_EDIT_TTL_MS - QUEUE_RENEW_AFTER_MS
+      )
+        return true;
+      const next: StoredQueue = { ...queue, editingExpiresAt: this.now() + QUEUE_EDIT_TTL_MS };
+      await this.db
+        .prepare("UPDATE session_queues SET payload=? WHERE session_id=?")
+        .run(JSON.stringify(next), id);
+      this.schedule(id, next);
+      return true;
     });
   }
   /**
@@ -833,9 +901,13 @@ export class SessionQueues {
       incoming.messages = accepted;
       const next = mergeQueueChange(current, { before: old, after: incoming }) as StoredQueue;
       if (hostCompletions) next.completionParts = hostCompletions.parts;
-      if (!next.editingId) delete next.editingClientId;
-      else if (editor && (next.editingId !== current.editingId || !next.editingClientId))
+      if (!next.editingId) {
+        delete next.editingClientId;
+        delete next.editingExpiresAt;
+      } else if (editor && (next.editingId !== current.editingId || !next.editingClientId)) {
         next.editingClientId = editor;
+        next.editingExpiresAt = this.now() + QUEUE_EDIT_TTL_MS;
+      }
       // The queue was emptied meanwhile, so its status is gone, and both sides still name the same
       // one. A row without a status would never be sent, released or shown.
       if (next.messages.length && !next.status) next.status = incoming.status;
@@ -965,7 +1037,8 @@ export class SessionQueues {
   > {
     return this.db.scope(async () => {
       await this.ready;
-      const queue = await this.get(id);
+      let queue = await this.get(id);
+      if (this.editStale(queue)) queue = await this.reapStale(id);
       const row = queue.messages.find((entry) => queue.steerWhenReady?.[entry.id] === runId);
       if (!row) return { kind: "none" } as const;
       if (queue.claim || queue.editingId || row.deliveryUnknown)
@@ -1182,6 +1255,7 @@ export class SessionQueues {
       const joins = steer && authority.joinsTurn === true && !authority.claimToken;
       const hostWritesOther =
         joins && queue.claim?.clientId === HOST_STEER_CLIENT && queue.claim.id !== rowId;
+      const activeEdit = !!queue.editingId && !this.editStale(queue);
       if (
         (!joins && queue.revision !== revision) ||
         (authority.claimToken
@@ -1191,7 +1265,7 @@ export class SessionQueues {
             queue.claim.clientId !== clientId ||
             (authority.epoch !== undefined && queue.claim.epoch !== authority.epoch)
           : !!queue.claim && !hostWritesOther) ||
-        queue.editingId ||
+        activeEdit ||
         (!steer && queue.status !== "active") ||
         !queue.messages.some((row) => row.id === rowId && !row.deliveryUnknown) ||
         (!steer && queue.messages[0]?.id !== rowId)
@@ -1219,8 +1293,10 @@ export class SessionQueues {
       // An older client sends under a lease it never asked for: hold one for the send.
       const drain =
         authority.legacy && !this.live(queue) ? this.grant(queue, clientId, true) : queue.drain;
+      const staleEdit = this.editStale(queue);
       return await this.save(id, {
         ...queue,
+        ...(staleEdit ? { editingId: undefined } : {}),
         drain,
         claim: {
           id: rowId,

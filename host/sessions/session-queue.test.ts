@@ -1401,3 +1401,91 @@ it("clears stale editingId on Host restart, lease release, and expired editor le
   const taken = await timed.serve("lease", "chat", "desktop:fresh", { leaseAware: true });
   expect(taken.editingId).toBeUndefined();
 });
+
+it("expires an edit from a non-holder independently of another client's lease renewals and live takeover", async () => {
+  const db = new StoreDatabase(":memory:");
+  databases.push(db);
+  const clock = { at: 10_000 };
+  const queues = new SessionQueues(db, () => clock.at);
+  const initial = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true },
+    {
+      before: { messages: [] },
+      after: { messages: [message("m")], status: "active" },
+    },
+  );
+  const leasedA = await queues.serve("lease", "chat", "desktop:a", { leaseAware: true });
+  expect(leasedA.drain?.holder).toBe("desktop:a");
+
+  // Client B edits without holding the drain lease while A keeps renewing its lease.
+  const editingB = await queues.serve(
+    "change",
+    "chat",
+    "remote:b",
+    { leaseAware: true },
+    { before: leasedA, after: { ...leasedA, editingId: "m" } },
+  );
+  expect(editingB.editingId).toBe("m");
+  expect("editingClientId" in editingB).toBe(false);
+  expect("editingExpiresAt" in editingB).toBe(false);
+  await queues.markSteer("chat", "m", "run-1");
+
+  // Halfway through, both A (lease) and B (editor get) renew: B's edit still blocks sends and parked steers.
+  clock.at += QUEUE_LEASE_TTL_MS / 2;
+  expect(await queues.renew("chat", "desktop:a", leasedA.drain!.epoch)).not.toBeNull();
+  const seenB = await queues.serve("get", "chat", "remote:b", { leaseAware: true });
+  expect(seenB.editingId).toBe("m");
+
+  clock.at += QUEUE_LEASE_TTL_MS / 2 + 1_000;
+  // Past the initial expiry, B's renewal keeps the edit alive.
+  expect(await queues.renew("chat", "desktop:a", leasedA.drain!.epoch)).not.toBeNull();
+  expect((await queues.reapStale("chat")).editingId).toBe("m");
+  expect(await queues.nextParked("chat", "run-1")).toEqual({ kind: "blocked" });
+
+  // Now B disappears while A keeps renewing its lease: B's edit expires on its own clock.
+  clock.at += QUEUE_LEASE_TTL_MS / 2;
+  expect(await queues.renew("chat", "desktop:a", leasedA.drain!.epoch)).not.toBeNull();
+  // Parked delivery succeeds immediately once B's edit expired, without needing a restart.
+  const parked = await queues.nextParked("chat", "run-1");
+  expect(parked).toMatchObject({ kind: "claimed", row: { id: "m" } });
+  expect((await queues.get("chat")).editingId).toBeUndefined();
+  // Release the parked claim to test live takeover next.
+  await queues.settleParked("chat", (parked as { token: string }).token, "not_delivered");
+
+  // Live takeover: B holds the lease and edits, A takes over the lease, B disappears.
+  const bLease = await queues.serve("lease", "chat", "desktop:b", {
+    leaseAware: true,
+    takeover: true,
+  });
+  const bEditing = await queues.serve(
+    "change",
+    "chat",
+    "desktop:b",
+    { leaseAware: true },
+    { before: bLease, after: { ...bLease, editingId: "m" } },
+  );
+  expect(bEditing.editingId).toBe("m");
+  const aTakeover = await queues.serve("lease", "chat", "desktop:a", {
+    leaseAware: true,
+    takeover: true,
+  });
+  expect(aTakeover.drain?.holder).toBe("desktop:a");
+  expect(aTakeover.editingId).toBe("m"); // Active editor's draft is preserved on takeover.
+
+  // A keeps renewing its lease; B disappears. B's edit expires and unblocks A's queued send.
+  clock.at += QUEUE_LEASE_TTL_MS / 2;
+  expect(await queues.renew("chat", "desktop:a", aTakeover.drain!.epoch)).not.toBeNull();
+  expect((await queues.reapStale("chat")).editingId).toBe("m");
+  clock.at += QUEUE_LEASE_TTL_MS / 2 + 1_000;
+  expect(await queues.renew("chat", "desktop:a", aTakeover.drain!.epoch)).not.toBeNull();
+  const afterExpiry = await queues.reapStale("chat");
+  expect(afterExpiry.editingId).toBeUndefined();
+  const asserted = await queues.assertSend("chat", "m", "desktop:a", afterExpiry.revision, false, {
+    epoch: aTakeover.drain!.epoch,
+  });
+  expect(asserted.messages[0].id).toBe("m");
+  expect(initial.revision).toBeGreaterThan(0);
+});

@@ -94,7 +94,7 @@ function hasActiveQueueWork(
     options?.foreignLease
   )
     return true;
-  if (queue.claim) return true;
+  if (queue.claim || queue.editingId) return true;
   if (queue.steerWhenReady && Object.keys(queue.steerWhenReady).length > 0) return true;
   if (queue.messages.length === 0) return false;
   if (queue.messages.some((row) => row.deliveryUnknown)) return true;

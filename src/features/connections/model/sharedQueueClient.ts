@@ -57,6 +57,8 @@ const CLAIM_RACE_RETRIES = 3;
 const MAX_REMOVED = 100;
 /** A pasted payload the payload store refused stays inline in the saved record up to this size. */
 const MAX_INLINE_PAYLOAD_CHARS = 512 * 1024;
+/** How often an active editor renews its edit on the Host so it does not expire while open. */
+export const QUEUE_EDIT_RENEW_MS = 30_000;
 /** The host answered that it has no `sessions.queue.release`. */
 let releaseUnsupported = false;
 
@@ -152,6 +154,9 @@ export class SharedQueueClient {
   private conflict = false;
   private missing = false;
   private hasBaseline = false;
+  /** Row id this client itself placed into edit mode, and when its edit lease was last refreshed. */
+  private localEditingId?: string;
+  private localEditRenewedAt = 0;
   private state: {
     queue: SharedQueue;
     loaded: boolean;
@@ -779,6 +784,8 @@ export class SharedQueueClient {
         fetched = true;
         this.base = value;
         this.desired = value;
+        if (this.localEditingId && value.editingId !== this.localEditingId)
+          this.localEditingId = undefined;
         // A nonzero revision includes an empty, previously consumed queue.
         // Old device backups must never resurrect those messages.
         if (!value.revision && legacy?.messages.length) {
@@ -917,6 +924,7 @@ export class SharedQueueClient {
             const ownership = this.takeOwnership;
             const after = await this.wire(sent);
             const takeover = this.takeover;
+            const previousEditingId = this.base.editingId;
             let value: SharedQueue;
             try {
               value =
@@ -932,6 +940,7 @@ export class SharedQueueClient {
               if (!(await this.dropRefusedChange())) throw error;
               continue;
             }
+            this.trackLocalEdit(previousEditingId, after.editingId, value.editingId);
             if (ownership && this.leased && this.mayHold())
               value = await this.acquire(value, takeover);
             // Edits made while the request was in flight are applied after its result.
@@ -960,11 +969,19 @@ export class SharedQueueClient {
           if (this.dirty()) {
             this.desired = mergeQueueChange(value, { before, after: this.desired });
             this.base = value;
+            if (this.localEditingId) {
+              if (value.editingId === this.localEditingId) this.localEditRenewedAt = Date.now();
+              else this.localEditingId = undefined;
+            }
             continue;
           }
           const cleanBefore = this.base === this.desired ? before : undefined;
           this.base = value;
           this.desired = value;
+          if (this.localEditingId) {
+            if (value.editingId === this.localEditingId) this.localEditRenewedAt = Date.now();
+            else this.localEditingId = undefined;
+          }
           // Work waits and nobody holds the queue: this desktop takes the lease
           // so it, not the host, drains. A live holder is left alone.
           if (this.leased && this.mayHold() && this.wantsLease(value))
@@ -1066,6 +1083,7 @@ export class SharedQueueClient {
       };
       this.desired = mergeQueueChange(value, pending);
       this.base = value;
+      this.trackLocalEdit(before.editingId, step.after.editingId, value.editingId);
       for (const row of step.after.messages)
         this.attachmentScope?.finishJob(`queue-upload:${row.id}`);
       this.persist();
@@ -1247,6 +1265,28 @@ export class SharedQueueClient {
       return value;
     }
   }
+  private trackLocalEdit(
+    beforeEditingId: string | undefined,
+    requestedEditingId: string | undefined,
+    storedEditingId: string | undefined,
+  ) {
+    if (
+      requestedEditingId &&
+      storedEditingId === requestedEditingId &&
+      (requestedEditingId !== beforeEditingId || this.localEditingId === requestedEditingId)
+    ) {
+      this.localEditingId = storedEditingId;
+      this.localEditRenewedAt = Date.now();
+    } else if (!storedEditingId || storedEditingId !== this.localEditingId) {
+      this.localEditingId = undefined;
+    }
+  }
+  /** When (this clock) an active edit started by this client should be renewed on the Host. */
+  editRenewAt(): number | undefined {
+    if (!this.leased || !this.localEditingId || this.base.editingId !== this.localEditingId)
+      return undefined;
+    return this.localEditRenewedAt + QUEUE_EDIT_RENEW_MS;
+  }
   /** The lease this client holds, to be kept alive by the desktop heartbeat. */
   heldLease(): { sessionId: string; epoch: number } | undefined {
     const drain = this.base.drain;
@@ -1263,22 +1303,31 @@ export class SharedQueueClient {
     this.emit(this.state.loaded);
   }
   /**
-   * Gives the drain lease back (a closed window, a conversation that moved away)
-   * so no other window waits for it to run out. Best effort: it ends on its own
-   * when the heartbeat stops. A host that has no such call is asked only once.
+   * Gives the drain lease (and any edit this window owns) back (a closed window,
+   * a conversation that moved away) so no other window waits for it to run out.
+   * Best effort: it ends on its own when the heartbeat stops. A host that has no
+   * such call is asked only once.
    */
   async releaseLease(): Promise<void> {
     const held = this.heldLease();
-    if (!held || releaseUnsupported) return;
+    const editing =
+      this.clientId.startsWith("desktop:") &&
+      !!this.localEditingId &&
+      this.base.editingId === this.localEditingId;
+    if ((!held && !editing) || releaseUnsupported) return;
     try {
       await this.request("sessions.queue.release", {
         sessionId: this.sessionId,
         clientId: this.clientId,
         leaseAware: true,
-        epoch: held.epoch,
+        ...(held ? { epoch: held.epoch } : {}),
       });
       const drain = this.base.drain;
-      if (drain) this.base = { ...this.base, drain: { ...drain, expiresAt: 0 } };
+      if (held && drain) this.base = { ...this.base, drain: { ...drain, expiresAt: 0 } };
+      if (editing) {
+        this.localEditingId = undefined;
+        this.base = { ...this.base, editingId: undefined };
+      }
     } catch (error) {
       if (/unknown method|not supported|unsupported|no such method/i.test(String(error)))
         releaseUnsupported = true;
