@@ -474,3 +474,213 @@ it("does not fail account-wide GitLab or Azure DevOps todos when local repositor
   );
   expect(snapshots.save).toHaveBeenCalledTimes(1);
 });
+
+it("retains failed GitHub, GitLab and Azure DevOps rows from a snapshot that hydrates after the network read starts", async () => {
+  const coldProjects = [{ path: "/tmp/cold-app" }];
+  const snapshotItems: InboxItem[] = [
+    {
+      provider: "github",
+      kind: "issue",
+      id: "gh-issue-old",
+      number: 1,
+      title: "GH Old Deleted Issue",
+      url: "https://github.com/acme/app/issues/1",
+      state: "open",
+      updatedAt: "2026-12-01T00:00:00Z",
+      labels: [],
+      assignees: [],
+      draft: false,
+      projectPath: "/tmp/cold-app",
+      repo: "acme/app",
+      attentionReason: "",
+    },
+    {
+      provider: "github",
+      kind: "pr",
+      id: "gh-pr-snap",
+      number: 2,
+      title: "GH Snapshot PR",
+      url: "https://github.com/acme/app/pull/2",
+      state: "open",
+      updatedAt: "2026-12-01T00:00:00Z",
+      labels: [],
+      assignees: [],
+      draft: false,
+      projectPath: "/tmp/cold-app",
+      repo: "acme/app",
+      attentionReason: "",
+    },
+    {
+      provider: "gitlab",
+      kind: "issue",
+      id: "gl-issue-old",
+      number: 3,
+      title: "GL Old Deleted Issue",
+      url: "https://gitlab.example.com/acme/app/-/issues/3",
+      state: "open",
+      updatedAt: "2026-12-01T00:00:00Z",
+      labels: [],
+      assignees: [],
+      draft: false,
+      projectPath: "/tmp/cold-app",
+      repo: "acme/app",
+      attentionReason: "",
+    },
+    {
+      provider: "gitlab",
+      kind: "pr",
+      id: "gl-pr-snap",
+      number: 4,
+      title: "GL Snapshot MR",
+      url: "https://gitlab.example.com/acme/app/-/merge_requests/4",
+      state: "open",
+      updatedAt: "2026-12-01T00:00:00Z",
+      labels: [],
+      assignees: [],
+      draft: false,
+      projectPath: "/tmp/cold-app",
+      repo: "acme/app",
+      attentionReason: "",
+    },
+    {
+      provider: "azuredevops",
+      kind: "issue",
+      id: "ado-issue-old",
+      number: 5,
+      title: "ADO Old Deleted Issue",
+      url: "https://dev.azure.com/acme/proj/_workitems/edit/5",
+      state: "open",
+      updatedAt: "2026-12-01T00:00:00Z",
+      labels: [],
+      assignees: [],
+      draft: false,
+      projectPath: "/tmp/cold-app",
+      repo: "proj/app",
+      attentionReason: "",
+    },
+    {
+      provider: "azuredevops",
+      kind: "pr",
+      id: "ado-pr-snap",
+      number: 6,
+      title: "ADO Snapshot PR",
+      url: "https://dev.azure.com/acme/proj/_git/app/pullrequest/6",
+      state: "open",
+      updatedAt: "2026-12-01T00:00:00Z",
+      labels: [],
+      assignees: [],
+      draft: false,
+      projectPath: "/tmp/cold-app",
+      repo: "proj/app",
+      attentionReason: "",
+    },
+  ];
+
+  let releaseNetwork!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseNetwork = resolve;
+  });
+
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    const payload = (args ?? {}) as Record<string, unknown>;
+    switch (command) {
+      case "jira_status":
+      case "linear_status":
+        return { connected: false };
+      case "gitlab_status":
+        return { connected: true, url: "https://gitlab.example.com" };
+      case "azure_devops_status":
+        return { connected: true, url: "https://dev.azure.com/acme", organization: "acme" };
+      case "git_github_repositories":
+        return ["acme/app"];
+      case "gitlab_repo":
+        return "acme/app";
+      case "azure_devops_repo":
+        return "proj/app";
+      case "git_github_work_items":
+        await gate;
+        if (payload.kind === "pr") throw new Error("GitHub PR offline");
+        return [
+          {
+            kind: "issue",
+            number: 11,
+            title: "GH Fresh Issue",
+            url: "https://github.com/acme/app/issues/11",
+            state: "open",
+            updatedAt: "2026-12-05T00:00:00Z",
+            labels: [],
+            assignees: [],
+            draft: false,
+            repo: "acme/app",
+            attentionReason: "",
+          },
+        ];
+      case "gitlab_list_work_items":
+        await gate;
+        if (payload.kind === "pr") throw new Error("GitLab MR offline");
+        return [
+          {
+            kind: "issue",
+            number: 12,
+            title: "GL Fresh Issue",
+            url: "https://gitlab.example.com/acme/app/-/issues/12",
+            state: "open",
+            updatedAt: "2026-12-05T00:00:00Z",
+            labels: [],
+            assignees: [],
+            draft: false,
+            repo: "acme/app",
+            attentionReason: "",
+          },
+        ];
+      case "azure_devops_list_work_items":
+        await gate;
+        if (payload.kind === "pr") throw new Error("ADO PR offline");
+        return [
+          {
+            kind: "issue",
+            number: 13,
+            title: "ADO Fresh Issue",
+            url: "https://dev.azure.com/acme/proj/_workitems/edit/13",
+            state: "open",
+            updatedAt: "2026-12-05T00:00:00Z",
+            labels: [],
+            assignees: [],
+            draft: false,
+            repo: "proj/app",
+            attentionReason: "",
+          },
+        ];
+      default:
+        throw new Error(`Unexpected command: ${command}`);
+    }
+  });
+
+  // Start the network read on a completely cold cache before the snapshot loads.
+  const coldQuery = { ...query, githubKinds: ["issue", "pr"] as const } satisfies InboxQuery;
+  const inflight = listInboxItems(coldProjects, coldQuery, { snapshot: true });
+  snapshots.read.mockResolvedValue({ items: snapshotItems, errors: {} });
+  await hydrateInboxList(coldProjects, coldQuery);
+  releaseNetwork();
+
+  const result = await inflight;
+  expect(result.errors.github).toContain("GitHub PR offline");
+  expect(result.errors.gitlab).toContain("GitLab MR offline");
+  expect(result.errors.azuredevops).toContain("ADO PR offline");
+  const titles = result.items.map((item) => item.title);
+  expect(titles).toEqual(
+    expect.arrayContaining([
+      "GH Fresh Issue",
+      "GH Snapshot PR",
+      "GL Fresh Issue",
+      "GL Snapshot MR",
+      "ADO Fresh Issue",
+      "ADO Snapshot PR",
+    ]),
+  );
+  // Healthy issue reads must not resurrect deleted snapshot issues.
+  expect(titles).not.toContain("GH Old Deleted Issue");
+  expect(titles).not.toContain("GL Old Deleted Issue");
+  expect(titles).not.toContain("ADO Old Deleted Issue");
+  expect(snapshots.save).not.toHaveBeenCalled();
+});
