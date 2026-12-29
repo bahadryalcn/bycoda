@@ -18,7 +18,11 @@ import {
   replyDraftKey,
   writeReplyDraftBody,
 } from "../model/replyDrafts";
-import { isSlackSetupError } from "./slackPresentation";
+import { isMessagingSetupError } from "./slackPresentation";
+
+function isUncertainDeliveryError(details: string | null): boolean {
+  return Boolean(details && /may already have been sent/i.test(details));
+}
 
 /**
  * Only a destination the header does not already show. Chat replies go to the open thread, which
@@ -70,8 +74,11 @@ export function MessageReplyComposer({
       ? t("Message {p0}", { p0: trimmedTitle })
       : t("Write a message")
     : t("Reply");
-  const composerPlaceholder = !accountConnected
+  const reconnectPrompt = isSlack
     ? t("Reconnect this workspace in Settings to send messages.")
+    : t("Reconnect this account in Settings to send messages.");
+  const composerPlaceholder = !accountConnected
+    ? reconnectPrompt
     : isSlack
       ? trimmedTitle
         ? t("Message {p0}", { p0: trimmedTitle })
@@ -165,7 +172,7 @@ export function MessageReplyComposer({
               sending
                 ? undefined
                 : !accountConnected
-                  ? t("Reconnect this workspace in Settings to send messages.")
+                  ? reconnectPrompt
                   : body
                     ? undefined
                     : t("Write a reply first.")
@@ -193,12 +200,14 @@ export function MessageReplyComposer({
               : undefined
           }
           action={
-            isSlack && onOpenSettings && isSlackSetupError(sendDetails)
+            onOpenSettings && isMessagingSetupError(thread.provider, sendDetails)
               ? { label: t("Open settings"), onClick: onOpenSettings }
               : undefined
           }
         >
-          {t("The reply was not sent.")}
+          {isUncertainDeliveryError(sendDetails)
+            ? t("The reply may already have been sent. Check the conversation before trying again.")
+            : t("The reply was not sent.")}
         </InlineError>
       ) : null}
     </form>

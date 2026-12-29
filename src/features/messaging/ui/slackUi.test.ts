@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OPEN_MESSAGING_SETTINGS_EVENT } from "../model/messagingSettings";
 import type { MessageThread, MessagingAccount, ThreadMessage } from "../model/messagingTypes";
 import { resetReplyDraftsForTests, replyDraftKey, writeReplyDraftBody } from "../model/replyDrafts";
+import { MailComposer } from "./MailComposer";
 import { MessageReplyComposer } from "./MessageReplyComposer";
 import { MessageThreadList } from "./MessageThreadList";
 import { MessageThreadView } from "./MessageThreadView";
@@ -461,6 +462,166 @@ describe("Slack UI components", () => {
       await act(async () => composerSettings.click());
       expect(onOpenSettings).toHaveBeenCalledOnce();
     } finally {
+      window.removeEventListener(OPEN_MESSAGING_SETTINGS_EVENT, onOpen);
+    }
+  });
+
+  it("provides provider-specific Settings recovery and retained drafts for Discord, Teams and Mail auth errors", async () => {
+    const opened: unknown[] = [];
+    const onOpen = (event: Event) => opened.push((event as CustomEvent<unknown>).detail);
+    window.addEventListener(OPEN_MESSAGING_SETTINGS_EVENT, onOpen);
+    try {
+      const teamsAccount: MessagingAccount = {
+        id: "teams-1",
+        provider: "teams",
+        label: "Contoso",
+        identity: "ada@contoso.com",
+        config: {},
+        connected: true,
+        createdAt: 1,
+        updatedAt: 1,
+      };
+      const teamsThread: MessageThread = {
+        id: "19:abc@thread.v2",
+        accountId: "teams-1",
+        provider: "teams",
+        title: "Design sync",
+        participants: ["Bob"],
+        preview: "",
+        updatedAt: 1,
+        unread: false,
+      };
+
+      // Thread load setup error opens Teams settings.
+      hookState.messages = null;
+      hookState.threadError = "Microsoft sign-in expired. Reconnect this account.";
+      await act(async () =>
+        root.render(
+          createElement(MessageThreadView, {
+            thread: teamsThread,
+            account: teamsAccount,
+            onSent: () => {},
+          }),
+        ),
+      );
+      const threadSettings = [...container.querySelectorAll("button")].find(
+        (btn) => btn.textContent?.trim() === "Open settings",
+      )!;
+      await act(async () => threadSettings.click());
+      expect(opened).toEqual(["teams"]);
+
+      // Non-Slack disconnected composer uses neutral account wording instead of workspace.
+      await act(async () =>
+        root.render(
+          createElement(MessageReplyComposer, {
+            thread: teamsThread,
+            replyAddress: null,
+            accountConnected: false,
+            onSent: () => {},
+          }),
+        ),
+      );
+      expect(container.querySelector("textarea")?.placeholder).toBe(
+        "Reconnect this account in Settings to send messages.",
+      );
+
+      // Discord reply setup error keeps draft and opens Discord settings.
+      const discordThread: MessageThread = {
+        id: "112233445566778899",
+        accountId: "discord-1",
+        provider: "discord",
+        title: "#ops",
+        participants: [],
+        preview: "",
+        updatedAt: 1,
+        unread: false,
+      };
+      writeReplyDraftBody(replyDraftKey(discordThread.accountId, discordThread.id), "Deploy done");
+      vi.mocked(invoke).mockRejectedValueOnce(
+        new Error(
+          "The bot cannot post in channel 112233445566778899. Give it the Send Messages permission.",
+        ),
+      );
+      const openDiscord = vi.fn();
+      await act(async () =>
+        root.render(
+          createElement(MessageReplyComposer, {
+            key: discordThread.id,
+            thread: discordThread,
+            replyAddress: null,
+            accountConnected: true,
+            onOpenSettings: openDiscord,
+            onSent: () => {},
+          }),
+        ),
+      );
+      const field = container.querySelector("textarea")!;
+      await act(async () => {
+        field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(field.value).toBe("Deploy done");
+      const discordSettings = [...container.querySelectorAll("button")].find(
+        (btn) => btn.textContent?.trim() === "Open settings",
+      )!;
+      await act(async () => discordSettings.click());
+      expect(openDiscord).toHaveBeenCalledOnce();
+
+      // Mail composer send auth error opens Email settings and keeps the draft.
+      const mailAccount: MessagingAccount = {
+        id: "mail-1",
+        provider: "email",
+        label: "Work",
+        identity: "ada@example.com",
+        config: {},
+        connected: true,
+        createdAt: 1,
+        updatedAt: 1,
+      };
+      const mailThread: MessageThread = {
+        id: "e:1",
+        accountId: "mail-1",
+        provider: "email",
+        title: "Invoice",
+        participants: ["billing@example.com"],
+        preview: "",
+        updatedAt: 1,
+        unread: false,
+      };
+      writeReplyDraftBody(replyDraftKey(mailThread.accountId, mailThread.id), "Attached");
+      vi.mocked(invoke).mockRejectedValueOnce(
+        new Error("smtp.gmail.com does not support OAuth sign-in (XOAUTH2)."),
+      );
+      await act(async () =>
+        root.render(
+          createElement(MailComposer, {
+            draftKey: replyDraftKey(mailThread.accountId, mailThread.id),
+            route: { type: "reply", thread: mailThread, account: mailAccount },
+            onSent: () => {},
+          }),
+        ),
+      );
+      const sendMailBtn = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
+        (btn) => btn.textContent?.trim() === "Send",
+      )!;
+      await act(async () => {
+        sendMailBtn.click();
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(container.textContent).toContain("The email was not sent.");
+      const mailSettings = [...container.querySelectorAll("button")].find(
+        (btn) => btn.textContent?.trim() === "Open settings",
+      )!;
+      await act(async () => mailSettings.click());
+      expect(opened).toEqual(["teams", "email"]);
+    } finally {
+      hookState.threadError = null;
       window.removeEventListener(OPEN_MESSAGING_SETTINGS_EVENT, onOpen);
     }
   });
