@@ -386,7 +386,13 @@ it("retries clipboard copy without recreating the share link, guards in-flight c
         return funnel;
       case "tunnels.stop":
         stopCalls += 1;
-        if (stopFails) throw new Error("stop-failed");
+        if (stopFails)
+          return {
+            ...funnel,
+            state: "error",
+            issue: "stop-failed",
+            publicUrl: undefined,
+          };
         tunnels = [];
         return { ...funnel, state: "stopped" };
       case "mobile.pairing.create":

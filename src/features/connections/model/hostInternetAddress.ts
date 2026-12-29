@@ -1,4 +1,10 @@
-import { tunnelActive, type ExternalTunnel } from "../../../integrations/external-tunnels";
+import {
+  TUNNEL_ISSUES,
+  TunnelError,
+  tunnelActive,
+  type ExternalTunnel,
+  type TunnelIssue,
+} from "../../../integrations/external-tunnels";
 import { t } from "../../../shared/i18n";
 import { externalTunnelApi, readTunnelOverview } from "./externalTunnelController";
 import { PairingProblem } from "./pairingProblem";
@@ -180,6 +186,23 @@ export async function openInternetAddresses(
   throw failed.reason;
 }
 
+function stopFailure(reply: unknown): Error | undefined {
+  if (!reply || typeof reply !== "object" || Array.isArray(reply)) return undefined;
+  const record = reply as Record<string, unknown>;
+  if (record.retained === true) return undefined;
+  const state = typeof record.state === "string" ? record.state : undefined;
+  const issue = typeof record.issue === "string" ? record.issue : undefined;
+  if (state === "error") {
+    return new TunnelError(
+      TUNNEL_ISSUES.includes(issue as TunnelIssue) ? (issue as TunnelIssue) : "stop-failed",
+    );
+  }
+  if (state !== undefined && tunnelActive(state as ExternalTunnel["state"])) {
+    return new TunnelError("stop-failed");
+  }
+  return undefined;
+}
+
 export async function stopInternetAddresses(
   machine: RemoteMachine,
   leases: readonly TunnelLease[],
@@ -193,7 +216,9 @@ export async function stopInternetAddresses(
   let firstError: unknown;
   for (const lease of unique) {
     try {
-      await api.stop(lease.id, lease.holder);
+      const reply = await api.stop(lease.id, lease.holder);
+      const failure = stopFailure(reply);
+      if (failure) throw failure;
     } catch (error) {
       failed.push(lease);
       if (firstError === undefined) firstError = error;
