@@ -243,15 +243,15 @@ it("scopes overlay and Joyride portal to the tour root and restores focus across
       unrelated && createElement(TestPopover, { onClose: () => setUnrelated(false) }),
       view === "guide" && createElement(UsageGuideDialog, { onClose: () => setView("idle") }),
       view === "hub" &&
-        createElement(
-          Modal,
-          { title: "Guide hub", onClose: () => setView("idle") },
-          createElement(
+        createElement(Modal, {
+          title: "Guide hub",
+          onClose: () => setView("idle"),
+          children: createElement(
             "button",
             { id: "hub-show-me", onClick: () => setView("spotlight") },
             "Show me",
           ),
-        ),
+        }),
       view === "spotlight" &&
         createElement(UsageGuideDialog, {
           stepId: "chat-start",
@@ -260,6 +260,7 @@ it("scopes overlay and Joyride portal to the tour root and restores focus across
       view === "tour" &&
         createElement(GuidedTour, {
           steps: [{ id: "step-1", title: "Step 1", body: "Welcome", targets: [] }],
+          projectCwd: "/workspace",
           onEnd: () => setView("idle"),
         }),
     );
