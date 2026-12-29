@@ -824,12 +824,20 @@ function onStorage(event: StorageEvent) {
   }
   if (key === SETTINGS_KEY) {
     hiddenGroupsAuthorized = false;
-    remoteGrantCount += 1;
-    storageAvailable = groupLockSettingsReadable(event.newValue);
-    if (storageAvailable) {
-      settings = parseGroupLockSettings(event.newValue);
+    const nextReadable = groupLockSettingsReadable(event.newValue);
+    const wasAvailable = storageAvailable;
+    storageAvailable = nextReadable;
+    let revoke = !nextReadable || !wasAvailable;
+    if (nextReadable) {
+      const next = parseGroupLockSettings(event.newValue);
+      if (JSON.stringify(settings.record) !== JSON.stringify(next.record)) revoke = true;
+      settings = next;
       unsavedOptions = [];
       clearPrivacyOptionFailures();
+    }
+    if (revoke) {
+      remoteGrantCount += 1;
+      channel?.postMessage({ type: "grant-epoch", remoteGrantCount });
     }
     if (!settings.record) {
       unlocked = new Set();
@@ -844,6 +852,8 @@ function onStorage(event: StorageEvent) {
       hiddenGroups = new Set(ids);
     } catch {
       storageAvailable = false;
+      remoteGrantCount += 1;
+      channel?.postMessage({ type: "grant-epoch", remoteGrantCount });
     }
     temporarilyVisible = new Set([...temporarilyVisible].filter((id) => hiddenGroups.has(id)));
     hiddenGroupsAuthorized = false;
