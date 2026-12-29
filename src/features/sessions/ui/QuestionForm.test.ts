@@ -514,8 +514,8 @@ describe("question delivery and ownership", () => {
       const onReply = render(typed);
       act(() => container.querySelector<HTMLInputElement>('input[type="radio"]')!.click());
       render({ ...typed, delivery }, onReply);
-      expect(container.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(
-        true,
+      expect(container.querySelector('button[type="submit"]')!.getAttribute("aria-disabled")).toBe(
+        "true",
       );
       act(() =>
         container
