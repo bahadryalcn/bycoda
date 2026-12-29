@@ -330,6 +330,42 @@ it("holds nothing when the managed receipt cannot be written", async () => {
   expect(await t.blockIds()).toEqual(["u1"]);
 });
 
+it("clears memoized receipt schema initialization after a transient CREATE failure", async () => {
+  const t = await managedRewind();
+  const exec = t.store.db.exec.bind(t.store.db);
+  let createCalls = 0;
+  let releaseFailure!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    releaseFailure = resolve;
+  });
+  const spy = vi.spyOn(t.store.db, "exec").mockImplementation(async (sql) => {
+    if (sql.includes("CREATE TABLE IF NOT EXISTS managed_rewind_receipts")) {
+      createCalls += 1;
+      if (createCalls === 1) {
+        await gate;
+        throw new Error("transient schema failure");
+      }
+    }
+    return exec(sql);
+  });
+
+  const first = t.adapter.receipt("op-1");
+  const second = t.adapter.receipt("op-2");
+  releaseFailure();
+  const [r1, r2] = await Promise.allSettled([first, second]);
+  expect(r1.status).toBe("rejected");
+  expect(r2.status).toBe("rejected");
+  expect(r1.status === "rejected" && r1.reason).toBe(r2.status === "rejected" ? r2.reason : null);
+  expect(createCalls).toBe(1);
+
+  expect(await t.adapter.receipt("op-1")).toBeNull();
+  expect(createCalls).toBe(2);
+  const restored = await t.adapter.restore(t.request);
+  expect(await t.adapter.receipt(t.request.operationId)).toEqual(restored);
+  expect(createCalls).toBe(2);
+  spy.mockRestore();
+});
+
 /** A chat on the default account, whose provider forgets the conversation when it stops. */
 async function boundChat() {
   const t = await rewindable();
