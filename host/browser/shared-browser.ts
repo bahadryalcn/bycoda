@@ -352,6 +352,7 @@ export class SharedBrowser {
     dialogs?: boolean;
   };
   private busy = false;
+  private pendingRunaway?: { page: Page; generation: number };
   private dialog?: HeldDialog;
   private readonly dialogWaiters = new Set<() => void>();
   private colorScheme: "light" | "dark" | "system" = "system";
@@ -611,7 +612,7 @@ export class SharedBrowser {
     // in-flight operation, and a wait must not hold input behind it.
     if (method === "browser.dialog") return this.answerDialog(params, receiptOwner);
     if (method === "browser.wait") return this.waitFor(params, receiptOwner);
-    if (this.busy)
+    if (this.busy || this.hasActiveRunaway())
       throw new HostDomainRefusalError(
         "BROWSER_BUSY",
         "conflict",
@@ -964,7 +965,7 @@ export class SharedBrowser {
       }
       if (method === "browser.evaluate") {
         this.requireLease(owner, params);
-        return this.evaluate(params, owner, context.agent);
+        return await this.evaluate(params, owner, context.agent);
       }
       if (method.startsWith("browser.annotation.")) {
         this.assertNoDialog();
@@ -976,6 +977,7 @@ export class SharedBrowser {
     } finally {
       this.busy = false;
       this.syncControl();
+      this.triggerRunawayRecovery();
     }
   }
 
@@ -1186,9 +1188,8 @@ export class SharedBrowser {
       if (!("value" in outcome)) {
         // The dialog answers the caller now, but the script may still run away: keep the limit.
         bounded
-          .catch(async (error: unknown) => {
-            if (error instanceof TimeoutError && generation === this.pageGeneration)
-              await this.recreatePageAfterRunawayScript();
+          .catch((error: unknown) => {
+            if (error instanceof TimeoutError) this.scheduleRunawayRecovery(page, generation);
           })
           .catch((error: unknown) => {
             console.error("Could not recreate the browser page after a runaway script:", error);
@@ -1205,6 +1206,54 @@ export class SharedBrowser {
           recreated ? " and a blank page was recreated" : ""
         }; open the address again.`,
       );
+    }
+  }
+
+  private hasActiveRunaway() {
+    if (!this.pendingRunaway) return false;
+    if (
+      this.page === this.pendingRunaway.page &&
+      this.pageGeneration === this.pendingRunaway.generation
+    )
+      return true;
+    this.pendingRunaway = undefined;
+    return false;
+  }
+
+  private scheduleRunawayRecovery(page: Page, generation: number) {
+    if (this.page !== page || this.pageGeneration !== generation) return;
+    this.pendingRunaway = { page, generation };
+    this.triggerRunawayRecovery();
+  }
+
+  private triggerRunawayRecovery() {
+    if (!this.pendingRunaway) return;
+    void this.drainRunawayRecovery().catch((error: unknown) => {
+      console.error("Could not recreate the browser page after a runaway script:", error);
+    });
+  }
+
+  private async drainRunawayRecovery() {
+    while (this.hasActiveRunaway()) {
+      const lifecycle = this.preparing ?? this.releasing.values().next().value;
+      if (lifecycle) {
+        await lifecycle.catch(() => undefined);
+        continue;
+      }
+      if (this.busy) return;
+      const pending = this.pendingRunaway!;
+      this.pendingRunaway = undefined;
+      if (this.page !== pending.page || this.pageGeneration !== pending.generation) continue;
+      this.busy = true;
+      try {
+        if (this.page === pending.page && this.pageGeneration === pending.generation)
+          await this.recreatePageAfterRunawayScript();
+      } catch (error) {
+        console.error("Could not recreate the browser page after a runaway script:", error);
+      } finally {
+        this.busy = false;
+        this.syncControl();
+      }
     }
   }
 
@@ -1960,7 +2009,7 @@ export class SharedBrowser {
    */
   async attachEmbedded(link: EmbeddedLink, hello: EmbeddedHello, scope: EmbeddedScope) {
     const started = monotonicNow();
-    while (this.busy || this.preparing) {
+    while (this.busy || this.preparing || this.hasActiveRunaway()) {
       if (elapsedSince(started) > ATTACH_WAIT_MS) throw new Error("The browser stayed busy.");
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
@@ -2026,6 +2075,7 @@ export class SharedBrowser {
     } finally {
       this.busy = false;
       this.syncControl();
+      this.triggerRunawayRecovery();
     }
     // Logs of a page under development start with its first load. Other pages stay free of
     // DevTools until an agent or a viewer needs them.
@@ -2128,10 +2178,11 @@ export class SharedBrowser {
     // release that still runs would take the new page with it.
     for (let work; (work = this.preparing ?? this.releasing.values().next().value);)
       await work.catch(() => undefined);
-    if (this.page || this.busy) return;
+    if (this.page || this.busy || this.hasActiveRunaway()) return;
     if (!this.embedded && !(agent && this.resume)) return;
     this.preparing = (this.embedded ? this.connectEmbedded() : this.reopenOnHost()).finally(() => {
       this.preparing = undefined;
+      this.triggerRunawayRecovery();
     });
     await this.preparing;
   }
@@ -2393,6 +2444,7 @@ export class SharedBrowser {
       await release;
     } finally {
       this.releasing.delete(release);
+      this.triggerRunawayRecovery();
     }
     if (this.embedded && !this.embedded.link.closed)
       this.viewport = { ...this.embedded.link.page.viewport };
@@ -2659,12 +2711,15 @@ export class SessionBrowserRegistry {
   ) {
     const browser = this.browser(params, credential);
     const result = await browser.dispatch(method, params, credential, options);
-    if (method === "browser.close" && params.sessionId !== undefined) {
+    if (
+      method === "browser.close" &&
+      (params.ownerPresentationScope !== undefined || params.sessionId !== undefined)
+    ) {
       const key =
         params.ownerPresentationScope !== undefined
           ? JSON.stringify(["owner", fingerprint(credential), params.ownerPresentationScope])
           : JSON.stringify(["session", params.projectId, params.sessionId]);
-      this.browsers.delete(key);
+      if (this.browsers.get(key) === browser) this.browsers.delete(key);
     }
     return result;
   }

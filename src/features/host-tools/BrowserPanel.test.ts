@@ -593,6 +593,77 @@ it("dismisses a confirm dialog without prompt text", async () => {
   expect(call?.[3]).not.toHaveProperty("promptText");
 });
 
+it("shows distinct dialog reply failure details while preserving prompt text and retrying", async () => {
+  vi.mocked(hostToolSupports).mockResolvedValue(true);
+  let dialog: unknown = {
+    id: "d-fail",
+    type: "prompt",
+    message: "Your name?",
+    defaultValue: "guest",
+  };
+  let attempt = 0;
+  vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => {
+    if (method === "browser.dialog") {
+      attempt++;
+      if (attempt === 1)
+        throw new Error("BROWSER_CONTROL_REQUIRED: Claim browser control before changing it");
+      if (attempt === 2) throw new Error("Unexpected transport drop");
+      dialog = null;
+    }
+    return dialogSnapshot({ dialog });
+  });
+  await act(async () =>
+    root.render(
+      createElement(BrowserPanel, { cwd: "/project", initialUrl: "https://example.test" }),
+    ),
+  );
+  const input = container.querySelector<HTMLInputElement>('input[aria-label="Page dialog reply"]')!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setter.call(input, "Ada");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  await act(async () => button("Accept").click());
+  expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  expect(container.textContent).toContain("Could not answer the page dialog.");
+  expect(container.textContent).toContain("Your name?");
+  expect(container.textContent).toContain("Browser control expired");
+  expect(
+    container.querySelector<HTMLInputElement>('input[aria-label="Page dialog reply"]')?.value,
+  ).toBe("Ada");
+
+  await act(async () => button("Dismiss").click());
+  expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1);
+  expect(container.textContent).toContain("Your name?");
+  expect(container.textContent).not.toContain("Browser control expired");
+  const detailsButton = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+    b.textContent?.includes("Details"),
+  );
+  expect(detailsButton).toBeDefined();
+  await act(async () => detailsButton!.click());
+  expect(document.body.textContent).toContain("Unexpected transport drop");
+  expect(
+    container.querySelector<HTMLInputElement>('input[aria-label="Page dialog reply"]')?.value,
+  ).toBe("Ada");
+
+  await act(async () => button("Accept").click());
+  expect(hostFeatureRequest).toHaveBeenLastCalledWith(
+    "/project",
+    "browser.shared",
+    "browser.frame",
+    expect.any(Object),
+  );
+  const lastDialogCall = vi
+    .mocked(hostFeatureRequest)
+    .mock.calls.filter((entry) => entry[2] === "browser.dialog")
+    .at(-1);
+  expect(lastDialogCall?.[3]).toEqual(
+    expect.objectContaining({ dialogId: "d-fail", accept: true, promptText: "Ada" }),
+  );
+  expect(container.textContent).not.toContain("Your name?");
+});
+
 const frameAnswer = (method: string, extra: Record<string, unknown>) => ({
   ...dialogSnapshot(extra),
   ...(method === "browser.frame"
@@ -1837,6 +1908,103 @@ it("keeps the preview usable when a lease expires and is reacquired", async () =
   await act(async () => vi.advanceTimersByTimeAsync(10));
   expect(container.querySelector("img")?.tabIndex).toBe(0);
   expect(button("Refresh frame").matches(":disabled, [aria-disabled=true]")).toBe(false);
+});
+
+it("explains expired unheld control neutrally during delayed reacquisition without blaming another device", async () => {
+  const deadline = Date.now() + 30_000;
+  let releaseClaim!: (value: unknown) => void;
+  vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method, params) => {
+    if (method === "browser.claim") {
+      if (Date.now() < deadline) throw new Error("Host busy");
+      return new Promise((resolve) => {
+        releaseClaim = resolve;
+      });
+    }
+    return {
+      open: true,
+      url: "http://localhost:3000",
+      controlling: Date.now() < deadline || params?.leaseId === "new-lease",
+      leaseId: Date.now() < deadline ? "lease" : undefined,
+      leaseExpiresAt: Date.now() < deadline ? deadline : undefined,
+      ...(method === "browser.frame" ? { data: "image", mimeType: "image/jpeg" } : {}),
+    };
+  });
+  await act(async () => root.render(createElement(BrowserPanel, { cwd: "/project" })));
+  await act(async () => vi.advanceTimersByTimeAsync(30_010));
+  const backReason = button("Back").getAttribute("aria-description") ?? "";
+  expect(backReason).toContain("Browser control is unavailable right now");
+  expect(backReason).not.toContain("other device");
+
+  await act(async () => vi.advanceTimersByTimeAsync(10));
+  expect(releaseClaim).toBeTypeOf("function");
+  expect(button("Back").getAttribute("aria-description")).not.toContain("other device");
+
+  await act(async () => {
+    releaseClaim({
+      open: true,
+      url: "http://localhost:3000",
+      controlling: true,
+      leaseId: "new-lease",
+      leaseExpiresAt: Date.now() + 30_000,
+    });
+  });
+  expect(button("Back").matches(":disabled, [aria-disabled=true]")).toBe(false);
+});
+
+it("uses holder-aware dialog disabled reasons and hides lease warnings while a dialog reply is pending", async () => {
+  vi.mocked(hostToolSupports).mockResolvedValue(true);
+  let snapshot: Record<string, unknown> = {
+    open: true,
+    url: "https://example.test",
+    controlling: false,
+    heldBy: { kind: "controller" },
+    dialog: { id: "d-held", type: "confirm", message: "Continue?" },
+  };
+  let finishAnswer: (() => void) | undefined;
+  vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => {
+    if (method === "browser.dialog") {
+      await new Promise<void>((resolve) => {
+        finishAnswer = resolve;
+      });
+      snapshot = { ...snapshot, dialog: null };
+    }
+    return {
+      ...snapshot,
+      ...(method === "browser.frame" ? { data: "image", mimeType: "image/jpeg" } : {}),
+    };
+  });
+  await act(async () => root.render(createElement(BrowserPanel, { cwd: "/project" })));
+  expect(button("Accept").getAttribute("aria-description")).toContain("other device");
+  expect(button("Dismiss").getAttribute("aria-description")).toContain("other device");
+
+  snapshot = {
+    open: true,
+    url: "https://example.test",
+    controlling: false,
+    heldBy: undefined,
+    dialog: { id: "d-unheld", type: "confirm", message: "Continue?" },
+  };
+  await act(async () => button("Refresh frame").click());
+  expect(button("Accept").getAttribute("aria-description")).toContain(
+    "Browser control is unavailable right now",
+  );
+  expect(button("Accept").getAttribute("aria-description")).not.toContain("other device");
+
+  snapshot = {
+    open: true,
+    url: "https://example.test",
+    controlling: true,
+    leaseId: "lease",
+    leaseExpiresAt: Date.now() + 30_000,
+    dialog: { id: "d-pending", type: "confirm", message: "Continue?" },
+  };
+  await act(async () => button("Refresh frame").click());
+  expect(button("Accept").matches(":disabled, [aria-disabled=true]")).toBe(false);
+  await act(async () => button("Accept").click());
+  expect(button("Accept").matches(":disabled, [aria-disabled=true]")).toBe(true);
+  expect(button("Accept").getAttribute("aria-description")).toBeNull();
+  expect(button("Dismiss").getAttribute("aria-description")).toBeNull();
+  await act(async () => finishAnswer?.());
 });
 
 it("loads an existing preview while another controller is using the page", async () => {

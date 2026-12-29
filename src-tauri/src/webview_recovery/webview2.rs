@@ -279,6 +279,38 @@ fn start_fallback(app: AppHandle) {
     });
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct RecoveryPrompt {
+    title: String,
+    message: String,
+    accept: String,
+    decline: String,
+}
+
+fn relaunch_prompt(app_name: &str, translate: impl Fn(&str) -> String) -> RecoveryPrompt {
+    RecoveryPrompt {
+        title: app_name.to_owned(),
+        message: translate(
+            "{p0}'s interface stopped unexpectedly. Restart now? Running terminals and desktop agents will stop.",
+        )
+        .replace("{p0}", app_name),
+        accept: translate("Restart"),
+        decline: translate("Later"),
+    }
+}
+
+fn quit_prompt(app_name: &str, translate: impl Fn(&str) -> String) -> RecoveryPrompt {
+    RecoveryPrompt {
+        title: app_name.to_owned(),
+        message: translate(
+            "{p0}'s interface keeps stopping and could not recover. Quit now? Running terminals and desktop agents will stop.",
+        )
+        .replace("{p0}", app_name),
+        accept: translate("Quit"),
+        decline: translate("Keep open"),
+    }
+}
+
 /// A relaunch stops an app-owned Host, desktop agents and terminals, so it asks
 /// first when any exist. The dead webview cannot, hence a native dialog.
 fn relaunch_when_allowed(app: AppHandle) {
@@ -290,9 +322,7 @@ fn relaunch_when_allowed(app: AppHandle) {
         if !has_interruptible_work(&app)
             || confirm(
                 &app,
-                "bycoda's interface stopped unexpectedly. Restart now? Running terminals and desktop agents will stop.",
-                "Restart",
-                "Later",
+                &relaunch_prompt(&app.package_info().name, crate::native_language::translated),
             )
         {
             if can_recover() {
@@ -305,12 +335,8 @@ fn relaunch_when_allowed(app: AppHandle) {
 }
 
 fn offer_quit(app: AppHandle) {
-    if confirm(
-        &app,
-        "bycoda's interface keeps stopping and could not recover. Quit now? Running terminals and desktop agents will stop.",
-        "Quit",
-        "Keep open",
-    ) {
+    let prompt = quit_prompt(&app.package_info().name, crate::native_language::translated);
+    if confirm(&app, &prompt) {
         crate::window::quit_finalization::confirm_quit(app);
     }
 }
@@ -322,16 +348,79 @@ fn has_interruptible_work(app: &AppHandle) -> bool {
             .is_some_and(|host| host.has_sessions())
 }
 
-fn confirm(app: &AppHandle, message: &str, accept: &str, decline: &str) -> bool {
+fn confirm(app: &AppHandle, prompt: &RecoveryPrompt) -> bool {
     app.dialog()
-        .message(message)
-        .title("bycoda")
+        .message(&prompt.message)
+        .title(&prompt.title)
         .kind(MessageDialogKind::Warning)
         .buttons(MessageDialogButtons::OkCancelCustom(
-            accept.to_owned(),
-            decline.to_owned(),
+            prompt.accept.clone(),
+            prompt.decline.clone(),
         ))
         .blocking_show()
+}
+
+#[cfg(test)]
+mod prompt_tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn recovery_prompts_translate_and_fall_back_to_english() {
+        let fallback = |key: &str| key.to_owned();
+        assert_eq!(
+            relaunch_prompt("Bycoda", fallback),
+            RecoveryPrompt {
+                title: "Bycoda".into(),
+                message: "Bycoda's interface stopped unexpectedly. Restart now? Running terminals and desktop agents will stop.".into(),
+                accept: "Restart".into(),
+                decline: "Later".into(),
+            }
+        );
+        assert_eq!(
+            quit_prompt("Bycoda", fallback),
+            RecoveryPrompt {
+                title: "Bycoda".into(),
+                message: "Bycoda's interface keeps stopping and could not recover. Quit now? Running terminals and desktop agents will stop.".into(),
+                accept: "Quit".into(),
+                decline: "Keep open".into(),
+            }
+        );
+
+        let labels = HashMap::from([
+            ("Restart", "Yeniden başlat"),
+            ("Later", "Daha sonra"),
+            ("Quit", "Çık"),
+            ("Keep open", "Açık tut"),
+            (
+                "{p0}'s interface stopped unexpectedly. Restart now? Running terminals and desktop agents will stop.",
+                "{p0} arayüzü beklenmedik şekilde durdu. Şimdi yeniden başlatılsın mı? Çalışan terminaller ve masaüstü ajanları duracak.",
+            ),
+            (
+                "{p0}'s interface keeps stopping and could not recover. Quit now? Running terminals and desktop agents will stop.",
+                "{p0} arayüzü durmaya devam ediyor ve kurtarılamadı. Şimdi çıkılsın mı? Çalışan terminaller ve masaüstü ajanları duracak.",
+            ),
+        ]);
+        let tr = |key: &str| labels.get(key).copied().unwrap_or(key).to_owned();
+        assert_eq!(
+            relaunch_prompt("Bycoda Dev", tr),
+            RecoveryPrompt {
+                title: "Bycoda Dev".into(),
+                message: "Bycoda Dev arayüzü beklenmedik şekilde durdu. Şimdi yeniden başlatılsın mı? Çalışan terminaller ve masaüstü ajanları duracak.".into(),
+                accept: "Yeniden başlat".into(),
+                decline: "Daha sonra".into(),
+            }
+        );
+        assert_eq!(
+            quit_prompt("Bycoda Dev", tr),
+            RecoveryPrompt {
+                title: "Bycoda Dev".into(),
+                message: "Bycoda Dev arayüzü durmaya devam ediyor ve kurtarılamadı. Şimdi çıkılsın mı? Çalışan terminaller ve masaüstü ajanları duracak.".into(),
+                accept: "Çık".into(),
+                decline: "Açık tut".into(),
+            }
+        );
+    }
 }
 
 fn history_path(app: &AppHandle) -> Option<PathBuf> {
